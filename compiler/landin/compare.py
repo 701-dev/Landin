@@ -475,6 +475,10 @@ def modules():
         b"f: () -> none = if x then\n    a(y,\n      3) else begin return end\n    b()\nend if end f",
         b"x := if a then f() else (v) := g() end if",
         b"f: () -> none = x := a() else (e) _ = e\nend\nif a then b() end if end f",
+        b"f: () -> none = end\nsquare is shape (area: square_area)",
+        b"f: () -> none = end\noption value: i32 = 1",
+        b"f: () -> none = end\ncompiler.assert(true)",
+        b'f: () -> none = end\nlink(symbol: "g") g: () -> none = end g',
         b"compiler.assert(true)\nlinker.section(1)\nrun: () -> none = end run",
     ]
     return [(f"module-{i}".encode(), data) for i, data in enumerate(cases)]

@@ -525,9 +525,6 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
     end if
     link_word: bool = try word_is(p, "link")
     option_word: bool = try word_is(p, "option")
-    compiler_word: bool = try word_is(p, "compiler")
-    assembler_word: bool = try word_is(p, "assembler")
-    linker_word: bool = try word_is(p, "linker")
     if peek(p, 0) == scanner.kw_import then
         if exported <> 0 then
             try complain(p, 103, start, current(p))
@@ -538,7 +535,7 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
             try complain(p, 103, start, current(p))
         end if
         id = try fixed_selection(p)
-    elsif (compiler_word or assembler_word or linker_word) and peek(p, 1) == scanner.dot then
+    elsif peek(p, 1) == scanner.dot and try directive_name(p, 0) then
         at: scanner.token = current(p)
         mark: usize = p.top[0]
         first: usize = p.c[0].index
@@ -562,7 +559,7 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
     elsif peek(p, 1) == scanner.identifier and option_word then
         id = try option_declaration(p, start, exported)
     elsif peek(p, 0) == scanner.identifier or peek(p, 0) == scanner.kw_mut then
-        if peek(p, 0) == scanner.identifier and try conformance_ahead(p) then
+        if peek(p, 0) == scanner.identifier and try conformance_from(p, 1) then
             id = try conformance(p, start, exported)
             return
         end if

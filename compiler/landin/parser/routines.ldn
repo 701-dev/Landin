@@ -83,6 +83,34 @@ routine_fence: (p: header_state, owner: usize) -> (fence: usize) =
     end while
 end routine_fence
 
+--  The identifier after end can start the next declaration, even
+--  when no colon follows it. A separate name before a conformance
+--  still belongs to the routine.
+next_declaration: (p: header_state, offset: usize) -> (yes: bool) ! scanning.full =
+    yes = false
+    return when peek(p, offset) <> scanner.identifier
+    mut i: usize = offset + 1
+    while peek(p, i) == scanner.comma and peek(p, i + 1) == scanner.identifier do
+        i = i + 2
+    end while
+    k: usize = peek(p, i)
+    yes = k == scanner.colon or k == scanner.colon_equal
+    return when yes or i <> offset + 1
+    if k == scanner.identifier then
+        yes = try word_ahead(p, offset, "option")
+        return when yes
+        yes = try word_ahead(p, i, "is")
+    elsif k == scanner.dot or k == scanner.left_paren then
+        if k == scanner.dot then
+            yes = try directive_name(p, offset)
+        else
+            yes = try word_ahead(p, offset, "link")
+        end if
+        return when yes
+        yes = try conformance_from(p, i)
+    end if
+end next_declaration
+
 body_slot: (p: header_state, owner: scanner.token, result: scanner.token, values: bool, anonymous: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     saved: cursor = p.c[0]
     header_clean: bool = p.prior[0] == saved.reports
@@ -112,7 +140,13 @@ body_slot: (p: header_state, owner: scanner.token, result: scanner.token, values
         initial: syntax.tree = p.tree[0]
         mark: usize = p.top[0]
         id = try routine_body(p, values, not anonymous)
-        wrong_end: bool = peek(p, 0) == scanner.kw_end and (peek(p, 1) == scanner.kw_end or (peek(p, 1) == scanner.identifier and p.seq[p.c[0].index + 1].name <> owner.name and peek(p, 2) <> scanner.colon and peek(p, 2) <> scanner.colon_equal and peek(p, 2) <> scanner.comma))
+        mut wrong_end: bool = false
+        if not anonymous and peek(p, 0) == scanner.kw_end then
+            wrong_end = peek(p, 1) == scanner.kw_end and peek(p, 2) == scanner.identifier
+            if peek(p, 1) == scanner.identifier and p.seq[p.c[0].index + 1].name <> owner.name then
+                wrong_end = not try next_declaration(p, 1)
+            end if
+        end if
         if not anonymous and (p.c[0].reports > c.reports or peek(p, 0) <> scanner.kw_end or wrong_end) then
             p.c[0] = c
             c.fence = routine_fence(p, c.owner - 1)
@@ -153,7 +187,7 @@ body_slot: (p: header_state, owner: scanner.token, result: scanner.token, values
             at: scanner.token = current(p)
             if at.name == owner.name then
                 step(p)
-            elsif peek(p, 1) <> scanner.colon and peek(p, 1) <> scanner.colon_equal and peek(p, 1) <> scanner.comma then
+            elsif not try next_declaration(p, 0) then
                 try complain(p, 109, at, owner)
                 step(p)
             end if
