@@ -37,6 +37,8 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
             id = try describe_part(w, part, written, body, false)
             if body <> 0 and id <> 0 then
                 try measure(w, id, written, body)
+            elsif id <> 0 and w.rows[id].kind == fixed_array then
+                try measure(w, id, part, 0)
             end if
         end if
         t: row = w.rows[id]
@@ -49,7 +51,7 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
         --  A second record still has an identity, even when one of
         --  its own fields failed. Test this operand independently.
         distinct_failed: bool = t.kind == nominal and t.progress == 3 and w.store.items[t.element - 1].kind == syntax.k_distinct_body
-        return when via == 0 and (id == 0 or t.progress == 1 or distinct_failed)
+        return when via == 0 and (id == 0 or t.progress == 1 or distinct_failed or (t.kind == fixed_array and t.progress == 3))
         if t.kind >= 6 and t.kind <= 20 then
             v = positive(integer, u128(t.size))
             if k == syntax.k_align_of then

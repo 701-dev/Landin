@@ -314,7 +314,9 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         elsif n.kind <> integer then
             try report(w, 338, child(w, key, 1), key, false, false)
             id = 0
-        elsif n.negative <> 0 or n.magnitude > u128(ceiling(w)) then
+        --  The count belongs to the identity. Only placement needs
+        --  its byte extent to fit the target, including on RV32.
+        elsif n.negative <> 0 or n.magnitude > narrow then
             try report(w, 300, child(w, key, 1), 0, n.negative <> 0, false)
             id = 0
         else

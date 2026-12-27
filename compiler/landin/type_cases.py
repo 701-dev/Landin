@@ -554,3 +554,26 @@ end r
     yield "large-inline-param", group(f"f: (p: [1 / 0]{large}) -> none =\nend f")
     yield "large-inline-result", group(f"f: (p: {large}) -> (r: {large}) =\n    r = p\nend f")
     yield "large-inline-type", group(f"t: type = (p: {large}) -> none")
+    # A count is part of the type even where the target only stores a pointer.
+    for name, count in (("word", "4294967296"), ("product", "65536 * 65536"),
+                        ("maximum", "18446744073709551615")):
+        array = f"[{count}]u8"
+        for site, decl in (
+            ("pointer", "t: type = ptr {}"), ("slice", "t: type = []{}"),
+            ("signature", "t: type = (p: {}) -> none"),
+            ("function", "f: (p: {}) -> none =\nend f"),
+            ("argument", "f: (p: ptr {}) -> none =\nend f"),
+            ("field", "s: type = struct\n    x: ptr {}\nend s"),
+            ("callback", "s: type = struct\n    x: (p: {}) -> none\nend s"),
+            ("value", "s: type = struct\n    x: {}\nend s"),
+            ("empty", "t: type = [0]{}"), ("zero-size", f"t: type = [{count}][0]u8"),
+            ("bad-outer", "f: (p: [1 / 0]{}) -> none =\nend f"),
+            ("callback-count", "t: type = (p: [true]{}) -> none"),
+            ("size", "a: usize = sizeof ptr {}"), ("align", "a: usize = alignof {}"),
+            ("measured", "t: type = [sizeof {}]u8"),
+        ):
+            yield f"extent-{name}-{site}", group(decl.format(array))
+    yield "extent-name", group("n: u64 = 4294967296\nt: type = (p: [n]u8) -> none")
+    yield "extent-alias", group("t: type = (p: [sizeof u]u8) -> none\nu: type = [65536][65536]u8")
+    yield "extent-invalid", group("t: type = ptr [18446744073709551616]u8")
+    yield "extent-negative", group("t: type = ptr [0 - 1]u8")
