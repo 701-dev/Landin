@@ -196,7 +196,7 @@ call_recovery: (p: header_state, part: syntax.node) -> (item: syntax.node) ! syn
         return
     elsif arm <> 0 and not binds and peek(p, 1) <> scanner.kw_none then
         if arm_continues(p) then
-            try complain(p, 110, at, at)
+            try specific(p, 110, at, at, stray_else)
         else
             item.left_else = at.first
             item.else_end = at.limit
@@ -235,7 +235,7 @@ call_recovery: (p: header_state, part: syntax.node) -> (item: syntax.node) ! syn
     elsif k == scanner.kw_return or k == scanner.kw_fail or k == scanner.kw_break or k == scanner.kw_continue then
         try push_id(p, 0)
         try push_id(p, try statement(p))
-        try complain(p, 102, opened, at)
+        try specific(p, 102, opened, at, hold_exit)
         try push_id(p, try finish_node(p, mark, opened, header_node(syntax.k_block, opened)))
     else
         try push_id(p, try expression(p))

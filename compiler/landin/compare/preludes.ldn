@@ -104,9 +104,7 @@ parse_one: (tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []
         reports = program_at.position.reports
         if header == 65531 then
             show_reports(issues[0..<reports])
-            reports = try parser.restated(snapshot_at.text, seq, faults[0..<stream.faults], store, program_at.built, issues, reports)
-            _ = putchar(68)
-            show_reports(issues[0..<reports])
+            reports = try show_restated(snapshot_at.text, seq, faults[0..<stream.faults], store, program_at.built, issues, reports)
         end if
         return
     elsif header == 65534 and here.kind <> scanner.end_of_input then
@@ -216,3 +214,31 @@ show_reports: (issues: []parser.report) -> none =
         inc i
     end while
 end show_reports
+
+show_restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, store: syntax.forest, t: syntax.tree, issues: []mut parser.report, count: usize) -> (total: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent | scanner.exhausted =
+    mut fixes: [12288]parser.line_edit = zeroed
+    mut buffer: [131072]u8 = zeroed
+    total = try parser.restated(text, seq, faults, store, t, issues, count, fixes)
+    _ = putchar(68)
+    show_reports(issues[0..<total])
+    mut i: usize = 0
+    while i < total do
+        issue: parser.report = issues[i]
+        if issue.fixes > 0 then
+            _ = putchar(70)
+            number(i + 1)
+            number(issue.fixes)
+            mut j: usize = 0
+            while j < issue.fixes do
+                span: parser.replacement = try parser.materialize(text, seq, fixes[i * 3 + j], buffer)
+                number(1 - issue.exact)
+                number(span.first)
+                number(span.limit)
+                dump(buffer[span.start..<span.stop])
+                inc j
+            end while
+            _ = putchar(10)
+        end if
+        inc i
+    end while
+end show_restated

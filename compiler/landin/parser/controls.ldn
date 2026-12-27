@@ -57,7 +57,7 @@ if_body: (p: header_state, opened: scanner.token) -> none ! syntax.no_room | syn
             step(p)
         end if
         if peek(p, 0) == scanner.kw_else and peek(p, 1) == scanner.kw_elsif then
-            try complain(p, 110, current(p), opened)
+            try specific(p, 110, current(p), opened, stray_else)
             step(p)
         end if
         if peek(p, 0) <> scanner.kw_elsif then

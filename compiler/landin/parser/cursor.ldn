@@ -106,6 +106,8 @@ public report: type = struct
     reason: usize
     original: usize
     inside: usize
+    fixes: usize
+    exact: usize
     change: usize
     wanted: usize
     first: usize
@@ -124,7 +126,7 @@ record_issue: (issues: []mut report, c: cursor, reason: usize, first: usize, lim
     elsif reason == capital_word then
         code = 12
     end if
-    issue: report = (change: 0, original: first, inside: c.owner, wanted: 0, code: code, reason: reason, first: first, limit: limit, related: related, until: until)
+    issue: report = (fixes: 0, exact: 0, change: 0, original: first, inside: c.owner, wanted: 0, code: code, reason: reason, first: first, limit: limit, related: related, until: until)
     issues[c.reports] = issue
     next = c
     next.reports = c.reports + 1

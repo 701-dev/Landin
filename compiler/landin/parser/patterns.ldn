@@ -35,7 +35,7 @@ destructure: (p: header_state, head: bool, matching: bool) -> (id: usize) ! synt
                 elsif peek(p, 0) == scanner.left_paren then
                     local_id = try destructure(p, false, false)
                 elsif peek(p, 0) == scanner.identifier and (peek(p, 1) == scanner.left_paren or peek(p, 1) == scanner.dot) then
-                    try complain(p, 100, current(p), at)
+                    try specific(p, 100, current(p), at, nested_case)
                     step(p)
                     while take(p, scanner.dot) and peek(p, 0) == scanner.identifier do
                         step(p)

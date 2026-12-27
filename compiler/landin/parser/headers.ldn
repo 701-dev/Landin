@@ -59,6 +59,9 @@ end gap
 public bare_measure: usize = 203
 public bind_with_colon_equal: usize = 204
 public grouped_fallback: usize = 205
+public nested_case: usize = 206
+public hold_exit: usize = 207
+public stray_else: usize = 208
 
 specific: (p: header_state, code: usize, at: scanner.token, owner: scanner.token, reason: usize) -> none ! syntax.no_room =
     before: usize = p.c[0].reports

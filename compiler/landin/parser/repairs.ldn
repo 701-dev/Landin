@@ -72,7 +72,7 @@ with_faults: (faults: []scanner.fault, issues: []mut report, count: usize) -> (t
     end while
 end with_faults
 
-line_edit: type = struct
+public line_edit: type = struct
     kind: usize
     position: usize
     wanted: usize
@@ -89,6 +89,7 @@ trial_context: type = struct
     value: bool
     loops: bool
     broken: bool
+    choices: []mut line_edit
     changed: []mut u8
     buffer: []mut u8
 end trial_context
@@ -193,20 +194,18 @@ end joined
 
 --  Change only the selected tokens. In particular keep comments,
 --  indentation, and adjacency everywhere else, including shift pairs.
-apply_edit: (c: trial_context, edit: line_edit) -> (n: usize) ! syntax.no_room =
-    data: []mut u8 = c.changed
+apply_edit: (data: []mut u8, text: []u8, seq: []scanner.token, first: usize, stop: usize, edit: line_edit) -> (n: usize) ! syntax.no_room =
     at: usize = edit.position
     k: usize = edit.kind
-    here: scanner.token = c.seq[at]
-    mut a: usize = c.line_first
+    here: scanner.token = seq[at]
+    mut a: usize = first
     mut b: usize = here.first
     mut d: usize = here.limit
-    e: usize = c.line_end
-    text: []u8 = c.text
+    e: usize = stop
     word: []u8 = text[b..<d]
     n = 0
     if k == moved then
-        start: usize = c.seq[0].first
+        start: usize = seq[0].first
         n = try write_piece(data, n, text[a..<start])
         n = try write_piece(data, n, word)
         n = try write_piece(data, n, " ")
@@ -228,7 +227,7 @@ apply_edit: (c: trial_context, edit: line_edit) -> (n: usize) ! syntax.no_room =
     end if
     n = try write_piece(data, n, text[a..<b])
     if k == swapped or k == called then
-        other: scanner.token = c.seq[at + 1]
+        other: scanner.token = seq[at + 1]
         following: []u8 = text[other.first..<other.limit]
         if k == swapped then
             n = try joined(data, n, following)
@@ -285,17 +284,45 @@ alone: (c: trial_context, line: []u8) -> (yes: bool) ! syntax.no_room | syntax.i
     yes = try read_trial(buf[0..<n], n, 0, not c.loops)
 end alone
 
+same_writing: (a: []u8, b: []u8) -> (yes: bool) =
+    mut i: usize = 0
+    mut j: usize = 0
+    yes = false
+    while i < lenof a or j < lenof b do
+        if i < lenof a and (a[i] == 32 or a[i] == 9) then
+            inc i
+        elsif j < lenof b and (b[j] == 32 or b[j] == 9) then
+            inc j
+        else
+            return when i == lenof a or j == lenof b or a[i] <> b[j]
+            inc i
+            inc j
+        end if
+    end while
+    yes = true
+end same_writing
+
+--  Stop once the three distinct suggestions a diagnostic can offer
+--  have been found. Their order is part of the renderer's input.
 consider: (c: trial_context, edit: line_edit) -> (yes: bool) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent | scanner.exhausted =
     yes = false
-    size: usize = try apply_edit(c, edit)
-    return when size == 0
+    size: usize = try apply_edit(c.changed, c.text, c.seq, c.line_first, c.line_end, edit)
+    return when size == 0 or (edit.kind == deleted and lenof c.seq == 1)
+    mut index: usize = 0
+    while index < 3 and c.choices[index].kind <> 0 do
+        earlier: usize = try apply_edit(c.buffer, c.text, c.seq, c.line_first, c.line_end, c.choices[index])
+        return when same_writing(c.changed[0..<size], c.buffer[0..<earlier])
+        inc index
+    end while
     line: []u8 = c.changed[0..<size]
     return when not c.broken and not try alone(c, line)
     mut n: usize = try write_piece(c.buffer, 0, c.prefix)
     n = try write_piece(c.buffer, n, line)
     limit: usize = n
     n = try write_piece(c.buffer, n, c.text[c.line_end..<c.routine_end])
-    yes = try read_trial(c.buffer[0..<n], limit, c.allowed, false)
+    return when not try read_trial(c.buffer[0..<n], limit, c.allowed, false)
+    c.choices[index] = edit
+    yes = index == 2
 end consider
 
 same_word: (text: []u8, a: scanner.token, b: scanner.token) -> (yes: bool) =
@@ -320,18 +347,16 @@ end can_remove
 
 --  The first successful trial determines the diagnostic's location.
 --  Prefer a doubled token, then operations that preserve what was written.
-choose_edit: (c: trial_context, issue: report) -> (best: line_edit) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent | scanner.exhausted =
+choose_edits: (c: trial_context, issue: report) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent | scanner.exhausted =
     seq: []scanner.token = c.seq
     last: usize = lenof seq - 1
-    best = (kind: appended, position: last, wanted: issue.wanted)
+    mut best: line_edit = (kind: appended, position: last, wanted: issue.wanted)
     if c.broken then
         best.wanted = scanner.integer_literal
         if seq[last].kind == scanner.dot or seq[last].kind == scanner.kw_addr then
             best.wanted = scanner.identifier
         end if
-        if not try consider(c, best) then
-            best.kind = 0
-        end if
+        _ = try consider(c, best)
         return
     end if
     if issue.code == 100 then
@@ -381,10 +406,7 @@ choose_edit: (c: trial_context, issue: report) -> (best: line_edit) ! syntax.no_
     end while
     if last > 0 and seq[0].kind == scanner.identifier and seq[1].kind <> scanner.colon then
         colon_edit: line_edit = (kind: inserted, position: 1, wanted: scanner.colon)
-        if try consider(c, colon_edit) then
-            best = colon_edit
-            return
-        end if
+        return when try consider(c, colon_edit)
     end if
     best.kind = inserted
     i = 0
@@ -418,8 +440,7 @@ choose_edit: (c: trial_context, issue: report) -> (best: line_edit) ! syntax.no_
         end if
         inc i
     end while
-    best.kind = 0
-end choose_edit
+end choose_edits
 
 physical_start: (text: []u8, at: usize) -> (first: usize) =
     first = at
@@ -546,7 +567,7 @@ try_line: (c: trial_context, issue: report, seq: []scanner.token, body: usize, r
     return when ends_body(head) or head == scanner.right_paren or head == scanner.right_bracket or head == scanner.comma
     return when stop > c.routine_end or seq[high - 1].limit > stop
     value: bool = c.value and ends_body(seq[high].kind)
-    check: trial_context = (text: text, seq: seq, line_first: first, line_end: stop, prefix: c.prefix, routine_end: c.routine_end, allowed: 0, value: value, loops: false, broken: false, changed: c.changed, buffer: c.buffer)
+    check: trial_context = (text: text, seq: seq, line_first: first, line_end: stop, prefix: c.prefix, routine_end: c.routine_end, allowed: 0, value: value, loops: false, broken: false, choices: c.choices, changed: c.changed, buffer: c.buffer)
     complete: bool = try alone(check, text[first..<stop])
     mut next: scanner.token = zeroed
     if unfinished(text, seq, first, body) then
@@ -563,7 +584,7 @@ try_line: (c: trial_context, issue: report, seq: []scanner.token, body: usize, r
         high = low
         low = at
     else
-        return when complete or issue.code == 105 or issue.reason == keyword_name
+        return when complete or issue.code == 105
         return when high > low + 1 and (seq[low + 1].kind == scanner.colon or seq[low + 1].kind == scanner.left_paren) and match_arm_line(text, seq, first)
     end if
     return when high - low > token_limit or seq[high - 1].limit > stop
@@ -590,8 +611,9 @@ try_line: (c: trial_context, issue: report, seq: []scanner.token, body: usize, r
         inc i
     end while
     saved: usize = try write_piece(c.prefix, prior, text[resume..<first])
-    work: trial_context = (text: text, seq: seq[low..<high], line_first: first, line_end: stop, prefix: c.prefix[0..<saved], routine_end: c.routine_end, allowed: allowed, value: value, loops: loops, broken: broken, changed: c.changed, buffer: c.buffer)
-    best: line_edit = try choose_edit(work, issue)
+    work: trial_context = (text: text, seq: seq[low..<high], line_first: first, line_end: stop, prefix: c.prefix[0..<saved], routine_end: c.routine_end, allowed: allowed, value: value, loops: loops, broken: broken, choices: c.choices, changed: c.changed, buffer: c.buffer)
+    try choose_edits(work, issue)
+    best: line_edit = c.choices[0]
     return when best.kind == 0
     here: scanner.token = work.seq[best.position]
     result.first = here.first
@@ -612,14 +634,31 @@ try_line: (c: trial_context, issue: report, seq: []scanner.token, body: usize, r
         result.related = issue.first
         result.until = issue.limit
     end if
-    written: usize = try apply_edit(work, best)
+    --  The only unambiguous repair is dropping one of two identical
+    --  neighbours, excluding brackets that may lack a matching opener.
+    i = 0
+    while i < 3 and c.choices[i].kind <> 0 do
+        mut choice: line_edit = c.choices[i]
+        choice.position = choice.position + low
+        c.choices[i] = choice
+        inc i
+    end while
+    result.fixes = i
+    if i == 1 and best.kind == deleted and best.position > 0 and same_word(text, here, work.seq[best.position - 1]) then
+        k: usize = here.kind
+        if k <> scanner.left_paren and k <> scanner.right_paren and k <> scanner.left_bracket and k <> scanner.right_bracket then
+            result.exact = 1
+        end if
+    end if
+    written: usize = try apply_edit(c.changed, text, work.seq, first, stop, best)
     kept: usize = try write_piece(c.prefix, saved, c.changed[0..<written])
     answer = (revised: result, stop: stop, size: kept)
 end try_line
 
-public restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, store: syntax.forest, t: syntax.tree, issues: []mut report, count: usize) -> (total: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent | scanner.exhausted =
+public restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, store: syntax.forest, t: syntax.tree, issues: []mut report, count: usize, fixes: []mut line_edit) -> (total: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent | scanner.exhausted =
     total = try with_faults(faults, issues, count)
     return when total == 0
+    fail syntax.no_room when total > lenof fixes / 3
     mut prefix: [131072]u8 = zeroed
     mut changed: [131072]u8 = zeroed
     mut buffer: [131072]u8 = zeroed
@@ -653,7 +692,15 @@ public restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, sto
                 k: usize = issue.code
                 if tried < repair_limit and issue.reason < foreign_spelling and ((k >= 100 and k <= 103) or k == 105 or k == 110) then
                     value: bool = try syntax.slot(store, t, id, 1) <> 0
-                    c: trial_context = (text: text, seq: seq, line_first: first, line_end: stop, prefix: prefix[0..<131072], routine_end: item.limit, allowed: 0, value: value, loops: false, broken: false, changed: changed[0..<131072], buffer: buffer[0..<131072])
+                    start: usize = i * 3
+                    limit: usize = start + 3
+                    mut j: usize = start
+                    while j < limit do
+                        empty: line_edit = zeroed
+                        fixes[j] = empty
+                        inc j
+                    end while
+                    c: trial_context = (text: text, seq: seq, line_first: first, line_end: stop, prefix: prefix[0..<131072], routine_end: item.limit, allowed: 0, value: value, loops: false, broken: false, choices: fixes[start..<limit], changed: changed[0..<131072], buffer: buffer[0..<131072])
                     answer: line_result = try try_line(c, issue, seq, body.first, resume, size, issues[0..<total])
                     inc tried
                     if answer.revised.change <> 0 then
@@ -664,6 +711,14 @@ public restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, sto
                     end if
                 end if
                 size = try write_piece(prefix, size, text[resume..<first])
+                --  An assignment refused in a condition carries its
+                --  own comparison fix. Keep the condition's opener so
+                --  the matching end still belongs to the prefix.
+                if k == 105 and issue.limit == issue.first + 1 and text[issue.first] == 61 then
+                    size = try write_piece(prefix, size, text[first..<issue.first])
+                    size = try write_piece(prefix, size, "==")
+                    size = try write_piece(prefix, size, text[issue.limit..<stop])
+                end if
                 resume = stop
                 break
             end if
@@ -673,3 +728,32 @@ public restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, sto
         inc i
     end while
 end restated
+
+--  Reconstruct a proposed edit from its original token index, even
+--  after subsequent trials reused the scratch arrays. Trim the unchanged
+--  prefix and suffix so editor ranges are expressed in source bytes.
+public replacement: type = struct
+    first: usize
+    limit: usize
+    start: usize
+    stop: usize
+end replacement
+
+public materialize: (text: []u8, seq: []scanner.token, edit: line_edit, buffer: []mut u8) -> (span: replacement) ! syntax.no_room =
+    first: usize = physical_start(text, seq[edit.position].first)
+    stop: usize = physical_stop(text, first)
+    low: usize = token_from(seq, first)
+    high: usize = token_from(seq, stop)
+    mut local: line_edit = edit
+    local.position = edit.position - low
+    size: usize = try apply_edit(buffer, text, seq[low..<high], first, stop, local)
+    mut a: usize = 0
+    while first + a < stop and a < size and text[first + a] == buffer[a] do
+        inc a
+    end while
+    mut b: usize = 0
+    while first + a + b < stop and a + b < size and text[stop - 1 - b] == buffer[size - 1 - b] do
+        inc b
+    end while
+    span = (first: first + a, limit: stop - b, start: a, stop: size - b)
+end materialize
