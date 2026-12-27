@@ -5455,7 +5455,7 @@ unchecked provider defect for imported structs as for scalars. The Ada
 checker now follows the concept a direct call uses. Both arms of the
 `u32.reverse_bytes` conditional and the struct call passed on RV32,
 settling `SR-4644`. R37.21 through R37.29 carry the remaining comparisons.
-Ada still runs every stage.
+Ada still runs every stage. Batch 91 gate run `52165670569`.
 
 ### R37.21 — Configuration, modules and imports
 
@@ -5478,7 +5478,8 @@ edges, 990 inactive nodes and 154 diagnostics. The expanded cases
 caught missing default CPU features, incorrect wide integer alignment
 and unchecked linker arguments. Review caught a missing diagnostic
 for moved and removed modules. Both translations and both Linux
-binaries now agree. Ada still runs every stage.
+binaries now agree. Ada still runs every stage. Batch 91 gate run
+`52165670569`.
 
 ### R37.22 — Complete name resolution and application matching
 
@@ -5501,7 +5502,8 @@ Review found a missing suggestion when a concept reference spelled
 an imported namespace. The resolver now supplies the full edits.
 The probes cover nested function signatures and local function values,
 shadowing, ambiguous labels, repeated refused imports and both file
-orders after table growth. Ada still runs every stage.
+orders after table growth. Ada still runs every stage. Batch 91 gate
+run `52165670569`.
 
 ### R37.23 — Types, layout and constant evaluation
 
