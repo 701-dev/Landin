@@ -119,12 +119,9 @@ primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
             id = try finish_node(p, mark, at, header_node(syntax.k_error_expression, at))
         end if
     elsif try conversion_ahead(p) then
-        if try enter_value(p, p.c[0].index) then
-            id = try conversion(p, at)
-            p.c[0] = ascend(p.c[0])
-        else
-            id = try emit_leaf(p, syntax.k_error_expression, at)
-        end if
+        try enter_conversion(p)
+        id = try conversion(p, at)
+        leave_conversion(p)
     elsif k == scanner.identifier then
         id = try named_value(p, at)
     elsif k == scanner.kw_addr then
@@ -146,14 +143,15 @@ primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
             try complain(p, 101, opened, at)
         end if
         id = try combine(p, mark, header_node(kind, at))
-    elsif k == scanner.left_paren or k == scanner.left_bracket or k == scanner.kw_any or k == scanner.kw_ptr then
+    elsif k == scanner.left_paren or k == scanner.left_bracket then
         if not try enter_value(p, p.c[0].index) then
             id = try emit_leaf(p, syntax.k_error_expression, at)
             return
         end if
         if k == scanner.left_bracket then
             id = try array_value(p, at)
-        elsif take(p, scanner.left_paren) then
+        else
+            step(p)
             if peek(p, 0) == scanner.identifier and peek(p, 1) == scanner.colon then
                 id = try struct_value(p, at)
             elsif try all_of(p) then
@@ -166,21 +164,23 @@ primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
                 try close_list(p, at)
                 try refuse_index(p)
             end if
-        else
-            step(p)
-            step(p)
-            try push_id(p, try expression(p))
-            mut form: usize = syntax.k_pointer_conversion
-            if k == scanner.kw_any then
-                form = syntax.k_any_construction
-            end if
-            if try expect(p, scanner.right_paren, at) then
-                id = try finish_node(p, mark, at, header_node(form, at))
-            else
-                id = try combine(p, mark, header_node(form, at))
-            end if
         end if
         p.c[0] = ascend(p.c[0])
+    elsif k == scanner.kw_any or k == scanner.kw_ptr then
+        try enter_conversion(p)
+        step(p)
+        step(p)
+        try push_id(p, try expression(p))
+        mut form: usize = syntax.k_pointer_conversion
+        if k == scanner.kw_any then
+            form = syntax.k_any_construction
+        end if
+        if try expect(p, scanner.right_paren, at) then
+            id = try finish_node(p, mark, at, header_node(form, at))
+        else
+            id = try combine(p, mark, header_node(form, at))
+        end if
+        leave_conversion(p)
     else
         if k <> scanner.malformed_integer and k <> scanner.malformed_float and k <> scanner.unknown_bytes then
             try complain(p, 102, at, p.seq[p.c[0].index - 1])
@@ -191,3 +191,20 @@ primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
         id = try emit_leaf(p, syntax.k_error_expression, at)
     end if
 end primary
+
+
+--  Ada counts the type, but not the value of a conversion, against
+--  the grammar nesting limit. Bound that independent use of the stack
+--  as a workspace failure without emitting a spurious syntax report.
+enter_conversion: (p: header_state) -> none ! syntax.no_room =
+    mut c: cursor = p.c[0]
+    fail syntax.no_room when c.conversions >= 2 * nesting_limit
+    c.conversions = c.conversions + 1
+    p.c[0] = c
+end enter_conversion
+
+leave_conversion: (p: header_state) -> none =
+    mut c: cursor = p.c[0]
+    c.conversions = c.conversions - 1
+    p.c[0] = c
+end leave_conversion

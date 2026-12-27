@@ -11,6 +11,10 @@ from types import SimpleNamespace
 from array import array
 import sys
 
+# A labelled argument can cross eight Python routines per parser
+# descent. Leave room for all 128 descents and precedence climbing.
+sys.setrecursionlimit(4096)
+
 copy_bytes = bytes
 
 class Failure(Exception):

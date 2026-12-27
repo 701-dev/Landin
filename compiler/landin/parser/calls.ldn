@@ -197,6 +197,7 @@ call_value: (p: header_state, first: usize, callee: usize) -> (id: usize) ! synt
     mark: usize = p.top[0]
     at: scanner.token = p.seq[first]
     opener: usize = p.c[0].index
+    after: usize = past_pair(p, 0)
     mut item: syntax.node = header_node(syntax.k_call, at)
     item = continued_by(item, current(p), p.facts[opener])
     target: syntax.node = try syntax.element(p.store, p.tree[0], callee)
@@ -218,7 +219,25 @@ call_value: (p: header_state, first: usize, callee: usize) -> (id: usize) ! synt
         skip_pair(p)
     elsif try enter_value(p, first) then
         item.kind = try arguments(p, at, direct, assembly)
-        try close_list(p, at)
+        --  Even when depth refusal hides the next token, a known
+        --  matching closer still bounds the enclosing call.
+        if not take(p, scanner.right_paren) then
+            previous: scanner.token = p.seq[p.c[0].index - 1]
+            next: scanner.token = current(p)
+            if (previous.kind == scanner.text_literal or previous.kind == scanner.raw_literal) and (next.kind == scanner.text_literal or next.kind == scanner.raw_literal) then
+                try complain(p, 103, next, previous)
+            else
+                try complain(p, 103, gap(p), at)
+            end if
+            if opener + after > p.c[0].index + 1 then
+                mut resume: cursor = p.c[0]
+                resume.index = opener + after
+                p.c[0] = resume
+            else
+                resync_list(p)
+                _ = take(p, scanner.right_paren)
+            end if
+        end if
         if peek(p, 0) == scanner.kw_else then
             item.recovery = try call_recovery(p)
         end if

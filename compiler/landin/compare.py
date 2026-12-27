@@ -316,6 +316,91 @@ def headers():
     return [(f"header-{i}".encode(), data) for i, data in enumerate(cases)]
 
 
+def expressions():
+    cases = [
+        b"x: concept", b"x: concept = concept", b"x: t", b"mut x: ptr mut t",
+        b"public x := true", b"public mut x: u8 = 0xff", b"mut n := 0b110",
+        b'import a/b\nlink(section: "s", align: 8, keep) public mut x: u8 = a.start()',
+        b'public link(symbol: "y") x: u32 = 1', b"option size: usize = 2 * 4",
+        b"import a/b as lib\r\npublic x: lib.t = lib.make(1, count: 2)",
+        b"word: type = [sizeof usize]u8", b"aligned: type = [alignof usize]u8",
+        b"folded: type = [4 - 4]u16", b"x: [n * (m + 1)]t = [of zeroed]",
+        b"x: type = box(n + 1, 4, sizeof usize, -1, [5 - 1]t)",
+        b"x: type = box(t, m.width * 4, nested(t, 3 + 5))",
+        b"x: type = (low = 1 << (a | b) | high = 2 + 3 * n)",
+        b"x: type = layout(packed) struct flags: u3 at low + 1..high - 1 end x",
+        b"x is c (a: f(1) + 2, b: any(p), c: [1, 2], d: []mut t)",
+        b"extern(c) f: (a: [alignof u32 + 1]t) -> (b: [n - 1]t)",
+        b"x: type(t: type, fixed n: usize) = [n + 4]t",
+        b"x: (a: u8) -> (b: u8) = m.read",
+        b"x: a | b = a", b"x: any c = any(addr obj)",
+        b"x: u8 = 1\ny := x + 1\nz := y",
+    ]
+    values = [
+        b"a or b and c == d | e ^ f & g >> h + i * j",
+        b"(a or b) and not c", b"-~x *% -y +% z -% 2", b"not not true",
+        b"a << b + c >> d - e", b"a << (b >> c)", b"1 + 2 << 3 & 4 ^ 5 | 6",
+        b"a < b and c >= d or a <> b", b"(a < b) == (c > d)",
+        b"(a) + (b)", b"-(a + b)", b"try (f())", b"try try read()",
+        b"u8.max", b"m.t.field", b"items[i + 1].x[j].value",
+        b"a[low..high]", b"a[0..<lenof a]", b"a[1..3][0].x",
+        b"a[f(1)..<g(2) + 1]", b"addr p.x[i]", b"addr a[0..<n].b",
+        b"sizeof ptr mut u8", b"alignof [n + 1]m.t", b"offsetof m.t.field",
+        b"lenof a.b[0]", b"lenof ([1, 2])", b"lenof", b"offsetof(x)",
+        b"ptr(0)", b"any(p)", b"ptr mut u8(p)", b"[]u8(s)", b"[n + 1]u8(s)",
+        b"box(t)(value)", b"m.box(t)(v)", b"ptr box(t)(v)", b"any c(v)",
+        b"() -> none(f)", b"extern(c) () -> none(f)",
+        b"0", b"0o755", b"0xff_ff", b"0b1010", b"1.0e-3", b"0x1.fp2",
+        b"'a'", b'"abc"', b'"""\n    raw\n    """', b"true", b"false", b"uninit", b"zeroed",
+        b"[]", b"[1]", b"[a + b, f(), 2]", b"[3 of v]", b"[of -1]",
+        b"[1, 2, of zeroed]", b"[of]", b"[1, of]", b"[[1, 2], [3, 4]]",
+        b"(x: 1, y: (v: f()))", b"(x: 1, of zeroed)", b"(of: true)",
+        b"f()", b"m.f(x, y)", b"array[0].f(a)", b"table[i](x: 1)",
+        b"f(a + b, 2, label: m.value, v: other())", b"f(x: 1, y: false)",
+        b"m.point(x: 1, of zeroed)", b"f(of: 3)", b"f(t: ptr u8, u: []mut t)",
+        b"f(t: box(ptr u8, n * 2 - 1), u: m.t, n: 1 + 2, v: x[0])",
+        b"f(t: () -> none, v: any(p), w: ptr(0), y: any c, a: [2]u8)",
+        b"f(x: g(a: b), y: h() else zeroed)", b"f(x: box(2 + 3, m.t))",
+        b"f() else none", b"read() else 0", b"m.read(count: n) else n + 1",
+        b"f() else g() else h()", b"1 + (f() else 0) * 2", b"f() else (err) err end",
+        b"f(x: v) else (err) recover(err) end", b"f() else (err) end",
+        b'assembler.block("text", in x: u8 at general = y, out z: u8 at r0)',
+        b'assembler.block("text", inout a: t at general = x, out _ at flags)',
+        b"a\n- b", b"a\r\n  - b * c", b"a +\n b", b"a\n+ b",
+        b"f\n(1)", b"m.f\n (x: 1) else 0", b"a\n [i]", b"a\n [1..2]",
+        b"a\n [0].f\n (b\n - c)", b"f(\n a,\n b: c\n)", b"a -- line\n- 2",
+        # Refusals and their recovered children.
+        b"a < b <= c", b"a == b <> c", b"a < < b", b"a > > b", b"a >>",
+        b"a +", b"f(1 + )", b"a = b = c", b"a += b", b"a\n= b", b"f(x := 3)",
+        b"a[0", b"a[1..]", b"a[1..<3", b"a[]", b"a\n[]", b"a\n[1, 2]",
+        b"f()[0]", b"f().x", b"(x)[0]", b'"abc"[0]', b"addr f()", b"addr 1",
+        b"addr lenof x", b'lenof "abc"', b"sizeof(u8)", b"alignof(t)",
+        b"[n of x]", b"[1,]", b"(of 1)", b"t(of 1)", b"(a: 1,)",
+        b'f("a" "b")', b"f(1", b"f(1,)", b"f(a: 1, 2)", b"f(a: 1, of zeroed, b: 3)",
+        b"f(a: 1, of ptr t)", b"f(type: t)", b"f(x: )", b"f() else",
+        b"f() else (_) 1", b"f() else (err) 2", b"box(t)(a: 1)",
+        b'assembler.block("text", x)', b"3x", b"1.0x",
+    ]
+    cases.extend(b"x := " + value for value in values)
+    cases.extend(b"x := a " + op + b" b " + op + b" c" for op in
+                 b"* / % *% + - +% -% << >> & ^ | and or".split())
+    cases.extend([
+        b"x", b"x type = u8", b"a, b", b"a,: atom", b"x: type = distinct distinct u8",
+        b"x is c (a: b) through f g", b"x: u8 := 1", b"mut x = 1", b"x: t =",
+        b"x :=", b"a, b := f()", b"mut a, b: i32 = f()", b"a, b, c: t",
+        b"x := 1 +\ny := 2", b"x :=\ny: atom", b"x := 1 < 2 < 3\ny: t := f()",
+    ])
+    return [(f"expression-{i}".encode(), data) for i, data in enumerate(cases)]
+
+
+def expression_limits(depth):
+    pairs = [(b"(", b")"), (b"f(", b")"), (b"~", b""), (b"[", b"]"),
+             (b"a[", b"]"), (b"lenof ", b""), (b"f(x: ", b")"),
+             (b"ptr(", b")"), (b"a + ", b""), (b"a.", b""), (b"f() else ", b"")]
+    return [(f"nest-{depth}-{i}".encode(), b"x := " + left * depth + b"a" + right * depth)
+            for i, (left, right) in enumerate(pairs)]
+
+
 def frame(group):
     def size(n):
         return n.to_bytes(2, "big")
@@ -368,6 +453,9 @@ def compare(refine, reference, output):
         print(i, "matched", len(group), "snapshots", len(expected), "output bytes", flush=True)
 
     for name, prefix, group in [("headers", b"\xff\xfc", headers()),
+                                ("expressions", b"\xff\xfc", expressions()),
+                                *((f"nest-{n}", b"\xff\xfc", expression_limits(n))
+                                  for n in (127, 128, 129)),
                                 ("fragments", b"\xff\xfd", fragments()),
                                 ("preludes", b"\xff\xfe", preludes()),
                                 ("trees", b"\xff\xff", trees())]:

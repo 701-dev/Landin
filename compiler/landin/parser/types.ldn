@@ -139,6 +139,9 @@ type_inner: (p: header_state, owner: scanner.token, terminal: bool) -> (id: usiz
             try push_id(p, try expression(p))
         else
             try push_id(p, try missing_value(p, at))
+            if peek(p, 0) == scanner.malformed_integer or peek(p, 0) == scanner.malformed_float then
+                step(p)
+            end if
         end if
         if try expect(p, scanner.right_bracket, at) then
             try push_id(p, try read_type(p, owner, terminal))
