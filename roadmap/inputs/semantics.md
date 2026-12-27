@@ -260,9 +260,14 @@ below follow the dependencies between operations in that body.
   Only a value needs its complete layout. Even a zero-length array
   requires its element's layout. A pointer back to a named struct needs
   only the identity. A cycle of aliases has no such identity.
-- [Module folding](../../compiler/landin/checking/folding.ldn) and
-  array bounds use the same evaluator. A sign and a `u128` magnitude
-  preserve both endpoints of the wide integer range. The Ada probe
+- [Fixed counts](../../compiler/landin/checking/bounds.ldn) can be
+  needed before layout. They admit scalar measurements and follow
+  immutable module integers back to their initializers. An integer
+  initialized with `sizeof` of a struct is a valid module value, but
+  using its name as an array bound gets L0305 at that name.
+- [Module folding](../../compiler/landin/checking/folding.ldn) can
+  measure completed layouts. A sign and a `u128` magnitude preserve
+  both endpoints of the wide integer range. The Ada probe
   runs the checker, then uses its
   [folding package](../../compiler/landin/landin-stages-show_constants.adb)
   to read back integer and Boolean values.
@@ -271,7 +276,8 @@ This comparison starts after name resolution in one module, with
 explicit types. It covers declaration signatures, including return
 sources and concrete errors. It leaves expression inference and routine
 bodies, generic instances, evidence and flow to separate comparisons.
-It covers float storage but does not evaluate floating-point constants.
+A folded value alone cannot establish that the initializer has the
+required type. The pass covers float storage but does not evaluate floating-point constants.
 The small frames above supply one row per syntax node plus a sentinel.
 Neither the rows nor the numeric dump form a compiler interface.
 
@@ -284,7 +290,7 @@ with the following command. `--semantics-only` includes them too.
 python3 compiler/landin/compare.py --types-only "$refine" "$out/ada/reference" "$out/types"
 ```
 
-Each of 86 groups runs with Linux x86-64 and RV32 target facts.
+Each of 113 groups runs with Linux x86-64 and RV32 target facts.
 The host addresses the tables. Target byte counts, array lengths and
 alignment use `u64`. Placement checks a product before multiplying
 and checks padding against the remaining space before adding it.
@@ -298,13 +304,21 @@ and checks padding against the remaining space before adding it.
 | `overflow-usize` and `object64` | Only RV32 refuses 4,294,967,296 as a `usize`. Both refuse an array of 2⁶⁴ − 1 bytes followed by a byte. RV32 fails at the bound, Linux x86-64 at placement. |
 | `before-wrap` and `short-circuit` | Wrapping addition still needs operands that fit. A zero divisor on the right of a false conjunction still gets L0306. |
 
-At `4b4ae2f48` both repeatable Python translations and both Linux
+Review exposed three differences. A distinct type with a fixed array
+base cannot pass by value across a C signature, so a field of that
+distinct type fails with L0346 even though a direct array field can
+succeed. A fixed count cannot depend on aggregate layout, even through
+a chain of module bindings. A conversion of an out-of-range literal
+gets L0300 on the literal. For a computed operand such as `u8(255 + 1)`
+the same code points at the call.
+
+At `3b5351336` both repeatable Python translations and both Linux
 binaries (x86-64 and arm64 under QEMU) agreed byte for byte with Ada.
-Of 172 requests, 77 succeeded and 95 produced 111 diagnostics.
+Of 226 requests, 89 succeeded and 137 produced 153 diagnostics.
 The refusal records compare ordered codes and primary and related
-source spans. Seventeen groups changed with the target width.
+source spans. Twenty-two groups changed with the target width.
 The SHA-256 of the Ada outputs in driver order was
-`f7c8cc6095aa8475203887c6583ead28639d37d72e735d73f00c90792f7380ac`.
+`e901713bd24014f1bfdc55b9ccb1b4e7b8c454d5de7a8e88b8277c07a0d874c3`.
 
 The old translator refused an assignment to a record with a wide
 field. To repeat the refusal on the new sources, run
@@ -314,10 +328,10 @@ git show 29596aad0bf2:compiler/trial/translate.py > "$out/before.py"
 python3 -I -B "$out/before.py" compiler/landin/compare x86_64 > "$out/old.py"
 ```
 
-At `4b4ae2f48` the refusal took 0.91 seconds and 15,124 KiB peak RSS.
+At `3b5351336` the refusal took 0.92 seconds and 15,136 KiB peak RSS.
 The translator now checks each unsigned field at its declared width.
-It translated 71 files totalling 758,688 bytes in 1.01 seconds with
-16,908 KiB peak RSS. These are single GNU time observations on a shared
+It translated 72 files totalling 763,355 bytes in 1.02 seconds with
+16,768 KiB peak RSS. These are single GNU time observations on a shared
 Linux x86-64 host. They establish no native build budget.
 
 The translated comparison worked before the native build did. Copying

@@ -5373,13 +5373,13 @@ and diagnostics on 32-bit and 64-bit targets. Audit recursive aliases,
 overflow, packed fields and C layout against Ada.
 
 Done: The [declaration comparison](roadmap/inputs/semantics.md#types-layout-and-constant-evaluation)
-matched Ada on 86 groups at both widths, including 111 diagnostics.
-The probes caught incorrect atom storage and missing operand checks
-before wrapping. The translator now preserves wide record fields.
-Compiling the comparison exposed a scalar load of a two-limb field in
-Ada lowering. Struct copies now preserve both limbs even in nested
-fields. Both translations and both Linux binaries agree. Ada still
-runs every stage.
+matched Ada on 113 groups at both widths, including 153 diagnostics.
+The probes caught incorrect atom storage and unchecked operands before
+wrapping. Review corrected fixed counts that depended on layout,
+distinct array fields in C records and overflow sites in conversions.
+The translator now preserves wide record fields. Ada lowering now
+copies both limbs of a nested wide field after a scalar load failed.
+Both translations and both Linux binaries agree. Ada runs every stage.
 
 ### R37.24 — Expression and routine checking
 
