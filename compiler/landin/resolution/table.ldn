@@ -92,7 +92,7 @@ visible: (data: table, inside: usize, name: usize) -> (id: usize) =
 end visible
 
 --  Collection and lookup can report in different passes. Restore source
---  order, keeping equal sites in arrival order.
+--  order, breaking ties by code, then arrival order.
 problem: (w: walk, t: syntax.tree, item: syntax.node, code: usize, earlier: usize) -> none ! syntax.no_room =
     mut n: counts = w.used[0]
     fail syntax.no_room when n.reports >= lenof w.data.reports
