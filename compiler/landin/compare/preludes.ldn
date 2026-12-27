@@ -38,12 +38,12 @@ end cursor_controls
 
 --  A short workspace must leave the published prefix intact. Retry
 --  from the same descriptor and spelling table.
-attempt_prelude: (seq: []scanner.token, facts: []parser.line_fact, names: scanning.table, store: syntax.forest, t: syntax.tree, declarations: []mut usize, issues: []mut parser.report) -> (ok: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full =
+attempt_prelude: (seq: []scanner.token, facts: []parser.line_fact, names: scanning.table, store: syntax.forest, t: syntax.tree, declarations: []mut usize, issues: []mut parser.report) -> (ok: usize) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
     _ = try parser.prelude(seq, facts, names, store, t, declarations, issues)
     ok = 1
 end attempt_prelude
 
-parse_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.forest, count: usize, issues: []mut parser.report, prefix_only: bool) -> (reports: usize) ! syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | bad_input =
+parse_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.forest, count: usize, issues: []mut parser.report, prefix_only: bool) -> (reports: usize) ! syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
     mut tokens: [2048]scanner.token = zeroed
     mut spaces: [2048]scanner.space = zeroed
     mut faults: [128]scanner.fault = zeroed

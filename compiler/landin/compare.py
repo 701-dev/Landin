@@ -139,7 +139,9 @@ def fragments():
     cases = [b"import !=", b"import a/!=", b"import a (!=)", b"import a (b, !=",
              b"import a (b, c++\n", b"import a (\nb++\n", b"import a (b\nfn c (d)",
              b"import a (b ++ c", b"import a (b ! =", b"import a (b\n/ /",
-             b"import a (b\nfn c", b"import a (//)", b"import a (b\n++"]
+             b"import a (\nfn c (d)", b"import a (\nimpor x", b"import a (\nexter x",
+             b"import a (\npbulic x", b"import a (\nmutx x", b"import a (\nfixde x",
+             b"import a (\nimpor : atom", b"import a (\nimpor && x", b"import a (b\nfn c", b"import a (//)", b"import a (b\n++"]
     for gap in (b" ", b"\r\n"):
         for suffix in (b"!= c)", b"&& c)", b"|| c)", b"//", b"/*", b"++"):
             cases.append(b"import a (b" + gap + suffix)

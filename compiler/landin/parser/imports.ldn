@@ -48,10 +48,62 @@ report_span: (seq: []scanner.token, facts: []line_fact, c: cursor, reason: usize
             end if
         end if
     end if
-    if reason == open_selection and facts[i].starts <> 0 and here.name == fn_id and next.kind == scanner.identifier and seq[i + 2].kind == scanner.left_paren then
+    if reason == open_selection and facts[i - 1].starts <> 0 and previous.name == fn_id and here.kind == scanner.identifier and next.kind == scanner.left_paren then
+        where = previous
+    elsif reason == open_selection and facts[i].starts <> 0 and here.name == fn_id and next.kind == scanner.identifier and seq[i + 2].kind == scanner.left_paren then
         where = here
     end if
 end report_span
+
+--  Match the declaration keywords considered by Ada for a missing
+--  closer. The longest candidate is six bytes, so three rows fit here.
+near_keyword: (written: []u8, candidate: []u8) -> (yes: bool) ! scanning.full =
+    yes = false
+    mut bound: usize = lenof written / 3
+    if bound == 0 then
+        bound = 1
+    end if
+    return when lenof written > lenof candidate + bound or lenof candidate > lenof written + bound
+    mut rows: [21]usize = zeroed
+    distance: usize = try scanning.alignment_distance(written, candidate, rows)
+    yes = distance > 0 and distance <= bound and distance < lenof written and distance < lenof candidate
+end near_keyword
+
+--  For a keyword suggestion the leading word becomes the primary
+--  label and the gap's token replaces the opener as the secondary.
+selection_issue: (seq: []scanner.token, facts: []line_fact, names: scanning.table, issues: []mut report, c: cursor, opened: scanner.token, fn_id: usize) -> (next: cursor) ! syntax.no_room | scanning.absent | scanning.full =
+    standing: scanner.token = report_span(seq, facts, c, open_selection, fn_id)
+    --  A foreign spelling takes priority over a keyword suggestion.
+    mut ordinary: scanner.token = seq[c.index]
+    if ordinary.kind == scanner.end_of_input or facts[c.index].starts <> 0 then
+        ordinary = seq[c.index - 1]
+    end if
+    if standing.first <> ordinary.first or standing.limit <> ordinary.limit then
+        next = try record_issue(issues, c, open_selection, standing.first, standing.limit, opened.first, opened.limit)
+        return
+    end if
+    mut leading: usize = c.index
+    while facts[leading].starts == 0 do
+        dec leading
+    end while
+    word: scanner.token = seq[leading]
+    if word.kind == scanner.identifier and facts[leading + 1].starts == 0 then
+        following: usize = seq[leading + 1].kind
+        if following <> scanner.colon and following <> scanner.colon_equal and following <> scanner.equal and following <> scanner.compound_assign and following <> scanner.left_paren and following <> scanner.dot and following <> scanner.left_bracket then
+            written: []u8 = try scanning.spelling(names, word.name)
+            near_import: bool = try near_keyword(written, "import")
+            near_public: bool = try near_keyword(written, "public")
+            near_mut: bool = try near_keyword(written, "mut")
+            near_extern: bool = try near_keyword(written, "extern")
+            near_fixed: bool = try near_keyword(written, "fixed")
+            if near_import or near_public or near_mut or near_extern or near_fixed then
+                next = try record_issue(issues, c, open_selection, word.first, word.limit, standing.first, standing.limit)
+                return
+            end if
+        end if
+    end if
+    next = try record_issue(issues, c, open_selection, standing.first, standing.limit, opened.first, opened.limit)
+end selection_issue
 
 --  A missing name still produces a slot, anchored at the offending
 --  token (even EOF). Its diagnostic at EOF stands on the last
@@ -90,7 +142,7 @@ end parse_name
 --  Parse one header. Child ids go in the unused tail of the program's
 --  slot buffer. On a broken path retain already-built nodes in the
 --  postorder table, but attach no children to the error declaration.
-parse_import: (seq: []scanner.token, facts: []line_fact, issues: []mut report, taken: []mut u8, store: syntax.forest, t: syntax.tree, start: cursor, alias: usize, fn_id: usize, children: []mut usize) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree =
+parse_import: (seq: []scanner.token, facts: []line_fact, issues: []mut report, taken: []mut u8, store: syntax.forest, t: syntax.tree, start: cursor, alias: usize, fn_id: usize, children: []mut usize, names: scanning.table) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
     mut item: syntax.node = zeroed
     item.kind = syntax.k_import_declaration
     item.anchor = seq[start.index].first
@@ -167,8 +219,7 @@ parse_import: (seq: []scanner.token, facts: []line_fact, issues: []mut report, t
             if lookahead(seq, c, 0) == scanner.right_paren then
                 c = advance(seq, c)
             elsif c.index == before and c.reports == start.reports then
-                standing: scanner.token = report_span(seq, facts, c, open_selection, fn_id)
-                c = try record_issue(issues, c, open_selection, standing.first, standing.limit, here.first, here.limit)
+                c = try selection_issue(seq, facts, names, issues, c, here, fn_id)
             end if
         end if
     end if
@@ -179,7 +230,7 @@ end parse_import
 
 --  Begin with a fresh unpublished tree. Leave the first non-import
 --  token for declaration dispatch and the prefix ids in declarations.
-public prelude: (seq: []scanner.token, facts: []line_fact, names: scanning.table, store: syntax.forest, t: syntax.tree, declarations: []mut usize, issues: []mut report) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree | scanning.full =
+public prelude: (seq: []scanner.token, facts: []line_fact, names: scanning.table, store: syntax.forest, t: syntax.tree, declarations: []mut usize, issues: []mut report) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
     fail syntax.no_room when lenof facts < lenof seq
     --  Indexed by the reserved-word range through kw_zeroed.
     mut taken: [57]u8 = zeroed
@@ -191,7 +242,7 @@ public prelude: (seq: []scanner.token, facts: []line_fact, names: scanning.table
     while lookahead(seq, c, 0) == scanner.kw_import do
         i: usize = built.imports
         fail syntax.no_room when i >= capacity
-        part: parsed = try parse_import(seq, facts, issues, taken, store, built, c, alias, fn_id, declarations[i..<capacity])
+        part: parsed = try parse_import(seq, facts, issues, taken, store, built, c, alias, fn_id, declarations[i..<capacity], names)
         c = part.position
         built = part.built
         declarations[i] = built.nodes

@@ -137,3 +137,50 @@ public intern: (names: table, word: []u8) -> (id: usize) ! full =
     names.index[head] = id
     names.index[0] = id
 end intern
+
+--- Optimal string alignment distance in bytes. Inserting, deleting,
+--- replacing or swapping adjacent bytes costs one edit. No substring
+--- can be edited twice. Supply three rows of lenof right + 1 words,
+--- disjoint from both inputs. A shorter workspace reports full.
+public alignment_distance: (left: []u8, right: []u8, rows: []mut usize) -> (distance: usize) ! full =
+    fail full when lenof rows / 3 <= lenof right
+    stride: usize = lenof right + 1
+    mut previous: usize = 0
+    mut current: usize = stride
+    mut earlier: usize = stride * 2
+    mut j: usize = 0
+    while j < stride do
+        rows[j] = j
+        inc j
+    end while
+    mut i: usize = 0
+    while i < lenof left do
+        rows[current] = i + 1
+        j = 0
+        while j < lenof right do
+            mut best: usize = rows[previous + j]
+            if left[i] <> right[j] then
+                inc best
+            end if
+            if rows[previous + j + 1] < best then
+                best = rows[previous + j + 1] + 1
+            end if
+            if rows[current + j] < best then
+                best = rows[current + j] + 1
+            end if
+            if i > 0 and j > 0 and left[i] == right[j - 1] and left[i - 1] == right[j] then
+                if rows[earlier + j - 1] < best then
+                    best = rows[earlier + j - 1] + 1
+                end if
+            end if
+            rows[current + j + 1] = best
+            inc j
+        end while
+        reuse: usize = earlier
+        earlier = previous
+        previous = current
+        current = reuse
+        inc i
+    end while
+    distance = rows[previous + lenof right]
+end alignment_distance
