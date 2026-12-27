@@ -5167,14 +5167,15 @@ for byte against Ada on the positive, negative and diagnostic corpora,
 including malformed input, lexical faults, shifts and recovery.
 
 Done: The [comparison](roadmap/inputs/frontend.md#parsing-and-recovery)
-matched Ada on 3,793 fixture sources, 97 recovery probes and 1,463
+matched Ada on 3,793 fixture sources, 103 recovery probes and 1,463
 prefixes. Wider frames removed the token refusal. The parser preserves
 the next statement across a broken line and places a missing operand
 before trailing blanks. The 2,033 required files agree on 86,165 nodes,
 280 combined records and 35 line edits. Damaged conventions and a
-missing `is` no longer abort the comparison. Five mutation samples
-still differ on 212 of 7,500 comparisons (SR-4950). Ada still runs
-every stage.
+missing `is` no longer abort the comparison. Written conversions keep
+both argument lists across line breaks. Separate mutation and deletion
+samples still differ on 491 of 18,000 comparisons (SR-4950). Ada still
+runs every stage.
 
 ### R37.14 — Diagnostics and frontend parity
 

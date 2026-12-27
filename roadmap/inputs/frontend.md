@@ -624,7 +624,7 @@ named by the diagnostic matrix, which adds 33 more. The resulting
 records. Repairs changed eight primary locations. The line search
 offered 35 edits on 27 reports, ten exact. Both Python translations
 and both Linux binaries compare these files, 75 recovery probes and
-22 further cases of damaged declarations and line breaks.
+28 further cases of damaged declarations and line breaks.
 The probes include malformed bytes, adjacent shifts, incomplete
 expressions, CRLF and lone CR, imports with comments and both search
 limits. The two binaries also compare every remaining fixture source
@@ -644,6 +644,12 @@ The test now checks the convention and name first. The parser recovers
 the damaged annotation at the name. A stray `end` used as an assignment
 target no longer hides the following statements before a named closer.
 
+A direct call statement and a written conversion can start with the
+same name and parenthesised list. A second list, even on the next
+line, makes the first part of the type in `g(1)(2)`. A destructuring
+binding such as `(a, b) := pair()` instead begins a new statement.
+An isolated `[2]` on the following line has its own error node.
+
 Other malformed inputs can still differ in their recovered trees,
 reports or repairs. A separate x86-64 check used the 75 recovery
 probes and a sample of 150 negative fixtures smaller than 600 bytes
@@ -651,23 +657,25 @@ per seed, shuffled from sorted paths with Python's `random.Random`.
 One or two deletions, insertions, swaps, replacements or truncations
 per input produced 1,500 distinct buffers per seed. The first three
 samples informed the fixes. Seed 1 went from 112 differences at
-`d3de9b269` to 36 at `f6cae2493`. Seeds 2 and 3 had exposed three
-refusals at `cc5d23bec`. All five samples completed at `f6cae2493`,
-with 36, 49, 43, 41 and 43 differences for seeds 1 through 5.
+`d3de9b269` to 32 at `50a57ea00`. Seeds 2 and 3 had exposed three
+refusals at `cc5d23bec`. All eight samples completed at `50a57ea00`,
+with 32, 44, 40, 42, 39, 40, 33 and 53 differences for seeds 1
+through 6, 11 and 12 respectively.
 
-A separate sample deleted one piece at a time using the prefix
+A separate check deleted one piece at a time using the prefix
 splitting rule, drawing from 200 positive fixtures smaller than
-500 bytes with seed 7. Of 1,500 distinct buffers, 38 differed.
-Both parsers reported errors on every differing input in the six
-samples. [SR-4950](../register/SR-4950.md) gives examples for the
-frontend audit.
+500 bytes per seed. Seed 8 exposed the written conversion regression.
+Of 1,500 distinct buffers per seed, 39, 44, 45 and 40 differed for
+seeds 7 through 10 respectively. Both parsers reported errors on
+every differing input in the twelve samples at `50a57ea00`.
+[SR-4950](../register/SR-4950.md) gives examples for the frontend audit.
 
 Hashes cover each group's Ada output in batch order from the repository root.
 
 | Group | Files | Source bytes | Output bytes | SHA-256 |
 |---|---:|---:|---:|---|
 | Recovery | 75 | 3,842 | 40,696 | `9f3d37538fece64f934e5d22995b1db8fdfeee4470ad3abc66bed674f224b101` |
-| Damaged declarations and line breaks | 22 | 893 | 9,692 | `94d5090fcd24c117c1e686ac31ca01a651727f9fe8e09d8473a679112aa2666b` |
+| Damaged declarations and line breaks | 28 | 1,199 | 13,033 | `0ddf5023fc5e16097a7729f9e09db2fa3109528c66955e19b5febf2ed1712955` |
 | Prefixes | 1,463 | 1,125,661 | 8,445,487 | `fefb1c34736cc6c0b31b613c07da3b41689c48385fa54599231459d0a4c8ed3d` |
 | Positive, negative and diagnostic | 2,033 | 674,734 | 5,143,343 | `7052bf63e428b0cb2a4382a272dd18b87f843d192d8d6ace9f3cdb013e1d0c05` |
 | Remaining fixtures | 1,760 | 12,173,619 | 105,122,130 | `95c82ce487916ea68428cd71f54f71bf1ef6de1c927cef132fe548c2768d7599` |
