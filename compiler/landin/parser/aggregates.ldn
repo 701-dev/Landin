@@ -1,0 +1,117 @@
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Array elements keep written order. A repeated suffix goes before
+--  them in the slots, even though its node is built last.
+array_value: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    mut item: syntax.node = header_node(syntax.k_array_literal, opened)
+    step(p)
+    if take(p, scanner.right_bracket) then
+        item.kind = syntax.k_empty_slice_literal
+        id = try finish_node(p, mark, opened, item)
+        return
+    end if
+    while true do
+        of_word: bool = try word_is(p, "of")
+        if of_word and begins_value(peek(p, 1)) then
+            item = header_node(syntax.k_array_repetition, current(p))
+            step(p)
+            if p.top[0] == mark then
+                try push_id(p, 0)
+                try push_id(p, try expression(p))
+            else
+                item.kind = syntax.k_mixed_array_repetition
+                value: usize = try expression(p)
+                mut pos: usize = p.top[0]
+                try push_id(p, 0)
+                while pos > mark do
+                    p.stack[pos] = p.stack[pos - 1]
+                    dec pos
+                end while
+                p.stack[mark] = value
+            end if
+            break
+        end if
+        child: usize = try expression(p)
+        try push_id(p, child)
+        if try word_is(p, "of") then
+            count: syntax.node = try syntax.element(p.store, p.tree[0], child)
+            if p.top[0] <> mark + 1 or count.kind <> syntax.k_integer_literal then
+                try complain(p, 10, current(p), opened)
+                while peek(p, 0) <> scanner.end_of_input and peek(p, 0) <> scanner.right_bracket do
+                    if peek(p, 0) == scanner.left_bracket then
+                        skip_pair(p)
+                    else
+                        step(p)
+                    end if
+                end while
+                item.kind = syntax.k_error_expression
+            else
+                item = header_node(syntax.k_array_repetition, current(p))
+                step(p)
+                try push_id(p, try expression(p))
+            end if
+            break
+        end if
+        if not take(p, scanner.comma) then
+            break
+        end if
+    end while
+    if not try expect(p, scanner.right_bracket, opened) then
+        resync_list(p)
+        _ = take(p, scanner.right_bracket)
+    end if
+    id = try finish_node(p, mark, opened, item)
+end array_value
+
+all_of: (p: header_state) -> (yes: bool) ! scanning.full =
+    yes = try word_is(p, "of")
+    return when not yes
+    k: usize = peek(p, 1)
+    yes = begins_value(k) and precedence(binary_kind(k)) == 0
+end all_of
+
+struct_value: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    try push_id(p, 0)
+    try push_id(p, 0)
+    mut failed: bool = false
+    while true do
+        at: scanner.token = current(p)
+        if not take(p, scanner.identifier) then
+            try complain(p, 100, at, opened)
+            failed = true
+            break
+        end if
+        if not try expect(p, scanner.colon, at) then
+            failed = true
+            break
+        end if
+        base: usize = p.top[0]
+        try push_id(p, try expression(p))
+        try push_id(p, try combine(p, base, header_node(syntax.k_field_value, at)))
+        if not take(p, scanner.comma) then
+            break
+        end if
+        of_word: bool = try word_is(p, "of")
+        if of_word and begins_value(peek(p, 1)) then
+            step(p)
+            p.stack[mark] = try expression(p)
+            break
+        end if
+    end while
+    if not try expect(p, scanner.right_paren, opened) then
+        failed = true
+        resync_list(p)
+        _ = take(p, scanner.right_paren)
+    end if
+    if failed then
+        p.top[0] = mark
+        id = try finish_node(p, mark, opened, header_node(syntax.k_error_expression, opened))
+    else
+        id = try finish_node(p, mark, opened, header_node(syntax.k_struct_literal, opened))
+        try refuse_index(p)
+    end if
+end struct_value

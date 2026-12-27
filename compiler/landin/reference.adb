@@ -358,7 +358,7 @@ procedure Reference is
                begin
                   if K in X.Function_Declaration | X.Type_Declaration
                     | X.Concept_Declaration | X.Conformance_Declaration
-                    | X.Atom_Declaration
+                    | X.Atom_Declaration | X.Binding
                   then
                      Number (Boolean'Pos (X.Is_Public (Parsed, Id)));
                   end if;
@@ -375,20 +375,29 @@ procedure Reference is
                      for J in 1 .. X.Parameter_Count (Parsed, Id) loop
                         Number (Natural (X.Nth_Parameter (Parsed, Id, J)));
                      end loop;
+                  end if;
+                  if K in X.Parameter | X.Named_Return | X.Field
+                    | X.Binding
+                  then
+                     Number
+                       (Boolean'Pos (X.Shares_Declared_Type (Parsed, Id)));
+                     Number (Natural (X.Declared_Type (Parsed, Id)));
+                  end if;
+                  if K in X.Function_Declaration | X.Binding then
+                     declare
+                        A : constant X.Machine_Attributes :=
+                          X.Attributes (Parsed, Id);
+                     begin
+                        Location (A.Section);
+                        Location (A.Alignment);
+                        Location (A.Vector);
+                        Location (A.Region);
+                        Number (Boolean'Pos (A.Keep));
+                        Number (Boolean'Pos (A.Thread));
+                        Number (Boolean'Pos (A.Boot_Stage));
+                     end;
+                     Location (X.Link_Symbol_Span (Parsed, Id));
                      if K = X.Function_Declaration then
-                        declare
-                           A : constant X.Machine_Attributes :=
-                             X.Attributes (Parsed, Id);
-                        begin
-                           Location (A.Section);
-                           Location (A.Alignment);
-                           Location (A.Vector);
-                           Location (A.Region);
-                           Number (Boolean'Pos (A.Keep));
-                           Number (Boolean'Pos (A.Thread));
-                           Number (Boolean'Pos (A.Boot_Stage));
-                        end;
-                        Location (X.Link_Symbol_Span (Parsed, Id));
                         Number (X.Generic_Formal_Count (Parsed, Id));
                         for J in 1 .. X.Generic_Formal_Count (Parsed, Id) loop
                            Number
@@ -396,12 +405,32 @@ procedure Reference is
                         end loop;
                      end if;
                   end if;
-                  if K in X.Parameter | X.Named_Return | X.Field then
-                     Number
-                       (Boolean'Pos (X.Shares_Declared_Type (Parsed, Id)));
-                     Number (Natural (X.Declared_Type (Parsed, Id)));
+                  if K in X.Call | X.Labeled_Application | X.Element_Index
+                    | X.Multiply .. X.Logical_Or
+                  then
+                     Location (X.Continued_At (Parsed, Id));
                   end if;
                   case K is
+                     when X.Binding =>
+                        Number (Boolean'Pos (X.Is_Mutable (Parsed, Id)));
+                        Number (Natural (X.Value_Of (Parsed, Id)));
+                     when X.Call | X.Labeled_Application =>
+                        Number (Natural (X.Recovery_Of (Parsed, Id)));
+                        Number (X.Argument_Count (Parsed, Id));
+                        for J in 1 .. X.Argument_Count (Parsed, Id) loop
+                           Number (Natural (X.Nth_Argument (Parsed, Id, J)));
+                        end loop;
+                     when X.Recovery_Clause =>
+                        Number (Boolean'Pos (X.Ignores_Failure (Parsed, Id)));
+                        Number (Natural (X.Else_Body (Parsed, Id)));
+                     when X.Call_Argument =>
+                        Number (Boolean'Pos (X.Is_Fill_Argument (Parsed, Id)));
+                        Number
+                          (Natural (X.Expression_Projection (Parsed, Id)));
+                        Number (Natural (X.Type_Projection (Parsed, Id)));
+                     when X.Assembly_Operand =>
+                        Number (X.Operand_Direction'Pos
+                          (X.Direction_Of (Parsed, Id)));
                      when X.Parameter =>
                         Number (X.Parameter_Convention'Pos
                           (X.Convention_Of (Parsed, Id)));

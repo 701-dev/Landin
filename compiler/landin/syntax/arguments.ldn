@@ -1,0 +1,64 @@
+--  A labelled application keeps a single RHS. Resolution chooses
+--  between the two syntactic readings without re-parsing tokens.
+public expression_projection: (store: forest, t: tree, id: usize) -> (value: usize) ! invalid_tree =
+    wrapper: node = try element(store, t, id)
+    fail invalid_tree when wrapper.kind <> k_call_argument
+    value = try slot(store, t, id, 1)
+    item: node = try element(store, t, value)
+    if item.kind < k_if_statement or item.kind > k_logical_or then
+        value = 0
+    end if
+end expression_projection
+
+name_path: (store: forest, t: tree, id: usize) -> (yes: bool) ! invalid_tree =
+    mut part: usize = id
+    mut item: node = try element(store, t, part)
+    while item.kind == k_member_selection do
+        part = try slot(store, t, part, 1)
+        item = try element(store, t, part)
+    end while
+    yes = item.kind == k_name_reference
+end name_path
+
+fixed_operand: (store: forest, t: tree, id: usize) -> (yes: bool) ! invalid_tree =
+    item: node = try element(store, t, id)
+    k: usize = item.kind
+    yes = k == k_integer_literal or k == k_name_reference
+    if k == k_negation then
+        yes = try fixed_operand(store, t, try slot(store, t, id, 1))
+    elsif k == k_multiply or k == k_divide or k == k_remainder or k == k_add or k == k_subtract then
+        yes = try fixed_operand(store, t, try slot(store, t, id, 1))
+        return when not yes
+        yes = try fixed_operand(store, t, try slot(store, t, id, 2))
+    end if
+end fixed_operand
+
+possible_type: (store: forest, t: tree, id: usize) -> (yes: bool) ! invalid_tree =
+    item: node = try element(store, t, id)
+    yes = item.kind >= k_error_type and item.kind <= k_function_type
+    return when yes
+    if item.kind <> k_call then
+        yes = try name_path(store, t, id)
+        return
+    end if
+    return when item.recovery <> 0
+    return when not try name_path(store, t, try slot(store, t, id, 1))
+    mut i: usize = 2
+    while i <= item.slots do
+        arg: usize = try slot(store, t, id, i)
+        if not try possible_type(store, t, arg) then
+            return when not try fixed_operand(store, t, arg)
+        end if
+        inc i
+    end while
+    yes = true
+end possible_type
+
+public type_projection: (store: forest, t: tree, id: usize) -> (value: usize) ! invalid_tree =
+    wrapper: node = try element(store, t, id)
+    fail invalid_tree when wrapper.kind <> k_call_argument
+    value = try slot(store, t, id, 1)
+    if not try possible_type(store, t, value) then
+        value = 0
+    end if
+end type_projection

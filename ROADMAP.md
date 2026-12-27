@@ -5368,7 +5368,7 @@ Batch 89's push gate passed in run `52127157609`.
 
 ### R37.17 — Expressions and bindings
 
-Status: planned
+Status: complete
 Depends on: R37.16
 
 Read expressions, places, calls and bindings. Connect expression bounds
@@ -5378,6 +5378,15 @@ clauses beside the ordinary slots and the evidence for line decisions.
 Exit evidence: compare trees, links and reports against Ada on complete
 bindings with precedence, shifts, selectors, slices, literals, labelled
 arguments, expression recovery and line continuations.
+
+Done: The [expression comparison](roadmap/inputs/frontend.md#expressions-and-bindings)
+matched Ada across 252 files, 8,481 nodes and 84 ordered reports. It
+distinguishes a binding of type `concept` from a damaged declaration,
+keeps routine heads out of linked and ordinary bindings, and preserves call closers on
+depth refusal and labels on touching operators. The translator now
+recognizes word records declared in later files and gives nested
+labelled calls enough frames to reach the parser limit. Ada still runs
+every stage.
 
 ### R37.18 — Routine bodies and module composition
 

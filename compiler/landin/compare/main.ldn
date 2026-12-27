@@ -2,6 +2,7 @@
 --  length-prefixed byte strings. All lengths are big-endian u16.
 --  Prefix the batch with 65535 for constructions or 65534 for preludes.
 --  Use 65533 for one damaged import followed by an arbitrary suffix.
+--  Use 65532 for complete declaration and expression comparisons.
 import compiler/landin/syntax
 import compiler/landin/sources
 import compiler/landin/scanner

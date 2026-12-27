@@ -48,6 +48,10 @@ public node: type = struct
     site: usize
     unsafe_region: usize
     recovery: usize
+    fill: usize
+    direction: usize
+    continued: usize
+    continued_end: usize
     unsound: usize
     link: usize
     slots: usize

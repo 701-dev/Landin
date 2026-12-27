@@ -1,8 +1,8 @@
 # Comparing frontend stages
 
 The [Landin source table](../../compiler/landin/sources/sources.ldn),
-scanner, syntax table, imports and declaration headers have direct
-comparisons with Ada.
+scanner, syntax table, imports, declaration headers, expressions and
+bindings have direct comparisons with Ada.
 Ada still handles every file passed to `refine`.
 
 ## Where to compare
@@ -384,9 +384,9 @@ The [declarations](../../compiler/landin/parser/declarations.ldn) cover
 atoms, aliases, distinct types, encoded and ordinary unions, structs,
 variants, concepts, conformances and bodyless C routines. The
 [type parser](../../compiler/landin/parser/types.ldn) also reads function
-types, including machine conventions. Bounds and values here use names
-or literals. General expressions, bindings, bodies, module composition
-and full recovery still have their own comparisons.
+types, including machine conventions. The header corpus uses
+names or literals for bounds and values. The expression corpus below
+exercises the same entry point with compound expressions.
 
 A header of 65,532 selects `headers.in`. After the prelude facts and
 ordered reports, each node contributes one line before the canonical
@@ -411,9 +411,8 @@ first union members, duplicate link annotations, missing values, shared
 formals, misplaced modes, mismatched closers and a declaration after an
 unfinished bound. Other token deletions and substitutions can still
 change the first report or the recovered tree. R37.13 compares full
-recovery. When adding bindings in R37.17, revisit bare names without
-`is`, which the header parser refuses, and extend bounds to expressions
-such as `[sizeof usize]u8`, `[alignof usize]u8` and `[4 - 4]u16`.
+recovery. The binding comparison below includes bare names without
+`is` and bounds containing measurements and subtraction.
 
 ### Bootstrapping the headers
 
@@ -434,5 +433,77 @@ Single GNU time observations with Python 3.14.7 on Linux x86-64 gave
 Both Python translations, native Linux x86-64 and Linux arm64 under
 QEMU matched Ada on the headers and all earlier comparisons. The stream
 trial rebuilt identical binaries per target. Neither native machine's
-budget is established. Rerun the comparison before adding expressions
-and bindings. Build Ada before the reference project in a new checkout.
+budget is established. Build Ada before the reference project in a new checkout.
+
+## Expressions and bindings
+
+The [binding parser](../../compiler/landin/parser/bindings.ldn) writes a
+type slot and a value slot. Either can be absent. In `x: concept` the
+type is named `concept`. A following `(` instead starts recovery for a
+concept declaration missing `type =`. At module scope a signature after
+`name:` can be a binding when the initializer is a name ending its line,
+possibly qualified, and the next line does not start with `end`.
+Other routine heads await R37.18.
+
+The [expression parser](../../compiler/landin/parser/expressions.ldn)
+climbs the binary precedence levels. An encoded union starts above
+bitwise OR so that `|` separates members. Parentheses restart the climb
+at the lowest level. A leading minus can continue the previous line.
+The resulting node retains the operator span. Calls and element indices
+retain a leading opener the same way. A slice does not.
+
+A [call](../../compiler/landin/parser/calls.ldn) keeps its callee and
+arguments in ordinary slots. The first label causes earlier positional
+arguments to acquire wrappers too. Each wrapper points to one right-hand
+side. The [two projections](../../compiler/landin/syntax/arguments.ldn)
+say which of the expression and type readings remain possible. A
+recovery clause has a separate link on both forms of call. Its block
+holds the fallback value or an empty slot for `else none`. Named
+handlers here can be empty or contain a final expression. R37.18 adds
+statements, control expressions, function values and the choice between
+a handler and an enclosing arm.
+
+The comparison uses the same 65,532 header as the declarations. It
+compares public and mutable flags, shared types, binding values, link
+attributes, argument ids, fills, both projections, operand directions,
+recovery links and bodies, and continuation spans after releasing the
+scanner storage. The short-workspace control retries a call with room
+for its arguments after exhausting the slots at the callee.
+
+| Batch | Files | Nodes | Reports | Bytes | SHA-256 of the Ada output |
+|---|---:|---:|---:|---:|---|
+| `expressions` | 219 | 1,482 | 74 | 77,416 | `84639e367cb503df983dbe5c9cb07ebb20ed2aa0f87bce349d7e2c3f2b92a35c` |
+| `nest-127` | 11 | 2,319 | 0 | 124,480 | `9a09cb0362eeab75524c16c4547a05c5a06ec91f027d03cadf01ead58c6f0711` |
+| `nest-128` | 11 | 2,337 | 0 | 125,489 | `207977a79a4828d30046bcfd8f561c4a781be47b519da86e942c5d59995db7a9` |
+| `nest-129` | 11 | 2,343 | 10 | 136,516 | `2140a1e1ffd972560bbc926bb998b4699759f9ba9eeae2157dee737619cd189e` |
+
+The nesting batches repeat each shape below, at and above 128. Ada
+does not count the value in `ptr(value)` as another descent. The
+parallel parser bounds conversion nesting separately at 256 and returns
+`no_room` beyond that. A refused nested call can still have a known
+closing parenthesis. Using that position on the way out fixed the
+extents of all its enclosing calls. The damaged inputs here exercise
+specific recoveries. Other mutations, including a scanner fault with
+additional damage, can still give different reports or trees. R37.13
+compares recovery across the corpus.
+
+### Bootstrapping expressions
+
+The comparison reproduced all five earlier digests before extending
+the closure. At `b530e2cf8` the translator reads 30 files totalling
+247,668 bytes, with no target conditional. Use
+`git show 316bec4a45e0:compiler/trial/translate.py > "$out/before.py"`
+in the recipe above to reproduce the refusal. In `argument_rhs`,
+`c.argument = 1` updates a record declared in a later file. The
+translator now collects record shapes throughout the module before
+translating routine bodies. Nested labelled calls in `expression_limits`
+also exhausted Python's recursion limit before reaching Landin's.
+The generated program allows 4,096 Python frames. Single GNU time
+observations with Python 3.14.7 on Linux x86-64 gave 0.16 s and
+13,820 KiB peak RSS to the refusal, then 0.35 s and 14,108 KiB to
+translate the closure.
+
+Both translations, native Linux x86-64 and Linux arm64 under QEMU
+matched Ada. The stream trial rebuilt identical binaries per target.
+Neither native machine's budget is established. Rerun the comparison
+before extending the closure to routine bodies.

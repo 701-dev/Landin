@@ -1,0 +1,250 @@
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Inside a labelled RHS even the positional arguments of a nested
+--  application can be types. Restore that context before the next slot.
+argument_rhs: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mut c: cursor = p.c[0]
+    prior: usize = c.argument
+    c.argument = 1
+    p.c[0] = c
+    if argument_type(p) then
+        id = try type_atom(p, current(p))
+    else
+        id = try expression(p)
+    end if
+    c = p.c[0]
+    c.argument = prior
+    p.c[0] = c
+end argument_rhs
+
+--  Only the first label makes the call a neutral application. Wrap
+--  already read operands at this point, preserving postorder ids.
+wrap_arguments: (p: header_state, first: usize) -> none ! syntax.no_room | syntax.invalid_tree =
+    mut i: usize = first
+    stop: usize = p.top[0]
+    while i < stop do
+        child: usize = p.stack[i]
+        value: syntax.node = try syntax.element(p.store, p.tree[0], child)
+        try push_id(p, child)
+        p.stack[i] = try combine(p, stop, header_node(syntax.k_call_argument, anchor_of(value)))
+        inc i
+    end while
+end wrap_arguments
+
+assembly_operand: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    start: scanner.token = current(p)
+    step(p)
+    at: scanner.token = current(p)
+    mut item: syntax.node = header_node(syntax.k_assembly_operand, at)
+    if start.kind == scanner.identifier then
+        item.direction = 1
+    elsif start.kind == scanner.kw_inout then
+        item.direction = 2
+    end if
+    if item.direction == 1 and take(p, scanner.underscore) then
+        try push_id(p, 0)
+    else
+        _ = try declared_name(p)
+        if try expect(p, scanner.colon, start) then
+            try push_id(p, try type_atom(p, at))
+        else
+            try push_id(p, try emit_leaf(p, syntax.k_error_type, gap(p)))
+        end if
+    end if
+    if try word_is(p, "at") then
+        step(p)
+        try push_id(p, try emit_leaf(p, syntax.k_register_name, try declared_name(p)))
+    else
+        try complain(p, 103, gap(p), start)
+        try push_id(p, try emit_leaf(p, syntax.k_error_expression, current(p)))
+    end if
+    if item.direction == 1 then
+        try push_id(p, 0)
+    elsif try expect(p, scanner.equal, start) then
+        try push_id(p, try expression(p))
+    else
+        try push_id(p, try emit_leaf(p, syntax.k_error_expression, current(p)))
+    end if
+    id = try finish_node(p, mark, start, item)
+end assembly_operand
+
+arguments: (p: header_state, start: scanner.token, direct: bool, assembly: bool) -> (kind: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    kind = syntax.k_call
+    first: usize = p.top[0]
+    return when peek(p, 0) == scanner.right_paren
+    mut filled: bool = false
+    mut operands: bool = false
+    while true do
+        before: usize = p.c[0].index
+        at: scanner.token = current(p)
+        if filled then
+            try complain(p, 103, at, start)
+        end if
+        of_word: bool = try word_is(p, "of")
+        out_word: bool = try word_is(p, "out")
+        named: bool = kind == syntax.k_labeled_application
+        fill: bool = direct and named and of_word and begins_value(peek(p, 1))
+        output: bool = out_word and (peek(p, 1) == scanner.identifier or peek(p, 1) == scanner.underscore)
+        if not named and (output or at.kind == scanner.kw_in or at.kind == scanner.kw_inout) then
+            if p.top[0] == first then
+                try complain(p, 103, at, start)
+            end if
+            operands = true
+            try push_id(p, try assembly_operand(p))
+        elsif operands then
+            try complain(p, 103, at, start)
+            try push_id(p, try expression(p))
+        elsif at.kind == scanner.identifier and (peek(p, 1) == scanner.colon or fill) then
+            if not named then
+                try wrap_arguments(p, first)
+                kind = syntax.k_labeled_application
+            end if
+            step(p)
+            mut item: syntax.node = header_node(syntax.k_call_argument, at)
+            if fill then
+                item.fill = 1
+                filled = true
+            else
+                step(p)
+            end if
+            mark: usize = p.top[0]
+            rhs: usize = try argument_rhs(p)
+            try push_id(p, rhs)
+            wrapper: usize = try combine(p, mark, item)
+            if fill and try syntax.expression_projection(p.store, p.tree[0], wrapper) == 0 then
+                value: syntax.node = try syntax.element(p.store, p.tree[0], rhs)
+                mut span: scanner.token = at
+                span.first = value.first
+                span.limit = value.limit
+                try complain(p, 102, span, at)
+            end if
+            try push_id(p, wrapper)
+        else
+            base: usize = p.top[0]
+            reserved: bool = at.kind >= scanner.kw_addr and at.kind <= scanner.kw_zeroed and peek(p, 1) == scanner.colon
+            if reserved then
+                try complain(p, 100, at, at)
+                step(p)
+                step(p)
+            end if
+            if reserved or p.c[0].argument <> 0 then
+                try push_id(p, try argument_rhs(p))
+            else
+                try push_id(p, try expression(p))
+            end if
+            if named then
+                if not reserved and not filled then
+                    try complain(p, 112, at, at)
+                end if
+                mut anonymous: syntax.node = header_node(syntax.k_call_argument, at)
+                anonymous.name = 0
+                try push_id(p, try combine(p, base, anonymous))
+            elsif assembly and base == first + 1 then
+                try complain(p, 696, at, start)
+            end if
+        end if
+        return when p.c[0].index == before or not take(p, scanner.comma)
+    end while
+end arguments
+
+--  Keep the block and its recovery clause off the ordinary argument
+--  stack. A named handler here has only a final expression or no value.
+call_recovery: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    at: scanner.token = current(p)
+    step(p)
+    mut clause: syntax.node = header_node(syntax.k_recovery_clause, at)
+    if peek(p, 0) == scanner.left_paren and peek(p, 1) == scanner.underscore and peek(p, 2) == scanner.right_paren then
+        mut discard: scanner.token = current(p)
+        discard.limit = p.seq[p.c[0].index + 2].limit
+        try complain(p, 100, discard, at)
+        skip_pair(p)
+    end if
+    mut opened: scanner.token = at
+    if peek(p, 0) == scanner.kw_none then
+        opened = current(p)
+        step(p)
+        clause.fill = 1
+        try push_id(p, 0)
+    elsif peek(p, 0) == scanner.left_paren and peek(p, 1) == scanner.identifier and peek(p, 2) == scanner.right_paren then
+        clause.name = p.seq[p.c[0].index + 1].name
+        skip_pair(p)
+        opened = current(p)
+        opened.limit = opened.first
+        if peek(p, 0) == scanner.kw_end or peek(p, 0) == scanner.end_of_input then
+            try push_id(p, 0)
+        else
+            try push_id(p, try expression(p))
+        end if
+    else
+        try push_id(p, try expression(p))
+    end if
+    block: syntax.node = header_node(syntax.k_block, opened)
+    if clause.name <> 0 and peek(p, 0) == scanner.kw_end and p.stack[mark] == 0 then
+        opened.first = after_previous(p.seq, p.c[0])
+    end if
+    try push_id(p, try finish_node(p, mark, opened, block))
+    if clause.name <> 0 and not take(p, scanner.kw_end) then
+        try complain(p, 104, gap(p), at)
+    end if
+    id = try finish_node(p, mark, at, clause)
+end call_recovery
+
+call_value: (p: header_state, first: usize, callee: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    at: scanner.token = p.seq[first]
+    opener: usize = p.c[0].index
+    after: usize = past_pair(p, 0)
+    mut item: syntax.node = header_node(syntax.k_call, at)
+    item = continued_by(item, current(p), p.facts[opener])
+    target: syntax.node = try syntax.element(p.store, p.tree[0], callee)
+    direct: bool = target.kind == syntax.k_name_reference or target.kind == syntax.k_member_selection
+    mut assembly: bool = false
+    if target.kind == syntax.k_member_selection and opener == first + 3 then
+        module_id: usize = try scanning.intern(p.names, "assembler")
+        block_id: usize = try scanning.intern(p.names, "block")
+        assembly = at.name == module_id and target.name == block_id
+    end if
+    try push_id(p, callee)
+    step(p)
+    if direct and try all_of(p) then
+        try complain(p, 10, at, at)
+        item.kind = syntax.k_error_expression
+        mut c: cursor = p.c[0]
+        c.index = opener
+        p.c[0] = c
+        skip_pair(p)
+    elsif try enter_value(p, first) then
+        item.kind = try arguments(p, at, direct, assembly)
+        --  Even when depth refusal hides the next token, a known
+        --  matching closer still bounds the enclosing call.
+        if not take(p, scanner.right_paren) then
+            previous: scanner.token = p.seq[p.c[0].index - 1]
+            next: scanner.token = current(p)
+            if (previous.kind == scanner.text_literal or previous.kind == scanner.raw_literal) and (next.kind == scanner.text_literal or next.kind == scanner.raw_literal) then
+                try complain(p, 103, next, previous)
+            else
+                try complain(p, 103, gap(p), at)
+            end if
+            if opener + after > p.c[0].index + 1 then
+                mut resume: cursor = p.c[0]
+                resume.index = opener + after
+                p.c[0] = resume
+            else
+                resync_list(p)
+                _ = take(p, scanner.right_paren)
+            end if
+        end if
+        if peek(p, 0) == scanner.kw_else then
+            item.recovery = try call_recovery(p)
+        end if
+        p.c[0] = ascend(p.c[0])
+    else
+        item.kind = syntax.k_error_expression
+    end if
+    id = try finish_node(p, mark, at, item)
+    try call_boundary(p)
+end call_value

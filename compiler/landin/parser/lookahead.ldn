@@ -1,0 +1,185 @@
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Return the distance past a matched pair, zero for an open one.
+past_pair: (p: header_state, start: usize) -> (distance: usize) =
+    open: usize = peek(p, start)
+    mut close: usize = scanner.right_paren
+    if open == scanner.left_bracket then
+        close = scanner.right_bracket
+    end if
+    distance = 0
+    mut depth: usize = 1
+    mut i: usize = start + 1
+    while depth > 0 do
+        k: usize = peek(p, i)
+        return when k == scanner.end_of_input
+        if k == open then
+            inc depth
+        elsif k == close then
+            dec depth
+        end if
+        inc i
+    end while
+    distance = i
+end past_pair
+
+word_ahead: (p: header_state, distance: usize, word: []u8) -> (yes: bool) ! scanning.full =
+    yes = false
+    return when peek(p, distance) <> scanner.identifier
+    id: usize = try scanning.intern(p.names, word)
+    yes = p.seq[p.c[0].index + distance].name == id
+end word_ahead
+
+begins_type: (k: usize) -> (yes: bool) =
+    yes = k == scanner.identifier or k == scanner.kw_ptr or k == scanner.kw_any or k == scanner.left_bracket or k == scanner.left_paren or k == scanner.kw_extern
+end begins_type
+
+argument_type: (p: header_state) -> (yes: bool) =
+    k: usize = peek(p, 0)
+    yes = k == scanner.kw_extern or signature_ahead(p)
+    if k == scanner.kw_ptr or k == scanner.kw_any then
+        yes = peek(p, 1) <> scanner.left_paren
+    elsif k == scanner.left_bracket then
+        i: usize = past_pair(p, 0)
+        yes = i > 0 and (begins_type(peek(p, i)) or peek(p, i) == scanner.kw_mut)
+    end if
+end argument_type
+
+--  In a type application a lone name stays a type reference. Look
+--  only for arithmetic outside nested applications and bounds.
+fixed_actual: (p: header_state) -> (yes: bool) ! scanning.full =
+    k: usize = peek(p, 0)
+    yes = k == scanner.minus or k == scanner.kw_sizeof or k == scanner.kw_alignof
+    return when yes or (k <> scanner.identifier and k <> scanner.integer_literal)
+    if peek(p, 1) == scanner.dot then
+        yes = try word_is(p, "compiler")
+        return when yes
+    end if
+    mut i: usize = 0
+    while true do
+        token_kind: usize = peek(p, i)
+        return when token_kind == scanner.comma or token_kind == scanner.right_paren or token_kind == scanner.right_bracket or token_kind == scanner.end_of_input
+        if token_kind == scanner.left_paren or token_kind == scanner.left_bracket then
+            i = past_pair(p, i)
+            return when i == 0
+        else
+            yes = token_kind == scanner.plus or token_kind == scanner.minus or token_kind == scanner.star or token_kind == scanner.slash or token_kind == scanner.percent
+            return when yes
+            inc i
+        end if
+    end while
+end fixed_actual
+
+conformance_ahead: (p: header_state) -> (yes: bool) ! scanning.full =
+    yes = false
+    mut i: usize = 1
+    while true do
+        k: usize = peek(p, i)
+        return when k == scanner.end_of_input or k == scanner.colon or k == scanner.colon_equal or k == scanner.equal or k == scanner.right_paren
+        if k == scanner.left_paren or k == scanner.left_bracket then
+            i = past_pair(p, i)
+            return when i == 0
+        else
+            yes = try word_ahead(p, i, "is")
+            return when yes
+            inc i
+        end if
+    end while
+end conformance_ahead
+
+--  A conversion can have two parenthesized lists. The first is then
+--  part of the type. Leave a line-leading destructuring head alone.
+two_lists: (p: header_state, i: usize) -> (yes: bool) =
+    yes = false
+    return when peek(p, i) <> scanner.left_paren
+    after: usize = past_pair(p, i)
+    return when after == 0 or peek(p, after) <> scanner.left_paren
+    last: usize = past_pair(p, after)
+    yes = last == 0 or peek(p, last) <> scanner.colon_equal
+end two_lists
+
+conversion_ahead: (p: header_state) -> (yes: bool) ! scanning.full =
+    k: usize = peek(p, 0)
+    yes = k == scanner.kw_extern or signature_ahead(p)
+    if k == scanner.kw_ptr or k == scanner.kw_any then
+        yes = peek(p, 1) <> scanner.left_paren
+        if not yes and k == scanner.kw_ptr then
+            yes = peek(p, past_pair(p, 1)) == scanner.minus_greater
+        end if
+    elsif k == scanner.identifier then
+        mut i: usize = 1
+        while peek(p, i) == scanner.dot and peek(p, i + 1) == scanner.identifier do
+            i = i + 2
+        end while
+        yes = two_lists(p, i)
+    elsif k == scanner.left_bracket then
+        after: usize = past_pair(p, 0)
+        return when after == 0 or p.facts[p.c[0].index + after].starts <> 0
+        return when not begins_type(peek(p, after)) and peek(p, after) <> scanner.kw_mut
+        mut j: usize = after
+        if peek(p, j) == scanner.kw_mut then
+            inc j
+        end if
+        if peek(p, j) == scanner.identifier then
+            inc j
+            mut indexed: bool = false
+            while true do
+                if peek(p, j) == scanner.dot and peek(p, j + 1) == scanner.identifier then
+                    j = j + 2
+                elsif peek(p, j) == scanner.left_bracket then
+                    indexed = true
+                    j = past_pair(p, j)
+                    return when j == 0
+                else
+                    break
+                end if
+            end while
+            return when peek(p, j) == scanner.colon or peek(p, j) == scanner.colon_equal or peek(p, j) == scanner.equal or (indexed and peek(p, j) == scanner.left_paren)
+        end if
+        j = 1
+        while j + 1 < after do
+            return when peek(p, j) == scanner.comma
+            of_word: bool = try word_ahead(p, j, "of")
+            return when of_word
+            if peek(p, j) == scanner.left_bracket or peek(p, j) == scanner.left_paren then
+                j = past_pair(p, j)
+                return when j == 0
+            else
+                inc j
+            end if
+        end while
+        yes = true
+    end if
+end conversion_ahead
+
+--  At module scope a signature opens a routine except when the
+--  initializer is a name (possibly qualified) ending its line. A
+--  following end still belongs to the routine.
+function_binding: (p: header_state) -> (yes: bool) =
+    yes = false
+    mut i: usize = past_pair(p, 2)
+    return when i == 0
+    mut depth: usize = 0
+    while peek(p, i) <> scanner.end_of_input do
+        return when p.facts[p.c[0].index + i].starts <> 0
+        k: usize = peek(p, i)
+        if k == scanner.left_paren or k == scanner.left_bracket then
+            inc depth
+        elsif k == scanner.right_paren or k == scanner.right_bracket then
+            return when depth == 0
+            dec depth
+        elsif depth == 0 and k == scanner.equal then
+            inc i
+            return when peek(p, i) <> scanner.identifier or p.facts[p.c[0].index + i].starts <> 0
+            inc i
+            while peek(p, i) == scanner.dot and p.facts[p.c[0].index + i].starts == 0 and peek(p, i + 1) == scanner.identifier do
+                i = i + 2
+            end while
+            yes = peek(p, i) == scanner.end_of_input or (p.facts[p.c[0].index + i].starts <> 0 and peek(p, i) <> scanner.kw_end)
+            return
+        end if
+        inc i
+    end while
+end function_binding
