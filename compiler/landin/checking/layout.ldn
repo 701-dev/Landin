@@ -169,6 +169,7 @@ variant: (w: table, body: usize, field: usize) -> (r: row) ! syntax.no_room | un
     return when r.progress == 3
     if r.extent > ceiling(w) - r.alignment - padding(r.extent, r.alignment) then
         try report(w, 300, body, 0, false, false)
+        r.oversized = 1
         r.progress = 3
         return
     end if
@@ -206,6 +207,9 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
             try measure(w, id, written, enclosing)
             checked: row = w.rows[id]
             if checked.progress <> 2 then
+                if checked.oversized <> 0 and w.store.items[field - 1].kind == syntax.k_field then
+                    try report(w, 304, field, 0, false, false)
+                end if
                 r.progress = 3
             elsif r.policy <> 2 and checked.bits > 0 and checked.kind <> atoms then
                 try report(w, 336, written, field, false, false)
@@ -262,6 +266,7 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
             extra: u64 = padding(r.extent, align)
             if extra > limit - r.extent or t.size > limit - r.extent - extra then
                 try report(w, 300, body, 0, false, false)
+                r.oversized = 1
                 r.progress = 3
                 return
             end if
@@ -282,6 +287,7 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
         extra: u64 = padding(r.extent, r.alignment)
         if extra > limit - r.extent then
             try report(w, 300, body, 0, false, false)
+            r.oversized = 1
             r.progress = 3
             return
         end if

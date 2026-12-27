@@ -190,10 +190,13 @@ show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes:
     while i <= stop do
         if w.declarations[i - 1].sort == 4 then
             r: checking.row = rows[checking.declared(w, i)]
-            number(i)
-            number(r.negative)
-            wide_number(r.magnitude)
-            _ = putchar(10)
+            kind: usize = rows[r.identity].kind
+            if (kind >= 6 and kind <= 17) or kind == 20 then
+                number(i)
+                number(r.negative)
+                wide_number(r.magnitude)
+                _ = putchar(10)
+            end if
         end if
         inc i
     end while

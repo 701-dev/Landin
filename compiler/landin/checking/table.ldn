@@ -38,6 +38,8 @@ public row: type = struct
     bits: usize
     storage: usize
     progress: usize
+    outside: usize
+    oversized: usize
     counting: usize
     folded: usize
     magnitude: u128
@@ -144,6 +146,23 @@ public check: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
     --  Resolve names through placeholders before demanding storage.
     --  A reference can name an incomplete body, a value cannot.
     mut index: usize = 1
+    --  A top-level signature sees complete records, but a callback in
+    --  a field can see only the identities of unfinished records.
+    while index <= lenof w.declarations do
+        if w.declarations[index - 1].sort <= 4 then
+            key: usize = declared(w, index)
+            if w.store.items[key - 1].kind == syntax.k_type_declaration then
+                body: usize = child(w, key, 1)
+                k: usize = w.store.items[body - 1].kind
+                if k == syntax.k_struct_body or k == syntax.k_distinct_body then
+                    id: usize = try describe(w, key)
+                    try measure(w, id, key, 0)
+                end if
+            end if
+        end if
+        inc index
+    end while
+    index = 1
     while index <= lenof w.declarations do
         d: resolution.declaration = w.declarations[index - 1]
         if d.sort <= 4 then
@@ -155,11 +174,12 @@ public check: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
         end if
         inc index
     end while
+    try check_callbacks(w, files)
     index = 1
     while index <= lenof w.declarations do
         if w.declarations[index - 1].sort == 4 then
             binding: usize = declared(w, index)
-            kind: usize = w.rows[w.rows[binding].identity].kind
+            kind: usize = base_kind(w, w.rows[binding].identity)
             if (kind >= 6 and kind <= 17) or kind == 20 then
                 _ = try constant_value(w, binding)
             end if

@@ -293,3 +293,66 @@ cb: type = extern(c) (v: s) -> (r: s)
     yield "conversion-binding", group("a: u8 = u16(255)")
     yield "distinct-bound", group("d: type = distinct usize\nk: d = d(3)\nt: type = [k]u8")
     yield "wide-bound", group("k: u128 = 4\nt: type = [k]u8\nn: usize = sizeof t")
+    for name, policy, signature in (
+        ("plain", "", "(v: s) -> none"),
+        ("result", "", "() -> (r: s)"),
+        ("packed", "layout(c, packed) ", "(v: s) -> none"),
+        ("natural", "layout(c) ", "(v: s) -> none"),
+        ("pointer", "", "(v: ptr s) -> none"),
+    ):
+        yield "callback-self-" + name, group(
+            f"s: type = {policy}struct\n    a: u8\n    cb: extern(c) {signature}\nend s")
+    for name, policy in (("plain", ""), ("natural", "layout(c) ")):
+        yield "callback-mutual-" + name, group(
+            "a: type = layout(c) struct\n    cb: extern(c) (v: b) -> none\nend a\n"
+            f"b: type = {policy}struct\n    x: a\nend b")
+    yield "callback-self-tail", group("""
+s: type = layout(c) struct
+    cb: extern(c) (v: s) -> none
+    tail: [0]u8
+end s
+""")
+    yield "callback-two-errors", group("cb: type = extern(c) (v: []u8, w: [true]u8) -> (r: i32)")
+    yield "callback-invalid-first", group("cb: type = extern(c) (v: [true]u8, w: []u8) -> none")
+    yield "array-invalid-body", group(
+        "q: type = struct\n    f: [true]u8\nend q\nt: type = [1 / 0]q\nu: type = [2 / 0]q")
+    yield "array-invalid-forward", group("t: type = [1 / 0]q\nq: type = struct\n    f: [true]u8\nend q")
+    yield "oversized-field", group("""
+q: type = struct
+    a: [4294967295]u8
+    b: [2]u8
+end q
+r: type = struct
+    x: q
+    y: [true]u8
+end r
+""")
+    yield "bound-target-sum", group("k: u64 = 4294967295\nt: type = [k + 1]u8")
+    yield "bound-target-product", group("k: u32 = 65536\nt: type = [k * k]u8\nu: type = [k * k * k * k]u8")
+    yield "distinct-constructor", group("d: type = distinct u8\na: d = d(3)\nb: u8 = u8(a)")
+    yield "distinct-literal", group("d: type = distinct u8\na: d = d(300)")
+    yield "distinct-sum", group("d: type = distinct u8\na: d = d(255 + 1)")
+    yield "alias-conversion", group("w: type = u8\na: u8 = w(1)")
+    for name, arg, value in (("name", "k", "300"), ("sum", "k + 1", "200 + 100")):
+        cast = f"a: u8 = u8({arg})"
+        source = "k: u8 = " + value
+        yield "cast-forward-" + name, group(cast + "\n" + source)
+        yield "cast-backward-" + name, group(source + "\n" + cast)
+    for name, expr in (
+        ("complement", "~300"), ("complement-sum", "~(200 + 100)"),
+        ("cast-first", "u8(255 + 1) + 300"), ("cast-last", "300 + u8(255 + 1)"),
+        ("cast-wrap", "u8(200 + 100) +% 300"), ("cycle-wrap", "a +% 300"),
+        ("two-sums", "(200 + 100) +% (200 + 101)"), ("chain-div", "1 / 0 / 0"),
+    ):
+        yield "operands-" + name, group("a: u8 = " + expr)
+    yield "operands-cycle", group("a: u8 = b + 300\nb: u8 = a")
+    yield "operands-negations", group("a: i8 = -(-(200))")
+    for name, expr in (
+        ("literal-context", "(300 + 1) + u8(300)"),
+        ("complement-first", "~300 + u8(255 + 1)"),
+        ("sum-first", "(200 + 100) +% 300"),
+        ("literal-first", "300 +% (200 + 100)"),
+        ("complement-operand", "~(300 + 1)"),
+        ("nested-wrap", "(200 + 100) +% u8(255 + 1)"),
+    ):
+        yield "range-" + name, group("a: u8 = " + expr)

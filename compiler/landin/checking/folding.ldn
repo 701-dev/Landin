@@ -10,6 +10,27 @@ failed: usize = 4
 --  stops the fold at its first failing conversion.
 conversion_overflow: usize = 5
 bad_literal: usize = 6
+
+--  A distinct constructor checks its argument against the underlying
+--  type. Keep the nominal identity for signatures and the dump.
+base_kind: (w: table, id: usize) -> (kind: usize) =
+    mut key: usize = id
+    while w.rows[key].kind == nominal and w.rows[key].progress == 2 do
+        body: usize = w.rows[key].element
+        if w.store.items[body - 1].kind <> syntax.k_distinct_body then
+            break
+        end if
+        key = w.rows[child(w, body, 1)].identity
+    end while
+    kind = w.rows[key].kind
+end base_kind
+
+conversion: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    callee: usize = child(w, key, 1)
+    id = try describe(w, callee)
+    fail unsupported when id == 0
+end conversion
+
 constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsupported =
     mut r: row = w.rows[key]
     v = zeroed
@@ -31,16 +52,21 @@ constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsuppor
     w.rows[key] = r
     init: usize = child(w, key, 2)
     fail unsupported when init == 0
-    kind: usize = w.rows[id].kind
+    kind: usize = base_kind(w, id)
     v = try evaluate(w, init, kind)
+    if v.kind <> bad_literal then
+        _ = try literal_errors(w, init, true)
+    end if
     if v.kind == conversion_overflow then
-        try report(w, 300, usize(v.magnitude), 0, false, false)
+        if v.magnitude <> 0 then
+            try report(w, 300, usize(v.magnitude), 0, false, false)
+        end if
         v = zeroed
     elsif v.kind == bad_literal then
         v = zeroed
     elsif v.kind == integer then
         fail unsupported when kind < 6 or kind > 17
-        if w.store.items[init - 1].kind == syntax.k_call and scalar_kind(word(w, child(w, init, 1))) <> kind then
+        if w.store.items[init - 1].kind == syntax.k_call and base_kind(w, try conversion(w, init)) <> kind then
             try report(w, 301, init, key, false, false)
             v = zeroed
         elsif not fits(v, kind, usize(w.rows[id].size) * 8) then
@@ -115,6 +141,51 @@ range_site: (w: table, key: usize) -> (site: usize) =
     end if
 end range_site
 
+--  A conversion supplies its own literal context. An invalid one
+--  leaves the surrounding expression untyped. Remember literal sites
+--  until the context is known, without losing independent fold errors.
+literal_errors: (w: table, key: usize, emit: bool) -> (found: bool) ! syntax.no_room =
+    found = w.rows[key].outside <> 0
+    if found then
+        return when not emit
+        try report(w, 300, range_site(w, key), 0, false, false)
+        return
+    end if
+    item: syntax.node = node(w, key)
+    return when item.kind == syntax.k_call
+    mut i: usize = 1
+    while i <= item.slots do
+        part: usize = child(w, key, i)
+        if part <> 0 then
+            if try literal_errors(w, part, emit) then
+                found = true
+            end if
+        end if
+        inc i
+    end while
+end literal_errors
+
+check_literal: (w: table, key: usize, v: value, kind: usize, bits: usize) -> none =
+    return when v.kind <> integer or kind < 6 or kind > 17
+    if literal(w, key) and not fits(v, kind, bits) then
+        mut r: row = w.rows[key]
+        r.outside = 1
+        w.rows[key] = r
+    end if
+end check_literal
+
+--  Width-dependent operations require representable inputs. Stop
+--  at the first computed overflow. A literal already has its own site.
+operand_range: (w: table, key: usize, input: value, kind: usize, bits: usize) -> (v: value) ! syntax.no_room =
+    v = input
+    return when v.kind <> integer or kind < 6 or kind > 17 or fits(v, kind, bits)
+    if try literal_errors(w, key, false) then
+        v = positive(conversion_overflow, 0)
+    else
+        v = positive(conversion_overflow, u128(key))
+    end if
+end operand_range
+
 evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     k: usize = item.kind
@@ -160,12 +231,21 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
         v = positive(integer, u128(reached.offset))
     elsif k == syntax.k_call then
         fail unsupported when item.slots <> 2
-        target: usize = scalar_kind(word(w, child(w, key, 1)))
+        id: usize = try conversion(w, key)
+        target: usize = base_kind(w, id)
         fail unsupported when target < 6 or target > 17
         operand: usize = child(w, key, 2)
-        before: usize = w.count[0]
         v = try evaluate(w, operand, target)
-        if v.kind == integer and w.count[0] > before then
+        mut invalid: bool = false
+        if v.kind <> bad_literal then
+            invalid = try literal_errors(w, operand, true)
+        end if
+        if w.rows[id].kind == nominal then
+            if v.kind == integer and not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8) then
+                try report(w, 300, range_site(w, operand), 0, false, false)
+                v = positive(bad_literal, 0)
+            end if
+        elsif invalid then
             v = positive(bad_literal, 0)
         elsif v.kind == integer and not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8) then
             --  A literal is checked in the conversion's context. A
@@ -179,15 +259,24 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
         end if
         return
     elsif k == syntax.k_negation or k == syntax.k_logical_not or k == syntax.k_complement then
-        v = try evaluate(w, child(w, key, 1), kind)
+        part: usize = child(w, key, 1)
+        v = try evaluate(w, part, kind)
         return when v.kind == 0 or v.kind >= cycle
         if k == syntax.k_logical_not then
             v = boolean(v.magnitude == 0)
         elsif k == syntax.k_complement then
             fail unsupported when kind == 0
+            check_literal(w, part, v, kind, bits)
+            v = try operand_range(w, part, v, kind, bits)
+            return when v.kind <> integer
             v = bit_operation(k, v, v, kind, bits)
-        elsif v.magnitude <> 0 then
-            v.negative = 1 - v.negative
+        else
+            if not literal(w, key) then
+                check_literal(w, part, v, kind, bits)
+            end if
+            if v.magnitude <> 0 then
+                v.negative = 1 - v.negative
+            end if
         end if
     else
         ordinary: bool = (k >= syntax.k_multiply and k <= syntax.k_remainder) or k == syntax.k_add or k == syntax.k_subtract
@@ -197,49 +286,42 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
             v = zeroed
             return
         end if
-        v = try evaluate(w, child(w, key, 1), kind)
-        --  Static errors on the right are visible even when the
-        --  left would settle a logical expression at run time.
-        b: value = try evaluate(w, child(w, key, 2), kind)
-        return when v.kind == cycle or v.kind == bad_literal
+        left: usize = child(w, key, 1)
+        right: usize = child(w, key, 2)
+        v = try evaluate(w, left, kind)
+        --  Visit both operands for static errors. A failed fold on the
+        --  left cannot hide a literal, a cycle or a zero divisor.
+        mut b: value = try evaluate(w, right, kind)
+        if (k == syntax.k_divide or k == syntax.k_remainder) and b.kind == integer and b.magnitude == 0 then
+            try report(w, 306, right, 0, false, false)
+            b = zeroed
+        end if
+        if v.kind <> bad_literal and b.kind <> bad_literal then
+            check_literal(w, left, v, kind, bits)
+            check_literal(w, right, b, kind, bits)
+        end if
+        return when v.kind == cycle
         if b.kind == cycle or b.kind == bad_literal then
             v = b
             return
         end if
-        return when v.kind == conversion_overflow
+        return when v.kind == bad_literal or v.kind == conversion_overflow
         if b.kind == conversion_overflow then
             v = b
             return
-        end if
-        if kind >= 6 and kind <= 17 then
-            --  Literal operands and inputs to width-dependent operations
-            --  must already fit. Ordinary intermediate sums may be wider.
-            left: usize = child(w, key, 1)
-            right: usize = child(w, key, 2)
-            mut invalid: bool = false
-            if v.kind == integer and (not ordinary or literal(w, left)) and not fits(v, kind, bits) then
-                try report(w, 300, range_site(w, left), 0, false, false)
-                invalid = true
-            end if
-            if b.kind == integer and (not ordinary or literal(w, right)) and not fits(b, kind, bits) then
-                try report(w, 300, range_site(w, right), 0, false, false)
-                invalid = true
-            end if
-            if invalid and not ordinary then
-                v = zeroed
-                return
-            end if
         end if
         if v.kind == 0 or b.kind == 0 then
             v = zeroed
             return
         end if
-        if (k == syntax.k_divide or k == syntax.k_remainder) and b.magnitude == 0 then
-            try report(w, 306, child(w, key, 2), 0, false, false)
-            v = zeroed
-            return
-        end if
         if not ordinary and k < syntax.k_equal_to then
+            v = try operand_range(w, left, v, kind, bits)
+            return when v.kind == conversion_overflow
+            b = try operand_range(w, right, b, kind, bits)
+            if b.kind == conversion_overflow then
+                v = b
+                return
+            end if
             v = bit_operation(k, v, b, kind, bits)
         else
             v = arithmetic(k, v, b, maximum)

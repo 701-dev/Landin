@@ -81,22 +81,59 @@ public first_parameter: (item: syntax.node) -> (first: usize) =
     end if
 end first_parameter
 
---  A callback can refer by value to its enclosing record while the
---  record is being laid out. The callback itself occupies one pointer.
-c_part: (w: table, key: usize) -> (ok: bool) ! syntax.no_room | unsupported =
+--  A callback occupies one pointer. Its by-value parameters do not
+--  require storage in the enclosing record. Revisit those identities
+--  once every layout has settled, as in the checker's Late_C_Fault.
+c_part: (w: table, key: usize) -> (ok: bool) =
     id: usize = w.rows[key].identity
     r: row = w.rows[id]
     ok = false
     return when r.kind == fixed_array or w.store.items[key - 1].convention <> 0
-    if r.kind == nominal then
-        if r.progress == 1 then
-            ok = true
-            return
-        end if
-        try measure(w, id, key, 0)
+    if r.kind == nominal and r.progress <> 2 then
+        ok = true
+        return
     end if
     ok = c_field(w, id) and by_value(w, id)
 end c_part
+
+late_fault: (w: table, key: usize) -> (id: usize) =
+    item: syntax.node = node(w, key)
+    mut i: usize = first_parameter(item)
+    while i <= item.slots do
+        p: usize = child(w, key, i)
+        if not c_part(w, p) then
+            id = w.rows[p].identity
+            return
+        end if
+        inc i
+    end while
+    id = 0
+    results: usize = child(w, key, 1)
+    if results <> 0 and w.store.items[results - 1].slots == 1 then
+        p: usize = child(w, results, 1)
+        if not c_part(w, p) then
+            id = w.rows[p].identity
+        end if
+    end if
+end late_fault
+
+check_callbacks: (w: table, files: usize) -> none ! syntax.no_room =
+    mut source: usize = 1
+    while source <= files do
+        t: syntax.tree = w.store.trees[source - 1]
+        mut key: usize = t.start + 1
+        while key <= t.start + t.nodes do
+            if w.rows[key].identity == key and w.rows[key].kind == callable and w.store.items[key - 1].c_abi <> 0 then
+                fault: usize = late_fault(w, key)
+                if fault <> 0 then
+                    try report(w, 346, key, fault, false, false)
+                end if
+            end if
+            inc key
+        end while
+        inc source
+    end while
+end check_callbacks
 
 signature: (w: table, key: usize) -> (valid: bool) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
@@ -129,14 +166,15 @@ signature: (w: table, key: usize) -> (valid: bool) ! syntax.no_room | unsupporte
             valid = false
         end if
     end if
-    return when not valid or item.c_abi == 0
+    return when item.c_abi == 0
     --  The primary span is the whole signature. Pick the first
     --  incompatible part in the same order as Validate_C_Signature.
     mut blame: usize = faults
     i = first
     while i <= item.slots and blame == 0 do
         part: usize = child(w, key, i)
-        if not try c_part(w, part) then
+        return when w.rows[part].identity == 0
+        if not c_part(w, part) then
             blame = part
         end if
         inc i
@@ -145,14 +183,15 @@ signature: (w: table, key: usize) -> (valid: bool) ! syntax.no_room | unsupporte
         blame = child(w, results, 2)
     elsif count == 1 and blame == 0 then
         part: usize = child(w, results, 1)
-        if not try c_part(w, part) then
+        return when w.rows[part].identity == 0
+        if not c_part(w, part) then
             blame = part
         end if
     end if
     if blame <> 0 then
         try report(w, 346, key, blame, false, false)
         valid = false
-    elsif item.variadic <> 0 and (w.target.riscv <> 0 or first > item.slots) then
+    elsif valid and item.variadic <> 0 and (w.target.riscv <> 0 or first > item.slots) then
         try report(w, 346, key, key, false, true)
         valid = false
     end if
@@ -213,7 +252,7 @@ describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
         r.kind = fixed_array
         r.element = try describe(w, child(w, key, 2))
         mut n: value = zeroed
-        if r.element <> 0 then
+        if r.element <> 0 and w.rows[r.element].progress <> 3 then
             n = try fixed_bound(w, child(w, key, 1), 0)
         end if
         if n.kind == 0 then
@@ -222,7 +261,7 @@ describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
             try report(w, 338, child(w, key, 1), key, false, false)
             id = 0
         elsif n.negative <> 0 or n.magnitude > u128(ceiling(w)) then
-            try report(w, 300, child(w, key, 1), 0, true, false)
+            try report(w, 300, child(w, key, 1), 0, n.negative <> 0, false)
             id = 0
         else
             r.length = u64(n.magnitude)
