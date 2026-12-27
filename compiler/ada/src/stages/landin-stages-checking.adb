@@ -3363,7 +3363,8 @@ package body Landin.Stages.Checking is
                         Which : constant Natural :=
                           Entry_In (Row, Syn.Name (Of_Tree, Callee));
                      begin
-                        if Which in 1 .. Landin.Checking.Conformance_Entry_Count
+                        if Which in 1 ..
+                          Landin.Checking.Conformance_Entry_Count
                           (Types.all, Row)
                         then
                            Reach
