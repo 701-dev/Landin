@@ -666,13 +666,15 @@ public restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, sto
     mut resume: usize = 0
     mut size: usize = 0
     mut tried: usize = 0
+    root: syntax.node = try syntax.element(store, t, t.nodes)
     mut previous: usize = lenof text + 1
     mut i: usize = 0
     while i < total do
         issue: report = issues[i]
         first: usize = physical_start(text, issue.first)
-        mut id: usize = 1
-        while id <= t.nodes and first <> previous and issue.code <> 628 do
+        mut declaration: usize = t.imports + 1
+        while declaration <= root.slots and first <> previous and issue.code <> 628 do
+            id: usize = try syntax.slot(store, t, t.nodes, declaration)
             item: syntax.node = try syntax.element(store, t, id)
             if item.kind == syntax.k_function_declaration and item.external == 0 and item.anchor < first and issue.first < item.limit then
                 body: syntax.node = try syntax.element(store, t, try syntax.slot(store, t, id, 3))
@@ -722,7 +724,7 @@ public restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, sto
                 resume = stop
                 break
             end if
-            inc id
+            inc declaration
         end while
         previous = first
         inc i
@@ -757,3 +759,86 @@ public materialize: (text: []u8, seq: []scanner.token, edit: line_edit, buffer: 
     end while
     span = (first: first + a, limit: stop - b, start: a, stop: size - b)
 end materialize
+
+after_ending: (text: []u8, stop: usize) -> (after: usize) =
+    after = stop
+    if stop < lenof text then
+        inc after
+        if text[stop] == 13 and after < lenof text and text[after] == 10 then
+            inc after
+        end if
+    end if
+end after_ending
+
+public relocation: type = struct
+    insert: usize
+    first: usize
+    limit: usize
+    size: usize
+end relocation
+
+--  Only a whole, plain import line can move. An inline comment and
+--  the original line ending travel with it. At EOF supply the file's
+--  ending, preferring CRLF over CR over LF. Zero size means no fix.
+public import_move: (text: []u8, seq: []scanner.token, faults: []scanner.fault, store: syntax.forest, t: syntax.tree, issue: report, buffer: []mut u8) -> (move: relocation) ! syntax.no_room | syntax.invalid_tree =
+    move = zeroed
+    return when issue.reason <> misplaced_import
+    root: syntax.node = try syntax.element(store, t, t.nodes)
+    return when root.slots <= t.imports
+    first: usize = physical_start(text, issue.first)
+    stop: usize = physical_stop(text, first)
+    low: usize = token_from(seq, first)
+    high: usize = token_from(seq, stop)
+    return when high - low < 2 or (high - low) % 2 <> 0 or seq[low].kind <> scanner.kw_import
+    mut i: usize = low + 1
+    while i < high do
+        if (i - low) % 2 == 1 then
+            return when seq[i].kind <> scanner.identifier
+        else
+            return when seq[i].kind <> scanner.slash
+        end if
+        inc i
+    end while
+    i = 0
+    while i < lenof faults do
+        return when faults[i].first >= first and faults[i].first < stop and faults[i].kind <> scanner.bidirectional_control
+        inc i
+    end while
+    mut insert: usize = 0
+    if t.imports > 0 then
+        last: syntax.node = try syntax.element(store, t, try syntax.slot(store, t, t.nodes, t.imports))
+        end_at: usize = physical_stop(text, last.limit)
+        return when token_from(seq, last.limit) <> token_from(seq, end_at)
+        insert = after_ending(text, end_at)
+    end if
+    item: syntax.node = try syntax.element(store, t, try syntax.slot(store, t, t.nodes, t.imports + 1))
+    return when insert > item.first or insert >= first
+    limit: usize = after_ending(text, stop)
+    mut n: usize = try write_piece(buffer, 0, text[first..<limit])
+    if limit == stop then
+        mut cr: bool = false
+        mut pair: bool = false
+        i = insert
+        while i < lenof text do
+            if text[i] == 13 then
+                cr = true
+                if i + 1 < lenof text and text[i + 1] == 10 then
+                    pair = true
+                    break
+                end if
+            end if
+            inc i
+        end while
+        if cr then
+            fail syntax.no_room when n == lenof buffer
+            buffer[n] = 13
+            inc n
+        end if
+        if pair or not cr then
+            fail syntax.no_room when n == lenof buffer
+            buffer[n] = 10
+            inc n
+        end if
+    end if
+    move = (insert: insert, first: first, limit: limit, size: n)
+end import_move

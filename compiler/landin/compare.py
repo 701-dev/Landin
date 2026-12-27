@@ -572,6 +572,16 @@ def recovery():
         b"begin\n        dec x\n    end", b"a := foo(\n        1,\n        2\n    )",
     ]:
         cases.append(b"f: () -> none =\n    " + body + b"\n    keep()\nend f\nok: atom")
+    cases.extend([
+        b"x: atom\nimport one/two -- keep\n",
+        b"import a\r\nx: atom\r\nimport b/c",
+        b"x: atom\rimport one",
+        b"x: atom\nimport one as two\n",
+        b"x: atom\nimport one (two)\n",
+        b"f: () -> none =\r\n    x =\r\n    y = 2\r\nend f",
+        b"f: () -> none =\n" + b"    x = = 1\n" * 17 + b"end f",
+        b"f: () -> none =\n    x = = " + b"1 + " * 20 + b"1\nend f",
+    ])
     return [(f"repair-{i}".encode(), text) for i, text in enumerate(cases)]
 
 

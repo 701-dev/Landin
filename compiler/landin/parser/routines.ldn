@@ -286,8 +286,10 @@ fixed_selection: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.inva
     id = try finish_node(p, mark, start, header_node(syntax.k_fixed_conditional, start))
 end fixed_selection
 
+public misplaced_import: usize = 209
+
 late_import: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
-    try complain(p, 103, current(p), p.seq[0])
+    try specific(p, 103, current(p), p.seq[0], misplaced_import)
     alias: usize = try scanning.intern(p.names, "as")
     fn_id: usize = try scanning.intern(p.names, "fn")
     mark: usize = p.top[0]

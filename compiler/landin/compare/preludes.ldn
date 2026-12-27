@@ -224,7 +224,18 @@ show_restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, store
     mut i: usize = 0
     while i < total do
         issue: parser.report = issues[i]
-        if issue.fixes > 0 then
+        if issue.reason == parser.misplaced_import then
+            move: parser.relocation = try parser.import_move(text, seq, faults, store, t, issue, buffer)
+            if move.size > 0 then
+                _ = putchar(77)
+                number(i + 1)
+                number(move.insert)
+                number(move.first)
+                number(move.limit)
+                dump(buffer[0..<move.size])
+                _ = putchar(10)
+            end if
+        elsif issue.fixes > 0 then
             _ = putchar(70)
             number(i + 1)
             number(issue.fixes)

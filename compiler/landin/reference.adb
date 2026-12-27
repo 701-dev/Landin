@@ -288,7 +288,23 @@ procedure Reference is
             declare
                Issue : constant D.Diagnostic := List.Get (I);
             begin
-               if D.Note_Count (Issue) > 0
+               if D.Message (D.Primary (Issue))
+                 = "an import belongs before every declaration"
+                 and then D.Fix_Count (Issue) > 0
+               then
+                  declare
+                     Fix : constant D.Fix := D.Nth_Fix (Issue, 1);
+                     Add : constant D.Edit := D.Nth_Edit (Fix, 1);
+                     Drop : constant D.Edit := D.Nth_Edit (Fix, 2);
+                  begin
+                     Put ('M');
+                     Number (I);
+                     Number (Natural (D.Span_Of (Add).First));
+                     Location (D.Span_Of (Drop));
+                     Dump (D.Replacement (Add));
+                     Put (ASCII.LF);
+                  end;
+               elsif D.Note_Count (Issue) > 0
                  and then Written (D.Nth_Note (Issue, 1))
                then
                   Put ('F');
