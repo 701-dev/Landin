@@ -18,22 +18,22 @@ def cases():
 
     yield "names", group("a: type = b\nb: type = u32\nc: type = [2]a")
     yield "nominal", group("""
-left: type = (n: usize)
-right: type = (n: usize)
+left: type = struct\n    n: usize\nend left
+right: type = struct\n    n: usize\nend right
 other: type = left
-pair: type = (a: other, b: right)
+pair: type = struct\n    a: other\n    b: right\nend pair
 """)
-    yield "self", group("node: type = (next: ptr mut node, children: []node)")
-    units = ("chain: type = link\nhead: type = (back: ptr chain, count: u8)",
-             "link: type = (value: head, next: ptr link)")
+    yield "self", group("node: type = struct\n    next: ptr mut node\n    children: []node\nend node")
+    units = ("chain: type = link\nhead: type = struct\n    back: ptr chain\n    count: u8\nend nhead",
+             "link: type = struct\n    value: head\n    next: ptr link\nend link")
     yield "forward", group(*units)
     yield "reverse", group(*reversed(units))
-    yield "mutual", group("a: type = (b: b)\nb: type = (a: a)")
+    yield "mutual", group("a: type = struct\n    b: b\nend a\nb: type = struct\n    a: a\nend nb")
     yield "alias-self", group("a: type = a")
     yield "alias-pointer", group("a: type = ptr a")
     yield "signature", group("""
 op: type = (x, y: i32) -> (n: i32, ok: bool)
-table: type = (apply: op, next: ptr table)
+table: type = struct\n    apply: op\n    next: ptr table\nend table
 use: (f: op, inout n: i32) -> none =
 end use
 """)
@@ -41,30 +41,34 @@ end use
     yield "callback", group("cb: type = extern(c) (v: u32) -> (r: i32)")
     yield "atoms", group("no: atom\nyes: atom\nanswer: type = no | yes\nmaybe: type = ptr u8 | no")
     yield "fallible", group("bad: atom\nread: type = () -> (v: u8) ! bad")
-    yield "views", group("words: type = (a: utf8, b: utf16, c: cstring)")
+    yield "views", group("words: type = struct\n    a: utf8\n    b: utf16\n    c: cstring\nend words")
     yield "distinct", group("metres: type = distinct usize\ndistance: type = metres")
     yield "padding", group("""
-packet: type = (lead: u8, data: usize, tail: u8)
+packet: type = struct\n    lead: u8\n    data: usize\n    tail: u8\nend packet
 size: usize = sizeof packet
 alignment: usize = alignof packet
 position: usize = offsetof packet.data
 """)
     yield "nested", group("""
-leaf: type = (x: u8, y: u32)
-branch: type = (flag: bool, path: leaf, matrix: [2][3]u16, empty: [0]usize)
+leaf: type = struct\n    x: u8\n    y: u32\nend leaf
+branch: type = struct\n    flag: bool\n    path: leaf\n    matrix: [2][3]u16\n    empty: [0]usize\nend branch
 offset: usize = offsetof branch.path.y
 """)
-    yield "scalar", group("record: type = (" + ", ".join(
+    yield "scalar", group("record: type = struct\n    " + "\n    ".join(
         f"f{i}: {kind}" for i, kind in enumerate(
-            "u8 u16 u32 u64 u128 i8 i16 i32 i64 i128 usize isize f32 f64 bool".split())) + ")")
+            "u8 u16 u32 u64 u128 i8 i16 i32 i64 i128 usize isize f32 f64 bool".split())) + "\nend record")
+    def record(name, policy, fields):
+        rows = "\n    ".join(fields.split(", "))
+        return group(f"{name}: type = layout({policy}) struct\n    {rows}\nend {name}")
+
     for policy in ("c", "c, packed"):
         tag = policy.replace(", ", "-")
-        yield tag, group(f"packet: type = layout({policy}) (x: u8, y: u16, z: u32)")
-        yield tag + "-tail", group(f"packet: type = layout({policy}) (x: u8, y: [0]u32)")
+        yield tag, record("packet", policy, "x: u8, y: u16, z: u32")
+        yield tag + "-tail", record("packet", policy, "x: u8, y: [0]u32")
     for name, fields in (("slice", "bad: []u8"), ("wide", "bad: u128"),
                          ("tail", "bad: [0]u8, n: usize")):
-        yield "invalid-c-" + name, group(f"bad: type = layout(c) ({fields})")
-    yield "unaligned", group("bad: type = layout(c, packed) (x: u8, y: [2]u16)")
+        yield "invalid-c-" + name, record("bad", "c", fields)
+    yield "unaligned", group("bad: type = layout(c, packed) struct\n    x: u8\n    y: [2]u16\nend bad")
     for name, fields in (("holes", "a: u3 at 1..3, b: bool at 8"),
                          ("pins", "pins: [4]u2 at 8..15, flag: bool at 31"),
                          ("top", "flag: bool at 63"),
@@ -72,12 +76,12 @@ offset: usize = offsetof branch.path.y
                          ("range", "a: u3 at 3..1"), ("past", "a: bool at 64"),
                          ("width", "a: u8 at 1..4"), ("missing", "x: bool"),
                          ("fraction", "a: [3]u2 at 0..4")):
-        yield "bits-" + name, group(f"image: type = layout(packed) ({fields})")
-    yield "carrier", group("image: type = layout(packed, u32) (a: bool at 1)")
-    yield "carrier-short", group("image: type = layout(packed, u8) (a: bool at 8)")
-    yield "object", group("item: type = (a: [4294967292]u8, b: u32)")
-    yield "product", group("item: type = (a: [2147483648]u16)")
-    yield "tail-overflow", group("item: type = (n: u32, a: [4294967291]u8)")
+        yield "bits-" + name, record("image", "packed", fields)
+    yield "carrier", group("image: type = layout(packed, u32) struct\n    a: bool at 1\nend image")
+    yield "carrier-short", group("image: type = layout(packed, u8) struct\n    a: bool at 8\nend image")
+    yield "object", group("item: type = struct\n    a: [4294967292]u8\n    b: u32\nend item")
+    yield "product", group("item: type = struct\n    a: [2147483648]u16\nend item")
+    yield "tail-overflow", group("item: type = struct\n    n: u32\n    a: [4294967291]u8\nend item")
     yield "fold", group("""
 n: usize = m * 3 + 2
 m: usize = 0x1_0
