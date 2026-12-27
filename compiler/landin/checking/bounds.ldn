@@ -1,0 +1,81 @@
+import compiler/landin/syntax
+
+--  A fixed count can be needed before any struct has a layout. Its
+--  permitted operations are narrower than a module initializer's, even
+--  when the latter has already been folded. Keep its walk independent.
+--  A disallowed initializer makes the name at the use site non-fixed.
+fixed_bound: (w: table, key: usize, via: usize) -> (v: value) ! syntax.no_room | unsupported =
+    item: syntax.node = node(w, key)
+    k: usize = item.kind
+    v = zeroed
+    if k == syntax.k_integer_literal then
+        v = try evaluate(w, key, 0)
+        return
+    elsif k == syntax.k_size_of or k == syntax.k_align_of then
+        id: usize = try describe(w, child(w, key, 1))
+        return when id == 0
+        t: row = w.rows[id]
+        if t.kind >= 6 and t.kind <= 20 then
+            v = positive(integer, u128(t.size))
+            if k == syntax.k_align_of then
+                v.magnitude = u128(t.alignment)
+            end if
+            return
+        end if
+    elsif k == syntax.k_name_reference then
+        index: usize = w.meanings[key - 1].bound
+        fail unsupported when index == 0
+        binding: usize = declared(w, index)
+        part: syntax.node = node(w, binding)
+        if part.kind == syntax.k_binding and part.writable == 0 then
+            return when w.rows[binding].counting <> 0
+            id: usize = try describe(w, binding)
+            return when id == 0
+            kind: usize = w.rows[id].kind
+            if kind >= 6 and kind <= 17 then
+                mut site: usize = via
+                if site == 0 then
+                    site = key
+                end if
+                mut r: row = w.rows[binding]
+                r.counting = 1
+                w.rows[binding] = r
+                v = try fixed_bound(w, child(w, binding, 2), site)
+                r.counting = 0
+                w.rows[binding] = r
+                return
+            end if
+        end if
+    elsif k == syntax.k_negation then
+        v = try fixed_bound(w, child(w, key, 1), via)
+        if v.magnitude <> 0 then
+            v.negative = 1 - v.negative
+        end if
+        return
+    elsif (k >= syntax.k_multiply and k <= syntax.k_remainder) or k == syntax.k_add or k == syntax.k_subtract then
+        right: usize = child(w, key, 2)
+        a: value = try fixed_bound(w, child(w, key, 1), via)
+        return when via <> 0 and a.kind == 0
+        b: value = try fixed_bound(w, right, via)
+        return when a.kind == 0 or b.kind == 0
+        if (k == syntax.k_divide or k == syntax.k_remainder) and b.magnitude == 0 then
+            if via == 0 then
+                try report(w, 306, right, 0, false, false)
+            end if
+            return
+        end if
+        v = arithmetic(k, a, b, narrow)
+        if v.kind == 0 and via == 0 then
+            try report(w, 300, key, 0, true, false)
+        end if
+        return
+    elsif via == 0 and (k == syntax.k_true_literal or k == syntax.k_false_literal or k == syntax.k_logical_not or (k >= syntax.k_equal_to and k <= syntax.k_logical_or)) then
+        v = boolean(false)
+        return
+    end if
+    if via == 0 then
+        try report(w, 305, key, 0, false, false)
+    else
+        try report(w, 305, via, 0, false, false)
+    end if
+end fixed_bound

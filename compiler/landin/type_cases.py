@@ -197,3 +197,35 @@ j: u8 = 200 + 100 - 100
     yield "before-shift", group("a: u8 = 1 >> -1")
     yield "intermediate", group("a: u8 = (200 + 100) -% 2")
     yield "short-circuit", group("a: bool = false and (1 / 0 == 0)")
+    for name, base in (("array", "[4]u8"), ("word", "usize"), ("ptr", "ptr u8")):
+        yield "distinct-c-" + name, group(f"""
+m: type = distinct {base}
+p: type = layout(c) struct
+    a: u8
+    b: m
+end p
+""")
+    for policy in ("c", "c, packed"):
+        yield "byte-member-" + policy.replace(", ", "-"), group(f"""
+m: type = layout({policy}) struct
+    x: u8
+end m
+p: type = layout(c, packed) struct
+    b: m
+end p
+""")
+    prefix = "s: type = struct\n    p: ptr s\nend s\n"
+    yield "bound-recursive", group("s: type = struct\n    p: ptr s\n    n: [sizeof ptr s]u8\nend s")
+    yield "bound-scalar", group("small: type = usize\nt: type = [sizeof small + alignof u16]u8")
+    for name, expr in (("size", "sizeof s"), ("alignment", "alignof s"),
+                       ("offset", "offsetof s.p"), ("conversion", "usize(2)"),
+                       ("shift", "1 << 2"), ("scalar", "sizeof usize")):
+        yield "bound-direct-" + name, group(prefix + f"t: type = [{expr}]u8")
+        yield "bound-through-" + name, group(prefix + f"k: usize = {expr}\nt: type = [k]u8")
+    yield "bound-chain", group(prefix + "k: usize = sizeof s\nm: usize = k * 2\nt: type = [m]u8")
+    yield "bound-mutable", group("mut n: usize = 3\nt: type = [n]u8")
+    for name, kind, operand in (("unsigned", "u8", "256"), ("signed", "i8", "200"),
+                                ("negative", "u8", "-1"), ("sum", "u8", "255 + 1"),
+                                ("nested", "u8", "u16(256)")):
+        yield "cast-" + name, group(f"a: {kind} = {kind}({operand})")
+    yield "cast-add", group("a: u16 = u16(70000) + 1")

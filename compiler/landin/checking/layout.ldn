@@ -18,11 +18,43 @@ c_field: (w: table, id: usize) -> (ok: bool) =
     elsif r.kind == fixed_array then
         ok = r.length > 0 and c_field(w, r.element)
     elsif r.kind == callable then
-        ok = w.store.items[id - 1].c_abi <> 0 and w.store.items[id - 1].variadic == 0
+        ok = w.store.items[id - 1].c_abi <> 0 and w.store.items[id - 1].variadic == 0 and child(w, id, 2) == 0
     else
         ok = r.kind >= 6 and r.kind <= pointer and r.kind <> 10 and r.kind <> 15
     end if
 end c_field
+
+--  An array is a C field but cannot cross a C signature by value.
+--  A distinct base needs the latter property. Nested records must
+--  satisfy it throughout, including inside a fixed array.
+by_value: (w: table, id: usize) -> (ok: bool) =
+    r: row = w.rows[id]
+    ok = false
+    if r.kind == fixed_array then
+        ok = by_value(w, r.element)
+        return
+    elsif r.kind == nominal then
+        return when r.policy <> 1 or r.flexible <> 0
+        mut i: usize = 1
+        while i <= w.store.items[r.element - 1].slots do
+            field: usize = child(w, r.element, i)
+            return when not by_value(w, w.rows[field].identity)
+            inc i
+        end while
+    end if
+    ok = true
+end by_value
+
+byte_aligned: (w: table, id: usize) -> (ok: bool) =
+    r: row = w.rows[id]
+    if r.kind == fixed_array then
+        ok = byte_aligned(w, r.element)
+    elsif r.kind == nominal then
+        ok = r.policy == 3
+    else
+        ok = r.size == 1
+    end if
+end byte_aligned
 
 --  Store bit coordinates alongside the ordinary field descriptor.
 pack: (w: table, field: usize, id: usize) -> (past: usize) ! syntax.no_room | unsupported =
@@ -185,7 +217,7 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
         end if
         mut align: u64 = t.alignment
         if item.kind == syntax.k_distinct_body then
-            if c_field(w, id) then
+            if t.kind <> fixed_array and c_field(w, id) and by_value(w, id) then
                 r.policy = 1
             end if
         elsif r.policy == 1 or r.policy == 3 then
@@ -194,7 +226,7 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
                 valid = i > 1 and i == item.slots and c_field(w, t.element)
                 align = w.rows[t.element].alignment
                 r.flexible = 1
-            elsif r.policy == 3 and (t.kind == fixed_array or t.kind == nominal) and align <> 1 then
+            elsif r.policy == 3 and (t.kind == fixed_array or t.kind == nominal) and not byte_aligned(w, id) then
                 valid = false
             end if
             if not valid then

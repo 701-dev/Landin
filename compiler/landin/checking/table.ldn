@@ -38,6 +38,7 @@ public row: type = struct
     bits: usize
     storage: usize
     progress: usize
+    counting: usize
     folded: usize
     magnitude: u128
     negative: usize
