@@ -1,8 +1,8 @@
 # Comparing frontend stages
 
 The [Landin source table](../../compiler/landin/sources/sources.ldn),
-scanner and syntax table have direct comparisons with Ada. Ada still handles every
-file passed to `refine`.
+scanner, syntax table and import parser have direct comparisons with Ada.
+Ada still handles every file passed to `refine`.
 
 ## Where to compare
 
@@ -44,10 +44,9 @@ programs and dumps in the new output directory. Each `.in` file
 can be redirected into any program. Compare stdout with the corresponding
 `.ada` file. The Ada program calls `Landin.Source.Sets`, `Landin.Source`
 and `Landin.Tokens.Lexer` directly, plus the syntax forest and dump for
-the tree inputs. The four comparison runs translate
-the same Landin closure to Python for each architecture or compile it
-with the Ada-built compiler
-for Linux x86-64 and arm64. QEMU runs the arm64 binary. These checks are
+the tree inputs and the parser for the import inputs. The four comparison
+runs translate the same Landin closure to Python for each architecture
+or compile it with the Ada-built compiler for Linux x86-64 and arm64. QEMU runs the arm64 binary. These checks are
 manual and separate from the shipping compiler build.
 
 ## Source-only bootstrap at `e2a7e7090`
@@ -285,3 +284,63 @@ contain a recovery block. Compare complete inputs of increasing reach.
 R37.15 starts with imports, R37.16 adds types and signatures, R37.17
 expressions and bindings, and R37.18 bodies and modules. R37.13 then
 compares recovery across the full corpus before R37.14 renders reports.
+
+## Token cursor and import prelude
+
+At `d1fea7c7e` the [cursor](../../compiler/landin/parser/cursor.ldn)
+uses zero-based indices into the scanned prefix including EOF. Compute
+line starts and indentation once, in token order. Only a separate line
+end in the leading space begins another line. A block comment spanning
+two lines does not. Count the bytes in the last run of blanks before
+the line's first token. The other tokens inherit that indentation.
+
+Pass a fresh tree and scratch slots to
+[prelude](../../compiler/landin/parser/imports.ldn). It returns the
+unpublished tree, the next token position and the number of reports.
+Keep the first `imports` slots for the program, append subsequent
+declarations and call `finish_program` before publishing. The
+[comparison](../../compiler/landin/compare/preludes.ldn) handles just
+one possible suffix, an atom declaration. It checks the stopping token
+before consuming that suffix. The tree and reports survive disposal of
+the tokens, spacing, faults, line facts and scratch slots.
+
+A header of 65,534 selects `preludes.in`. Ada parses every file in full.
+Its last import slot can hold an error declaration. The first token at
+or beyond that slot's end is the stop, or the first token of the file
+when there are no imports. The reference checks line facts through
+`Tokens.Leading`. Each comparison includes the import count, one-based
+stop index, kind and span, ordered report codes with primary and
+secondary spans, and the canonical dump. Full recovery and diagnostic
+rendering remain separate comparisons.
+
+The 43 files cover empty input, comments, CRLF, aliases, selections,
+malformed paths, repeated keywords, 256 segments or selections and
+128 successive imports. Missing names at EOF retain the EOF anchor but
+report on the preceding token. A missing closer can instead report on
+the following token on the same line. Touching `//` and `/*` can move a
+single name report over both signs. The controls retry short slot and
+report buffers. Imports do not recurse, so a separate control descends
+to Ada's limit of 128, unwinds and re-enters, then checks one refusal
+with the outer opener and persistent EOF on further descent.
+
+### Bootstrapping the import parser
+
+The 17 files total 123,559 bytes and have no target conditional.
+To repeat the translator refusal use
+`git show b511ecf047a9:compiler/trial/translate.py > "$out/before.py"`
+in the recipe above and run that translator on the extended sources.
+Inside an `if` arm, a bare `else` divides the branch. The short-buffer
+checks in `parse_one` retain the parenthesized call with an integer
+fallback that the previous translator could not read. Single GNU time
+observations with Python 3.14.7 on Linux x86-64 gave 0.16 s and
+13,836 KiB peak RSS to the refusal, then 0.18 s and 14,076 KiB for
+the successful x86-64 translation.
+
+Both Python translations, native Linux x86-64 and Linux arm64 under
+QEMU matched Ada across 184 prefix slots, 1,231 nodes and 34 reports.
+The 69,623 bytes of `preludes.ada` had SHA-256
+`a140165e17b86ce570416fc1065e2bab9fffc2f300b6fc43b7548c4e4c02fb90`.
+The earlier scanner and syntax digests matched before and after the
+port. The stream trial rebuilt identical binaries per target. Neither
+native machine's budget is established. Rerun the comparison before
+extending the closure to types and signatures.
