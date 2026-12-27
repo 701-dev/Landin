@@ -77,14 +77,15 @@ resolve_project: (r: modules.request) -> none ! syntax.invalid_tree | scanning.a
     mut facts: [4096]resolution.meaning = zeroed
     mut imports: [4096]resolution.binding = zeroed
     data: resolution.table = (scopes: scopes[0..<4096], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: r.g.reports, imports: imports[0..<4096])
-    mut used: resolution.counts = zeroed
-    if r.g.used[0].errors == 0 then
-        done := resolution.project_names(r.store, r.names, data, r.g, r.options) else begin
-            fail bad_input
-        end
-        used = done
+    used: resolution.counts = zeroed
+    if r.g.used[0].errors <> 0 then
+        try show_project(r, data, used)
+        return
     end if
-    try show_project(r, data, used)
+    done := resolution.project_names(r.store, r.names, data, r.g, r.options) else begin
+        fail bad_input
+    end
+    try show_project(r, data, done)
 end resolve_project
 
 --  Entry directory and library first, then roots, overrides and host
