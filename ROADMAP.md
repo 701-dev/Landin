@@ -5386,7 +5386,7 @@ runs every stage.
 
 ### R37.24 — Expression and routine checking
 
-Status: active
+Status: complete
 Depends on: R37.23
 
 Port inference, contextual typing, conversions, calls, assignments,
@@ -5399,6 +5399,14 @@ for failed conversions, arithmetic and measurements through aliases.
 Exit evidence: compare typed expressions, calls, inferred bindings and
 ordered refusals with Ada. Include adversarial literal boundaries,
 ambiguous constructions, cycles and unreachable imported bodies.
+
+Done: The [rooted comparison](roadmap/inputs/semantics.md#expression-and-routine-checking)
+checks inferred types, calls, assignments, control flow and reached
+bodies against Ada on both target widths. The declaration comparison
+now covers the 22 secondary diagnostic differences. For `SR-5001`,
+Ada now reports L0300 at the count name instead of accepting an
+unplaced field and failing on a later offset query. A narrow
+initializer still checks the magnitude of each intermediate.
 
 ### R37.25 — Generic instances and evidence
 

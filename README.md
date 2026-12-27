@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.24 — Expression and routine checking.**
+**Next roadmap item: R37.25 — Generic instances and evidence (planned).**
 
 ## Questions, bugs and ideas
 
