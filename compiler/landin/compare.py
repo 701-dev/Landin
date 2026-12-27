@@ -627,11 +627,7 @@ def compare(refine, reference, output):
         subprocess.run([refine, "compile", "--root=.", "--library=.", "--link=libc",
                         "--target=linux-" + target, HERE / "compare", "-o", binary],
                        check=True, timeout=120)
-        programs[arch] = [binary] if arch == "x86_64" else ["qemu-aarch64", "-s", str(stack), binary]
-
-    soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
-    if soft != resource.RLIM_INFINITY and soft < stack:
-        resource.setrlimit(resource.RLIMIT_STACK, (stack, hard))
+        programs[arch] = [binary] if arch == "x86_64" else ["qemu-aarch64", binary]
 
     total = length = 0
     digest = hashlib.sha256()
@@ -649,32 +645,6 @@ def compare(refine, reference, output):
         total += len(group)
         length += sum(len(text) for _, text in group)
         print(i, "matched", len(group), "snapshots", len(expected), "output bytes", flush=True)
-
-    required = list(corpus())
-    covered = {name for name, _ in required}
-    extra = [(str(path).encode(), path.read_bytes())
-             for path in sorted(FIXTURES.rglob("*.ldn")) if str(path).encode() not in covered]
-    for label, files in [("recovery", recovery()), ("corpus", required), ("remaining", extra)]:
-        digest_tree = hashlib.sha256()
-        length_tree = 0
-        for i, group in enumerate(modules_in_batches(files)):
-            name = f"{label}-{i}"
-            data = b"\xff\xfb" + frame(group, wide=True)
-            (output / f"{name}.in").write_bytes(data)
-            expected = run([reference], output / f"{name}.ada", data)
-            if expected.count(b" PROGRAM [") != len(group) or expected.count(b"\nD ") != len(group):
-                raise ValueError(f"incomplete {name} reference")
-            for tag, command in programs.items():
-                if label == "remaining" and tag.endswith("-python"):
-                    continue
-                path = output / f"{name}.{tag}"
-                if run(command, path, data) != expected:
-                    raise ValueError(f"{path} differs from {name}.ada")
-            digest_tree.update(expected)
-            length_tree += len(expected)
-            print(name, "matched", len(group), flush=True)
-        print(label, len(files), "files", sum(len(t) for _, t in files), "source bytes",
-              length_tree, "output bytes", digest_tree.hexdigest(), flush=True)
 
     for name, prefix, group in [("headers", b"\xff\xfc", headers()),
                                 ("modules", b"\xff\xfc", modules()),
@@ -702,6 +672,39 @@ def compare(refine, reference, output):
         for invalid in [b"", b"\0\1\0\0\0\2x", b"\0\0x", frame([(b"", b"")] * 258)]:
             if run(command, output / f"{tag}.invalid", invalid, 2):
                 raise ValueError(f"partial output on refusal from {tag}")
+    # Only wide frames borrow the extra stack. Keep nesting-limit
+    # comparisons above on the normal native and emulator stacks.
+    programs["arm64"][1:1] = ["-s", str(stack)]
+    soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
+    if soft != resource.RLIM_INFINITY and soft < stack:
+        resource.setrlimit(resource.RLIMIT_STACK, (stack, hard))
+
+    required = list(corpus())
+    covered = {name for name, _ in required}
+    extra = [(str(path).encode(), path.read_bytes())
+             for path in sorted(FIXTURES.rglob("*.ldn")) if str(path).encode() not in covered]
+    for label, files in [("recovery", recovery()), ("corpus", required), ("remaining", extra)]:
+        digest_tree = hashlib.sha256()
+        length_tree = 0
+        for i, group in enumerate(modules_in_batches(files)):
+            name = f"{label}-{i}"
+            data = b"\xff\xfb" + frame(group, wide=True)
+            (output / f"{name}.in").write_bytes(data)
+            expected = run([reference], output / f"{name}.ada", data)
+            if expected.count(b" PROGRAM [") != len(group) or expected.count(b"\nD ") != len(group):
+                raise ValueError(f"incomplete {name} reference")
+            for tag, command in programs.items():
+                if label == "remaining" and tag.endswith("-python"):
+                    continue
+                path = output / f"{name}.{tag}"
+                if run(command, path, data) != expected:
+                    raise ValueError(f"{path} differs from {name}.ada")
+            digest_tree.update(expected)
+            length_tree += len(expected)
+            print(name, "matched", len(group), flush=True)
+        print(label, len(files), "files", sum(len(t) for _, t in files), "source bytes",
+              length_tree, "output bytes", digest_tree.hexdigest(), flush=True)
+
     print(total, "snapshots", length, "bytes", total + length, "positions", digest.hexdigest())
 
 

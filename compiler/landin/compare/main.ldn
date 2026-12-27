@@ -98,16 +98,25 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
     end while
     fail bad_input when getchar() >= 0
     --  All input buffers have been reused before the first lookup.
+    if header >= 65532 and header <= 65534 then
+        --  These frames have at most 4,096 nodes and 2,048 tokens
+        --  per source. Leave room for deeply nested production calls.
+        mut small: [8192]scanning.entry = zeroed
+        mut index: [257]usize = zeroed
+        try compare_preludes(slots, data, lines, used, name_table(small, spellings, index), header)
+        result = 0
+    else
+        result = try full_batch(slots, data, lines, used, spellings, header)
+    end if
+end read_batch
+
+full_batch: (slots: []sources.record, data: []u8, lines: []usize, used: usize, spellings: []mut u8, header: usize) -> (result: i32) ! bad_input | locations.outside | locations.exhausted | scanner.exhausted | scanning.absent | scanning.full | syntax.no_room | syntax.invalid_tree =
     mut entries: [32768]scanning.entry = zeroed
     mut heads: [16385]usize = zeroed
     mut names: scanning.table = name_table(entries, spellings, heads[0..<257])
-    if header >= 65531 and header <= 65534 then
-        if header == 65531 then
-            names = name_table(entries, spellings, heads)
-            try wide_modules(slots, data, lines, used, names, header)
-        else
-            try compare_preludes(slots, data, lines, used, names, header)
-        end if
+    if header == 65531 then
+        names = name_table(entries, spellings, heads)
+        try wide_modules(slots, data, lines, used, names, header)
         result = 0
         return
     end if
@@ -129,7 +138,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
         inc id
     end while
     result = 0
-end read_batch
+end full_batch
 
 wide_batch: (header: usize) -> (result: i32) ! bad_input | locations.outside | locations.exhausted | scanner.exhausted | scanning.absent | scanning.full | syntax.no_room | syntax.invalid_tree =
     mut data: [524288]u8 = zeroed
