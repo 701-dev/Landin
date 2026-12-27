@@ -114,13 +114,13 @@ declaration and reference identities and the lookup of every import name.
 Diagnostics compare in order by code and primary and related source spans.
 A refusal compares the tables through the last stage reached.
 
-At `7abcb8926` the two translations and both Linux binaries agreed
-byte for byte with Ada on 99 fake hosts at both target widths. Of the
-198 requests, 25 stopped in loading, 74 stopped in configuration and 99
-reached resolution. The comparisons covered 269 module records, 293
-source records, 85 import edges, 2,434 nodes (990 marked inactive)
-and 144 diagnostics. The SHA-256 of the Ada outputs in driver order was
-`cd97b98d09eac7dbfdea1bba56b1e9760c039f76e60676f8f66c835a3fa0331e`.
+At `101093996` the two translations and both Linux binaries agreed
+byte for byte with Ada on 102 fake hosts at both target widths. Of the
+204 requests, 29 stopped in loading, 74 stopped in configuration and 101
+reached resolution. The comparisons covered 277 module records, 301
+source records, 87 import edges, 2,496 nodes (990 marked inactive)
+and 154 diagnostics. The SHA-256 of the Ada outputs in driver order was
+`5b43f792d29c3a2f9169ca3069c2e869f96a7ed3d611c60007dea5eb19e0fb30`.
 
 The first extended comparison differed on eight requests. Both targets
 exposed the same four cases. The default levels are x86-64-v3 and
@@ -128,16 +128,27 @@ rv32imc, wide integers align like u64, and both a literal leading
 hyphen and one written as an escape make a library name invalid. The
 escaped-name request also checks a NUL in a directory name.
 
-Each translation read 58 files totalling 640,579 bytes and reproduced
+Review caught another difference in the missing module diagnostic.
+With a library supplied, a moved path or one of its descendants gets
+L0696 on the path alone. The same code applies to the removed module
+`core/failure`, but a missing child of that module gets L0006. The
+`present` and `no-library` requests check that finding the module or
+failing to find a library takes precedence.
+
+Each translation read 58 files totalling 641,506 bytes and reproduced
 its output on a second run. The scope comparison repeated the digest
 above. The stream trial rebuilt identical binaries per architecture.
 The combined debug check, reference build check, both comparisons and
-stream trial took 240.91 seconds with peak child RSS of 237.2 MiB on
+stream trial took 254.83 seconds with peak child RSS of 365.4 MiB on
 a shared Linux host. This run establishes no native host budget.
+A separate replay compared the catalogue, audit, headers, modules,
+fragments, preludes, trees and untagged source frames through the
+shared reader. It did not repeat the full frontend corpus.
 
 This comparison covers directory entries with ordinary ordered roots,
 an explicit library when supplied, default target levels, debug mode
-and syntactically valid reached files. It does not exercise package
+and syntactically valid reached files. Both comparison hosts have
+64-bit words for the option magnitudes. It does not exercise package
 manifests, named-file requests, device descriptions, late layout
 assertions or the native filesystem. The body walk still covers only
 the lexical subset above and simple calls and selections. Application
