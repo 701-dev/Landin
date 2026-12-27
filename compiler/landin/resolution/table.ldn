@@ -1,6 +1,7 @@
 --  [1840] Ids are one-based. The declaration run is in definition
 --  order even when lookup visits a scope's newest declaration first.
 import compiler/landin/syntax
+import compiler/landin/modules
 
 public unsupported: atom
 
@@ -26,30 +27,35 @@ public meaning: type = struct
     deferred: usize
 end meaning
 
-public report: type = struct
-    code: usize
+public binding: type = struct
     source: usize
-    first: usize
-    limit: usize
-    earlier: usize
-end report
+    name: usize
+    node: usize
+    target: usize
+    member: usize
+    refused: usize
+end binding
 
 public counts: type = struct
     scopes: usize
     declarations: usize
     reports: usize
+    imports: usize
 end counts
 
 public table: type = struct
     scopes: []mut scope
     declarations: []mut declaration
     nodes: []mut meaning
-    reports: []mut report
+    reports: []mut modules.issue
+    imports: []mut binding
 end table
 
 walk: type = struct
     store: syntax.forest
     data: table
+    g: modules.graph
+    options: []mut modules.option_row
     used: []mut counts
     compiler_id: usize
     assembler_id: usize
@@ -81,41 +87,62 @@ here: (data: table, inside: usize, name: usize) -> (id: usize) =
     end while
 end here
 
-visible: (data: table, inside: usize, name: usize) -> (id: usize) =
+public imported: (data: table, used: counts, source: usize, name: usize) -> (found: binding) =
+    found = zeroed
+    mut i: usize = 0
+    while i < used.imports do
+        b: binding = data.imports[i]
+        if b.source == source and b.name == name then
+            if b.refused <> 0 then
+                found.refused = 1
+            else
+                found.target = b.target
+                found.member = b.member
+                found.node = b.node
+            end if
+        end if
+        inc i
+    end while
+end imported
+
+public visible: (data: table, used: counts, source: usize, inside: usize, name: usize) -> (id: usize) =
     mut at: usize = inside
     id = 0
     while at <> 0 do
+        if data.scopes[at - 1].kind == file_imports then
+            b: binding = imported(data, used, source, name)
+            id = b.member
+            return when id <> 0
+        end if
         id = here(data, at, name)
         return when id <> 0
         at = data.scopes[at - 1].parent
     end while
 end visible
 
---  Collection and lookup can report in different passes. Restore source
---  order, breaking ties by code, then arrival order.
-problem: (w: walk, t: syntax.tree, item: syntax.node, code: usize, earlier: usize) -> none ! syntax.no_room =
-    mut n: counts = w.used[0]
-    fail syntax.no_room when n.reports >= lenof w.data.reports
-    mut i: usize = n.reports
-    while i > 0 do
-        last: report = w.data.reports[i - 1]
-        if last.source < t.source or (last.source == t.source and (last.first < item.anchor or (last.first == item.anchor and last.code <= code))) then
-            break
-        end if
-        w.data.reports[i] = last
-        dec i
-    end while
-    issue: report = (code: code, source: t.source, first: item.anchor, limit: item.after, earlier: earlier)
-    w.data.reports[i] = issue
-    inc n.reports
-    w.used[0] = n
+reserved: (w: walk, name: usize) -> (yes: bool) =
+    yes = name == w.compiler_id or name == w.assembler_id or name == w.linker_id
+end reserved
+
+problem: (w: walk, t: syntax.tree, item: syntax.node, code: usize, earlier: usize) -> none ! syntax.no_room | syntax.invalid_tree =
+    mut source: usize = 0
+    mut related: syntax.node = zeroed
+    if earlier <> 0 then
+        decl: declaration = w.data.declarations[earlier - 1]
+        source = decl.source
+        tree_at: syntax.tree = try syntax.tree_of(w.store, w.g.used[0].files, source)
+        related = modules.anchor(try syntax.element(w.store, tree_at, decl.node))
+    end if
+    try modules.report(w.g, code, t.source, modules.anchor(item), source, related)
 end problem
 
 declare_one: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! syntax.invalid_tree | syntax.no_room =
     item: syntax.node = try syntax.element(w.store, t, id)
     return when item.name == 0
-    if item.name == w.compiler_id or item.name == w.assembler_id or item.name == w.linker_id then
+    if reserved(w, item.name) then
         try problem(w, t, item, 203, 0)
+    elsif w.data.scopes[inside - 1].kind == module_scope and try conflict(w, t, item, true) then
+        return
     end if
     old: usize = here(w.data, inside, item.name)
     if old <> 0 then

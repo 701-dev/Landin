@@ -1,4 +1,5 @@
 import compiler/landin/syntax
+import compiler/landin/modules
 import core/text/scanning
 
 enter: (w: walk, t: syntax.tree, id: usize, parent: usize, kind: usize) -> (inside: usize) ! syntax.no_room =
@@ -46,11 +47,21 @@ resolve: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! syntax.no
     return when id == 0
     item: syntax.node = try syntax.element(w.store, t, id)
     k: usize = item.kind
+    return when lenof w.g.nodes <> 0 and w.g.nodes[t.start + id - 1].fact <> 0
+    if k == syntax.k_member_selection then
+        prefix: usize = try syntax.slot(w.store, t, id, 1)
+        if not try qualified(w, t, id, inside, prefix) then
+            try resolve(w, t, prefix, inside)
+        end if
+        return
+    end if
     if k == syntax.k_name_reference or k == syntax.k_type_reference then
         mut fact: meaning = zeroed
-        fact.bound = visible(w.data, inside, item.name)
+        fact.bound = visible(w.data, w.used[0], t.source, inside, item.name)
         if fact.bound == 0 then
-            if k == syntax.k_type_reference then
+            b: binding = imported(w.data, w.used[0], t.source, item.name)
+            return when b.refused <> 0 or refused_option(w, owner_of(w, t.source), item.name)
+            if k == syntax.k_type_reference and modules.find_option(w.options, w.g.used[0].options, item.name) == 0 then
                 fact.deferred = inside
             else
                 try problem(w, t, item, 201, 0)
@@ -71,7 +82,9 @@ resolve: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! syntax.no
     --  Only descend generically where all children use the same scope.
     --  Reject other productions at this boundary, even in dead arms.
     mut first: usize = 1
-    if k == syntax.k_if_statement then
+    if k == syntax.k_call or k == syntax.k_atom_declaration then
+        first = 1
+    elsif k == syntax.k_if_statement then
         first = 2
     elsif k == syntax.k_parameter or k == syntax.k_named_return then
         return when item.shares <> 0
@@ -132,23 +145,54 @@ routine: (w: walk, t: syntax.tree, id: usize, parent: usize) -> none ! syntax.no
     try resolve(w, t, try syntax.slot(w.store, t, id, 3), inside)
 end routine
 
---  One import-free module, in source order. The caller owns all buffers.
---  Publish only the returned counts. A retry rebuilds every used slot.
-public module_names: (store: syntax.forest, files: usize, names: scanning.table, data: table) -> (n: counts) ! scanning.full | syntax.no_room | syntax.invalid_tree | unsupported =
+active: (w: walk, t: syntax.tree, id: usize, shared: usize, local: usize, collect: bool) -> none ! syntax.no_room | syntax.invalid_tree | unsupported =
+    return when lenof w.g.nodes <> 0 and w.g.nodes[t.start + id - 1].inactive <> 0
+    item: syntax.node = try syntax.element(w.store, t, id)
+    if item.kind == syntax.k_fixed_conditional or item.kind == syntax.k_fixed_arm then
+        fail unsupported when lenof w.g.nodes == 0
+        mut i: usize = 1
+        if item.kind == syntax.k_fixed_arm then
+            i = 2
+        end if
+        while i <= item.slots do
+            try active(w, t, try syntax.slot(w.store, t, id, i), shared, local, collect)
+            inc i
+        end while
+    elsif collect then
+        fail unsupported when item.kind <> syntax.k_binding and item.kind <> syntax.k_function_declaration and item.kind <> syntax.k_type_declaration and item.kind <> syntax.k_atom_declaration
+        try declare_one(w, t, id, shared)
+    elsif item.kind == syntax.k_function_declaration then
+        try routine(w, t, id, local)
+    else
+        try resolve(w, t, id, local)
+    end if
+end active
+
+--  All module declarations precede all file imports, including back
+--  edges. Only once both are available can a body resolve a selection.
+public project_names: (store: syntax.forest, names: scanning.table, data: table, g: modules.graph, options: []mut modules.option_row) -> (n: counts) ! scanning.full | syntax.no_room | syntax.invalid_tree | unsupported =
     mut used: [1]counts = zeroed
     compiler_id: usize = try scanning.intern(names, "compiler")
     assembler_id: usize = try scanning.intern(names, "assembler")
     linker_id: usize = try scanning.intern(names, "linker")
-    w: walk = (store: store, data: data, used: used[0..<1], compiler_id: compiler_id, assembler_id: assembler_id, linker_id: linker_id)
+    w: walk = (store: store, data: data, g: g, options: options, used: used[0..<1], compiler_id: compiler_id, assembler_id: assembler_id, linker_id: linker_id)
     root: usize = try open_scope(w, 0, program)
-    shared: usize = try open_scope(w, root, module_scope)
+    mut progress: modules.counts = g.used[0]
+    progress.stage = 2
+    g.used[0] = progress
+    mut unit: usize = 1
+    while unit <= progress.units do
+        _ = try open_scope(w, root, module_scope)
+        inc unit
+    end while
     mut phase: usize = 0
-    while phase < 2 do
+    while phase < 3 do
         mut source: usize = 1
-        while source <= files do
-            t: syntax.tree = try syntax.tree_of(store, files, source)
+        while source <= progress.files do
+            t: syntax.tree = try syntax.tree_of(store, progress.files, source)
             top: syntax.node = try syntax.element(store, t, t.nodes)
-            fail unsupported when t.imports <> 0
+            fail unsupported when t.imports <> 0 and lenof g.nodes == 0
+            shared: usize = owner_of(w, source) + 1
             if phase == 0 then
                 _ = try open_scope(w, shared, file_imports)
                 fail syntax.no_room when t.start + t.nodes > lenof data.nodes
@@ -159,23 +203,30 @@ public module_names: (store: syntax.forest, files: usize, names: scanning.table,
                     inc at
                 end while
             end if
-            mut i: usize = 1
-            while i <= top.slots do
-                id: usize = try syntax.slot(store, t, t.nodes, i)
-                item: syntax.node = try syntax.element(store, t, id)
-                if phase == 0 then
-                    fail unsupported when item.kind <> syntax.k_binding and item.kind <> syntax.k_function_declaration and item.kind <> syntax.k_type_declaration
-                    try declare_one(w, t, id, shared)
-                elsif item.kind == syntax.k_function_declaration then
-                    try routine(w, t, id, shared + source)
-                else
-                    try resolve(w, t, id, shared + source)
-                end if
-                inc i
-            end while
+            if phase == 1 then
+                try bind_file(w, t)
+            else
+                mut i: usize = t.imports + 1
+                while i <= top.slots do
+                    id: usize = try syntax.slot(store, t, t.nodes, i)
+                    try active(w, t, id, shared, unit + source, phase == 0)
+                    inc i
+                end while
+            end if
             inc source
         end while
         inc phase
     end while
     n = used[0]
+    n.reports = g.used[0].reports
+end project_names
+
+public module_names: (store: syntax.forest, files: usize, names: scanning.table, data: table) -> (n: counts) ! scanning.full | syntax.no_room | syntax.invalid_tree | unsupported =
+    mut used: [1]modules.counts = zeroed
+    mut progress: modules.counts = zeroed
+    progress.units = 1
+    progress.files = files
+    used[0] = progress
+    g: modules.graph = (units: [], files: [], nodes: [], reports: data.reports, used: used[0..<1])
+    n = try project_names(store, names, data, g, [])
 end module_names

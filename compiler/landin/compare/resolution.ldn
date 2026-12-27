@@ -1,4 +1,5 @@
 import compiler/landin/resolution
+import compiler/landin/modules
 import compiler/landin/syntax
 import core/text/scanning
 
@@ -12,11 +13,11 @@ show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none 
     mut scopes: [4096]resolution.scope = zeroed
     mut decls: [4096]resolution.declaration = zeroed
     mut facts: [4096]resolution.meaning = zeroed
-    mut issues: [4096]resolution.report = zeroed
-    short: resolution.table = (scopes: scopes[0..<1], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096])
+    mut issues: [4096]modules.issue = zeroed
+    short: resolution.table = (scopes: scopes[0..<1], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096], imports: [])
     refused: usize = (resolve_count(store, files, names, short) else 0)
     fail bad_input when refused <> 0
-    data: resolution.table = (scopes: scopes[0..<4096], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096])
+    data: resolution.table = (scopes: scopes[0..<4096], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096], imports: [])
     n := resolution.module_names(store, files, names, data) else begin
         fail bad_input
     end
@@ -24,7 +25,7 @@ show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none 
     --  node meanings, including references and scopes, in the same arrays.
     if n.declarations > 0 then
         stop: usize = n.declarations - 1
-        tight: resolution.table = (scopes: scopes[0..<4096], declarations: decls[0..<stop], nodes: facts[0..<4096], reports: issues[0..<4096])
+        tight: resolution.table = (scopes: scopes[0..<4096], declarations: decls[0..<stop], nodes: facts[0..<4096], reports: issues[0..<4096], imports: [])
         partial: usize = (resolve_count(store, files, names, tight) else 0)
         fail bad_input when partial <> 0
         retry_count: usize = (resolve_count(store, files, names, data) else 0)
@@ -68,20 +69,20 @@ show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none 
     end while
     i = 0
     while i < n.reports do
-        issue: resolution.report = issues[i]
-        number(issue.code)
-        number(issue.source)
-        number(issue.first)
-        number(issue.limit)
-        if issue.earlier <> 0 then
-            first: resolution.declaration = decls[issue.earlier - 1]
-            tree_at: syntax.tree = try syntax.tree_of(store, files, first.source)
-            node: syntax.node = try syntax.element(store, tree_at, first.node)
-            number(first.source)
-            number(node.anchor)
-            number(node.after)
-        end if
-        _ = putchar(10)
+        show_issue(issues[i])
         inc i
     end while
 end show_names
+
+show_issue: (issue: modules.issue) -> none =
+    number(issue.code)
+    number(issue.source)
+    number(issue.first)
+    number(issue.limit)
+    if issue.related <> 0 then
+        number(issue.related)
+        number(issue.start)
+        number(issue.stop)
+    end if
+    _ = putchar(10)
+end show_issue
