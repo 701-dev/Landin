@@ -44,6 +44,7 @@ public cursor: type = struct
     outer: usize
     refused: usize
     refused_type: usize
+    argument: usize
 end cursor
 
 public lookahead: (seq: []scanner.token, c: cursor, distance: usize) -> (kind: usize) =

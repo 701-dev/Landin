@@ -1,0 +1,96 @@
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+--  One binding owns the initializer. On a refused shared declaration
+--  the later bindings reuse the type and refer back to the first name.
+--  Leave all but the last id on the program stack.
+binding: (p: header_state, start: scanner.token, exported: usize, attributes: syntax.node) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    writable: bool = take(p, scanner.kw_mut)
+    first: usize = p.c[0].index
+    owner: scanner.token = try declared_name(p)
+    mut last: usize = first
+    while peek(p, 0) == scanner.comma and peek(p, 1) == scanner.identifier do
+        step(p)
+        last = p.c[0].index
+        step(p)
+    end while
+    mut item: syntax.node = attributes
+    item.kind = syntax.k_binding
+    item.anchor = owner.first
+    item.after = owner.limit
+    item.name = owner.name
+    item.exported = exported
+    if writable then
+        item.writable = 1
+    end if
+    mut declared: usize = 0
+    mut value: usize = 0
+    if take(p, scanner.colon_equal) then
+        if last > first then
+            try complain(p, 10, owner, owner)
+            last = first
+        end if
+        value = try expression(p)
+    elsif writable and first == last and peek(p, 0) == scanner.equal and begins_value(peek(p, 1)) then
+        try complain(p, 103, current(p), owner)
+        step(p)
+        value = try expression(p)
+    elsif try expect(p, scanner.colon, owner) then
+        declared = try declared_type(p, owner, false)
+        if p.c[0].refused_type <> 0 then
+            resync_header(p)
+        elsif take(p, scanner.equal) then
+            value = try expression(p)
+        elsif peek(p, 0) == scanner.colon_equal then
+            try complain(p, 103, gap(p), owner)
+            step(p)
+            value = try expression(p)
+        end if
+    end if
+    if last > first then
+        mut later: scanner.token = p.seq[first + 2]
+        later.limit = p.seq[last].limit
+        try complain(p, 696, later, owner)
+    end if
+    mut i: usize = first
+    while true do
+        mark: usize = p.top[0]
+        try push_id(p, declared)
+        if i > first then
+            item.name = p.seq[i].name
+            item.anchor = p.seq[i].first
+            item.after = p.seq[i].limit
+            item.shares = 1
+            if value <> 0 then
+                value = try emit_leaf(p, syntax.k_name_reference, owner)
+            end if
+        end if
+        try push_id(p, value)
+        id = try finish_node(p, mark, start, item)
+        return when i == last
+        try push_id(p, id)
+        i = i + 2
+    end while
+end binding
+
+option_declaration: (p: header_state, start: scanner.token, exported: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    opened: scanner.token = current(p)
+    step(p)
+    at: scanner.token = try declared_name(p)
+    mark: usize = p.top[0]
+    if exported <> 0 then
+        try complain(p, 103, start, opened)
+    end if
+    mut declared: usize = 0
+    if try expect(p, scanner.colon, opened) then
+        declared = try type_atom(p, at)
+    end if
+    try push_id(p, declared)
+    mut value: usize = 0
+    if try expect(p, scanner.equal, opened) then
+        value = try expression(p)
+    end if
+    try push_id(p, value)
+    id = try finish_node(p, mark, opened, header_node(syntax.k_option_declaration, at))
+end option_declaration

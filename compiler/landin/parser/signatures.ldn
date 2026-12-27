@@ -211,9 +211,9 @@ name_group: (p: header_state, kind: usize, allow_static: bool, record_name: usiz
         at_word: bool = try word_is(p, "at")
         if at_word and peek(p, 1) <> scanner.colon and (not long_field or peek(p, 1) <> scanner.comma) then
             step(p)
-            try push_id(p, try simple_value(p, at))
+            try push_id(p, try expression(p))
             if take(p, scanner.dot_dot) then
-                try push_id(p, try simple_value(p, at))
+                try push_id(p, try expression(p))
             end if
         end if
         if long_field and last > first then

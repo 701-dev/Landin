@@ -69,7 +69,7 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
     issue.reason = code
     issue.first = primary.first
     issue.limit = primary.limit
-    if code <> 100 and code <> 696 and code <> 110 and code <> 10 then
+    if code <> 100 and code <> 696 and code <> 110 and code <> 10 and code <> 105 and code <> 112 then
         issue.related = owner.first
         issue.until = owner.limit
         if code <> 104 and at.first == at.limit and primary.first == owner.first and primary.limit == owner.limit then
@@ -151,64 +151,6 @@ qualified: (p: header_state, k: usize) -> (id: usize) ! syntax.no_room | syntax.
         id = p.tree[0].nodes
     end while
 end qualified
-
---  The next comparison expands this boundary to full expressions.
-simple_value: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full =
-    at: scanner.token = current(p)
-    if p.facts[p.c[0].index].starts <> 0 and at.kind == scanner.identifier and peek(p, 1) == scanner.colon then
-        try complain(p, 102, gap(p), owner)
-        mut missing: scanner.token = at
-        missing.limit = at.first
-        id = try emit_leaf(p, syntax.k_error_expression, missing)
-        return
-    end if
-    if peek(p, 0) == scanner.identifier then
-        if try scalar_root(p) then
-            id = try qualified(p, syntax.k_type_name)
-        else
-            id = try qualified(p, syntax.k_name_reference)
-        end if
-        return
-    end if
-    mut k: usize = syntax.k_error_expression
-    if at.kind == scanner.integer_literal then
-        k = syntax.k_integer_literal
-    elsif at.kind == scanner.float_literal or at.kind == scanner.hex_float_literal then
-        k = syntax.k_float_literal
-    elsif at.kind == scanner.text_literal then
-        k = syntax.k_text_literal
-    elsif at.kind == scanner.character_literal then
-        k = syntax.k_character_literal
-    elsif at.kind == scanner.raw_literal then
-        k = syntax.k_raw_literal
-    elsif at.kind == scanner.kw_true then
-        k = syntax.k_true_literal
-    elsif at.kind == scanner.kw_false then
-        k = syntax.k_false_literal
-    elsif at.kind == scanner.kw_zeroed then
-        k = syntax.k_zeroed_literal
-    elsif at.kind == scanner.kw_uninit then
-        k = syntax.k_uninit_literal
-    else
-        --  A bound must begin an expression even if the scanner has
-        --  diagnosed the literal. Other value slots take the error node.
-        malformed: bool = at.kind == scanner.malformed_integer or at.kind == scanner.malformed_float
-        if not malformed or owner.kind == scanner.left_bracket then
-            try complain(p, 102, at, owner)
-        end if
-        mut bad: scanner.token = at
-        if owner.kind == scanner.left_bracket then
-            bad.limit = at.first
-        end if
-        if malformed then
-            step(p)
-        end if
-        id = try emit_leaf(p, k, bad)
-        return
-    end if
-    step(p)
-    id = try emit_leaf(p, k, at)
-end simple_value
 
 public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table, faults: []scanner.fault, store: syntax.forest, part: parsed, declarations: []mut usize, issues: []mut report) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     fail syntax.no_room when lenof facts < lenof seq or part.built.imports > lenof declarations or part.position.reports > lenof issues

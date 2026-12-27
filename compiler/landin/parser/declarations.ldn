@@ -231,12 +231,11 @@ encoded_union: (p: header_state, owner: scanner.token, bits: usize) -> (id: usiz
     mut more: bool = true
     while more do
         try push_id(p, try type_atom(p, owner))
-        equal_at: scanner.token = current(p)
         if not try expect(p, scanner.equal, opened) then
             break
         end if
         before: usize = p.c[0].index
-        try push_id(p, try simple_value(p, equal_at))
+        try push_id(p, try climb(p, 5, false))
         if before == p.c[0].index then
             break
         end if
@@ -343,14 +342,8 @@ conformance: (p: header_state, start: scanner.token, exported: usize) -> (id: us
         while peek(p, 0) <> scanner.right_paren and peek(p, 0) <> scanner.end_of_input do
             at: scanner.token = try declared_name(p)
             base: usize = p.top[0]
-            colon_at: scanner.token = current(p)
             if try expect(p, scanner.colon, at) then
-                value_at: scanner.token = current(p)
-                if value_at.kind == scanner.kw_ptr or value_at.kind == scanner.kw_any or value_at.kind == scanner.kw_extern or value_at.kind == scanner.left_bracket or signature_ahead(p) then
-                    try push_id(p, try type_atom(p, value_at))
-                else
-                    try push_id(p, try simple_value(p, colon_at))
-                end if
+                try push_id(p, try argument_rhs(p))
             else
                 try push_id(p, try emit_leaf(p, syntax.k_error_expression, gap(p)))
             end if
@@ -461,6 +454,10 @@ external_routine: (p: header_state, start: scanner.token, visibility: usize) -> 
         if take(p, scanner.kw_public) then
             exported = 1
         end if
+        if peek(p, 0) == scanner.identifier or peek(p, 0) == scanner.kw_mut then
+            id = try binding(p, start, exported, attributes)
+            return
+        end if
         fail syntax.invalid_tree when peek(p, 0) <> scanner.kw_extern
     end if
     machine: usize = try read_convention(p)
@@ -525,9 +522,27 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
         exported = 1
     end if
     link_word: bool = try word_is(p, "link")
+    option_word: bool = try word_is(p, "option")
     if peek(p, 0) == scanner.kw_extern or (link_word and peek(p, 1) == scanner.left_paren) then
         id = try external_routine(p, start, exported)
-    elsif peek(p, 0) == scanner.identifier and names_then_colon(p, 1) then
+    elsif peek(p, 1) == scanner.identifier and option_word then
+        id = try option_declaration(p, start, exported)
+    elsif peek(p, 0) == scanner.identifier or peek(p, 0) == scanner.kw_mut then
+        if peek(p, 0) == scanner.identifier and try conformance_ahead(p) then
+            id = try conformance(p, start, exported)
+            return
+        end if
+        mut distance: usize = 1
+        while peek(p, distance) == scanner.comma and peek(p, distance + 1) == scanner.identifier do
+            distance = distance + 2
+        end while
+        kind: usize = peek(p, distance + 1)
+        concept_head: bool = try word_ahead(p, distance + 1, "concept")
+        if peek(p, 0) == scanner.kw_mut or peek(p, distance) <> scanner.colon or (kind <> scanner.kw_type and kind <> scanner.kw_atom and not (concept_head and peek(p, distance + 2) == scanner.left_paren)) then
+            attributes: syntax.node = zeroed
+            id = try binding(p, start, exported, attributes)
+            return
+        end if
         owner: scanner.token = try declared_name(p)
         if peek(p, 0) == scanner.comma then
             run_start: usize = p.c[0].index

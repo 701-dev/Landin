@@ -1,0 +1,193 @@
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+literal_kind: (k: usize) -> (kind: usize) =
+    kind = syntax.k_error_expression
+    if k == scanner.integer_literal then
+        kind = syntax.k_integer_literal
+    elsif k == scanner.float_literal or k == scanner.hex_float_literal then
+        kind = syntax.k_float_literal
+    elsif k == scanner.text_literal then
+        kind = syntax.k_text_literal
+    elsif k == scanner.character_literal then
+        kind = syntax.k_character_literal
+    elsif k == scanner.raw_literal then
+        kind = syntax.k_raw_literal
+    elsif k == scanner.kw_true then
+        kind = syntax.k_true_literal
+    elsif k == scanner.kw_false then
+        kind = syntax.k_false_literal
+    elsif k == scanner.kw_zeroed then
+        kind = syntax.k_zeroed_literal
+    elsif k == scanner.kw_uninit then
+        kind = syntax.k_uninit_literal
+    end if
+end literal_kind
+
+conversion: (p: header_state, at: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    target: usize = try read_type(p, at, true)
+    try push_id(p, target)
+    if not try expect(p, scanner.left_paren, at) then
+        id = try combine(p, mark, header_node(syntax.k_error_expression, at))
+        return
+    end if
+    item: syntax.node = try syntax.element(p.store, p.tree[0], target)
+    if item.kind == syntax.k_type_application and peek(p, 0) == scanner.identifier and peek(p, 1) == scanner.colon then
+        try complain(p, 103, current(p), at)
+        resync_list(p)
+        _ = take(p, scanner.right_paren)
+        id = try finish_node(p, mark, at, header_node(syntax.k_error_expression, at))
+        return
+    end if
+    try push_id(p, try expression(p))
+    try close_list(p, at)
+    try call_boundary(p)
+    if peek(p, 0) == scanner.left_paren then
+        try complain(p, 103, current(p), at)
+        skip_pair(p)
+    end if
+    id = try finish_node(p, mark, at, header_node(syntax.k_call, at))
+end conversion
+
+named_value: (p: header_state, at: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    first: usize = p.c[0].index
+    mark: usize = p.top[0]
+    length_word: bool = try word_is(p, "lenof")
+    offset_word: bool = try word_is(p, "offsetof")
+    if length_word and (peek(p, 1) == scanner.text_literal or peek(p, 1) == scanner.raw_literal) and p.facts[first + 1].starts == 0 then
+        mut bad: scanner.token = at
+        bad.limit = p.seq[first + 1].limit
+        try complain(p, 100, bad, at)
+        step(p)
+        step(p)
+        id = try finish_node(p, mark, at, header_node(syntax.k_error_expression, at))
+        return
+    elsif length_word and (peek(p, 1) == scanner.identifier or (peek(p, 1) == scanner.left_paren and peek(p, 2) == scanner.left_bracket)) then
+        if not try enter_value(p, first) then
+            id = try emit_leaf(p, syntax.k_error_expression, at)
+            return
+        end if
+        step(p)
+        try push_id(p, try primary(p))
+        p.c[0] = ascend(p.c[0])
+        id = try combine(p, mark, header_node(syntax.k_len_of, at))
+        return
+    elsif offset_word and peek(p, 1) == scanner.identifier and peek(p, 2) == scanner.dot and peek(p, 3) == scanner.identifier then
+        step(p)
+        try push_id(p, try qualified(p, syntax.k_name_reference))
+        id = try finish_node(p, mark, at, header_node(syntax.k_offset_of, at))
+        return
+    elsif (peek(p, 1) == scanner.colon or peek(p, 1) == scanner.colon_equal) and p.facts[first + 1].starts == 0 then
+        try complain(p, 102, gap(p), p.seq[first - 1])
+        mut point: scanner.token = at
+        point.limit = at.first
+        id = try emit_leaf(p, syntax.k_error_expression, point)
+        return
+    end if
+    mut k: usize = syntax.k_name_reference
+    if try scalar_root(p) then
+        k = syntax.k_type_name
+    end if
+    step(p)
+    id = try selectors(p, try emit_leaf(p, k, at))
+    if peek(p, 0) == scanner.left_paren then
+        if p.facts[p.c[0].index].starts <> 0 and peek(p, past_pair(p, 0)) == scanner.colon_equal then
+            return
+        end if
+        id = try call_value(p, first, id)
+    end if
+end named_value
+
+primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    at: scanner.token = current(p)
+    k: usize = peek(p, 0)
+    mark: usize = p.top[0]
+    literal: usize = literal_kind(k)
+    if p.c[0].refused <> 0 then
+        id = try emit_leaf(p, syntax.k_error_expression, at)
+    elsif literal <> syntax.k_error_expression then
+        step(p)
+        id = try emit_leaf(p, literal, at)
+        if (k == scanner.text_literal or k == scanner.raw_literal) and peek(p, 0) == scanner.left_bracket then
+            try complain(p, 103, current(p), at)
+            step(p)
+            try push_id(p, id)
+            try push_id(p, try expression(p))
+            _ = take(p, scanner.right_bracket)
+            id = try finish_node(p, mark, at, header_node(syntax.k_error_expression, at))
+        end if
+    elsif try conversion_ahead(p) then
+        if try enter_value(p, p.c[0].index) then
+            id = try conversion(p, at)
+            p.c[0] = ascend(p.c[0])
+        else
+            id = try emit_leaf(p, syntax.k_error_expression, at)
+        end if
+    elsif k == scanner.identifier then
+        id = try named_value(p, at)
+    elsif k == scanner.kw_addr then
+        id = try address(p, at)
+    elsif k == scanner.kw_sizeof or k == scanner.kw_alignof then
+        mut kind: usize = syntax.k_size_of
+        if k == scanner.kw_alignof then
+            kind = syntax.k_align_of
+        end if
+        step(p)
+        opened: scanner.token = current(p)
+        wrapped: bool = peek(p, 0) == scanner.left_paren and peek(p, 2) <> scanner.colon and not signature_ahead(p)
+        if wrapped then
+            step(p)
+        end if
+        try push_id(p, try type_atom(p, at))
+        if wrapped then
+            _ = take(p, scanner.right_paren)
+            try complain(p, 101, opened, at)
+        end if
+        id = try combine(p, mark, header_node(kind, at))
+    elsif k == scanner.left_paren or k == scanner.left_bracket or k == scanner.kw_any or k == scanner.kw_ptr then
+        if not try enter_value(p, p.c[0].index) then
+            id = try emit_leaf(p, syntax.k_error_expression, at)
+            return
+        end if
+        if k == scanner.left_bracket then
+            id = try array_value(p, at)
+        elsif take(p, scanner.left_paren) then
+            if peek(p, 0) == scanner.identifier and peek(p, 1) == scanner.colon then
+                id = try struct_value(p, at)
+            elsif try all_of(p) then
+                try complain(p, 10, at, at)
+                resync_list(p)
+                _ = take(p, scanner.right_paren)
+                id = try finish_node(p, mark, at, header_node(syntax.k_error_expression, at))
+            else
+                id = try expression(p)
+                try close_list(p, at)
+                try refuse_index(p)
+            end if
+        else
+            step(p)
+            step(p)
+            try push_id(p, try expression(p))
+            mut form: usize = syntax.k_pointer_conversion
+            if k == scanner.kw_any then
+                form = syntax.k_any_construction
+            end if
+            if try expect(p, scanner.right_paren, at) then
+                id = try finish_node(p, mark, at, header_node(form, at))
+            else
+                id = try combine(p, mark, header_node(form, at))
+            end if
+        end if
+        p.c[0] = ascend(p.c[0])
+    else
+        if k <> scanner.malformed_integer and k <> scanner.malformed_float and k <> scanner.unknown_bytes then
+            try complain(p, 102, at, p.seq[p.c[0].index - 1])
+        end if
+        if k <> scanner.kw_end and k <> scanner.kw_mut and k <> scanner.kw_return and k <> scanner.kw_fail then
+            step(p)
+        end if
+        id = try emit_leaf(p, syntax.k_error_expression, at)
+    end if
+end primary

@@ -1,0 +1,142 @@
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+skip_pair: (p: header_state) -> none =
+    mut n: usize = past_pair(p, 0)
+    if n == 0 then
+        n = lenof p.seq - p.c[0].index
+    end if
+    while n > 0 do
+        step(p)
+        dec n
+    end while
+end skip_pair
+
+refuse_index: (p: header_state) -> none ! syntax.no_room =
+    if peek(p, 0) == scanner.left_bracket and p.facts[p.c[0].index].starts == 0 then
+        try complain(p, 10, current(p), current(p))
+        skip_pair(p)
+    end if
+end refuse_index
+
+call_boundary: (p: header_state) -> none ! syntax.no_room =
+    try refuse_index(p)
+    if peek(p, 0) == scanner.dot and peek(p, 1) == scanner.identifier then
+        try complain(p, 103, current(p), p.seq[p.c[0].index - 1])
+        while peek(p, 0) == scanner.dot and peek(p, 1) == scanner.identifier do
+            step(p)
+            step(p)
+        end while
+    end if
+end call_boundary
+
+--  Only the first 128 selectors contribute nodes. Read subsequent
+--  indices in full so their children and the next token survive.
+selectors: (p: header_state, root: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    start: scanner.token = current(p)
+    id = root
+    mut count: usize = 0
+    while peek(p, 0) == scanner.dot or peek(p, 0) == scanner.left_bracket do
+        at: scanner.token = current(p)
+        inc count
+        if count == nesting_limit + 1 then
+            try complain(p, 111, at, start)
+        end if
+        if take(p, scanner.dot) then
+            member: scanner.token = try declared_name(p)
+            if count <= nesting_limit then
+                try push_id(p, id)
+                id = try combine(p, mark, header_node(syntax.k_member_selection, member))
+            end if
+        else
+            opener: usize = p.c[0].index
+            line: line_fact = p.facts[opener]
+            previous: scanner.token = p.seq[opener - 1]
+            mut item: syntax.node = header_node(syntax.k_element_index, at)
+            if line.starts <> 0 and peek(p, 1) == scanner.right_bracket then
+                mut empty: scanner.token = at
+                empty.limit = p.seq[opener + 1].limit
+                try complain(p, 102, empty, previous)
+                step(p)
+                step(p)
+                try push_id(p, id)
+                id = try finish_node(p, mark, at, header_node(syntax.k_error_expression, at))
+                return
+            end if
+            if not try enter_value(p, opener) then
+                id = try emit_leaf(p, syntax.k_error_expression, at)
+                return
+            end if
+            step(p)
+            try push_id(p, id)
+            try push_id(p, try expression(p))
+            if peek(p, 0) == scanner.dot_dot or peek(p, 0) == scanner.dot_dot_less then
+                item.kind = syntax.k_inclusive_slice
+                if take(p, scanner.dot_dot_less) then
+                    item.kind = syntax.k_half_open_slice
+                else
+                    step(p)
+                end if
+                try push_id(p, try expression(p))
+            elsif line.starts <> 0 and peek(p, 0) == scanner.comma then
+                try complain(p, 103, current(p), previous)
+                mut c: cursor = p.c[0]
+                c.index = opener
+                p.c[0] = ascend(c)
+                skip_pair(p)
+                id = try finish_node(p, mark, at, header_node(syntax.k_error_expression, at))
+                return
+            end if
+            p.c[0] = ascend(p.c[0])
+            if not try expect(p, scanner.right_bracket, at) then
+                id = try finish_node(p, mark, at, item)
+                return
+            end if
+            if item.kind == syntax.k_element_index then
+                item = continued_by(item, at, line)
+            end if
+            if count <= nesting_limit then
+                id = try finish_node(p, mark, at, item)
+            else
+                p.top[0] = mark
+            end if
+        end if
+    end while
+end selectors
+
+place: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    at: scanner.token = try declared_name(p)
+    id = try selectors(p, try emit_leaf(p, syntax.k_name_reference, at))
+end place
+
+address: (p: header_state, at: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    step(p)
+    mut item: syntax.node = header_node(syntax.k_address_of, at)
+    mut bad: scanner.token = current(p)
+    length_word: bool = try word_is(p, "lenof")
+    offset_word: bool = try word_is(p, "offsetof")
+    same_line: bool = p.facts[p.c[0].index].starts == 0
+    if same_line and peek(p, 1) == scanner.identifier and (length_word or (offset_word and peek(p, 2) == scanner.dot)) then
+        bad.limit = p.seq[p.c[0].index + 1].limit
+        item.kind = syntax.k_error_expression
+    elsif same_line and peek(p, 0) <> scanner.identifier and begins_value(peek(p, 0)) then
+        item.kind = syntax.k_error_expression
+    end if
+    if item.kind == syntax.k_error_expression then
+        try complain(p, 100, bad, at)
+        if try enter_value(p, p.c[0].index - 1) then
+            _ = try prefix_value(p)
+            p.c[0] = ascend(p.c[0])
+        end if
+    else
+        try push_id(p, try place(p))
+        if peek(p, 0) == scanner.left_paren and p.facts[p.c[0].index].starts == 0 then
+            try complain(p, 100, current(p), at)
+            skip_pair(p)
+        end if
+    end if
+    id = try finish_node(p, mark, at, item)
+end address

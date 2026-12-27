@@ -1,0 +1,215 @@
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Binary precedence follows [1820]. Zero terminates the climb.
+binary_kind: (k: usize) -> (kind: usize) =
+    kind = syntax.k_error_expression
+    if k == scanner.kw_or then
+        kind = syntax.k_logical_or
+    elsif k == scanner.kw_and then
+        kind = syntax.k_logical_and
+    elsif k == scanner.equal_equal then
+        kind = syntax.k_equal_to
+    elsif k == scanner.less_greater then
+        kind = syntax.k_not_equal_to
+    elsif k == scanner.less then
+        kind = syntax.k_less_than
+    elsif k == scanner.less_equal then
+        kind = syntax.k_less_or_equal
+    elsif k == scanner.greater then
+        kind = syntax.k_greater_than
+    elsif k == scanner.greater_equal then
+        kind = syntax.k_greater_or_equal
+    elsif k == scanner.bar then
+        kind = syntax.k_bitwise_or
+    elsif k == scanner.caret then
+        kind = syntax.k_bitwise_xor
+    elsif k == scanner.ampersand then
+        kind = syntax.k_bitwise_and
+    elsif k == scanner.less_less then
+        kind = syntax.k_shift_left
+    elsif k == scanner.greater_greater then
+        kind = syntax.k_shift_right
+    elsif k == scanner.plus then
+        kind = syntax.k_add
+    elsif k == scanner.minus then
+        kind = syntax.k_subtract
+    elsif k == scanner.plus_percent then
+        kind = syntax.k_wrapping_add
+    elsif k == scanner.minus_percent then
+        kind = syntax.k_wrapping_subtract
+    elsif k == scanner.star then
+        kind = syntax.k_multiply
+    elsif k == scanner.slash then
+        kind = syntax.k_divide
+    elsif k == scanner.percent then
+        kind = syntax.k_remainder
+    elsif k == scanner.star_percent then
+        kind = syntax.k_wrapping_multiply
+    end if
+end binary_kind
+
+precedence: (kind: usize) -> (rank: usize) =
+    rank = 0
+    if kind == syntax.k_logical_or then
+        rank = 1
+    elsif kind == syntax.k_logical_and then
+        rank = 2
+    elsif kind >= syntax.k_equal_to and kind <= syntax.k_greater_or_equal then
+        rank = 3
+    elsif kind == syntax.k_bitwise_or then
+        rank = 4
+    elsif kind == syntax.k_bitwise_xor then
+        rank = 5
+    elsif kind == syntax.k_bitwise_and then
+        rank = 6
+    elsif kind == syntax.k_shift_left or kind == syntax.k_shift_right then
+        rank = 7
+    elsif kind >= syntax.k_add and kind <= syntax.k_wrapping_subtract then
+        rank = 8
+    elsif kind >= syntax.k_multiply and kind <= syntax.k_wrapping_multiply then
+        rank = 9
+    end if
+end precedence
+
+begins_value: (k: usize) -> (yes: bool) =
+    yes = true
+    return when k >= scanner.identifier and k <= scanner.raw_literal
+    return when k == scanner.kw_true or k == scanner.kw_false or k == scanner.kw_zeroed or k == scanner.kw_uninit
+    return when k == scanner.left_paren or k == scanner.left_bracket or k == scanner.kw_addr or k == scanner.kw_any or k == scanner.kw_ptr or k == scanner.kw_extern
+    return when k == scanner.kw_if or k == scanner.kw_begin or k == scanner.kw_match or k == scanner.kw_try or k == scanner.kw_sizeof or k == scanner.kw_alignof
+    yes = k == scanner.minus or k == scanner.tilde or k == scanner.kw_not
+end begins_value
+
+--  Grouping parentheses leave no node or extent of their own.
+--  Derive the span only from the anchor and the children.
+combine: (p: header_state, mark: usize, item: syntax.node) -> (id: usize) ! syntax.no_room | syntax.invalid_tree =
+    stop: usize = p.top[0]
+    p.tree[0] = try syntax.append_node(p.store, p.tree[0], item, p.stack[mark..<stop])
+    p.top[0] = mark
+    id = p.tree[0].nodes
+end combine
+
+continued_by: (item: syntax.node, at: scanner.token, line: line_fact) -> (built: syntax.node) =
+    built = item
+    if line.starts <> 0 then
+        built.continued = at.first
+        built.continued_end = at.limit
+    end if
+end continued_by
+
+missing_value: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree =
+    mut point: scanner.token = current(p)
+    try complain(p, 102, point, owner)
+    point.limit = point.first
+    id = try emit_leaf(p, syntax.k_error_expression, point)
+end missing_value
+
+anchor_of: (item: syntax.node) -> (at: scanner.token) =
+    at = zeroed
+    at.first = item.anchor
+    at.limit = item.after
+end anchor_of
+
+--  Parse each operand above the current rank. Equal ranks fold here,
+--  including a refused second comparison. Keep the first operator for
+--  its related label. Assignment recovery folds outside every rank.
+climb: (p: header_state, minimum: usize, assignments: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    seed: usize = try prefix_value(p)
+    id = seed
+    mut count: usize = 0
+    mut first: scanner.token = zeroed
+    while true do
+        op: scanner.token = current(p)
+        kind: usize = binary_kind(peek(p, 0))
+        rank: usize = precedence(kind)
+        if rank < minimum then
+            break
+        end if
+        if rank == 3 then
+            if first.limit <> 0 then
+                try complain(p, 106, op, first)
+            else
+                first = op
+            end if
+        end if
+        mut item: syntax.node = header_node(kind, op)
+        if op.kind == scanner.minus then
+            item = continued_by(item, op, p.facts[p.c[0].index])
+        end if
+        step(p)
+        mut right: usize = 0
+        if begins_value(peek(p, 0)) then
+            right = try climb(p, rank + 1, false)
+        else
+            right = try missing_value(p, op)
+        end if
+        inc count
+        if count <= nesting_limit then
+            try push_id(p, id)
+            try push_id(p, right)
+            id = try combine(p, mark, item)
+        elsif count == nesting_limit + 1 then
+            try complain(p, 111, op, anchor_of(try syntax.element(p.store, p.tree[0], seed)))
+        end if
+    end while
+    return when not assignments
+    count = 0
+    while peek(p, 0) == scanner.equal or peek(p, 0) == scanner.colon_equal or peek(p, 0) == scanner.compound_assign do
+        assign: scanner.token = current(p)
+        if p.facts[p.c[0].index].starts <> 0 then
+            try complain(p, 100, assign, assign)
+        else
+            try complain(p, 105, assign, assign)
+        end if
+        step(p)
+        rhs: usize = try climb(p, 1, false)
+        inc count
+        if count <= nesting_limit then
+            try push_id(p, id)
+            try push_id(p, rhs)
+            id = try combine(p, mark, header_node(syntax.k_error_expression, assign))
+        end if
+    end while
+end climb
+
+expression: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    id = try climb(p, 1, true)
+end expression
+
+prefix_value: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    at: scanner.token = current(p)
+    mut k: usize = syntax.k_error_expression
+    if at.kind == scanner.kw_try then
+        k = syntax.k_try_expression
+    elsif at.kind == scanner.minus then
+        k = syntax.k_negation
+    elsif at.kind == scanner.tilde then
+        k = syntax.k_complement
+    elsif at.kind == scanner.kw_not then
+        k = syntax.k_logical_not
+    else
+        id = try primary(p)
+        return
+    end if
+    mark: usize = p.top[0]
+    if not try enter_value(p, p.c[0].index) then
+        id = try emit_leaf(p, syntax.k_error_expression, at)
+        return
+    end if
+    step(p)
+    try push_id(p, try prefix_value(p))
+    p.c[0] = ascend(p.c[0])
+    if k == syntax.k_try_expression then
+        id = try finish_node(p, mark, at, header_node(k, at))
+    else
+        id = try combine(p, mark, header_node(k, at))
+    end if
+end prefix_value
+
+enter_value: (p: header_state, opener: usize) -> (ok: bool) ! syntax.no_room =
+    p.c[0] = try descend(p.seq, p.issues, p.c[0], opener)
+    ok = p.c[0].refused == 0
+end enter_value

@@ -67,6 +67,10 @@ read_convention: (p: header_state) -> (machine: usize) ! syntax.no_room | scanni
 end read_convention
 
 type_atom: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    id = try read_type(p, owner, false)
+end type_atom
+
+read_type: (p: header_state, owner: scanner.token, terminal: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     at: scanner.token = current(p)
     p.c[0] = try descend(p.seq, p.issues, p.c[0], p.c[0].index)
     if p.c[0].refused <> 0 then
@@ -76,11 +80,11 @@ type_atom: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_ro
     mut entering: cursor = p.c[0]
     entering.refused_type = 0
     p.c[0] = entering
-    id = try type_inner(p, owner)
+    id = try type_inner(p, owner, terminal)
     p.c[0] = ascend(p.c[0])
-end type_atom
+end read_type
 
-type_inner: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+type_inner: (p: header_state, owner: scanner.token, terminal: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     mark: usize = p.top[0]
     at: scanner.token = current(p)
     mut item: syntax.node = header_node(syntax.k_error_type, at)
@@ -128,12 +132,16 @@ type_inner: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_r
         if take(p, scanner.kw_mut) then
             item.writable = 1
         end if
-        try push_id(p, try type_atom(p, owner))
+        try push_id(p, try read_type(p, owner, terminal))
     elsif take(p, scanner.left_bracket) then
         item.kind = syntax.k_array_type
-        try push_id(p, try simple_value(p, at))
+        if begins_value(peek(p, 0)) then
+            try push_id(p, try expression(p))
+        else
+            try push_id(p, try missing_value(p, at))
+        end if
         if try expect(p, scanner.right_bracket, at) then
-            try push_id(p, try type_atom(p, owner))
+            try push_id(p, try read_type(p, owner, terminal))
         else
             mut missing: scanner.token = current(p)
             missing.limit = missing.first
@@ -147,16 +155,19 @@ type_inner: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_r
             return
         end if
         id = try qualified(p, syntax.k_type_reference)
+        return when terminal and not two_lists(p, 0)
         return when not take(p, scanner.left_paren)
         item.kind = syntax.k_type_application
         try push_id(p, id)
         mut more: bool = true
         while more do
             k: usize = peek(p, 0)
-            compiler_word: bool = try word_is(p, "compiler")
-            if k == scanner.integer_literal or (compiler_word and peek(p, 1) == scanner.dot) then
-                try push_id(p, try simple_value(p, at))
-            elsif k == scanner.identifier or k == scanner.kw_ptr or k == scanner.kw_any or k == scanner.left_bracket or k == scanner.left_paren or k == scanner.kw_extern then
+            if try fixed_actual(p) then
+                try push_id(p, try expression(p))
+            elsif k == scanner.integer_literal then
+                try push_id(p, try emit_leaf(p, syntax.k_integer_literal, current(p)))
+                step(p)
+            elsif begins_type(k) then
                 try push_id(p, try type_atom(p, at))
                 try refuse_union(p, at)
             else
