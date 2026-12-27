@@ -804,7 +804,7 @@ def projects():
         records.extend(("=" + key, value) for key, value in options)
         contents = {entry + "/main.ldn": main, **(files or {})}
         dirs = set(directories)
-        for path in [*contents, *unreadable, *denied]:
+        for path in [*contents, *unreadable, *denied, *directories]:
             dirs.update(str(parent) for parent in Path(path).parents if str(parent) != ".")
         records.extend(("+", name) for name in sorted(dirs.difference(denied)))
         records.extend(("?", name) for name in denied)
