@@ -190,8 +190,6 @@ block_items: (p: header_state, values: bool, seed: usize, named: bool) -> (id: u
             end if
             try push_id(p, candidate)
             after_return = false
-        elsif k == scanner.left_bracket and try conversion_ahead(p) then
-            try push_id(p, try expression(p))
         elsif statement_start(k) then
             entry: usize = try statement(p)
             try push_id(p, entry)

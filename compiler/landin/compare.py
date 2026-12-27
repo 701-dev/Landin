@@ -629,6 +629,11 @@ def damaged_declarations():
         b"extern(c[ FOO: () -> none",
         b" the b it is,\n",
         b"f: () -> none =\n    end = 1 +\n    inc a\n    keep()\nend f\nok: atom",
+        b"f: () -> none =\n    g(1)(2)\nend f\n",
+        b"f: () -> none =\n    base(choice)(hidden)\nend f\n",
+        b"f: () -> none =\n    g(1)\n    (2)\nend f\n",
+        b"f: () -> none =\n    g(1)\n    [2]\nend f\n",
+        b"f: () -> none =\n    g(1)\n    (a, b) := pair()\nend f\n",
     ]
     return [(f"damaged-{i}".encode(), text) for i, text in enumerate(cases)]
 
