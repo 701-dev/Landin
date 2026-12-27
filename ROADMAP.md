@@ -3569,7 +3569,7 @@ finds no meaning lost or softened.
 
 ### R32.26 — Wave 3 of the prose overhaul: the C guide, the examples and the command pages
 
-Status: planned
+Status: active
 Depends on: none
 
 Alongside `R37.10` to `R37.20`. The surface is `docs/from-c.md`,
