@@ -1,7 +1,7 @@
 # Comparing frontend stages
 
-The [Landin source table](../../compiler/landin/sources/sources.ldn)
-and scanner have direct comparisons with Ada. Ada still handles every
+The [Landin source table](../../compiler/landin/sources/sources.ldn),
+scanner and syntax table have direct comparisons with Ada. Ada still handles every
 file passed to `refine`.
 
 ## Where to compare
@@ -40,10 +40,11 @@ python3 compiler/trial/run.py "$out/stream" --refine "$refine"
 ```
 
 The [comparison](../../compiler/landin/compare.py) keeps inputs, generated
-programs and dumps in the new output directory. Each numbered `.in` file
+programs and dumps in the new output directory. Each `.in` file
 can be redirected into any program. Compare stdout with the corresponding
 `.ada` file. The Ada program calls `Landin.Source.Sets`, `Landin.Source`
-and `Landin.Tokens.Lexer` directly. The four comparison runs translate
+and `Landin.Tokens.Lexer` directly, plus the syntax forest and dump for
+the tree inputs. The four comparison runs translate
 the same Landin closure to Python for each architecture or compile it
 with the Ada-built compiler
 for Linux x86-64 and arm64. QEMU runs the arm64 binary. These checks are
@@ -200,3 +201,87 @@ scope, including translation, both Landin builds and comparisons, with
 the Ada compiler and reference already built. These observations do
 not establish either native machine's budget. Rerun the comparison
 before extending the closure to syntax, recovery or rendering.
+
+## Syntax table and dump
+
+At `e708c8aec` the [table](../../compiler/landin/syntax/table.ldn)
+stores one descriptor per source, a postorder node array and a flat
+array of child ids. Give the builder the three caller-owned workspaces
+and the last published count. Start the next tree with its snapshot id
+and byte length. Each append returns the new descriptor, with the new
+node's id in `nodes`. Publish only after adding the program root.
+Move the three used prefixes together between calls. A node id means
+something only within its tree. Copying a tree to a new compilation
+requires the corresponding snapshot and re-interns names in node order.
+Transfer instead shares the backing arrays and invalidates the old slot.
+
+The [dump](../../compiler/landin/syntax/dump.ldn) walks ids, never the
+spelling index. The vocabulary generator reads all 128 node kinds and
+the named subset from Ada. The caller supplies a byte slice and retries
+with more space if necessary. The table stores the evidence for this
+walk and comparison. Production-specific queries, mixed signature
+indexes and line facts belong with the parser productions that use them.
+
+In `trees.in`, two bytes of value 255 precede a normal batch.
+[Six constructions](../../compiler/landin/compare/trees.ldn) use token
+indices for anchors, names and delimiters. They cover an import and
+binding, a foreign declaration with a caller parameter, an unchecked
+block with a recovering call, a missing initializer, a comment-only
+file and 512 atom declarations. Ada parses the same bytes. Neither
+program receives the other's tree. Both discard tokens, copy in reverse
+source order to a fresh name table and transfer the copies before
+printing. The Landin controls also exhaust the descriptor, node, link
+and dump buffers, relocate the first tree, replace the spelling index
+and check that transferred slots are empty.
+
+Each tree starts with its new source id, root and import count. Each
+node contributes the enclosing id, the link beside its slots, any name
+id and spelling, and for integers the radix tag and digit span. Then
+comes the unmodified canonical dump with extents, anchors and slots,
+including absent children. All four paths matched Ada across 544 nodes.
+The 42,214 bytes of `trees.ada` had SHA-256
+`05c15806b5d6acb6f722f711e2bd346c5fdeabe1f6556c4d1f2c406db7faee83`.
+The source and scanner digest above matched before and after the port.
+Only those earlier stages run on the full corpus here.
+
+### Bootstrapping syntax
+
+The closure has 14 files, 103,028 bytes, with no target conditional.
+Repeat the x86-64 translation above with
+`git show 03d76228caf5:compiler/trial/translate.py > "$out/before.py"`
+as the earlier translator. It stopped at `t = zeroed` in `start_tree`
+after 0.13 s at 13,592 KiB peak RSS. The extended translator took
+0.23 s at 13,960 KiB. These are single GNU time observations with
+Python 3.14.7 on Linux x86-64. The stream trial still yields identical
+first and rebuilt binaries on each target. Neither native budget is
+established.
+
+| Previously unsupported construct | Executable reproducer |
+|---|---|
+| Zeroed local or result record of word fields | `start_tree` initializes its descriptor |
+| Field assignment with value semantics | `include_span` modifies a copy and `copy_tree` re-interns a copied name |
+| Slices of record arrays | `build_one` reads a token prefix and `compare_trees` publishes through bounded node and descriptor slices |
+
+## Parser boundaries
+
+Physical lines at `03d76228caf5` include comments and declarations.
+The ranges partition `compiler/ada/src/syntax/landin-syntax-parser.adb`.
+
+| Lines | Count | Work |
+|---|---:|---|
+| 1–3,805 | 3,805 | State, cursor, lookahead, nodes, diagnostics and recovery fences |
+| 3,806–5,345 | 1,540 | Program, imports, declaration dispatch, names and selectors |
+| 5,346–7,944 | 2,599 | Places, types, formals, concepts, conformances and structs |
+| 7,945–9,186 | 1,242 | Bindings, conditions, patterns, parameters, returns and errors |
+| 9,187–9,872 | 686 | Bodies, named and anonymous functions |
+| 9,873–12,633 | 2,761 | Blocks, statements, loops and match |
+| 12,634–14,962 | 2,329 | Expressions, conversions, literals and calls |
+| 14,963–15,031 | 69 | Finalization |
+
+Add the parser spec (68), precedence (190) and repairs (1,985) to
+recover the 17,274 lines above. These routines call across the ranges.
+For instance a type can contain an expression bound and a call can
+contain a recovery block. Compare complete inputs of increasing reach.
+R37.15 starts with imports, R37.16 adds types and signatures, R37.17
+expressions and bindings, and R37.18 bodies and modules. R37.13 then
+compares recovery across the full corpus before R37.14 renders reports.

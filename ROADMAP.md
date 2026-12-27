@@ -5136,7 +5136,7 @@ recovery and stable spelling ids across index growth.
 
 ### R37.12 — Syntax table and dump
 
-Status: active
+Status: complete
 Depends on: R37.11
 
 Build the syntax table, forest and canonical dump. Measure the parser
@@ -5145,6 +5145,13 @@ they can be reviewed independently.
 
 Exit evidence: construct matching trees on both paths and compare dumps,
 spans, links and names after token disposal and table growth.
+
+Done: The [syntax comparison](roadmap/inputs/frontend.md#syntax-table-and-dump)
+matched Ada on 544 nodes after relocation, copying and transfer. The
+translator now handles zeroed word records, field updates and record
+slices. The measured parser comparisons R37.15 through R37.18 precede
+R37.13. The checker now explains how to order the dependencies of a
+whole phase, settling `SR-4491`.
 
 ### R37.13 — Parsing and recovery
 
