@@ -348,9 +348,9 @@ conformance: (p: header_state, start: scanner.token, exported: usize) -> (id: us
             p.stack[mark + 1] = try emit_leaf(p, syntax.k_concept_reference, gap(p))
         end if
     else
-        --  A bare name without "is" may start a binding. Leave that
-        --  decision to the binding parser.
-        fail syntax.invalid_tree when start.kind == scanner.identifier
+        --  Lookahead can have seen the "is" of a later declaration.
+        --  Keep the type already parsed and leave that declaration
+        --  in place for the next turn of the program loop.
         try complain(p, 103, gap(p), start)
         p.stack[mark + 1] = try emit_leaf(p, syntax.k_concept_reference, gap(p))
     end if

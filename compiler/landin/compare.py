@@ -622,6 +622,13 @@ def damaged_declarations():
         b"f: () -> none =\n    x\xff = 1 +\n    inc a\n    keep()\nend f\nok: atom",
         b"f: () \xff> none =@if x then return",
         b"f: (: type, value: t) -> none = end f",
+        b"x\ni32 is c ()\n",
+        b"x\nptr a is c ()\n",
+        b"c: type = concept (t: type)\nendc\n\ni32 is c ()\n",
+        b"extern(c[ F:",
+        b"extern(c[ FOO: () -> none",
+        b" the b it is,\n",
+        b"f: () -> none =\n    end = 1 +\n    inc a\n    keep()\nend f\nok: atom",
     ]
     return [(f"damaged-{i}".encode(), text) for i, text in enumerate(cases)]
 

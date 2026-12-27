@@ -85,9 +85,11 @@ parse_one: (tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []
     number(here.limit)
     mut n: usize = built.imports
     if header <= 65532 then
-        --  Exhaust the fixed slots of a routine before trying its
-        --  parameters. The prefix must still be reusable.
-        if here.kind == scanner.kw_extern and parser.lookahead(seq, c, 5) == scanner.colon then
+        --  Exhaust the fixed slots before trying the parameters.
+        --  Only a complete head guarantees that the parser reaches
+        --  the slots. An errant colon can follow a broken convention.
+        foreign: bool = here.kind == scanner.kw_extern and parser.lookahead(seq, c, 5) == scanner.colon
+        if foreign and seq[c.index + 1].kind == scanner.left_paren and seq[c.index + 2].kind == scanner.identifier and seq[c.index + 3].kind == scanner.right_paren and seq[c.index + 4].kind == scanner.identifier then
             short_stop: usize = n + 2
             partial: usize = (attempt_headers(seq, facts, names, store, part, declarations[0..<short_stop], issues) else 0)
             fail bad_input when partial <> 0 or store.trees[count].source <> 0

@@ -116,6 +116,7 @@ block_items: (p: header_state, values: bool, seed: usize, named: bool) -> (id: u
     mut after_return: bool = false
     while true do
         if named and peek(p, 0) == scanner.kw_end and p.c[0].index < p.c[0].fence then
+            own_line: bool = p.facts[p.c[0].index].starts <> 0
             mut stray: scanner.token = current(p)
             step(p)
             word: usize = peek(p, 0)
@@ -124,6 +125,14 @@ block_items: (p: header_state, values: bool, seed: usize, named: bool) -> (id: u
                 step(p)
             end if
             try complain(p, 110, stray, stray)
+            if own_line then
+                p.prior[0] = p.c[0].reports
+                mut context: cursor = p.c[0]
+                context.lexical_issue = 0
+                p.c[0] = context
+            else
+                skip_line(p)
+            end if
         end if
         if try block_end(p) then
             break

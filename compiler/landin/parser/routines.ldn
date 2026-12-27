@@ -143,7 +143,7 @@ body_slot: (p: header_state, owner: scanner.token, result: scanner.token, values
         id = try routine_body(p, values, not anonymous)
         mut wrong_end: bool = false
         if not anonymous and peek(p, 0) == scanner.kw_end then
-            wrong_end = peek(p, 1) == scanner.kw_end and peek(p, 2) == scanner.identifier
+            wrong_end = (peek(p, 1) == scanner.kw_end and peek(p, 2) == scanner.identifier) or peek(p, 1) == scanner.equal or peek(p, 1) == scanner.compound_assign
             if peek(p, 1) == scanner.identifier and p.seq[p.c[0].index + 1].name <> owner.name then
                 wrong_end = not try next_declaration(p, 1)
             end if
