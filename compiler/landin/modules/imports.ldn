@@ -45,7 +45,18 @@ candidate: (fs: host, names: scanning.table, root: usize, logical: []u8, space: 
     end while
 end candidate
 
-select_unit: (fs: host, names: scanning.table, g: graph, source: usize, item: syntax.node, path: usize, library: bool, space: []mut u8) -> (id: usize) ! syntax.no_room | scanning.absent | scanning.full =
+--  D4239, D4340 and D4800 moved whole module trees. D4280
+--  removed only the named module. A supplied directory still wins.
+retired: (head: []u8, second: []u8, depth: usize) -> (yes: bool) =
+    yes = same(head, "core")
+    return when not yes
+    yes = among(second, "c heap dense sparse calculus ode pde optimize interpolation polynomial fourier filter statistics distribution learn special geometry complex fractional unicode encoding locale regex")
+    if depth == 2 and not yes then
+        yes = same(second, "failure")
+    end if
+end retired
+
+select_unit: (fs: host, names: scanning.table, g: graph, source: usize, item: syntax.node, moved: syntax.node, path: usize, library: bool, space: []mut u8) -> (id: usize) ! syntax.no_room | scanning.absent | scanning.full =
     id = 1
     while id <= g.used[0].units do
         return when g.units[id - 1].logical == path
@@ -85,7 +96,11 @@ select_unit: (fs: host, names: scanning.table, g: graph, source: usize, item: sy
     if chosen.kind == unreadable then
         try complain(g, 7, source, item)
     elsif chosen.kind == 0 then
-        try complain(g, 6, source, item)
+        if fs.library <> 0 and moved.limit > 0 then
+            try complain(g, 696, source, moved)
+        else
+            try complain(g, 6, source, item)
+        end if
     else
         prior: usize = g.used[0].units
         id = try enqueue(g, path, chosen)
@@ -107,6 +122,7 @@ discover: (fs: host, names: scanning.table, facts: target, g: graph, store: synt
     while i <= t.imports do
         id: usize = try syntax.slot(store, t, t.nodes, i)
         item: syntax.node = try syntax.element(store, t, id)
+        mut span: syntax.node = zeroed
         mut depth: usize = 0
         mut n: usize = 0
         mut root: usize = 0
@@ -117,8 +133,10 @@ discover: (fs: host, names: scanning.table, facts: target, g: graph, store: synt
             if part.kind <> syntax.k_import_segment then
                 break
             end if
+            span.limit = part.limit
             inc depth
             if depth == 1 then
+                span.first = part.first
                 root = part.name
             elsif depth == 2 then
                 second = part.name
@@ -136,7 +154,10 @@ discover: (fs: host, names: scanning.table, facts: target, g: graph, store: synt
             try complain(g, 15, t.source, item)
         else
             mut edge: state = zeroed
-            edge.target = try select_unit(fs, names, g, t.source, item, path, library_root(head), space)
+            if not retired(head, next, depth) then
+                span.limit = 0
+            end if
+            edge.target = try select_unit(fs, names, g, t.source, item, span, path, library_root(head), space)
             g.nodes[t.start + id - 1] = edge
         end if
         inc i

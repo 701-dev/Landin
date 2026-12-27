@@ -828,6 +828,11 @@ def projects():
                             aliases=[("entry", "root/app")], unreadable=["root/app/trap.ldn"])
     for roots in [("root", "second"), ("second", "root"), ("absent", "root")]:
         yield "roots-" + roots[0], host(use, {**lib, "second/lib/z.ldn": value}, roots=roots)
+    yield "retired", host("import core/heap as mem\nimport core/unicode/data\n"
+                          "import core/failure\nimport core/failure/sub\n", library="std")
+    yield "no-library", host("import core/heap\n")
+    yield "present", host("import core/heap\nx := heap.value\n",
+                          {"std/core/heap/m.ldn": value}, library="std")
     yield "empty", host(use, lib, roots=["first", "root"], directories=["first/lib"])
     yield "denied", host(use, lib, roots=["first", "root"], denied=["first"])
     yield "denied-child", host(use, denied=["root/lib"])
@@ -922,6 +927,7 @@ def compare_projects(reference, programs, output):
     stages = [0, 0, 0]
     modules = files = issues = nodes = inactive = edges = 0
     controls = {
+        "retired": [696, 696, 696, 6], "no-library": [6], "present": [],
         "empty": [532], "denied": [7], "denied-child": [7], "read": [3],
         "missing": [6, 6], "library": [16], "alias-dir": [], "fifo": [],
         "private": [202], "collision": [200], "selected": [696, 202, 201],
