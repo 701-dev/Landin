@@ -5361,7 +5361,7 @@ orders after table growth. Ada still runs every stage.
 
 ### R37.23 — Types, layout and constant evaluation
 
-Status: planned
+Status: active
 Depends on: R37.22
 
 Build type identities and signatures, aliases, recursive types, aggregate
