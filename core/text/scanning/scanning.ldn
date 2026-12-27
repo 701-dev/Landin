@@ -48,10 +48,10 @@ public table: type = struct
     index: []mut usize
 end table
 
---- No room for a new spelling or the index is too small.
+--- no room for a new spelling or the index is too small
 public full: atom
 
---- No spelling has this identity.
+--- no spelling has this identity
 public absent: atom
 
 --- Number of identities issued, including the last valid id.
