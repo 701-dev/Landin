@@ -24,11 +24,28 @@ is
    function Offset (Unit : X.Tree; Node : X.Node_Id)
      return Boolean is (Checked.Type_Of (Unit, Node) = T.Usize);
    function Unsupported (Unit : X.Tree; Node : X.Node_Id)
-     return T.Magnitude is (raise Program_Error);
+     return T.Magnitude;
+   function Unsupported (Unit : X.Tree; Node : X.Node_Id)
+     return T.Magnitude is
+      pragma Unreferenced (Unit, Node);
+   begin
+      return (raise Program_Error);
+   end Unsupported;
    function No_Special (Unit : X.Tree; Node : X.Node_Id)
-     return T.Type_Kind is (T.Ill_Typed);
+     return T.Type_Kind;
+   function No_Special (Unit : X.Tree; Node : X.Node_Id)
+     return T.Type_Kind is
+      pragma Unreferenced (Unit, Node);
+   begin
+      return (T.Ill_Typed);
+   end No_Special;
    --  Cycles have already failed checking.
-   function Ready (Id : R.Declaration_Id) return Boolean is (True);
+   function Ready (Id : R.Declaration_Id) return Boolean;
+   function Ready (Id : R.Declaration_Id) return Boolean is
+      pragma Unreferenced (Id);
+   begin
+      return (True);
+   end Ready;
    procedure Leave (Id : R.Declaration_Id) is null;
    function Runtime return Boolean is (False);
 
