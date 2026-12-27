@@ -398,20 +398,28 @@ after releasing the token and scratch buffers. The dump also checks
 each original slot, omitted children, spelling, anchor and extent.
 Reports compare codes and primary and secondary spans in emission order.
 
-The 146 files include 1,749 nodes and 90 reports. The longest mixed
+The 173 files include 1,879 nodes and 115 reports. The longest mixed
 signature interleaves 60 runtime parameters with 120 formals. Other
 inputs distinguish a field of type `variant` from a variant part, check
 which names after `from` begin another return, and nest pointers just
-below, at and beyond the limit. Damaged headers include a missing type,
-a shared formal, misplaced modes, mismatched closers and a missing
-conformance argument. The 100,938 bytes of `headers.ada` had SHA-256
-`32bcbb56fc2c0967a9b20764b5eb85398947ad597a90701ff56e9d981d1e0eed`.
+below, at and beyond the limit. The 108,777 bytes of `headers.ada` had
+SHA-256 `133694508fd7e306ee8b132ab16e90ef0710601a788ec59f9d732ee5413f44d2`.
+
+The agreement on damaged headers covers the inputs in
+[`headers()`](../../compiler/landin/compare.py). They include invalid
+first union members, duplicate link annotations, missing values, shared
+formals, misplaced modes, mismatched closers and a declaration after an
+unfinished bound. Other token deletions and substitutions can still
+change the first report or the recovered tree. R37.13 compares full
+recovery. When adding bindings in R37.17, revisit bare names without
+`is`, which the header parser refuses, and extend bounds to expressions
+such as `[sizeof usize]u8`, `[alignof usize]u8` and `[4 - 4]u16`.
 
 ### Bootstrapping the headers
 
 Before extending the closure, the comparison reproduced the scanner,
-tree, prelude and fragment digests above. The new closure at `5ba7f9ec7`
-has 22 files and 192,310 bytes, including the scanning and line-index
+tree, prelude and fragment digests above. The new closure at `d02d5527b`
+has 22 files and 194,644 bytes, including the scanning and line-index
 libraries. It has no target conditional. To reproduce the first refusal
 in the recipe above, use
 `git show 0d9635362a17:compiler/trial/translate.py > "$out/before.py"`
@@ -420,8 +428,8 @@ local cursor records in `headers` needs the same value semantics as an
 array of imported records. The translator also recognizes Boolean
 literals inside calls, exercised by `show_run` with both selectors.
 Single GNU time observations with Python 3.14.7 on Linux x86-64 gave
-0.19 s and 13,732 KiB peak RSS to the refusal, then 0.28 s and
-14,108 KiB for the successful translation.
+0.19 s and 13,920 KiB peak RSS to the refusal, then 0.27 s and
+14,204 KiB for the successful translation.
 
 Both Python translations, native Linux x86-64 and Linux arm64 under
 QEMU matched Ada on the headers and all earlier comparisons. The stream

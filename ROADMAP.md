@@ -5216,12 +5216,13 @@ and ordered reports against Ada for type declarations, concepts,
 conformances and external routines, including malformed headers.
 
 Done: The [header comparison](roadmap/inputs/frontend.md#types-and-signatures)
-matched Ada across 146 files, 1,749 nodes and 90 ordered reports.
+matched Ada across 173 files, 1,879 nodes and 115 ordered reports.
 Separate runtime and generic views preserve the written signature.
 The comparison caught a field named like its struct losing the closer
 to a supposed variant part, and a missing concept pointing both labels
-at `any`. The translator now handles arrays of local word records and
-Boolean arguments. Ada still runs every stage.
+at `any`. Review caught two silent acceptances, an invalid first union
+member and a second link annotation. The translator now handles arrays
+of local word records and Boolean arguments. Ada still runs every stage.
 
 ### R37.17 — Expressions and bindings
 
