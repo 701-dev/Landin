@@ -62,7 +62,12 @@ read_convention: (p: header_state) -> (machine: usize) ! syntax.no_room | scanni
             try complain(p, 103, current(p), at)
         end if
         _ = take(p, scanner.identifier)
-        _ = try expect(p, scanner.right_paren, at)
+        if not try expect(p, scanner.right_paren, at) then
+            while peek(p, 0) == scanner.identifier and peek(p, 1) <> scanner.colon do
+                step(p)
+            end while
+            _ = take(p, scanner.right_paren)
+        end if
     end if
 end read_convention
 
@@ -88,6 +93,7 @@ type_inner: (p: header_state, owner: scanner.token, terminal: bool) -> (id: usiz
     mark: usize = p.top[0]
     at: scanner.token = current(p)
     mut item: syntax.node = header_node(syntax.k_error_type, at)
+    volatile_word: bool = try word_is(p, "volatile")
     if at.kind == scanner.kw_extern or at.kind == scanner.left_paren then
         item.kind = syntax.k_function_type
         if at.kind == scanner.kw_extern then
@@ -106,6 +112,12 @@ type_inner: (p: header_state, owner: scanner.token, terminal: bool) -> (id: usiz
             try refuse_type(p, at)
         end if
         id = try emit_leaf(p, syntax.k_error_type, at)
+        return
+    elsif peek(p, 1) == scanner.kw_ptr and volatile_word then
+        try complain(p, 10, at, at)
+        step(p)
+        _ = try read_type(p, owner, terminal)
+        id = try finish_node(p, mark, at, item)
         return
     elsif at.kind == scanner.kw_type then
         try refuse_type(p, at)

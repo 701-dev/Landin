@@ -110,6 +110,10 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
         attributes: syntax.node = zeroed
         id = try binding(p, start, 0, attributes)
         return
+    elsif try arena_block(p) then
+        try complain(p, 10, start, start)
+        step(p)
+        skip_line(p)
     elsif k == scanner.identifier then
         tail: usize = after_place(p)
         if tail == scanner.equal or tail == scanner.compound_assign then

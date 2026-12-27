@@ -116,8 +116,12 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
 end complain
 
 expect: (p: header_state, k: usize, owner: scanner.token) -> (ok: bool) ! syntax.no_room =
+    skipped: bool = peek(p, 0) > scanner.dot_dot_less
+    while peek(p, 0) > scanner.dot_dot_less do
+        step(p)
+    end while
     ok = take(p, k)
-    if not ok then
+    if not ok and not skipped then
         try complain(p, 103, gap(p), owner)
     end if
 end expect
@@ -125,7 +129,11 @@ end expect
 declared_name: (p: header_state) -> (at: scanner.token) ! syntax.no_room =
     at = current(p)
     if peek(p, 0) <> scanner.identifier then
-        try complain(p, 100, at, at)
+        if reserved_word(at.kind) then
+            try keyword_issue(p, at)
+        elsif at.kind <= scanner.dot_dot_less then
+            try complain(p, 100, at, at)
+        end if
         at.name = 0
     end if
     step(p)
@@ -194,14 +202,18 @@ public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table
     while peek(p, 0) <> scanner.end_of_input do
         before: usize = c[0].index
         prior[0] = c[0].reports
-        if not declaration_anchor(peek(p, 0)) then
+        if peek(p, 0) > scanner.dot_dot_less and not bad_binding_name(p) then
+            step(p)
+        elsif not declaration_anchor(peek(p, 0)) and not bad_binding_name(p) then
             --  A preceding name can have been consumed as an error
             --  member. Keep the stray suffix outside the program slots.
             mut stray: scanner.token = current(p)
             inequality: bool = stray.kind == scanner.bang and peek(p, 1) == scanner.equal and stray.limit == seq[before + 1].first
             resync_header(p)
             stray.limit = after_previous(seq, c[0])
-            if inequality then
+            if before > 0 and seq[before - 1].kind == scanner.kw_end and facts[before].starts == 0 then
+                stray = seq[before - 1]
+            elsif inequality then
                 stray.limit = seq[before + 1].limit
             end if
             try complain(p, 110, stray, stray)

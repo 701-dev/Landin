@@ -284,7 +284,17 @@ type_declaration: (p: header_state, start: scanner.token, owner: scanner.token, 
             body = try finish_node(p, base, at, header_node(syntax.k_distinct_body, at))
         else
             body = try declared_type(p, owner, true)
-            if p.c[0].refused_type <> 0 then
+            range_word: bool = try word_is(p, "range")
+            if range_word and begins_value(peek(p, 1)) then
+                mut bounds: scanner.token = current(p)
+                step(p)
+                _ = try expression(p)
+                if take(p, scanner.dot_dot) or take(p, scanner.dot_dot_less) then
+                    _ = try expression(p)
+                end if
+                bounds.limit = after_previous(p.seq, p.c[0])
+                try complain(p, 696, bounds, owner)
+            elsif p.c[0].refused_type <> 0 then
                 resync_header(p)
             end if
         end if
@@ -558,6 +568,9 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
         id = try external_routine(p, start, exported)
     elsif peek(p, 1) == scanner.identifier and option_word then
         id = try option_declaration(p, start, exported)
+    elsif bad_binding_name(p) then
+        attributes: syntax.node = zeroed
+        id = try binding(p, start, exported, attributes)
     elsif peek(p, 0) == scanner.identifier or peek(p, 0) == scanner.kw_mut then
         if peek(p, 0) == scanner.identifier and try conformance_from(p, 1) then
             id = try conformance(p, start, exported)

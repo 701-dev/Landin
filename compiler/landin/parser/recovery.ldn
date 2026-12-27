@@ -1,0 +1,74 @@
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+point_here: (p: header_state) -> (point: scanner.token) =
+    point = current(p)
+    point.limit = point.first
+    point.name = 0
+end point_here
+
+reserved_word: (k: usize) -> (yes: bool) =
+    yes = k >= scanner.kw_addr and k <= scanner.kw_zeroed
+end reserved_word
+
+--  Two words cover the keyword range even with 32-bit usize. The cursor
+--  carries them from the prelude and rolls them back on a body retry.
+was_taken: (c: cursor, k: usize) -> (yes: bool) =
+    mut bits: usize = c.low_words
+    if k >= 32 then
+        bits = c.high_words
+    end if
+    yes = (bits & (usize(1) << (k % 32))) <> 0
+end was_taken
+
+take_word: (c: cursor, k: usize) -> (next: cursor) =
+    next = c
+    return when k == scanner.kw_end or k == scanner.kw_else or k == scanner.kw_elsif
+    mask: usize = usize(1) << (k % 32)
+    if k >= 32 then
+        next.high_words = c.high_words | mask
+    else
+        next.low_words = c.low_words | mask
+    end if
+end take_word
+
+keyword_issue: (p: header_state, word: scanner.token) -> none ! syntax.no_room =
+    return when was_taken(p.c[0], word.kind)
+    count: usize = p.c[0].reports
+    try complain(p, 100, word, word)
+    if p.c[0].reports > count then
+        mut issue: report = p.issues[count]
+        issue.reason = keyword_name
+        p.issues[count] = issue
+    end if
+    p.c[0] = take_word(p.c[0], word.kind)
+end keyword_issue
+
+bad_binding_name: (p: header_state) -> (yes: bool) =
+    yes = peek(p, 0) <> scanner.identifier and (peek(p, 1) == scanner.colon or peek(p, 1) == scanner.colon_equal)
+end bad_binding_name
+
+--  An opener lost in a damaged condition can still divide the body.
+--  Do not search through a new line or across another control.
+body_divider: (p: header_state, k: usize, owner: scanner.token) -> none ! syntax.no_room =
+    return when try expect(p, k, owner)
+    mut i: usize = 0
+    while peek(p, i) <> scanner.end_of_input and p.facts[p.c[0].index + i].starts == 0 do
+        token_at: usize = peek(p, i)
+        if token_at == k then
+            mut c: cursor = p.c[0]
+            c.index = c.index + i + 1
+            p.c[0] = c
+            return
+        end if
+        return when token_at == scanner.kw_end or token_at == scanner.kw_else or token_at == scanner.kw_elsif or token_at == scanner.kw_if or token_at == scanner.kw_match or loop_head(p, i)
+        inc i
+    end while
+end body_divider
+
+arena_block: (p: header_state) -> (yes: bool) ! scanning.full =
+    yes = false
+    return when peek(p, 1) <> scanner.identifier or peek(p, 2) <> scanner.kw_do
+    yes = try word_is(p, "arena")
+end arena_block

@@ -145,6 +145,7 @@ def expression(text):
     for part in ast.walk(node):
         if not isinstance(part, (ast.Expression, ast.Load, ast.Name, ast.Constant,
                                  ast.BinOp, ast.Add, ast.Sub, ast.Mult, ast.FloorDiv,
+                                 ast.BitAnd, ast.BitOr, ast.LShift,
                                  ast.BoolOp, ast.Or, ast.And, ast.Compare, ast.Eq,
                                  ast.NotEq, ast.Lt, ast.Gt, ast.LtE, ast.GtE,
                                  ast.UnaryOp, ast.USub, ast.Not, ast.Mod, ast.Subscript,

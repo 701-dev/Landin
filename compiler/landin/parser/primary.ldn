@@ -29,6 +29,7 @@ conversion: (p: header_state, at: scanner.token) -> (id: usize) ! syntax.no_room
     mark: usize = p.top[0]
     target: usize = try read_type(p, at, true)
     try push_id(p, target)
+    open_at: cursor = p.c[0]
     if not try expect(p, scanner.left_paren, at) then
         id = try combine(p, mark, header_node(syntax.k_error_expression, at))
         return
@@ -36,8 +37,10 @@ conversion: (p: header_state, at: scanner.token) -> (id: usize) ! syntax.no_room
     item: syntax.node = try syntax.element(p.store, p.tree[0], target)
     if item.kind == syntax.k_type_application and peek(p, 0) == scanner.identifier and peek(p, 1) == scanner.colon then
         try complain(p, 103, current(p), at)
-        resync_list(p)
-        _ = take(p, scanner.right_paren)
+        mut resume: cursor = p.c[0]
+        resume.index = open_at.index
+        p.c[0] = resume
+        skip_pair(p)
         id = try finish_node(p, mark, at, header_node(syntax.k_error_expression, at))
         return
     end if
@@ -188,10 +191,15 @@ primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
         end if
         leave_conversion(p)
     else
-        if k <> scanner.malformed_integer and k <> scanner.malformed_float and k <> scanner.unknown_bytes then
+        if reserved_word(k) and was_taken(p.c[0], k) then
+            step(p)
+            id = try emit_leaf(p, syntax.k_error_expression, at)
+            return
+        end if
+        if k <= scanner.dot_dot_less then
             try complain(p, 102, at, p.seq[p.c[0].index - 1])
         end if
-        if k <> scanner.kw_end and k <> scanner.kw_mut and k <> scanner.kw_return and k <> scanner.kw_fail then
+        if k <> scanner.kw_end and not statement_start(k) then
             step(p)
         end if
         id = try emit_leaf(p, syntax.k_error_expression, at)

@@ -5,6 +5,8 @@ import compiler/landin/syntax
 
 public line_fact: type = struct
     starts: usize
+    decrement: usize
+    brackets: usize
     indent: usize
 end line_fact
 
@@ -21,6 +23,11 @@ public layout: (seq: []scanner.token, spaces: []scanner.space, facts: []mut line
         while j < lenof spaces and spaces[j].limit <= seq[i].first do
             part: scanner.space = spaces[j]
             blanks = 0
+            if i > 0 and part.kind == scanner.line_comment and part.first == seq[i - 1].limit and part.limit == part.first + 2 then
+                mut prior: line_fact = facts[i - 1]
+                prior.decrement = 1
+                facts[i - 1] = prior
+            end if
             if part.kind == scanner.line_end then
                 line.starts = 1
             elsif part.kind == scanner.blanks then
@@ -32,12 +39,20 @@ public layout: (seq: []scanner.token, spaces: []scanner.space, facts: []mut line
             line.indent = blanks
         end if
         facts[i] = line
+        k: usize = seq[i].kind
+        if k == scanner.left_paren or k == scanner.left_bracket then
+            line.brackets = line.brackets + 1
+        elsif line.brackets > 0 and (k == scanner.right_paren or k == scanner.right_bracket) then
+            line.brackets = line.brackets - 1
+        end if
         line.starts = 0
         inc i
     end while
 end layout
 
 public cursor: type = struct
+    low_words: usize
+    high_words: usize
     index: usize
     reports: usize
     depth: usize

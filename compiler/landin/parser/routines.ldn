@@ -203,6 +203,15 @@ module_binding: (p: header_state, start: scanner.token, exported: usize, attribu
         while peek(p, i) == scanner.comma and peek(p, i + 1) == scanner.identifier do
             i = i + 2
         end while
+        if peek(p, i) == scanner.colon and peek(p, i + 1) == scanner.left_bracket and peek(p, i + 2) == scanner.identifier and peek(p, i + 3) == scanner.colon then
+            owner: scanner.token = current(p)
+            step(p)
+            step(p)
+            try complain(p, 103, current(p), owner)
+            skip_line(p)
+            id = try finish_node(p, p.top[0], start, header_node(syntax.k_error_declaration, owner))
+            return
+        end if
         if peek(p, i) == scanner.colon and peek(p, i + 1) == scanner.left_paren and (i > 1 or not function_binding(p)) then
             owner: scanner.token = current(p)
             step(p)
@@ -277,12 +286,11 @@ end fixed_selection
 
 late_import: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     try complain(p, 103, current(p), p.seq[0])
-    mut taken: [57]u8 = zeroed
     alias: usize = try scanning.intern(p.names, "as")
     fn_id: usize = try scanning.intern(p.names, "fn")
     mark: usize = p.top[0]
     capacity: usize = lenof p.stack
-    part: parsed = try parse_import(p.seq, p.facts, p.issues, taken, p.store, p.tree[0], p.c[0], alias, fn_id, p.stack[mark..<capacity], p.names, true)
+    part: parsed = try parse_import(p.seq, p.facts, p.issues, p.store, p.tree[0], p.c[0], alias, fn_id, p.stack[mark..<capacity], p.names, true)
     p.c[0] = part.position
     p.tree[0] = part.built
     id = part.built.nodes

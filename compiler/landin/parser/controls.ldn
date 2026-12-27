@@ -42,7 +42,7 @@ if_body: (p: header_state, opened: scanner.token) -> none ! syntax.no_room | syn
         step(p)
         arm: usize = p.top[0]
         try push_id(p, try condition_node(p))
-        _ = try expect(p, scanner.kw_then, opened)
+        try body_divider(p, scanner.kw_then, opened)
         set_arm(p, 1)
         try push_id(p, try block_items(p, true, 0, false))
         set_arm(p, 0)

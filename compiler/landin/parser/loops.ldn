@@ -79,7 +79,7 @@ loop_body: (p: header_state, start: usize, label: usize, valued: bool) -> (item:
             end if
         end if
     end if
-    _ = try expect(p, scanner.kw_do, opened)
+    try body_divider(p, scanner.kw_do, opened)
     open_target(p, start, label, false, valued)
     mut c: cursor = p.c[0]
     saved: usize = c.complete

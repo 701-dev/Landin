@@ -174,7 +174,9 @@ match_body: (p: header_state, opened: scanner.token) -> none ! syntax.no_room | 
         if at.kind <> scanner.identifier and at.kind <> scanner.underscore and at.kind <> scanner.kw_ptr then
             try complain(p, 100, at, opened)
             step(p)
-            skip_line(p)
+            while peek(p, 0) <> scanner.end_of_input and peek(p, 0) <> scanner.kw_end and not statement_start(peek(p, 0)) do
+                step(p)
+            end while
             break
         end if
         arm: usize = p.top[0]
