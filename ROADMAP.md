@@ -3659,6 +3659,7 @@ ten-program scope of the 12 and 19 December benchmark runs, the Zig
 chronology in the earlier-measurements note, and the curly-apostrophe
 count — all repaired in a follow-up commit on this branch. The
 cross-provider accuracy re-check runs with the manager before the batch.
+Batch 88's push gate passed in run `52108594386`.
 
 ### R32.28 — Wave 5 of the prose overhaul: the library, diagnostics and capabilities pages
 
@@ -5151,7 +5152,8 @@ eleven fault kinds. Restricting sign generation to punctuation fixed
 three bracketed decimals misread as literals. The translator guards
 runtime names and handles
 remainder, negation and loop exit. The scanning library supplies UTF-8
-recovery and stable spelling ids across index growth.
+recovery and stable spelling ids across index growth. Batch 88's push
+gate passed in run `52108594386`.
 
 ### R37.12 — Syntax table and dump
 
