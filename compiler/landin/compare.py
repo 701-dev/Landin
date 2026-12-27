@@ -642,6 +642,13 @@ def damaged_declarations():
 def audit():
     # Keep statement boundaries and the next declaration in the dump.
     cases = [
+        b"holder: type = struct\n    row: [2]u8\nend\nother := 1\n",
+        b"holder: type = struct\n    row: [2]u8\nend\nother is c ()\n",
+        b"holder: type = struct\n    row: [2]u8\nend other := 1\n",
+        b"holder: type = struct\n    row: [2]u8\nend\n-- note\nother := 1\n",
+        b"holder: type = struct\n    row: [2]u8\nend wrong\nother := 1\n",
+        b"link(keep, keep)\nok: atom", b"link(keep,)\nok: atom",
+        b"link()\nok: atom", b"link(keep)\nok: type = u32",
         b"end", b"link(", b"link(=)", b"link(symbol: \"z\"=)",
         b"f: () -> none =\n    for", b"f: () -> none =\n    for x,",
         b"module := [0 of 1", b"under: i8 = -129++\n",

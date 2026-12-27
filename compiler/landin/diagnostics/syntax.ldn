@@ -564,6 +564,10 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
         n = try describe(d, "a conformance names its field after `through`", "", "D1363: `through` names the field of the conforming type whose provider supplies the concept", "", "", 0)
         return
     end if
+    if site == parser.at_link_target then
+        n = try describe(d, "link applies to a function or module datum", "this annotation", "[1640]: a link annotation takes `section`, `symbol` and `region` with text, `align` and `vector` with an integer, and `keep`, `thread` and `boot_stage` alone, each once", "", "", 0)
+        return
+    end if
     if site == parser.at_empty_link then
         n = try describe(d, "a link annotation must not be empty", "this annotation", "[1640]: a link annotation takes `section`, `symbol` and `region` with text, `align` and `vector` with an integer, and `keep`, `thread` and `boot_stage` alone, each once", "", "", 0)
         return

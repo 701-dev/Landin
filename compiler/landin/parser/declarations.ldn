@@ -127,7 +127,7 @@ record_body: (p: header_state, owner: scanner.token, policy: usize, bits: usize)
         try close_list(p, at_annotation_close, opened)
         try complain(p, at_short_struct, 696, opened, owner)
     elsif try expect(p, at_struct_end, scanner.kw_end, opened) then
-        if peek(p, 0) == scanner.identifier and (p.seq[p.c[0].index].name == owner.name or peek(p, 1) <> scanner.colon) then
+        if peek(p, 0) == scanner.identifier and (p.seq[p.c[0].index].name == owner.name or not try next_declaration(p, 0)) then
             if p.seq[p.c[0].index].name <> owner.name then
                 try complain(p, at_struct_repeat, 109, current(p), owner)
             end if
@@ -473,6 +473,70 @@ link_attributes: (p: header_state) -> (item: syntax.node) ! syntax.no_room | sca
     end if
 end link_attributes
 
+--  Recognize the declaration independently of any link prefix. An
+--  inapplicable annotation leaves the declaration and its extent intact.
+type_or_atom_head: (p: header_state) -> (yes: bool) ! scanning.full =
+    yes = false
+    return when peek(p, 0) <> scanner.identifier
+    mut distance: usize = 1
+    while peek(p, distance) == scanner.comma and peek(p, distance + 1) == scanner.identifier do
+        distance = distance + 2
+    end while
+    return when peek(p, distance) <> scanner.colon
+    kind: usize = peek(p, distance + 1)
+    yes = kind == scanner.kw_type or kind == scanner.kw_atom
+    return when yes or peek(p, distance + 2) <> scanner.left_paren
+    yes = try word_ahead(p, distance + 1, "concept")
+end type_or_atom_head
+
+type_or_atom: (p: header_state, start: scanner.token, exported: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    owner: scanner.token = try declared_name(p)
+    if peek(p, 0) == scanner.comma then
+        run_start: usize = p.c[0].index
+        while take(p, scanner.comma) do
+            step(p)
+        end while
+        if peek(p, 1) == scanner.kw_atom then
+            base: usize = p.top[0]
+            mut i: usize = run_start + 1
+            mut later: scanner.token = p.seq[i]
+            while i < p.c[0].index do
+                mut later_atom: syntax.node = header_node(syntax.k_atom_declaration, p.seq[i])
+                later_atom.exported = exported
+                p.tree[0] = try syntax.append_node(p.store, p.tree[0], later_atom, [])
+                try push_id(p, p.tree[0].nodes)
+                later.limit = later_atom.after
+                i = i + 2
+            end while
+            step(p)
+            step(p)
+            try complain(p, at_shared_atom, 696, later, owner)
+            mut head: syntax.node = header_node(syntax.k_atom_declaration, owner)
+            head.exported = exported
+            id = try finish_node(p, base, start, head)
+            return
+        end if
+        try complain(p, at_shared_declaration, 10, owner, owner)
+    end if
+    step(p)
+    if take(p, scanner.kw_type) then
+        id = try type_declaration(p, start, owner, exported)
+    elsif try word_is(p, "concept") then
+        try complain(p, at_concept_type, 101, current(p), owner)
+        mark: usize = p.top[0]
+        try push_id(p, try concept_body(p, owner))
+        mut concept_item: syntax.node = header_node(syntax.k_concept_declaration, owner)
+        concept_item.exported = exported
+        id = try finish_node(p, mark, start, concept_item)
+    elsif take(p, scanner.kw_atom) then
+        mut item: syntax.node = header_node(syntax.k_atom_declaration, owner)
+        item.exported = exported
+        id = try finish_node(p, p.top[0], start, item)
+    else
+        fail syntax.invalid_tree
+    end if
+end type_or_atom
+
 external_routine: (p: header_state, start: scanner.token, visibility: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     prefix: scanner.token = current(p)
     mut inner: scanner.token = prefix
@@ -484,7 +548,14 @@ external_routine: (p: header_state, start: scanner.token, visibility: usize) -> 
         if take(p, scanner.kw_public) then
             exported = 1
         end if
-        if peek(p, 0) <> scanner.kw_extern then
+        if try type_or_atom_head(p) then
+            if visibility <> 0 then
+                inner = start
+            end if
+            id = try type_or_atom(p, inner, exported)
+            try complain(p, at_link_target, 103, current(p), prefix)
+            return
+        elsif peek(p, 0) <> scanner.kw_extern then
             id = try module_binding(p, start, exported, attributes)
             return
         end if
@@ -595,61 +666,11 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
             id = try conformance(p, start, exported)
             return
         end if
-        mut distance: usize = 1
-        while peek(p, distance) == scanner.comma and peek(p, distance + 1) == scanner.identifier do
-            distance = distance + 2
-        end while
-        kind: usize = peek(p, distance + 1)
-        concept_head: bool = try word_ahead(p, distance + 1, "concept")
-        if peek(p, 0) == scanner.kw_mut or peek(p, distance) <> scanner.colon or (kind <> scanner.kw_type and kind <> scanner.kw_atom and not (concept_head and peek(p, distance + 2) == scanner.left_paren)) then
+        if try type_or_atom_head(p) then
+            id = try type_or_atom(p, start, exported)
+        else
             attributes: syntax.node = zeroed
             id = try module_binding(p, start, exported, attributes)
-            return
-        end if
-        owner: scanner.token = try declared_name(p)
-        if peek(p, 0) == scanner.comma then
-            run_start: usize = p.c[0].index
-            while take(p, scanner.comma) do
-                step(p)
-            end while
-            if peek(p, 1) == scanner.kw_atom then
-                base: usize = p.top[0]
-                mut i: usize = run_start + 1
-                mut later: scanner.token = p.seq[i]
-                while i < p.c[0].index do
-                    mut later_atom: syntax.node = header_node(syntax.k_atom_declaration, p.seq[i])
-                    later_atom.exported = exported
-                    p.tree[0] = try syntax.append_node(p.store, p.tree[0], later_atom, [])
-                    try push_id(p, p.tree[0].nodes)
-                    later.limit = later_atom.after
-                    i = i + 2
-                end while
-                step(p)
-                step(p)
-                try complain(p, at_shared_atom, 696, later, owner)
-                mut head: syntax.node = header_node(syntax.k_atom_declaration, owner)
-                head.exported = exported
-                id = try finish_node(p, base, start, head)
-                return
-            end if
-            try complain(p, at_shared_declaration, 10, owner, owner)
-        end if
-        step(p)
-        if take(p, scanner.kw_type) then
-            id = try type_declaration(p, start, owner, exported)
-        elsif try word_is(p, "concept") then
-            try complain(p, at_concept_type, 101, current(p), owner)
-            mark: usize = p.top[0]
-            try push_id(p, try concept_body(p, owner))
-            mut concept_item: syntax.node = header_node(syntax.k_concept_declaration, owner)
-            concept_item.exported = exported
-            id = try finish_node(p, mark, start, concept_item)
-        elsif take(p, scanner.kw_atom) then
-            mut item: syntax.node = header_node(syntax.k_atom_declaration, owner)
-            item.exported = exported
-            id = try finish_node(p, p.top[0], start, item)
-        else
-            fail syntax.invalid_tree
         end if
     elsif peek(p, 0) == scanner.kw_ptr or peek(p, 0) == scanner.kw_any or peek(p, 0) == scanner.left_paren or peek(p, 0) == scanner.left_bracket then
         id = try conformance(p, start, exported)

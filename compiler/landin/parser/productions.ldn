@@ -233,3 +233,4 @@ public at_attribute_label: usize = 232
 public at_loop_index: usize = 233
 public at_concept_arrow: usize = 234
 public at_repeated_end: usize = 235
+public at_link_target: usize = 236
