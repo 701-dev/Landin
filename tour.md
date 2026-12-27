@@ -87,8 +87,9 @@ end main
 - The `!` list says every way `count_file_lines` can fail, and `try`
   passes a failure on to the caller ([0960]).
 - `defer` closes the file however the function returns, passing on a
-  failure included, and ignores a failure to close ([1100]). A failed check is the exception: it stops the program
-  at once, and no cleanup runs ([1670]).
+  failure included, and ignores a failure to close ([1100]). A failed
+  check is the exception: it stops the program at once, and no cleanup
+  runs ([1670]).
 - `main` decides what a failure means: `else (problem)` handles it in
   place.
 - `io.write_format` fills each `{}` with the next value, and
@@ -290,7 +291,7 @@ The shared form means the same as one entry per name, written in the same
 order. Each name gets what is written before the list, so
 `inout low, high: i32` makes both parameters `inout`.
 
-The fine print:
+Beyond those three lists, one name takes one line:
 
 - `a, b: u32 = 10` is refused in a binding, a struct field and an atom
   declaration: write a line for each name.
@@ -456,7 +457,7 @@ sci_value := 1.5e10
 neg_exp := 1.0e-6
 ```
 
-The fine print:
+The spelling rules are exact:
 
 - A digit run starts and ends with a digit of its base. Underscores go only
   between digits, and may repeat, as in `1__000`.
@@ -493,10 +494,11 @@ Constant folding keeps a literal's sign. Module arithmetic produces a positive
 quiet NaN for an invalid operation. At run time the target chooses the sign
 and payload.
 
-For two-byte storage, import `numeric/reduced`. Widen before doing arithmetic,
-then round once when you store the result. For example, with two values of
-type `reduced.f16`, write `reduced.half(f64(reduced.widen(a) + reduced.widen(b)))`.
-Use `reduced.widen_b` and `reduced.bfloat` for `reduced.bf16`. Direct calls
+For two-byte storage, import `numeric/reduced`. Widen before doing
+arithmetic, then round once when you store the result. For example, with
+two values of type `reduced.f16`, write
+`reduced.half(f64(reduced.widen(a) + reduced.widen(b)))`. Use
+`reduced.widen_b` and `reduced.bfloat` for `reduced.bf16`. Direct calls
 reject known finite overflow. Other finite overflows trap.
 
 ### [0250] Character literals
@@ -589,7 +591,7 @@ expected := """usage: tool [options]
             """
 ```
 
-The fine print:
+The quote count matters:
 
 - The whole opening run of quotes sets the count. Six quotes in a row are
   one opener of six, not an empty literal, and a matching closer must
@@ -653,7 +655,7 @@ whole_part := i64(45.7) -- 45: truncates toward zero
 You can write the type directly, as `[]u8(greeting)` does here, rather than
 declaring an alias for it first. Either spelling means the same conversion.
 
-The fine print:
+Conversions have sharp edges:
 
 - Type prefixes nest as they do in declarations: `[][2]u8(value)` converts
   to a slice of two-byte arrays, and `tag(u32, 7)(value)` to a
@@ -682,7 +684,7 @@ signed `>>` keeps the sign. There is one form of each.
 z: u32 = 1 << 40 -- 0 in a u32 context
 ```
 
-The fine print:
+About the shift amount:
 
 - The amount has the same type as the value being shifted.
 - An amount at or past the width gives zero on every shift, signed `>>`
@@ -763,7 +765,7 @@ measure_demo: (words: []u32) -> (total: usize) =
 end measure_demo
 ```
 
-The fine print:
+The rules for measuring:
 
 - `lenof` measures a name, a field or element reached through it, or what
   a call returns.
@@ -884,7 +886,7 @@ in any order after them. An unknown or repeated name is an error.
 Arguments are evaluated in the order you wrote them. Named arguments work in
 a call statement as well as in a call expression.
 
-The fine print:
+Calls have special cases:
 
 - A call through a stored function uses the parameter names of that value's
   type. Those names are not part of function-type identity ([1000]).
@@ -909,22 +911,22 @@ parameters: leaving the returns out, `f: (x: i32) =`, does not spell it,
 and neither do empty parentheses, `-> ()`.
 
 Without an error set, a `noreturn` function must diverge on every path.
-It can loop forever or call another infallible `noreturn` function. A conditional loop does not count, even if you expect it to run
-forever.
+It can loop forever or call another infallible `noreturn` function. A
+conditional loop does not count, even if you expect it to run forever.
 
 A branch that calls `halt_it()` needs no value of its own. A helper
 declared `give_up: () -> noreturn ! refused` can also end a branch that
 owes a value. Write `try give_up()` to pass the failure on. A local
 `else` can catch it instead and continue.
 
-The fine print:
+More about `noreturn`:
 
 - `noreturn` is part of the function's type. A `() -> none` function cannot
   stand in for a `() -> noreturn` one, and a `() -> noreturn` function
   cannot stand in for a `() -> none` one.
 - A declared failure ([0940]) runs the usual failure cleanups ([1100]).
-  Divergence runs no cleanup. A deferred infallible `noreturn` call stops the cleanup that would follow it, and the original
-  exit.
+  Divergence runs no cleanup. A deferred infallible `noreturn` call
+  stops the cleanup that would follow it, and the original exit.
 - C declarations may use `noreturn`. Interrupt and naked handlers stay
   `() -> none`.
 
@@ -1032,7 +1034,7 @@ unusable afterwards, and `escaping` lets the callee keep a reference. The
 two can go together. On a type parameter, `escaping` asks nothing when the
 type holds no references ([0840]).
 
-The fine print:
+The conventions have limits:
 
 - An `inout` argument need not be a binding: a pointer target such as
   `c.inner.val` is fine.
@@ -1070,7 +1072,7 @@ This is a use-after-consume check on one place, not ownership. The value is
 still copyable: a copy made before the sink stays live, and the compiler
 does not catch consuming through both.
 
-The fine print:
+How the check works:
 
 - The place is a path from a binding through fields and literal fixed-array
   indexes. The compiler refuses a path through a pointer (`p.val.items`), a
@@ -1172,9 +1174,10 @@ Two function types agree by their parameter and result types, in order:
   written `extern(c) (parameters) -> returns`, and a Landin function never
   matches it.
 
-A module binding set to a declared function is a fixed code address. A mutable binding may later take any function with the same
-complete signature. A `ptr` to a function type points at a cell that holds
-the address, not at the code.
+A module binding set to a declared function is a fixed code address. A
+mutable binding may later take any function with the same complete
+signature. A `ptr` to a function type points at a cell that holds the
+address, not at the code.
 
 A function captures nothing ([1010]), so a callback is a function and an
 explicit state pointer:
@@ -1332,7 +1335,7 @@ farther: (a: meter, b: meter) -> (yes: bool) =
 end farther
 ```
 
-The fine print:
+The separation has consequences:
 
 - Shifts stay with the base, as arithmetic does.
 - A distinct value meets its base or any other type only through a
@@ -1392,7 +1395,7 @@ end size2
 A struct is nominal: two separately declared structs with the same fields
 are different types. An alias keeps the original identity.
 
-The fine print:
+The rules for declaring one:
 
 - There is no one-line spelling: `size2: type = (w: u32, h: u32)` is
   refused. Parentheses with named entries write parameter lists, result
@@ -1518,7 +1521,7 @@ the literal makes the choice. The trade is theirs too: a literal with `of`
 picks up a field added later without a word, and one without it breaks
 loudly.
 
-The fine print:
+The fill has rules of its own:
 
 - A fill other than `zeroed` needs at least one omitted field, and all of
   the omitted fields must then have exactly the same type, array length and
@@ -1559,7 +1562,7 @@ or writes another order, it converts where the bytes cross, with shifts
 ([0320]) or an ordinary function, as `from_big_u16` does above. That way the
 cost is visible where it is paid.
 
-The fine print:
+Each layout has its rules:
 
 - No layout reorders fields. For the smallest struct, write its fields
   largest alignment first.
@@ -1692,7 +1695,7 @@ Rust needs a semicolon to tell a block's value from a statement. Landin
 does not: you always write `_ =` to throw a value away ([1020]), so a bare
 expression at the end of a block can only be its value.
 
-The details, arm by arm:
+The arms have their own rules:
 
 - Every arm that falls through must end with a value of one complete type
   and shape. An `if` used as a value therefore needs its `else`.
@@ -1733,9 +1736,9 @@ value, such as `port_zero: atom` ([0630]). A caller cannot ignore a failure:
 at every call to a failing function, it either passes the failure on or
 handles it.
 
-Here is all of it at once. `port_from` reads a port number with the
-library's `text.to_u32`, which fails on bad digits, and adds a failure of
-its own. Its two callers then deal with the result in different ways:
+`port_from` below reads a port number with the library's `text.to_u32`,
+which fails on bad digits, and adds a failure of its own. Its two callers
+then deal with the result in different ways:
 
 ```landin
 import core/text
@@ -1791,7 +1794,7 @@ open_file: (path: utf8) -> (handle: u32) ! not_found | no_access =
 end open_file
 ```
 
-Three facts about error sets and their atoms:
+About error sets and their atoms:
 
 - An error set is a set. Aliases flatten, order does not matter, and a
   function that fails with `a` passes where `a | b` is expected.
@@ -1892,16 +1895,15 @@ next_handle := (open_file(path) else 0) + 1
 ```
 
 When a call returns nothing and its failure does not matter where the call
-is made, one word says so. Here `flush` writes out a buffer and returns
+is made, `else none` says so. Here `flush` writes out a buffer and returns
 nothing:
 
 ```landin
 flush(out) else none
 ```
 
-`else none` is the bound block with nothing in it, minus the name nobody
-would read: what the call did before it failed stays done, and the next
-statement runs.
+`else none` is an `else` block that binds no name and supplies no value:
+what the call did before it failed stays done, and the next statement runs.
 
 On a call that returns a value, `else none` is allowed only when the whole
 call is discarded with `_ =`. Anywhere else, a failure would leave a result
@@ -2207,8 +2209,9 @@ be written.
 
 A loop is a statement. Every way out of it reaches the statement after
 it: a `while` whose test became false, a `for` whose source ran out, and
-each `break`. Nothing runs only because the loop ran out. Code that should
-is written after the loop, behind a flag that the loop's breaks clear.
+each `break`. Nothing runs just because the loop ran out. Code that should
+run then is written after the loop, behind a flag that the loop's breaks
+clear.
 
 ```landin
     mut ran_out: bool = true
@@ -2477,9 +2480,9 @@ mut next: [4]f32
 next = [grid[0], grid[1], grid[2], grid[3]]
 ```
 
-**Assigning a literal.** Assigning a literal to an existing array, as
-`next = [...]` does, evaluates the elements in written order, and each one
-reads the array as it was before the assignment: `row = [row[1], row[0]]`
+Assigning a literal to an existing array, as `next = [...]` does,
+evaluates the elements in written order, and each one reads the array as
+it was before the assignment: `row = [row[1], row[0]]`
 swaps two elements. The array changes only once the whole value is formed,
 so an element that fails, or leaves through an `else`, leaves it as it was.
 The repeated forms of [0560] and struct literals [0710] follow the same
@@ -2490,8 +2493,8 @@ it, the value is built in a temporary the size of the destination and
 copied once. That copy is a visible cost, in the frame, like the copies
 whole-array arithmetic makes ([0590]).
 
-**The length.** The length must be a constant the compiler works out without
-running anything. You may write:
+The length must be a constant the compiler works out without running
+anything. You may write:
 
 - integer literals;
 - fixed parameters ([1520]);
@@ -2506,12 +2509,11 @@ your own types are not allowed.
 
 A fact and a scalar's size and alignment are the selected target's, so
 `[sizeof usize]u8` is `[8]u8` on a 64-bit target and `[4]u8` on Cortex-M0.
-A module integer
-counts only when its own value is such a constant. A `mut` one never counts,
-because the program may write it. With `path_max: usize = 4096`,
-`[path_max]u8` is the same type as `[4096]u8`.
+A module integer counts only when its own value is such a constant. A
+`mut` one never counts, because the program may write it. With
+`path_max: usize = 4096`, `[path_max]u8` is the same type as `[4096]u8`.
 
-Fine print:
+Lengths, indexes and element types:
 
 - The compiler refuses a negative length. A length of zero is fine and gives
   a zero-length array, but there is no empty array literal, and the repeated
@@ -2575,7 +2577,7 @@ refill: (seed: u32) -> (row: [4]u32) =
 end refill
 ```
 
-Fine print:
+The forms have limits:
 
 - The mixed form needs one of three destinations: an explicitly typed local
   or module binding, an assignment to a mutable fixed array, or a
@@ -2606,15 +2608,16 @@ corner: point = zeroed -- fine: both fields are floats
 
 Two separate questions decide where you may write `zeroed`.
 
-**Does the type have a zero image?** It does when all-zero bits are a valid
-value of it. That is what lets a surrounding struct or array be zeroed.
+The first question is whether the type has a zero image. It does when
+all-zero bits are a valid value of it. That is what lets a surrounding
+struct or array be zeroed.
 Pointers and `any` have none, because there is no null ([0480]), and neither
 does a function address. A struct or an active variant payload that contains
 a function address must spell that field out instead of using whole or
 trailing `zeroed`.
 
-**Does the type accept the word?** Only when its zero has one obvious
-reading:
+The second is whether the type accepts the word, which happens only when
+its zero has one obvious reading:
 
 - Numbers, `bool`, and aggregates of those accept it.
 - Named value sets do not: write the name.
@@ -2761,15 +2764,15 @@ The three types stay distinct from each other and from their backing types
 through calls, structs and generics. `lenof` on `utf8` and `utf16` counts
 code units, not characters.
 
-**Literals.** A quoted or raw literal can be any of the three, and is `utf8`
-when nothing says otherwise. Every literal has one trailing zero code unit,
+A quoted or raw literal can be any of the three, and is `utf8` when
+nothing says otherwise. Every literal has one trailing zero code unit,
 which slice lengths leave out. Equal literals of the same width may share
 one read-only copy. A `cstring` literal is valid UTF-8; a `cstring` that
 comes from C promises only readable bytes up to its first NUL, with its
 encoding unchecked.
 
-**Converting.** Conversion between text and bytes is the ordinary explicit
-conversion, and these are all there are:
+Conversion between text and bytes is the ordinary explicit conversion,
+and these are all there are:
 
 | from | to | what it does |
 |---|---|---|
@@ -2791,8 +2794,8 @@ origin. The call is allowed only inside `unchecked` [1120], and bytes that
 are not UTF-8 then go unnoticed. `compiler.utf16_unvalidated(units)` does
 the same for UTF-16 code units.
 
-**Slicing.** `utf8` and `utf16` slice by range, as `word[3..3]` in [0610]
-does. The result is the same text type, read-only, over the same storage.
+`utf8` and `utf16` slice by range, as `word[3..3]` in [0610] does. The
+result is the same text type, read-only, over the same storage.
 
 - The `usize` bounds count bytes or UTF-16 code units, not characters.
 - Both bounds must fall where a Unicode scalar starts; a bound out of range
@@ -2801,19 +2804,19 @@ does. The result is the same text type, read-only, over the same storage.
   whole scalar that starts at its upper bound.
 - A `cstring` has no length and cannot be sliced.
 
-**Traversal.** `for c in text` yields each Unicode scalar as a `u32` [1320];
-on a `cstring` it stops before the first NUL. Traversal declares no error,
+`for c in text` yields each Unicode scalar as a `u32` [1320]; on a
+`cstring` it stops before the first NUL. Traversal declares no error,
 so text from C is validated as it is decoded and malformed encoding traps,
 even inside `unchecked`.
 
-**`core/text`.** When invalid text is input to handle rather than a bug,
-`text.from_bytes` and `text.from_c` validate the same way but fail with
-`invalid_text` instead of trapping; call them before traversing. The module
-also has exact byte equality, substring search, decimal parsing and bounded
-writing into a buffer you supply. It never normalizes or silently truncates;
-normalization, case and a reader's characters and words are `strings/unicode`'s.
-It allocates only in a builder made by `text.growing`, which takes an
-allocator.
+When invalid text is input to handle rather than a bug, the `core/text`
+functions `text.from_bytes` and `text.from_c` validate the same way but
+fail with `invalid_text` instead of trapping; call them before traversing.
+The module also has exact byte equality, substring search, decimal parsing
+and bounded writing into a buffer you supply. It never normalizes or
+silently truncates; normalization, case and a reader's characters and words
+are `strings/unicode`'s. It allocates only in a builder made by
+`text.growing`, which takes an allocator.
 
 `core/text` counts positions as byte offsets of the opaque type
 `text.position`:
@@ -2822,8 +2825,8 @@ allocator.
   `offset`, `byte` and `slice`. Reading a byte at the end fails with
   `mem.out_of_bounds`, and a slice keeps its source's origin.
 - On `utf8`, the same positions step a whole scalar with `start`, `step`,
-  `utf8_at_end` and `scalar_length`. `find` returns where a match begins, so the text
-  around it slices out by range with nothing copied.
+  `utf8_at_end` and `scalar_length`. `find` returns where a match begins,
+  so the text around it slices out by range with nothing copied.
 
 ### [0610] Indexing text by scalar or by position
 
@@ -2872,7 +2875,7 @@ geometry/solid/volume.ldn
 Here `geometry` is one module of two files, and `geometry/solid` is a second
 module.
 
-Fine print:
+Files, order and visibility:
 
 - The compiler reads a module's files in bytewise filename order. It ignores
   other files, and an empty directory is a legal empty module.
@@ -2894,21 +2897,21 @@ as a namespace in this file.
 import net/http
 ```
 
-**Finding the module.** The compiler searches the roots in order, and the
-first that has the directory wins; a later root is not merged in. From that
+The compiler searches the roots in order, and the first that has the
+directory wins; a later root is not merged in. From that
 directory the compiler takes every source file, not recursively, and follows
 their imports. A subdirectory is a module of its own, reached by its own
 path. Each module is loaded once, so import cycles are legal.
 
-**Using the namespace.** After the import, `http.get`, `http.response` and
-`http.drawable` name that module's public declarations. Qualification works
+After the import, `http.get`, `http.response` and `http.drawable` name
+that module's public declarations. Qualification works
 wherever a value, type, type application, concept, conformance, error atom
 or match case is named. The first dot after the namespace selects a public
 declaration; later dots are ordinary value selections. The namespace itself
 is not a value, type or place.
 
-**Spelling the path.** A path segment is a plain identifier: lowercase
-letters, digits and underscore, not starting with a digit.
+A path segment is a plain identifier: lowercase letters, digits and
+underscore, not starting with a digit.
 
 - It is lowercase because a case-sensitive and a case-insensitive filesystem
   must agree on what a name is. The directory entry must have exactly that
@@ -2978,20 +2981,20 @@ table: [4]u32 = [1, 2, 4, 8]
 mut call_count: u32 = 0
 ```
 
-**Arithmetic.** Integer arithmetic here is worked out in a wide range first,
-and only the final value is checked against its type. So a module
+Integer arithmetic here is worked out in a wide range first, and only
+the final value is checked against its type. So a module
 `value: u8 = 200 + 100 - 100` holds 200, while the same `u8` addition inside
 a function overflows and traps before the subtraction.
 
-**Values from other modules.** A value another module exports is known in
-the same way, named through that module: `limit: u32 = sizes.page * 4`,
+A value another module exports is known in the same way, named through
+that module: `limit: u32 = sizes.page * 4`,
 `ready: flags.state = flags.idle`. Qualifying a name changes where it is
 found, not whether it is known.
 
-**Functions in a struct.** A module struct may hold a function. The field
-names a declared function ([1010]). What
-is stored is the function's address; nothing is called. There is no all-zero
-function address [0540], so such a struct must be written out in full.
+A module struct may hold a function. The field names a declared function
+([1010]). What is stored is the function's address; nothing is called.
+There is no all-zero function address [0540], so such a struct must be
+written out in full.
 
 Exact rules: spec [1940].
 
@@ -3047,15 +3050,15 @@ The roots are searched in the order you give ([1420]), and that order alone
 decides: the compiler consults no home directory and adds no system root of
 its own choosing.
 
-**The library root.** The compiler does add one root: the library it ships
-with, found beside its executable. `core`, `numeric`, `strings`, `hosted`
-and `platform` always come from there and from nowhere else, so a root you
-name cannot replace them. Every other module is searched for in your roots, project first, so a
-project can override an ordinary module by putting its own copy in its
-first root. Vendoring a package is just that.
+The compiler does add one root: the library it ships with, found beside
+its executable. `core`, `numeric`, `strings`, `hosted` and `platform`
+always come from there and from nowhere else, so a root you name cannot
+replace them. Every other module is searched for in your roots, project
+first, so a project can override an ordinary module by putting its own
+copy in its first root. Vendoring a package is just that.
 
-**The companion tool.** Fetching packages, solving versions, lock files and
-naming authority belong to a companion tool. It will ship alongside the
+Fetching packages, solving versions, lock files and naming authority
+belong to a companion tool. It will ship alongside the
 compiler but stay separate from it: a compiler you can read is worth more
 than one that can download things.
 
@@ -3070,8 +3073,7 @@ than one that can download things.
   so, from its `landin.package` ([1470]), and a plain `--root=DIR` is
   still a directory the compiler searches whatever its segments say.
 
-**The compiler's namespaces.** Six source namespaces come with the
-compiler:
+Six source namespaces come with the compiler:
 
 | namespace | holds | available |
 |---|---|---|
@@ -3092,7 +3094,7 @@ Within `platform`, availability goes by module:
 | `platform/windows` | on every hosted system, with its declarations only on Windows |
 | a `platform` module the compiler gives no scope | nowhere |
 
-Fine print:
+Availability has its rules:
 
 - An import outside its target's scope is refused by name when the target is
   checked, for example `hosted/heap` in firmware.
@@ -3318,8 +3320,8 @@ hold one but not look inside.
 The four ways of asking for something impossible are ordinary failures:
 `out_of_memory`, `out_of_bounds`, `empty` and `not_empty`.
 
-**Growing.** To grow, reserve a bigger block and `transfer` every item into
-it. A `transfer` copies and leaves its source as it was, so the old block is
+To grow, reserve a bigger block and `transfer` every item into it. A
+`transfer` copies and leaves its source as it was, so the old block is
 unchanged until you are done: if a step fails, release the new block and
 carry on with the old one. Only after every item is copied do you empty and
 dispose of the old block and publish the new one.
@@ -3405,9 +3407,9 @@ caller may then pass only something that lives long enough: allocated or
 static, never frame.
 
 The next example assumes a struct `node` with a field
-`next: ptr mut node`. `mem.allocate_item` allocates one value through the allocator
-it is given and returns a pointer to it ([1360]; `core/mem` in the
-[library guide](docs/library.md)).
+`next: ptr mut node`. `mem.allocate_item` allocates one value through the
+allocator it is given and returns a pointer to it ([1360]; `core/mem` in
+the [library guide](docs/library.md)).
 
 ```landin
 push_front: (escaping inout head: ptr mut node, escaping item: ptr mut node)
@@ -3915,7 +3917,7 @@ putting `capacity` first.
 A type parameter may also be unconstrained, for code that only moves
 values around.
 
-The fine print:
+About generic functions:
 
 - Every type parameter is written in the list. A name that is not in
   scope is a misspelling and an error, never a new type variable, just as
@@ -4084,8 +4086,9 @@ generic declaration, a compiler fact, `sizeof` or `alignof` of a built-in
 scalar type, an immutable module integer, or `+`, `-`, `*`, `/` and `%`
 over those. So `cleared(u8, compiler.word_size)` and
 `cleared(u8, 2 * sizeof u32)` are types, as `[compiler.word_size]u8` is.
-The argument must fit its declared type. Whether an argument type may go where the body puts it,
-as a field or an array element, is checked after substitution.
+The argument must fit its declared type. Whether an argument type may go
+where the body puts it, as a field or an array element, is checked after
+substitution.
 
 An alias may be generic too, including a union of atom sets. An alias
 never makes a new type: `missing | ptr t` keeps the one-word optional
@@ -4125,7 +4128,7 @@ struct written by hand. No bit of the payload is borrowed, so wrapping
 [0480]'s optional pointer adds a word and keeps an absent item apart
 from a present one holding the atom.
 
-The fine print:
+How generic types are checked:
 
 - The compiler checks a generic type's template even if nothing applies
   it, and reports an error that depends on the argument at each
@@ -4593,11 +4596,12 @@ The compiler parses every arm, so a syntax error in an arm you are not
 building is still an error. The one exception is a file of a module you
 import that holds nothing but one arm for another system, after its
 imports: the compiler reads it only to that arm's end and leaves it out,
-and the build for that system is the one that reports its errors. Only the selected arm's declarations join the
-module; the declarations of the other arms have no names, no types and no
-effect. Arms may nest, an arm may be empty, and an arm opens no scope.
+and the build for that system is the one that reports its errors. Only
+the selected arm's declarations join the module; the declarations of the
+other arms have no names, no types and no effect. Arms may nest, an arm
+may be empty, and an arm opens no scope.
 
-**The facts.** The compiler supplies these facts:
+The compiler supplies these facts:
 
 | fact | what it says |
 |---|---|
@@ -4614,21 +4618,21 @@ effect. Arms may nest, an arm may be empty, and an arm opens no scope.
 Build mode is a value you ask for. It does not change runtime checks or
 optimization.
 
-**The C ABI and the C runtime.** Ask the C ABI question directly rather
-than guessing the answer from the architecture: Linux and Apple arm64
-share `compiler.arch == arm64` and answer the C ABI question differently.
-`compiler.os` is separate from the C ABI because Linux and FreeBSD share a
-calling convention on each architecture but not every libc record layout.
-It is `linux`, `darwin`, `freebsd`, `windows`, `wasi`, `browser` or, on firmware and freestanding WebAssembly,
-`freestanding`.
+Ask the C ABI question directly rather than guessing the answer from
+the architecture: Linux and Apple arm64 share `compiler.arch == arm64`
+and answer the C ABI question differently. `compiler.os` is separate
+from the C ABI because Linux and FreeBSD share a calling convention on
+each architecture but not every libc record layout. It is `linux`,
+`darwin`, `freebsd`, `windows`, `wasi`, `browser` or, on firmware and
+freestanding WebAssembly, `freestanding`.
 
 `compiler.c_runtime` is always true on Darwin and FreeBSD, true on Linux
 only when the build asks with `--link=libc`, and never true on Windows,
-on WebAssembly or on firmware. A
-library calls the C library only where this fact says it is there.
+on WebAssembly or on firmware. A library calls the C library only
+where this fact says it is there.
 
-**CPU features.** A build assumes a CPU feature level. You choose it with
-`--level=`, and it defaults to the oldest processor of the architecture,
+A build assumes a CPU feature level. You choose it with `--level=`, and
+it defaults to the oldest processor of the architecture,
 except on x86-64: there it defaults to `x86-64-v3`, the processors with
 AVX2 and fused multiply-add that Intel and AMD have sold since 2015, and
 `--level=x86-64-v1` builds for any x86-64 processor.
@@ -4649,9 +4653,9 @@ A level changes which instructions the build may use, never a layout or a
 calling convention, so code built at two levels links together. `spec.md`
 lists the levels and their features.
 
-**Values that differ by target.** When only a value differs, you need no
-`fixed if` at all. A module value may read a fact, and a function branches
-on that value with an ordinary `if`:
+When only a value differs, you need no `fixed if` at all. A module value
+may read a fact, and a function branches on that value with an ordinary
+`if`:
 
 ```landin
 fast_count: bool = compiler.feature.popcnt
@@ -4663,15 +4667,15 @@ An integer fact takes its type from context. You read an atom fact, which
 is one of `compiler.arch`, `compiler.os`, `compiler.byte_order` and
 `compiler.build_mode`, by comparing it with one of its atoms.
 
-**Inside a function.** A function body reads no fact directly, except in
-an array length, which is part of a type [0520], and `fixed if` cannot
-begin a statement. Instead:
+A function body reads no fact directly, except in an array length, which
+is part of a type [0520], and `fixed if` cannot begin a statement.
+Instead:
 
 - What differs by value branches on a module value like those above.
 - What needs a call that one system lacks is a function declared in each
   arm of a module-level `fixed if`.
 
-**Conditions.** A condition is a closed fold: literals, parentheses, unary
+A condition is a closed fold: literals, parentheses, unary
 `-`, integer `+ - * / %` without overflow, integer comparisons, equality,
 `not`, `and`, `or`, and `sizeof` and `alignof` of the built-in scalar
 types.
@@ -4683,9 +4687,8 @@ types.
   types and aggregate operations, even in an operand that short-circuiting
   would skip.
 
-**Forms that do not exist.** There is no `public fixed if`, no trailing
-name after `end if`, and no `fixed if` inside a block, struct, signature
-or template.
+There is no `public fixed if`, no trailing name after `end if`, and no
+`fixed if` inside a block, struct, signature or template.
 
 Exact rules: spec [1940].
 
@@ -4731,17 +4734,17 @@ else
 end if
 ```
 
-**Type.** An option's type is `bool` or a built-in integer type; `usize`
-and `isize` take the selected target's bounds. An option has no storage at
+An option's type is `bool` or a built-in integer type; `usize` and
+`isize` take the selected target's bounds. An option has no storage at
 run time, and its name is visible only in fixed conditions, option
 defaults and compiler assertions.
 
-**Declaration.** Option names are global across the whole program, so each
-is declared exactly once, unconditionally at module level and never inside
-a `fixed if` arm: the compiler collects every option before it chooses
+Option names are global across the whole program, so each is declared
+exactly once, unconditionally at module level and never inside a
+`fixed if` arm: the compiler collects every option before it chooses
 arms.
 
-**Names.** An option may not share a name with either of these:
+An option may not share a name with either of these:
 
 - an active declaration or import in its declaring module, including
   another file of that module;
@@ -4751,12 +4754,12 @@ Ordinary bindings in unrelated modules may use the same spelling. Fixed
 configuration still reads the global option, while runtime uses ordinary
 module/import lookup.
 
-**Defaults.** A default may refer to another option, even one declared
-later, and sees that option's overridden value. The compiler refuses
-cycles, and every default must be valid even when overridden.
+A default may refer to another option, even one declared later, and sees
+that option's overridden value. The compiler refuses cycles, and every
+default must be valid even when overridden.
 
-**On the command line.** `--option=NAME=VALUE` takes `true` or `false`, or
-signed decimal integer text. Unknown or repeated names, malformed values
+`--option=NAME=VALUE` takes `true` or `false`, or signed decimal integer
+text. Unknown or repeated names, malformed values
 and values out of range are errors. `--build-mode=debug` or
 `--build-mode=release` sets the separate built-in build mode.
 
@@ -4808,20 +4811,19 @@ so every target's backend is Landin's own. The
 On Cortex-M the `cortex_m0` backend emits ARMv6-M Thumb, the default
 `armv6-m` level.
 
-- **Levels.** `--level=armv7-m`, `--level=armv7e-m` or
-  `--level=armv8-m.main` lets the backend use that level's instructions
-  too, which the processor must then support. All four levels are
-  little-endian.
-- **Floats.** Floats are computed in software unless the device
-  description names a float unit. A Cortex-M7's
+- `--level=armv7-m`, `--level=armv7e-m` or `--level=armv8-m.main` lets
+  the backend use that level's instructions too, which the processor must
+  then support. All four levels are little-endian.
+- Floats are computed in software unless the device description names a
+  float unit. A Cortex-M7's
   `compiler.float_unit("fpv5-d16")` makes the build hard-float at
   `armv7e-m`: its f32 and f64 arithmetic becomes VFP instructions, its
   floats are passed in s and d registers, and `compiler.feature.fp` and
   `compiler.feature.fp_dp` say so.
-- **Firmware.** A firmware request emits its own reset code, vector table
-  and linker script. Reset copies initialized data and RAM code out of
+- A firmware request emits its own reset code, vector table and linker
+  script. Reset copies initialized data and RAM code out of
   flash and clears BSS before your code runs.
-- **Caches.** A Cortex-M7's description may also declare its caches,
+- A Cortex-M7's description may also declare its caches,
   `compiler.cache("armv7-m-l1", 32)`. Reset then turns them on after those
   copies and off again if the entry returns, and `compiler.feature.cache`
   and `compiler.cache_line` say so. A direct memory access (DMA) buffer is
@@ -4951,10 +4953,9 @@ extern(c) malloc: (n: usize) -> (p: allocation)
 extern(c) free: (p: ptr mut u8) -> none
 ```
 
-**Null.** A C pointer may be null and a Landin pointer may not. So a C
-result or parameter that may be null is [0480]'s one-atom pointer union,
-which costs no extra bits, and you `match` the result before using the
-pointer.
+A C pointer may be null and a Landin pointer may not. So a C result or
+parameter that may be null is [0480]'s one-atom pointer union, which costs
+no extra bits, and you `match` the result before using the pointer.
 
 - `ptr(0)` is refused, and so is any fixed expression that folds to zero
   at the target's `usize` width.
@@ -4962,14 +4963,14 @@ pointer.
   even in `unchecked`: losing the origin is not permission to make null.
 - Absent allocator backing is a named union too, never a fake `ptr(1)`.
 
-**What a header leaves out.** A header does not say everything Landin
-wants to know: whether a pointer may be null, who owns it, what it is
-`from`, whether C retains it, how to read incoming varargs. The generator
+A header does not say everything Landin wants to know: whether a pointer
+may be null, who owns it, what it is `from`, whether C retains it, how to
+read incoming varargs. The generator
 takes that from a written policy, not from a handwritten replacement
 signature.
 
-**A function found while the program runs.** Such a function, a symbol of
-a loaded library for example, is just an address. Apply a C function type
+A function found while the program runs, a symbol of a loaded library for
+example, is just an address. Apply a C function type
 to it and you have a function value:
 
 ```landin
@@ -4984,8 +4985,7 @@ end add_at
 Nothing can check that code of that type is there, as nothing checks a C
 cast, and the value is yours to call only while the library stays loaded.
 
-**The supported ABIs.** Landin supports nine C application binary
-interfaces (ABIs):
+Landin supports nine C application binary interfaces (ABIs):
 
 | C ABI | where |
 | --- | --- |
@@ -5003,8 +5003,8 @@ Under Cortex-M's AAPCS32, floats travel in the float unit's registers when
 the device description has one and in core registers when it has none.
 RV32 and Xtensa pass floating values in integer words.
 
-**C's types.** `platform/c` names them: the signed and unsigned integer
-widths, `c_size`, `c_ptrdiff`, `c_float`, `c_double` and `c_bool`. It asserts
+`platform/c` names them: the signed and unsigned integer widths, `c_size`,
+`c_ptrdiff`, `c_float`, `c_double` and `c_bool`. It asserts
 `compiler.c_sysv_lp64 or compiler.c_darwin_lp64 or compiler.c_aapcs64_lp64
 or compiler.c_riscv_lp64d or compiler.c_aapcs32 or compiler.c_riscv_ilp32
 or compiler.c_xtensa_windowed_ilp32 or compiler.c_win64_llp64 or
@@ -5033,9 +5033,8 @@ Anything else a header can say, such as `long double`, 128-bit integers,
 complex or vector types, or forwarding a `va_list`, is refused by name
 rather than guessed.
 
-**Variadic functions.** A variadic C function writes `, ...` after at
-least one fixed parameter. This `...` is C's variadic tail, unrelated to
-[0960]'s `! ...`.
+A variadic C function writes `, ...` after at least one fixed parameter.
+This `...` is C's variadic tail, unrelated to [0960]'s `! ...`.
 
 ```landin
 extern(c) printf: (format: ptr u8, ...) -> (written: i32)
@@ -5182,30 +5181,30 @@ linker.directory("vendor/lib")
 This links `libraylib` from `vendor/lib` beside the source, and `libm`
 from wherever the C driver keeps it.
 
-- **The name** is a fixed text literal of ASCII letters, digits, `_`, `-`
+- The name is a fixed text literal of ASCII letters, digits, `_`, `-`
   and `.`. It is nonempty, does not begin with `-` and is not only dots.
   The driver takes a shared library or an archive of that name, as it
   would for a C program.
-- **Order.** Active directives reach the linker after the program, in
-  source order, repeats included. So moving one among the module's
+- Active directives reach the linker after the program, in source order,
+  repeats included. So moving one among the module's
   declarations can change how archives resolve. This is the one place
   where declaration order matters. A directive in an inactive arm of a
   `fixed if` ([1500]) adds nothing.
-- **A directory** is a fixed, nonempty text literal: relative to the
+- A directory is a fixed, nonempty text literal: relative to the
   directory of the file that names it, or absolute. One that does not
   exist is refused before anything is linked.
-- **`-L DIR`** on `refine compile`, `run` or `check` names another
+- `-L DIR` on `refine compile`, `run` or `check` names another
   directory, relative to where the build runs. It is searched first, so a
   build can put its own copy of a library ahead.
-- **At startup.** Each directory is also where the program looks for a
-  shared library when it starts.
-- **A missing library.** A library the link cannot find is named with
-  every directory searched.
-- **On Linux** a library links beside the C library, so a build that asks
+- Each directory is also where the program looks for a shared library
+  when it starts.
+- A library the link cannot find is named with every directory searched.
+- On Linux a library links beside the C library, so a build that asks
   for one needs `--link=libc`. The default static link ([1650]) refuses a
   library, and refuses a directory too.
-- **Firmware** links each library as a static archive built for the
-  selected core and ABI, after the program and before the compiler's runtime.
+- Firmware links each library as a static archive built for the
+  selected core and ABI, after the program and before the compiler's
+  runtime.
   Firmware startup requires archives free of C constructors, thread-local
   storage and dynamic linkage. Xtensa archives use `-mabi=windowed` with
   the GCC driver for the selected chip.
@@ -5320,23 +5319,22 @@ restore_interrupts: (previous: u32) -> none =
 end restore_interrupts
 ```
 
-- **The register** is a name the target answers for, never text. `general`
+- The register is a name the target answers for, never text. `general`
   asks the compiler to choose one, and `{mask}` in the text is where the
   chosen register goes, spelled at the width the operand's type selects. A
   fixed register is the architecture's own full-width name, and the text
   may use it directly.
-- **The direction:** `in` carries a value in, `out` carries one out, and
-  `inout` does both through one register.
-- **The value.** The outputs are the block's value, as a function's named
-  returns are its: one is a scalar, several are an anonymous result you
-  destructure.
+- `in` carries a value in, `out` carries one out, and `inout` does both
+  through one register.
+- The outputs are the block's value, as a function's named returns are
+  its: one is a scalar, several are an anonymous result you destructure.
 
 ```landin
 (low, high) := assembler.block("rdtsc", out low: u32 at rax,
                                out high: u32 at rdx)
 ```
 
-**What an operand can be.**
+An operand can be:
 
 - An integer scalar that fits one register, placed `at general` or at an
   integer register.
@@ -5365,7 +5363,7 @@ root: (x: f64) -> (r: f64) =
 end root
 ```
 
-**What a block may touch.**
+What a block may touch:
 
 - Every block may overwrite the registers a call may, and the flags.
 - A register a call must preserve is declared, as an operand or as a
@@ -5377,14 +5375,14 @@ end root
 - A block that changes x86-64's direction flag, or a float unit's rounding
   mode or exception flags, puts them back before it ends.
 
-**Every block is opaque to the compiler.** Memory knowledge is invalidated
+Every block is opaque to the compiler. Memory knowledge is invalidated
 and memory accesses cannot be moved across it, which is exactly what a
 critical section wants. It is not itself a hardware barrier.
 
 An ordinary block is straight-line code, with no labels or calls; a system
 call returns to the next instruction, so it is straight-line too.
 
-**The common blocks, already written.** `platform/cortex_m` wraps them:
+`platform/cortex_m` wraps the common blocks:
 
 - `disable_interrupts()` returns the prior PRIMASK, and
   `restore_interrupts(previous)` puts it back, so nested critical sections
@@ -5395,8 +5393,8 @@ call returns to the next instruction, so it is straight-line too.
 - `compiler_barrier`, `device_barrier` and `completion_barrier` are the
   three distinct boundaries of [1620]. There is no cache or scheduler API.
 
-**A naked body.** A naked body ([1570]) owns its control flow, so its
-block may use labels and branches. This entry runs after the compiler's
+A naked body ([1570]) owns its control flow, so its block may use labels
+and branches. This entry runs after the compiler's
 reset has initialized data and stacks:
 
 ```landin
@@ -5421,9 +5419,9 @@ obligations. `none` is not a promise never to return: the compiler traps
 if the entry returns or the naked block falls through. There is no hosted
 caller to return to.
 
-**Comments in the text.** A line of the text may end in a comment, written
-as the target's own assembler writes one: `@` on Cortex-M, `//` on arm64,
-`#` on x86-64 and RV64. The compiler removes it before it reads the text,
+A line of the text may end in a comment, written as the target's own
+assembler writes one: `@` on Cortex-M, `//` on arm64, `#` on x86-64 and
+RV64. The compiler removes it before it reads the text,
 so a register or a `{name}` in a comment means nothing, and it never
 reaches the assembly the compiler writes. Any other form, `/* */` or
 another target's, is refused, and so is a number with a `_` in it: the
@@ -5457,13 +5455,13 @@ slot in the table, not an IRQ number or a peripheral's name.
 Calling convention, symbol name, placement and retention are four
 independent choices; none implies another.
 
-**The vector table.** The compiler owns it. Its first word is the initial
-stack pointer, its second the compiler's reset, reserved slots are zero,
-and `vector` annotations fill in handlers with their types checked. So a
+The compiler owns the vector table. Its first word is the initial stack
+pointer, its second the compiler's reset, reserved slots are zero, and
+`vector` annotations fill in handlers with their types checked. So a
 stack address, a reserved word and a handler can never be mixed up. A
 vector annotation needs a firmware-entry request ([1650]).
 
-**What survives the link.**
+What survives the link:
 
 - The table is kept and refers to each handler in it, so those handlers
   survive.
@@ -5472,7 +5470,7 @@ vector annotation needs a firmware-entry request ([1650]).
   placed in one section share that retention.
 - A link name alone retains nothing.
 
-**Where things go.**
+Each kind of declaration has its sections:
 
 | what | sections |
 | --- | --- |
@@ -5500,8 +5498,8 @@ vector annotation needs a firmware-entry request ([1650]).
   declaration, duplicate attributes and symbol collisions.
 - There is no module initialization in user code ([1460]).
 
-**A second boot stage.** Some boot ROMs run a second stage before the
-image: RP2040's reads its flash through one. On such a chip that stage
+Some boot ROMs run a second stage before the image: RP2040's reads its
+flash through one. On such a chip that stage
 lives in the device description, as a naked function marked
 `link(boot_stage)`. The description's boot kind places it at the start of
 the image, and the compiler seals it with the checksum the ROM checks.
@@ -5539,7 +5537,7 @@ by_1: atom
 by_2: atom
 ```
 
-**A selection** is a union that gives each atom its encoding. The encoding
+A selection is a union that gives each atom its encoding. The encoding
 belongs to the union, not to the atom, so the same atom may be encoded
 differently in another register. The width is the smallest that holds the
 largest encoding; write a base type only when the datasheet gives the
@@ -5551,8 +5549,8 @@ clock_mode: type = (internal = 0 | external = 1 | pll = 4)
 divider_sel: type = u4 (by_1 = 0 | by_2 = 1) -- four bits, as given
 ```
 
-**A set** is a packed struct of `bool`, one field per member, each at the
-bit its member's encoding names.
+A set is a packed struct of `bool`, one field per member, each at the bit
+its member's encoding names.
 
 - Membership is a field read.
 - Adding or removing a member is a field write.
@@ -5588,20 +5586,20 @@ A set earns its place when its members mean something. A numbered bank of
 lines does not: sixteen output pins are `[16]bool` at `0..15`, not sixteen
 invented atoms.
 
-**Positions are written.** Bit positions are never implied by field
-order, so reordering the fields of a published register is not a hidden
-breaking change. In a packed struct every field carries a position, or
+Bit positions are written down, never implied by field order, so
+reordering the fields of a published register is not a hidden breaking
+change. In a packed struct every field carries a position, or
 none does. Any bit no field claims is reserved: you cannot name it, no
 completion list offers it, and a read-modify-write leaves it untouched.
 
-**You rarely write these by hand.** A generator reading a vendor's System
+You rarely write these by hand. A generator reading a vendor's System
 View Description (SVD) file writes the fields, and the helpers [0740]
 uses, for every register: `refine svd` generates them
 ([devices](devices/README.md)), and running a generator as a step of a
 build belongs to the companion tool. The language has no `set(X)` type
 former to do it instead.
 
-**A field may be an array**, which is how a real peripheral packs sixteen
+A field may be an array, which is how a real peripheral packs sixteen
 two-bit pin settings into one word. The element width times the count must
 equal the range, and element zero takes the low bits.
 
@@ -5626,7 +5624,7 @@ Indexing such a field with a run-time value is a shift by a computed
 amount, with a bounds check that stays even in `unchecked`. Do it on an
 image in memory, never straight on the device ([0740]).
 
-Fine print:
+About packed images:
 
 - A packed struct is a raw image, and every bit pattern is a valid image.
   Copying, passing and returning it keep all its bits.
@@ -5684,9 +5682,9 @@ The operation, not the pointer's type, makes an access a device
 transaction: there is no `volatile ptr` and no `register(t, ...)` wrapper
 type.
 
-**Changing one field.** You cannot write a single field of a device
-register. For an ordinary read/write register, read the whole image,
-change it locally and write it back whole. The generator of [0730] writes,
+You cannot write a single field of a device register. For an ordinary
+read/write register, read the whole image, change it locally and write it
+back whole. The generator of [0730] writes,
 beside `control`, `control_decode` from the raw `u32` to the image,
 `control_encode` back, and the constant `control_named_mask`:
 
@@ -5719,9 +5717,9 @@ end read_modify_write
   one-clears registers: a destructive read consumes state, and a
   one-clears readback is not a command.
 
-**Reset values.** A register's reset value initializes nothing. It is what
-the datasheet says the register holds after a reset, generated as a
-constant so that tools and readers know where they start. The hardware
+A register's reset value initializes nothing. It is what the datasheet
+says the register holds after a reset, generated as a constant so that
+tools and readers know where they start. The hardware
 puts it there, not the program.
 
 Exact rules: spec [1870].
@@ -5731,20 +5729,20 @@ Exact rules: spec [1870].
 A hosted program starts at `public main: () -> (code: i32)` in the entry
 module, and `code` is the exit status, passed through the system's C ABI.
 
-**Arguments.** The arguments are not parameters. You ask the host for
-them, as `io.argument(host, 0)` does in "Reading a file" at the top:
+The arguments are not parameters. You ask the host for them, as
+`io.argument(host, 0)` does in "Reading a file" at the top:
 the host keeps the argument table and lends each argument as an OS string
 ([1660]). The first argument is the one after the program's own name. C's
 `argc` and `argv` shape could not be indexed in Landin without turning a
 pointer into a slice, which Landin does not do ([0500]).
 
-**The C library.** A Linux executable needs no C library. It starts at
-`platform/linux`'s `_landin_start`, which calls `main` with the process's
-arguments; `--link=libc` links the C runtime instead. Darwin and FreeBSD
-always link their C library.
+A Linux executable needs no C library. It starts at `platform/linux`'s
+`_landin_start`, which calls `main` with the process's arguments;
+`--link=libc` links the C runtime instead. Darwin and FreeBSD always link
+their C library.
 
-**The argument root.** A program that imports `hosted/system`, directly or
-through `hosted/blocking`, imports `platform/posix` with it. Its entry
+A program that imports `hosted/system`, directly or through
+`hosted/blocking`, imports `platform/posix` with it. Its entry
 then first calls this C-callable function with the real values, before the
 body of `main` begins, so the environment is kept beside the arguments and
 lent the same way:
@@ -5776,35 +5774,34 @@ calls `void _landin_host_initialize_command_line(void);` instead. It reads
 and splits the command line and the environment as the entry does, and
 takes nothing from C. A second call changes nothing.
 
-**Freestanding WebAssembly.** On `wasm32`, use the same public `main` as
-a hosted program. The embedding calls `landin_main()` and receives the
+On `wasm32`, freestanding WebAssembly uses the same public `main` as a
+hosted program. The embedding calls `landin_main()` and receives the
 returned `i32` directly. A module without that entry exports just its
 memory and the offset `__heap_base`.
 
-**WASI.** Compile the same entry with `--target=wasm32-wasi` to run a
-command. The runtime calls `_start` and receives the status through
+Compile the same entry with `--target=wasm32-wasi` to run a command under
+WASI. The runtime calls `_start` and receives the status through
 `proc_exit`. Use `hosted/blocking` for standard streams and `hosted/heap`
 for allocations. The runtime chooses which directories to open for you.
 
-**Browser.** With `--target=wasm32-browser`, the JavaScript host starts
-a Worker and calls `landin_main`. Use `hosted/events` for standard
+With `--target=wasm32-browser`, the JavaScript host starts a Worker and
+calls `landin_main`. Use `hosted/events` for standard
 streams and `hosted/thread` for parallel work. The stack you give a fibre
 holds its Landin frames. The engine needs stack space of its own and
 can stop the program even when your slice has room.
 
-**Firmware.** There is no `main`. The compiler request names the
-entry: an infallible ordinary `() -> none` or `() -> noreturn` function, or
-a naked `() -> none` one, in the entry module ([1630] shows the request).
+In firmware there is no `main`. The compiler request names the entry: an
+infallible ordinary `() -> none` or `() -> noreturn` function, or a naked
+`() -> none` one, in the entry module ([1630] shows the request).
 The compiler's reset initializes RAM before calling it. Returning from it,
 or a failed check, traps, since there is no hosted exit to go to. General
 build and package orchestration are outside the firmware path.
 
-**An image loaded into RAM.** For a debugger-loaded SRAM image, select
-`--firmware-layout=ram`. The compiler derives RAM placement from the same
-device description, retains BSS clearing and skips copies of data already
-in place. The board tool establishes the device state before entry. The
-default `boot` layout keeps the image its boot ROM needs; a RAM run does
-not test that boot path.
+For a debugger-loaded SRAM image, select `--firmware-layout=ram`. The
+compiler derives RAM placement from the same device description, retains
+BSS clearing and skips copies of data already in place. The board tool
+establishes the device state before entry. The default `boot` layout keeps
+the image its boot ROM needs; a RAM run does not test that boot path.
 
 Exact rules: spec [1975] for hosted programs, spec [1990] for firmware.
 
@@ -5863,8 +5860,8 @@ public entry: () -> (code: i32) =
 end entry
 ```
 
-**Roots are handles.** Each root is a small value, copied and passed by
-value, that refers to its state.
+Each root is a small value, copied and passed by value, that refers to
+its state.
 
 - `blocking.new()` and `heap.new()` borrow nothing, because what they refer
   to belongs to the process: the argument root, the descriptors, the last
@@ -5877,8 +5874,8 @@ value, that refers to its state.
   its dispatch copies the handle from there. So `world` and `host` itself
   can be used side by side, and nothing is locked.
 
-**Handing it something else.** Because the code below the root only sees
-what it is handed, you can hand it something else. A test gives the same
+Because the code below the root only sees what it is handed, you can
+hand it something else. A test gives the same
 `run_logged` an in-memory world from `core/io`'s `io.memory_over`, which
 takes caller-owned files, arguments and output storage and makes no host
 call, and the run cannot tell.
@@ -5889,8 +5886,8 @@ indirect call costs next to nothing beside the system call behind it. An
 allocator sits in hot loops, so it is passed as a type parameter instead.
 The machinery is the same, chosen case by case ([1690]).
 
-**Four concepts.** I/O is four concepts, because a provider
-should supply only what it has ([1260]):
+I/O is four concepts, because a provider should supply only what it has
+([1260]):
 
 | concept | entries |
 | --- | --- |
@@ -5912,8 +5909,8 @@ world: an `any io.world` converts to an `any` of each concept it is built
 on, keeping the same handle ([1370]). An `any io.writer` does not convert
 back, since a writer need not be a world.
 
-**Arguments and paths.** Both providers lend each argument and path as a
-`text.os_string`: the bytes the system gave, unconverted and uncopied,
+Both providers lend each argument and path as a `text.os_string`: the
+bytes the system gave, unconverted and uncopied,
 so an argument passed on as a path reaches the system unchanged, whether
 or not it is UTF-8. Neither provider's arguments include `argv[0]`.
 
@@ -5955,7 +5952,7 @@ firmware image carries no file names. `refine compile --panic-map` writes that
 table. `refine site PROGRAM SITE` resolves a site against the build that
 made it, and only that build.
 
-Fine print:
+Rules for the handler:
 
 - The handler must have exactly this infallible form and atom domain. A
   linker symbol of the same spelling does not replace it.
@@ -5977,9 +5974,9 @@ for something that runs them, and whether they really overlap is that
 provider's answer, not the function's. Each one runs on a stack of its own,
 a fibre.
 
-**A task** is an ordinary function. It takes its state `inout` and fails
-with a set of atoms the program names, here `failures`, and nothing in it
-knows it runs on a fibre:
+A task is an ordinary function. It takes its state `inout` and fails with
+a set of atoms the program names, here `failures`, and nothing in it knows
+it runs on a fibre:
 
 ```landin
 --- What a task here fails with.
@@ -6006,9 +6003,8 @@ ask: (inout self: asking) -> none ! failures =
 end ask
 ```
 
-**A group.** A function starts tasks as a group, over storage it lends, and
-waits for them before it goes on, so whatever they borrow from it outlives
-them:
+A function starts tasks as a group, over storage it lends, and waits for
+them before it goes on, so whatever they borrow from it outlives them:
 
 ```landin
 ask_both: (runs: any fibre.scheduler, clock: any time.clock,
@@ -6028,8 +6024,8 @@ end ask_both
   allocated: the stacks are the caller's bytes, and the group comes `from`
   the provider and the backing ([0790]).
 - The final argument, `failure_type: failures`, names the set its tasks
-  fail with. The scheduler and stacks cannot tell us which set to use. The set may hold the program's
-  own atoms.
+  fail with. The scheduler and stacks cannot tell us which set to use.
+  The set may hold the program's own atoms.
 - `admit` waits for a free stack, copies the state onto it as a call
   passes an argument, and starts a fibre that calls `ask` with the copy.
   One group can hold tasks with different state types.
@@ -6044,7 +6040,7 @@ end ask_both
   parameter of the function that made the group; a local declared after
   the group is refused.
 
-**Providers.** Two concepts say what a provider is:
+Two concepts say what a provider is:
 
 - A `fibre.scheduler` may run each task to its end inside `admit`, before
   returning.
@@ -6075,8 +6071,8 @@ runs to its end as it is admitted. A program that needs turns says so:
 `whole` is refused where the group is made, not when a task waits for
 ever.
 
-**Choosing a provider on a hosted system.** The choice is made where the
-roots are minted ([1660]), and the functions below never learn it:
+On a hosted system the choice is made where the roots are minted ([1660]),
+and the functions below never learn it:
 
 | provider | a call that waits | groups | signals |
 | --- | --- | --- | --- |
@@ -6089,14 +6085,14 @@ fibre waits for with `next_signal`, so only a provider of turns gives
 one: over the blocking host a fibre waiting for SIGTERM would hold the
 program before it served anything.
 
-**Fibres are cooperative.** A fibre gives the core away only inside a call
-to its provider, a `yield` or a call that waits, and nothing preempts it.
+Fibres are cooperative: a fibre gives the core away only inside a call to
+its provider, a `yield` or a call that waits, and nothing preempts it.
 The fibres of one provider are one execution context: between two such
 calls no other fibre of it runs, so a module counter or the last error a
 call left is not raced for. A switch is a full compiler memory boundary,
 and a fibre never moves to another thread.
 
-**A fibre's stack does not grow.** In a program that prepares a stack, a
+A fibre's stack does not grow. In a program that prepares a stack, a
 function compares its frame with the current stack's limit before it
 reserves the frame; the few that skip the check, small ones that call
 nothing, fit in a margin kept for them. Past the limit, the function traps
@@ -6122,7 +6118,7 @@ main.ldn:15:1: trap: stack_exhausted
 - A backing too small for its stacks fails `mem.out_of_memory`, where the
   group is made or when a task is admitted.
 
-**On one core** nothing runs at once, so there fibres are for structure:
+On one core nothing runs at once, so there fibres are for structure:
 one takes the next request while another answers this one. A single-core
 device answers requests one at a time, in the order they arrived, and says
 `busy` when its queue is full; two answers are never in flight together.
@@ -6133,10 +6129,10 @@ and the handlers' own frames are the main stack's. A handler never
 switches: it records what happened, and the provider looks before it
 waits.
 
-**Writing a provider.** An application makes a group, and at most a
-provider, as the round above. `core/fibre/stacks` also holds the switch,
-`prepare` and `switch` over records a provider keeps, for whoever writes a
-provider of their own, built on two `compiler` builtins.
+An application makes a group, and at most a provider, as the round above.
+`core/fibre/stacks` also holds the switch, `prepare` and `switch` over
+records a provider keeps, for whoever writes a provider of their own,
+built on two `compiler` builtins.
 
 - A program over `whole` or the blocking host imports no switch and runs
   on every target.
