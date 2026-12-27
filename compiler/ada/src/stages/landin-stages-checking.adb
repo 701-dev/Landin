@@ -3089,6 +3089,46 @@ package body Landin.Stages.Checking is
 
       Checked_Bodies : Checked_Extent_Vectors.Vector;
 
+      --  The entry of Row's own concept named as the selection is.
+      function Entry_In
+        (Row : Landin.Checking.Conformance_Id;
+         Named : Landin.Source.Names.Name_Id)
+        return Natural;
+
+      function Entry_In
+        (Row : Landin.Checking.Conformance_Id;
+         Named : Landin.Source.Names.Name_Id)
+        return Natural
+      is
+         Concept : constant Landin.Checking.Concept_Id :=
+           Landin.Checking.Conformance_Concept (Types.all, Row);
+      begin
+         if Landin.Checking.Is_Compiler_Concept (Types.all, Concept) then
+            return 0;
+         end if;
+         declare
+            Declaration : constant Res.Declaration_Id :=
+              Landin.Checking.Concept_Declaration (Types.all, Concept);
+            Concept_Tree : constant not null access constant Syn.Tree :=
+              Tree_For (Res.Source_Of (Meanings.all, Declaration));
+            Concept_Node : constant Syn.Node_Id :=
+              Res.Node_Of (Meanings.all, Declaration);
+         begin
+            for Position in 1 .. Syn.Concept_Entry_Count
+              (Concept_Tree.all, Concept_Node)
+            loop
+               if Syn.Name
+                 (Concept_Tree.all,
+                  Syn.Nth_Concept_Entry
+                    (Concept_Tree.all, Concept_Node, Position)) = Named
+               then
+                  return Position;
+               end if;
+            end loop;
+         end;
+         return 0;
+      end Entry_In;
+
       --  D3555: which module routines' bodies this compilation checks.  A
       --  program, an entry module with an active public `main` or a
       --  firmware image built from its entry, checks the body of every
@@ -3099,7 +3139,7 @@ package body Landin.Stages.Checking is
       --  every compilation, and a compilation that is no program checks
       --  every body.
       --
-      --  What is reached is found from the resolver's bindings alone,
+      --  Reachability uses bindings and frozen scalar entry providers,
       --  before any body is checked, and is never less than what D296
       --  lowers: every routine of the entry module is a root, and so is
       --  any routine D296 may root by an attribute, a link symbol, a C
@@ -3281,6 +3321,61 @@ package body Landin.Stages.Checking is
             end case;
          end Reach;
 
+         --  D1364: u32.entry names neither the concept nor its provider
+         --  in the resolution table. Follow the frozen provider, leaving
+         --  missing or ambiguous entries to Type_Name_Entry_Signature.
+         procedure Reach_Entry (Of_Tree : Syn.Tree; Callee : Syn.Node_Id);
+
+         procedure Reach_Entry (Of_Tree : Syn.Tree; Callee : Syn.Node_Id) is
+            From : constant Syn.Node_Id := Syn.Target_Of (Of_Tree, Callee);
+            Scalar : Ty.Type_Kind;
+         begin
+            if Syn.Kind (Of_Tree, From) = Syn.Type_Name then
+               Scalar := Landin.Checking.Named
+                 (Types.all, Syn.Name (Of_Tree, From));
+            elsif Res.Verdict_Of (Meanings.all, Of_Tree, From) = Res.Bound
+              and then Res.Sort_Of
+                (Meanings.all, Res.Bound_To (Meanings.all, Of_Tree, From))
+                  = Res.Module_Type
+            then
+               Scalar := Settled_Type
+                 (Res.Bound_To (Meanings.all, Of_Tree, From));
+            else
+               return;
+            end if;
+            if Scalar not in Ty.Scalar_Name then
+               return;
+            end if;
+            for Position in 1 .. Landin.Checking.Conformance_Count (Types.all)
+            loop
+               declare
+                  Row : constant Landin.Checking.Conformance_Id :=
+                    Landin.Checking.Conformance_Identities.Nth
+                      (Types.all, Position);
+               begin
+                  if Landin.Checking.Conformance_Origin_Of (Types.all, Row)
+                       = Landin.Checking.Declared_Conformance
+                    and then Landin.Checking."="
+                      (Landin.Checking.Conformance_Target (Types.all, Row),
+                       Landin.Checking.Scalar_Type_Actual (Scalar))
+                  then
+                     declare
+                        Which : constant Natural :=
+                          Entry_In (Row, Syn.Name (Of_Tree, Callee));
+                     begin
+                        if Which in 1 .. Landin.Checking.Conformance_Entry_Count
+                          (Types.all, Row)
+                        then
+                           Reach
+                             (Landin.Checking.Conformance_Provider_Declaration
+                                (Types.all, Row, Which), Whole);
+                        end if;
+                     end;
+                  end if;
+               end;
+            end loop;
+         end Reach_Entry;
+
          --  Every resolved reference under Node, an application's [1030]
          --  recovery clause among them.
          procedure Visit
@@ -3291,6 +3386,14 @@ package body Landin.Stages.Checking is
          begin
             if Res.Verdict_Of (Meanings.all, Of_Tree, Node) = Res.Bound then
                Reach (Res.Bound_To (Meanings.all, Of_Tree, Node), Mode);
+            end if;
+            if Mode = Whole
+              and then Syn.Kind (Of_Tree, Node)
+                in Syn.Call | Syn.Labeled_Application
+              and then Syn.Kind (Of_Tree, Syn.Callee_Of (Of_Tree, Node))
+                = Syn.Member_Selection
+            then
+               Reach_Entry (Of_Tree, Syn.Callee_Of (Of_Tree, Node));
             end if;
             for Index in 1 .. Syn.Slot_Count (Of_Tree, Node) loop
                declare
@@ -20319,42 +20422,6 @@ package body Landin.Stages.Checking is
          Concepts : Ada.Strings.Unbounded.Unbounded_String;
          Concept_Count : Natural := 0;
 
-         --  The entry of Row's own concept named as the selection is.
-         function Entry_In (Row : Landin.Checking.Conformance_Id)
-           return Natural;
-
-         function Entry_In (Row : Landin.Checking.Conformance_Id)
-           return Natural
-         is
-            Concept : constant Landin.Checking.Concept_Id :=
-              Landin.Checking.Conformance_Concept (Types.all, Row);
-         begin
-            if Landin.Checking.Is_Compiler_Concept (Types.all, Concept) then
-               return 0;
-            end if;
-            declare
-               Declaration : constant Res.Declaration_Id :=
-                 Landin.Checking.Concept_Declaration (Types.all, Concept);
-               Concept_Tree : constant not null access constant Syn.Tree :=
-                 Tree_For (Res.Source_Of (Meanings.all, Declaration));
-               Concept_Node : constant Syn.Node_Id :=
-                 Res.Node_Of (Meanings.all, Declaration);
-            begin
-               for Position in 1 .. Syn.Concept_Entry_Count
-                 (Concept_Tree.all, Concept_Node)
-               loop
-                  if Syn.Name
-                    (Concept_Tree.all,
-                     Syn.Nth_Concept_Entry
-                       (Concept_Tree.all, Concept_Node, Position)) = Named
-                  then
-                     return Position;
-                  end if;
-               end loop;
-            end;
-            return 0;
-         end Entry_In;
-
          procedure Search;
 
          procedure Search is
@@ -20386,10 +20453,10 @@ package body Landin.Stages.Checking is
                             (Landin.Checking.Conformance_Concept
                                (Types.all, Row), Reader)
                         & "`");
-                     if Entry_In (Row) /= 0 then
+                     if Entry_In (Row, Named) /= 0 then
                         if Found_Row = Landin.Checking.No_Conformance then
                            Found_Row := Row;
-                           Found_Entry := Entry_In (Row);
+                           Found_Entry := Entry_In (Row, Named);
                         elsif Other_Row = Landin.Checking.No_Conformance then
                            Other_Row := Row;
                         end if;

@@ -3,6 +3,13 @@
 --  declares it supplies it, whether a routine it names, a field (D1363)
 --  or a family's generic provider [1250].
 
+import core/bits
+
+--  No constraint or wrapper reaches the imported scalar provider.
+swap: (word: u32, flip: bool) -> (result: u32) =
+    result = if flip then u32.reverse_bytes(word) else word end if
+end swap
+
 counter: type = concept (t: type)
     count: (self: t) -> (n: u32)
     scaled: (self: ptr t, by: u32) -> (n: u32)
@@ -46,5 +53,8 @@ public main: () -> (code: i32) =
     return when holder.count(h) <> 4 or holder.scaled(addr h, 3) <> 12
     code = 3
     return when wrapped.count(w) <> 15 or wrapped.scaled(addr w, 4) <> 20
+    code = 4
+    return when swap(0x01020304, true) <> 0x04030201
+    return when swap(0x01020304, false) <> 0x01020304
     code = 0
 end main
