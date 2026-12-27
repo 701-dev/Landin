@@ -198,6 +198,8 @@ primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
         end if
         if k <= scanner.dot_dot_less then
             try complain(p, 102, at, p.seq[p.c[0].index - 1])
+        else
+            mark_fault(p)
         end if
         if k <> scanner.kw_end and not statement_start(k) then
             step(p)

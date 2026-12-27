@@ -242,6 +242,8 @@ show_restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, store
             mut j: usize = 0
             while j < issue.fixes do
                 span: parser.replacement = try parser.materialize(text, seq, fixes[i * 3 + j], buffer)
+                --  D1075 permits Exact only for a single alternative
+                --  removing a duplicate. Every multi-choice fix is Likely.
                 number(1 - issue.exact)
                 number(span.first)
                 number(span.limit)

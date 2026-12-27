@@ -6,6 +6,7 @@ import compiler/landin/syntax
 import core/text/scanning
 
 header_state: type = struct
+    ending: []mut report
     seq: []scanner.token
     facts: []line_fact
     names: scanning.table
@@ -45,6 +46,15 @@ word_is: (p: header_state, word: []u8) -> (yes: bool) ! scanning.full =
     yes = p.seq[p.c[0].index].name == id
 end word_is
 
+--  The scanner has already reported this token. Keep the suppression
+--  of secondary errors separate from the count of parser diagnostics.
+mark_fault: (p: header_state) -> none =
+    mut c: cursor = p.c[0]
+    c.lexical_issue = 1
+    c.declaration_issue = 1
+    p.c[0] = c
+end mark_fault
+
 --  A missing token stands on the following token on the same line,
 --  otherwise on the preceding token. A missing node keeps its point.
 gap: (p: header_state) -> (at: scanner.token) =
@@ -75,12 +85,13 @@ end specific
 
 complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token) -> none ! syntax.no_room =
     mut c: cursor = p.c[0]
+    return when c.lexical_issue <> 0 and c.owner <> 0
     return when c.refused <> 0 or (c.reports > p.prior[0] and (code <> 104 or c.owner <> 0))
-    --  At EOF Ada gathers all still-open constructs in one report.
-    if code == 104 and peek(p, 0) == scanner.end_of_input and c.reports > 0 then
-        last: report = p.issues[c.reports - 1]
-        return when last.code == 104 and last.limit == at.limit
-    end if
+    --  Keep the innermost open construct until the parse ends. An
+    --  enclosing production can still report a missing operand or
+    --  delimiter. Rewinding the cursor also withdraws the pending report.
+    ending: bool = code == 104 and peek(p, 0) == scanner.end_of_input
+    return when ending and c.has_ending <> 0
     fail syntax.no_room when c.reports == lenof p.issues
     mut primary: scanner.token = at
     if at.first == at.limit and c.index > 0 then
@@ -114,14 +125,20 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
             end if
         end if
     end if
-    p.issues[c.reports] = issue
-    c.reports = c.reports + 1
+    if ending then
+        p.ending[0] = issue
+        c.has_ending = 1
+    else
+        p.issues[c.reports] = issue
+        c.reports = c.reports + 1
+    end if
     p.c[0] = c
 end complain
 
 expect: (p: header_state, k: usize, owner: scanner.token) -> (ok: bool) ! syntax.no_room =
     skipped: bool = peek(p, 0) > scanner.dot_dot_less
     while peek(p, 0) > scanner.dot_dot_less do
+        mark_fault(p)
         step(p)
     end while
     ok = take(p, k)
@@ -139,7 +156,14 @@ end expect
 declared_name: (p: header_state) -> (at: scanner.token) ! syntax.no_room =
     at = current(p)
     if peek(p, 0) <> scanner.identifier then
-        if reserved_word(at.kind) then
+        if at.kind > scanner.dot_dot_less then
+            mark_fault(p)
+        elsif p.c[0].owner <> 0 and p.facts[p.c[0].index].starts <> 0 and (at.kind == scanner.kw_end or at.kind == scanner.kw_else or at.kind == scanner.kw_elsif) then
+            --  Leave a later line's closer for the surrounding block.
+            at = gap(p)
+            try complain(p, 100, at, at)
+            return
+        elsif reserved_word(at.kind) then
             try keyword_issue(p, at)
         elsif at.kind <= scanner.dot_dot_less then
             try complain(p, 100, at, at)
@@ -200,6 +224,7 @@ end qualified
 
 public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table, faults: []scanner.fault, store: syntax.forest, part: parsed, declarations: []mut usize, issues: []mut report) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     fail syntax.no_room when lenof facts < lenof seq or part.built.imports > lenof declarations or part.position.reports > lenof issues
+    mut ending: [1]report = zeroed
     mut targets: [128]loop_target = zeroed
     mut top: [1]usize = zeroed
     mut prior: [1]usize = zeroed
@@ -208,11 +233,16 @@ public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table
     c[0] = part.position
     tree[0] = part.built
     top[0] = part.built.imports
-    p: header_state = (targets: targets[0..<128], seq: seq, facts: facts, names: names, store: store, issues: issues, stack: declarations, top: top[0..<1], prior: prior[0..<1], c: c[0..<1], tree: tree[0..<1])
+    p: header_state = (ending: ending[0..<1], targets: targets[0..<128], seq: seq, facts: facts, names: names, store: store, issues: issues, stack: declarations, top: top[0..<1], prior: prior[0..<1], c: c[0..<1], tree: tree[0..<1])
     while peek(p, 0) <> scanner.end_of_input do
         before: usize = c[0].index
+        mut fresh: cursor = c[0]
+        fresh.lexical_issue = 0
+        fresh.declaration_issue = 0
+        c[0] = fresh
         prior[0] = c[0].reports
         if peek(p, 0) > scanner.dot_dot_less and not bad_binding_name(p) then
+            mark_fault(p)
             step(p)
         elsif not declaration_anchor(peek(p, 0)) and not bad_binding_name(p) then
             --  A preceding name can have been consumed as an error
@@ -228,10 +258,18 @@ public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table
             try push_id(p, try declaration_header(p))
         end if
         fail syntax.invalid_tree when c[0].index == before
-        if c[0].reports > prior[0] then
+        if c[0].reports > prior[0] or c[0].declaration_issue <> 0 then
             skip_header_tail(p, facts[before].indent)
         end if
     end while
+    if c[0].has_ending <> 0 then
+        mut final: cursor = c[0]
+        fail syntax.no_room when final.reports == lenof issues
+        issues[final.reports] = ending[0]
+        inc final.reports
+        final.has_ending = 0
+        c[0] = final
+    end if
     --  Only committed diagnostics need spelling lookups. A speculative
     --  parse may have rewound the cursor and reused its report slots.
     mut i: usize = part.position.reports

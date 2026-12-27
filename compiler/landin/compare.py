@@ -614,6 +614,9 @@ def damaged_declarations():
         b"f: () -> none =\n    mut words [2]u32\nend f\n",
         b"f: () -> none =\n    arena a do\n        x = 1\n    ] a\n    keep()\nend f\nok: atom",
         b"f: () -> none =\n    if x then return\n    end",
+        b"f: () -> none =\n    code = compileros.\nend f\n",
+        b"f: () -> none =\n    foo(@, 2)\n    keep()\nend++ f\nok: atom",
+        b"f: () -> none =\n    total--\n    keep()\nend\"f\nok: atom",
     ]
     return [(f"damaged-{i}".encode(), text) for i, text in enumerate(cases)]
 

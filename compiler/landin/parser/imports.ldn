@@ -218,6 +218,9 @@ parse_import: (seq: []scanner.token, facts: []line_fact, issues: []mut report, s
         end if
     end if
     if late then
+        --  The misplaced import already owns the declaration's
+        --  report. Retain recovery tokens, discard cascade reports.
+        c.reports = start.reports
         item.kind = syntax.k_error_declaration
         count = 0
     end if

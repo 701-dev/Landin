@@ -132,13 +132,15 @@ block_items: (p: header_state, values: bool, seed: usize, named: bool) -> (id: u
         k: usize = peek(p, 0)
         line: line_fact = p.facts[before]
         continuation: bool = k == scanner.kw_then or k == scanner.kw_do or k == scanner.right_paren or k == scanner.right_bracket or (precedence(binary_kind(k)) > 0 and k <> scanner.minus)
-        if line.starts <> 0 and (p.prior[0] == p.c[0].reports or (not continuation and line.indent <= p.c[0].item_indent and not inside_bracket(p, before))) then
+        if line.starts <> 0 and ((p.c[0].lexical_issue == 0 and p.prior[0] == p.c[0].reports) or (not continuation and line.indent <= p.c[0].item_indent and not inside_bracket(p, before))) then
             p.prior[0] = p.c[0].reports
             mut context: cursor = p.c[0]
+            context.lexical_issue = 0
             context.item_indent = line.indent
             p.c[0] = context
         end if
         if k > scanner.dot_dot_less and not bad_binding_name(p) and peek(p, 1) <> scanner.equal then
+            mark_fault(p)
             step(p)
         elsif values and not statement_head(p) and not try arena_block(p) then
             candidate: usize = try expression(p)
