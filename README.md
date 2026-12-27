@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.16 — Types and signatures (planned).**
+**Current roadmap work: R37.16 — Types and signatures.**
 
 ## Questions, bugs and ideas
 

@@ -5204,7 +5204,7 @@ recovery. Ada still runs every stage.
 
 ### R37.16 — Types and signatures
 
-Status: planned
+Status: active
 Depends on: R37.15
 
 Build type and declaration headers, formals, fields, parameters and
