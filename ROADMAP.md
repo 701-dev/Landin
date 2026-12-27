@@ -3663,7 +3663,7 @@ Batch 88's push gate passed in run `52108594386`.
 
 ### R32.28 — Wave 5 of the prose overhaul: the library, diagnostics and capabilities pages
 
-Status: planned
+Status: complete
 Depends on: none
 
 Alongside `R37.30` to `R37.40`. The surface is `docs/library.md`,
@@ -3681,6 +3681,28 @@ Exit evidence: full `python3 check.py` and `./scripts/site.sh` clean,
 `test_library_docs` passing, and the cross-provider accuracy re-check
 finding no module behaviour, diagnostic meaning or capability claim
 lost or overstated.
+
+Done: the three pages are rewritten in Fidelity mode. The capabilities
+page's Targets section lost its fourteen-entry bold-leadin bullet wall,
+which became ordinary prose paragraphs; its "Publishing outputs" and
+"Cancelling a build" bold leadins became ordinary sentences, the inline
+bold on "Windows arm64" and "C on RV32" was removed, and one curly
+apostrophe became straight. The library page's five curly apostrophes
+and six pairs of curly double quotes became straight ASCII, four inline
+bold patterns were removed. The diagnostics page needed no prose change;
+`python3 check.py --catalogue` regenerated
+`landin-diagnostics-explanations.adb` and `./scripts/dev-build.sh`
+rebuilt. Clear prose was left alone. Every code block, module name,
+signature, diagnostic code `Lxxxx`, rule, example, target, count,
+stated limit, identifier and `[NNNN]` citation stays exact and verbatim.
+Full `python3 check.py` and `./scripts/site.sh` pass clean. The
+cross-provider accuracy check found seven dropped subject labels in the
+Targets conversion, a dropped "Generated artifacts" scope on the
+publication guarantee, a dropped "Elsewhere" that broadened an
+empty-module claim, a dropped "refused" on three L0696 forms, and
+incorrect counts in this paragraph — all repaired in a follow-up commit
+on this branch. The cross-provider accuracy re-check runs with the
+manager before the batch.
 
 ### R32.29 — Wave 6 of the prose overhaul: the contributor and process documents
 

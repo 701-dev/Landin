@@ -4109,8 +4109,8 @@ ChaCha20-Poly1305: authenticated encryption and decryption over buffers
 the caller owns.
 
 Use `chacha.seal(key, nonce, aad, input, output, tag)` for ChaCha20-Poly1305.
-Choose a secret 32-byte key and a 12-byte nonce. **Never reuse a nonce
-with the same key.** For example, allocate a distinct counter value for
+Choose a secret 32-byte key and a 12-byte nonce. Never reuse a nonce
+with the same key. For example, allocate a distinct counter value for
 each message and keep it across restarts. The associated data `aad` is
 authenticated and stays in the clear. It can be empty.
 
@@ -4200,9 +4200,9 @@ For X25519 key exchange, call
 `curve25519.x25519(scalar, peer, output)` with three separate 32-byte
 buffers. Choose a uniformly random secret scalar. To derive your public
 key, use a peer buffer whose first byte is 9 and whose remaining bytes
-are zero. To agree on a secret, supply the other party’s public key
-instead. **Abort if the call returns false.** The result was all zero.
-On success pass the result to your protocol’s key derivation step.
+are zero. To agree on a secret, supply the other party's public key
+instead. Abort if the call returns false: the result was all zero.
+On success pass the result to your protocol's key derivation step.
 X25519 alone does not authenticate either party. Wrong lengths and
 any overlap between the output and either input trap.
 
@@ -6009,7 +6009,7 @@ use unsigned encoding order, so widen first for numeric comparisons.
 Numeric conversions give a positive quiet NaN for any NaN (D7679).
 
 The [native comparison](../compiler/tests/reduced/README.md) checks rounding
-against GCC’s two reduced formats.
+against GCC's two reduced formats.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-reduced/main.ldn)
 
@@ -6741,7 +6741,7 @@ and restarted GMRES. Nothing allocates.
 | `sparse.element`, `sparse.diagonal` | One element by row and column, 0 where none is stored, by a binary search; and a square matrix's diagonal written into a vector. |
 | `sparse.rows_from_triplets`, `sparse.columns_from_triplets`, `sparse.triplets_scratch` | A matrix built from triplets of row, column and value in any order, into the caller's three arrays, and the length of the scratch that takes. |
 | `sparse.product_stored`, `sparse.product` | Count the slots in a sparse product and form it by columns. |
-| `sparse.cholesky_stored`, `sparse.cholesky_scratch`, `sparse.cholesky` | Count the lower factor’s slots including fill, size the index workspace and factor a symmetric positive definite matrix in natural order. |
+| `sparse.cholesky_stored`, `sparse.cholesky_scratch`, `sparse.cholesky` | Count the lower factor's slots including fill, size the index workspace and factor a symmetric positive definite matrix in natural order. |
 | `sparse.multiply_vector` | `y ← α·A·x + β·y` for dense vectors `x` and `y`: the inner loop of every iterative solver. |
 | `sparse.multiply` | `C ← α·A·B + β·C` for a sparse `A` and dense `B` and `C` of any layout. |
 | `sparse.solve_triangular` | `x ← T⁻¹·x` in place for the triangle `T` of a square matrix, `dense.lower` or `dense.upper`, its diagonal `dense.stored` or `dense.unit`. |
@@ -7152,12 +7152,12 @@ constant space and reads each scalar a bounded number of times.
 ### Comparing Latin text
 
 `unicode.collate_in(left, right, language)` returns a `cmp.order`.
-For example, “ä” precedes “z” with `locale.de` and follows it with
-`locale.sv`. The comparison reads both texts in NFD, so “é” and
-“e” followed by U+0301 compare equal. It compares all the letters
+For example, "ä" precedes "z" with `locale.de` and follows it with
+`locale.sv`. The comparison reads both texts in NFD, so "é" and
+"e" followed by U+0301 compare equal. It compares all the letters
 before considering accents, then case, lowercase first. Printable ASCII
 punctuation and symbols precede digits, which precede letters. Digits
-compare one at a time, so “10” precedes “2”.
+compare one at a time, so "10" precedes "2".
 
 The common order expands æ, œ and ß to ae, oe and ss, with a secondary
 difference. Spanish puts ñ after n. Swedish ends in å, ä, ö and groups
@@ -8375,7 +8375,7 @@ compiler on PATH.
 Keep a zeroed `lineedit.history` across calls. On POSIX, read a command with
 `row := try lineedit.read(posix.standard_input, posix.standard_output, "> ", past, true, lineedit.no_completion)`.
 On Windows pass the standard input and output handles. With console input
-and redirected output, Windows keeps the console’s current input mode and
+and redirected output, Windows keeps the console's current input mode and
 reads plain lines without prompting. Stop on `row.eof`.
 Otherwise `row.bytes[0..<row.length]` holds up to 4096 bytes without the
 line terminator. An empty line is a valid result.
@@ -8782,7 +8782,7 @@ use the same transport and fresh entropy as `hosted/https` and
 require TLS 1.3 to negotiate `h2`. Defer `wipe` and socket closure even if
 the handshake fails. One caller drives both directions.
 
-**Bound each burst of writes and keep reading.** HTTP/2 credit limits
+Bound each burst of writes and keep reading. HTTP/2 credit limits
 DATA bytes. It says nothing about free space in the socket. TLS writes
 whole records synchronously, including the control replies that
 `receive` sends. The event provider suspends a blocked writer but cannot
@@ -8891,7 +8891,7 @@ A server may send a graceful GOAWAY before answering. The client keeps
 reading if the last stream ID includes stream 1. Both roles reject a
 GOAWAY reporting an error.
 
-**An expired or cancelled call may already have changed server state.**
+An expired or cancelled call may already have changed server state.
 Deadlines and cancellation stop the client locally. They cannot interrupt
 a running handler. The library never retries, even after discovery changes.
 
