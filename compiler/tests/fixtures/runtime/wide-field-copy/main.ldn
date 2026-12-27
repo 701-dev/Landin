@@ -25,8 +25,8 @@ public main: () -> (code: i32) =
     original.payload = zeroed
     code = 1
     if saved.tag == 7 and saved.tail == 999 and
-       target.first == 18446744073709551619 and
-       target.second == -36893488147419103237 then
+      target.first == 18446744073709551619 and
+      target.second == -36893488147419103237 then
         code = 42
     end if
 end main
