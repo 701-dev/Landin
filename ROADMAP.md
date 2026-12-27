@@ -5386,7 +5386,7 @@ runs every stage.
 
 ### R37.24 — Expression and routine checking
 
-Status: planned
+Status: active
 Depends on: R37.23
 
 Port inference, contextual typing, conversions, calls, assignments,
