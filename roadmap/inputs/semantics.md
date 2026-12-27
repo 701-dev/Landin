@@ -292,7 +292,7 @@ with the following command. `--semantics-only` includes them too.
 python3 compiler/landin/compare.py --types-only "$refine" "$out/ada/reference" "$out/types"
 ```
 
-Each of 279 groups runs with Linux x86-64 and RV32 target facts.
+Each of 331 groups runs with Linux x86-64 and RV32 target facts.
 The host addresses the tables. Target byte counts, array lengths and
 alignment use `u64`. Placement checks a product before multiplying
 and checks padding against the remaining space before adding it.
@@ -313,10 +313,18 @@ The following results refer to the named probes in this comparison.
   it through a distinct base. L0307 names the alias. In
   `recursive-count-divide`, a field `x: [1 / 0]s` inside `s` gets
   L0313 on the recursive type before the count is needed. The pointer
-  case `x: [1 / 0]ptr s` reaches the division. A signature can also
-  check a count using just the element identity. In the Ada dump
-  a pointer to four bytes printed as a pointer to four Booleans until
+  case `x: [1 / 0]ptr s` reaches the division. In the Ada dump a
+  pointer to four bytes printed as a pointer to four Booleans until
   the probe read the separate scalar and nominal element slots.
+- In `signature-element-direct` the parameter type `[1 / 0][2]s`
+  needs only the identity of `s` to check the counts. In
+  `signature-element-array` the inner array has its own declaration.
+  That declaration needs the layout of `s`. A failure there prevents
+  checking the outer count.
+- A measurement in a count can require the layout of the very record
+  being placed. In `measure-sizeof-callback` the cycle still names the
+  field that contains the callback. In `measure-sizeof-left` the
+  division by zero in the other operand gets its own L0306.
 - In `variant-excess-cases`, two payloads overflow on RV32. L0300
   names the enclosing record once. A field in a later record that
   needs the failed layout gets L0304. In `variant-excess-invalid`,
@@ -343,18 +351,21 @@ The following results refer to the named probes in this comparison.
   no initial image. A separate scalar read enters the cycle at the
   second binding. In `cycle-operand-right` the failed read and an
   overflowing conversion on the other side both get a diagnostic.
+  In `short-self` the initializer `false and a` never reads `a`, so
+  the binding has a value. In `overflow-chain` each initializer that
+  needs the overflowing value gets its own L0300.
 
 The comparison excludes the [out-of-range named count](../register/SR-5001.md)
 that leaves Ada without a layout. The Landin pass rejects that count
 at its use. The Ada probe cannot supply a normalized type for it.
 
-At `80eefe434` both repeatable Python translations and both Linux
+At `5ca5e1f25` both repeatable Python translations and both Linux
 binaries (x86-64 and arm64 under QEMU) agreed byte for byte with Ada.
-Of 558 requests, 137 succeeded and 421 produced 623 diagnostics.
+Of 662 requests, 147 succeeded and 515 produced 771 diagnostics.
 The refusal records compare ordered codes and primary and related
 source spans. Thirty-nine groups changed with the target width.
 The SHA-256 of the Ada outputs in driver order was
-`09dca5dd2d9dc244e0659a7160b98839c6ffa4316474cc09bbbc63a1b6504635`.
+`e21645d74a48010d49adc0b38465ba277c57cda11f5a34d136307cdda9a7bf95`.
 
 The old translator refused an assignment to a record with a wide
 field. To repeat the refusal on the new sources, run
@@ -364,10 +375,10 @@ git show 29596aad0bf2:compiler/trial/translate.py > "$out/before.py"
 python3 -I -B "$out/before.py" compiler/landin/compare x86_64 > "$out/old.py"
 ```
 
-At `80eefe434` the refusal took 0.91 seconds and 15,376 KiB peak RSS.
+At `5ca5e1f25` the refusal took 0.92 seconds and 15,264 KiB peak RSS.
 The translator now checks each unsigned field at its declared width.
-It translated 73 files totalling 785,098 bytes in 1.06 seconds with
-16,888 KiB peak RSS. These are single GNU time observations on a shared
+It translated 73 files totalling 789,237 bytes in 1.05 seconds with
+17,032 KiB peak RSS. These are single GNU time observations on a shared
 Linux x86-64 host. They establish no native build budget.
 
 The translated comparison worked before the native build did. Copying
