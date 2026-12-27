@@ -236,7 +236,7 @@ arm_continues: (p: header_state) -> (yes: bool) =
     yes = k <> scanner.end_of_input and p.facts[i + j].starts <> 0 and (k == scanner.kw_else or k == scanner.kw_elsif or (p.facts[i + j].indent >= indent and k <> scanner.kw_end))
 end arm_continues
 
-call_value: (p: header_state, first: usize, callee: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+call_value: (p: header_state, first: usize, callee: usize, directive: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     mark: usize = p.top[0]
     at: scanner.token = p.seq[first]
     opener: usize = p.c[0].index
@@ -281,7 +281,7 @@ call_value: (p: header_state, first: usize, callee: usize) -> (id: usize) ! synt
                 _ = take(p, scanner.right_paren)
             end if
         end if
-        if peek(p, 0) == scanner.kw_else then
+        if not directive and peek(p, 0) == scanner.kw_else then
             item = try call_recovery(p, item)
         end if
         p.c[0] = ascend(p.c[0])

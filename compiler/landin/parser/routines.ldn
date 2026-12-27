@@ -55,8 +55,37 @@ anonymous_value: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.inva
     id = try finish_node(p, mark, opened, header_node(syntax.k_error_expression, opened))
 end anonymous_value
 
+--  A named routine can reserve its own end even if an inner
+--  production has lost its closer. Without a name, use the first
+--  dedent to a lone end when the following line starts a new routine.
+routine_fence: (p: header_state, owner: usize) -> (fence: usize) =
+    fence = 0
+    mut i: usize = p.c[0].index
+    indent: usize = p.facts[owner].indent
+    while i + 1 < lenof p.seq do
+        if p.seq[i].kind == scanner.kw_end then
+            next: scanner.token = p.seq[i + 1]
+            if next.kind == scanner.identifier and next.name == p.seq[owner].name and p.facts[i + 1].starts == 0 then
+                fence = i
+                return
+            end if
+            if p.facts[i].starts <> 0 and p.facts[i].indent <= indent and (p.facts[i + 1].starts <> 0 or next.kind == scanner.end_of_input) then
+                if next.kind == scanner.end_of_input or next.kind == scanner.kw_public or (i + 3 < lenof p.seq and next.kind == scanner.identifier and p.seq[i + 2].kind == scanner.colon and p.seq[i + 3].kind == scanner.left_paren) then
+                    fence = i
+                    return
+                end if
+            end if
+        end if
+        if i > p.c[0].index and p.facts[i].starts <> 0 and p.facts[i].indent <= indent and p.seq[i].kind == scanner.kw_public then
+            return
+        end if
+        inc i
+    end while
+end routine_fence
+
 body_slot: (p: header_state, owner: scanner.token, result: scanner.token, values: bool, anonymous: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     saved: cursor = p.c[0]
+    header_clean: bool = p.prior[0] == saved.reports
     prior: usize = p.prior[0]
     if try expect(p, scanner.equal, owner) then
         mut c: cursor = p.c[0]
@@ -71,19 +100,34 @@ body_slot: (p: header_state, owner: scanner.token, result: scanner.token, values
                 dec i
             end while
             c.owner = i
+            c.fence = routine_fence(p, i - 1)
+            c.routine_prior = c.reports
         end if
         p.c[0] = c
         p.prior[0] = c.reports
         id = try routine_body(p, values)
         c = p.c[0]
+        if not anonymous and c.fence > c.index then
+            if c.refused == 0 then
+                try complain(p, 110, current(p), owner)
+                c = p.c[0]
+            end if
+            c.index = c.fence
+            c.refused = 0
+        end if
         c.arm = saved.arm
         c.complete = saved.complete
         c.owner = saved.owner
+        c.fence = saved.fence
+        c.routine_prior = saved.routine_prior
         c.floor = saved.floor
         c.result_first = saved.result_first
         c.result_limit = saved.result_limit
         p.c[0] = c
         p.prior[0] = prior
+        if header_clean then
+            p.prior[0] = c.reports
+        end if
     else
         id = try emit_leaf(p, syntax.k_error_statement, gap(p))
     end if
@@ -136,7 +180,16 @@ fixed_selection: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.inva
     start: scanner.token = current(p)
     mark: usize = p.top[0]
     if not try enter_value(p, p.c[0].index) then
-        id = try emit_leaf(p, syntax.k_error_declaration, start)
+        --  Resynchronize at the first possible declaration head.
+        mut refused: cursor = p.c[0]
+        while refused.index + 1 < lenof p.seq and not declaration_anchor(p.seq[refused.index + 1].kind) do
+            refused.index = refused.index + 1
+        end while
+        if refused.index + 1 < lenof p.seq then
+            refused.index = refused.index + 1
+        end if
+        p.c[0] = refused
+        id = try finish_node(p, mark, start, header_node(syntax.k_error_declaration, start))
         return
     end if
     step(p)

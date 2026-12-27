@@ -8,10 +8,26 @@ close_control: (p: header_state, opened: scanner.token, word: usize, label: usiz
         if word <> scanner.identifier or p.seq[p.c[0].index + 1].name == label then
             step(p)
             step(p)
+            if word <> scanner.identifier and peek(p, 0) == word and p.facts[p.c[0].index].starts == 0 and (peek(p, 1) == scanner.end_of_input or p.facts[p.c[0].index + 1].starts <> 0) then
+                try complain(p, 110, current(p), opened)
+                step(p)
+            end if
             return
         end if
     end if
-    if word == scanner.kw_if or word == scanner.kw_match then
+    if peek(p, 0) == scanner.kw_end and not outer_end(p) and peek(p, 1) <> scanner.kw_if and peek(p, 1) <> scanner.kw_match then
+        mut wrong: scanner.token = current(p)
+        step(p)
+        k: usize = peek(p, 0)
+        if p.facts[p.c[0].index].starts == 0 and (k == scanner.identifier or loop_head(p, 0) or k == scanner.kw_unchecked or (word <> scanner.identifier and peek(p, 1) == word)) then
+            step(p)
+            if peek(p, 0) == word and p.facts[p.c[0].index].starts == 0 then
+                step(p)
+            end if
+        end if
+        wrong.limit = after_previous(p.seq, p.c[0])
+        try complain(p, 103, wrong, opened)
+    elsif word == scanner.kw_if or word == scanner.kw_match or outer_end(p) then
         try complain(p, 104, gap(p), opened)
     else
         try complain(p, 103, gap(p), opened)
@@ -35,6 +51,10 @@ if_body: (p: header_state, opened: scanner.token) -> none ! syntax.no_room | syn
             try complain(p, 110, current(p), opened)
             step(p)
         end if
+        if peek(p, 0) == scanner.kw_else and peek(p, 1) == scanner.kw_elsif then
+            try complain(p, 110, current(p), opened)
+            step(p)
+        end if
         if peek(p, 0) <> scanner.kw_elsif then
             break
         end if
@@ -50,7 +70,11 @@ control_form: (p: header_state, labelled: bool, valued: bool) -> (id: usize) ! s
     opened: scanner.token = current(p)
     saved: cursor = p.c[0]
     if not try enter_value(p, saved.index) then
-        id = try emit_leaf(p, syntax.k_error_statement, opened)
+        mut refused: usize = syntax.k_error_statement
+        if not labelled and opened.kind == scanner.kw_begin then
+            refused = syntax.k_error_expression
+        end if
+        id = try emit_leaf(p, refused, opened)
         return
     end if
     set_arm(p, 0)
@@ -110,9 +134,5 @@ control_form: (p: header_state, labelled: bool, valued: bool) -> (id: usize) ! s
 end control_form
 
 outer_end: (p: header_state) -> (yes: bool) =
-    k: usize = peek(p, 1)
-    yes = k == scanner.kw_if or k == scanner.kw_match or k == scanner.kw_unchecked or loop_head(p, 1)
-    if k == scanner.identifier and p.c[0].owner <> 0 then
-        yes = p.seq[p.c[0].index + 1].name == p.seq[p.c[0].owner - 1].name and peek(p, 2) <> scanner.colon
-    end if
+    yes = p.c[0].fence <> 0 and p.c[0].index == p.c[0].fence
 end outer_end

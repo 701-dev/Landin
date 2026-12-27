@@ -541,7 +541,14 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
     elsif (compiler_word or assembler_word or linker_word) and peek(p, 1) == scanner.dot then
         at: scanner.token = current(p)
         mark: usize = p.top[0]
-        called: usize = try primary(p)
+        first: usize = p.c[0].index
+        callee: usize = try qualified(p, syntax.k_name_reference)
+        mut called: usize = callee
+        if peek(p, 0) == scanner.left_paren then
+            called = try call_value(p, first, callee, true)
+        else
+            try complain(p, 103, gap(p), at)
+        end if
         call: syntax.node = try syntax.element(p.store, p.tree[0], called)
         if call.kind == syntax.k_labeled_application then
             try complain(p, 103, at, at)

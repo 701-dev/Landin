@@ -47,6 +47,8 @@ public cursor: type = struct
     argument: usize
     conversions: usize
     owner: usize
+    fence: usize
+    routine_prior: usize
     result_first: usize
     result_limit: usize
     arm: usize

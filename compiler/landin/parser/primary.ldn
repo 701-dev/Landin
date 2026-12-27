@@ -96,7 +96,7 @@ named_value: (p: header_state, at: scanner.token) -> (id: usize) ! syntax.no_roo
         if p.facts[p.c[0].index].starts <> 0 and peek(p, past_pair(p, 0)) == scanner.colon_equal then
             return
         end if
-        id = try call_value(p, first, id)
+        id = try call_value(p, first, id, false)
     end if
 end named_value
 

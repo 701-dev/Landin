@@ -172,6 +172,10 @@ block_items: (p: header_state, values: bool, seed: usize) -> (id: usize) ! synta
             stray.limit = after_previous(p.seq, p.c[0])
             try complain(p, 110, stray, stray)
         end if
+        if peek(p, 0) == scanner.kw_end and p.c[0].fence > p.c[0].index and p.c[0].reports > p.prior[0] and peek(p, 1) == scanner.identifier and p.facts[p.c[0].index + 1].starts == 0 then
+            step(p)
+            step(p)
+        end if
         fail syntax.invalid_tree when before == p.c[0].index and p.c[0].refused == 0
     end while
     mut at: scanner.token = start

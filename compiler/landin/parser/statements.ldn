@@ -99,6 +99,10 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
     elsif k == scanner.left_paren and peek(p, past_pair(p, 0)) == scanner.colon_equal then
         id = try destructure(p, true, false)
         return
+    elsif k == scanner.left_paren and peek(p, past_pair(p, 0)) == scanner.equal then
+        skip_pair(p)
+        try complain(p, 110, current(p), start)
+        skip_line(p)
     elsif k == scanner.identifier and peek(p, 1) == scanner.colon and (loop_head(p, 2) or peek(p, 2) == scanner.kw_begin) then
         id = try control_form(p, true, false)
         return

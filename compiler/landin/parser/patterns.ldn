@@ -134,11 +134,43 @@ end match_label
 
 --  A match arm has exactly one item. Keep the block before the
 --  additional labels or payload in slot order, after them in postorder.
+extra_arm_statement: (p: header_state) -> (yes: bool) =
+    k: usize = peek(p, 0)
+    yes = statement_start(k) and k <> scanner.kw_public
+    if k == scanner.identifier then
+        tail: usize = after_place(p)
+        yes = tail == scanner.equal or tail == scanner.compound_assign or peek(p, 1) == scanner.colon_equal
+        if peek(p, 1) == scanner.left_paren then
+            after: usize = past_pair(p, 1)
+            yes = after <> 0 and peek(p, after) <> scanner.colon
+        end if
+    elsif k == scanner.underscore then
+        yes = peek(p, 1) == scanner.equal
+    elsif k == scanner.left_paren then
+        yes = peek(p, past_pair(p, 0)) == scanner.colon_equal
+    end if
+end extra_arm_statement
+
 match_body: (p: header_state, opened: scanner.token) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     try push_id(p, try expression(p))
     first: usize = p.top[0]
+    mut previous: scanner.token = opened
     while peek(p, 0) <> scanner.kw_end and peek(p, 0) <> scanner.end_of_input do
+        --  Parse extra statements for their diagnostics and postorder
+        --  ids, but keep them out of the one-item arm.
+        while p.top[0] > first and p.facts[p.c[0].index].starts <> 0 and extra_arm_statement(p) do
+            try complain(p, 103, current(p), previous)
+            stop: usize = p.top[0]
+            before: usize = p.c[0].index
+            _ = try statement(p)
+            p.top[0] = stop
+            fail syntax.invalid_tree when before == p.c[0].index and p.c[0].refused == 0
+        end while
+        if peek(p, 0) == scanner.kw_end or peek(p, 0) == scanner.end_of_input then
+            break
+        end if
         at: scanner.token = current(p)
+        previous = at
         if at.kind <> scanner.identifier and at.kind <> scanner.underscore and at.kind <> scanner.kw_ptr then
             try complain(p, 100, at, opened)
             step(p)

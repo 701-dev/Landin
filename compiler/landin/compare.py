@@ -405,6 +405,120 @@ def expression_limits(depth):
             for i, (left, right) in enumerate(pairs)]
 
 
+def modules():
+    # Keep whole files, including declarations following a damaged body.
+    cases = [
+        b"import core/io\r\npublic run: () -> none = end run\r\nready: atom",
+        b"f: () -> none = end\ng: () -> none = end\nx := 1",
+        b"public extern(c) cb: (v: i32) -> (r: i32) = v end cb",
+        b'link(symbol: "f") public f: () -> none = end f',
+        b"extern(interrupt) tick: () -> none = end tick",
+        b"callback: () -> none = util.run\nrun: () -> none = callback() end run",
+        b"f: () -> none = local: () -> none = other\nlocal() end f",
+        b"f: () -> none =\n  g: () -> none = end g\nend f\nok: atom",
+        b"f: () -> none = use(() -> none = inner() end, last) end f",
+        b"x := () -> (v: i32) ! bad = if a then fail bad else 2 end if end",
+        b"x := () -> none = use(() -> none = a() end) end",
+        b"f: () -> none =\n  mut a, b: i32 = make()\n  x, y: t = zeroed\nend f",
+        b"f: () -> none = (a: (x, y: z), _, b: _) := pair() end f",
+        b"f: () -> none = defer close() undo drop() try act() end f",
+        b"f: () -> none = unchecked begin inc p.val dec a[i] end unchecked end f",
+        b"f: () -> none = public public x := 1\nreturn 2\nend f",
+        b"f: () -> (n: i32) = return 1 end f",
+        b"f: () -> (n: i32) = f() + 1 end f",
+        b"f: () -> (n: i32) = x := a()\nif x then 1 elsif y then 2 else 3 end if end f",
+        b"f: () -> (n: i32) = if x then return end if\n3 end f",
+        b"f: () -> (n: i32) = if x := next() then x else 1 end if end f",
+        b"f: () -> none = while mut x := next() do x += 2 end while end f",
+        b"f: () -> none = for elem, i in items do use(elem, i) end for end f",
+        b"f: () -> none = for i in 0..5 do a[i] +%= 1 end for end f",
+        b"f: () -> none = outer: loop do for i in 0..<n do continue outer when skip"
+        b" break when stop end for break outer end outer end f",
+        b"f: () -> none = done: begin break done when stop end done end f",
+        b"f: () -> none = break\ncontinue\nend f",
+        b"f: () -> none = try for x in seq do act(x) end for end f",
+        b"f: () -> none = while ok do act()\ncomplete\n  finish()\nend while end f",
+        b"x := loop do break with 1 end loop",
+        b"x := match a red, blue: begin act() 1 end green: 2 _: 3 end match",
+        b"x := match a some(pkg.pair((first, second: z), inout y), sink w): y _: 0 end match",
+        b"x := match p ptr(y): y.val none_case: 0 end match",
+        b"x := match p end match",
+        b"f: () -> none = match p a: x, y: t = v b: inc x _: return end match end f",
+        b"f: () -> none = match p a: loop do break end loop b: while c do end while"
+        b" _: for x in seq do end for end match end f",
+        b"first := checked(0) else (problem)\n    _ = problem\n    5\nend",
+        b"x := if a then f() else g() end if",
+        b"x := if a then f() else (err) fail err end else 1 end if",
+        b"x := if a then f() else none else 1 end if",
+        b"x := if a then (f() else 0) else g() end if",
+        b"x := if a then h(a: f() else 1) else 2 end if",
+        b"x := if a then a[f() else 1] else 2 end if",
+        b"x := if a then [f() else 1] else [2] end if",
+        b"x := if a then f() else (v) end if",
+        b"x := f() else (a) << 1",
+        b"x := f() else (e) e\ny := 1",
+        b"x := f() else (e) g() else (inner) h() return end 42 end",
+        b"f: () -> none = g() else return end f",
+        b"f: () -> none = g() else (e) fail e end f\nok: atom",
+        b"f: () -> none = if x then g() end f\nok: atom",
+        b"f: () -> none = begin inc x end f\nok: atom",
+        b"f: () -> none =\n  call(1\nend f\ng: () -> none = end g",
+        b"f: () -> none = end wrong\ng: () -> none = end g",
+        b"import a\nf: () -> none = end f\nimport b/c as d\nok: atom",
+        b"x: atom\nimport a/b (c, d)\nrun: () -> none = end run",
+        b"fixed if yes then f: () -> none = end f elsif no then x: atom else y := 1 end if",
+        b"fixed if yes then x: atom",
+        b"compiler.assert(true)\nlinker.section(1)\nrun: () -> none = end run",
+    ]
+    return [(f"module-{i}".encode(), data) for i, data in enumerate(cases)]
+
+
+def body_files():
+    paths = [
+        "positive/function-expression-body/program.ldn",
+        "positive/infallible-function-values/program.ldn",
+        "positive/r491-bare-block-examples/program.ldn",
+        "positive/r491-loop-assignment/main.ldn",
+        "positive/variant-match-payload-bindings/program.ldn",
+        "positive/fixed-conditional-generic-activity/main.ldn",
+        "positive/multiple-named-returns/program.ldn",
+        "negative/r491-shared-declaration/program.ldn",
+        "negative/anonymous-function-is-declared-by-name/program.ldn",
+        "negative/r480-nested-infallible-recovery/main.ldn",
+        "negative/recovery-clause-unclosed/program.ldn",
+        "negative/bare-block-unclosed/program.ldn",
+        "negative/r491-match-extra-paren/main.ldn",
+        "negative/fixed-if-in-a-body/main.ldn",
+        "negative/result-destructuring-by-position/main.ldn",
+        "negative/r491-public-import/main.ldn",
+        "negative/a-forgotten-end-is-not-the-functions/program.ldn",
+        "negative/match-arm-second-statement-names-the-bare-block/program.ldn",
+        "negative/unchecked-region-end-name-mismatch/program.ldn",
+        "negative/else-before-an-elsif-divides-nothing/program.ldn",
+        "negative/names-assigned-as-a-list-are-refused-there/program.ldn",
+        "runtime/closers-are-read-by-the-grammar/main.ldn",
+        "runtime/target-hosted-system-facts/main.ldn",
+    ]
+    return [(path.encode(), (FIXTURES / path).read_bytes()) for path in paths]
+
+
+def body_limits(depth):
+    # The call inside begin adds a descent of its own. After refusal
+    # the enclosing routine must still yield to the next declaration.
+    shapes = [
+        (b"f: () -> none = ", b"begin ", b"go()", b" end", b" end f\nok: atom"),
+        (b"f: () -> none = ", b"if ok then ", b"inc a", b" end if", b" end f\nok: atom"),
+        (b"", b"fixed if ok then ", b"a: atom", b" end if", b""),
+        (b"x := ", b"f() else (err) ", b"1", b" end", b""),
+        (b"x := match a ", b"case_a(", b"z", b")", b": 0 end match"),
+        (b"x := ", b"begin ", b"0", b" end", b""),
+        (b"f: () -> none = ", b"loop do ", b"break", b" end loop", b" end f"),
+        (b"x := ", b"() -> none = use(", b"1", b") end", b""),
+    ]
+    return [(f"body-{depth}-{i}".encode(), start + left * depth + value + right * depth + end)
+            for i, (start, left, value, right, end) in enumerate(shapes)]
+
+
 def frame(group):
     def size(n):
         return n.to_bytes(2, "big")
@@ -457,6 +571,10 @@ def compare(refine, reference, output):
         print(i, "matched", len(group), "snapshots", len(expected), "output bytes", flush=True)
 
     for name, prefix, group in [("headers", b"\xff\xfc", headers()),
+                                ("modules", b"\xff\xfc", modules()),
+                                ("body-files", b"\xff\xfc", body_files()),
+                                *((f"body-{n}", b"\xff\xfc", body_limits(n))
+                                  for n in (127, 128, 129)),
                                 ("expressions", b"\xff\xfc", expressions()),
                                 *((f"nest-{n}", b"\xff\xfc", expression_limits(n))
                                   for n in (127, 128, 129)),
