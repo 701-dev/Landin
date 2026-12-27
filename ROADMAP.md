@@ -5155,7 +5155,7 @@ switch.
 | P1 | Firmware stack usage | Build-report static stack estimates and board stack-paint peaks (`library-shared-x509`, `tls-client`, firmware corpus) | <= 1.02x (and no stack budget overflow) | <= 1.00x (`R16.108`) | R37.30, R37.40 |
 | P1 | Compiler compile time (throughput) | Paired `refine compile` wall time across small, medium, large and self-build workloads at `none`, `size`, `speed`; `scaling` lane | <= 1.50x Ada wall time; scaling exponent preserved | <= 1.00x (`R16.107`) | R37.30, R37.40 |
 | P1 | Compiler peak memory (RSS) | Peak cgroup/RSS of `refine compile` on large workloads and self-rebuild | <= 1.50x Ada peak RSS | <= 1.00x (`R16.108`) | R37.30, R37.40 |
-| P1 | Interactive and LSP latency | `refine check`, `refine fmt` and `refine lsp` edit-to-diagnostic latency on large files | <= 1.50x Ada median latency | <= 1.00x (`R16.107`) | R37.14, R37.30, R37.40 |
+| P1 | Interactive and LSP latency | `refine check`, `refine fmt` and `refine lsp` edit-to-diagnostic latency on large files | <= 1.50x Ada median latency | <= 1.00x (`R16.107`) | R37.30, R37.40 |
 | P2 | Compiler executable size | Stripped release binary size of `refine` and split commands (`bindings`, `dap`, `site`, `svd`) across Linux/macOS/FreeBSD | <= 1.50x Ada binary size | <= 1.00x (`R16.108`) | R37.40 |
 | P2 | Stage-2 self-rebuild time | Native Landin `refine` rebuilding itself from clean sources | <= 1.50x Ada `gprbuild`, within CI lane timeouts | <= 1.00x (`R16.107`) | R37.40 |
 
@@ -5298,9 +5298,10 @@ default does not authorize publishing a release.
 ### R37 gate
 
 A fresh host builds the production compiler from the current sources, the
-rebuilt compiler passes every supported lane within existing budgets and
-every P0/P1/P2 goalpost in the switch table above is recorded within its
-tolerance (or explicitly signed off by the maintainer for P1).
+rebuilt compiler passes every supported lane within existing budgets,
+every P0 goalpost in the switch table above is met, every P1 goalpost is
+within its tolerance (or explicitly signed off by the maintainer) and
+every P2 guardrail is measured and recorded against Ada.
 
 ## R38 — Resource costs a programmer can trace to source
 
