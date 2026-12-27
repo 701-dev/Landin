@@ -5013,7 +5013,8 @@ stage until a separate whole-toolchain switch decision. The
 [comparison](roadmap/inputs/production-compiler.md) covers all 14 targets
 and the cost of maintaining two compilers. Keep R40.30 in place. The
 trial measured a full reparse with 46 ms of token import after an edit,
-leaving the benefit of build reuse unknown.
+leaving the benefit of build reuse unknown. Batch 85's push gate passed
+in run `52067197333`.
 
 ### R36 gate
 
