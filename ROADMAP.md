@@ -5315,7 +5315,7 @@ Ada still runs every stage.
 
 ### R37.21 — Configuration, modules and imports
 
-Status: planned
+Status: active
 Depends on: R37.20
 
 Build module selection and configuration over the Landin source and
