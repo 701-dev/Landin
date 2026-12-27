@@ -5179,7 +5179,7 @@ runs every stage.
 
 ### R37.14 — Diagnostics and frontend parity
 
-Status: planned
+Status: active
 Depends on: R37.13
 
 Build the diagnostic catalogue, reporting and rendering in Landin.
