@@ -3,6 +3,7 @@ with Interfaces.C;
 with Landin.Diagnostics;
 with Landin.Syntax.Dump;
 with Landin.Syntax.Forest;
+with Landin.Syntax.Parser;
 with Landin.Source.Sets;
 with Landin.Source.Names;
 with Landin.Tokens.Lexer;
@@ -245,8 +246,98 @@ procedure Reference is
       end loop;
    end Trees;
 
+   --  Use Leading independently of the parser's linear spacing pass.
+   procedure Prelude (Item : S.Snapshot);
+   procedure Prelude (Item : S.Snapshot) is
+      package X renames Landin.Syntax;
+      package D renames Landin.Diagnostics;
+      Stream : T.Token_Stream;
+      Report : D.Diagnostic_List;
+      Indent : Natural := 0;
+      Stop   : T.Token_Index := 1;
+      use type S.Byte_Offset;
+      use type T.Token_Index;
+      use type T.Space_Kind;
+
+      procedure Location (Part : S.Span);
+      procedure Location (Part : S.Span) is
+      begin
+         Number (Natural (Part.First));
+         Number (Natural (Part.Last));
+      end Location;
+   begin
+      T.Lexer.Lex (Item, Names, Stream);
+      for I in 1 .. T.Count (Stream) loop
+         declare
+            Pieces : constant T.Space_Range := T.Leading (Stream, I);
+            Starts : Boolean := I = 1;
+         begin
+            for J in Pieces.First .. Pieces.Last loop
+               if T.Kind (T.Nth_Space (Stream, J)) = T.Line_End then
+                  Starts := True;
+               end if;
+            end loop;
+            if Starts then
+               Indent := 0;
+               if Pieces.Last >= Pieces.First
+                 and then T.Kind (T.Nth_Space (Stream, Pieces.Last)) = T.Blanks
+               then
+                  Indent := Natural (S.Length
+                    (T.Where (T.Nth_Space (Stream, Pieces.Last))));
+               end if;
+            end if;
+            Number (Boolean'Pos (Starts));
+            Number (Indent);
+         end;
+      end loop;
+      Put (ASCII.LF);
+      declare
+         Parsed : constant X.Tree := X.Parser.Parse (Stream, Names, Report);
+         Imports : constant Natural := X.Import_Count (Parsed);
+      begin
+         --  The last prefix slot can be an error declaration. Its extent
+         --  still ends at the last consumed token (or EOF for a hole).
+         if Imports > 0 then
+            declare
+               Last : constant X.Node_Id :=
+                 X.Slot (Parsed, X.Root (Parsed), Imports);
+               Limit : constant S.Byte_Offset := X.Where (Parsed, Last).Last;
+            begin
+               while Stop < T.Count (Stream)
+                 and then T.Where (Stream, Stop).First < Limit
+               loop
+                  Stop := Stop + 1;
+               end loop;
+            end;
+         end if;
+         Number (Imports);
+         Number (Natural (Stop));
+         Number (T.Token_Kind'Pos (T.Kind (Stream, Stop)));
+         Location (T.Where (Stream, Stop));
+         Number (Report.Count);
+         Put (ASCII.LF);
+         for I in 1 .. Report.Count loop
+            declare
+               Issue : constant D.Diagnostic := Report.Get (I);
+               Code  : constant String := D.Code (Issue);
+            begin
+               Number (Natural'Value (Code (2 .. Code'Last)));
+               Location (D.Span_Of (D.Primary (Issue)));
+               Number (D.Label_Count (Issue));
+               for J in 1 .. D.Label_Count (Issue) loop
+                  Location (D.Span_Of (D.Nth_Label (Issue, J)));
+               end loop;
+               Put (ASCII.LF);
+            end;
+         end loop;
+         for Ch of X.Dump.Text (Parsed, Names) loop
+            Put (Ch);
+         end loop;
+      end;
+   end Prelude;
+
    Header : constant Natural := Size;
-   Count  : constant Natural := (if Header = 65_535 then Size else Header);
+   Count  : constant Natural := (if Header >= 65_534 then Size else Header);
 begin
    for Index in 1 .. Count loop
       declare
@@ -260,6 +351,13 @@ begin
    end loop;
    if Header = 65_535 then
       Trees;
+      return;
+   elsif Header = 65_534 then
+      Number (Landin.Syntax.Parser.Nesting_Limit);
+      Put (ASCII.LF);
+      for Index in 1 .. Sources.Count loop
+         Prelude (Sources.Get (Sources.Nth (Index)));
+      end loop;
       return;
    end if;
    for Index in 1 .. Sources.Count loop
