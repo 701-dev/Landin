@@ -155,9 +155,10 @@ variant: (w: table, body: usize, field: usize) -> (r: row) ! syntax.no_room | un
         payload.element = part
         payload.owner = body
         payload = try layout(w, payload, 0, 0)
-        if payload.progress == 3 then
+        if payload.oversized <> 0 then
+            r.oversized = 1
+        elsif payload.progress == 3 then
             r.progress = 3
-            r.oversized = payload.oversized
         end if
         if payload.size > r.extent then
             r.extent = payload.size
@@ -167,9 +168,11 @@ variant: (w: table, body: usize, field: usize) -> (r: row) ! syntax.no_room | un
         end if
         inc i
     end while
-    return when r.progress == 3
-    if r.extent > ceiling(w) - r.alignment - padding(r.extent, r.alignment) then
-        try report(w, 300, body, 0, false, false)
+    if r.progress == 3 then
+        r.oversized = 0
+        return
+    end if
+    if r.oversized <> 0 or r.extent > ceiling(w) - r.alignment - padding(r.extent, r.alignment) then
         r.oversized = 1
         r.progress = 3
         return
@@ -183,10 +186,7 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
     body: usize = r.element
     item: syntax.node = node(w, body)
     limit: u64 = ceiling(w)
-    mut extent_site: usize = body
-    if item.kind == syntax.k_variant_case then
-        extent_site = r.owner
-    end if
+    mut payload_overflow: bool = false
     r.alignment = 1
     mut i: usize = 1
     while i <= item.slots do
@@ -218,12 +218,14 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
             if checked.progress <> 2 then
                 --  A field that triggered the failure already has its
                 --  cause. A later field sees a type with no storage.
-                if w.store.items[field - 1].kind == syntax.k_variant_part then
-                    r.oversized = checked.oversized
-                elsif oversized <> 0 and w.store.items[field - 1].kind == syntax.k_field then
-                    try report(w, 304, field, 0, false, false)
+                if w.store.items[field - 1].kind == syntax.k_variant_part and checked.oversized <> 0 then
+                    payload_overflow = true
+                else
+                    if oversized <> 0 and w.store.items[field - 1].kind == syntax.k_field then
+                        try report(w, 304, field, 0, false, false)
+                    end if
+                    r.progress = 3
                 end if
-                r.progress = 3
             elsif r.policy <> 2 and checked.bits > 0 and checked.kind <> atoms then
                 try report(w, 336, written, field, false, false)
                 r.progress = 3
@@ -234,6 +236,14 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
     --  Check every field type before checking the representation.
     --  A malformed body has no layout to validate against the C ABI.
     return when r.progress == 3
+    --  Placement is a property of the whole record, including all
+    --  payloads. A malformed field prevents any placement attempt.
+    if payload_overflow then
+        try report(w, 300, body, 0, false, false)
+        r.oversized = 1
+        r.progress = 3
+        return
+    end if
     i = 1
     while i <= item.slots do
         field: usize = child(w, body, i)
@@ -278,7 +288,9 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
             fail unsupported when align == 0
             extra: u64 = padding(r.extent, align)
             if extra > limit - r.extent or t.size > limit - r.extent - extra then
-                try report(w, 300, extent_site, 0, false, false)
+                if item.kind <> syntax.k_variant_case then
+                    try report(w, 300, body, 0, false, false)
+                end if
                 r.oversized = 1
                 r.progress = 3
                 return
@@ -299,7 +311,9 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
     else
         extra: u64 = padding(r.extent, r.alignment)
         if extra > limit - r.extent then
-            try report(w, 300, extent_site, 0, false, false)
+            if item.kind <> syntax.k_variant_case then
+                try report(w, 300, body, 0, false, false)
+            end if
             r.oversized = 1
             r.progress = 3
             return

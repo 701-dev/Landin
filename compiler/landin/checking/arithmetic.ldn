@@ -11,12 +11,10 @@ value: type = struct
     kind: usize
     magnitude: u128
     negative: usize
-    dependency: usize
-    reads: usize
 end value
 
 positive: (kind: usize, n: u128) -> (v: value) =
-    v = (kind: kind, magnitude: n, negative: 0, dependency: 0, reads: 0)
+    v = (kind: kind, magnitude: n, negative: 0)
 end positive
 
 boolean: (test: bool) -> (v: value) =

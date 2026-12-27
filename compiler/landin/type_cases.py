@@ -407,3 +407,58 @@ end q
     yield "image-cycle-read", group("d: type = distinct u8\na: d = d(u8(b))\nb: d = c\nc: d = b")
     yield "distinct-bool", group("d: type = distinct bool\na: d = d(true)\nb: bool = bool(a)")
     yield "distinct-bool-divide", group("d: type = distinct bool\na: d = d(1 / 0 == 1)")
+    copies = "a: d = b\nb: d = a"
+    for name, read in (("second", "c: u8 = u8(b)"), ("sum", "c: u8 = u8(a) + 1"),
+                       ("both", "c: d = d(u8(a) + u8(b))")):
+        yield "image-before-" + name, group("d: type = distinct u8\n" + copies + "\n" + read)
+        yield "image-after-" + name, group("d: type = distinct u8\n" + read + "\n" + copies)
+    yield "image-independent", group("d: type = distinct u8\n" + copies
+                                     + "\nc: d = e\ne: d = c\nf: u8 = u8(a) + u8(c)")
+    yield "cycle-fan", group("a: u8 = b + c\nb: u8 = a\nc: u8 = a")
+    for name, expr in (("right", "a + u8(255 + 1)"), ("left", "u8(255 + 1) + a"),
+                       ("wrap", "a +% u8(255 + 1)"), ("sum", "a + ((200 + 100) +% 1)"),
+                       ("complement", "a + ~(200 + 100)"), ("literal", "u8(300) + a"),
+                       ("refused", "u8(a) + u8(300)"), ("nested", "u8(u8(255 + 1) + 300 + a)"),
+                       ("levels", "u8(u8(u8(a + 300) + 300) + 300)")):
+        yield "cycle-operand-" + name, group("a: u8 = " + expr)
+    yield "cycle-bad-call", group("a: u8 = u8(300) + b\nb: u8 = a")
+    yield "cycle-negative-call", group("a: i8 = i8(-200) + a")
+    yield "alias-to-distinct", group("t: type = a\na: type = distinct t")
+    yield "alias-distinct-count", group("t: type = a\na: type = distinct [2]t")
+    yield "alias-distinct-chain", group("t: type = c\na: type = distinct b\nb: type = distinct c\nc: type = distinct a")
+    yield "binding-distinct-cycle", group("v: b\na: type = distinct b\nb: type = distinct a")
+    recursive = "s: type = struct\n    x: s\nend s"
+    for name, param in (("value", "[1 / 0]s"), ("pointer", "ptr [1 / 0]s"), ("bool", "[true]s")):
+        yield "failed-element-" + name, group(f"f: (p: {param}) -> none =\nend f\n" + recursive)
+    yield "failed-element-return", group(recursive + "\nf: () -> (r: [1 / 0]s) =\nend f")
+    yield "failed-element-alias", group(recursive + "\nt: type = (p: [1 / 0]s) -> none")
+    yield "failed-element-big", group(big + "\nf: (p: [1 / 0]q) -> none =\nend f")
+    yield "failed-element-bad", group(
+        "f: (p: [1 / 0]s) -> none =\nend f\ns: type = struct\n    x: [true]u8\nend s")
+    for op in ("sizeof", "alignof"):
+        yield "recursive-" + op, group(f"s: type = struct\n    x: [{op} s]u8\nend s")
+    yield "recursive-measurement", group(
+        "s: type = struct\n    x: [sizeof t]u8\nend s\nt: type = struct\n    y: s\nend t")
+    payload = "    k: variant\n        a: (x: [4294967295]u8) |\n        b: (y: u8)\n    end k"
+    for name, extra in (("invalid", "    z: [true]u8"), ("recursive", "    z: q"),
+                        ("second", payload.replace("k", "m").replace("a: (", "c: (").replace("b: (", "e: ("))):
+        yield "variant-excess-" + name, group("q: type = struct\n" + payload + "\n" + extra + "\nend q")
+    yield "variant-excess-cases", group("""
+q: type = struct
+    kind: variant
+        a: (x: [4294967295]u8, x2: [2]u8) |
+        b: (y: [4294967295]u8, y2: [2]u8)
+    end kind
+end q
+r: type = struct
+    x: q
+end r
+""")
+    yield "divisor-conversion", group("a: u8 = 1 / u8(300 - 300)\nb: u8 = 1 / u8(0)")
+    yield "wide-subexpression", group("a: u64 = 1 / (18446744073709551615 + 1)")
+    yield "wide-count-expression", group("a: u64 = 0 << (4294967296 * 4294967296)")
+    yield "wide-count-literal", group("a: u8 = 1 >> (18446744073709551615 + 1)")
+    yield "widest-subexpression", group("a: u128 = 1 >> (340282366920938463463374607431768211455 + 1)")
+    yield "carrier-conversion", group("a: u8 = u8(u16(200) + 300 - 300)")
+    yield "carrier-name", group("k: u16 = 300\na: u8 = u8(k - 300 + 300 - 100)")
+    yield "carrier-overflow", group("a: u8 = u8(u16(5) + 300)")

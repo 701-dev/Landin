@@ -212,7 +212,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize) -> (id: 
     return when id <> 0 or r.progress == 3
     item: syntax.node = node(w, key)
     k: usize = item.kind
-    if r.progress == 1 then
+    if r.progress == 1 or (r.active <> 0 and enclosing <> 0 and w.store.items[enclosing - 1].kind == syntax.k_distinct_body) then
         try report(w, 307, key, 0, true, false)
         return
     end if
@@ -235,7 +235,9 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize) -> (id: 
                 id = 0
             end if
         end if
-    elsif k == syntax.k_binding or k == syntax.k_named_return or k == syntax.k_parameter or k == syntax.k_field then
+    elsif k == syntax.k_named_return or k == syntax.k_parameter then
+        id = try describe_part(w, child(w, key, 1), key, 0)
+    elsif k == syntax.k_binding or k == syntax.k_field then
         id = try describe_part(w, child(w, key, 1), written, enclosing)
     elsif k == syntax.k_type_reference or k == syntax.k_type_name or k == syntax.k_name_reference then
         bound: usize = w.meanings[key - 1].bound
@@ -250,7 +252,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize) -> (id: 
             r.kind = slice
         end if
         r.writable = item.writable
-        r.element = try describe(w, child(w, key, 1))
+        r.element = try describe_part(w, child(w, key, 1), key, 0)
         if r.element == 0 then
             id = 0
         end if
@@ -261,8 +263,14 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize) -> (id: 
             try measure(w, r.element, written, enclosing)
         end if
         mut n: value = zeroed
-        if r.element <> 0 and w.rows[r.element].progress <> 3 and (enclosing == 0 or w.rows[r.element].progress == 2) then
-            n = try fixed_bound(w, child(w, key, 1), 0)
+        --  A signature or referent needs an identity, even when the
+        --  named record itself could not be placed.
+        identity_only: bool = written <> 0 and enclosing == 0
+        if r.element <> 0 and (identity_only or w.rows[r.element].progress <> 3) and (enclosing == 0 or w.rows[r.element].progress == 2) then
+            count: usize = child(w, key, 1)
+            if enclosing == 0 or try count_ready(w, count, written, enclosing) then
+                n = try fixed_bound(w, count, 0)
+            end if
         end if
         if n.kind == 0 then
             id = 0

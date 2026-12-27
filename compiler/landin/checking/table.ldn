@@ -41,7 +41,9 @@ public row: type = struct
     outside: usize
     oversized: usize
     counting: usize
-    cycle_at: usize
+    active: usize
+    visited: usize
+    invalid: usize
     reported: usize
     folded: usize
     magnitude: u128
@@ -128,6 +130,41 @@ ceiling: (w: table) -> (limit: u64) =
     end if
 end ceiling
 
+--  Begin by-value layout walks in declaration order. Keep the alias
+--  path active while settling a distinct base so a back edge names
+--  the alias that was entered first. A pointer or signature ends it.
+start_layout: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
+    return when key == 0 or w.rows[key].active <> 0
+    k: usize = w.store.items[key - 1].kind
+    if k == syntax.k_type_declaration then
+        body: usize = child(w, key, 1)
+        shape: usize = w.store.items[body - 1].kind
+        if shape == syntax.k_struct_body or shape == syntax.k_distinct_body then
+            id: usize = try describe(w, key)
+            if id <> 0 then
+                try measure(w, id, key, 0)
+            end if
+        else
+            mut r: row = w.rows[key]
+            r.active = 1
+            w.rows[key] = r
+            try start_layout(w, body)
+            r = w.rows[key]
+            r.active = 0
+            w.rows[key] = r
+        end if
+    elsif k == syntax.k_type_name or k == syntax.k_type_reference then
+        index: usize = w.meanings[key - 1].bound
+        if index <> 0 then
+            try start_layout(w, declared(w, index))
+        end if
+    elsif k == syntax.k_array_type then
+        try start_layout(w, child(w, key, 2))
+    elsif k == syntax.k_binding then
+        try start_layout(w, child(w, key, 1))
+    end if
+end start_layout
+
 public check: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
     fail syntax.no_room when lenof w.count == 0 or lenof w.rows == 0
     w.count[0] = 0
@@ -152,15 +189,7 @@ public check: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
     --  a field can see only the identities of unfinished records.
     while index <= lenof w.declarations do
         if w.declarations[index - 1].sort <= 4 then
-            key: usize = declared(w, index)
-            if w.store.items[key - 1].kind == syntax.k_type_declaration then
-                body: usize = child(w, key, 1)
-                k: usize = w.store.items[body - 1].kind
-                if k == syntax.k_struct_body or k == syntax.k_distinct_body then
-                    id: usize = try describe(w, key)
-                    try measure(w, id, key, 0)
-                end if
-            end if
+            try start_layout(w, declared(w, index))
         end if
         inc index
     end while
@@ -188,4 +217,5 @@ public check: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
         end if
         inc index
     end while
+    try check_cycles(w)
 end check

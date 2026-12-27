@@ -93,3 +93,28 @@ fixed_bound: (w: table, key: usize, via: usize) -> (v: value) ! syntax.no_room |
         try report(w, 305, via, 0, false, false)
     end if
 end fixed_bound
+
+--  Resolve type measurements before deciding whether the expression
+--  is a fixed count. A request for the active layout closes the same
+--  by-value cycle as a direct use of the containing record.
+count_ready: (w: table, key: usize, written: usize, body: usize) -> (ok: bool) ! syntax.no_room | unsupported =
+    item: syntax.node = node(w, key)
+    ok = true
+    if item.kind == syntax.k_size_of or item.kind == syntax.k_align_of then
+        id: usize = try describe(w, child(w, key, 1))
+        if w.rows[id].kind == nominal then
+            ok = w.rows[id].progress <> 1
+            try measure(w, id, written, body)
+        end if
+        return
+    end if
+    mut i: usize = 1
+    while i <= item.slots do
+        part: usize = child(w, key, i)
+        if part <> 0 then
+            ok = try count_ready(w, part, written, body)
+            return when not ok
+        end if
+        inc i
+    end while
+end count_ready
