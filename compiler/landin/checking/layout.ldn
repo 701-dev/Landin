@@ -154,9 +154,10 @@ variant: (w: table, body: usize, field: usize) -> (r: row) ! syntax.no_room | un
         mut payload: row = zeroed
         payload.element = part
         payload.owner = body
-        payload = try layout(w, payload)
+        payload = try layout(w, payload, 0, 0)
         if payload.progress == 3 then
             r.progress = 3
+            r.oversized = payload.oversized
         end if
         if payload.size > r.extent then
             r.extent = payload.size
@@ -177,11 +178,15 @@ variant: (w: table, body: usize, field: usize) -> (r: row) ! syntax.no_room | un
     r.progress = 2
 end variant
 
-layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
+layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.no_room | unsupported =
     r = shape
     body: usize = r.element
     item: syntax.node = node(w, body)
     limit: u64 = ceiling(w)
+    mut extent_site: usize = body
+    if item.kind == syntax.k_variant_case then
+        extent_site = r.owner
+    end if
     r.alignment = 1
     mut i: usize = 1
     while i <= item.slots do
@@ -191,6 +196,9 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
         mut enclosing: usize = body
         if item.kind == syntax.k_variant_case then
             enclosing = r.owner
+        elsif item.kind == syntax.k_distinct_body and outer <> 0 then
+            written = site
+            enclosing = outer
         end if
         if w.store.items[field - 1].kind == syntax.k_variant_part then
             w.rows[field] = try variant(w, body, field)
@@ -199,15 +207,20 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
                 fail unsupported when w.store.items[field - 1].kind <> syntax.k_field
                 written = child(w, field, 1)
             end if
-            id = try describe(w, field)
+            id = try describe_part(w, field, written, enclosing)
         end if
         if id == 0 then
             r.progress = 3
         else
+            oversized: usize = w.rows[id].oversized
             try measure(w, id, written, enclosing)
             checked: row = w.rows[id]
             if checked.progress <> 2 then
-                if checked.oversized <> 0 and w.store.items[field - 1].kind == syntax.k_field then
+                --  A field that triggered the failure already has its
+                --  cause. A later field sees a type with no storage.
+                if w.store.items[field - 1].kind == syntax.k_variant_part then
+                    r.oversized = checked.oversized
+                elsif oversized <> 0 and w.store.items[field - 1].kind == syntax.k_field then
                     try report(w, 304, field, 0, false, false)
                 end if
                 r.progress = 3
@@ -265,7 +278,7 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
             fail unsupported when align == 0
             extra: u64 = padding(r.extent, align)
             if extra > limit - r.extent or t.size > limit - r.extent - extra then
-                try report(w, 300, body, 0, false, false)
+                try report(w, 300, extent_site, 0, false, false)
                 r.oversized = 1
                 r.progress = 3
                 return
@@ -286,7 +299,7 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
     else
         extra: u64 = padding(r.extent, r.alignment)
         if extra > limit - r.extent then
-            try report(w, 300, body, 0, false, false)
+            try report(w, 300, extent_site, 0, false, false)
             r.oversized = 1
             r.progress = 3
             return
@@ -300,13 +313,17 @@ measure: (w: table, id: usize, written: usize, body: usize) -> none ! syntax.no_
     mut r: row = w.rows[id]
     return when r.progress >= 2
     if r.progress == 1 then
-        try report(w, 313, written, body, false, false)
+        if body <> 0 and w.store.items[body - 1].kind == syntax.k_distinct_body then
+            try report(w, 307, id, 0, true, false)
+        else
+            try report(w, 313, written, body, false, false)
+        end if
         return
     end if
     r.progress = 1
     w.rows[id] = r
     if r.kind == nominal then
-        r = try layout(w, r)
+        r = try layout(w, r, written, body)
     elsif r.kind == fixed_array then
         try measure(w, r.element, written, body)
         e: row = w.rows[r.element]

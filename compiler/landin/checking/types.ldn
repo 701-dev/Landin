@@ -200,6 +200,12 @@ end signature
 --  Alias chains share the destination row. Back edges through a
 --  pointer or a signature can end at a nominal row before placement.
 describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    id = try describe_part(w, key, 0, 0)
+end describe
+
+--  Only a value field carries an enclosing body. Follow that demand
+--  through aliases and array elements, stopping at an indirection.
+describe_part: (w: table, key: usize, written: usize, enclosing: usize) -> (id: usize) ! syntax.no_room | unsupported =
     fail unsupported when key == 0
     mut r: row = w.rows[key]
     id = r.identity
@@ -223,20 +229,20 @@ describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
             r.element = body
             r.policy = shape.policy
         else
-            id = try describe(w, body)
+            id = try describe_part(w, body, written, enclosing)
             if w.rows[id].bits > 0 and w.rows[id].kind <> atoms then
                 try report(w, 336, body, key, false, false)
                 id = 0
             end if
         end if
     elsif k == syntax.k_binding or k == syntax.k_named_return or k == syntax.k_parameter or k == syntax.k_field then
-        id = try describe(w, child(w, key, 1))
+        id = try describe_part(w, child(w, key, 1), written, enclosing)
     elsif k == syntax.k_type_reference or k == syntax.k_type_name or k == syntax.k_name_reference then
         bound: usize = w.meanings[key - 1].bound
         if bound == 0 then
             r = try builtin(w, key)
         else
-            id = try describe(w, declared(w, bound))
+            id = try describe_part(w, declared(w, bound), written, enclosing)
         end if
     elsif k == syntax.k_pointer_type or k == syntax.k_slice_type then
         r.kind = pointer
@@ -250,9 +256,12 @@ describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
         end if
     elsif k == syntax.k_array_type then
         r.kind = fixed_array
-        r.element = try describe(w, child(w, key, 2))
+        r.element = try describe_part(w, child(w, key, 2), written, enclosing)
+        if r.element <> 0 and enclosing <> 0 then
+            try measure(w, r.element, written, enclosing)
+        end if
         mut n: value = zeroed
-        if r.element <> 0 and w.rows[r.element].progress <> 3 then
+        if r.element <> 0 and w.rows[r.element].progress <> 3 and (enclosing == 0 or w.rows[r.element].progress == 2) then
             n = try fixed_bound(w, child(w, key, 1), 0)
         end if
         if n.kind == 0 then
@@ -327,4 +336,4 @@ describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
         r.progress = 3
     end if
     w.rows[key] = r
-end describe
+end describe_part

@@ -41,6 +41,8 @@ public row: type = struct
     outside: usize
     oversized: usize
     counting: usize
+    cycle_at: usize
+    reported: usize
     folded: usize
     magnitude: u128
     negative: usize

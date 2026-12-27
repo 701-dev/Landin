@@ -11,10 +11,12 @@ value: type = struct
     kind: usize
     magnitude: u128
     negative: usize
+    dependency: usize
+    reads: usize
 end value
 
 positive: (kind: usize, n: u128) -> (v: value) =
-    v = (kind: kind, magnitude: n, negative: 0)
+    v = (kind: kind, magnitude: n, negative: 0, dependency: 0, reads: 0)
 end positive
 
 boolean: (test: bool) -> (v: value) =
@@ -175,17 +177,17 @@ bit_operation: (k: usize, a: value, b: value, kind: usize, bits: usize) -> (v: v
             x = modular_sum(x, x, all)
             y = y / 2
         end while
-    elsif k == syntax.k_shift_left then
-        if y < u128(bits) then
+    elsif b.magnitude < u128(bits) then
+        --  [0320] The count is not a pattern. At or beyond the
+        --  operand width even a signed right shift yields zero.
+        if k == syntax.k_shift_left then
             n = (x << y) & all
+        else
+            n = x >> y
+            if a.negative <> 0 then
+                n = n | (all - (all >> y))
+            end if
         end if
-    elsif y < u128(bits) then
-        n = x >> y
-        if a.negative <> 0 then
-            n = n | (all - (all >> y))
-        end if
-    elsif a.negative <> 0 then
-        n = all
     end if
     v = positive(integer, n)
     if signed_kind(kind) and n > all / 2 then

@@ -34,7 +34,10 @@ end conversion
 constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsupported =
     mut r: row = w.rows[key]
     v = zeroed
-    return when r.folded == failed
+    if r.folded == failed then
+        v.dependency = r.cycle_at
+        return
+    end if
     if r.folded == 1 then
         v = positive(cycle, u128(key))
         return
@@ -74,10 +77,34 @@ constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsuppor
         end if
     end if
     r.folded = failed
-    if v.kind == cycle then
-        try report(w, 305, key, 0, true, false)
-        if v.magnitude == u128(key) then
-            v = zeroed
+    if v.dependency <> 0 then
+        --  Copying a distinct image is a direct image edge. A
+        --  constructor instead folds its operand, starting the walk
+        --  at the name it reads. A cycle of copies has one origin.
+        image: bool = w.rows[id].kind == nominal
+        if not image or w.store.items[init - 1].kind <> syntax.k_name_reference then
+            v.reads = 1
+            if not image and v.kind == cycle then
+                try report(w, 305, key, 0, true, false)
+            end if
+            mut reached: row = w.rows[v.dependency]
+            if w.rows[reached.identity].kind == nominal and reached.reported == 0 then
+                try report(w, 305, v.dependency, 0, true, false)
+                reached.reported = 1
+                w.rows[v.dependency] = reached
+            end if
+        end if
+        r.reported = w.rows[key].reported
+        r.cycle_at = v.dependency
+        if v.kind == cycle then
+            r.cycle_at = key
+            if v.magnitude == u128(key) then
+                if v.reads == 0 then
+                    try report(w, 305, key, 0, true, false)
+                end if
+                v = zeroed
+                v.dependency = key
+            end if
         end if
     elsif v.kind <> 0 then
         r.folded = v.kind + 1
@@ -212,7 +239,11 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
     elsif k == syntax.k_name_reference then
         index: usize = w.meanings[key - 1].bound
         fail unsupported when index == 0
-        v = try constant_value(w, declared(w, index))
+        binding: usize = declared(w, index)
+        v = try constant_value(w, binding)
+        if v.kind == cycle then
+            v.dependency = binding
+        end if
         return
     elsif k == syntax.k_size_of or k == syntax.k_align_of then
         part: usize = child(w, key, 1)
@@ -233,7 +264,7 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
         fail unsupported when item.slots <> 2
         id: usize = try conversion(w, key)
         target: usize = base_kind(w, id)
-        fail unsupported when target < 6 or target > 17
+        fail unsupported when target < 6 or (target > 17 and target <> 20)
         operand: usize = child(w, key, 2)
         v = try evaluate(w, operand, target)
         mut invalid: bool = false
@@ -245,7 +276,7 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
                 try report(w, 300, range_site(w, operand), 0, false, false)
                 v = positive(bad_literal, 0)
             end if
-        elsif invalid then
+        elsif invalid and v.kind <> cycle and v.kind <> conversion_overflow then
             v = positive(bad_literal, 0)
         elsif v.kind == integer and not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8) then
             --  A literal is checked in the conversion's context. A
@@ -292,13 +323,19 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
         --  Visit both operands for static errors. A failed fold on the
         --  left cannot hide a literal, a cycle or a zero divisor.
         mut b: value = try evaluate(w, right, kind)
-        if (k == syntax.k_divide or k == syntax.k_remainder) and b.kind == integer and b.magnitude == 0 then
-            try report(w, 306, right, 0, false, false)
-            b = zeroed
-        end if
+        shift: bool = k == syntax.k_shift_left or k == syntax.k_shift_right
         if v.kind <> bad_literal and b.kind <> bad_literal then
             check_literal(w, left, v, kind, bits)
             check_literal(w, right, b, kind, bits)
+        end if
+        --  [1950] An ill-typed divisor or count has no value to
+        --  diagnose a second time. A shift amount is a count even
+        --  when its computed value exceeds the left operand's range.
+        if b.kind == integer and (((k == syntax.k_divide or k == syntax.k_remainder) and b.magnitude == 0) or (shift and b.negative <> 0)) then
+            if not try literal_errors(w, right, false) then
+                try report(w, 306, right, 0, false, false)
+            end if
+            b = zeroed
         end if
         return when v.kind == cycle
         if b.kind == cycle or b.kind == bad_literal then
@@ -317,10 +354,12 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
         if not ordinary and k < syntax.k_equal_to then
             v = try operand_range(w, left, v, kind, bits)
             return when v.kind == conversion_overflow
-            b = try operand_range(w, right, b, kind, bits)
-            if b.kind == conversion_overflow then
-                v = b
-                return
+            if not shift then
+                b = try operand_range(w, right, b, kind, bits)
+                if b.kind == conversion_overflow then
+                    v = b
+                    return
+                end if
             end if
             v = bit_operation(k, v, b, kind, bits)
         else

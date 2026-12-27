@@ -356,3 +356,54 @@ end r
         ("nested-wrap", "(200 + 100) +% u8(255 + 1)"),
     ):
         yield "range-" + name, group("a: u8 = " + expr)
+    for name, kind, value, count in (
+        ("past", "u8", "1", "200 + 100"), ("zero", "u8", "0", "200 + 100"),
+        ("multiple", "u8", "1", "255 + 1"), ("negative", "i8", "1", "0 - 1"),
+        ("negative-unsigned", "u8", "1", "0 - 1"), ("invalid", "u8", "1", "300"),
+        ("word", "u32", "1", "4294967295 + 1"), ("signed", "i8", "-1", "7"),
+        ("exhausted", "i8", "-1", "8"), ("large", "i8", "-1", "100 + 100"),
+    ):
+        yield "shift-" + name, group(
+            f"a: {kind} = {value} >> ({count})\nb: {kind} = {value} << ({count})")
+    for name, expr in (
+        ("cycle", "a + 300"), ("cycle-right", "300 + a"), ("cycle-wrap", "a +% 300"),
+        ("sum", "(200 + 100) +% 300"), ("complement", "~(200 + 100) + 300"),
+        ("nested", "u8(255 + 1) + 300"),
+    ):
+        yield "cast-operand-" + name, group("a: u8 = u8(" + expr + ")")
+    yield "cast-mutual", group("a: u8 = u8(b + 300)\nb: u8 = a")
+    yield "cast-forward-wrap", group("a: u8 = u8(k +% 300)\nk: u8 = 300")
+    yield "cast-backward-wrap", group("k: u8 = 300\na: u8 = u8(k +% 300)")
+    yield "divisor-range", group("a: u8 = 1 / (300 - 300)\nb: u8 = 1 % (300 - 300)")
+    yield "divisor-binding", group("k: u8 = 300 - 300\na: u8 = 1 / k")
+    for name, count in (("divide", "1 / 0"), ("bool", "true"), ("negative", "0 - 1")):
+        yield "recursive-count-" + name, group(f"s: type = struct\n    x: [{count}]s\nend s")
+    yield "recursive-count-pointer", group("s: type = struct\n    x: [1 / 0]ptr s\nend s")
+    yield "recursive-count-alias", group("s: type = struct\n    x: t\nend s\nt: type = [1 / 0]s")
+    yield "recursive-count-mutual", group(
+        "a: type = struct\n    x: [1 / 0]b\nend a\nb: type = struct\n    y: a\nend b")
+    yield "recursive-count-distinct", group("d: type = distinct [1 / 0]d")
+    yield "recursive-distinct", group("a: type = distinct b\nb: type = distinct a")
+    big = "q: type = struct\n    a: [4294967295]u8\n    b: [2]u8\nend q"
+    before = "r: type = struct\n    x: q\nend r"
+    after = "t: type = struct\n    x: q\nend t"
+    yield "oversized-before", group(before + "\n" + big)
+    yield "oversized-between", group("\n".join((before, big, after)))
+    for name, tail in (("tag", ""), ("payload", ", z: [4]u8")):
+        yield "oversized-variant-" + name, group(f"""
+q: type = struct
+    kind: variant
+        a: (x: [4294967295]u8{tail}) |
+        b: (y: u8)
+    end kind
+end q
+{after}
+""")
+    for name, first, second in (
+        ("copies", "b", "a"), ("first", "d(u8(b))", "a"),
+        ("last", "b", "d(u8(a))"), ("both", "d(u8(b))", "d(u8(a))"),
+    ):
+        yield "image-cycle-" + name, group(f"d: type = distinct u8\na: d = {first}\nb: d = {second}")
+    yield "image-cycle-read", group("d: type = distinct u8\na: d = d(u8(b))\nb: d = c\nc: d = b")
+    yield "distinct-bool", group("d: type = distinct bool\na: d = d(true)\nb: bool = bool(a)")
+    yield "distinct-bool-divide", group("d: type = distinct bool\na: d = d(1 / 0 == 1)")
