@@ -4991,7 +4991,7 @@ lean push gate passed in run `52003097272`.
 
 ### R36.20 — Choose the production compiler path
 
-Status: planned
+Status: active
 Depends on: R33, R34, R35, R36.10
 Promotion: maintainer
 Review: required
