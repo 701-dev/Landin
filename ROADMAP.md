@@ -5373,12 +5373,13 @@ and diagnostics on 32-bit and 64-bit targets. Audit recursive aliases,
 overflow, packed fields and C layout against Ada.
 
 Done: The [declaration comparison](roadmap/inputs/semantics.md#types-layout-and-constant-evaluation)
-matched Ada on 382 groups at both widths, including 938 diagnostics.
+matched Ada on 431 groups at both widths, including 977 diagnostics.
 The cases cover signatures, recursive aliases, C and packed layout,
 integer and Boolean folds, and the sites of overflow and cycle errors.
 Review caught a wrong array element identity in the Ada dump and
 differences between copying a distinct value and reading its scalar.
-The translator now preserves wide record fields. A failed scalar load
+Array identities keep the full count even when only a pointer fits
+on RV32. The translator now preserves wide record fields. A failed scalar load
 in Ada lowering led to copying both limbs of nested wide fields. Both
 translations and both Linux binaries agree on the comparison. Ada
 runs every stage.
@@ -5391,7 +5392,9 @@ Depends on: R37.23
 Port inference, contextual typing, conversions, calls, assignments,
 control flow and routine checking. Take `SR-5001`, a valid wide integer
 used as an out-of-range array count. Preserve the boundaries between
-checking declarations and checking reached bodies.
+checking declarations and checking reached bodies. Compare the
+[secondary diagnostics](roadmap/inputs/semantics.md#types-layout-and-constant-evaluation)
+for failed conversions, arithmetic and measurements through aliases.
 
 Exit evidence: compare typed expressions, calls, inferred bindings and
 ordered refusals with Ada. Include adversarial literal boundaries,
