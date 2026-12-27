@@ -536,6 +536,47 @@ match_arm_line: (text: []u8, seq: []scanner.token, first: usize) -> (yes: bool) 
     end while
 end match_arm_line
 
+indent_end: (text: []u8, first: usize) -> (word: usize) =
+    word = first
+    while word < lenof text and (text[word] == 32 or text[word] == 9) do
+        inc word
+    end while
+end indent_end
+
+--  A refusal without a replacement takes its continuations and nested
+--  block with it. Stop before a separately reported line, so a later
+--  trial can still repair that line independently.
+quiet_stop: (text: []u8, seq: []scanner.token, first: usize, body: usize, limit: usize, issues: []report) -> (stop: usize) =
+    mine: usize = indent_end(text, first) - first
+    stop = physical_stop(text, first)
+    mut opened: bool = false
+    while stop < limit do
+        next: usize = after_ending(text, stop)
+        return when next >= limit
+        last: usize = physical_stop(text, next)
+        mut i: usize = 0
+        while i < lenof issues do
+            return when issues[i].code <> 628 and issues[i].first >= next and issues[i].first < last
+            inc i
+        end while
+        word: usize = indent_end(text, next)
+        indent: usize = word - next
+        if word <> last and indent <= mine and not unfinished(text, seq, next, body) then
+            return when not opened or indent <> mine
+            k: usize = seq[token_from(seq, word)].kind
+            if k == scanner.kw_end and word + 3 < limit then
+                stop = last
+                return
+            end if
+            return when k <> scanner.kw_elsif and k <> scanner.kw_else
+        end if
+        stop = last
+        if indent > mine then
+            opened = true
+        end if
+    end while
+end quiet_stop
+
 line_result: type = struct
     revised: report
     stop: usize
@@ -572,7 +613,8 @@ try_line: (c: trial_context, issue: report, seq: []scanner.token, body: usize, r
     mut next: scanner.token = zeroed
     if unfinished(text, seq, first, body) then
         above: usize = above_stop(text, first)
-        start: usize = physical_start(text, above)
+        return when above == 0
+        start: usize = physical_start(text, above - 1)
         at: usize = token_from(seq, start)
         return when start < resume or at == low or above <= body or unfinished(text, seq, start, body)
         arm: bool = low + 1 < high and seq[low + 1].kind == scanner.colon and seq[at].kind == scanner.kw_match
@@ -660,6 +702,7 @@ public restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, sto
     return when total == 0
     fail syntax.no_room when total > lenof fixes / 3
     mut prefix: [131072]u8 = zeroed
+    mut early: [131072]u8 = zeroed
     mut changed: [131072]u8 = zeroed
     mut buffer: [131072]u8 = zeroed
     mut active: usize = 0
@@ -687,8 +730,14 @@ public restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, sto
                     size = 0
                     resume = item.first
                 end if
+                --  Lexical reports precede parser reports even when
+                --  their source line follows this one. A trial before
+                --  the saved prefix reads the original routine so far.
+                mut from_byte: usize = resume
+                mut prior: usize = size
                 if first < resume then
-                    break
+                    from_byte = item.first
+                    prior = 0
                 end if
                 stop: usize = physical_stop(text, first)
                 k: usize = issue.code
@@ -702,15 +751,24 @@ public restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, sto
                         fixes[j] = empty
                         inc j
                     end while
-                    c: trial_context = (text: text, seq: seq, line_first: first, line_end: stop, prefix: prefix[0..<131072], routine_end: item.limit, allowed: 0, value: value, loops: false, broken: false, choices: fixes[start..<limit], changed: changed[0..<131072], buffer: buffer[0..<131072])
-                    answer: line_result = try try_line(c, issue, seq, body.first, resume, size, issues[0..<total])
+                    mut saved: []mut u8 = prefix[0..<131072]
+                    if first < resume then
+                        saved = early[0..<131072]
+                    end if
+                    c: trial_context = (text: text, seq: seq, line_first: first, line_end: stop, prefix: saved, routine_end: item.limit, allowed: 0, value: value, loops: false, broken: false, choices: fixes[start..<limit], changed: changed[0..<131072], buffer: buffer[0..<131072])
+                    answer: line_result = try try_line(c, issue, seq, body.first, from_byte, prior, issues[0..<total])
                     inc tried
                     if answer.revised.change <> 0 then
                         issues[i] = answer.revised
-                        resume = answer.stop
-                        size = answer.size
+                        if first >= resume then
+                            resume = answer.stop
+                            size = answer.size
+                        end if
                         break
                     end if
+                end if
+                if first < resume or tried >= repair_limit then
+                    break
                 end if
                 size = try write_piece(prefix, size, text[resume..<first])
                 --  An assignment refused in a condition carries its
@@ -720,8 +778,10 @@ public restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, sto
                     size = try write_piece(prefix, size, text[first..<issue.first])
                     size = try write_piece(prefix, size, "==")
                     size = try write_piece(prefix, size, text[issue.limit..<stop])
+                    resume = stop
+                else
+                    resume = quiet_stop(text, seq, first, body.first, item.limit, issues[0..<total])
                 end if
-                resume = stop
                 break
             end if
             inc declaration

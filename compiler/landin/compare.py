@@ -573,6 +573,9 @@ def recovery():
     ]:
         cases.append(b"f: () -> none =\n    " + body + b"\n    keep()\nend f\nok: atom")
     cases.extend([
+        b"f: () -> none =\n    if x thne\n        inc v\n    end if\n    v: u32 mut = 1\nend f\nok: atom",
+        b"f: () -> none =\n    v = 1 +\n\n    y = 2\nend f\nok: atom",
+        b"f: () -> none =\n    x = := 1\n    @\n    v: u32 mut = 2\nend f\nok: atom",
         b"x: atom\nimport one/two -- keep\n",
         b"import a\r\nx: atom\r\nimport b/c",
         b"x: atom\rimport one",
