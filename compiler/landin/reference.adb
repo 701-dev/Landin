@@ -494,7 +494,8 @@ begin
    for Index in 1 .. Count loop
       declare
          Name : constant String := Read;
-         Id   : constant S.Source_Id := Sources.Add (Name, Read (Header = 65_531));
+         Id   : constant S.Source_Id :=
+           Sources.Add (Name, Read (Header = 65_531));
       begin
          if Natural (Id) /= Index then
             raise Program_Error;
