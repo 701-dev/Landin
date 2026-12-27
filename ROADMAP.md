@@ -3662,7 +3662,7 @@ cross-provider accuracy re-check runs with the manager before the batch.
 
 ### R32.28 — Wave 5 of the prose overhaul: the library, diagnostics and capabilities pages
 
-Status: planned
+Status: active
 Depends on: none
 
 Alongside `R37.30` to `R37.40`. The surface is `docs/library.md`,
