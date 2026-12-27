@@ -148,6 +148,72 @@ def fragments():
     return [(f"fragment-{i}".encode(), data) for i, data in enumerate(cases)]
 
 
+def headers():
+    cases = [
+        b"import a/b as lib\r\npublic ok: atom\npublic value: type = lib.item",
+        b"pair: type(t: type is m.key, fixed n: usize) = [n]box(t, 0x10)",
+        b"public handle: type = distinct ptr mut []u8",
+        b"choice: type = a | lib.b | ptr mut node(t)",
+        b"mode: type = (low = 0 | high = 1)",
+        b"state: type = u2(idle = 0 | full = mask)",
+        b"reader: type = any io.readable",
+        b"matrix: type = [2][width][]mut ptr u32",
+        b"point: type = (x, y: i32, z: i32)",
+        b"public pair: type(t: type) = struct\n left: t\n right: t\nend pair",
+        b"image: type = layout(packed, u16) struct lo: u3 at 0..2 hi: u13 at 3..15 end image",
+        b"bits: type = layout(packed) (a, b: u1 at offset, c: u8 at low..high)",
+        b"record: type = layout(c, packed) (key: u32, value: []u8)",
+        b"packet: type = layout(c) struct payload: [count]u8 end packet",
+        b"tree: type = struct tag: variant leaf | pair: (a, b: ptr tree) end tag end tree",
+        b"action: type = (x, y: u32, sink z: any show) -> (r: u32) ! a | b",
+        b"callback: type = extern(c) (p: ptr u8, ...) -> none",
+        b"looping: type = () -> noreturn",
+        b"nested: type = (f: (s: []u8) -> (t: []u8 from s)) -> none ! ...",
+        b"public printable: type = concept(t: type) is io.base, other\n"
+        b" show: (x: t, inout y: []mut u8) -> (n: usize) ! io.short\n"
+        b" reset: () -> none\nend printable",
+        b"copy: type = concept(t: type is clonable, fixed n: usize) end",
+        b"thing is module.printable (show: display, reset: util.clear)",
+        b"(t: type is key) box(t) is hashable (hash: hash_box) through data",
+        b"thing is printable through inner",
+        b"thing is printable ()",
+        b"extern(c) ping: () -> none",
+        b'public extern(c) link(symbol: "get") fetch: (p: ptr mut u8, ...) -> (n: usize)',
+        b"extern(c) foo: (a: u8, t: type is m.key, x, y: t, fixed n: usize, z: [n]t) -> (r: t) ! err",
+        b"extern(c) copy: (t: type, fixed n: usize) -> none",
+        b"extern(c) share: (escaping into owner a, b: ptr u8, inout owner: box, escaping x: []u8) "
+        b"-> (r, s: []u8 from held owner, x, a, b: ptr u8 from a) ! m.bad | closed",
+        b"extern(c) trace: (caller site: loc, caller: loc, sink x, y: io.stream) -> noreturn",
+        b"extern(c) get: (next: () -> (ok: bool), x: a | b) -> (v: a | ptr b)",
+        b"extern(c) f: (\r\n -- first\r\n a, b: u8,\r\n t: type, c: ptr t) -> none",
+        b"alias: type = " + b"ptr " * 100 + b"u8",
+        b"extern(c) many: (" + b", ".join(
+            f"x{i}: u8, t{i}: type, fixed n{i}: usize".encode() for i in range(60)) + b") -> none",
+        # Damaged headers. Compare the entire tree and all reports.
+        b"missing: type =", b"no_equal: type", b"tail: type = a |",
+        b"empty: type() = i32", b"bad: type(t: type is) = t",
+        b"bad: type(fixed n:) = u8", b"bad: type = box(u8,)",
+        b"bad: type = box(t", b"bad: type = any", b"bad: type = [4",
+        b"bad: type = struct end bad", b"bad: type = (x: u8,)",
+        b"bad: type = struct x: u8 end wrong", b"bad: type = struct x, y: u8 end bad",
+        b"bad: type = struct x: u8", b"bad: type = layout(packed, u5) (x: u5)",
+        b"bad: type = concept(t: type) is end bad",
+        b"bad: type = concept(t: type) show: (x: ) -> none\nend bad",
+        b"bad: type = concept(t: type) end wrong", b"bad: type = concept(t: type)",
+        b"public x is show ()", b"x is show (call: f", b"x is show through",
+        b"x is show (call)", b"x is show (call: )",
+        b"extern(c) f: (...) -> none", b"extern(c) f: (x: ) -> none",
+        b"extern(c) f: (x: u8 -> none", b"extern(c) f: () -> ()",
+        b"extern(c) f: () -> i32", b"extern(c) f: () -> x: i32",
+        b"extern(c) f: () -> (x: u8 from)", b"extern(c) f: () -> none !",
+        b"extern(c) f: ()", b"extern(c) f: (x: inout i32) -> none",
+        b"extern(c) broken: () -> none !\nlast: atom",
+        b"extern(c) bad: () -> ()\nitem: type = struct x: i32 end wrong\n"
+        b"extern(c) broken: (x: ) -> none\nlast: atom",
+    ]
+    return [(f"header-{i}".encode(), data) for i, data in enumerate(cases)]
+
+
 def frame(group):
     def size(n):
         return n.to_bytes(2, "big")
@@ -199,7 +265,8 @@ def compare(refine, reference, output):
         length += sum(len(text) for _, text in group)
         print(i, "matched", len(group), "snapshots", len(expected), "output bytes", flush=True)
 
-    for name, prefix, group in [("fragments", b"\xff\xfd", fragments()),
+    for name, prefix, group in [("headers", b"\xff\xfc", headers()),
+                                ("fragments", b"\xff\xfd", fragments()),
                                 ("preludes", b"\xff\xfe", preludes()),
                                 ("trees", b"\xff\xff", trees())]:
         data = prefix + frame(group)

@@ -1,0 +1,400 @@
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+--  "variant" is also a type name. A payload must close before a
+--  case separator or the end of this part, not just a function arrow.
+variant_ahead: (p: header_state, part: scanner.token) -> (yes: bool) ! scanning.full =
+    yes = try word_is(p, "variant")
+    return when not yes
+    yes = false
+    if peek(p, 1) == scanner.kw_end and peek(p, 2) == scanner.identifier then
+        yes = p.seq[p.c[0].index + 2].name == part.name
+        return
+    end if
+    return when peek(p, 1) <> scanner.identifier
+    if peek(p, 2) == scanner.bar or (peek(p, 2) == scanner.kw_end and peek(p, 3) == scanner.identifier) then
+        yes = true
+        return
+    end if
+    mut i: usize = 2
+    if peek(p, i) == scanner.colon then
+        inc i
+    end if
+    return when peek(p, i) <> scanner.left_paren
+    mut depth: usize = 1
+    while depth > 0 do
+        inc i
+        k: usize = peek(p, i)
+        return when k == scanner.end_of_input
+        if k == scanner.left_paren then
+            inc depth
+        elsif k == scanner.right_paren then
+            dec depth
+        end if
+    end while
+    yes = peek(p, i + 1) == scanner.bar or (peek(p, i + 1) == scanner.kw_end and peek(p, i + 2) == scanner.identifier and p.seq[p.c[0].index + i + 2].name == part.name)
+end variant_ahead
+
+variant_part: (p: header_state, part: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    step(p)
+    if peek(p, 0) == scanner.kw_end then
+        try complain(p, 101, current(p), part)
+    end if
+    while peek(p, 0) == scanner.identifier do
+        at: scanner.token = try declared_name(p)
+        payload: usize = p.top[0]
+        if peek(p, 0) == scanner.colon or peek(p, 0) == scanner.left_paren then
+            _ = try expect(p, scanner.colon, at)
+            if try expect(p, scanner.left_paren, at) then
+                if peek(p, 0) == scanner.right_paren then
+                    try complain(p, 101, current(p), at)
+                end if
+                while peek(p, 0) == scanner.identifier do
+                    try name_group(p, syntax.k_field, false, false)
+                    if not take(p, scanner.comma) then
+                        break
+                    end if
+                end while
+                _ = try expect(p, scanner.right_paren, at)
+            end if
+        end if
+        try push_id(p, try finish_node(p, payload, at, header_node(syntax.k_variant_case, at)))
+        if not take(p, scanner.bar) then
+            break
+        end if
+        if peek(p, 0) <> scanner.identifier then
+            try complain(p, 100, current(p), at)
+        end if
+    end while
+    if try expect(p, scanner.kw_end, part) then
+        if peek(p, 0) <> scanner.identifier then
+            try complain(p, 100, current(p), part)
+        else
+            if p.seq[p.c[0].index].name <> part.name then
+                try complain(p, 109, current(p), part)
+            end if
+            step(p)
+        end if
+    end if
+    id = try finish_node(p, mark, part, header_node(syntax.k_variant_part, part))
+end variant_part
+
+record_body: (p: header_state, owner: scanner.token, policy: usize, bits: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    opened: scanner.token = current(p)
+    compact: bool = opened.kind == scanner.left_paren
+    mut item: syntax.node = header_node(syntax.k_struct_body, opened)
+    item.policy = policy
+    item.bits = bits
+    step(p)
+    while peek(p, 0) == scanner.identifier or (peek(p, 0) >= scanner.kw_addr and peek(p, 0) <= scanner.kw_zeroed and peek(p, 0) <> scanner.kw_end and peek(p, 1) == scanner.colon) do
+        try name_group(p, syntax.k_field, false, not compact)
+        if compact then
+            if not take(p, scanner.comma) then
+                break
+            end if
+            if peek(p, 0) == scanner.right_paren then
+                try complain(p, 100, current(p), opened)
+            end if
+        end if
+    end while
+    if p.top[0] == mark then
+        try complain(p, 101, current(p), owner)
+    end if
+    if compact then
+        _ = try expect(p, scanner.right_paren, opened)
+        try complain(p, 696, opened, owner)
+    elsif try expect(p, scanner.kw_end, opened) then
+        if peek(p, 0) == scanner.identifier and (p.seq[p.c[0].index].name == owner.name or peek(p, 1) <> scanner.colon) then
+            if p.seq[p.c[0].index].name <> owner.name then
+                try complain(p, 109, current(p), owner)
+            end if
+            step(p)
+        elsif (peek(p, 0) == scanner.kw_struct or peek(p, 0) == scanner.kw_type) and p.facts[p.c[0].index].starts == 0 then
+            try complain(p, 103, current(p), owner)
+            step(p)
+        end if
+    end if
+    id = try finish_node(p, mark, opened, item)
+end record_body
+
+layout_body: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    opened: scanner.token = current(p)
+    step(p)
+    step(p)
+    mut policy: usize = 0
+    mut bits: usize = 0
+    if try word_is(p, "c") then
+        policy = 1
+    elsif try word_is(p, "packed") then
+        policy = 2
+    elsif try word_is(p, "optimal") then
+        mut removed: scanner.token = opened
+        removed.limit = p.seq[p.c[0].index].limit
+        try complain(p, 696, removed, opened)
+    else
+        try complain(p, 103, current(p), opened)
+    end if
+    _ = take(p, scanner.identifier)
+    if take(p, scanner.comma) then
+        if policy == 1 then
+            if try word_is(p, "packed") then
+                policy = 3
+            else
+                try complain(p, 103, current(p), opened)
+            end if
+        else
+            bits = try packed_width(p)
+            if not carrier(bits) then
+                try complain(p, 101, current(p), opened)
+            end if
+        end if
+        _ = take(p, scanner.identifier)
+    end if
+    _ = try expect(p, scanner.right_paren, opened)
+    if peek(p, 0) == scanner.kw_struct or (peek(p, 0) == scanner.left_paren and not signature_ahead(p)) then
+        id = try record_body(p, owner, policy, bits)
+    else
+        try complain(p, 101, current(p), owner)
+        id = try emit_leaf(p, syntax.k_error_type, current(p))
+    end if
+end layout_body
+
+concept_body: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    at: scanner.token = current(p)
+    mark: usize = p.top[0]
+    step(p)
+    closed: bool = try type_formals(p, at)
+    is_word: bool = try word_is(p, "is")
+    if closed and is_word then
+        step(p)
+        mut more: bool = true
+        while more do
+            if peek(p, 0) <> scanner.identifier then
+                try complain(p, 100, current(p), at)
+                break
+            end if
+            try push_id(p, try qualified(p, syntax.k_concept_reference))
+            more = take(p, scanner.comma)
+        end while
+    end if
+    while peek(p, 0) == scanner.identifier and peek(p, 1) == scanner.colon and peek(p, 2) == scanner.left_paren do
+        before: usize = p.c[0].reports
+        entry: scanner.token = try declared_name(p)
+        step(p)
+        try push_id(p, try signature(p, header_node(syntax.k_concept_entry, entry), entry, entry))
+        if before <> p.c[0].reports then
+            while peek(p, 0) <> scanner.end_of_input and p.facts[p.c[0].index].starts == 0 do
+                step(p)
+            end while
+        end if
+    end while
+    if take(p, scanner.kw_end) then
+        if peek(p, 0) == scanner.identifier then
+            if p.seq[p.c[0].index].name <> owner.name then
+                try complain(p, 109, current(p), at)
+            end if
+            step(p)
+        end if
+    else
+        try complain(p, 104, gap(p), at)
+    end if
+    id = try finish_node(p, mark, at, header_node(syntax.k_concept_body, at))
+end concept_body
+
+encoded_union: (p: header_state, owner: scanner.token, bits: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    opened: scanner.token = current(p)
+    mark: usize = p.top[0]
+    mut item: syntax.node = header_node(syntax.k_atom_union_type, opened)
+    item.encoded = 1
+    item.bits = bits
+    if bits > 0 then
+        step(p)
+    end if
+    step(p)
+    mut more: bool = true
+    while more do
+        try push_id(p, try type_atom(p, owner))
+        if not try expect(p, scanner.equal, opened) then
+            break
+        end if
+        try push_id(p, try simple_value(p, opened))
+        more = take(p, scanner.bar)
+    end while
+    _ = try expect(p, scanner.right_paren, opened)
+    id = try finish_node(p, mark, opened, item)
+end encoded_union
+
+type_declaration: (p: header_state, start: scanner.token, owner: scanner.token, exported: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    mut item: syntax.node = header_node(syntax.k_type_declaration, owner)
+    item.exported = exported
+    try push_id(p, 0)
+    mut closed: bool = true
+    if peek(p, 0) == scanner.left_paren then
+        closed = try type_formals(p, owner)
+    end if
+    if not closed then
+        p.stack[mark] = try emit_leaf(p, syntax.k_error_type, gap(p))
+    elsif try expect(p, scanner.equal, owner) then
+        at: scanner.token = current(p)
+        concept_word: bool = try word_is(p, "concept")
+        layout_word: bool = try word_is(p, "layout")
+        distinct_word: bool = try word_is(p, "distinct")
+        bits: usize = try packed_width(p)
+        mut body: usize = 0
+        if concept_word and p.top[0] == mark + 1 then
+            item.kind = syntax.k_concept_declaration
+            body = try concept_body(p, owner)
+        elsif layout_word and peek(p, 1) == scanner.left_paren then
+            body = try layout_body(p, owner)
+            record: syntax.node = try syntax.element(p.store, p.tree[0], body)
+            item.policy = record.policy
+        elsif (at.kind == scanner.left_paren and peek(p, 1) == scanner.identifier and peek(p, 2) == scanner.equal) or (bits > 0 and peek(p, 1) == scanner.left_paren and peek(p, 2) == scanner.identifier and peek(p, 3) == scanner.equal) then
+            body = try encoded_union(p, owner, bits)
+        elsif at.kind == scanner.kw_struct or (at.kind == scanner.left_paren and not signature_ahead(p)) then
+            body = try record_body(p, owner, 0, 0)
+        elsif distinct_word and (peek(p, 1) == scanner.kw_ptr or peek(p, 1) == scanner.left_bracket or peek(p, 1) == scanner.left_paren or (peek(p, 1) == scanner.identifier and peek(p, 2) <> scanner.colon and peek(p, 2) <> scanner.colon_equal)) then
+            step(p)
+            base: usize = p.top[0]
+            try push_id(p, try type_atom(p, owner))
+            body = try finish_node(p, base, at, header_node(syntax.k_distinct_body, at))
+        else
+            body = try declared_type(p, owner, true)
+        end if
+        p.stack[mark] = body
+    end if
+    id = try finish_node(p, mark, start, item)
+end type_declaration
+
+through_ahead: (p: header_state) -> (yes: bool) ! scanning.full =
+    yes = try word_is(p, "through")
+    return when not yes
+    next: usize = peek(p, 1)
+    yes = next <> scanner.colon and next <> scanner.colon_equal and next <> scanner.comma and next <> scanner.left_paren and next <> scanner.dot and next <> scanner.left_bracket
+    if next == scanner.identifier then
+        is_id: usize = try scanning.intern(p.names, "is")
+        yes = p.seq[p.c[0].index + 1].name <> is_id
+    end if
+end through_ahead
+
+conformance: (p: header_state, start: scanner.token, exported: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mark: usize = p.top[0]
+    if exported <> 0 then
+        try complain(p, 103, start, current(p))
+    end if
+    try push_id(p, 0)
+    try push_id(p, 0)
+    mut closed: bool = true
+    if peek(p, 0) == scanner.left_paren and not signature_ahead(p) then
+        closed = try type_formals(p, start)
+    end if
+    if closed then
+        p.stack[mark] = try type_atom(p, start)
+    else
+        p.stack[mark] = try emit_leaf(p, syntax.k_error_type, gap(p))
+    end if
+    if try word_is(p, "is") then
+        step(p)
+        if peek(p, 0) == scanner.identifier then
+            p.stack[mark + 1] = try qualified(p, syntax.k_concept_reference)
+        else
+            try complain(p, 100, current(p), start)
+            p.stack[mark + 1] = try emit_leaf(p, syntax.k_concept_reference, gap(p))
+        end if
+    else
+        try complain(p, 103, gap(p), start)
+        p.stack[mark + 1] = try emit_leaf(p, syntax.k_concept_reference, gap(p))
+    end if
+    if not try through_ahead(p) and try expect(p, scanner.left_paren, start) then
+        while peek(p, 0) <> scanner.right_paren and peek(p, 0) <> scanner.end_of_input do
+            at: scanner.token = try declared_name(p)
+            base: usize = p.top[0]
+            colon_at: scanner.token = current(p)
+            if try expect(p, scanner.colon, at) then
+                try push_id(p, try simple_value(p, colon_at))
+            else
+                try push_id(p, try emit_leaf(p, syntax.k_error_expression, gap(p)))
+            end if
+            try push_id(p, try finish_node(p, base, at, header_node(syntax.k_conformance_entry, at)))
+            if not take(p, scanner.comma) then
+                break
+            end if
+        end while
+        _ = try expect(p, scanner.right_paren, start)
+    end if
+    if try through_ahead(p) then
+        through_at: scanner.token = current(p)
+        step(p)
+        if peek(p, 0) == scanner.identifier then
+            field: scanner.token = try declared_name(p)
+            try push_id(p, try finish_node(p, p.top[0], through_at, header_node(syntax.k_conformance_field, field)))
+        else
+            try complain(p, 100, current(p), through_at)
+        end if
+    end if
+    id = try finish_node(p, mark, start, header_node(syntax.k_conformance_declaration, start))
+end conformance
+
+external_routine: (p: header_state, start: scanner.token, exported: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    try c_convention(p)
+    mut symbol: scanner.token = zeroed
+    link_word: bool = try word_is(p, "link")
+    if link_word and peek(p, 1) == scanner.left_paren then
+        opened: scanner.token = current(p)
+        step(p)
+        step(p)
+        if try word_is(p, "symbol") then
+            step(p)
+        else
+            try complain(p, 103, current(p), opened)
+        end if
+        if try expect(p, scanner.colon, opened) then
+            if peek(p, 0) == scanner.text_literal then
+                symbol = current(p)
+                step(p)
+            else
+                try complain(p, 103, current(p), opened)
+            end if
+        end if
+        _ = try expect(p, scanner.right_paren, opened)
+    end if
+    owner: scanner.token = try declared_name(p)
+    if not try expect(p, scanner.colon, owner) then
+        id = try finish_node(p, p.top[0], start, header_node(syntax.k_error_declaration, owner))
+        return
+    end if
+    mut item: syntax.node = header_node(syntax.k_function_declaration, owner)
+    item.exported = exported
+    item.c_abi = 1
+    item.symbol = symbol.first
+    item.symbol_end = symbol.limit
+    id = try signature(p, item, start, owner)
+end external_routine
+
+declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    start: scanner.token = current(p)
+    mut exported: usize = 0
+    if take(p, scanner.kw_public) then
+        exported = 1
+    end if
+    if peek(p, 0) == scanner.kw_extern then
+        id = try external_routine(p, start, exported)
+    elsif peek(p, 0) == scanner.identifier and peek(p, 1) == scanner.colon then
+        owner: scanner.token = try declared_name(p)
+        step(p)
+        if take(p, scanner.kw_type) then
+            id = try type_declaration(p, start, owner, exported)
+        elsif take(p, scanner.kw_atom) then
+            mut item: syntax.node = header_node(syntax.k_atom_declaration, owner)
+            item.exported = exported
+            id = try finish_node(p, p.top[0], start, item)
+        else
+            fail syntax.invalid_tree
+        end if
+    else
+        id = try conformance(p, start, exported)
+    end if
+end declaration_header

@@ -1,0 +1,219 @@
+--  The parser borrows the stream and the unused tail of the program
+--  slots. Each production marks that stack, pushes child ids, then
+--  replaces the run by its parent. A failed parse publishes nothing.
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/text/scanning
+
+header_state: type = struct
+    seq: []scanner.token
+    facts: []line_fact
+    names: scanning.table
+    store: syntax.forest
+    issues: []mut report
+    stack: []mut usize
+    top: []mut usize
+    prior: []mut usize
+    c: []mut cursor
+    tree: []mut syntax.tree
+end header_state
+
+peek: (p: header_state, distance: usize) -> (k: usize) =
+    k = lookahead(p.seq, p.c[0], distance)
+end peek
+
+current: (p: header_state) -> (token_at: scanner.token) =
+    token_at = p.seq[p.c[0].index]
+end current
+
+step: (p: header_state) -> none =
+    p.c[0] = advance(p.seq, p.c[0])
+end step
+
+take: (p: header_state, k: usize) -> (yes: bool) =
+    yes = peek(p, 0) == k
+    if yes then
+        step(p)
+    end if
+end take
+
+word_is: (p: header_state, word: []u8) -> (yes: bool) ! scanning.full =
+    yes = false
+    return when peek(p, 0) <> scanner.identifier
+    id: usize = try scanning.intern(p.names, word)
+    yes = p.seq[p.c[0].index].name == id
+end word_is
+
+--  A missing token stands on the following token on the same line,
+--  otherwise on the preceding token. A missing node keeps its point.
+gap: (p: header_state) -> (at: scanner.token) =
+    at = current(p)
+    at.first = after_previous(p.seq, p.c[0])
+    at.limit = at.first
+    at.name = 0
+end gap
+
+complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token) -> none ! syntax.no_room =
+    mut c: cursor = p.c[0]
+    return when c.refused <> 0 or (c.reports > p.prior[0] and code <> 104)
+    fail syntax.no_room when c.reports == lenof p.issues
+    mut primary: scanner.token = at
+    if at.first == at.limit and c.index > 0 then
+        primary = current(p)
+        if code == 104 or primary.kind == scanner.end_of_input or p.facts[c.index].starts <> 0 then
+            primary = p.seq[c.index - 1]
+        end if
+    end if
+    mut issue: report = zeroed
+    issue.code = code
+    issue.reason = code
+    issue.first = primary.first
+    issue.limit = primary.limit
+    if code <> 100 and code <> 696 and code <> 110 then
+        issue.related = owner.first
+        issue.until = owner.limit
+        if at.first == at.limit and primary.first == owner.first and primary.limit == owner.limit then
+            if c.index > 1 and p.facts[c.index - 1].starts == 0 and code <> 104 then
+                issue.related = p.seq[c.index - 2].first
+                issue.until = p.seq[c.index - 2].limit
+            else
+                issue.first = at.first
+                issue.limit = at.limit
+            end if
+        end if
+    end if
+    p.issues[c.reports] = issue
+    c.reports = c.reports + 1
+    p.c[0] = c
+end complain
+
+expect: (p: header_state, k: usize, owner: scanner.token) -> (ok: bool) ! syntax.no_room =
+    ok = take(p, k)
+    if not ok then
+        try complain(p, 103, gap(p), owner)
+    end if
+end expect
+
+declared_name: (p: header_state) -> (at: scanner.token) ! syntax.no_room =
+    at = current(p)
+    if peek(p, 0) <> scanner.identifier then
+        try complain(p, 100, at, at)
+        at.name = 0
+    end if
+    step(p)
+end declared_name
+
+push_id: (p: header_state, id: usize) -> none ! syntax.no_room =
+    fail syntax.no_room when p.top[0] >= lenof p.stack
+    p.stack[p.top[0]] = id
+    inc p.top[0]
+end push_id
+
+header_node: (k: usize, at: scanner.token) -> (item: syntax.node) =
+    item = zeroed
+    item.kind = k
+    item.anchor = at.first
+    item.after = at.limit
+    if syntax.has_name(k) then
+        item.name = at.name
+    end if
+    if k == syntax.k_integer_literal then
+        item.base = at.base
+        item.digits = at.digits
+        item.digit_end = at.limit
+    end if
+end header_node
+
+emit_leaf: (p: header_state, k: usize, at: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree =
+    p.tree[0] = try syntax.append_node(p.store, p.tree[0], header_node(k, at), [])
+    id = p.tree[0].nodes
+end emit_leaf
+
+finish_node: (p: header_state, mark: usize, start: scanner.token, item: syntax.node) -> (id: usize) ! syntax.no_room | syntax.invalid_tree =
+    mut built: syntax.node = item
+    built.first = start.first
+    built.limit = after_previous(p.seq, p.c[0])
+    if built.limit < built.first then
+        built.limit = built.first
+    end if
+    stop: usize = p.top[0]
+    p.tree[0] = try syntax.append_node(p.store, p.tree[0], built, p.stack[mark..<stop])
+    p.top[0] = mark
+    id = p.tree[0].nodes
+end finish_node
+
+qualified: (p: header_state, k: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree =
+    id = try emit_leaf(p, k, try declared_name(p))
+    while take(p, scanner.dot) do
+        member: scanner.token = try declared_name(p)
+        child: [1]usize = [id]
+        p.tree[0] = try syntax.append_node(p.store, p.tree[0], header_node(syntax.k_member_selection, member), child)
+        id = p.tree[0].nodes
+    end while
+end qualified
+
+--  The next comparison expands this boundary to full expressions.
+simple_value: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree =
+    at: scanner.token = current(p)
+    if peek(p, 0) == scanner.identifier then
+        id = try qualified(p, syntax.k_name_reference)
+        return
+    end if
+    mut k: usize = syntax.k_error_expression
+    if at.kind == scanner.integer_literal then
+        k = syntax.k_integer_literal
+    elsif at.kind == scanner.float_literal or at.kind == scanner.hex_float_literal then
+        k = syntax.k_float_literal
+    elsif at.kind == scanner.text_literal then
+        k = syntax.k_text_literal
+    elsif at.kind == scanner.character_literal then
+        k = syntax.k_character_literal
+    elsif at.kind == scanner.raw_literal then
+        k = syntax.k_raw_literal
+    elsif at.kind == scanner.kw_true then
+        k = syntax.k_true_literal
+    elsif at.kind == scanner.kw_false then
+        k = syntax.k_false_literal
+    elsif at.kind == scanner.kw_zeroed then
+        k = syntax.k_zeroed_literal
+    elsif at.kind == scanner.kw_uninit then
+        k = syntax.k_uninit_literal
+    else
+        try complain(p, 102, at, owner)
+        id = try emit_leaf(p, k, at)
+        return
+    end if
+    step(p)
+    id = try emit_leaf(p, k, at)
+end simple_value
+
+public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table, faults: []scanner.fault, store: syntax.forest, part: parsed, declarations: []mut usize, issues: []mut report) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    mut top: [1]usize = zeroed
+    mut prior: [1]usize = zeroed
+    mut c: [1]cursor = zeroed
+    mut tree: [1]syntax.tree = zeroed
+    c[0] = part.position
+    tree[0] = part.built
+    top[0] = part.built.imports
+    p: header_state = (seq: seq, facts: facts, names: names, store: store, issues: issues, stack: declarations, top: top[0..<1], prior: prior[0..<1], c: c[0..<1], tree: tree[0..<1])
+    while peek(p, 0) <> scanner.end_of_input do
+        before: usize = c[0].index
+        prior[0] = c[0].reports
+        if peek(p, 0) == scanner.colon then
+            --  A preceding name can have been consumed as an error
+            --  member. Keep the stray suffix outside the program slots.
+            mut stray: scanner.token = current(p)
+            step(p)
+            while peek(p, 0) <> scanner.end_of_input and p.facts[c[0].index].starts == 0 do
+                step(p)
+            end while
+            stray.limit = after_previous(seq, c[0])
+            try complain(p, 110, stray, stray)
+        else
+            try push_id(p, try declaration_header(p))
+        end if
+        fail syntax.invalid_tree when c[0].index == before
+    end while
+    count: usize = top[0]
+    result = try finish_program(seq, faults, store, tree[0], declarations[0..<count], issues, c[0])
+end headers
