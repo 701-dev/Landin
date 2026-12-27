@@ -1,0 +1,87 @@
+--  A compilation owns three growing prefixes. Keep them together and
+--  append only. A source id is its one-based slot, even for equal names.
+--  Offsets survive moving any prefix to larger storage between reads.
+import core/text/locations
+
+public record: type = struct
+    name_at: usize
+    text_at: usize
+    text_end: usize
+    lines_at: usize
+    lines_end: usize
+end record
+
+public snapshot: type = struct
+    id: usize
+    name: []u8
+    text: []u8
+    starts: []usize
+end snapshot
+
+--  Pass the id returned by the last successful add as count, initially
+--  zero. Inputs must be disjoint from the free space. On exhaustion
+--  discard the unused tails. No published record or byte changes.
+public add: (slots: []mut record, data: []mut u8, lines: []mut usize, count: usize, name: []u8, text: []u8) -> (id: usize) ! locations.exhausted =
+    fail locations.exhausted when count >= lenof slots
+    mut base: usize = 0
+    mut row: usize = 0
+    if count > 0 then
+        base = slots[count - 1].text_end
+        row = slots[count - 1].lines_end
+    end if
+    capacity: usize = lenof data
+    fail locations.exhausted when base > capacity or lenof name > capacity - base
+    first: usize = base + lenof name
+    fail locations.exhausted when lenof text > capacity - first or row > lenof lines
+    limit: usize = first + lenof text
+    room: usize = lenof lines
+    size: usize = try locations.index_lines(text, lines[row..<room])
+    mut i: usize = 0
+    while i < lenof name do
+        data[base + i] = name[i]
+        inc i
+    end while
+    i = 0
+    while i < lenof text do
+        data[first + i] = text[i]
+        inc i
+    end while
+    item: record = (name_at: base, text_at: first, text_end: limit, lines_at: row, lines_end: row + size)
+    slots[count] = item
+    id = count + 1
+end add
+
+--  Pass the published count. Release views before moving storage.
+public get: (slots: []record, data: []u8, lines: []usize, count: usize, id: usize) -> (item: snapshot from data, lines) ! locations.outside =
+    fail locations.outside when id == 0 or id > count or count > lenof slots
+    slot: record = slots[id - 1]
+    name: []u8 = data[slot.name_at..<slot.text_at]
+    text: []u8 = data[slot.text_at..<slot.text_end]
+    starts: []usize = lines[slot.lines_at..<slot.lines_end]
+    item = (id: id, name: name, text: text, starts: starts)
+end get
+
+public span: type = struct
+    first: usize
+    limit: usize
+end span
+
+public slice: (item: snapshot, where: span) -> (bytes: []u8 from item) ! locations.outside =
+    fail locations.outside when where.first > where.limit or where.limit > lenof item.text
+    bytes = item.text[where.first..<where.limit]
+end slice
+
+--  The location includes the line extent without the terminator.
+public position: (item: snapshot, offset: usize) -> (place: locations.location) ! locations.outside =
+    place = try locations.locate(item.text, item.starts, offset)
+end position
+
+--  Include the terminator, if present, in the full line.
+public line_span: (item: snapshot, line: usize) -> (where: span) ! locations.outside =
+    fail locations.outside when line == 0 or line > lenof item.starts
+    mut limit: usize = lenof item.text
+    if line < lenof item.starts then
+        limit = item.starts[line]
+    end if
+    where = (first: item.starts[line - 1], limit: limit)
+end line_span

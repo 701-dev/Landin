@@ -1,0 +1,103 @@
+--  Private differential test. Input is a batch count then pairs of
+--  length-prefixed byte strings. All lengths are big-endian u16.
+import compiler/landin/sources
+import core/text/locations
+
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+bad_input: atom
+
+size: () -> (n: usize) ! bad_input =
+    a: i32 = getchar()
+    b: i32 = getchar()
+    fail bad_input when a < 0 or b < 0
+    n = usize(a * 256 + b)
+end size
+
+read_bytes: (room: []mut u8) -> (n: usize) ! bad_input =
+    n = try size()
+    fail bad_input when n > lenof room
+    mut i: usize = 0
+    while i < n do
+        value: i32 = getchar()
+        fail bad_input when value < 0
+        room[i] = u8(value)
+        inc i
+    end while
+end read_bytes
+
+number: (n: usize) -> none =
+    if n >= 10 then
+        number(n / 10)
+    else
+        _ = putchar(32)
+    end if
+    _ = putchar(i32(48 + n - n / 10 * 10))
+end number
+
+dump: (bytes: []u8) -> none =
+    number(lenof bytes)
+    _ = putchar(58)
+    mut i: usize = 0
+    while i < lenof bytes do
+        _ = putchar(i32(bytes[i]))
+        inc i
+    end while
+end dump
+
+show: (item: sources.snapshot) -> none ! locations.outside =
+    number(item.id)
+    dump(item.name)
+    dump(item.text)
+    number(lenof item.starts)
+    mut offset: usize = 0
+    while offset <= lenof item.text do
+        place: locations.location = try sources.position(item, offset)
+        number(place.line)
+        number(place.column)
+        if place.column == 1 then
+            full: sources.span = try sources.line_span(item, place.line)
+            number(full.first)
+            number(full.limit)
+            trimmed: sources.span = (first: place.first, limit: place.limit)
+            number(trimmed.first)
+            number(trimmed.limit)
+            contents: []u8 = try sources.slice(item, trimmed)
+            dump(contents)
+        end if
+        inc offset
+    end while
+    _ = putchar(10)
+end show
+
+batch: () -> (result: i32) ! bad_input | locations.outside | locations.exhausted =
+    mut slots: [257]sources.record = zeroed
+    mut data: [131072]u8 = zeroed
+    mut lines: [131072]usize = zeroed
+    mut name: [65535]u8 = zeroed
+    mut text: [65535]u8 = zeroed
+    count: usize = try size()
+    mut used: usize = 0
+    while used < count do
+        a: usize = try read_bytes(name)
+        b: usize = try read_bytes(text)
+        used = try sources.add(slots, data, lines, used, name[0..<a], text[0..<b])
+    end while
+    fail bad_input when getchar() >= 0
+    --  All input buffers have been reused before the first lookup.
+    mut id: usize = 1
+    while id <= used do
+        item: sources.snapshot = try sources.get(slots, data, lines, used, id)
+        try show(item)
+        inc id
+    end while
+    result = 0
+end batch
+
+public main: () -> (code: i32) =
+    code = 3
+    ok: i32 = controls() else 0
+    return when ok <> 1
+    code = batch() else 2
+end main
