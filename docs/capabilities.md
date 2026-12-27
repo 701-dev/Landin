@@ -38,253 +38,263 @@ its contracts: [Cortex-M](target-cortex-m.md), [RV32](target-rv32.md),
 | `wasm32-browser` | shared memory and Workers | [Node and headless Chromium](../compiler/tests/browser.py) in the `wasm` job | none |
 | `rv32` | RV32IMC and RV32IMAC firmware, ilp32 | Espressif's QEMU, `sifive_e` and `esp32c3` | lines with `--debug=lines`; no gate session |
 
-- **Browser WebAssembly** runs [on a Worker](refine.md#browser-webassembly).
-  `core/fibre` switches stacks with JSPI. `hosted/events` handles byte
-  streams and timers. `hosted/thread` uses Workers and shared memory.
-  A fibre checks its caller-supplied stack separately from the engine's
-  stack. Engine exhaustion ends the whole run.
-- **Freestanding WebAssembly and WASI** use private 32-bit linear memory. A program whose
-  entry module has [1970]'s entry exports it as `landin_main` on
-  freestanding WebAssembly; on WASI the runtime calls its `_start`. The
-  `platform/wasi` bindings give `hosted/system` and `hosted/blocking`
-  arguments, environment, streams, files under preopened directories,
-  entropy and clocks. `hosted/heap` grows memory and reuses released pages.
-  Preview 1 exposes no permission bits or terminal dimensions. Changing
-  permissions and creating an owner-only temporary file fail. The command
-  has no sockets, subprocesses, threads, events or stack switching.
-- **FreeBSD** runs in [architecture-specific VMs](../environments/freebsd/README.md)
-  with separate runtime, C ABI and debugger verdicts in the gate.
-  `refine` also runs on FreeBSD x86-64 and arm64, built there with the
-  pinned GNAT and GPRbuild, which a FreeBSD guest builds from source
-  ([the toolchain's record](../compiler/ada/TOOLCHAIN.md#freebsd-built-from-source)).
-  There the host's own FreeBSD target is the default, and a program links
-  with the base system's `cc`, and on x86-64 binutils' `as`. The gate
-  builds it in an amd64 guest and runs the whole test program there, the
-  hosted corpus compiled, linked and run by that `refine` ([the host lane](../compiler/tests/freebsd/README.md#refine-on-freebsd));
-  arm64's is the same lane in a guest under KVM on the maintainer's arm64
-  host, run after every push to `main` and outside the gate, since
-  GitHub's arm64 runners have no KVM.
-- **Windows** builds COFF executables through llvm-mingw's
-  `x86_64-w64-mingw32-clang`, Clang's assembler and LLD, which link
-  kernel32, the system libraries `platform/windows`'s files name and no C
-  runtime: `platform/windows`'s `_landin_start` runs `main` and ends the
-  process with its result (D2188, D2189). C calls take
-  the Windows x64 convention, LLP64 (D2190), held against independently
-  compiled C peers, which the gate's Windows runners compile and link with
-  llvm-mingw's Clang and C runtime on both architectures (D2471-D2473),
-  routines carry unwind tables
-  for their frame records and epilogues in the forms the unwinder reads
-  (D2191, D5702), and a failed check writes its line to
-  standard error and ends with `STATUS_ILLEGAL_INSTRUCTION` (D2192). A
-  program has the hosted providers, written over `platform/windows`:
-  `hosted/system`, `hosted/blocking`, `hosted/events` over an I/O
-  completion port, `hosted/thread` with Windows threads and each thread's
-  own storage (D2274, D2275), and `hosted/heap` over `VirtualAlloc`
-  (D2276). A file is a handle, `last_errno` keeps the Win32 error code
-  (D2270) and a host string is WTF-8 (D2268). The hosted corpus
-  [runs natively in the gate](../compiler/tests/windows/README.md), apart
-  from the fixtures that need POSIX itself. With `--debug=full` its
-  objects carry CodeView and LLD links a PDB beside the image, which LLVM's
-  LLDB for Windows reads (D2287-D2292); two such builds of one program in
-  one directory give the same image and PDB (D2486). An image named
-  without `.exe` keeps the name asked for (D2485). Microsoft's toolchain is a
-  second, optional one on a Windows host, selected with
-  `--toolchain=x86_64-pc-windows-msvc-clang`, a Clang under that name, or
-  `aarch64-pc-windows-msvc-clang` for Windows arm64: it assembles the same
-  output and links it with Visual Studio's `link.exe`, or LLVM's
-  `lld-link` under `--linker=lld`, against the Windows SDK's import
-  libraries (D2327, D2387, D2388). llvm-mingw stays the default on both
-  architectures and the one a Linux host builds Windows images with. The
-  gate links the corpus with `link.exe` on its Windows runners of both
-  architectures and runs it. **Windows arm64** is the same
-  target on arm64 through `aarch64-w64-mingw32-clang`, whose import
-  libraries a Linux host takes from the pinned llvm-mingw release (D2348).
-  C calls take Microsoft's variant of AAPCS64, LLP64, whose variadic call
-  passes every argument as integers and splits a composite that reaches
-  x7 between x7 and the stack, as `cl.exe` does (D2347, D5700); its unwind
-  tables, every epilogue a scope of them, and CodeView are arm64's (D2349,
-  D5701), and it reaches thread storage and the
-  stack's bounds through x18 (D2350). Its corpus and debugger sessions run
-  on GitHub's `windows-11-arm` runner.
-- **RV64** runs its whole test program and its GDB sessions under QEMU's
-  user emulation, which is evidence about its emitted code and none about
-  RV64 hardware. Its [physical RISE lanes](../compiler/tests/rv64/README.md),
-  with separate runtime, native GDB, C ABI and ISA-level verdicts, are
-  suspended from the gate until they are dependable.
-- **macOS** checks a host-dependent large-image loader limitation against a
-  native Clang control: the shared-region placement limit observed on some
-  hosts.
-- **Cortex-M** builds firmware with compiler-owned reset, data and RAM-code
-  copying, BSS clearing, typed interrupt and naked functions, vector
-  references, placement and fixed assembly. The memory map, the vector slots
-  a handler takes and the boot image follow the device description the
-  program imports (D542-D545), Landin source of directives such as
-  `linker.region`; with none, the reference firmware profile of 32 KiB
-  flash, 16 KiB RAM and a 4 KiB stack applies, itself a description in the
-  library. [The device descriptions](../devices/README.md) cover RP2040,
-  whose second stage, marked `link(boot_stage)`, refine seals with the boot
-  ROM's checksum (D587, D588); RP2350's Cortex-M33, whose IMAGE_DEF block
-  refine emits after the vector table and reads back (D636-D638); and the
-  STM32H753, whose supply stage runs before reset writes any RAM (D653).
-  Their registers are checked in as generated device fixtures.
-  Prototype 1's application runs on a Raspberry Pi Pico, on a Pico 2 at
-  `--level=armv8-m.main`, and on a NUCLEO-H753ZI at `--level=armv7e-m` with
-  its float unit and, in the cached firmware profile `stm32h753_cached`, its
-  caches maintained through `core/cache`, beside controls that fail when
-  the maintenance is left out (D974, D975). Each port is checked against
-  its expected output by [the board tools](../environments/boards/README.md),
-  which record a RAM run, loaded into SRAM without writing flash, and a
-  boot check from power-on separately (D593-D596, D647-D655, D901, D902).
-  The gate runs both on the maintainer's rig on a push to `main`, daily
-  and by dispatch, never for a branch, and takes a passed run's legs only
-  when its images, harness, records and board jobs are the same bytes
-  (D904, D905, D1647, D2774, D2775).
-  The derived linker script is written as `OUT.ld`, or alone with its
-  limits by `--emit=linker-script` (D589), a developer's own is linked with
-  `--linker-script=FILE` and held to a contract of five clauses, among
-  them every section with content clear of the stack and nothing a program
-  declares at address zero (D546, D1323), and
-  `link(region: ...)` places a declaration in a named region (D547). A
-  generic routine's `section:`, `align:` and `region:` place every instance
-  the program makes of it (D1322).
-  A flash image whose description places `text` or `rodata` in RAM it
-  does not boot from gives the section a load image in flash, and reset,
-  which stays with the vector table, copies it before anything reads it
-  (D1359); the STM32H753 runs its text from its ITCM so. The link asserts the stack's reservation against whatever
-  shares its region (D1114), the build report's `flash_remaining` leaves
-  out a stack reserved in text's region, and nothing a program declares is
-  placed at address zero (D1115).
-  Cortex-M, RV32 and Xtensa also derive an in-place SRAM layout with
-  `--firmware-layout=ram` (D900), checking the linked vectors, sections and
-  stack, retaining BSS clearing and omitting ROM packaging.
-  Firmware runs on the pinned QEMU
-  [emulator](../environments/cortex-m/README.md), with synthetic devices
-  served through its debugger stub.
-- **RV32** is a firmware target, `--target=rv32`, at `rv32imc` or
-  `rv32imac` with the ILP32 soft-float layout (D660). Its programs check,
-  configure against a device description or the library's
-  `platform/riscv/reference`, QEMU `sifive_e`'s map at the Cortex-M
-  reference's capacities (D661), and lower to IR; a description may name
-  `hazard3`, `sifive-e31`, `esp-rv32imc` or `esp-rv32imac-clic`, whose
-  interrupt model decides which mcause codes take handlers (D662). Its
-  backend is RV64's at XLEN 32 (D671): eight-byte integers are register
-  pairs, f32 and f64 are libgcc's soft float but for a subtraction, a
-  product and a 64-bit integer made an f32, which are routines of refine's
-  own here and at Cortex-M0's `armv6-m` (D5900), and 64-bit division is
-  libgcc's, with the language's checks unchanged. An image begins with its
-  entry word and its trap table, a `j` per mcause code, which reaches a
-  routine beyond its 1 MiB through a stub near the table (D1290):
-  vectored mtvec on
-  the E31 and the ESP32-C3, a common CLIC entry on the ESP32-C5, beside
-  mtvt's table of stubs for an interrupt the program vectors (D830), and
-  Hazard3's meinext dispatch, with a stub that saves the caller-saved
-  registers, calls an `extern(interrupt)` routine and unwinds to mepc
-  (D680, D686). An exception's mcause, mepc, mtval and sp are recorded in
-  `_landin_firmware_trap_*` cells any probe reads as memory (D656).
-  `rp2350-image-block` carries RISC-V's IMAGE_DEF (D682),
-  and `esp-app-image` is built: a description names its chip with
-  `compiler.esp_image`, may stop its watchdogs in a stage before reset,
-  and refine writes `OUT.bin` beside the executable and reads it back
-  (D683-D685), which the ESP32-C3's ROM boots on Espressif's QEMU.
-  `platform/riscv` and `platform/riscv/hazard3` hold the core's CPU
-  operations (D687). The Pico 2's port on its Hazard3 cores, at
-  `rv32imac`, takes its interrupts through Xh3irq and counts its telemetry
-  with an `amoadd.w` (D710), and is checked by an oracle of its own,
-  [`board.py`](../environments/boards/rp2350_hazard3/README.md) (D711-D713).
-  Its cold-boot record enters the cores' RISC-V mode from power-on; its
-  repeated RAM records load and resume SRAM without flash programming or
-  a ROM reset. Both modes take TIMER0's, DMA's and a forced USBCTRL
-  interrupt through the meinext dispatch, number all seven telemetry
-  frames with `amoadd.w`, and echo 11,202 bytes in order with the counters read
-  over SWD equal to the trace's. Its malformed-block control remains
-  disabled. The ESP32-C3's and
-  ESP32-C5's ports of the same application receive UART0 by interrupt through each chip's
-  interrupt matrix, a vectored line on the C3 and a CLIC identity on the
-  C5, hold it off by threshold while a 1 ms timer keeps interrupting, and
-  run the level's atomics, stores and loads at `rv32imc` and an AMO and
-  compare-exchanges at `rv32imac` (D720, D721). Their tools,
-  [`esp32c3`](../environments/boards/esp32c3/README.md) and
-  [`esp32c5`](../environments/boards/esp32c5/README.md), read `OUT.bin`
-  apart from refine and the ROM's boot log, refuse an image whose checksum
-  is wrong on the board, and check counters and cells over JTAG
-  (D722-D727). A run of each is recorded, `record.json` beside its tool:
-  booted from power-on, the ROM's log matching the image, a refused
-  checksum, the echo, the indicator, both interrupts, the atomics, a ring
-  overrun, a FIFO overflow under the threshold with the timer still
-  running, and the counters and cells over JTAG.
-- **A float unit** is a fact of a description: a Cortex-M7's
-  `compiler.float_unit("fpv5-d16")`, which the STM32H753's has, builds
-  hard-float at `armv7e-m` (D615). f32 and f64 arithmetic, negation,
-  comparison and conversion are VFP instructions with no software helper,
-  floats travel in s0-s15 under AAPCS32's VFP variant for C and Landin
-  alike (D616, D617), reset grants the unit and handlers take its extended
-  frames (D618), and a fibre's switch keeps d8-d15 and FPSCR (D620). An
-  object built with a unit and one built without declare their float
-  attributes as GCC's do, so the linker refuses to mix them in either
-  order (D780). The convention's C half is measured against GCC on
-  QEMU's `mps2-an500`. The whole runtime corpus also runs there, on a lane
-  described in Landin source (D619).
-- **C on Cortex-M** follows AAPCS32, `compiler.c_aapcs32`, at every level
-  (D920): `layout(c)` records, C function types, `extern(c)` imports and
-  `public extern(c)` definitions, in the base PCS without a float unit
-  and in the VFP variant with one. `platform/c` gives ILP32 aliases with an
-  unsigned plain `char` (D921). A variadic C call is refused, naming a
-  fixed-arity C wrapper to import instead (D922). Records pass by value,
-  split between registers and the stack, and return in r0 or the float
-  registers as GCC's do, and `linker.library` links a C archive into the
-  firmware (D923). The Cortex-M corpus executes C on QEMU: ABI fixtures'
-  freestanding C peers, built by the pinned GCC with no C library and
-  linked with the program, among them a hand-written peer that calls and is
-  called with every scalar width, records of 3 to 32 bytes, a callback and
-  C data, also linked by refine itself from archives, and the generated
-  CMSIS NVIC and SysTick adapters, whose effects are read back from the
-  registers (D985). A C peer of the other variant is refused before it
-  links. Each fixture that does not run there is a refusal with its codes
-  or a restriction its build is held to (D986). **C on RV32** follows
-  `ilp32`, `compiler.c_riscv_ilp32`, at both `rv32imc` and `rv32imac`
-  (D677, D6320): `layout(c)` records, C function types, `extern(c)` imports
-  and `public extern(c)` definitions, with soft-float integer transport,
-  ILP32 `platform/c` aliases and unsigned plain `char`, archive linking via
-  `linker.library` (D923), and variadic C calls refused as on Cortex-M
-  (D922), executed against freestanding C peers on QEMU `sifive_e` and
-  `esp32c3` (`abi/rv32-c-peer` and the shared ABI fixtures).
-- **C on Xtensa** follows windowed ILP32 on ESP32 and ESP32-S3
-  (`compiler.c_xtensa_windowed_ilp32`, D903, D6321). It supports
-  `layout(c)` records, fixed C function types, imports, exports and
-  callbacks, with float values in integer carriers, ILP32 `platform/c`
-  aliases and unsigned plain `char`. Static C archives use `linker.library`.
-  A variadic routine needs a fixed-arity C wrapper. `abi/xtensa-c-peer`
-  exercises both directions with the pinned GCC drivers on Espressif QEMU.
-- **A cache** is a fact of a description too: a Cortex-M7's
-  `compiler.cache("armv7-m-l1", 32)` makes a cached profile, whose reset
-  invalidates and enables the level 1 caches once memory is written and
-  whose entry's return cleans and disables them, `compiler.feature.cache`
-  and `compiler.cache_line` reading it (D971, D973). The STM32H753's cached
-  profile is the one admitted (D974); on QEMU's `mps2-an500`, which models
-  no cache, a lane run shows the order of every cache register write and
-  nothing of a cache (D977).
-- **Devices** are learnt from their CMSIS-SVD files: `refine svd` reads a
-  vendor's SVD, fetched by its hash, and a reviewed selection policy, and
-  writes the register modules and the generated half of the device's
-  description, its interrupts (D555-D559). It reads peripheral derivation,
-  device-level property inheritance, alternate registers, an alternate of
-  an array element held to that element's own address, elements of
-  register arrays and fields with or without enumerations, and refuses
-  clusters, field and peripheral arrays and derived registers by name
-  (D703). What an SVD omits, overstates or says twice is refused at its
-  element: a missing child, a number that wraps, two elements of a
-  selected name, and a source or module name Landin reserves (D1062,
-  D1063); a large file is read in time proportional to its size. A policy may name a RISC-V description's core, move a register
-  or add a peripheral the SVD lacks, each correction with its source, and
-  on the ESP cores the SVD's interrupts become a module of interrupt-matrix
-  sources rather than slots (D700, D701, D704, D705). The RP2040 and RP2350
-  fixtures are regenerated byte for byte and held to pico-sdk's headers,
-  the STM32H753's selection to ST's CMSIS header, and the ESP32-C3's and
-  ESP32-C5's to ESP-IDF v6.1's headers and their TRMs (D702); RP2350's
-  Hazard3 cores have a description of their own (D706). The two ESP
-  descriptions are RAM-only images with a stage that stops the watchdogs
-  before reset (D707, D708).
-- **Synthetic-32** is a checking-only target, which no backend emits.
+Browser WebAssembly runs [on a Worker](refine.md#browser-webassembly).
+`core/fibre` switches stacks with JSPI. `hosted/events` handles byte
+streams and timers. `hosted/thread` uses Workers and shared memory.
+A fibre checks its caller-supplied stack separately from the engine's
+stack. Engine exhaustion ends the whole run.
+
+Freestanding WebAssembly and WASI use private 32-bit linear memory. A program whose
+entry module has [1970]'s entry exports it as `landin_main` on
+freestanding WebAssembly; on WASI the runtime calls its `_start`. The
+`platform/wasi` bindings give `hosted/system` and `hosted/blocking`
+arguments, environment, streams, files under preopened directories,
+entropy and clocks. `hosted/heap` grows memory and reuses released pages.
+Preview 1 exposes no permission bits or terminal dimensions. Changing
+permissions and creating an owner-only temporary file fail. The command
+has no sockets, subprocesses, threads, events or stack switching.
+
+FreeBSD runs in [architecture-specific VMs](../environments/freebsd/README.md)
+with separate runtime, C ABI and debugger verdicts in the gate.
+`refine` also runs on FreeBSD x86-64 and arm64, built there with the
+pinned GNAT and GPRbuild, which a FreeBSD guest builds from source
+([the toolchain's record](../compiler/ada/TOOLCHAIN.md#freebsd-built-from-source)).
+There the host's own FreeBSD target is the default, and a program links
+with the base system's `cc`, and on x86-64 binutils' `as`. The gate
+builds it in an amd64 guest and runs the whole test program there, the
+hosted corpus compiled, linked and run by that `refine` ([the host lane](../compiler/tests/freebsd/README.md#refine-on-freebsd));
+arm64's is the same lane in a guest under KVM on the maintainer's arm64
+host, run after every push to `main` and outside the gate, since
+GitHub's arm64 runners have no KVM.
+Windows builds COFF executables through llvm-mingw's
+`x86_64-w64-mingw32-clang`, Clang's assembler and LLD, which link
+kernel32, the system libraries `platform/windows`'s files name and no C
+runtime: `platform/windows`'s `_landin_start` runs `main` and ends the
+process with its result (D2188, D2189). C calls take
+the Windows x64 convention, LLP64 (D2190), held against independently
+compiled C peers, which the gate's Windows runners compile and link with
+llvm-mingw's Clang and C runtime on both architectures (D2471-D2473),
+routines carry unwind tables
+for their frame records and epilogues in the forms the unwinder reads
+(D2191, D5702), and a failed check writes its line to
+standard error and ends with `STATUS_ILLEGAL_INSTRUCTION` (D2192). A
+program has the hosted providers, written over `platform/windows`:
+`hosted/system`, `hosted/blocking`, `hosted/events` over an I/O
+completion port, `hosted/thread` with Windows threads and each thread's
+own storage (D2274, D2275), and `hosted/heap` over `VirtualAlloc`
+(D2276). A file is a handle, `last_errno` keeps the Win32 error code
+(D2270) and a host string is WTF-8 (D2268). The hosted corpus
+[runs natively in the gate](../compiler/tests/windows/README.md), apart
+from the fixtures that need POSIX itself. With `--debug=full` its
+objects carry CodeView and LLD links a PDB beside the image, which LLVM's
+LLDB for Windows reads (D2287-D2292); two such builds of one program in
+one directory give the same image and PDB (D2486). An image named
+without `.exe` keeps the name asked for (D2485). Microsoft's toolchain is a
+second, optional one on a Windows host, selected with
+`--toolchain=x86_64-pc-windows-msvc-clang`, a Clang under that name, or
+`aarch64-pc-windows-msvc-clang` for Windows arm64: it assembles the same
+output and links it with Visual Studio's `link.exe`, or LLVM's
+`lld-link` under `--linker=lld`, against the Windows SDK's import
+libraries (D2327, D2387, D2388). llvm-mingw stays the default on both
+architectures and the one a Linux host builds Windows images with. The
+gate links the corpus with `link.exe` on its Windows runners of both
+architectures and runs it. Windows arm64 is the same
+target on arm64 through `aarch64-w64-mingw32-clang`, whose import
+libraries a Linux host takes from the pinned llvm-mingw release (D2348).
+C calls take Microsoft's variant of AAPCS64, LLP64, whose variadic call
+passes every argument as integers and splits a composite that reaches
+x7 between x7 and the stack, as `cl.exe` does (D2347, D5700); its unwind
+tables, every epilogue a scope of them, and CodeView are arm64's (D2349,
+D5701), and it reaches thread storage and the
+stack's bounds through x18 (D2350). Its corpus and debugger sessions run
+on GitHub's `windows-11-arm` runner.
+
+RV64 runs its whole test program and its GDB sessions under QEMU's
+user emulation, which is evidence about its emitted code and none about
+RV64 hardware. Its [physical RISE lanes](../compiler/tests/rv64/README.md),
+with separate runtime, native GDB, C ABI and ISA-level verdicts, are
+suspended from the gate until they are dependable.
+
+macOS checks a host-dependent large-image loader limitation against a
+native Clang control: the shared-region placement limit observed on some
+hosts.
+Cortex-M builds firmware with compiler-owned reset, data and RAM-code
+copying, BSS clearing, typed interrupt and naked functions, vector
+references, placement and fixed assembly. The memory map, the vector slots
+a handler takes and the boot image follow the device description the
+program imports (D542-D545), Landin source of directives such as
+`linker.region`; with none, the reference firmware profile of 32 KiB
+flash, 16 KiB RAM and a 4 KiB stack applies, itself a description in the
+library. [The device descriptions](../devices/README.md) cover RP2040,
+whose second stage, marked `link(boot_stage)`, refine seals with the boot
+ROM's checksum (D587, D588); RP2350's Cortex-M33, whose IMAGE_DEF block
+refine emits after the vector table and reads back (D636-D638); and the
+STM32H753, whose supply stage runs before reset writes any RAM (D653).
+Their registers are checked in as generated device fixtures.
+Prototype 1's application runs on a Raspberry Pi Pico, on a Pico 2 at
+`--level=armv8-m.main`, and on a NUCLEO-H753ZI at `--level=armv7e-m` with
+its float unit and, in the cached firmware profile `stm32h753_cached`, its
+caches maintained through `core/cache`, beside controls that fail when
+the maintenance is left out (D974, D975). Each port is checked against
+its expected output by [the board tools](../environments/boards/README.md),
+which record a RAM run, loaded into SRAM without writing flash, and a
+boot check from power-on separately (D593-D596, D647-D655, D901, D902).
+The gate runs both on the maintainer's rig on a push to `main`, daily
+and by dispatch, never for a branch, and takes a passed run's legs only
+when its images, harness, records and board jobs are the same bytes
+(D904, D905, D1647, D2774, D2775).
+The derived linker script is written as `OUT.ld`, or alone with its
+limits by `--emit=linker-script` (D589), a developer's own is linked with
+`--linker-script=FILE` and held to a contract of five clauses, among
+them every section with content clear of the stack and nothing a program
+declares at address zero (D546, D1323), and
+`link(region: ...)` places a declaration in a named region (D547). A
+generic routine's `section:`, `align:` and `region:` place every instance
+the program makes of it (D1322).
+A flash image whose description places `text` or `rodata` in RAM it
+does not boot from gives the section a load image in flash, and reset,
+which stays with the vector table, copies it before anything reads it
+(D1359); the STM32H753 runs its text from its ITCM so. The link asserts the stack's reservation against whatever
+shares its region (D1114), the build report's `flash_remaining` leaves
+out a stack reserved in text's region, and nothing a program declares is
+placed at address zero (D1115).
+Cortex-M, RV32 and Xtensa also derive an in-place SRAM layout with
+`--firmware-layout=ram` (D900), checking the linked vectors, sections and
+stack, retaining BSS clearing and omitting ROM packaging.
+Firmware runs on the pinned QEMU
+[emulator](../environments/cortex-m/README.md), with synthetic devices
+served through its debugger stub.
+is a firmware target, `--target=rv32`, at `rv32imc` or
+`rv32imac` with the ILP32 soft-float layout (D660). Its programs check,
+configure against a device description or the library's
+`platform/riscv/reference`, QEMU `sifive_e`'s map at the Cortex-M
+reference's capacities (D661), and lower to IR; a description may name
+`hazard3`, `sifive-e31`, `esp-rv32imc` or `esp-rv32imac-clic`, whose
+interrupt model decides which mcause codes take handlers (D662). Its
+backend is RV64's at XLEN 32 (D671): eight-byte integers are register
+pairs, f32 and f64 are libgcc's soft float but for a subtraction, a
+product and a 64-bit integer made an f32, which are routines of refine's
+own here and at Cortex-M0's `armv6-m` (D5900), and 64-bit division is
+libgcc's, with the language's checks unchanged. An image begins with its
+entry word and its trap table, a `j` per mcause code, which reaches a
+routine beyond its 1 MiB through a stub near the table (D1290):
+vectored mtvec on
+the E31 and the ESP32-C3, a common CLIC entry on the ESP32-C5, beside
+mtvt's table of stubs for an interrupt the program vectors (D830), and
+Hazard3's meinext dispatch, with a stub that saves the caller-saved
+registers, calls an `extern(interrupt)` routine and unwinds to mepc
+(D680, D686). An exception's mcause, mepc, mtval and sp are recorded in
+`_landin_firmware_trap_*` cells any probe reads as memory (D656).
+`rp2350-image-block` carries RISC-V's IMAGE_DEF (D682),
+and `esp-app-image` is built: a description names its chip with
+`compiler.esp_image`, may stop its watchdogs in a stage before reset,
+and refine writes `OUT.bin` beside the executable and reads it back
+(D683-D685), which the ESP32-C3's ROM boots on Espressif's QEMU.
+`platform/riscv` and `platform/riscv/hazard3` hold the core's CPU
+operations (D687). The Pico 2's port on its Hazard3 cores, at
+`rv32imac`, takes its interrupts through Xh3irq and counts its telemetry
+with an `amoadd.w` (D710), and is checked by an oracle of its own,
+[`board.py`](../environments/boards/rp2350_hazard3/README.md) (D711-D713).
+Its cold-boot record enters the cores' RISC-V mode from power-on; its
+repeated RAM records load and resume SRAM without flash programming or
+a ROM reset. Both modes take TIMER0's, DMA's and a forced USBCTRL
+interrupt through the meinext dispatch, number all seven telemetry
+frames with `amoadd.w`, and echo 11,202 bytes in order with the counters read
+over SWD equal to the trace's. Its malformed-block control remains
+disabled. The ESP32-C3's and
+ESP32-C5's ports of the same application receive UART0 by interrupt through each chip's
+interrupt matrix, a vectored line on the C3 and a CLIC identity on the
+C5, hold it off by threshold while a 1 ms timer keeps interrupting, and
+run the level's atomics, stores and loads at `rv32imc` and an AMO and
+compare-exchanges at `rv32imac` (D720, D721). Their tools,
+[`esp32c3`](../environments/boards/esp32c3/README.md) and
+[`esp32c5`](../environments/boards/esp32c5/README.md), read `OUT.bin`
+apart from refine and the ROM's boot log, refuse an image whose checksum
+is wrong on the board, and check counters and cells over JTAG
+(D722-D727). A run of each is recorded, `record.json` beside its tool:
+booted from power-on, the ROM's log matching the image, a refused
+checksum, the echo, the indicator, both interrupts, the atomics, a ring
+overrun, a FIFO overflow under the threshold with the timer still
+running, and the counters and cells over JTAG.
+
+is a fact of a description: a Cortex-M7's
+`compiler.float_unit("fpv5-d16")`, which the STM32H753's has, builds
+hard-float at `armv7e-m` (D615). f32 and f64 arithmetic, negation,
+comparison and conversion are VFP instructions with no software helper,
+floats travel in s0-s15 under AAPCS32's VFP variant for C and Landin
+alike (D616, D617), reset grants the unit and handlers take its extended
+frames (D618), and a fibre's switch keeps d8-d15 and FPSCR (D620). An
+object built with a unit and one built without declare their float
+attributes as GCC's do, so the linker refuses to mix them in either
+order (D780). The convention's C half is measured against GCC on
+QEMU's `mps2-an500`. The whole runtime corpus also runs there, on a lane
+described in Landin source (D619).
+
+follows AAPCS32, `compiler.c_aapcs32`, at every level
+(D920): `layout(c)` records, C function types, `extern(c)` imports and
+`public extern(c)` definitions, in the base PCS without a float unit
+and in the VFP variant with one. `platform/c` gives ILP32 aliases with an
+unsigned plain `char` (D921). A variadic C call is refused, naming a
+fixed-arity C wrapper to import instead (D922). Records pass by value,
+split between registers and the stack, and return in r0 or the float
+registers as GCC's do, and `linker.library` links a C archive into the
+firmware (D923). The Cortex-M corpus executes C on QEMU: ABI fixtures'
+freestanding C peers, built by the pinned GCC with no C library and
+linked with the program, among them a hand-written peer that calls and is
+called with every scalar width, records of 3 to 32 bytes, a callback and
+C data, also linked by refine itself from archives, and the generated
+CMSIS NVIC and SysTick adapters, whose effects are read back from the
+registers (D985). A C peer of the other variant is refused before it
+links. Each fixture that does not run there is a refusal with its codes
+or a restriction its build is held to (D986). C on RV32 follows
+`ilp32`, `compiler.c_riscv_ilp32`, at both `rv32imc` and `rv32imac`
+(D677, D6320): `layout(c)` records, C function types, `extern(c)` imports
+and `public extern(c)` definitions, with soft-float integer transport,
+ILP32 `platform/c` aliases and unsigned plain `char`, archive linking via
+`linker.library` (D923), and variadic C calls refused as on Cortex-M
+(D922), executed against freestanding C peers on QEMU `sifive_e` and
+`esp32c3` (`abi/rv32-c-peer` and the shared ABI fixtures).
+
+follows windowed ILP32 on ESP32 and ESP32-S3
+(`compiler.c_xtensa_windowed_ilp32`, D903, D6321). It supports
+`layout(c)` records, fixed C function types, imports, exports and
+callbacks, with float values in integer carriers, ILP32 `platform/c`
+aliases and unsigned plain `char`. Static C archives use `linker.library`.
+A variadic routine needs a fixed-arity C wrapper. `abi/xtensa-c-peer`
+exercises both directions with the pinned GCC drivers on Espressif QEMU.
+
+is a fact of a description too: a Cortex-M7's
+`compiler.cache("armv7-m-l1", 32)` makes a cached profile, whose reset
+invalidates and enables the level 1 caches once memory is written and
+whose entry's return cleans and disables them, `compiler.feature.cache`
+and `compiler.cache_line` reading it (D971, D973). The STM32H753's cached
+profile is the one admitted (D974); on QEMU's `mps2-an500`, which models
+no cache, a lane run shows the order of every cache register write and
+nothing of a cache (D977).
+
+are learnt from their CMSIS-SVD files: `refine svd` reads a
+vendor's SVD, fetched by its hash, and a reviewed selection policy, and
+writes the register modules and the generated half of the device's
+description, its interrupts (D555-D559). It reads peripheral derivation,
+device-level property inheritance, alternate registers, an alternate of
+an array element held to that element's own address, elements of
+register arrays and fields with or without enumerations, and refuses
+clusters, field and peripheral arrays and derived registers by name
+(D703). What an SVD omits, overstates or says twice is refused at its
+element: a missing child, a number that wraps, two elements of a
+selected name, and a source or module name Landin reserves (D1062,
+D1063); a large file is read in time proportional to its size. A policy may name a RISC-V description's core, move a register
+or add a peripheral the SVD lacks, each correction with its source, and
+on the ESP cores the SVD's interrupts become a module of interrupt-matrix
+sources rather than slots (D700, D701, D704, D705). The RP2040 and RP2350
+fixtures are regenerated byte for byte and held to pico-sdk's headers,
+the STM32H753's selection to ST's CMSIS header, and the ESP32-C3's and
+ESP32-C5's to ESP-IDF v6.1's headers and their TRMs (D702); RP2350's
+Hazard3 cores have a description of their own (D706). The two ESP
+descriptions are RAM-only images with a stage that stops the watchdogs
+before reset (D707, D708).
+
+is a checking-only target, which no backend emits.
 
 ### CPU feature levels
 
@@ -443,68 +453,69 @@ The README has [the commands in brief](../README.md#refine-in-brief),
   `--toolchain DRIVER` overrides the target's native compiler driver, and
   `--linker NAME` selects the native linker through that driver; `run`
   takes both too.
-- **Publishing outputs.** Generated artifacts use one
-  loss-preserving publication group (D907): exclusive private staging beside
-  each destination, verification before installation, and prior versions kept
-  through verification of the whole group, including an ESP image or Darwin
-  debug bundle. Unchanged files retain their original inode. Failure or
-  cancellation restores prior versions without overwriting a concurrent
-  change, or reports the retained recovery paths. A cleanup refusal says
-  which state the group ended in: published, with the replaced copy kept;
-  not published, with every output back and only this build's private files
-  kept; or a rollback that did not finish. It names only the recovery entries
-  it holds, and an ESP image as checked only when it was written and read
-  back. A build cancelled while it holds outputs reports no output fault;
-  refine's last line names the signal. A preparation refused for a resource
-  limit, such as the file-size limit, removes the workspace it made when it
-  captured nothing, and removing a tool's capture takes no further
-  descriptor; refine ignores SIGXFSZ, so that limit is a refusal and
-  never the signal's end (D1047).
-  An earlier retained publication is diagnosed before retrying; only a
-  directory the invoking user owns is read as one, and another user's is
-  passed over (D1049). Builds of different outputs into one directory run
-  at once, each waiting while another holds its workspace's lock (D1583).
-  A published file has the mode a fresh build gives it
-  under the umask, an unchanged file among them, and a replaced file's own
-  mode is not carried over (D1048). An output's directory may not be a
-  symbolic link, and an output replaces only a regular file; a refusal says
-  so in the rule's words (D1051). A name outside ASCII builds on every
-  filesystem, and one holding `~` or `:` only where refine recognises the
-  filesystem (D1052). `-o`, or `--output`, names
-  the file to write: an existing directory there is refused before anything
-  is compiled, with a file under it as the example. A path that cannot be
-  prepared is refused naming the option that gave it, `-o`,
-  `--build-report`, `--stage-report`, `--stack-report` or `--depfile`.
-  The group is not an atomic
-  snapshot for readers, and ordinary recovery is not power-loss durability.
-  Protected inputs include the source closure, response files, policies,
-  selected tools, supplied tool inputs and known resolved libraries; bindings
-  also records Clang's consumed headers. External dependency filenames do not
-  provide identities from the tool's read descriptors, and arbitrary wrappers
-  and implicit toolchain internals are outside that protection. Relative or
-  indirect file directives in assembly or linker scripts are refused: use
-  plain absolute file paths or a standalone assembly input or linker script.
-  The directive is found wherever its word stands, so an assembly input that
-  defines macros is refused with it (D1060), and each tool text input is
-  scanned once, within 4,096 inputs and 64 MiB a build (D1059).
-  A relative Clang dependency that escapes its private workspace is also
-  refused; use an absolute include path or a declared `--include-dir`.
-- **Cancelling a build.** An interrupt, termination or hangup ends a
-  command with `refine: cancelled by signal N` and status 128 plus the
-  number: at once when it holds nothing to recover, and at the next stage
-  boundary, the frontend's stages included, while it holds a tool, staged
-  outputs or a run directory (D1046). Holding something, it forwards
-  cancellation to its active tool's process group, allows bounded
-  shutdown, stops remaining ordinary group members and reaps its direct
-  child before recovering outputs.
-  Tools that escape their group or change credentials are outside that
-  supervision contract. A signal unanswered for ten seconds ends refine by
-  that signal, leaving its workspace as SIGKILL would. `refine lsp` begins
-  no such command, and a signal ends it by the signal's default action.
-  Inherited ignored signals stay ignored.
-  Tools are refused before spawning if ignored `SIGCHLD` or `SA_NOCLDWAIT`
-  would discard their exit status. Start refine with `SIGCHLD` at its default
-  disposition and `SA_NOCLDWAIT` clear; refine preserves the inherited policy.
+Publishing outputs uses one
+loss-preserving publication group (D907): exclusive private staging beside
+each destination, verification before installation, and prior versions kept
+through verification of the whole group, including an ESP image or Darwin
+debug bundle. Unchanged files retain their original inode. Failure or
+cancellation restores prior versions without overwriting a concurrent
+change, or reports the retained recovery paths. A cleanup refusal says
+which state the group ended in: published, with the replaced copy kept;
+not published, with every output back and only this build's private files
+kept; or a rollback that did not finish. It names only the recovery entries
+it holds, and an ESP image as checked only when it was written and read
+back. A build cancelled while it holds outputs reports no output fault;
+refine's last line names the signal. A preparation refused for a resource
+limit, such as the file-size limit, removes the workspace it made when it
+captured nothing, and removing a tool's capture takes no further
+descriptor; refine ignores SIGXFSZ, so that limit is a refusal and
+never the signal's end (D1047).
+An earlier retained publication is diagnosed before retrying; only a
+directory the invoking user owns is read as one, and another user's is
+passed over (D1049). Builds of different outputs into one directory run
+at once, each waiting while another holds its workspace's lock (D1583).
+A published file has the mode a fresh build gives it
+under the umask, an unchanged file among them, and a replaced file's own
+mode is not carried over (D1048). An output's directory may not be a
+symbolic link, and an output replaces only a regular file; a refusal says
+so in the rule's words (D1051). A name outside ASCII builds on every
+filesystem, and one holding `~` or `:` only where refine recognises the
+filesystem (D1052). `-o`, or `--output`, names
+the file to write: an existing directory there is refused before anything
+is compiled, with a file under it as the example. A path that cannot be
+prepared is refused naming the option that gave it, `-o`,
+`--build-report`, `--stage-report`, `--stack-report` or `--depfile`.
+The group is not an atomic
+snapshot for readers, and ordinary recovery is not power-loss durability.
+Protected inputs include the source closure, response files, policies,
+selected tools, supplied tool inputs and known resolved libraries; bindings
+also records Clang's consumed headers. External dependency filenames do not
+provide identities from the tool's read descriptors, and arbitrary wrappers
+and implicit toolchain internals are outside that protection. Relative or
+indirect file directives in assembly or linker scripts are refused: use
+plain absolute file paths or a standalone assembly input or linker script.
+The directive is found wherever its word stands, so an assembly input that
+defines macros is refused with it (D1060), and each tool text input is
+scanned once, within 4,096 inputs and 64 MiB a build (D1059).
+A relative Clang dependency that escapes its private workspace is also
+refused; use an absolute include path or a declared `--include-dir`.
+Cancelling a build. An interrupt, termination or hangup ends a
+command with `refine: cancelled by signal N` and status 128 plus the
+number: at once when it holds nothing to recover, and at the next stage
+boundary, the frontend's stages included, while it holds a tool, staged
+outputs or a run directory (D1046). Holding something, it forwards
+cancellation to its active tool's process group, allows bounded
+shutdown, stops remaining ordinary group members and reaps its direct
+child before recovering outputs.
+Tools that escape their group or change credentials are outside that
+supervision contract. A signal unanswered for ten seconds ends refine by
+that signal, leaving its workspace as SIGKILL would. `refine lsp` begins
+no such command, and a signal ends it by the signal's default action.
+Inherited ignored signals stay ignored.
+Tools are refused before spawning if ignored `SIGCHLD` or `SA_NOCLDWAIT`
+would discard their exit status. Start refine with `SIGCHLD` at its default
+disposition and `SA_NOCLDWAIT` clear; refine preserves the inherited policy.
+
 - `refine run program.ldn -- ARGUMENT ...` compiles into a new private
   directory under `TMPDIR` or `/tmp`, runs the program on this terminal with
   the arguments after `--` exactly, exits with its status, or with 128 and
@@ -1350,7 +1361,7 @@ module, and no `core` module is in an import cycle or reaches half of
   multiply dense binary32 matrices and resize RGBA8 images on Metal
   and Vulkan. Both accept padded rows. CPU defaults are unchanged.
   An optional [Metal binding](../examples/gpu/README.md#direct-metal-buffer-exchange)
-  fills a range of a native peer’s shared buffer on the same device and
+  fills a range of a native peer's shared buffer on the same device and
   waits for completion before the peer reads it.
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
