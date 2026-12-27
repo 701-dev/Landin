@@ -149,7 +149,7 @@ primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
         try push_id(p, try type_atom(p, at))
         if wrapped then
             _ = take(p, scanner.right_paren)
-            try complain(p, 101, opened, at)
+            try specific(p, 101, opened, at, bare_measure)
         end if
         id = try combine(p, mark, header_node(kind, at))
     elsif k == scanner.left_paren or k == scanner.left_bracket then

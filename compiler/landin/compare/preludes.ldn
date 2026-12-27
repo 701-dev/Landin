@@ -102,6 +102,12 @@ parse_one: (tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []
         program_at: parser.parsed = try parser.headers(seq, facts, names, faults[0..<stream.faults], store, part, declarations, issues)
         _ = try syntax.publish(store, count, program_at.built)
         reports = program_at.position.reports
+        if header == 65531 then
+            show_reports(issues[0..<reports])
+            reports = try parser.restated(snapshot_at.text, seq, faults[0..<stream.faults], store, program_at.built, issues, reports)
+            _ = putchar(68)
+            show_reports(issues[0..<reports])
+        end if
         return
     elsif header == 65534 and here.kind <> scanner.end_of_input then
         --  Test-only atom suffix for the prelude comparison.
@@ -167,24 +173,10 @@ parse_batch: (slots: []sources.record, data: []u8, lines: []usize, used: usize, 
         item: sources.snapshot = try sources.get(slots, data, lines, used, count + 1)
         reports: usize = try parse_one(tokens, spaces, faults, facts, declarations, item, names, store, count, issues, header)
         --  The next file may overwrite all stream and scratch buffers.
-        number(reports)
-        _ = putchar(10)
+        if header <> 65531 then
+            show_reports(issues[0..<reports])
+        end if
         mut i: usize = 0
-        while i < reports do
-            issue: parser.report = issues[i]
-            number(issue.code)
-            number(issue.first)
-            number(issue.limit)
-            if issue.until > issue.related then
-                number(1)
-                number(issue.related)
-                number(issue.until)
-            else
-                number(0)
-            end if
-            _ = putchar(10)
-            inc i
-        end while
         inc count
         mut tree_at: syntax.tree = try syntax.tree_of(store, count, count)
         if header == 65533 then
@@ -203,3 +195,24 @@ parse_batch: (slots: []sources.record, data: []u8, lines: []usize, used: usize, 
         end while
     end while
 end parse_batch
+
+show_reports: (issues: []parser.report) -> none =
+    number(lenof issues)
+    _ = putchar(10)
+    mut i: usize = 0
+    while i < lenof issues do
+        issue: parser.report = issues[i]
+        number(issue.code)
+        number(issue.first)
+        number(issue.limit)
+        if issue.until > issue.related then
+            number(1)
+            number(issue.related)
+            number(issue.until)
+        else
+            number(0)
+        end if
+        _ = putchar(10)
+        inc i
+    end while
+end show_reports

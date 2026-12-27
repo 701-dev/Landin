@@ -654,7 +654,7 @@ def compare(refine, reference, output):
     covered = {name for name, _ in required}
     extra = [(str(path).encode(), path.read_bytes())
              for path in sorted(FIXTURES.rglob("*.ldn")) if str(path).encode() not in covered]
-    for label, files in [("corpus", required), ("remaining", extra)]:
+    for label, files in [("recovery", recovery()), ("corpus", required), ("remaining", extra)]:
         digest_tree = hashlib.sha256()
         length_tree = 0
         for i, group in enumerate(modules_in_batches(files)):
@@ -662,7 +662,7 @@ def compare(refine, reference, output):
             data = b"\xff\xfb" + frame(group, wide=True)
             (output / f"{name}.in").write_bytes(data)
             expected = run([reference], output / f"{name}.ada", data)
-            if expected.count(b" PROGRAM [") != len(group):
+            if expected.count(b" PROGRAM [") != len(group) or expected.count(b"\nD ") != len(group):
                 raise ValueError(f"incomplete {name} reference")
             for tag, command in programs.items():
                 if label == "remaining" and tag.endswith("-python"):
@@ -676,8 +676,7 @@ def compare(refine, reference, output):
         print(label, len(files), "files", sum(len(t) for _, t in files), "source bytes",
               length_tree, "output bytes", digest_tree.hexdigest(), flush=True)
 
-    for name, prefix, group in [("recovery", b"\xff\xfc", recovery()),
-                                ("headers", b"\xff\xfc", headers()),
+    for name, prefix, group in [("headers", b"\xff\xfc", headers()),
                                 ("modules", b"\xff\xfc", modules()),
                                 ("body-files", b"\xff\xfc", body_files()),
                                 *((f"body-{n}", b"\xff\xfc", body_limits(n))

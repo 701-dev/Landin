@@ -192,7 +192,7 @@ call_recovery: (p: header_state, part: syntax.node) -> (item: syntax.node) ! syn
     if arm <> 0 and binds and peek(p, 2) == scanner.identifier and peek(p, 4) == scanner.kw_end and peek(p, 5) == scanner.kw_if then
         mut grouped: scanner.token = p.seq[p.c[0].index + 1]
         grouped.limit = p.seq[p.c[0].index + 3].limit
-        try complain(p, 110, grouped, at)
+        try specific(p, 110, grouped, at, grouped_fallback)
         return
     elsif arm <> 0 and not binds and peek(p, 1) <> scanner.kw_none then
         if arm_continues(p) then

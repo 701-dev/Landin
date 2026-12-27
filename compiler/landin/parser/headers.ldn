@@ -54,6 +54,22 @@ gap: (p: header_state) -> (at: scanner.token) =
     at.name = 0
 end gap
 
+--  A production with a precise replacement already knows what went
+--  wrong. Keep that reason for rendering and bypass speculative edits.
+public bare_measure: usize = 203
+public bind_with_colon_equal: usize = 204
+public grouped_fallback: usize = 205
+
+specific: (p: header_state, code: usize, at: scanner.token, owner: scanner.token, reason: usize) -> none ! syntax.no_room =
+    before: usize = p.c[0].reports
+    try complain(p, code, at, owner)
+    if p.c[0].reports > before then
+        mut issue: report = p.issues[before]
+        issue.reason = reason
+        p.issues[before] = issue
+    end if
+end specific
+
 complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token) -> none ! syntax.no_room =
     mut c: cursor = p.c[0]
     return when c.refused <> 0 or (c.reports > p.prior[0] and (code <> 104 or c.owner <> 0))

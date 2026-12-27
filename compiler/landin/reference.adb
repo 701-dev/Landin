@@ -1,6 +1,8 @@
 --  Test only. Use binary stdio so every byte survives the comparison.
 with Interfaces.C;
 with Landin.Diagnostics;
+with Landin.Diagnostics.Lexical;
+with Landin.Syntax.Repairs;
 with Landin.Layouts;
 with Landin.Machine;
 with Landin.Syntax.Dump;
@@ -273,6 +275,27 @@ procedure Reference is
          Number (Natural (Part.First));
          Number (Natural (Part.Last));
       end Location;
+
+      procedure Write_Reports (List : D.Diagnostic_List; Total : Natural);
+      procedure Write_Reports (List : D.Diagnostic_List; Total : Natural) is
+      begin
+         Number (Total);
+         Put (ASCII.LF);
+         for I in 1 .. Total loop
+            declare
+               Issue : constant D.Diagnostic := List.Get (I);
+               Code  : constant String := D.Code (Issue);
+            begin
+               Number (Natural'Value (Code (2 .. Code'Last)));
+               Location (D.Span_Of (D.Primary (Issue)));
+               Number (D.Label_Count (Issue));
+               for J in 1 .. D.Label_Count (Issue) loop
+                  Location (D.Span_Of (D.Nth_Label (Issue, J)));
+               end loop;
+               Put (ASCII.LF);
+            end;
+         end loop;
+      end Write_Reports;
    begin
       T.Lexer.Lex (Item, Names, Stream);
       for I in 1 .. T.Count (Stream) loop
@@ -335,22 +358,22 @@ procedure Reference is
          Number (Natural (Stop));
          Number (T.Token_Kind'Pos (T.Kind (Stream, Stop)));
          Location (T.Where (Stream, Stop));
-         Number (Reports);
-         Put (ASCII.LF);
-         for I in 1 .. Reports loop
+         Write_Reports (Report, Reports);
+         if Header = 65_531 then
             declare
-               Issue : constant D.Diagnostic := Report.Get (I);
-               Code  : constant String := D.Code (Issue);
+               Found : D.Diagnostic_List;
             begin
-               Number (Natural'Value (Code (2 .. Code'Last)));
-               Location (D.Span_Of (D.Primary (Issue)));
-               Number (D.Label_Count (Issue));
-               for J in 1 .. D.Label_Count (Issue) loop
-                  Location (D.Span_Of (D.Nth_Label (Issue, J)));
+               D.Lexical.Report (Stream, Found);
+               for I in 1 .. Reports loop
+                  Found.Append (Report.Get (I));
                end loop;
-               Put (ASCII.LF);
+               if Found.Has_Errors then
+                  Found := X.Repairs.Restated (Item, Parsed, Found);
+               end if;
+               Put ('D');
+               Write_Reports (Found, Found.Count);
             end;
-         end loop;
+         end if;
          if Header in 65_531 .. 65_532 then
             --  These properties and filtered runs are absent from Dump.
             for Id in X.Node_Id'(1) .. X.Last_Node (Parsed) loop
