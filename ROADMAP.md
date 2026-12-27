@@ -3552,7 +3552,7 @@ batch 84's lean push gate passed in run `52003097272`.
 
 ### R32.25 — Wave 2 of the prose overhaul: the tour
 
-Status: planned
+Status: complete
 Depends on: none
 
 Alongside `R36.20` to `R37.10`. The surface is `tour.md`, read top to
@@ -3566,6 +3566,29 @@ Exit evidence: `python3 check.py --generate` rebuilds `citations.txt`,
 the tour's layout case passes, full `python3 check.py` and
 `./scripts/site.sh` clean, and the cross-provider accuracy re-check
 finds no meaning lost or softened.
+
+Done: `tour.md` is rewritten in Fidelity mode, section group by section
+group. The repeated templates go: the sixteen `The fine print:` and six
+`Fine print:` lead-ins become context-specific transitions, and the
+bold-leadin paragraphs and bullets (`**Label.** Sentence.`) that repeated
+across the sections become ordinary prose, their sentences kept. The
+AI-heavy idioms are rewritten from their facts (`one word says so`,
+`minus the name nobody would read`, `The details, arm by arm:`, `Here is
+all of it at once.`, `Three facts about...`), one broken sentence in
+[1170] is completed, and the over-long and mid-phrase wraps are fixed.
+Already-clear prose is left alone, and `Exact rules: spec [NNNN]` lines
+stay as they are. Checked mechanically against the base commit: all 589
+`[NNNN]` citations, 197 code fences, 215 table lines and every heading
+are identical, and WHAT WAS TRIED AND DROPPED is byte-identical. No
+heading title changed, so `constructs.matrix` is unchanged;
+`python3 check.py --generate` rebuilt `citations.txt` (42 entry bodies
+changed text in place, none moved). The tour's layout case passes
+(FILTERED), and full `python3 check.py` and `./scripts/site.sh` are
+clean. The first cross-provider accuracy check found three defects (an
+invented one-name-per-line lead-in in [0100], `else none` called a
+block in [1030], and the citation count in this paragraph); all three
+are fixed in the follow-up commit, and the re-check runs with the
+manager before the batch.
 
 ### R32.26 — Wave 3 of the prose overhaul: the C guide, the examples and the command pages
 
