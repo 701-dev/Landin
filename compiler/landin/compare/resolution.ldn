@@ -1,0 +1,76 @@
+import compiler/landin/resolution
+import compiler/landin/syntax
+
+--  A refusal publishes no counts. Reuse the same storage afterwards.
+resolve_count: (store: syntax.forest, files: usize, data: resolution.table) -> (scopes: usize) ! syntax.no_room | syntax.invalid_tree | resolution.unsupported =
+    n: resolution.counts = try resolution.module_names(store, files, data)
+    scopes = n.scopes
+end resolve_count
+
+show_names: (store: syntax.forest, files: usize) -> none ! bad_input | syntax.invalid_tree =
+    mut scopes: [4096]resolution.scope = zeroed
+    mut decls: [4096]resolution.declaration = zeroed
+    mut facts: [4096]resolution.meaning = zeroed
+    mut issues: [4096]resolution.report = zeroed
+    short: resolution.table = (scopes: scopes[0..<1], declarations: decls, nodes: facts, reports: issues)
+    refused: usize = (resolve_count(store, files, short) else 0)
+    fail bad_input when refused <> 0
+    data: resolution.table = (scopes: scopes, declarations: decls, nodes: facts, reports: issues)
+    n := resolution.module_names(store, files, data) else begin
+        fail bad_input
+    end
+    number(n.scopes)
+    number(n.declarations)
+    number(n.reports)
+    _ = putchar(10)
+    mut i: usize = 0
+    while i < n.scopes do
+        number(scopes[i].kind)
+        number(scopes[i].parent)
+        _ = putchar(10)
+        inc i
+    end while
+    i = 0
+    while i < n.declarations do
+        d: resolution.declaration = decls[i]
+        number(d.source)
+        number(d.node)
+        number(d.inside)
+        number(d.exported)
+        _ = putchar(10)
+        inc i
+    end while
+    mut source: usize = 1
+    while source <= files do
+        t: syntax.tree = try syntax.tree_of(store, files, source)
+        i = 0
+        while i < t.nodes do
+            fact: resolution.meaning = facts[t.start + i]
+            number(fact.declared)
+            number(fact.opened)
+            number(fact.bound)
+            number(fact.deferred)
+            _ = putchar(10)
+            inc i
+        end while
+        inc source
+    end while
+    i = 0
+    while i < n.reports do
+        issue: resolution.report = issues[i]
+        number(issue.code)
+        number(issue.source)
+        number(issue.first)
+        number(issue.limit)
+        if issue.earlier <> 0 then
+            first: resolution.declaration = decls[issue.earlier - 1]
+            tree_at: syntax.tree = try syntax.tree_of(store, files, first.source)
+            node: syntax.node = try syntax.element(store, tree_at, first.node)
+            number(first.source)
+            number(node.anchor)
+            number(node.after)
+        end if
+        _ = putchar(10)
+        inc i
+    end while
+end show_names

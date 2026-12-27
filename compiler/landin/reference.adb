@@ -1,5 +1,10 @@
 --  Test only. Use binary stdio so every byte survives the comparison.
 with Interfaces.C;
+with Landin.Resolution;
+with Landin.Stages.Syntax;
+with Landin.Stages.Configuration;
+with Landin.Stages.Resolution;
+with Landin.Targets;
 with Landin.Diagnostics;
 with Landin.Diagnostics.Lexical;
 with Landin.Diagnostics.Text;
@@ -285,8 +290,109 @@ procedure Reference is
       end loop;
    end Catalogue;
 
+   --  Run the actual stage over in-memory sources on each target.
+   procedure Resolve (Facts : Landin.Targets.Target_Facts);
+   procedure Resolve (Facts : Landin.Targets.Target_Facts) is
+      package P renames Landin.Stages;
+      package R renames Landin.Resolution;
+      package D renames Landin.Diagnostics;
+      package X renames Landin.Syntax;
+      use type R.Verdict;
+      Work : P.Compilation := P.Create (Facts);
+      Parser : P.Syntax.Instance;
+      Config : P.Configuration.Instance;
+      Resolver : P.Resolution.Instance;
+      Outcome : P.Stage_Outcome;
+
+      procedure Site (Item : D.Label);
+      procedure Site (Item : D.Label) is
+      begin
+         Number (Natural (D.Source_Of (Item)));
+         Number (Natural (D.Span_Of (Item).First));
+         Number (Natural (D.Span_Of (Item).Last));
+      end Site;
+   begin
+      for I in 1 .. Sources.Count loop
+         declare
+            Item : constant S.Snapshot := Sources.Get (Sources.Nth (I));
+            Id : constant S.Source_Id :=
+              P.Add_Source (Work, S.Name (Item), S.Text (Item));
+         begin
+            if Natural (Id) /= I then
+               raise Program_Error;
+            end if;
+         end;
+      end loop;
+      Parser.Run (Work, Outcome);
+      Config.Run (Work, Outcome);
+      if P.Failed (Work) then
+         raise Program_Error with P.Rendered_Report (Work);
+      end if;
+      Resolver.Run (Work, Outcome);
+      declare
+         Data : R.Table renames P.Meanings (Work).all;
+         Issues : constant D.Diagnostic_List := P.Report (Work);
+      begin
+         Number (Data.Scope_Count);
+         Number (Data.Declaration_Count);
+         Number (Issues.Count);
+         Put (ASCII.LF);
+         for I in 1 .. Data.Scope_Count loop
+            declare
+               Id : constant R.Scope_Id := R.Scope_Id (I);
+            begin
+               Number (R.Scope_Sort'Pos (Data.Sort_Of (Id)));
+               Number (Natural (Data.Enclosing (Id)));
+               Put (ASCII.LF);
+            end;
+         end loop;
+         for I in 1 .. Data.Declaration_Count loop
+            declare
+               Id : constant R.Declaration_Id := R.Declaration_Id (I);
+            begin
+               Number (Natural (Data.Source_Of (Id)));
+               Number (Natural (Data.Node_Of (Id)));
+               Number (Natural (Data.Scope_Of (Id)));
+               Number (Boolean'Pos (Data.Is_Public (Id)));
+               Put (ASCII.LF);
+            end;
+         end loop;
+         for I in 1 .. Sources.Count loop
+            declare
+               Source : constant S.Source_Id := Sources.Nth (I);
+               Tree : X.Tree renames
+                 X.Forest.Tree_Of (P.Trees (Work).all, Source).all;
+            begin
+               for Node in X.Node_Id'(1) .. X.Last_Node (Tree) loop
+                  Number (Natural (Data.Declaration_At (Source, Node)));
+                  Number (Natural (Data.Scope_At (Tree, Node)));
+                  Number (if Data.Verdict_Of (Tree, Node) = R.Bound
+                          then Natural (Data.Bound_To (Tree, Node))
+                          else 0);
+                  Number (Natural (Data.Unresolved_In (Tree, Node)));
+                  Put (ASCII.LF);
+               end loop;
+            end;
+         end loop;
+         for I in 1 .. Issues.Count loop
+            declare
+               Issue : constant D.Diagnostic := Issues.Get (I);
+               Code : constant String := D.Code (Issue);
+            begin
+               Number (Natural'Value (Code (2 .. Code'Last)));
+               Site (D.Primary (Issue));
+               for J in 1 .. D.Label_Count (Issue) loop
+                  Site (D.Nth_Label (Issue, J));
+               end loop;
+               Put (ASCII.LF);
+            end;
+         end loop;
+      end;
+   end Resolve;
+
    Header : constant Natural := Size;
-   Count  : constant Natural := (if Header >= 65_531 then Size else Header);
+   Count  : constant Natural :=
+     (if Header >= 65_531 or Header = 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    --  Use Leading independently of the parser's linear spacing pass.
@@ -620,7 +726,11 @@ begin
          end if;
       end;
    end loop;
-   if Header = 65_535 then
+   if Header = 65_529 then
+      Resolve (Landin.Targets.Linux_X86_64);
+      Resolve (Landin.Targets.RV32);
+      return;
+   elsif Header = 65_535 then
       Trees;
       return;
    elsif Header in 65_531 .. 65_534 then

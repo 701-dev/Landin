@@ -160,15 +160,13 @@ def translate(root, arch):
     seen = set()
     output = [RUNTIME]
     numeric_records = set()
-    symbols = RESERVED.copy()
+    modules = RESERVED.copy()
 
     def word_record(kind, file):
         return kind and (kind in numeric_records or
                          f'{file.parent.name}.{kind}' in numeric_records)
 
-    # Each module publishes qualified names, but routine bodies still
-    # share one Python global scope. Refuse collisions in this subset.
-    def declare(name):
+    def declare(symbols, name):
         if name in symbols:
             raise ValueError(f'duplicate bootstrap symbol {name}')
         symbols.add(name)
@@ -199,6 +197,8 @@ def translate(root, arch):
                     all_words &= s.endswith(': usize')
 
         exports = []
+        body = []
+        symbols = RESERVED.copy()
         for file in files:
             print(arch, file, file.stat().st_size, file=sys.stderr)
             for number, line in enumerate(file.read_text().splitlines(), 1):
@@ -213,19 +213,27 @@ def translate(root, arch):
                 if PROBE not in output:
                     output.append(PROBE)
             else:
-                lower(file, exports)
-        if path != root and exports:
-            declare(path.name)
+                lower(file, exports, symbols, body)
+        # Keep each module's definitions together in one lexical scope.
+        # A routine can refer to a sibling file's private definitions even
+        # when another module declares a record or routine of the same name.
+        if path == root:
+            output.extend(body)
+        elif exports:
+            declare(modules, path.name)
             names = ', '.join(f'{name}={name}' for name in exports)
-            output.append(f'{path.name} = SimpleNamespace({names})')
+            output.append('def _module():')
+            output.extend('    ' + line for line in body)
+            output.append(f'    return SimpleNamespace({names})')
+            output.append(f'{path.name} = _module()')
 
-    def lower(file, exports):
+    def lower(file, exports, symbols, body):
         blocks = []
         structs = {}
         result = None
         types = {}
         def emit(s):
-            output.append('    ' * len(blocks) + s)
+            body.append('    ' * len(blocks) + s)
 
         for number, line in enumerate(file.read_text().splitlines(), 1):
             s = line.strip().removeprefix('public ')
@@ -256,7 +264,7 @@ def translate(root, arch):
                         result = None
                 elif s.endswith(': type = struct'):
                     name = s.split(':')[0]
-                    declare(name)
+                    declare(symbols, name)
                     structs[name] = []
                     blocks.append(name)
                 elif blocks and blocks[-1] in structs:
@@ -269,7 +277,7 @@ def translate(root, arch):
                         r'(\w+): \((.*?)\) -> (?:none|'
                         r'\((\w+): ((?:\[\])?[\w.]+)(?: from \w+(?:, \w+)*)?\))(?: ! [\w. |]+)? =', s):
                     name, args, result, kind = m.groups()
-                    declare(name)
+                    declare(symbols, name)
                     if result:
                         local(result)
                     types = {result: kind}
@@ -312,7 +320,7 @@ def translate(root, arch):
                     lhs, rhs = s.removeprefix('mut ').split(' = ', 1)
                     lhs, _, kind = lhs.partition(': ')
                     if not blocks:
-                        declare(lhs)
+                        declare(symbols, lhs)
                     elif kind:
                         local(lhs)
                     if kind:

@@ -1,0 +1,178 @@
+import compiler/landin/syntax
+
+enter: (w: walk, t: syntax.tree, id: usize, parent: usize, kind: usize) -> (inside: usize) ! syntax.no_room =
+    inside = try open_scope(w, parent, kind)
+    mut fact: meaning = w.data.nodes[t.start + id - 1]
+    fact.opened = inside
+    w.data.nodes[t.start + id - 1] = fact
+end enter
+
+--  A block's first slot is its final value. A conditional binding
+--  shares this block but its initializer and type see the parent.
+body: (w: walk, t: syntax.tree, id: usize, parent: usize, test: usize) -> none ! syntax.no_room | syntax.invalid_tree | unsupported =
+    if test <> 0 then
+        condition: syntax.node = try syntax.element(w.store, t, test)
+        if condition.kind <> syntax.k_binding then
+            try resolve(w, t, test, parent)
+        end if
+    end if
+    inside: usize = try enter(w, t, id, parent, block)
+    if test <> 0 then
+        guard: syntax.node = try syntax.element(w.store, t, test)
+        if guard.kind == syntax.k_binding then
+            try resolve(w, t, try syntax.slot(w.store, t, test, 2), parent)
+            try declare_one(w, t, test, inside)
+            try resolve(w, t, try syntax.slot(w.store, t, test, 1), parent)
+        end if
+    end if
+    item: syntax.node = try syntax.element(w.store, t, id)
+    mut i: usize = 2
+    while i <= item.slots do
+        statement: usize = try syntax.slot(w.store, t, id, i)
+        part: syntax.node = try syntax.element(w.store, t, statement)
+        if part.kind == syntax.k_binding then
+            try resolve(w, t, try syntax.slot(w.store, t, statement, 2), inside)
+            try resolve(w, t, try syntax.slot(w.store, t, statement, 1), inside)
+            try declare_one(w, t, statement, inside)
+        else
+            try resolve(w, t, statement, inside)
+        end if
+        inc i
+    end while
+    try resolve(w, t, try syntax.slot(w.store, t, id, 1), inside)
+end body
+
+resolve: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! syntax.no_room | syntax.invalid_tree | unsupported =
+    return when id == 0
+    item: syntax.node = try syntax.element(w.store, t, id)
+    k: usize = item.kind
+    if k == syntax.k_name_reference or k == syntax.k_type_reference then
+        mut fact: meaning = zeroed
+        fact.bound = visible(w.data, inside, item.name)
+        if fact.bound == 0 then
+            if k == syntax.k_type_reference then
+                fact.deferred = inside
+            else
+                try problem(w, t, item, 201, 0)
+            end if
+        end if
+        w.data.nodes[t.start + id - 1] = fact
+        return
+    end if
+    if k == syntax.k_block then
+        try body(w, t, id, inside, 0)
+        return
+    end if
+    if k == syntax.k_if_arm or k == syntax.k_while_statement then
+        test: usize = try syntax.slot(w.store, t, id, 1)
+        try body(w, t, try syntax.slot(w.store, t, id, 2), inside, test)
+        return
+    end if
+    --  Only descend generically where all children use the same scope.
+    --  Reject other productions at this boundary, even in dead arms.
+    mut first: usize = 1
+    if k == syntax.k_if_statement then
+        first = 2
+    elsif k == syntax.k_parameter or k == syntax.k_named_return then
+        return when item.shares <> 0
+    elsif k == syntax.k_type_declaration then
+        fail unsupported when item.slots <> 1
+    else
+        ordinary: bool = k >= syntax.k_assignment and k <= syntax.k_continue_statement
+        expression: bool = k >= syntax.k_element_index and k <= syntax.k_logical_or
+        types: bool = k == syntax.k_type_name or k == syntax.k_array_type or k == syntax.k_slice_type or k == syntax.k_pointer_type
+        fail unsupported when not ordinary and not expression and not types and k <> syntax.k_loop_statement and k <> syntax.k_bare_block and k <> syntax.k_binding
+    end if
+    mut i: usize = first
+    while i <= item.slots do
+        try resolve(w, t, try syntax.slot(w.store, t, id, i), inside)
+        inc i
+    end while
+    if k == syntax.k_if_statement then
+        try resolve(w, t, try syntax.slot(w.store, t, id, 1), inside)
+    end if
+end resolve
+
+--  Function slots are returns, errors, body, then parameters. Collect
+--  the complete signature before looking up any type in it.
+routine: (w: walk, t: syntax.tree, id: usize, parent: usize) -> none ! syntax.no_room | syntax.invalid_tree | unsupported =
+    item: syntax.node = try syntax.element(w.store, t, id)
+    inside: usize = try enter(w, t, id, parent, signature)
+    returns_at: usize = try syntax.slot(w.store, t, id, 1)
+    fail unsupported when try syntax.slot(w.store, t, id, 2) <> 0
+    mut phase: usize = 0
+    while phase < 2 do
+        mut i: usize = 4
+        while i <= item.slots do
+            param: usize = try syntax.slot(w.store, t, id, i)
+            part: syntax.node = try syntax.element(w.store, t, param)
+            fail unsupported when part.kind <> syntax.k_parameter
+            if phase == 0 then
+                try declare_one(w, t, param, inside)
+            else
+                try resolve(w, t, param, inside)
+            end if
+            inc i
+        end while
+        if returns_at <> 0 then
+            results: syntax.node = try syntax.element(w.store, t, returns_at)
+            i = 1
+            while i <= results.slots do
+                result: usize = try syntax.slot(w.store, t, returns_at, i)
+                if phase == 0 then
+                    try declare_one(w, t, result, inside)
+                else
+                    try resolve(w, t, result, inside)
+                end if
+                inc i
+            end while
+        end if
+        inc phase
+    end while
+    try resolve(w, t, try syntax.slot(w.store, t, id, 3), inside)
+end routine
+
+--  One import-free module, in source order. The caller owns all buffers.
+--  Publish only the returned counts. A retry rebuilds every used slot.
+public module_names: (store: syntax.forest, files: usize, data: table) -> (n: counts) ! syntax.no_room | syntax.invalid_tree | unsupported =
+    mut used: [1]counts = zeroed
+    w: walk = (store: store, data: data, used: used[0..<1])
+    root: usize = try open_scope(w, 0, program)
+    shared: usize = try open_scope(w, root, module_scope)
+    mut phase: usize = 0
+    while phase < 2 do
+        mut source: usize = 1
+        while source <= files do
+            t: syntax.tree = try syntax.tree_of(store, files, source)
+            top: syntax.node = try syntax.element(store, t, t.nodes)
+            fail unsupported when t.imports <> 0
+            if phase == 0 then
+                _ = try open_scope(w, shared, file_imports)
+                fail syntax.no_room when t.start + t.nodes > lenof data.nodes
+                mut at: usize = t.start
+                empty: meaning = zeroed
+                while at < t.start + t.nodes do
+                    data.nodes[at] = empty
+                    inc at
+                end while
+            end if
+            mut i: usize = 1
+            while i <= top.slots do
+                id: usize = try syntax.slot(store, t, t.nodes, i)
+                item: syntax.node = try syntax.element(store, t, id)
+                if phase == 0 then
+                    fail unsupported when item.kind <> syntax.k_binding and item.kind <> syntax.k_function_declaration and item.kind <> syntax.k_type_declaration
+                    try declare_one(w, t, id, shared)
+                elsif item.kind == syntax.k_function_declaration then
+                    try routine(w, t, id, shared + source)
+                else
+                    try resolve(w, t, id, shared + source)
+                end if
+                inc i
+            end while
+            inc source
+        end while
+        inc phase
+    end while
+    n = used[0]
+end module_names
