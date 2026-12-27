@@ -5216,14 +5216,14 @@ package body Landin.Stages.Checking is
             (Ty.Storage_Size (Held, Facts))));
 
       function Module_Count
-        (Of_Tree : Syn.Tree; Node : Syn.Node_Id; Value : out Ty.Folded)
+        (Of_Tree : Syn.Tree; Node : Syn.Node_Id; Value : out Ty.Integer_Value)
          return Count_Outcome;
       function Module_Binding_Count
-        (Means : Res.Declaration_Id; Value : out Ty.Folded)
+        (Means : Res.Declaration_Id; Value : out Ty.Integer_Value)
          return Count_Outcome;
 
       function Module_Binding_Count
-        (Means : Res.Declaration_Id; Value : out Ty.Folded)
+        (Means : Res.Declaration_Id; Value : out Ty.Integer_Value)
          return Count_Outcome
       is
          Their_Tree : constant not null access constant Syn.Tree :=
@@ -5236,7 +5236,7 @@ package body Landin.Stages.Checking is
            Syn.Value_Of (Their_Tree.all, Declaration);
          Outcome : Count_Outcome;
       begin
-         Value := 0;
+         Value := (0, False);
          if Counting.Contains (Means) then
             return Count_Faulty;
          elsif Syn.Is_Mutable (Their_Tree.all, Declaration)
@@ -5251,18 +5251,28 @@ package body Landin.Stages.Checking is
             Outcome := Count_Outside;
          else
             Outcome := Module_Count (Their_Tree.all, Image, Value);
+            --  A valid wide integer can still exceed the count range.
+            --  Leave an invalid initializer to its own type check.
+            if Outcome = Count_Admitted
+              and then Value.Absolute > Ty.Pattern (Ty.Magnitude'Last)
+              and then Written /= Syn.No_Node
+              and then not Holds_Integer
+                (Value, Type_At (Their_Tree.all, Written))
+            then
+               Outcome := Count_Faulty;
+            end if;
          end if;
          Counting.Delete (Means);
          return Outcome;
       end Module_Binding_Count;
 
       function Module_Count
-        (Of_Tree : Syn.Tree; Node : Syn.Node_Id; Value : out Ty.Folded)
+        (Of_Tree : Syn.Tree; Node : Syn.Node_Id; Value : out Ty.Integer_Value)
          return Count_Outcome
       is
          Kind : constant Syn.Node_Kind := Syn.Kind (Of_Tree, Node);
       begin
-         Value := 0;
+         Value := (0, False);
          if not Syn.Is_Sound (Of_Tree, Node) then
             return Count_Faulty;
          end if;
@@ -5270,9 +5280,10 @@ package body Landin.Stages.Checking is
            (Configurations (Context).all, Syn.Source_Of (Of_Tree), Node)
          is
             when Landin.Configuration.Integer_Fact =>
-               Value := Landin.Configuration.Fact_Value
-                 (Configurations (Context).all, Syn.Source_Of (Of_Tree),
-                  Node);
+               Value.Absolute := Ty.Pattern
+                 (Landin.Configuration.Fact_Value
+                    (Configurations (Context).all, Syn.Source_Of (Of_Tree),
+                     Node));
                return Count_Admitted;
             when Landin.Configuration.Bool_Fact =>
                return Count_Outside;
@@ -5287,15 +5298,14 @@ package body Landin.Stages.Checking is
                   Text : constant String := Landin.Source.Slice
                     (Source (Context, Syn.Source_Of (Of_Tree)),
                      Syn.Digit_Span (Of_Tree, Node));
-                  Held : Ty.Magnitude;
                   Overflowed : Boolean;
                begin
-                  Ty.Evaluate
-                    (Text, Syn.Base (Of_Tree, Node), Held, Overflowed);
+                  Ty.Evaluate_Wide
+                    (Text, Syn.Base (Of_Tree, Node), Value.Absolute,
+                     Overflowed);
                   if Overflowed then
                      return Count_Faulty;
                   end if;
-                  Value := Ty.Folded (Held);
                   return Count_Admitted;
                end;
             when Syn.Name_Reference | Syn.Member_Selection =>
@@ -5315,18 +5325,21 @@ package body Landin.Stages.Checking is
                   Outcome : constant Count_Outcome := Module_Count
                     (Of_Tree, Syn.Operand_Of (Of_Tree, Node), Value);
                begin
-                  Value := -Value;
+                  if Value.Absolute /= 0 then
+                     Value.Negative := not Value.Negative;
+                  end if;
                   return Outcome;
                end;
             when Syn.Add | Syn.Subtract | Syn.Multiply | Syn.Divide
                | Syn.Remainder =>
                declare
-                  Left, Right : Ty.Folded;
+                  Left, Right : Ty.Integer_Value;
                   Left_Outcome : constant Count_Outcome := Module_Count
                     (Of_Tree, Syn.Left_Of (Of_Tree, Node), Left);
                   Right_Outcome : constant Count_Outcome := Module_Count
                     (Of_Tree, Syn.Right_Of (Of_Tree, Node), Right);
-                  Fits : Boolean;
+                  Status : Ty.Arithmetic_Status;
+                  use type Ty.Arithmetic_Status;
                begin
                   if Left_Outcome = Count_Outside
                     or else Right_Outcome = Count_Outside
@@ -5337,29 +5350,17 @@ package body Landin.Stages.Checking is
                   then
                      return Count_Faulty;
                   end if;
-                  Fits :=
-                    (case Kind is
-                       when Syn.Add =>
-                         (if Right > 0 then Left <= Ty.Folded'Last - Right
-                          else Left >= Ty.Folded'First - Right),
-                       when Syn.Subtract =>
-                         (if Right > 0 then Left >= Ty.Folded'First + Right
-                          else Left <= Ty.Folded'Last + Right),
-                       when Syn.Multiply =>
-                         Left = 0
-                         or else abs Right <= Ty.Folded'Last / abs Left,
-                       when others => Right /= 0);
-                  if not Fits then
-                     return Count_Faulty;
-                  end if;
-                  Value :=
-                    (case Kind is
-                       when Syn.Add => Left + Right,
-                       when Syn.Subtract => Left - Right,
-                       when Syn.Multiply => Left * Right,
-                       when Syn.Divide => Left / Right,
-                       when others => Left rem Right);
-                  return Count_Admitted;
+                  Ty.Calculate
+                    (Left, Right,
+                     (case Kind is
+                         when Syn.Add => Ty.Add,
+                         when Syn.Subtract => Ty.Subtract,
+                         when Syn.Multiply => Ty.Multiply,
+                         when Syn.Divide => Ty.Divide,
+                         when others => Ty.Remainder),
+                     Value, Status);
+                  return (if Status = Ty.Exact then Count_Admitted
+                          else Count_Faulty);
                end;
             when Syn.Size_Of | Syn.Align_Of =>
                --  D1321/D1340: a scalar's size and alignment are known for
@@ -5372,7 +5373,7 @@ package body Landin.Stages.Checking is
                   if Held not in Ty.Scalar_Name then
                      return Count_Outside;
                   end if;
-                  Value := Scalar_Measure (Kind, Held);
+                  Value.Absolute := Ty.Pattern (Scalar_Measure (Kind, Held));
                   return Count_Admitted;
                end;
             when others =>
@@ -5661,7 +5662,7 @@ package body Landin.Stages.Checking is
             declare
                Means : constant Res.Declaration_Id :=
                  Res.Bound_To (Meanings.all, Of_Tree, Written);
-               Count : Ty.Folded;
+               Count : Ty.Integer_Value;
             begin
                if Syn.Is_Mutable
                  (Tree_For (Res.Source_Of (Meanings.all, Means)).all,
@@ -5674,9 +5675,14 @@ package body Landin.Stages.Checking is
                end if;
                case Module_Binding_Count (Means, Count) is
                   when Count_Admitted =>
+                     if Count.Absolute > Ty.Pattern (Ty.Magnitude'Last) then
+                        Report_Overflow (Written);
+                        return 0;
+                     end if;
                      Valid := True;
                      Known := True;
-                     return Count;
+                     return (if Count.Negative then -Ty.Folded (Count.Absolute)
+                             else Ty.Folded (Count.Absolute));
                   when Count_Faulty =>
                      return 0;
                   when Count_Outside =>
