@@ -5196,11 +5196,12 @@ surprises.
 Done: The [frontend comparison](roadmap/inputs/frontend.md#diagnostics-and-frontend-parity)
 matches Ada on all 162 catalogue entries and 2,033 required files,
 including rendered diagnostics. The parser now offers the missing edit
-and suppresses the extra report in `SR-4950`. Calls leave stray suffixes for recovery and
-damaged annotations preserve declaration boundaries. The translator
-keeps quoted `else` in messages. Both parsers reported errors in all
-506 differing comparisons in the wider audit (SR-4960). Ada still runs
-every stage.
+and suppresses the extra report in `SR-4950`. A struct's bare `end`
+leaves the next declaration intact. Calls leave stray suffixes for
+recovery. Damaged link annotations preserve following atoms and routines.
+The translator keeps quoted `else` in messages. SR-4960 tracks differences
+on damaged input and SR-4961 an Ada failure on a misplaced import.
+Ada still runs every stage.
 
 ### R37.15 — Token cursor and import prelude
 

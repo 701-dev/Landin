@@ -683,11 +683,12 @@ Hashes cover each group's Ada output in batch order from the repository root.
 
 ## Diagnostics and frontend parity
 
-At `6135f9325`, run the [comparison above](#repeat-from-the-repository-root).
+At `46742217a`, run the [comparison above](#repeat-from-the-repository-root).
 The two-byte tag 65,530 requests the [catalogue](../../compiler/landin/diagnostics/catalogue.ldn).
-The generator reads the Ada table. The test asks each implementation for
-codes 0 through 9,999, skipping unknown codes. It compares all 162 rows,
-including retired codes, their reporting constraints and rule text.
+The generator reads the Ada table. Both programs list known codes
+from 1 through 9,999. Landin also probes zero as an unknown code.
+The comparison covers all 162 rows, including retired codes, their
+reporting constraints and rule text.
 Run `python3 compiler/landin/vocabulary.py` after changing the Ada table.
 
 The parser records which production reported an error. For example, a
@@ -707,7 +708,7 @@ Both Python translations and both Linux binaries compare the scanner's
 coordinates, spacing and interned spellings. The [table checks](#scanning-and-interning)
 exercise growth and reuse. All four programs also agree with Ada on the
 wide frames for the 2,033 required files, 75 recovery probes, 28 damaged
-declarations and line breaks and 24 further audit inputs. The binaries
+declarations and line breaks and 33 further audit inputs. The binaries
 also agree on 1,463 prefixes and 1,760 remaining fixture files.
 
 The [audit inputs](../../compiler/landin/compare.py) reuse one path with
@@ -720,7 +721,15 @@ third error at the end of the name. A call statement followed by `[2]`
 on the same line leaves the suffix for an error statement. The dumps
 also check the extent of a match arm before `[b]: keep(v)`, the block
 around `g(1)` followed by `(2) else 3` and the next declaration after
-an unfinished alternative.
+an unfinished alternative. After a duplicate attribute in `link(keep, keep)`,
+both parsers keep the following `ok: atom` as an atom declaration.
+
+Review found that a struct ending in a bare `end` could consume the
+first name of the next declaration and report a mismatched closer.
+The parser now uses the same lookahead as a routine at its closing
+`end`. The comparison checks `other := 1` on the same line, after a
+newline and after a comment, as well as a conformance beginning with
+`other is` and a genuinely mismatched closer.
 
 A separate x86-64 run repeated the [twelve samples](#parsing-and-recovery)
 at `2a52b386888d` and after these changes. The first two columns of
@@ -735,8 +744,15 @@ can recur across seeds.
 
 The 435 differences before rendering are a subset of the original 491.
 In 71 further comparisons only the text differs. Both parsers emitted
-errors in all 506 comparisons. No silent difference surfaced in the
-audit.
+errors in all 506 comparisons.
+
+Five further samples from review used mutation seeds 101–103 and
+deletion seeds 104–105. Seed 102 exposed the bare `end` problem.
+After the fix, 7,499 of the 7,500 buffers produced both outputs.
+They differed 215 times, always with errors on both sides. On the
+remaining input, a late import after a damaged prelude, the Ada
+reference failed a postcondition before rendering. The same defect
+also stops `refine check` ([SR-4961](../register/SR-4961.md)).
 
 A separate check varied nine call and assignment forms, three separators
 and sixteen continuations before a following statement and routine. Of
