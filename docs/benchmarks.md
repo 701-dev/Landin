@@ -238,9 +238,10 @@ and Cortex-X925
 with reverse-complement
 [re-timed](../compiler/tests/measure/benchmarks-runs/2026-12-10-arm64/reverse-complement/report.md)).
 
-The 12 December 2026 run (`18f2ee254`) gave a geometric mean of 1.34
-times C on CCX33 and 1.30 on Cortex-X925. The 19 December 2026 run
-(`97f8cef03`) gave 1.23 on CCX33
+The 12 December 2026 run (`18f2ee254`) was a two-machine ten-program
+run, giving a geometric mean of 1.34 times C on CCX33 and 1.30 on
+Cortex-X925. The 19 December 2026 run (`97f8cef03`) was also a two-machine
+ten-program run, giving 1.23 on CCX33
 ([x86-64](../compiler/tests/measure/benchmarks-runs/2026-12-19-x86-64/report.md))
 and 1.15 on Cortex-X925
 ([arm64](../compiler/tests/measure/benchmarks-runs/2026-12-19-arm64/report.md)).
@@ -358,7 +359,7 @@ follow-up tables (including the 20 November `0.2.10` comparison and the
 25 November `binary-trees` zone switch); the October build-host
 compile-time and peak-memory tables (including unoptimized
 `--optimize none` / `-O0` builds); and Zig, which appeared in the October
-five-program tables via translated ports before the Benchmarks Game
-stopped carrying it and Zig was removed from the pinned environment.
+five-program tables via translated ports. The Benchmarks Game no longer
+carries Zig, and Zig was removed from the pinned environment.
 
 Those historical tables remain in the repository's git history.

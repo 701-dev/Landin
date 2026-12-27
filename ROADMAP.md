@@ -3648,14 +3648,17 @@ a table and its count-reading bullets became prose; the benchmarks page's
 "What separates them" bullets, its eight-entry "Earlier runs"
 bold-leadin wall and its "Earlier measurements" bullets all became prose
 paragraphs; the crypto page's judge-sorts bold-leadin bullets became
-prose and its five curly apostrophes became straight; wrap defects were
+prose and its six curly apostrophes became straight; wrap defects were
 fixed across all nine pages and an orphaned fragment on the crypto page
 was rejoined to its paragraph. Clear prose was left alone. Every ABI
 table, target rule, measured figure, benchmark oracle, target list,
 stated limit, code block, identifier and `[NNNN]` citation stays exact
 and verbatim. Full `python3 check.py` and `./scripts/site.sh` pass clean.
-The cross-provider accuracy check on the diff runs with the manager
-before the batch.
+The cross-provider accuracy check found three factual items — the
+ten-program scope of the 12 and 19 December benchmark runs, the Zig
+chronology in the earlier-measurements note, and the curly-apostrophe
+count — all repaired in a follow-up commit on this branch. The
+cross-provider accuracy re-check runs with the manager before the batch.
 
 ### R32.28 — Wave 5 of the prose overhaul: the library, diagnostics and capabilities pages
 
