@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.20 — Semantic analysis and verified IR.**
+**Next roadmap item: R37.21 — Configuration, modules and imports (planned).**
 
 ## Questions, bugs and ideas
 

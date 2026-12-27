@@ -77,7 +77,7 @@ completes); each may run beside anything and is never the next
 item.
 
 ```text
-Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.30, R37.40, R38, R39, R40, R41
+Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.40, R38, R39, R40, R41
 Continuous: R16.87 onward, R22.110 onward, R29.50 onward, R32.20 onward
 ```
 
@@ -2966,7 +2966,7 @@ provisioned key. Under Q-1510 the RFC 4231 test key was burned into
 `BLOCK_KEY5` of the rig's ESP32-S3, C3 and C5 after a `--virt` dry run.
 Their dedicated HMAC engines matched the RFC tag and software through
 slot 5, and refused slot 0. The run stays outside the board gate,
-because other rigs lack the key. SR-4644 waits for R37.20, and SR-4645
+because other rigs lack the key. R37.20 settled `SR-4644`. SR-4645 waits
 for R37.30. Candidate gate run 51577887338 passed.
 
 ### R29.160 — Curve25519 in wider limbs
@@ -5291,24 +5291,151 @@ Ada still runs every stage. R37.13 takes full recovery and repairs.
 
 ### R37.20 — Semantic analysis and verified IR
 
-Status: active
+Status: complete
 Depends on: R37.14
 
-Port resolution, typing, origins, evidence, lowering and verification.
-Take SR-4644, the direct unsigned byte reversal that fails in lowering.
-Keep target layout separate from host layout, preserve fake host tests and
-sort emitted IR items and symbols by stable definition identity rather than
-hash order.
+Begin the semantic port with lexical resolution across the files of
+one module. Take `SR-4644`, the direct unsigned byte reversal that fails
+in lowering. Split the remaining work at the measured comparison
+boundaries before porting the checker and IR.
+
+Exit evidence: compare scopes, declaration identities, bound and
+deferred references and ordered diagnostic sites against Ada. Audit
+shadowing, forward references, duplicates and block boundaries. Run
+the direct conditional byte reversal on RV32.
+
+Done: The [scope comparison](roadmap/inputs/semantics.md) matched Ada
+on 57 modules and 1,263 nodes. Separate translated module scopes removed
+a collision between the parser and resolver. The Ada checker now
+reaches the imported scalar provider of `u32.reverse_bytes`. Both
+conditional arms passed on RV32, settling `SR-4644`. R37.21 through
+R37.29 carry the remaining comparisons. Ada still runs every stage.
+
+### R37.21 — Configuration, modules and imports
+
+Status: planned
+Depends on: R37.20
+
+Build module selection and configuration over the Landin source and
+syntax tables. Resolve active declarations, options, imports, aliases,
+privacy and tool namespaces. Keep host effects behind the fake host
+interface and derive target facts from the selected target.
+
+Exit evidence: compare graphs, active nodes, identities and diagnostics
+with Ada on multiple roots, sibling files, cycles, denied imports,
+conflicting options and branches that differ between target widths.
+Include the fake filesystem cases.
+
+### R37.22 — Complete name resolution and application matching
+
+Status: planned
+Depends on: R37.21
+
+Complete the scope walk for generics, concepts, patterns, loops, nested
+routines, recovery, return sources and projections. Resolve qualified
+names and classify calls, conversions and constructions.
+
+Exit evidence: compare all resolution tables, refusals, suggestions and
+fixes against Ada across accepted and rejected fixtures. Audit shadowing
+across file and block boundaries, ambiguous labels and repeated uses
+of refused imports. Check stable ordering after table growth.
+
+### R37.23 — Types, layout and constant evaluation
+
+Status: planned
+Depends on: R37.22
+
+Build type identities and signatures, aliases, recursive types, aggregate
+layout and folding. Keep target byte counts and alignment independent
+of the host. Measure and subdivide the checker before large ports.
+
+Exit evidence: compare normalized types, sizes, offsets, folded values
+and diagnostics on 32-bit and 64-bit targets. Audit recursive aliases,
+overflow, packed fields and C layout against Ada.
+
+### R37.24 — Expression and routine checking
+
+Status: planned
+Depends on: R37.23
+
+Port inference, contextual typing, conversions, calls, assignments,
+control flow and routine checking. Preserve the boundaries between
+checking declarations and checking reached bodies.
+
+Exit evidence: compare typed expressions, calls, inferred bindings and
+ordered refusals with Ada. Include adversarial literal boundaries,
+ambiguous constructions, cycles and unreachable imported bodies.
+
+### R37.25 — Generic instances and evidence
+
+Status: planned
+Depends on: R37.24
+
+Port deduction, constraints, conformance registration, provider selection,
+specialized views and erased dispatch. Close the instance and error-set
+worklists together. Include direct calls through type names.
+
+Exit evidence: compare instance keys, selected providers, evidence
+tables and failures with Ada. Audit conflicting and missing providers,
+recursive deduction and the imported scalar byte reversal.
+
+### R37.26 — Flow, origins and escape checks
+
+Status: planned
+Depends on: R37.25
+
+Complete definite assignment, failure and cleanup flow, origin tracking,
+reference permissions and escape analysis. Preserve the fake host tests.
+
+Exit evidence: compare acceptance, inferred effects, origin sets and
+diagnostics across the checker corpus. Audit aliases, returned slices,
+held arguments, switch points, recovery and escapes against Ada.
+
+### R37.27 — IR construction and scalar lowering
+
+Status: planned
+Depends on: R37.26
+
+Build the IR tables and lower scalar expressions, places, calls and
+branches. Sort emitted items and symbols by stable definition identity.
+Measure further lowering boundaries before extending this subset.
+
+Exit evidence: compare the IR and behaviour of scalar programs with Ada
+on both target widths. Audit evaluation order, traps, branches, source
+attribution and deterministic output under changes in table capacity.
+
+### R37.28 — Complete lowering
+
+Status: planned
+Depends on: R37.27
+
+Lower aggregates, references, instances, evidence, erased calls, errors,
+cleanup, foreign interfaces, target operations and all remaining forms.
+Keep layout target-specific and definition order stable.
+
+Exit evidence: compare lowered programs and diagnostic sites against
+Ada across target widths. Audit overlapping places, recovery and cleanup
+edges, indirect calls and target-specific layouts.
+
+### R37.29 — IR verification and semantic parity
+
+Status: planned
+Depends on: R37.28
+
+Port the verifier. Exercise the entire semantic path from the source
+snapshot to the verified program, including the independent fake host
+and malformed IR tests. Retain the Ada comparison path.
 
 Exit evidence: compare accepted and rejected programs, diagnostics and
 verified IR behaviour across target widths. Rejected IR stays rejected.
-Include a targeted adversarial audit of resolution, typing, origin/escape
-checks and lowering edge cases against the Ada reference.
+Repeat the adversarial audits of resolution, typing, origin and escape
+checks and lowering against Ada. Account for every difference before
+backend work starts.
 
 ### R37.30 — Native backends, tools and test infrastructure
 
 Status: planned
-Depends on: R37.20
+Depends on: R37.29
 
 Port optimization, all emitters, linking, the driver, project and editor
 commands. Preserve each supported host and target, including WebAssembly,
