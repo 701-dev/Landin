@@ -120,10 +120,12 @@ def expression(text):
     # All divisions here have nonnegative operands. Slice endpoints are
     # checked explicitly because Python would silently truncate a slice.
     if '"' in text:
-        # Only direct string arguments in this slice. Keep their contents
+        # Only literal byte slices and direct string arguments. Keep contents
         # out of the operator and identifier rewrites below.
         text = text.removeprefix('try ')
         node = ast.parse(text, mode='eval')
+        if isinstance(node.body, ast.Constant) and isinstance(node.body.value, str):
+            return repr(node.body.value.encode())
         if not isinstance(node.body, ast.Call):
             raise ValueError('string outside call')
         for part in node.body.args:

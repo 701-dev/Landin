@@ -10,15 +10,16 @@ resolve_count: (store: syntax.forest, files: usize, names: scanning.table, data:
 end resolve_count
 
 show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none ! bad_input | syntax.invalid_tree | scanning.absent =
+    mut imports: [4096]resolution.binding = zeroed
     mut edits: [4096]resolution.edit = zeroed
     mut scopes: [4096]resolution.scope = zeroed
     mut decls: [4096]resolution.declaration = zeroed
     mut facts: [4096]resolution.meaning = zeroed
     mut issues: [4096]modules.issue = zeroed
-    short: resolution.table = (edits: edits[0..<4096], scopes: scopes[0..<1], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096], imports: [])
+    short: resolution.table = (edits: edits[0..<4096], scopes: scopes[0..<1], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096], imports: imports[0..<4096])
     refused: usize = (resolve_count(store, files, names, short) else 0)
     fail bad_input when refused <> 0
-    data: resolution.table = (edits: edits[0..<4096], scopes: scopes[0..<4096], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096], imports: [])
+    data: resolution.table = (edits: edits[0..<4096], scopes: scopes[0..<4096], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: issues[0..<4096], imports: imports[0..<4096])
     n := resolution.module_names(store, files, names, data) else begin
         fail bad_input
     end
@@ -26,7 +27,7 @@ show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none 
     --  node meanings, including references and scopes, in the same arrays.
     if n.declarations > 0 then
         stop: usize = n.declarations - 1
-        tight: resolution.table = (edits: edits[0..<4096], scopes: scopes[0..<4096], declarations: decls[0..<stop], nodes: facts[0..<4096], reports: issues[0..<4096], imports: [])
+        tight: resolution.table = (edits: edits[0..<4096], scopes: scopes[0..<4096], declarations: decls[0..<stop], nodes: facts[0..<4096], reports: issues[0..<4096], imports: imports[0..<4096])
         partial: usize = (resolve_count(store, files, names, tight) else 0)
         fail bad_input when partial <> 0
         retry_count: usize = (resolve_count(store, files, names, data) else 0)

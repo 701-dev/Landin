@@ -65,10 +65,23 @@ qualified: (w: walk, t: syntax.tree, id: usize, inside: usize, prefix: usize) ->
         decl: declaration = w.data.declarations[lexical - 1]
         return when w.data.scopes[decl.inside - 1].kind <> module_scope
     end if
+    handled = true
+    if here(w.data, b.target + 1, item.name) == 0 and not refused_option(w, b.target, item.name) then
+        if try other_arm(w, b.target, item.name) then
+            try problem(w, t, item, 201, 0)
+            return
+        end if
+        path: usize = w.g.units[b.target - 1].logical
+        row: usize = retired(spelled(w, path), spelled(w, item.name))
+        if row <> 0 then
+            try problem(w, t, item, 696, 0)
+            try retired_fixes(w, t, id, b.target, row)
+            return
+        end if
+    end if
     mut fact: meaning = zeroed
     fact.bound = try member_of(w, t, item, b.target)
     w.data.nodes[t.start + id - 1] = fact
-    handled = true
 end qualified
 
 bind_one: (w: walk, t: syntax.tree, id: usize, target: usize) -> none ! syntax.no_room | syntax.invalid_tree =
@@ -78,7 +91,9 @@ bind_one: (w: walk, t: syntax.tree, id: usize, target: usize) -> none ! syntax.n
     fresh.source = t.source
     fresh.name = item.name
     fresh.node = id
-    if reserved(w, item.name) then
+    if target == 0 then
+        fresh.refused = 1
+    elsif reserved(w, item.name) then
         try problem(w, t, item, 203, 0)
         return
     elsif try conflict(w, t, item, false) then
@@ -106,7 +121,22 @@ bind_file: (w: walk, t: syntax.tree) -> none ! syntax.no_room | syntax.invalid_t
     while i <= t.imports do
         id: usize = try syntax.slot(w.store, t, t.nodes, i)
         item: syntax.node = try syntax.element(w.store, t, id)
-        target: usize = w.g.nodes[t.start + id - 1].target
+        mut target: usize = 0
+        if lenof w.g.nodes == 0 then
+            --  Named files without roots refuse each introduced name.
+            --  A single tool namespace is the one rootless exception.
+            head: syntax.node = try syntax.element(w.store, t, try child(w, t, id, 1))
+            mut tool: bool = reserved(w, head.name)
+            if item.slots > 1 then
+                second: syntax.node = try syntax.element(w.store, t, try child(w, t, id, 2))
+                tool = tool and second.kind <> syntax.k_import_segment
+            end if
+            if not tool then
+                try modules.report(w.g, 6, t.source, item, 0, item)
+            end if
+        else
+            target = w.g.nodes[t.start + id - 1].target
+        end if
         mut j: usize = 1
         mut selected: bool = false
         while j <= item.slots do
@@ -126,3 +156,30 @@ bind_file: (w: walk, t: syntax.tree) -> none ! syntax.no_room | syntax.invalid_t
         inc i
     end while
 end bind_file
+
+--  A public member hidden by configuration is unavailable on this
+--  target. Do not propose spelling changes to it.
+other_arm: (w: walk, target: usize, name: usize) -> (found: bool) ! syntax.invalid_tree =
+    found = false
+    mut source: usize = 1
+    while source <= w.g.used[0].files do
+        if owner_of(w, source) == target then
+            t: syntax.tree = try syntax.tree_of(w.store, w.g.used[0].files, source)
+            mut i: usize = 0
+            while i < t.nodes do
+                arm: syntax.node = w.store.items[t.start + i]
+                if arm.kind == syntax.k_fixed_arm then
+                    mut j: usize = 2
+                    while j <= arm.slots do
+                        decl: syntax.node = try syntax.element(w.store, t, try child(w, t, i + 1, j))
+                        found = decl.name == name and decl.exported <> 0
+                        return when found
+                        inc j
+                    end while
+                end if
+                inc i
+            end while
+        end if
+        inc source
+    end while
+end other_arm

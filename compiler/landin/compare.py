@@ -763,12 +763,12 @@ f: (x: u32) -> (r: u32) =
 end f
 """.encode())]
 
-
     # This framing reports resolution outcomes. A fixture rejected by the
     # checker can still supply an accepted resolution table.
     for category, fixtures in (
         # Static binders, concept entries, conformance mappings.
         ("positive", (
+            "caller-parameters", "shared-names-in-lists",
             "generic-routine-formals", "generic-structural-deduction",
             "concepts-and-conformances", "multiple-named-generic-nominal-results",
             # Payload scopes and application kinds, including type actuals,
@@ -842,6 +842,18 @@ f: (items: []u8, item: u8) -> none =
     _ = index
 end f
 """)]
+
+    # Static labels win even on a duplicate declaration. Unknown labels
+    # keep their expression view, and caller slots consume no positionals.
+    yield [(b"ambiguous.ldn", b"""
+apply: (t: type, caller here: i32, t: i32, fixed size: usize) -> none =
+end apply
+run: () -> none =
+    apply(1, t: u32, size: 2, bad: unknown)
+end run
+""")]
+    yield [(b"rootless.ldn", b"import absent as gone\na := gone.x + gone.x\n")]
+    yield [(b"rootless-selected.ldn", b"import absent(one, two)\na := one + two + one\n")]
 
     # Many definitions, block scopes and diagnostics in discovery order.
     # Run both source orders while keeping the forest under 4096 nodes.
@@ -1016,7 +1028,6 @@ def projects():
         for path in sorted((FIXTURES / group).glob("r430-*/main.ldn")):
             yield path.parent.name, host(path.read_text())
 
-
     # Qualified calls, types and construction, selected identities, private
     # names, and name suggestions/fixes at qualified and sibling-file uses.
     for name, main in (
@@ -1037,8 +1048,8 @@ def projects():
                 files[key] = path.read_text()
         yield "resolution-" + directory.name, host(files.pop("entry/main.ldn"), files)
 
-    # In one file the qualifier chooses the file's import even though the
-    # bare spelling resolves to a parameter. A sibling has a different import
+    # A local hides the qualifier as well as the module value.
+    # A sibling has a different import
     # with the same spelling. A third file has only the module's value.
     yield "resolution-cross-file-shadow", host("""
 import first as shared
@@ -1069,11 +1080,34 @@ fourth: () -> (result: i32) = hidden + absent end fourth
     })
 
 
+    yield "resolution-already-whole", host("import lib\nimport lib(value) -- redundant\nx := value\n", lib)
+    yield "resolution-unavailable", host("import lib\nx := lib.value\n", {
+        "root/lib/m.ldn": "fixed if false then\npublic value := 1\nend if\npublic values := 2\n"})
+    yield "resolution-qualified", host("import lib as m\nx := m.make(t: i32, v: m.leaf(n: 2))\n", {
+        "root/lib/a.ldn": "public make: (t: type, v: t) -> (r: t) = v end make\n",
+        "root/lib/b.ldn": "public tree: type = struct\nkind: variant\nleaf: (n: i32)\nend kind\nend tree\n"})
+    # Exercise every member rewrite, including intentionally manual repairs.
+    for tag, path, body in (
+        ("rename", "mem", "x := mem.free(1)"),
+        ("swap", "mem", "x := mem.transfer_prefix(11, 22, 3)"),
+        ("moved", "map", "x := map.missing\ny := map.missing"),
+        ("manual", "map", "x := map.end_of_entries"),
+        ("leaves", "tree", "x := try tree.count_leaves(a, b)"),
+        ("compiler", "args", "x := args.words(1)\ny := lenof args.words(2)"),
+        ("union", "io", "f: () -> none ! io.no_argument | io.no_variable = end f"),
+    ):
+        yield "resolution-retired-" + tag, host(f"import core/{path}\n{body}\n",
+                                              {f"std/core/{path}/lib.ldn": value}, library="std")
+
+
 def compare_projects(reference, programs, output):
     digest = hashlib.sha256()
     stages = [0, 0, 0]
     modules = files = issues = nodes = inactive = edges = 0
     controls = {
+        "resolution-repeated-refused-import": [696, 202, 201],
+        "resolution-cross-file-shadow": [], "resolution-qualified": [],
+        "resolution-unavailable": [201], "resolution-already-whole": [696],
         "retired": [696, 696, 696, 6], "no-library": [6], "present": [],
         "empty": [532], "denied": [7], "denied-child": [7], "read": [3],
         "missing": [6, 6], "library": [16], "alias-dir": [], "fifo": [],
@@ -1107,6 +1141,10 @@ def compare_projects(reference, programs, output):
                 at += 1 + scopes + decls
             codes = [int(line.split()[0]) for line in lines[at:]]
             wanted = controls.get(name)
+            if name.startswith("resolution-") and stage != 2:
+                raise ValueError(f"{key}: did not reach resolution")
+            if name.startswith("resolution-retired-") and 696 not in codes:
+                raise ValueError(f"{key}: did not diagnose a removed member")
             if width == 64:
                 wanted = {"hosted-io": [], "range": [], "platform-riscv-timer": [15]}.get(name, wanted)
             if len(codes) != reports or (wanted is not None and codes != wanted):
@@ -1132,6 +1170,8 @@ def compare_projects(reference, programs, output):
 
 
 def compare(refine, reference, output, resolution_only=False, projects_only=False):
+    if vocabulary.REMOVED.read_text() != vocabulary.members():
+        raise ValueError("stale removed members, run python3 compiler/landin/vocabulary.py")
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
         raise ValueError("stale scanner vocabulary, run python3 compiler/landin/vocabulary.py")
     if vocabulary.KINDS.read_text() != vocabulary.syntax_kinds():

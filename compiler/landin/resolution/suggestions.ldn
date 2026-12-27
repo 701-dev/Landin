@@ -109,6 +109,16 @@ end case_prefix
 suggest: (w: walk, t: syntax.tree, item: syntax.node, inside: usize, target: usize) -> none ! syntax.no_room | syntax.invalid_tree =
     written: []u8 = spelled(w, item.name)
     return when lenof written == 0
+    if target == 0 then
+        mut i: usize = 0
+        while i < t.nodes do
+            call: syntax.node = w.store.items[t.start + i]
+            if call.kind == syntax.k_call or call.kind == syntax.k_labeled_application then
+                return when call.continued_end <> 0 and call.continued <= item.first and call.limit >= item.limit
+            end if
+            inc i
+        end while
+    end if
     prefix: usize = case_prefix(w, t.source, inside, item.name)
     if prefix <> 0 then
         try offer(w, t, item, prefix, item.name)
@@ -116,6 +126,17 @@ suggest: (w: walk, t: syntax.tree, item: syntax.node, inside: usize, target: usi
     end if
     if target == 0 then
         return when try wanted_import(w, t, item)
+        n: usize = lenof written
+        if n > 7 and lenof w.g.units <> 0 then
+            owner_id: usize = owner_of(w, t.source)
+            path: usize = w.g.units[owner_id - 1].logical
+            start: usize = n - 7
+            linux: bool = modules.same(spelled(w, path), "platform/linux")
+            if linux then
+                suffix: []u8 = written[start..<n]
+                return when modules.same(suffix, "_number")
+            end if
+        end if
     end if
     return when lenof written == 1
     mut kept: [3]respelling = zeroed

@@ -62,6 +62,7 @@ end table
 
 walk: type = struct
     names: scanning.table
+    bytes: []u8
     store: syntax.forest
     data: table
     g: modules.graph

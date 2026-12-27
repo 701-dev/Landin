@@ -87,7 +87,7 @@ resolve_project: (r: modules.request) -> none ! syntax.invalid_tree | scanning.a
         try show_project(r, data, used)
         return
     end if
-    done := resolution.project_names(r.store, r.names, data, r.g, r.options) else begin
+    done := resolution.project_names(r.store, r.names, data, r.g, r.options, r.bytes) else begin
         fail bad_input
     end
     try show_project(r, data, done)

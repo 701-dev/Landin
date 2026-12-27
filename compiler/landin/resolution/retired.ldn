@@ -1,0 +1,237 @@
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  A file adds each successor import once. Node order is postorder,
+--  so compare source offsets and keep the first node on a tie.
+first_needing: (w: walk, t: syntax.tree, wanted: []u8) -> (best: usize) ! syntax.invalid_tree =
+    best = 0
+    mut i: usize = 1
+    while i <= t.nodes do
+        item: syntax.node = try syntax.element(w.store, t, i)
+        if item.kind == syntax.k_member_selection then
+            base: syntax.node = try syntax.element(w.store, t, try child(w, t, i, 1))
+            if base.kind == syntax.k_name_reference or base.kind == syntax.k_type_reference or base.kind == syntax.k_concept_reference then
+                b: binding = imported(w.data, w.used[0], t.source, base.name)
+                if b.target <> 0 then
+                    path: []u8 = spelled(w, w.g.units[b.target - 1].logical)
+                    row: usize = retired(path, spelled(w, item.name))
+                    if row <> 0 and modules.same(replacement_path(row), wanted) then
+                        if best == 0 or item.first < w.store.items[t.start + best - 1].first then
+                            best = i
+                        end if
+                    end if
+                end if
+            end if
+        end if
+        inc i
+    end while
+end first_needing
+
+--  An existing successor anywhere in the union wins. Of several
+--  retired names for it only the earliest will be renamed.
+same_successor: (w: walk, t: syntax.tree, id: usize, row: usize, earlier: bool) -> (yes: bool) ! syntax.invalid_tree =
+    yes = false
+    item: syntax.node = try syntax.element(w.store, t, id)
+    return when item.kind <> syntax.k_member_selection
+    base: syntax.node = try syntax.element(w.store, t, try child(w, t, id, 1))
+    return when base.kind <> syntax.k_name_reference and base.kind <> syntax.k_type_reference
+    b: binding = imported(w.data, w.used[0], t.source, base.name)
+    return when b.target == 0
+    path: []u8 = spelled(w, w.g.units[b.target - 1].logical)
+    return when lenof path == 0
+    name: []u8 = spelled(w, item.name)
+    other: usize = retired(path, name)
+    if other == 0 then
+        yes = modules.same(path, replacement_path(row)) and modules.same(name, replacement_name(row))
+    elsif earlier and rewrite(other) == 1 then
+        yes = modules.same(replacement_path(other), replacement_path(row)) and modules.same(replacement_name(other), replacement_name(row))
+    end if
+end same_successor
+
+drop_duplicate: (w: walk, t: syntax.tree, id: usize, row: usize, parent: usize, site: syntax.node) -> (done: bool) ! syntax.no_room | syntax.invalid_tree =
+    done = false
+    group: syntax.node = try syntax.element(w.store, t, parent)
+    return when group.slots < 2
+    mut mine: usize = 0
+    mut i: usize = 1
+    while i <= group.slots do
+        if try child(w, t, parent, i) == id then
+            mine = i
+        end if
+        inc i
+    end while
+    return when mine == 0
+    i = 1
+    while i <= group.slots do
+        other: usize = try child(w, t, parent, i)
+        if i <> mine and try same_successor(w, t, other, row, i < mine) then
+            mut first: usize = site.first
+            mut limit: usize = site.limit
+            if mine > 1 then
+                prior: syntax.node = try syntax.element(w.store, t, try child(w, t, parent, mine - 1))
+                first = prior.limit
+            else
+                following: syntax.node = try syntax.element(w.store, t, try child(w, t, parent, 2))
+                limit = following.first
+            end if
+            try library_edit(w, t, site, first, limit, [])
+            done = true
+            return
+        end if
+        inc i
+    end while
+end drop_duplicate
+
+--  lenof accepts the bare compiler member. Elsewhere preserve the
+--  old routine's byte result by converting the text of the whole call.
+compiler_repair: (w: walk, t: syntax.tree, site: syntax.node, row: usize, call_id: usize, invocation: syntax.node) -> none ! syntax.no_room | syntax.invalid_tree =
+    above: usize = try syntax.enclosing(w.store, t, call_id)
+    bare: bool = above <> 0 and w.store.items[t.start + above - 1].kind == syntax.k_len_of
+    mut scratch: [256]u8 = zeroed
+    buf: []mut u8 = scratch[0..<256]
+    mut n: usize = 0
+    if not bare then
+        n = try copy_part(buf, n, "[]u8(")
+    end if
+    n = try copy_part(buf, n, "compiler.")
+    n = try copy_part(buf, n, replacement_name(row))
+    try library_edit(w, t, site, site.first, site.limit, buf[0..<n])
+    if not bare then
+        try library_edit(w, t, site, invocation.limit, invocation.limit, ")")
+    end if
+end compiler_repair
+
+insert_successor: (w: walk, t: syntax.tree, site: syntax.node, at: usize, wanted: []u8) -> none ! syntax.no_room | syntax.invalid_tree =
+    mut scratch: [1024]u8 = zeroed
+    buf: []mut u8 = scratch[0..<1024]
+    buf[0] = 10
+    mut n: usize = try copy_part(buf, 1, "import ")
+    n = try copy_part(buf, n, wanted)
+    try library_edit(w, t, site, at, at, buf[0..<n])
+end insert_successor
+
+--  Only a direct try with two arguments can be replaced as a unit.
+--  Preserve all the source between the arguments, including comments.
+leaves_repair: (w: walk, t: syntax.tree, site: syntax.node, row: usize, call_id: usize, invocation: syntax.node, bound: []u8) -> none ! syntax.no_room | syntax.invalid_tree =
+    tried: usize = try syntax.enclosing(w.store, t, call_id)
+    return when tried == 0
+    outer: syntax.node = try syntax.element(w.store, t, tried)
+    return when outer.kind <> syntax.k_try_expression or outer.limit <> invocation.limit
+    return when try child(w, t, tried, 1) <> call_id
+    left: syntax.node = try syntax.element(w.store, t, try child(w, t, call_id, 2))
+    right: syntax.node = try syntax.element(w.store, t, try child(w, t, call_id, 3))
+    offset: usize = w.g.files[t.source - 1].first
+    first: usize = offset + left.first
+    limit: usize = offset + right.limit
+    fail syntax.invalid_tree when first > limit or limit > lenof w.bytes
+    mut scratch: [65536]u8 = zeroed
+    buf: []mut u8 = scratch[0..<65536]
+    mut n: usize = try copy_part(buf, 0, bound)
+    n = try copy_part(buf, n, ".")
+    n = try copy_part(buf, n, replacement_name(row))
+    n = try copy_part(buf, n, "(try ")
+    n = try copy_part(buf, n, bound)
+    n = try copy_part(buf, n, ".get(")
+    n = try copy_part(buf, n, w.bytes[first..<limit])
+    n = try copy_part(buf, n, "))")
+    try library_edit(w, t, site, outer.first, outer.limit, buf[0..<n])
+end leaves_repair
+
+swap_arguments: (w: walk, t: syntax.tree, site: syntax.node, call_id: usize) -> none ! syntax.no_room | syntax.invalid_tree =
+    left: syntax.node = try syntax.element(w.store, t, try child(w, t, call_id, 2))
+    right: syntax.node = try syntax.element(w.store, t, try child(w, t, call_id, 3))
+    offset: usize = w.g.files[t.source - 1].first
+    a: usize = offset + left.first
+    b: usize = offset + left.limit
+    c: usize = offset + right.first
+    d: usize = offset + right.limit
+    fail syntax.invalid_tree when a > b or c > d or b > lenof w.bytes or d > lenof w.bytes
+    try library_edit(w, t, site, left.first, left.limit, w.bytes[c..<d])
+    try library_edit(w, t, site, right.first, right.limit, w.bytes[a..<b])
+end swap_arguments
+
+retired_fixes: (w: walk, t: syntax.tree, id: usize, target: usize, row: usize) -> none ! syntax.no_room | syntax.invalid_tree =
+    how: usize = rewrite(row)
+    return when how == 2
+    site: syntax.node = try syntax.element(w.store, t, id)
+    parent: usize = try syntax.enclosing(w.store, t, id)
+    mut invocation: syntax.node = zeroed
+    if parent <> 0 then
+        enclosing_node: syntax.node = try syntax.element(w.store, t, parent)
+        if enclosing_node.kind == syntax.k_call or enclosing_node.kind == syntax.k_labeled_application then
+            if try child(w, t, parent, 1) == id then
+                invocation = enclosing_node
+            end if
+        elsif how == 1 and enclosing_node.kind == syntax.k_atom_union_type then
+            return when try drop_duplicate(w, t, id, row, parent, site)
+        end if
+    end if
+
+    --  Check the call shape before committing any prefix or import.
+    if how == 3 then
+        if invocation.kind == syntax.k_call then
+            try compiler_repair(w, t, site, row, parent, invocation)
+        end if
+        return
+    elsif how == 4 then
+        return when invocation.kind <> syntax.k_labeled_application and (invocation.kind <> syntax.k_call or invocation.slots < 3)
+    elsif how == 5 then
+        return when invocation.kind <> syntax.k_call or invocation.slots <> 3
+    end if
+
+    prefix: syntax.node = try syntax.element(w.store, t, try child(w, t, id, 1))
+    wanted: []u8 = replacement_path(row)
+    moved: bool = not modules.same(wanted, spelled(w, w.g.units[target - 1].logical))
+    mut bound: []u8 = spelled(w, prefix.name)
+    mut last_at: usize = 0
+    mut present: bool = false
+    if moved then
+        mut taken: bool = false
+        mut whole: bool = false
+        bound = replacement_short(row)
+        mut i: usize = 1
+        while i <= t.imports do
+            dep: usize = try child(w, t, t.nodes, i)
+            item: syntax.node = try syntax.element(w.store, t, dep)
+            last_at = item.limit
+            unit: usize = w.g.nodes[t.start + dep - 1].target
+            if unit <> 0 then
+                path: []u8 = spelled(w, w.g.units[unit - 1].logical)
+                matches: bool = modules.same(path, wanted)
+                present = present or matches
+                pos: usize = try qualifier(w, t, dep)
+                if pos == item.slots and pos <> 0 and lenof path > 0 then
+                    part: syntax.node = try syntax.element(w.store, t, try child(w, t, dep, pos))
+                    if matches then
+                        whole = true
+                        bound = replacement_short(row)
+                        if part.kind == syntax.k_import_alias_name then
+                            bound = spelled(w, part.name)
+                        end if
+                    elsif part.kind == syntax.k_import_alias_name then
+                        taken = taken or modules.same(spelled(w, part.name), replacement_short(row))
+                    else
+                        taken = taken or last_segment(path, replacement_short(row))
+                    end if
+                end if
+            end if
+            inc i
+        end while
+        return when not whole and (taken or t.imports == 0)
+    end if
+
+    if how == 5 then
+        try leaves_repair(w, t, site, row, parent, invocation, bound)
+        return
+    end if
+    if moved then
+        if not present and try first_needing(w, t, wanted) == id then
+            try insert_successor(w, t, site, last_at, wanted)
+        end if
+        try library_edit(w, t, site, prefix.first, prefix.limit, bound)
+    end if
+    try library_edit(w, t, site, site.anchor, site.after, replacement_name(row))
+    if how == 4 and invocation.kind == syntax.k_call then
+        try swap_arguments(w, t, site, parent)
+    end if
+end retired_fixes

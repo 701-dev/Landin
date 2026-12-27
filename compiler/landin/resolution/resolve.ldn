@@ -261,12 +261,12 @@ end active
 
 --  All module declarations precede all file imports, including back
 --  edges. Only once both are available can a body resolve a selection.
-public project_names: (store: syntax.forest, names: scanning.table, data: table, g: modules.graph, options: []mut modules.option_row) -> (n: counts) ! scanning.full | syntax.no_room | syntax.invalid_tree | unsupported =
+public project_names: (store: syntax.forest, names: scanning.table, data: table, g: modules.graph, options: []mut modules.option_row, bytes: []u8) -> (n: counts) ! scanning.full | syntax.no_room | syntax.invalid_tree | unsupported =
     mut used: [1]counts = zeroed
     compiler_id: usize = try scanning.intern(names, "compiler")
     assembler_id: usize = try scanning.intern(names, "assembler")
     linker_id: usize = try scanning.intern(names, "linker")
-    w: walk = (names: names, store: store, data: data, g: g, options: options, used: used[0..<1], compiler_id: compiler_id, assembler_id: assembler_id, linker_id: linker_id)
+    w: walk = (bytes: bytes, names: names, store: store, data: data, g: g, options: options, used: used[0..<1], compiler_id: compiler_id, assembler_id: assembler_id, linker_id: linker_id)
     root: usize = try open_scope(w, 0, program)
     mut progress: modules.counts = g.used[0]
     progress.stage = 2
@@ -282,7 +282,6 @@ public project_names: (store: syntax.forest, names: scanning.table, data: table,
         while source <= progress.files do
             t: syntax.tree = try syntax.tree_of(store, progress.files, source)
             top: syntax.node = try syntax.element(store, t, t.nodes)
-            fail unsupported when t.imports <> 0 and lenof g.nodes == 0
             shared: usize = owner_of(w, source) + 1
             if phase == 0 then
                 _ = try open_scope(w, shared, file_imports)
@@ -320,5 +319,5 @@ public module_names: (store: syntax.forest, files: usize, names: scanning.table,
     progress.files = files
     used[0] = progress
     g: modules.graph = (units: [], files: [], nodes: [], reports: data.reports, used: used[0..<1])
-    n = try project_names(store, names, data, g, [])
+    n = try project_names(store, names, data, g, [], [])
 end module_names

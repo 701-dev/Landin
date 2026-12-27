@@ -1,3 +1,4 @@
+import core/text/scanning
 import compiler/landin/syntax
 import compiler/landin/modules
 
@@ -145,7 +146,10 @@ selected_fix: (w: walk, t: syntax.tree, id: usize, pos: usize) -> none ! syntax.
     item: syntax.node = try syntax.element(w.store, t, id)
     return when pos == item.slots
     base: syntax.node = try syntax.element(w.store, t, try child(w, t, id, pos))
-    target: usize = w.g.nodes[t.start + id - 1].target
+    mut target: usize = 0
+    if lenof w.g.nodes <> 0 then
+        target = w.g.nodes[t.start + id - 1].target
+    end if
     mut i: usize = 1
     mut whole: bool = false
     while i <= t.imports do
@@ -155,7 +159,7 @@ selected_fix: (w: walk, t: syntax.tree, id: usize, pos: usize) -> none ! syntax.
             name: syntax.node = try syntax.element(w.store, t, try child(w, t, other, q))
             if name.name == base.name then
                 prior: syntax.node = try syntax.element(w.store, t, other)
-                return when q <> prior.slots or target <> w.g.nodes[t.start + other - 1].target
+                return when q <> prior.slots or target == 0 or target <> w.g.nodes[t.start + other - 1].target
                 whole = true
             end if
         end if
@@ -176,9 +180,20 @@ selected_fix: (w: walk, t: syntax.tree, id: usize, pos: usize) -> none ! syntax.
     first: syntax.node = try syntax.element(w.store, t, try child(w, t, id, pos + 1))
     mut removal: edit = (kind: 22, first: base.limit, limit: item.limit, prefix: 0, name: 0)
     if whole then
+        offset: usize = w.g.files[t.source - 1].first
         removal.first = item.first
+        while removal.first > 0 and w.bytes[offset + removal.first - 1] <> 10 do
+            dec removal.first
+        end while
+        while removal.limit < t.length do
+            inc removal.limit
+            if w.bytes[offset + removal.limit - 1] == 10 then
+                break
+            end if
+        end while
     end if
     try append_edit(w, t.source, first.anchor, 696, removal)
+    return when target == 0
     i = 0
     while i < t.nodes do
         use_site: syntax.node = w.store.items[t.start + i]
@@ -212,3 +227,21 @@ selected_repairs: (w: walk) -> none ! syntax.no_room | syntax.invalid_tree =
         inc source
     end while
 end selected_repairs
+
+copy_part: (buf: []mut u8, at: usize, text: []u8) -> (stop: usize) ! syntax.no_room =
+    fail syntax.no_room when at > lenof buf or lenof text > lenof buf - at
+    mut i: usize = 0
+    while i < lenof text do
+        buf[at + i] = text[i]
+        inc i
+    end while
+    stop = at + i
+end copy_part
+
+library_edit: (w: walk, t: syntax.tree, site: syntax.node, first: usize, limit: usize, text: []u8) -> none ! syntax.no_room | syntax.invalid_tree =
+    name := scanning.intern(w.names, text) else begin
+        fail syntax.no_room
+    end
+    change: edit = (kind: 24, first: first, limit: limit, prefix: 0, name: name)
+    try append_edit(w, t.source, site.anchor, 696, change)
+end library_edit
