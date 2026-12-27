@@ -33,7 +33,7 @@ binding: (p: header_state, start: scanner.token, exported: usize, attributes: sy
         end if
         value = try expression(p)
     elsif writable and first == last and peek(p, 0) == scanner.equal and begins_value(peek(p, 1)) then
-        try complain(p, 103, current(p), owner)
+        try specific(p, 103, current(p), owner, bind_with_colon_equal)
         step(p)
         value = try expression(p)
     elsif try expect(p, scanner.colon, owner) then

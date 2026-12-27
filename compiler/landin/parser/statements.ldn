@@ -22,7 +22,16 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
     start: scanner.token = current(p)
     k: usize = peek(p, 0)
     mut item: syntax.node = header_node(syntax.k_error_statement, start)
-    if k == scanner.kw_if or k == scanner.kw_match or k == scanner.kw_begin or k == scanner.kw_unchecked or loop_head(p, 0) then
+    if k == scanner.end_of_input then
+        try complain(p, 102, gap(p), body_owner(p))
+        id = try emit_leaf(p, syntax.k_error_statement, start)
+        return
+    elsif try conversion_ahead(p) then
+        --  Two lists can spell a type application and its operand.
+        --  Decide this before committing to a direct statement call.
+        id = try primary(p)
+        return
+    elsif k == scanner.kw_if or k == scanner.kw_match or k == scanner.kw_begin or k == scanner.kw_unchecked or loop_head(p, 0) then
         id = try control_form(p, false, false)
         return
     elsif k == scanner.kw_break or k == scanner.kw_continue then
@@ -110,6 +119,23 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
         attributes: syntax.node = zeroed
         id = try binding(p, start, 0, attributes)
         return
+    elsif try arena_block(p) then
+        try complain(p, 10, start, start)
+        label: usize = p.seq[p.c[0].index + 1].name
+        mut i: usize = p.c[0].index + 3
+        while i + 1 < lenof p.seq and (p.c[0].fence == 0 or i < p.c[0].fence) do
+            if p.seq[i].kind == scanner.kw_end and p.seq[i + 1].kind == scanner.identifier and p.seq[i + 1].name == label then
+                break
+            end if
+            inc i
+        end while
+        if i + 1 < lenof p.seq and (p.c[0].fence == 0 or i < p.c[0].fence) then
+            while p.c[0].index < i + 2 do
+                step(p)
+            end while
+        else
+            try resync_statement(p)
+        end if
     elsif k == scanner.identifier then
         tail: usize = after_place(p)
         if tail == scanner.equal or tail == scanner.compound_assign then
@@ -123,17 +149,25 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
             else
                 p.top[0] = mark
             end if
+        elsif peek(p, 1) == scanner.left_paren then
+            --  A direct call statement never carries the continuation
+            --  marker used when a parenthesis extends an expression.
+            first: usize = p.c[0].index
+            step(p)
+            callee: usize = try emit_leaf(p, syntax.k_name_reference, start)
+            id = try call_value(p, first, callee, false, false)
+            return
         elsif tail == scanner.left_paren then
             id = try primary(p)
             return
         else
             step(p)
             try complain(p, 103, gap(p), start)
-            skip_line(p)
+            try resync_statement(p)
         end if
     else
         step(p)
-        skip_line(p)
+        try resync_statement(p)
         mut stray: scanner.token = start
         stray.limit = after_previous(p.seq, p.c[0])
         try complain(p, 110, stray, start)

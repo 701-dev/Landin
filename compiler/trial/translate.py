@@ -145,6 +145,7 @@ def expression(text):
     for part in ast.walk(node):
         if not isinstance(part, (ast.Expression, ast.Load, ast.Name, ast.Constant,
                                  ast.BinOp, ast.Add, ast.Sub, ast.Mult, ast.FloorDiv,
+                                 ast.BitAnd, ast.BitOr, ast.LShift,
                                  ast.BoolOp, ast.Or, ast.And, ast.Compare, ast.Eq,
                                  ast.NotEq, ast.Lt, ast.Gt, ast.LtE, ast.GtE,
                                  ast.UnaryOp, ast.USub, ast.Not, ast.Mod, ast.Subscript,
@@ -233,6 +234,11 @@ def translate(root, arch):
             try:
                 if not blocks and line.startswith('public ') and not s.endswith(': atom'):
                     exports.append(s.split(':')[0])
+                # Record values are immutable tuples. Route field updates
+                # through the same replacement as an explicit assignment.
+                if m := re.fullmatch(r'(inc|dec) (\w+\.\w+)', s):
+                    op, field = m.groups()
+                    s = f"{field} = {field} {'+' if op == 'inc' else '-'} 1"
                 if s == 'fixed if compiler.arch == arm64 then':
                     print(file, number, s, arch == 'arm64', file=sys.stderr)
                     emit(f"if {arch == 'arm64'}:")

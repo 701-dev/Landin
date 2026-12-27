@@ -187,10 +187,10 @@ name_group: (p: header_state, kind: usize, allow_static: bool, record_name: usiz
         try push_id(p, try variant_part(p, at))
         return
     end if
-    if allow_static and item.kind == syntax.k_parameter and item.convention == 0 and item.escapes == 0 and target == 0 and take(p, scanner.kw_type) then
+    if typed and allow_static and item.kind == syntax.k_parameter and item.convention == 0 and item.escapes == 0 and target == 0 and take(p, scanner.kw_type) then
         item.kind = syntax.k_type_formal
         try push_id(p, try constraint(p))
-    elsif not typed and kind == syntax.k_field then
+    elsif not typed and kind == syntax.k_field and long_field then
         try push_id(p, 0)
     else
         if kind == syntax.k_parameter and (peek(p, 0) == scanner.kw_inout or peek(p, 0) == scanner.kw_sink) then
@@ -199,7 +199,26 @@ name_group: (p: header_state, kind: usize, allow_static: bool, record_name: usiz
         elsif kind == syntax.k_parameter and peek(p, 0) == scanner.kw_in then
             _ = try parameter_mode(p)
         end if
-        child: usize = try declared_type(p, at, false)
+        mut child: usize = 0
+        mut constrained: bool = false
+        if kind == syntax.k_parameter and peek(p, 0) == scanner.kw_type then
+            constrained = try word_ahead(p, 1, "is")
+        end if
+        if constrained and peek(p, 2) == scanner.identifier and p.facts[p.c[0].index + 2].starts == 0 then
+            --  A refused formal still owns its complete constraint.
+            formal: scanner.token = current(p)
+            try refuse_type(p, formal)
+            step(p)
+            step(p)
+            step(p)
+            while peek(p, 0) == scanner.dot and peek(p, 1) == scanner.identifier do
+                step(p)
+                step(p)
+            end while
+            child = try finish_node(p, mark, formal, header_node(syntax.k_error_type, formal))
+        else
+            child = try declared_type(p, at, false)
+        end if
         return when long_field and p.c[0].refused_type <> 0
         try push_id(p, child)
     end if

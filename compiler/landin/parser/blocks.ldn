@@ -116,6 +116,7 @@ block_items: (p: header_state, values: bool, seed: usize, named: bool) -> (id: u
     mut after_return: bool = false
     while true do
         if named and peek(p, 0) == scanner.kw_end and p.c[0].index < p.c[0].fence then
+            own_line: bool = p.facts[p.c[0].index].starts <> 0
             mut stray: scanner.token = current(p)
             step(p)
             word: usize = peek(p, 0)
@@ -124,16 +125,39 @@ block_items: (p: header_state, values: bool, seed: usize, named: bool) -> (id: u
                 step(p)
             end if
             try complain(p, 110, stray, stray)
+            if own_line then
+                p.prior[0] = p.c[0].reports
+                mut context: cursor = p.c[0]
+                context.lexical_issue = 0
+                p.c[0] = context
+            else
+                skip_line(p)
+            end if
         end if
         if try block_end(p) then
             break
         end if
         before: usize = p.c[0].index
         k: usize = peek(p, 0)
-        if p.facts[before].starts <> 0 then
+        line: line_fact = p.facts[before]
+        continuation: bool = k == scanner.kw_then or k == scanner.kw_do or k == scanner.right_paren or k == scanner.right_bracket or (precedence(binary_kind(k)) > 0 and k <> scanner.minus)
+        if line.starts <> 0 and ((p.c[0].lexical_issue == 0 and p.prior[0] == p.c[0].reports) or (not continuation and line.indent <= p.c[0].item_indent and not inside_bracket(p, before))) then
             p.prior[0] = p.c[0].reports
+            mut context: cursor = p.c[0]
+            context.lexical_issue = 0
+            context.item_indent = line.indent
+            p.c[0] = context
         end if
-        if values and not statement_head(p) then
+        if k > scanner.dot_dot_less then
+            --  In a name position the bad token stands for a whole
+            --  statement. Elsewhere it has no slot in this block.
+            if bad_binding_name(p) or peek(p, 1) == scanner.equal then
+                try push_id(p, try emit_leaf(p, syntax.k_error_statement, current(p)))
+                after_return = false
+            end if
+            mark_fault(p)
+            step(p)
+        elsif values and not statement_head(p) and not try arena_block(p) then
             candidate: usize = try expression(p)
             item: syntax.node = try syntax.element(p.store, p.tree[0], candidate)
             control: bool = control_kind(item.kind)
@@ -166,7 +190,9 @@ block_items: (p: header_state, values: bool, seed: usize, named: bool) -> (id: u
             end if
             try push_id(p, candidate)
             after_return = false
-        elsif statement_start(k) then
+        --  A written type can start a statement here. It cannot
+        --  resynchronise a broken selector or displace a pointer arm.
+        elsif statement_start(k) or k == scanner.left_bracket or k == scanner.kw_ptr or k == scanner.kw_any or k == scanner.kw_extern then
             entry: usize = try statement(p)
             try push_id(p, entry)
             item: syntax.node = try syntax.element(p.store, p.tree[0], entry)
@@ -178,6 +204,10 @@ block_items: (p: header_state, values: bool, seed: usize, named: bool) -> (id: u
             elsif item.unsafe_region <> 0 then
                 allowed = false
             end if
+        elsif reserved_word(k) and (bad_binding_name(p) or peek(p, 1) == scanner.equal or peek(p, 1) == scanner.compound_assign) then
+            try keyword_issue(p, current(p))
+            step(p)
+            skip_line(p)
         else
             mut stray: scanner.token = current(p)
             step(p)
@@ -196,7 +226,7 @@ end block_items
 
 routine_body: (p: header_state, values: bool, named: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     mut seed: usize = 0
-    if values and not statement_head(p) then
+    if values and not statement_head(p) and not try arena_block(p) then
         first: usize = peek(p, 0)
         called: bool = first == scanner.identifier and after_place(p) == scanner.left_paren
         seed = try expression(p)

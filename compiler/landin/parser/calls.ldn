@@ -44,30 +44,61 @@ assembly_operand: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.inv
     elsif start.kind == scanner.kw_inout then
         item.direction = 2
     end if
+    mut register: usize = 0
     if item.direction == 1 and take(p, scanner.underscore) then
         try push_id(p, 0)
     else
         _ = try declared_name(p)
         if try expect(p, scanner.colon, start) then
-            try push_id(p, try type_atom(p, at))
+            following: usize = peek(p, 1)
+            general: bool = try word_is(p, "general")
+            if general and (following == scanner.comma or following == scanner.right_paren or following == scanner.equal) then
+                try complain(p, 101, current(p), start)
+                try push_id(p, try emit_leaf(p, syntax.k_error_type, current(p)))
+                register = try emit_leaf(p, syntax.k_register_name, current(p))
+                step(p)
+            else
+                try push_id(p, try type_atom(p, at))
+            end if
         else
             try push_id(p, try emit_leaf(p, syntax.k_error_type, gap(p)))
         end if
     end if
-    if try word_is(p, "at") then
-        step(p)
-        try push_id(p, try emit_leaf(p, syntax.k_register_name, try declared_name(p)))
-    else
-        try complain(p, 103, gap(p), start)
-        try push_id(p, try emit_leaf(p, syntax.k_error_expression, current(p)))
+    if register == 0 then
+        if try word_is(p, "at") then
+            step(p)
+            if peek(p, 0) == scanner.identifier then
+                register = try emit_leaf(p, syntax.k_register_name, current(p))
+                step(p)
+            else
+                try complain(p, 100, current(p), start)
+                if peek(p, 0) <> scanner.comma and peek(p, 0) <> scanner.right_paren then
+                    step(p)
+                end if
+            end if
+        else
+            try complain(p, 103, gap(p), start)
+        end if
+        if register == 0 then
+            register = try emit_leaf(p, syntax.k_error_expression, point_here(p))
+        end if
     end if
+    mut input: usize = 0
     if item.direction == 1 then
-        try push_id(p, 0)
+        if peek(p, 0) == scanner.equal then
+            try complain(p, 103, current(p), start)
+            step(p)
+            base: usize = p.top[0]
+            try push_id(p, try delimited(p))
+            register = try combine(p, base, header_node(syntax.k_error_expression, point_here(p)))
+        end if
     elsif try expect(p, scanner.equal, start) then
-        try push_id(p, try delimited(p))
+        input = try delimited(p)
     else
-        try push_id(p, try emit_leaf(p, syntax.k_error_expression, current(p)))
+        input = try emit_leaf(p, syntax.k_error_expression, point_here(p))
     end if
+    try push_id(p, register)
+    try push_id(p, input)
     id = try finish_node(p, mark, start, item)
 end assembly_operand
 
@@ -126,7 +157,7 @@ arguments: (p: header_state, start: scanner.token, direct: bool, assembly: bool)
             base: usize = p.top[0]
             reserved: bool = at.kind >= scanner.kw_addr and at.kind <= scanner.kw_zeroed and peek(p, 1) == scanner.colon
             if reserved then
-                try complain(p, 100, at, at)
+                try keyword_issue(p, at)
                 step(p)
                 step(p)
             end if
@@ -161,11 +192,11 @@ call_recovery: (p: header_state, part: syntax.node) -> (item: syntax.node) ! syn
     if arm <> 0 and binds and peek(p, 2) == scanner.identifier and peek(p, 4) == scanner.kw_end and peek(p, 5) == scanner.kw_if then
         mut grouped: scanner.token = p.seq[p.c[0].index + 1]
         grouped.limit = p.seq[p.c[0].index + 3].limit
-        try complain(p, 110, grouped, at)
+        try specific(p, 110, grouped, at, grouped_fallback)
         return
     elsif arm <> 0 and not binds and peek(p, 1) <> scanner.kw_none then
         if arm_continues(p) then
-            try complain(p, 110, at, at)
+            try specific(p, 110, at, at, stray_else)
         else
             item.left_else = at.first
             item.else_end = at.limit
@@ -204,7 +235,7 @@ call_recovery: (p: header_state, part: syntax.node) -> (item: syntax.node) ! syn
     elsif k == scanner.kw_return or k == scanner.kw_fail or k == scanner.kw_break or k == scanner.kw_continue then
         try push_id(p, 0)
         try push_id(p, try statement(p))
-        try complain(p, 102, opened, at)
+        try specific(p, 102, opened, at, hold_exit)
         try push_id(p, try finish_node(p, mark, opened, header_node(syntax.k_block, opened)))
     else
         try push_id(p, try expression(p))
@@ -236,13 +267,15 @@ arm_continues: (p: header_state) -> (yes: bool) =
     yes = k <> scanner.end_of_input and p.facts[i + j].starts <> 0 and (k == scanner.kw_else or k == scanner.kw_elsif or (p.facts[i + j].indent >= indent and k <> scanner.kw_end))
 end arm_continues
 
-call_value: (p: header_state, first: usize, callee: usize, directive: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+call_value: (p: header_state, first: usize, callee: usize, directive: bool, as_value: bool) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     mark: usize = p.top[0]
     at: scanner.token = p.seq[first]
     opener: usize = p.c[0].index
     after: usize = past_pair(p, 0)
     mut item: syntax.node = header_node(syntax.k_call, at)
-    item = continued_by(item, current(p), p.facts[opener])
+    if as_value then
+        item = continued_by(item, current(p), p.facts[opener])
+    end if
     target: syntax.node = try syntax.element(p.store, p.tree[0], callee)
     direct: bool = target.kind == syntax.k_name_reference or target.kind == syntax.k_member_selection
     mut assembly: bool = false
@@ -289,5 +322,14 @@ call_value: (p: header_state, first: usize, callee: usize, directive: bool) -> (
         item.kind = syntax.k_error_expression
     end if
     id = try finish_node(p, mark, at, item)
-    try call_boundary(p)
+    if first > 0 and p.seq[first - 1].kind == scanner.kw_match and peek(p, 0) == scanner.dot and peek(p, 1) == scanner.identifier then
+        --  Only the root call of a match subject admits one selection.
+        step(p)
+        member: scanner.token = current(p)
+        step(p)
+        try push_id(p, id)
+        id = try finish_node(p, mark, at, header_node(syntax.k_member_selection, member))
+    else
+        try call_boundary(p)
+    end if
 end call_value

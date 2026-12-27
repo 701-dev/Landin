@@ -119,6 +119,7 @@ body_slot: (p: header_state, owner: scanner.token, result: scanner.token, values
         mut c: cursor = p.c[0]
         c.arm = 0
         c.complete = 0
+        c.lexical_issue = 0
         c.floor = c.targets
         c.result_first = result.first
         c.result_limit = result.limit
@@ -142,12 +143,12 @@ body_slot: (p: header_state, owner: scanner.token, result: scanner.token, values
         id = try routine_body(p, values, not anonymous)
         mut wrong_end: bool = false
         if not anonymous and peek(p, 0) == scanner.kw_end then
-            wrong_end = peek(p, 1) == scanner.kw_end and peek(p, 2) == scanner.identifier
+            wrong_end = (peek(p, 1) == scanner.kw_end and peek(p, 2) == scanner.identifier) or peek(p, 1) == scanner.equal or peek(p, 1) == scanner.compound_assign
             if peek(p, 1) == scanner.identifier and p.seq[p.c[0].index + 1].name <> owner.name then
                 wrong_end = not try next_declaration(p, 1)
             end if
         end if
-        if not anonymous and (p.c[0].reports > c.reports or peek(p, 0) <> scanner.kw_end or wrong_end) then
+        if not anonymous and (p.c[0].declaration_issue <> 0 or p.c[0].reports > c.reports or peek(p, 0) <> scanner.kw_end or wrong_end) then
             p.c[0] = c
             c.fence = routine_fence(p, c.owner - 1)
             p.c[0] = c
@@ -165,6 +166,16 @@ body_slot: (p: header_state, owner: scanner.token, result: scanner.token, values
             c.index = c.fence
             c.refused = 0
         end if
+        --  A body that reached its reserved closer has no tail left
+        --  to skip. Otherwise even scanner-only damage can leave one.
+        if not anonymous then
+            if c.fence <> 0 and c.index == c.fence then
+                c.declaration_issue = 0
+            elsif c.reports > saved.reports then
+                c.declaration_issue = 1
+            end if
+        end if
+        c.lexical_issue = saved.lexical_issue
         c.arm = saved.arm
         c.complete = saved.complete
         c.owner = saved.owner
@@ -203,6 +214,17 @@ module_binding: (p: header_state, start: scanner.token, exported: usize, attribu
         while peek(p, i) == scanner.comma and peek(p, i + 1) == scanner.identifier do
             i = i + 2
         end while
+        if i == 1 and peek(p, i) == scanner.colon and peek(p, i + 1) == scanner.left_bracket and peek(p, i + 2) == scanner.identifier and peek(p, i + 3) == scanner.colon and peek(p, i + 4) == scanner.kw_type then
+            owner: scanner.token = current(p)
+            step(p)
+            step(p)
+            try complain(p, 103, current(p), owner)
+            while peek(p, 0) <> scanner.end_of_input and p.facts[p.c[0].index].starts == 0 do
+                step(p)
+            end while
+            id = try finish_node(p, p.top[0], start, header_node(syntax.k_error_declaration, owner))
+            return
+        end if
         if peek(p, i) == scanner.colon and peek(p, i + 1) == scanner.left_paren and (i > 1 or not function_binding(p)) then
             owner: scanner.token = current(p)
             step(p)
@@ -263,7 +285,11 @@ fixed_selection: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.inva
             end if
             fail syntax.invalid_tree when before == p.c[0].index and p.c[0].refused == 0
         end while
-        try push_id(p, try finish_node(p, arm, at, header_node(syntax.k_fixed_arm, at)))
+        mut begin_at: scanner.token = at
+        if at.kind == scanner.end_of_input then
+            begin_at.first = after_previous(p.seq, p.c[0])
+        end if
+        try push_id(p, try finish_node(p, arm, begin_at, header_node(syntax.k_fixed_arm, at)))
         if at.kind == scanner.kw_else or (peek(p, 0) <> scanner.kw_elsif and peek(p, 0) <> scanner.kw_else) then
             break
         end if
@@ -275,14 +301,15 @@ fixed_selection: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.inva
     id = try finish_node(p, mark, start, header_node(syntax.k_fixed_conditional, start))
 end fixed_selection
 
+public misplaced_import: usize = 209
+
 late_import: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
-    try complain(p, 103, current(p), p.seq[0])
-    mut taken: [57]u8 = zeroed
+    try specific(p, 103, current(p), p.seq[0], misplaced_import)
     alias: usize = try scanning.intern(p.names, "as")
     fn_id: usize = try scanning.intern(p.names, "fn")
     mark: usize = p.top[0]
     capacity: usize = lenof p.stack
-    part: parsed = try parse_import(p.seq, p.facts, p.issues, taken, p.store, p.tree[0], p.c[0], alias, fn_id, p.stack[mark..<capacity], p.names, true)
+    part: parsed = try parse_import(p.seq, p.facts, p.issues, p.store, p.tree[0], p.c[0], alias, fn_id, p.stack[mark..<capacity], p.names, true)
     p.c[0] = part.position
     p.tree[0] = part.built
     id = part.built.nodes

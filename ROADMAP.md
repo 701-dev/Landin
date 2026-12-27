@@ -5295,7 +5295,7 @@ whole phase, settling `SR-4491`. Batch 89's push gate passed in run
 
 ### R37.13 — Parsing and recovery
 
-Status: planned
+Status: complete
 Depends on: R37.18
 
 Complete the parser with the full recovery and repair rules. Keep
@@ -5306,6 +5306,17 @@ Exit evidence: compare syntax dumps and ordered diagnostic records byte
 for byte against Ada on the positive, negative and diagnostic corpora,
 including malformed input, lexical faults, shifts and recovery.
 
+Done: The [comparison](roadmap/inputs/frontend.md#parsing-and-recovery)
+matched Ada on 3,793 fixture sources, 103 recovery probes and 1,463
+prefixes. Wider frames removed the token refusal. The parser preserves
+the next statement across a broken line and places a missing operand
+before trailing blanks. The 2,033 required files agree on 86,165 nodes,
+280 combined records and 35 line edits. Damaged conventions and a
+missing `is` no longer abort the comparison. Written conversions keep
+both argument lists across line breaks. Separate mutation and deletion
+samples still differ on 491 of 18,000 comparisons (SR-4950). Ada still
+runs every stage.
+
 ### R37.14 — Diagnostics and frontend parity
 
 Status: planned
@@ -5313,6 +5324,7 @@ Depends on: R37.13
 
 Build the diagnostic catalogue, reporting and rendering in Landin.
 Exercise the whole frontend together against the Ada reference.
+Include the damaged buffers in SR-4950 in the adversarial audit.
 
 Exit evidence: compare token kinds, spans, coordinates, spacing, interned
 spellings, syntax dumps and rendered diagnostics byte for byte against Ada

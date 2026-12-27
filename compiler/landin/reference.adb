@@ -1,6 +1,8 @@
 --  Test only. Use binary stdio so every byte survives the comparison.
 with Interfaces.C;
 with Landin.Diagnostics;
+with Landin.Diagnostics.Lexical;
+with Landin.Syntax.Repairs;
 with Landin.Layouts;
 with Landin.Machine;
 with Landin.Syntax.Dump;
@@ -36,10 +38,12 @@ procedure Reference is
       return High * 256 + Low;
    end Size;
 
-   function Read return String;
-   function Read return String is
+   function Read (Wide : Boolean := False) return String;
+   function Read (Wide : Boolean := False) return String is
+      High : constant Natural := (if Wide then Size else 0);
+      Low  : constant Natural := Size;
    begin
-      return Text : String (1 .. Size) do
+      return Text : String (1 .. High * 65_536 + Low) do
          for Ch of Text loop
             Ch := Character'Val (Getchar);
          end loop;
@@ -249,7 +253,7 @@ procedure Reference is
    end Trees;
 
    Header : constant Natural := Size;
-   Count  : constant Natural := (if Header >= 65_532 then Size else Header);
+   Count  : constant Natural := (if Header >= 65_531 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    --  Use Leading independently of the parser's linear spacing pass.
@@ -271,6 +275,80 @@ procedure Reference is
          Number (Natural (Part.First));
          Number (Natural (Part.Last));
       end Location;
+
+      --  Restated notes distinguish the line search from fixes
+      --  supplied directly by individual grammar productions.
+      procedure Write_Trials (List : D.Diagnostic_List);
+      procedure Write_Trials (List : D.Diagnostic_List) is
+         function Written (Text : String) return Boolean
+           is (Text'Length >= 11
+               and then Text (Text'First .. Text'First + 10) = "written as ");
+      begin
+         for I in 1 .. List.Count loop
+            declare
+               Issue : constant D.Diagnostic := List.Get (I);
+            begin
+               if D.Message (D.Primary (Issue))
+                 = "an import belongs before every declaration"
+                 and then D.Fix_Count (Issue) > 0
+               then
+                  declare
+                     Fix : constant D.Fix := D.Nth_Fix (Issue, 1);
+                     Add : constant D.Edit := D.Nth_Edit (Fix, 1);
+                     Drop : constant D.Edit := D.Nth_Edit (Fix, 2);
+                  begin
+                     Put ('M');
+                     Number (I);
+                     Number (Natural (D.Span_Of (Add).First));
+                     Location (D.Span_Of (Drop));
+                     Dump (D.Replacement (Add));
+                     Put (ASCII.LF);
+                  end;
+               elsif D.Note_Count (Issue) > 0
+                 and then Written (D.Nth_Note (Issue, 1))
+               then
+                  Put ('F');
+                  Number (I);
+                  Number (D.Fix_Count (Issue));
+                  for J in 1 .. D.Fix_Count (Issue) loop
+                     declare
+                        Fix : constant D.Fix := D.Nth_Fix (Issue, J);
+                        Edit : constant D.Edit := D.Nth_Edit (Fix, 1);
+                     begin
+                        if D.Edit_Count (Fix) /= 1 then
+                           raise Program_Error;
+                        end if;
+                        Number (D.Applicability'Pos (D.Level (Fix)));
+                        Location (D.Span_Of (Edit));
+                        Dump (D.Replacement (Edit));
+                     end;
+                  end loop;
+                  Put (ASCII.LF);
+               end if;
+            end;
+         end loop;
+      end Write_Trials;
+
+      procedure Write_Reports (List : D.Diagnostic_List; Total : Natural);
+      procedure Write_Reports (List : D.Diagnostic_List; Total : Natural) is
+      begin
+         Number (Total);
+         Put (ASCII.LF);
+         for I in 1 .. Total loop
+            declare
+               Issue : constant D.Diagnostic := List.Get (I);
+               Code  : constant String := D.Code (Issue);
+            begin
+               Number (Natural'Value (Code (2 .. Code'Last)));
+               Location (D.Span_Of (D.Primary (Issue)));
+               Number (D.Label_Count (Issue));
+               for J in 1 .. D.Label_Count (Issue) loop
+                  Location (D.Span_Of (D.Nth_Label (Issue, J)));
+               end loop;
+               Put (ASCII.LF);
+            end;
+         end loop;
+      end Write_Reports;
    begin
       T.Lexer.Lex (Item, Names, Stream);
       for I in 1 .. T.Count (Stream) loop
@@ -333,23 +411,24 @@ procedure Reference is
          Number (Natural (Stop));
          Number (T.Token_Kind'Pos (T.Kind (Stream, Stop)));
          Location (T.Where (Stream, Stop));
-         Number (Reports);
-         Put (ASCII.LF);
-         for I in 1 .. Reports loop
+         Write_Reports (Report, Reports);
+         if Header = 65_531 then
             declare
-               Issue : constant D.Diagnostic := Report.Get (I);
-               Code  : constant String := D.Code (Issue);
+               Found : D.Diagnostic_List;
             begin
-               Number (Natural'Value (Code (2 .. Code'Last)));
-               Location (D.Span_Of (D.Primary (Issue)));
-               Number (D.Label_Count (Issue));
-               for J in 1 .. D.Label_Count (Issue) loop
-                  Location (D.Span_Of (D.Nth_Label (Issue, J)));
+               D.Lexical.Report (Stream, Found);
+               for I in 1 .. Reports loop
+                  Found.Append (Report.Get (I));
                end loop;
-               Put (ASCII.LF);
+               if Found.Has_Errors then
+                  Found := X.Repairs.Restated (Item, Parsed, Found);
+               end if;
+               Put ('D');
+               Write_Reports (Found, Found.Count);
+               Write_Trials (Found);
             end;
-         end loop;
-         if Header = 65_532 then
+         end if;
+         if Header in 65_531 .. 65_532 then
             --  These properties and filtered runs are absent from Dump.
             for Id in X.Node_Id'(1) .. X.Last_Node (Parsed) loop
                declare
@@ -492,7 +571,8 @@ begin
    for Index in 1 .. Count loop
       declare
          Name : constant String := Read;
-         Id   : constant S.Source_Id := Sources.Add (Name, Read);
+         Id   : constant S.Source_Id :=
+           Sources.Add (Name, Read (Header = 65_531));
       begin
          if Natural (Id) /= Index then
             raise Program_Error;
@@ -502,7 +582,7 @@ begin
    if Header = 65_535 then
       Trees;
       return;
-   elsif Header in 65_532 .. 65_534 then
+   elsif Header in 65_531 .. 65_534 then
       Number (Landin.Syntax.Parser.Nesting_Limit);
       Put (ASCII.LF);
       for Index in 1 .. Sources.Count loop

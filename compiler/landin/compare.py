@@ -2,6 +2,8 @@
 import argparse
 import hashlib
 from pathlib import Path
+import re
+import resource
 import subprocess
 import sys
 
@@ -533,10 +535,131 @@ def body_limits(depth):
             for i, (start, left, value, right, end) in enumerate(shapes)]
 
 
-def frame(group):
+def recovery():
+    # Keep whole files, including malformed bytes, and check where
+    # parsing resumes after a broken statement or declaration.
+    cases = [
+        b"@", b"\xff", b"bad: @\ngood: atom", b"x := @\nok: atom",
+        b"v := 1 + @\ngood: atom", b"v := f(1,,]\r\n\xff", b"call(1,,]\r\n\xff",
+        b"v = 4 >> 1", b"v := 4 >> 1", b"x := 16 >> 2 << 1\ny := 1 +\r\n  2",
+        b"v := 0b102 + 1\r\ngood: atom", b"x := (1 +\nok: atom",
+        b"x := 1 +\nend\nok: atom", b"x := a && b\nok: atom", b"fn f()\nok: atom",
+        b"from: atom\nfrom: atom", b"from: u32 = 1\na := from",
+        b"any: u32 = 1", b"begin: u32 = 1", b"bad: (begin: i32) -> none = end bad",
+        b"x: [3]i32 = [1,\n 2,\n 3]\nok: atom", b"extern(c) FOO: () -> none\nok: atom",
+        b"extern(c x: () -> none\nok: atom", b"public", b"public public main: () -> none = end main",
+        b"link()", b'link(symbol: "z")', b"f: () -> none = if x then return",
+        b"f: () -> none = if a then g: () -> none = end end if end f\nok: atom",
+        b"f: () -> none =\n  if a then\n    g: () -> none = end\n  end if\nend f\nok: atom",
+    ]
+    for body in [
+        b"@", b"from := 1\n    a := from", b"if a then\n        @\n    end if",
+        b"if a then\n        inc x\n    end if", b"if a thne\n        inc x\n    end if",
+        b"if a\n        inc x\n    end if", b"if a then\n        inc x",
+        b"if a then\n        inc x\n    end loop", b"if !x then\n        a = 1\n    end if",
+        b"while x != 3 do\n        inc x\n    end while",
+        b"for n in 1..=4 do\n        inc x\n    end for",
+        b"x =\n    inc a", b"x =\n    y = 2", b"x = 1 +\n    inc a",
+        b"x = 1 +\n    y = 2", b"x = foo(1,\n        2", b"x = (1 + 2",
+        b"x = 1 >>\n    y = 2", b"x := 1 << 2\n    x >>= 1",
+        b"foo(1,,2)", b"foo(@, 2)", b"a := 0xff\n    b := a >> 3",
+        b"total++", b"total--", b"pubilc x: u32 = 1",
+        b"if a then\n        return\n    else\n        return\n    end if",
+        b"match make().tag\n        leaf: x = 1\n    end match",
+        b"arena a do\n        x = 1\n    end a",
+        b"match x\n        1: x = 10\n        _: x = 0\n    end match",
+        b"if a then\n        g: () -> none = end\n    end if",
+        b"x = 1 +\n        2", b"x = bad.\n    inc x",
+        b"begin\n        dec x\n    end", b"a := foo(\n        1,\n        2\n    )",
+    ]:
+        cases.append(b"f: () -> none =\n    " + body + b"\n    keep()\nend f\nok: atom")
+    cases.extend([
+        b"f: () -> none =\n    if x thne\n        inc v\n    end if\n    v: u32 mut = 1\nend f\nok: atom",
+        b"f: () -> none =\n    v = 1 +\n\n    y = 2\nend f\nok: atom",
+        b"f: () -> none =\n    x = := 1\n    @\n    v: u32 mut = 2\nend f\nok: atom",
+        b"x: atom\nimport one/two -- keep\n",
+        b"import a\r\nx: atom\r\nimport b/c",
+        b"x: atom\rimport one",
+        b"x: atom\nimport one as two\n",
+        b"x: atom\nimport one (two)\n",
+        b"f: () -> none =\r\n    x =\r\n    y = 2\r\nend f",
+        b"f: () -> none =\n" + b"    x = = 1\n" * 17 + b"end f",
+        b"f: () -> none =\n    x = = " + b"1 + " * 20 + b"1\nend f",
+    ])
+    return [(f"repair-{i}".encode(), text) for i, text in enumerate(cases)]
+
+
+def truncations():
+    # Keep whitespace runs as cuts in their own right. In particular
+    # a missing operand before trailing blanks stands at the operator.
+    pieces = re.compile(rb"\s+|[A-Za-z_][A-Za-z_0-9]*|\d+|.", re.S)
+    for name in ("r440-origin-forwarding-positions/program.ldn",
+                 "variant-whole-copy/program.ldn",
+                 "struct-array-field-local-storage/program.ldn",
+                 "r430-inactive-tools/main.ldn",
+                 "fixed-conditional-selects-declarations/main.ldn",
+                 "token-separation/program.ldn"):
+        text = (FIXTURES / "positive" / name).read_bytes()
+        for match in pieces.finditer(text):
+            if match.end() < len(text):
+                yield f"{name}@{match.end()}".encode(), text[:match.end()]
+
+
+def damaged_declarations():
+    cases = [
+        b"f: () -> none =\n    x = ",
+        b"f: () -> none =\n    x = \n",
+        b"extern(c) :FOO () -> none\nok: atom",
+        b"extern(c) FOO () -> none\nok: atom",
+        b"f: () -> none =\n    mut words [2]u32\nend f\n",
+        b"f: () -> none =\n    arena a do\n        x = 1\n    ] a\n    keep()\nend f\nok: atom",
+        b"f: () -> none =\n    if x then return\n    end",
+        b"f: () -> none =\n    code = compileros.\nend f\n",
+        b"f: () -> none =\n    foo(@, 2)\n    keep()\nend++ f\nok: atom",
+        b"f: () -> none =\n    total--\n    keep()\nend\"f\nok: atom",
+        b"f: () -> none =\n    a := foo(\n        1,\n        2\n    )keep\n    ()\nend f\nok: atom",
+        b"f: () -> none =\n    seen: u32@= 0\n    keep()\nend f",
+        b"f: () -> none =\n    x\xff = 1 +\n    inc a\n    keep()\nend f\nok: atom",
+        b"f: () \xff> none =@if x then return",
+        b"f: (: type, value: t) -> none = end f",
+        b"x\ni32 is c ()\n",
+        b"x\nptr a is c ()\n",
+        b"c: type = concept (t: type)\nendc\n\ni32 is c ()\n",
+        b"extern(c[ F:",
+        b"extern(c[ FOO: () -> none",
+        b" the b it is,\n",
+        b"f: () -> none =\n    end = 1 +\n    inc a\n    keep()\nend f\nok: atom",
+        b"f: () -> none =\n    g(1)(2)\nend f\n",
+        b"f: () -> none =\n    base(choice)(hidden)\nend f\n",
+        b"f: () -> none =\n    g(1)\n    (2)\nend f\n",
+        b"f: () -> none =\n    g(1)\n    [2]\nend f\n",
+        b"f: () -> none =\n    g(1)\n    (a, b) := pair()\nend f\n",
+        b"f: () -> none =\n    match x\n        absent: _ = 0\n        ptr (v): keep(v)\n    end match\nend f\n",
+    ]
+    return [(f"damaged-{i}".encode(), text) for i, text in enumerate(cases)]
+
+
+def modules_in_batches(files):
+    group = []
+    used = 0
+    for name, text in files:
+        size = len(name) + len(text)
+        if group and (len(group) == 257 or used + size > 262144):
+            yield group
+            group = []
+            used = 0
+        group.append((name, text))
+        used += size
+    if group:
+        yield group
+
+
+def frame(group, wide=False):
     def size(n):
         return n.to_bytes(2, "big")
-    return size(len(group)) + b"".join(size(len(s)) + s for pair in group for s in pair)
+    return size(len(group)) + b"".join(
+        size(len(name)) + name + len(text).to_bytes(4 if wide else 2, "big") + text
+        for name, text in group)
 
 
 def run(command, path, data=b"", status=0):
@@ -552,6 +675,9 @@ def compare(refine, reference, output):
         raise ValueError("stale scanner vocabulary, run python3 compiler/landin/vocabulary.py")
     if vocabulary.KINDS.read_text() != vocabulary.syntax_kinds():
         raise ValueError("stale syntax kinds, run python3 compiler/landin/vocabulary.py")
+    # Private probes keep the largest fixture and its entire syntax
+    # table in caller-owned arrays. Leave the compiler stack unchanged.
+    stack = 192 * 1024 * 1024
     output.mkdir()
     programs = {}
     for arch, target in [("x86_64", "x86-64"), ("arm64", "arm64")]:
@@ -610,6 +736,41 @@ def compare(refine, reference, output):
         for invalid in [b"", b"\0\1\0\0\0\2x", b"\0\0x", frame([(b"", b"")] * 258)]:
             if run(command, output / f"{tag}.invalid", invalid, 2):
                 raise ValueError(f"partial output on refusal from {tag}")
+    # Only wide frames borrow the extra stack. Keep nesting-limit
+    # comparisons above on the normal native and emulator stacks.
+    programs["arm64"][1:1] = ["-s", str(stack)]
+    soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
+    if soft != resource.RLIM_INFINITY and soft < stack:
+        resource.setrlimit(resource.RLIMIT_STACK, (stack, hard))
+
+    required = list(corpus())
+    covered = {name for name, _ in required}
+    extra = [(str(path).encode(), path.read_bytes())
+             for path in sorted(FIXTURES.rglob("*.ldn")) if str(path).encode() not in covered]
+    for label, files in [("recovery", recovery()), ("damaged", damaged_declarations()),
+                         ("truncations", list(truncations())), ("corpus", required),
+                         ("remaining", extra)]:
+        digest_tree = hashlib.sha256()
+        length_tree = 0
+        for i, group in enumerate(modules_in_batches(files)):
+            name = f"{label}-{i}"
+            data = b"\xff\xfb" + frame(group, wide=True)
+            (output / f"{name}.in").write_bytes(data)
+            expected = run([reference], output / f"{name}.ada", data)
+            if expected.count(b" PROGRAM [") != len(group) or expected.count(b"\nD ") != len(group):
+                raise ValueError(f"incomplete {name} reference")
+            for tag, command in programs.items():
+                if label in ("remaining", "truncations") and tag.endswith("-python"):
+                    continue
+                path = output / f"{name}.{tag}"
+                if run(command, path, data) != expected:
+                    raise ValueError(f"{path} differs from {name}.ada")
+            digest_tree.update(expected)
+            length_tree += len(expected)
+            print(name, "matched", len(group), flush=True)
+        print(label, len(files), "files", sum(len(t) for _, t in files), "source bytes",
+              length_tree, "output bytes", digest_tree.hexdigest(), flush=True)
+
     print(total, "snapshots", length, "bytes", total + length, "positions", digest.hexdigest())
 
 

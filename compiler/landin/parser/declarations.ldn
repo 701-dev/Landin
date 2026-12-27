@@ -68,6 +68,7 @@ variant_part: (p: header_state, part: scanner.token) -> (id: usize) ! syntax.no_
             try complain(p, 100, current(p), at)
         end if
     end while
+    mut closed: bool = false
     if try expect(p, scanner.kw_end, part) then
         if peek(p, 0) <> scanner.identifier then
             try complain(p, 100, current(p), part)
@@ -76,9 +77,14 @@ variant_part: (p: header_state, part: scanner.token) -> (id: usize) ! syntax.no_
                 try complain(p, 109, current(p), part)
             end if
             step(p)
+            closed = true
         end if
     end if
-    id = try finish_node(p, mark, part, header_node(syntax.k_variant_part, part))
+    if closed then
+        id = try finish_node(p, mark, part, header_node(syntax.k_variant_part, part))
+    else
+        id = try combine(p, mark, header_node(syntax.k_variant_part, part))
+    end if
 end variant_part
 
 field_ahead: (p: header_state) -> (yes: bool) =
@@ -284,7 +290,17 @@ type_declaration: (p: header_state, start: scanner.token, owner: scanner.token, 
             body = try finish_node(p, base, at, header_node(syntax.k_distinct_body, at))
         else
             body = try declared_type(p, owner, true)
-            if p.c[0].refused_type <> 0 then
+            range_word: bool = try word_is(p, "range")
+            if range_word and begins_value(peek(p, 1)) then
+                mut bounds: scanner.token = current(p)
+                step(p)
+                _ = try expression(p)
+                if take(p, scanner.dot_dot) or take(p, scanner.dot_dot_less) then
+                    _ = try expression(p)
+                end if
+                bounds.limit = after_previous(p.seq, p.c[0])
+                try complain(p, 696, bounds, owner)
+            elsif p.c[0].refused_type <> 0 then
                 resync_header(p)
             end if
         end if
@@ -332,9 +348,9 @@ conformance: (p: header_state, start: scanner.token, exported: usize) -> (id: us
             p.stack[mark + 1] = try emit_leaf(p, syntax.k_concept_reference, gap(p))
         end if
     else
-        --  A bare name without "is" may start a binding. Leave that
-        --  decision to the binding parser.
-        fail syntax.invalid_tree when start.kind == scanner.identifier
+        --  Lookahead can have seen the "is" of a later declaration.
+        --  Keep the type already parsed and leave that declaration
+        --  in place for the next turn of the program loop.
         try complain(p, 103, gap(p), start)
         p.stack[mark + 1] = try emit_leaf(p, syntax.k_concept_reference, gap(p))
     end if
@@ -454,11 +470,10 @@ external_routine: (p: header_state, start: scanner.token, visibility: usize) -> 
         if take(p, scanner.kw_public) then
             exported = 1
         end if
-        if peek(p, 0) == scanner.identifier or peek(p, 0) == scanner.kw_mut then
+        if peek(p, 0) <> scanner.kw_extern then
             id = try module_binding(p, start, exported, attributes)
             return
         end if
-        fail syntax.invalid_tree when peek(p, 0) <> scanner.kw_extern
     end if
     machine: usize = try read_convention(p)
     mut symbol: scanner.token = zeroed
@@ -484,6 +499,7 @@ external_routine: (p: header_state, start: scanner.token, visibility: usize) -> 
     end if
     owner: scanner.token = try declared_name(p)
     if not try expect(p, scanner.colon, owner) then
+        resync_header(p)
         id = try finish_node(p, p.top[0], start, header_node(syntax.k_error_declaration, owner))
         return
     end if
@@ -542,9 +558,11 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
         callee: usize = try qualified(p, syntax.k_name_reference)
         mut called: usize = callee
         if peek(p, 0) == scanner.left_paren then
-            called = try call_value(p, first, callee, true)
+            called = try call_value(p, first, callee, true, false)
         else
             try complain(p, 103, gap(p), at)
+            try push_id(p, callee)
+            called = try finish_node(p, mark, at, header_node(syntax.k_error_expression, at))
         end if
         call: syntax.node = try syntax.element(p.store, p.tree[0], called)
         if call.kind == syntax.k_labeled_application then
@@ -619,7 +637,10 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
         else
             fail syntax.invalid_tree
         end if
-    else
+    elsif peek(p, 0) == scanner.kw_ptr or peek(p, 0) == scanner.kw_any or peek(p, 0) == scanner.left_paren or peek(p, 0) == scanner.left_bracket then
         id = try conformance(p, start, exported)
+    else
+        attributes: syntax.node = zeroed
+        id = try binding(p, start, exported, attributes)
     end if
 end declaration_header

@@ -4,6 +4,11 @@ import core/text/scanning
 
 --  Never take a closer naming the routine or a different control.
 close_control: (p: header_state, opened: scanner.token, word: usize, label: usize) -> none ! syntax.no_room =
+    --  A stray bare end just before the expected closer belongs
+    --  to the damaged arm. Consume both before closing the control.
+    if peek(p, 0) == scanner.kw_end and peek(p, 1) == scanner.kw_end and peek(p, 2) == word and p.c[0].reports > p.prior[0] and not outer_end(p) then
+        step(p)
+    end if
     if peek(p, 0) == scanner.kw_end and peek(p, 1) == word then
         if word <> scanner.identifier or p.seq[p.c[0].index + 1].name == label then
             step(p)
@@ -12,6 +17,24 @@ close_control: (p: header_state, opened: scanner.token, word: usize, label: usiz
                 try complain(p, 110, current(p), opened)
                 step(p)
             end if
+            return
+        end if
+    end if
+    if peek(p, 0) == scanner.kw_end and peek(p, 1) == scanner.end_of_input and (word == scanner.kw_if or word == scanner.kw_match) then
+        if word == scanner.kw_match then
+            try complain(p, 100, current(p), opened)
+            return
+        end if
+        --  A bare end can be a misspelt closer only on the line
+        --  that opened the branch or at its indentation or less.
+        index: usize = p.c[0].index
+        mut i: usize = index
+        while i > 0 and p.facts[i].starts == 0 do
+            dec i
+        end while
+        at: usize = token_from(p.seq, opened.first)
+        if opened.kind == scanner.kw_fixed or (i == index and p.facts[index].indent > p.facts[at].indent) or (i <> index and at < i) then
+            try complain(p, 104, gap(p), opened)
             return
         end if
     end if
@@ -42,7 +65,7 @@ if_body: (p: header_state, opened: scanner.token) -> none ! syntax.no_room | syn
         step(p)
         arm: usize = p.top[0]
         try push_id(p, try condition_node(p))
-        _ = try expect(p, scanner.kw_then, opened)
+        try body_divider(p, scanner.kw_then, opened)
         set_arm(p, 1)
         try push_id(p, try block_items(p, true, 0, false))
         set_arm(p, 0)
@@ -52,7 +75,7 @@ if_body: (p: header_state, opened: scanner.token) -> none ! syntax.no_room | syn
             step(p)
         end if
         if peek(p, 0) == scanner.kw_else and peek(p, 1) == scanner.kw_elsif then
-            try complain(p, 110, current(p), opened)
+            try specific(p, 110, current(p), opened, stray_else)
             step(p)
         end if
         if peek(p, 0) <> scanner.kw_elsif then

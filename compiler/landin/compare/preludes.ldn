@@ -48,12 +48,7 @@ attempt_headers: (seq: []scanner.token, facts: []parser.line_fact, names: scanni
     ok = 1
 end attempt_headers
 
-parse_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.forest, count: usize, issues: []mut parser.report, header: usize) -> (reports: usize) ! syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
-    mut tokens: [2048]scanner.token = zeroed
-    mut spaces: [2048]scanner.space = zeroed
-    mut faults: [128]scanner.fault = zeroed
-    mut facts: [2048]parser.line_fact = zeroed
-    mut declarations: [2048]usize = zeroed
+parse_one: (tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []mut scanner.fault, facts: []mut parser.line_fact, declarations: []mut usize, snapshot_at: sources.snapshot, names: scanning.table, store: syntax.forest, count: usize, issues: []mut parser.report, header: usize) -> (reports: usize) ! syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
     stream: scanner.stream = try scanner.scan(snapshot_at, names, tokens, spaces, faults)
     seq: []scanner.token = tokens[0..<stream.tokens]
     try parser.layout(seq, spaces[0..<stream.spaces], facts)
@@ -89,10 +84,12 @@ parse_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.
     number(here.first)
     number(here.limit)
     mut n: usize = built.imports
-    if header == 65532 then
-        --  Exhaust the fixed slots of a routine before trying its
-        --  parameters. The prefix must still be reusable.
-        if here.kind == scanner.kw_extern and parser.lookahead(seq, c, 5) == scanner.colon then
+    if header <= 65532 then
+        --  Exhaust the fixed slots before trying the parameters.
+        --  Only a complete head guarantees that the parser reaches
+        --  the slots. An errant colon can follow a broken convention.
+        foreign: bool = here.kind == scanner.kw_extern and parser.lookahead(seq, c, 5) == scanner.colon
+        if foreign and seq[c.index + 1].kind == scanner.left_paren and seq[c.index + 2].kind == scanner.identifier and seq[c.index + 3].kind == scanner.right_paren and seq[c.index + 4].kind == scanner.identifier then
             short_stop: usize = n + 2
             partial: usize = (attempt_headers(seq, facts, names, store, part, declarations[0..<short_stop], issues) else 0)
             fail bad_input when partial <> 0 or store.trees[count].source <> 0
@@ -107,6 +104,10 @@ parse_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.
         program_at: parser.parsed = try parser.headers(seq, facts, names, faults[0..<stream.faults], store, part, declarations, issues)
         _ = try syntax.publish(store, count, program_at.built)
         reports = program_at.position.reports
+        if header == 65531 then
+            show_reports(issues[0..<reports])
+            reports = try show_restated(snapshot_at.text, seq, faults[0..<stream.faults], store, program_at.built, issues, reports)
+        end if
         return
     elsif header == 65534 and here.kind <> scanner.end_of_input then
         --  Test-only atom suffix for the prelude comparison.
@@ -136,37 +137,46 @@ parse_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.
 end parse_one
 
 compare_preludes: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table, header: usize) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
+    mut tokens: [2048]scanner.token = zeroed
+    mut spaces: [2048]scanner.space = zeroed
+    mut faults: [128]scanner.fault = zeroed
+    mut facts: [2048]parser.line_fact = zeroed
+    mut declarations: [2048]usize = zeroed
     mut records: [257]syntax.tree = zeroed
     mut nodes: [4096]syntax.node = zeroed
     mut edges: [4096]usize = zeroed
     mut issues: [256]parser.report = zeroed
     mut bytes: [65536]u8 = zeroed
+    try parse_batch(slots, data, lines, used, names, header, tokens, spaces, faults, facts, declarations, records, nodes, edges, issues, bytes)
+end compare_preludes
+
+wide_modules: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table, header: usize) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
+    mut tokens: [196608]scanner.token = zeroed
+    mut spaces: [196608]scanner.space = zeroed
+    mut faults: [4096]scanner.fault = zeroed
+    mut facts: [196608]parser.line_fact = zeroed
+    mut declarations: [196608]usize = zeroed
+    mut records: [257]syntax.tree = zeroed
+    mut nodes: [196608]syntax.node = zeroed
+    mut edges: [393216]usize = zeroed
+    mut issues: [4096]parser.report = zeroed
+    mut bytes: [16777216]u8 = zeroed
+    try parse_batch(slots, data, lines, used, names, header, tokens, spaces, faults, facts, declarations, records, nodes, edges, issues, bytes)
+end wide_modules
+
+parse_batch: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table, header: usize, tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []mut scanner.fault, facts: []mut parser.line_fact, declarations: []mut usize, records: []mut syntax.tree, nodes: []mut syntax.node, edges: []mut usize, issues: []mut parser.report, bytes: []mut u8) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
     store: syntax.forest = storage(records, nodes, edges)
     number(parser.nesting_limit)
     _ = putchar(10)
     mut count: usize = 0
     while count < used do
         item: sources.snapshot = try sources.get(slots, data, lines, used, count + 1)
-        reports: usize = try parse_one(item, names, store, count, issues, header)
-        --  All stream and scratch buffers are gone.
-        number(reports)
-        _ = putchar(10)
+        reports: usize = try parse_one(tokens, spaces, faults, facts, declarations, item, names, store, count, issues, header)
+        --  The next file may overwrite all stream and scratch buffers.
+        if header <> 65531 then
+            show_reports(issues[0..<reports])
+        end if
         mut i: usize = 0
-        while i < reports do
-            issue: parser.report = issues[i]
-            number(issue.code)
-            number(issue.first)
-            number(issue.limit)
-            if issue.until > issue.related then
-                number(1)
-                number(issue.related)
-                number(issue.until)
-            else
-                number(0)
-            end if
-            _ = putchar(10)
-            inc i
-        end while
         inc count
         mut tree_at: syntax.tree = try syntax.tree_of(store, count, count)
         if header == 65533 then
@@ -174,7 +184,7 @@ compare_preludes: (slots: []sources.record, data: []u8, lines: []usize, used: us
             --  children belong to the declaration parser.
             tree_at.nodes = tree_at.nodes - 1
         end if
-        if header == 65532 then
+        if header <= 65532 then
             try show_headers(store, tree_at)
         end if
         n: usize = try syntax.canonical(store, tree_at, names, bytes)
@@ -184,4 +194,66 @@ compare_preludes: (slots: []sources.record, data: []u8, lines: []usize, used: us
             inc i
         end while
     end while
-end compare_preludes
+end parse_batch
+
+show_reports: (issues: []parser.report) -> none =
+    number(lenof issues)
+    _ = putchar(10)
+    mut i: usize = 0
+    while i < lenof issues do
+        issue: parser.report = issues[i]
+        number(issue.code)
+        number(issue.first)
+        number(issue.limit)
+        if issue.until > issue.related then
+            number(1)
+            number(issue.related)
+            number(issue.until)
+        else
+            number(0)
+        end if
+        _ = putchar(10)
+        inc i
+    end while
+end show_reports
+
+show_restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, store: syntax.forest, t: syntax.tree, issues: []mut parser.report, count: usize) -> (total: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent | scanner.exhausted =
+    mut fixes: [12288]parser.line_edit = zeroed
+    mut buffer: [131072]u8 = zeroed
+    total = try parser.restated(text, seq, faults, store, t, issues, count, fixes)
+    _ = putchar(68)
+    show_reports(issues[0..<total])
+    mut i: usize = 0
+    while i < total do
+        issue: parser.report = issues[i]
+        if issue.reason == parser.misplaced_import then
+            move: parser.relocation = try parser.import_move(text, seq, faults, store, t, issue, buffer)
+            if move.size > 0 then
+                _ = putchar(77)
+                number(i + 1)
+                number(move.insert)
+                number(move.first)
+                number(move.limit)
+                dump(buffer[0..<move.size])
+                _ = putchar(10)
+            end if
+        elsif issue.fixes > 0 then
+            _ = putchar(70)
+            number(i + 1)
+            number(issue.fixes)
+            mut j: usize = 0
+            while j < issue.fixes do
+                span: parser.replacement = try parser.materialize(text, seq, fixes[i * 3 + j], buffer)
+                --  D1075 permits Exact only for a single alternative
+                --  removing a duplicate. Every multi-choice fix is Likely.
+                number(1 - issue.exact)
+                number(span.first)
+                number(span.limit)
+                dump(buffer[span.start..<span.stop])
+                inc j
+            end while
+            _ = putchar(10)
+        end if
+        inc i
+    end while
+end show_restated

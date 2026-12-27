@@ -79,7 +79,7 @@ loop_body: (p: header_state, start: usize, label: usize, valued: bool) -> (item:
             end if
         end if
     end if
-    _ = try expect(p, scanner.kw_do, opened)
+    try body_divider(p, scanner.kw_do, opened)
     open_target(p, start, label, false, valued)
     mut c: cursor = p.c[0]
     saved: usize = c.complete
@@ -160,7 +160,7 @@ transfer: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tre
         guard = try expression(p)
     end if
     if selected == 0 or (not leaving and p.targets[selected - 1].block <> 0) then
-        if p.c[0].reports == p.c[0].routine_prior then
+        if p.c[0].reports == p.c[0].routine_prior and p.c[0].declaration_issue == 0 then
             try complain(p, 110, start, start)
         end if
         kind = syntax.k_error_statement

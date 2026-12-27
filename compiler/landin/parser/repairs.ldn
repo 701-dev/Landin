@@ -1,0 +1,891 @@
+--  Restate a refusal only if the changed line parses both alone and
+--  in its routine. Trial parses never call restated or publish a tree.
+import compiler/landin/scanner
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+public repair_limit: usize = 16
+public token_limit: usize = 40
+public swapped: usize = 1
+public moved: usize = 2
+public deleted: usize = 3
+public inserted: usize = 4
+public appended: usize = 5
+public called: usize = 6
+
+--  Capitalised words have already been deferred to the end of the
+--  parser list. A digit at the head of an import belongs to that list too.
+with_faults: (faults: []scanner.fault, issues: []mut report, count: usize) -> (total: usize) ! syntax.no_room =
+    total = count
+    mut i: usize = 0
+    while i < lenof faults do
+        fault: scanner.fault = faults[i]
+        if fault.kind <> scanner.capitalised_identifier and (fault.kind <> scanner.malformed_integer_run or fault.detail == 0) then
+            inc total
+        end if
+        inc i
+    end while
+    fail syntax.no_room when total > lenof issues
+    return when total == count
+    mut n: usize = total
+    while n > total - count do
+        dec n
+        issues[n] = issues[n - (total - count)]
+    end while
+    i = 0
+    n = 0
+    while i < lenof faults do
+        f: scanner.fault = faults[i]
+        k: usize = f.kind
+        if k <> scanner.capitalised_identifier and (k <> scanner.malformed_integer_run or f.detail == 0) then
+            mut issue: report = zeroed
+            issue.first = f.first
+            issue.limit = f.limit
+            issue.original = f.first
+            issue.reason = 300 + k
+            issue.code = 12
+            if k == scanner.malformed_integer_run then
+                issue.code = 11
+            elsif k == scanner.malformed_float_literal_run then
+                issue.code = 321
+            elsif k == scanner.malformed_character_literal_run then
+                issue.code = 322
+            elsif k == scanner.malformed_text_literal_run then
+                issue.code = 320
+            elsif k == scanner.malformed_raw_literal_run then
+                issue.code = 323
+            elsif k == scanner.bidirectional_control then
+                issue.code = 628
+            elsif k == scanner.unterminated_block_comment or k == scanner.unterminated_literal then
+                issue.code = 13
+                if k == scanner.unterminated_literal then
+                    issue.code = 14
+                end if
+                issue.related = f.secondary
+                issue.until = f.until
+            end if
+            issues[n] = issue
+            inc n
+        end if
+        inc i
+    end while
+end with_faults
+
+public line_edit: type = struct
+    kind: usize
+    position: usize
+    wanted: usize
+end line_edit
+
+trial_context: type = struct
+    text: []u8
+    seq: []scanner.token
+    line_first: usize
+    prefix: []mut u8
+    routine_end: usize
+    line_end: usize
+    allowed: usize
+    value: bool
+    loops: bool
+    broken: bool
+    choices: []mut line_edit
+    changed: []mut u8
+    buffer: []mut u8
+end trial_context
+
+--  Keep the trial workspace separate from both the published syntax
+--  and the source stream. Trial spellings never enter the source name table.
+read_trial: (text: []u8, line_end: usize, allowed: usize, single: bool) -> (yes: bool) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent | scanner.exhausted =
+    yes = false
+    mut entries: [8192]scanning.entry = zeroed
+    mut data: [131072]u8 = zeroed
+    mut heads: [257]usize = zeroed
+    names: scanning.table = (slots: entries[0..<8192], data: data[0..<131072], index: heads[0..<257])
+    mut tokens: [8192]scanner.token = zeroed
+    mut spaces: [8192]scanner.space = zeroed
+    mut faults: [512]scanner.fault = zeroed
+    mut facts: [8192]line_fact = zeroed
+    mut scratch: [8192]usize = zeroed
+    mut issues: [512]report = zeroed
+    mut records: [1]syntax.tree = zeroed
+    mut nodes: [8192]syntax.node = zeroed
+    mut edges: [16384]usize = zeroed
+    store: syntax.forest = (trees: records[0..<1], items: nodes[0..<8192], edges: edges[0..<16384])
+    source: sources.snapshot = (id: 1, name: [], text: text, starts: [])
+    stream: scanner.stream = try scanner.scan(source, names, tokens, spaces, faults)
+    seq: []scanner.token = tokens[0..<stream.tokens]
+    try layout(seq, spaces[0..<stream.spaces], facts)
+    tree: syntax.tree = try syntax.start_tree(store, 0, 1, lenof text)
+    part: parsed = try prelude(seq, facts, names, store, tree, scratch, issues)
+    built: parsed = try headers(seq, facts, names, faults[0..<stream.faults], store, part, scratch, issues)
+    total: usize = try with_faults(faults[0..<stream.faults], issues, built.position.reports)
+    mut i: usize = 0
+    mut errors: usize = 0
+    while i < total do
+        if issues[i].code <> 628 then
+            return when issues[i].first <= line_end
+            inc errors
+        end if
+        inc i
+    end while
+    return when errors > allowed
+    t: syntax.tree = built.built
+    if single then
+        root: syntax.node = try syntax.element(store, t, t.nodes)
+        return when root.slots <> 1
+        routine: usize = try syntax.slot(store, t, t.nodes, 1)
+        item: syntax.node = try syntax.element(store, t, routine)
+        return when item.kind <> syntax.k_function_declaration
+        body: usize = try syntax.slot(store, t, routine, 3)
+        block: syntax.node = try syntax.element(store, t, body)
+        if block.kind == syntax.k_block then
+            return when block.slots > 2 or (block.slots == 2 and try syntax.slot(store, t, body, 1) <> 0)
+        end if
+    end if
+    yes = true
+end read_trial
+
+write_piece: (buffer: []mut u8, pos: usize, text: []u8) -> (stop: usize) ! syntax.no_room =
+    fail syntax.no_room when lenof text > lenof buffer - pos
+    mut i: usize = 0
+    while i < lenof text do
+        buffer[pos + i] = text[i]
+        inc i
+    end while
+    stop = pos + i
+end write_piece
+
+write_wanted: (data: []mut u8, pos: usize, k: usize) -> (stop: usize) ! syntax.no_room =
+    if k == scanner.kw_then then
+        stop = try write_piece(data, pos, "then")
+    elsif k == scanner.kw_do then
+        stop = try write_piece(data, pos, "do")
+    elsif k == scanner.kw_in then
+        stop = try write_piece(data, pos, "in")
+    elsif k == scanner.right_paren then
+        stop = try write_piece(data, pos, ")")
+    elsif k == scanner.right_bracket then
+        stop = try write_piece(data, pos, "]")
+    elsif k == scanner.colon then
+        stop = try write_piece(data, pos, ":")
+    elsif k == scanner.equal then
+        stop = try write_piece(data, pos, "=")
+    elsif k == scanner.identifier then
+        stop = try write_piece(data, pos, "name")
+    elsif k == scanner.kw_type then
+        stop = try write_piece(data, pos, "u32")
+    else
+        stop = try write_piece(data, pos, "0")
+    end if
+end write_wanted
+
+repair_word_byte: (b: u8) -> (yes: bool) =
+    yes = (b >= 97 and b <= 122) or (b >= 65 and b <= 90) or (b >= 48 and b <= 57) or b == 95
+end repair_word_byte
+
+joined: (buf: []mut u8, pos: usize, part: []u8) -> (stop: usize) ! syntax.no_room =
+    stop = pos
+    if pos > 0 and lenof part > 0 and repair_word_byte(buf[pos - 1]) and repair_word_byte(part[0]) then
+        stop = try write_piece(buf, pos, " ")
+    end if
+    stop = try write_piece(buf, stop, part)
+end joined
+
+--  Change only the selected tokens. In particular keep comments,
+--  indentation, and adjacency everywhere else, including shift pairs.
+apply_edit: (data: []mut u8, text: []u8, seq: []scanner.token, first: usize, stop: usize, edit: line_edit) -> (n: usize) ! syntax.no_room =
+    at: usize = edit.position
+    k: usize = edit.kind
+    here: scanner.token = seq[at]
+    mut a: usize = first
+    mut b: usize = here.first
+    mut d: usize = here.limit
+    e: usize = stop
+    word: []u8 = text[b..<d]
+    n = 0
+    if k == moved then
+        start: usize = seq[0].first
+        n = try write_piece(data, n, text[a..<start])
+        n = try write_piece(data, n, word)
+        n = try write_piece(data, n, " ")
+        a = start
+        if d < e and text[d] == 32 then
+            inc d
+        end if
+    elsif k == deleted and b > a and text[b - 1] == 32 then
+        if d < e and text[d] == 32 then
+            inc d
+        elsif d == e or text[d] == 41 or text[d] == 93 or text[d] == 44 then
+            dec b
+        end if
+    end if
+    tight: bool = edit.wanted == scanner.colon or edit.wanted == scanner.right_paren or edit.wanted == scanner.right_bracket
+    hug: bool = k == inserted and tight and b > a and text[b - 1] == 32
+    if hug then
+        dec b
+    end if
+    n = try write_piece(data, n, text[a..<b])
+    if k == swapped or k == called then
+        other: scanner.token = seq[at + 1]
+        following: []u8 = text[other.first..<other.limit]
+        if k == swapped then
+            n = try joined(data, n, following)
+            n = try write_piece(data, n, text[d..<other.first])
+            n = try write_piece(data, n, word)
+        else
+            n = try write_piece(data, n, word)
+            n = try write_piece(data, n, "(")
+            n = try write_piece(data, n, following)
+            n = try write_piece(data, n, ")")
+        end if
+        d = other.limit
+    elsif k == inserted then
+        if not tight and n > 0 and repair_word_byte(data[n - 1]) then
+            n = try write_piece(data, n, " ")
+        end if
+        n = try write_wanted(data, n, edit.wanted)
+        if hug or (here.kind <> scanner.right_paren and here.kind <> scanner.right_bracket and here.kind <> scanner.comma and here.kind <> scanner.colon) then
+            n = try write_piece(data, n, " ")
+        end if
+        n = try write_piece(data, n, word)
+    elsif k == appended then
+        n = try write_piece(data, n, word)
+        if not tight and here.kind <> scanner.dot then
+            n = try write_piece(data, n, " ")
+        end if
+        n = try write_wanted(data, n, edit.wanted)
+    end if
+    n = try joined(data, n, text[d..<e])
+end apply_edit
+
+alone: (c: trial_context, line: []u8) -> (yes: bool) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent | scanner.exhausted =
+    buf: []mut u8 = c.buffer
+    mut n: usize = 0
+    if c.value then
+        n = try write_piece(buf, n, "repair_stub: () -> (r: i32) =")
+    else
+        n = try write_piece(buf, n, "repair_stub: () -> none =")
+    end if
+    if c.loops then
+        n = try write_piece(buf, n, " loop do")
+    end if
+    fail syntax.no_room when n == lenof buf
+    buf[n] = 10
+    inc n
+    n = try write_piece(buf, n, line)
+    fail syntax.no_room when n == lenof buf
+    buf[n] = 10
+    inc n
+    if c.loops then
+        n = try write_piece(buf, n, "end loop ")
+    end if
+    n = try write_piece(buf, n, "end repair_stub")
+    yes = try read_trial(buf[0..<n], n, 0, not c.loops)
+end alone
+
+same_writing: (a: []u8, b: []u8) -> (yes: bool) =
+    mut i: usize = 0
+    mut j: usize = 0
+    yes = false
+    while i < lenof a or j < lenof b do
+        if i < lenof a and (a[i] == 32 or a[i] == 9) then
+            inc i
+        elsif j < lenof b and (b[j] == 32 or b[j] == 9) then
+            inc j
+        else
+            return when i == lenof a or j == lenof b or a[i] <> b[j]
+            inc i
+            inc j
+        end if
+    end while
+    yes = true
+end same_writing
+
+--  Stop once the three distinct suggestions a diagnostic can offer
+--  have been found. Their order is part of the renderer's input.
+consider: (c: trial_context, edit: line_edit) -> (yes: bool) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent | scanner.exhausted =
+    yes = false
+    size: usize = try apply_edit(c.changed, c.text, c.seq, c.line_first, c.line_end, edit)
+    return when size == 0 or (edit.kind == deleted and lenof c.seq == 1)
+    mut index: usize = 0
+    while index < 3 and c.choices[index].kind <> 0 do
+        earlier: usize = try apply_edit(c.buffer, c.text, c.seq, c.line_first, c.line_end, c.choices[index])
+        return when same_writing(c.changed[0..<size], c.buffer[0..<earlier])
+        inc index
+    end while
+    line: []u8 = c.changed[0..<size]
+    return when not c.broken and not try alone(c, line)
+    mut n: usize = try write_piece(c.buffer, 0, c.prefix)
+    n = try write_piece(c.buffer, n, line)
+    limit: usize = n
+    n = try write_piece(c.buffer, n, c.text[c.line_end..<c.routine_end])
+    return when not try read_trial(c.buffer[0..<n], limit, c.allowed, false)
+    c.choices[index] = edit
+    yes = index == 2
+end consider
+
+same_word: (text: []u8, a: scanner.token, b: scanner.token) -> (yes: bool) =
+    yes = false
+    return when a.limit - a.first <> b.limit - b.first
+    mut i: usize = 0
+    while i < a.limit - a.first do
+        return when text[a.first + i] <> text[b.first + i]
+        inc i
+    end while
+    yes = true
+end same_word
+
+measure_word: (text: []u8, t: scanner.token) -> (yes: bool) =
+    i: usize = t.first
+    yes = t.kind == scanner.identifier and t.limit == i + 5 and text[i] == 108 and text[i + 1] == 101 and text[i + 2] == 110 and text[i + 3] == 111 and text[i + 4] == 102
+end measure_word
+
+can_remove: (k: usize) -> (yes: bool) =
+    yes = (k < scanner.integer_literal or k > scanner.raw_literal) and k <> scanner.kw_in and k <> scanner.kw_inout and k <> scanner.kw_inc and k <> scanner.kw_dec and k <> scanner.kw_return and k <> scanner.kw_fail and k <> scanner.kw_defer and k <> scanner.kw_undo and k <> scanner.kw_addr
+end can_remove
+
+--  The first successful trial determines the diagnostic's location.
+--  Prefer a doubled token, then operations that preserve what was written.
+choose_edits: (c: trial_context, issue: report) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent | scanner.exhausted =
+    seq: []scanner.token = c.seq
+    last: usize = lenof seq - 1
+    mut best: line_edit = (kind: appended, position: last, wanted: issue.wanted)
+    if c.broken then
+        best.wanted = scanner.integer_literal
+        if seq[last].kind == scanner.dot or seq[last].kind == scanner.kw_addr then
+            best.wanted = scanner.identifier
+        end if
+        _ = try consider(c, best)
+        return
+    end if
+    if issue.code == 100 then
+        best.wanted = scanner.identifier
+    elsif issue.code == 101 then
+        best.wanted = scanner.kw_type
+    elsif best.wanted == 0 then
+        best.wanted = scanner.integer_literal
+    end if
+    mut i: usize = 1
+    while i <= last do
+        if same_word(c.text, seq[i - 1], seq[i]) then
+            best.kind = deleted
+            best.position = i
+            return when try consider(c, best)
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= last do
+        k: usize = seq[i].kind
+        if k == scanner.kw_mut or k == scanner.kw_public or k == scanner.kw_try or k == scanner.kw_inc or k == scanner.kw_dec then
+            best.kind = moved
+            best.position = i
+            return when try consider(c, best)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < last do
+        if (i == 0 or not measure_word(c.text, seq[i - 1])) and not measure_word(c.text, seq[i]) and not measure_word(c.text, seq[i + 1]) then
+            best.kind = swapped
+            best.position = i
+            return when try consider(c, best)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < last do
+        other: usize = seq[i + 1].kind
+        if seq[i].kind == scanner.identifier and not measure_word(c.text, seq[i]) and (other == scanner.identifier or (other >= scanner.integer_literal and other <= scanner.raw_literal)) then
+            best.kind = called
+            best.position = i
+            return when try consider(c, best)
+        end if
+        inc i
+    end while
+    if last > 0 and seq[0].kind == scanner.identifier and seq[1].kind <> scanner.colon then
+        colon_edit: line_edit = (kind: inserted, position: 1, wanted: scanner.colon)
+        return when try consider(c, colon_edit)
+    end if
+    best.kind = inserted
+    i = 0
+    while i <= last do
+        if seq[i].first == issue.first then
+            best.position = i
+            return when try consider(c, best)
+        end if
+        inc i
+    end while
+    if issue.first >= seq[last].limit then
+        best.kind = appended
+        best.position = last
+        return when try consider(c, best)
+    end if
+    best.kind = inserted
+    i = 0
+    while i <= last do
+        best.position = i
+        return when try consider(c, best)
+        inc i
+    end while
+    best.kind = appended
+    return when try consider(c, best)
+    best.kind = deleted
+    i = 0
+    while i <= last do
+        if can_remove(seq[i].kind) and not measure_word(c.text, seq[i]) and (seq[i].kind <> scanner.kw_mut or i == 0 or seq[i - 1].kind <> scanner.right_bracket) then
+            best.position = i
+            return when try consider(c, best)
+        end if
+        inc i
+    end while
+end choose_edits
+
+physical_start: (text: []u8, at: usize) -> (first: usize) =
+    first = at
+    while first > 0 and text[first - 1] <> 13 and text[first - 1] <> 10 do
+        dec first
+    end while
+end physical_start
+
+physical_stop: (text: []u8, at: usize) -> (stop: usize) =
+    stop = at
+    while stop < lenof text and text[stop] <> 13 and text[stop] <> 10 do
+        inc stop
+    end while
+end physical_stop
+
+above_stop: (text: []u8, first: usize) -> (stop: usize) =
+    stop = first
+    if stop > 0 then
+        dec stop
+        if stop > 0 and text[stop] == 10 and text[stop - 1] == 13 then
+            dec stop
+        end if
+    end if
+end above_stop
+
+unfinished: (text: []u8, seq: []scanner.token, first: usize, body: usize) -> (yes: bool) =
+    yes = false
+    mut i: usize = first
+    while i > body and (text[i - 1] == 32 or text[i - 1] == 9 or text[i - 1] == 10 or text[i - 1] == 13) do
+        dec i
+    end while
+    return when i <= body
+    b: u8 = text[i - 1]
+    yes = b == 44 or b == 40 or b == 91 or b == 43 or b == 45 or b == 42 or b == 47 or b == 61 or b == 124 or b == 38 or b == 60 or b == 62 or b == 46
+    at: usize = token_from(seq, i)
+    return when yes or at == 0 or seq[at - 1].limit <> i
+    k: usize = seq[at - 1].kind
+    yes = k == scanner.kw_when or k == scanner.kw_addr or k == scanner.kw_not or k == scanner.kw_and or k == scanner.kw_or
+end unfinished
+
+ends_body: (k: usize) -> (yes: bool) =
+    yes = k == scanner.kw_end or k == scanner.kw_else or k == scanner.kw_elsif or k == scanner.end_of_input
+end ends_body
+
+opens_more: (seq: []scanner.token) -> (yes: bool) =
+    mut opened: usize = 0
+    mut closed: usize = 0
+    mut i: usize = 0
+    while i < lenof seq do
+        k: usize = seq[i].kind
+        if k == scanner.left_paren or k == scanner.left_bracket then
+            inc opened
+        elsif k == scanner.right_paren or k == scanner.right_bracket then
+            inc closed
+        end if
+        inc i
+    end while
+    yes = opened > closed
+end opens_more
+
+match_arm_line: (text: []u8, seq: []scanner.token, first: usize) -> (yes: bool) =
+    yes = false
+    mut mine: usize = first
+    while mine < lenof text and text[mine] == 32 do
+        inc mine
+    end while
+    mut line: usize = first
+    while line > 0 do
+        above: usize = above_stop(text, line)
+        line = physical_start(text, above)
+        mut word: usize = line
+        while word < above and text[word] == 32 do
+            inc word
+        end while
+        if word < above and word - line < mine - first then
+            at: scanner.token = seq[token_from(seq, word)]
+            yes = at.first == word and at.kind == scanner.kw_match
+            return
+        end if
+    end while
+end match_arm_line
+
+indent_end: (text: []u8, first: usize) -> (word: usize) =
+    word = first
+    while word < lenof text and (text[word] == 32 or text[word] == 9) do
+        inc word
+    end while
+end indent_end
+
+--  A refusal without a replacement takes its continuations and nested
+--  block with it. Stop before a separately reported line, so a later
+--  trial can still repair that line independently.
+quiet_stop: (text: []u8, seq: []scanner.token, first: usize, body: usize, limit: usize, issues: []report) -> (stop: usize) =
+    mine: usize = indent_end(text, first) - first
+    stop = physical_stop(text, first)
+    mut opened: bool = false
+    while stop < limit do
+        next: usize = after_ending(text, stop)
+        return when next >= limit
+        last: usize = physical_stop(text, next)
+        mut i: usize = 0
+        while i < lenof issues do
+            return when issues[i].code <> 628 and issues[i].first >= next and issues[i].first < last
+            inc i
+        end while
+        word: usize = indent_end(text, next)
+        indent: usize = word - next
+        if word <> last and indent <= mine and not unfinished(text, seq, next, body) then
+            return when not opened or indent <> mine
+            k: usize = seq[token_from(seq, word)].kind
+            if k == scanner.kw_end and word + 3 < limit then
+                stop = last
+                return
+            end if
+            return when k <> scanner.kw_elsif and k <> scanner.kw_else
+        end if
+        stop = last
+        if indent > mine then
+            opened = true
+        end if
+    end while
+end quiet_stop
+
+line_result: type = struct
+    revised: report
+    stop: usize
+    size: usize
+end line_result
+
+--  A successful repair is used in the prefix for the next trial in
+--  this routine. Never reparse the rest of the module for a local edit.
+try_line: (c: trial_context, issue: report, seq: []scanner.token, body: usize, resume: usize, prior: usize, issues: []report) -> (answer: line_result) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent | scanner.exhausted =
+    mut result: report = issue
+    answer = (revised: issue, stop: c.line_end, size: prior)
+    mut stop: usize = c.line_end
+    text: []u8 = c.text
+    mut loops: bool = false
+    mut broken: bool = false
+    mut allowed: usize = 0
+    mut first: usize = c.line_first
+    mut low: usize = token_from(seq, first)
+    mut high: usize = token_from(seq, stop)
+    return when high == low
+    if ends_body(seq[low].kind) and seq[low].first == issue.first then
+        stop = above_stop(text, first)
+        first = physical_start(text, stop)
+        low = token_from(seq, first)
+        high = token_from(seq, stop)
+        return when first < resume or high == low
+    end if
+    head: usize = seq[low].kind
+    return when ends_body(head) or head == scanner.right_paren or head == scanner.right_bracket or head == scanner.comma
+    return when stop > c.routine_end or seq[high - 1].limit > stop
+    value: bool = c.value and ends_body(seq[high].kind)
+    check: trial_context = (text: text, seq: seq, line_first: first, line_end: stop, prefix: c.prefix, routine_end: c.routine_end, allowed: 0, value: value, loops: false, broken: false, choices: c.choices, changed: c.changed, buffer: c.buffer)
+    complete: bool = try alone(check, text[first..<stop])
+    mut next: scanner.token = zeroed
+    if unfinished(text, seq, first, body) then
+        above: usize = above_stop(text, first)
+        return when above == 0
+        start: usize = physical_start(text, above - 1)
+        at: usize = token_from(seq, start)
+        return when start < resume or at == low or above <= body or unfinished(text, seq, start, body)
+        arm: bool = low + 1 < high and seq[low + 1].kind == scanner.colon and seq[at].kind == scanner.kw_match
+        return when not complete and not arm and not opens_more(seq[low..<high])
+        broken = true
+        next = seq[low]
+        first = start
+        stop = above
+        high = low
+        low = at
+    else
+        return when complete or issue.code == 105
+        return when high > low + 1 and (seq[low + 1].kind == scanner.colon or seq[low + 1].kind == scanner.left_paren) and match_arm_line(text, seq, first)
+    end if
+    return when high - low > token_limit or seq[high - 1].limit > stop
+    mut i: usize = low
+    while i < high do
+        k: usize = seq[i].kind
+        return when k > scanner.dot_dot_less
+        if seq[i].first == issue.first then
+            return when issue.code == 102 and issue.until > issue.related and issue.limit <> seq[i].limit
+            return when k == scanner.kw_addr or measure_word(text, seq[i])
+            return when i >= low + 2 and measure_word(text, seq[i - 2]) and seq[i - 1].kind == scanner.identifier and (k == scanner.dot or k == scanner.left_bracket)
+            return when not broken and issue.code == 102 and (k == scanner.kw_inc or k == scanner.kw_dec or k == scanner.kw_return or k == scanner.kw_fail or k == scanner.kw_loop or k == scanner.kw_while or k == scanner.kw_for)
+        end if
+        if k == scanner.kw_break or k == scanner.kw_continue then
+            loops = true
+        end if
+        inc i
+    end while
+    i = 0
+    while i < lenof issues do
+        if issues[i].code <> 628 and issues[i].first > stop and issues[i].first < c.routine_end and issues[i].first <> issue.first then
+            allowed = allowed + 1
+        end if
+        inc i
+    end while
+    saved: usize = try write_piece(c.prefix, prior, text[resume..<first])
+    work: trial_context = (text: text, seq: seq[low..<high], line_first: first, line_end: stop, prefix: c.prefix[0..<saved], routine_end: c.routine_end, allowed: allowed, value: value, loops: loops, broken: broken, choices: c.choices, changed: c.changed, buffer: c.buffer)
+    try choose_edits(work, issue)
+    best: line_edit = c.choices[0]
+    return when best.kind == 0
+    here: scanner.token = work.seq[best.position]
+    result.first = here.first
+    result.limit = here.limit
+    result.change = best.kind
+    result.wanted = best.wanted
+    if broken then
+        if here.kind == scanner.dot then
+            result.code = 100
+            result.related = 0
+            result.until = 0
+        else
+            result.code = 102
+            result.related = next.first
+            result.until = next.limit
+        end if
+    elsif issue.related == here.first and issue.until == here.limit then
+        result.related = issue.first
+        result.until = issue.limit
+    end if
+    --  The only unambiguous repair is dropping one of two identical
+    --  neighbours, excluding brackets that may lack a matching opener.
+    i = 0
+    while i < 3 and c.choices[i].kind <> 0 do
+        mut choice: line_edit = c.choices[i]
+        choice.position = choice.position + low
+        c.choices[i] = choice
+        inc i
+    end while
+    result.fixes = i
+    if i == 1 and best.kind == deleted and best.position > 0 and same_word(text, here, work.seq[best.position - 1]) then
+        k: usize = here.kind
+        if k <> scanner.left_paren and k <> scanner.right_paren and k <> scanner.left_bracket and k <> scanner.right_bracket then
+            result.exact = 1
+        end if
+    end if
+    written: usize = try apply_edit(c.changed, text, work.seq, first, stop, best)
+    kept: usize = try write_piece(c.prefix, saved, c.changed[0..<written])
+    answer = (revised: result, stop: stop, size: kept)
+end try_line
+
+public restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, store: syntax.forest, t: syntax.tree, issues: []mut report, count: usize, fixes: []mut line_edit) -> (total: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent | scanner.exhausted =
+    total = try with_faults(faults, issues, count)
+    return when total == 0
+    fail syntax.no_room when total > lenof fixes / 3
+    mut prefix: [131072]u8 = zeroed
+    mut early: [131072]u8 = zeroed
+    mut changed: [131072]u8 = zeroed
+    mut buffer: [131072]u8 = zeroed
+    mut active: usize = 0
+    mut resume: usize = 0
+    mut size: usize = 0
+    mut tried: usize = 0
+    root: syntax.node = try syntax.element(store, t, t.nodes)
+    mut previous: usize = lenof text + 1
+    mut i: usize = 0
+    while i < total do
+        issue: report = issues[i]
+        first: usize = physical_start(text, issue.first)
+        mut declaration: usize = t.imports + 1
+        while declaration <= root.slots and first <> previous and issue.code <> 628 do
+            id: usize = try syntax.slot(store, t, t.nodes, declaration)
+            item: syntax.node = try syntax.element(store, t, id)
+            if item.kind == syntax.k_function_declaration and item.external == 0 and item.anchor < first and issue.first < item.limit then
+                body: syntax.node = try syntax.element(store, t, try syntax.slot(store, t, id, 3))
+                if issue.first < body.first then
+                    break
+                end if
+                if active <> id then
+                    active = id
+                    tried = 0
+                    size = 0
+                    resume = item.first
+                end if
+                --  Lexical reports precede parser reports even when
+                --  their source line follows this one. A trial before
+                --  the saved prefix reads the original routine so far.
+                mut from_byte: usize = resume
+                mut prior: usize = size
+                if first < resume then
+                    from_byte = item.first
+                    prior = 0
+                end if
+                stop: usize = physical_stop(text, first)
+                k: usize = issue.code
+                if tried < repair_limit and issue.reason < foreign_spelling and ((k >= 100 and k <= 103) or k == 105 or k == 110) then
+                    value: bool = try syntax.slot(store, t, id, 1) <> 0
+                    start: usize = i * 3
+                    limit: usize = start + 3
+                    mut j: usize = start
+                    while j < limit do
+                        empty: line_edit = zeroed
+                        fixes[j] = empty
+                        inc j
+                    end while
+                    mut saved: []mut u8 = prefix[0..<131072]
+                    if first < resume then
+                        saved = early[0..<131072]
+                    end if
+                    c: trial_context = (text: text, seq: seq, line_first: first, line_end: stop, prefix: saved, routine_end: item.limit, allowed: 0, value: value, loops: false, broken: false, choices: fixes[start..<limit], changed: changed[0..<131072], buffer: buffer[0..<131072])
+                    answer: line_result = try try_line(c, issue, seq, body.first, from_byte, prior, issues[0..<total])
+                    inc tried
+                    if answer.revised.change <> 0 then
+                        issues[i] = answer.revised
+                        if first >= resume then
+                            resume = answer.stop
+                            size = answer.size
+                        end if
+                        break
+                    end if
+                end if
+                if first < resume or tried >= repair_limit then
+                    break
+                end if
+                size = try write_piece(prefix, size, text[resume..<first])
+                --  An assignment refused in a condition carries its
+                --  own comparison fix. Keep the condition's opener so
+                --  the matching end still belongs to the prefix.
+                if k == 105 and issue.limit == issue.first + 1 and text[issue.first] == 61 then
+                    size = try write_piece(prefix, size, text[first..<issue.first])
+                    size = try write_piece(prefix, size, "==")
+                    size = try write_piece(prefix, size, text[issue.limit..<stop])
+                    resume = stop
+                else
+                    resume = quiet_stop(text, seq, first, body.first, item.limit, issues[0..<total])
+                end if
+                break
+            end if
+            inc declaration
+        end while
+        previous = first
+        inc i
+    end while
+end restated
+
+--  Reconstruct a proposed edit from its original token index, even
+--  after subsequent trials reused the scratch arrays. Trim the unchanged
+--  prefix and suffix so editor ranges are expressed in source bytes.
+public replacement: type = struct
+    first: usize
+    limit: usize
+    start: usize
+    stop: usize
+end replacement
+
+public materialize: (text: []u8, seq: []scanner.token, edit: line_edit, buffer: []mut u8) -> (span: replacement) ! syntax.no_room =
+    first: usize = physical_start(text, seq[edit.position].first)
+    stop: usize = physical_stop(text, first)
+    low: usize = token_from(seq, first)
+    high: usize = token_from(seq, stop)
+    mut local: line_edit = edit
+    local.position = edit.position - low
+    size: usize = try apply_edit(buffer, text, seq[low..<high], first, stop, local)
+    mut a: usize = 0
+    while first + a < stop and a < size and text[first + a] == buffer[a] do
+        inc a
+    end while
+    mut b: usize = 0
+    while first + a + b < stop and a + b < size and text[stop - 1 - b] == buffer[size - 1 - b] do
+        inc b
+    end while
+    span = (first: first + a, limit: stop - b, start: a, stop: size - b)
+end materialize
+
+after_ending: (text: []u8, stop: usize) -> (after: usize) =
+    after = stop
+    if stop < lenof text then
+        inc after
+        if text[stop] == 13 and after < lenof text and text[after] == 10 then
+            inc after
+        end if
+    end if
+end after_ending
+
+public relocation: type = struct
+    insert: usize
+    first: usize
+    limit: usize
+    size: usize
+end relocation
+
+--  Only a whole, plain import line can move. An inline comment and
+--  the original line ending travel with it. At EOF supply the file's
+--  ending, preferring CRLF over CR over LF. Zero size means no fix.
+public import_move: (text: []u8, seq: []scanner.token, faults: []scanner.fault, store: syntax.forest, t: syntax.tree, issue: report, buffer: []mut u8) -> (move: relocation) ! syntax.no_room | syntax.invalid_tree =
+    move = zeroed
+    return when issue.reason <> misplaced_import
+    root: syntax.node = try syntax.element(store, t, t.nodes)
+    return when root.slots <= t.imports
+    first: usize = physical_start(text, issue.first)
+    stop: usize = physical_stop(text, first)
+    low: usize = token_from(seq, first)
+    high: usize = token_from(seq, stop)
+    return when high - low < 2 or (high - low) % 2 <> 0 or seq[low].kind <> scanner.kw_import
+    mut i: usize = low + 1
+    while i < high do
+        if (i - low) % 2 == 1 then
+            return when seq[i].kind <> scanner.identifier
+        else
+            return when seq[i].kind <> scanner.slash
+        end if
+        inc i
+    end while
+    i = 0
+    while i < lenof faults do
+        return when faults[i].first >= first and faults[i].first < stop and faults[i].kind <> scanner.bidirectional_control
+        inc i
+    end while
+    mut insert: usize = 0
+    if t.imports > 0 then
+        last: syntax.node = try syntax.element(store, t, try syntax.slot(store, t, t.nodes, t.imports))
+        end_at: usize = physical_stop(text, last.limit)
+        return when token_from(seq, last.limit) <> token_from(seq, end_at)
+        insert = after_ending(text, end_at)
+    end if
+    item: syntax.node = try syntax.element(store, t, try syntax.slot(store, t, t.nodes, t.imports + 1))
+    return when insert > item.first or insert >= first
+    limit: usize = after_ending(text, stop)
+    mut n: usize = try write_piece(buffer, 0, text[first..<limit])
+    if limit == stop then
+        mut cr: bool = false
+        mut pair: bool = false
+        i = insert
+        while i < lenof text do
+            if text[i] == 13 then
+                cr = true
+                if i + 1 < lenof text and text[i + 1] == 10 then
+                    pair = true
+                    break
+                end if
+            end if
+            inc i
+        end while
+        if cr then
+            fail syntax.no_room when n == lenof buffer
+            buffer[n] = 13
+            inc n
+        end if
+        if pair or not cr then
+            fail syntax.no_room when n == lenof buffer
+            buffer[n] = 10
+            inc n
+        end if
+    end if
+    move = (insert: insert, first: first, limit: limit, size: n)
+end import_move
