@@ -14,7 +14,7 @@ close_control: (p: header_state, opened: scanner.token, word: usize, label: usiz
             step(p)
             step(p)
             if word <> scanner.identifier and peek(p, 0) == word and p.facts[p.c[0].index].starts == 0 and (peek(p, 1) == scanner.end_of_input or p.facts[p.c[0].index + 1].starts <> 0) then
-                try complain(p, 110, current(p), opened)
+                try complain(p, at_duplicate_end, 110, current(p), opened)
                 step(p)
             end if
             return
@@ -22,7 +22,7 @@ close_control: (p: header_state, opened: scanner.token, word: usize, label: usiz
     end if
     if peek(p, 0) == scanner.kw_end and peek(p, 1) == scanner.end_of_input and (word == scanner.kw_if or word == scanner.kw_match) then
         if word == scanner.kw_match then
-            try complain(p, 100, current(p), opened)
+            try complain(p, at_match_name, 100, current(p), opened)
             return
         end if
         --  A bare end can be a misspelt closer only on the line
@@ -34,7 +34,7 @@ close_control: (p: header_state, opened: scanner.token, word: usize, label: usiz
         end while
         at: usize = token_from(p.seq, opened.first)
         if opened.kind == scanner.kw_fixed or (i == index and p.facts[index].indent > p.facts[at].indent) or (i <> index and at < i) then
-            try complain(p, 104, gap(p), opened)
+            try complain(p, at_control_end, 104, gap(p), opened)
             return
         end if
     end if
@@ -49,11 +49,11 @@ close_control: (p: header_state, opened: scanner.token, word: usize, label: usiz
             end if
         end if
         wrong.limit = after_previous(p.seq, p.c[0])
-        try complain(p, 103, wrong, opened)
+        try complain(p, at_bare_end, 103, wrong, opened)
     elsif word == scanner.kw_if or word == scanner.kw_match or outer_end(p) then
-        try complain(p, 104, gap(p), opened)
+        try complain(p, at_wrong_end, 104, gap(p), opened)
     else
-        try complain(p, 103, gap(p), opened)
+        try complain(p, at_missing_end, 103, gap(p), opened)
     end if
 end close_control
 
@@ -71,11 +71,11 @@ if_body: (p: header_state, opened: scanner.token) -> none ! syntax.no_room | syn
         set_arm(p, 0)
         try push_id(p, try finish_node(p, arm, at, header_node(syntax.k_if_arm, at)))
         if peek(p, 0) == scanner.kw_end and (peek(p, 1) == scanner.kw_else or peek(p, 1) == scanner.kw_elsif) and p.facts[p.c[0].index + 1].starts == 0 then
-            try complain(p, 110, current(p), opened)
+            try complain(p, at_early_end, 110, current(p), opened)
             step(p)
         end if
         if peek(p, 0) == scanner.kw_else and peek(p, 1) == scanner.kw_elsif then
-            try specific(p, 110, current(p), opened, stray_else)
+            try specific(p, at_early_else, 110, current(p), opened, stray_else)
             step(p)
         end if
         if peek(p, 0) <> scanner.kw_elsif then
@@ -129,7 +129,7 @@ control_form: (p: header_state, labelled: bool, valued: bool) -> (id: usize) ! s
         if take(p, scanner.kw_unchecked) then
             item.unsafe_region = 1
         end if
-        _ = try expect(p, scanner.kw_begin, opened)
+        _ = try expect(p, at_unchecked_begin, scanner.kw_begin, opened)
         if labelled then
             open_target(p, saved.index, label, true, false)
         end if
@@ -141,7 +141,7 @@ control_form: (p: header_state, labelled: bool, valued: bool) -> (id: usize) ! s
         elsif peek(p, 0) == scanner.kw_end and not outer_end(p) and not closes_enclosing(p) then
             step(p)
         else
-            try complain(p, 104, gap(p), opened)
+            try complain(p, at_block_end, 104, gap(p), opened)
         end if
     else
         item = try loop_body(p, saved.index, label, valued)
@@ -163,7 +163,7 @@ control_form: (p: header_state, labelled: bool, valued: bool) -> (id: usize) ! s
         if target.with_at <> 0 then
             related = p.seq[target.with_at]
         end if
-        try complain(p, 332, span, related)
+        try complain(p, at_loop_value, 332, span, related)
         id = try finish_node(p, mark, opened, header_node(syntax.k_error_expression, opened))
     end if
 end control_form

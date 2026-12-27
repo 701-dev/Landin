@@ -2,6 +2,8 @@
 with Interfaces.C;
 with Landin.Diagnostics;
 with Landin.Diagnostics.Lexical;
+with Landin.Diagnostics.Text;
+with Landin.Diagnostics.Catalogue;
 with Landin.Syntax.Repairs;
 with Landin.Layouts;
 with Landin.Machine;
@@ -252,6 +254,37 @@ procedure Reference is
       end loop;
    end Trees;
 
+   procedure Catalogue;
+   procedure Catalogue is
+      package C renames Landin.Diagnostics.Catalogue;
+   begin
+      Number (C.Count);
+      Put (ASCII.LF);
+      for Code in 1 .. 9_999 loop
+         for Name in C.Code_Name loop
+            declare
+               Item : C.Row renames C.Table (Name);
+            begin
+               if Natural'Value (Item.Code (2 .. 5)) = Code then
+                  Number (Code);
+                  Number (Boolean'Pos (C.Warning_Enabled_By_Default (Name)));
+                  Number (C.Disposition'Pos (Item.State));
+                  Number (Boolean'Pos (Item.Source));
+                  Number (Boolean'Pos (Item.Bytes));
+                  Number (Item.Least);
+                  Number (Item.Most);
+                  Number (Item.Notes);
+                  Number (Boolean'Pos (Item.Route));
+                  Number (C.Fix_Admission'Pos (Item.Fixes));
+                  Number (C.Evidence'Pos (Item.Shown_By));
+                  Dump (C.Rule (Name));
+                  Put (ASCII.LF);
+               end if;
+            end;
+         end loop;
+      end loop;
+   end Catalogue;
+
    Header : constant Natural := Size;
    Count  : constant Natural := (if Header >= 65_531 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
@@ -426,6 +459,10 @@ procedure Reference is
                Put ('D');
                Write_Reports (Found, Found.Count);
                Write_Trials (Found);
+               Dump (D.Text.Render (Found, Sources));
+               Put (ASCII.LF);
+               Dump (D.Text.Render (Found, Sources, 128));
+               Put (ASCII.LF);
             end;
          end if;
          if Header in 65_531 .. 65_532 then
@@ -568,6 +605,10 @@ procedure Reference is
    end Prelude;
 
 begin
+   if Header = 65_530 then
+      Catalogue;
+      return;
+   end if;
    for Index in 1 .. Count loop
       declare
          Name : constant String := Read;

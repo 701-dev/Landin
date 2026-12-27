@@ -1,0 +1,1120 @@
+import compiler/landin/syntax
+import compiler/landin/parser
+import compiler/landin/scanner
+
+syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
+    issue: parser.report = d.issue
+    site: usize = issue.site
+    k: usize = d.primary.kind
+    owner: usize = d.owner.kind
+    reason: usize = issue.reason
+    if reason == parser.keyword_name then
+        n = try describe(d, "`%p` is a keyword, and no keyword is available as a name", "", "[1760]: a word the keyword rule spells is that keyword everywhere, so this needs another name; a longer spelling such as `%p_value` is an ordinary name", "", "", 0)
+        return
+    end if
+    if reason == parser.quoted_path then
+        n = try describe(d, "an import's module path is written without quotes", "", "[1420]: an import names the module by its path of names and slashes, as in `import core/text`", "", "", 0)
+        return
+    end if
+    if reason == parser.digit_segment then
+        n = try describe(d, "each segment of an import path is an identifier, and this one begins with a digit", "", "[1420]: a segment of an import path is lower-case letters, digits and `_`, beginning with a letter, as in `import refine_build/lines`", "", "", 0)
+        return
+    end if
+    if reason == parser.joined_segment then
+        n = try describe(d, "each segment of an import path is an identifier, and `%p` is not part of one", "", "[1420]: a segment of an import path is lower-case letters, digits and `_`, beginning with a letter, as in `import refine_build/lines`", "", "", 0)
+        return
+    end if
+    if reason == parser.discard_name or (issue.code == 100 and k == scanner.underscore and site == parser.at_name) then
+        n = try describe(d, "`_` on its own is the discard, and nothing may be called it", "", "[1760]: a name is lower case, and a word the keyword rule spells is that keyword", "", "", 0)
+        return
+    end if
+    if reason == parser.missing_name then
+        n = try describe(d, "a name belongs here", "", "[1760]: a name is lower case, and a word the keyword rule spells is that keyword", "", "", 0)
+        return
+    end if
+    if site == parser.at_operand and owner == scanner.left_bracket then
+        n = try describe(d, "an array's fixed length belongs here", "this array", "[1790]: the bound is an expression and the length is part of the type [0520]", "", "", 0)
+        return
+    end if
+    if site == parser.at_assignment and k == scanner.equal then
+        n = try describe(d, "assignment is a statement, never an expression", "", "[0390]: `==` compares; an assignment stands on its own", "", "compare with `==`", 1)
+        return
+    end if
+    if site == parser.at_cut_short then
+        n = try describe(d, "this `end` closes the declaration before the rest of its line", "", "[1740]: a file is declarations, each a binding or a function", "", "", 0)
+        return
+    end if
+    if site == parser.at_cleanup and owner == scanner.kw_undo and d.assignment then
+        n = try describe(d, "`undo` registers a call, and this is an assignment", "the undo", "[1110]: write the assignment in a routine of its own, taking the place as `inout`, and `undo` a call to it", "", "", 0)
+        return
+    end if
+    if site == parser.at_cleanup and owner == scanner.kw_undo then
+        n = try describe(d, "`undo` registers a call, not a constructed value", "the undo", "[1110]: write the call that runs when failure propagates", "", "", 0)
+        return
+    end if
+    if site == parser.at_cleanup and d.assignment then
+        n = try describe(d, "`defer` registers a call, and this is an assignment", "the defer", "[1100]: write the assignment in a routine of its own, taking the place as `inout`, and `defer` a call to it", "", "", 0)
+        return
+    end if
+    if site == parser.at_inline_type and k == scanner.kw_type then
+        n = try describe(d, "`type` requires a type declaration or a generic formal", "", "the tour describes it at [1290]", "this is a recorded source-form boundary", "", 0)
+        return
+    end if
+    if site == parser.at_unnamed_result and (d.following.kind == scanner.colon or d.following.kind == scanner.comma) then
+        n = try describe(d, "named returns are written in parentheses", "declared here", "[1800]: a function's returns are named in parentheses, as in `(code: i32)`, or written `none`", "", "", 0)
+        return
+    end if
+    if site == parser.at_routine_end and owner == scanner.left_paren then
+        n = try describe(d, "this anonymous function is never closed", "opened here", "[1010]: an anonymous function closes with `end`", "", "", 0)
+        return
+    end if
+    if site == parser.at_late_import and d.movable then
+        n = try describe(d, "an import belongs before every declaration", "the source prelude starts here", "[1450]: imports are a per-file prelude", "", "move this import above the first declaration", 1)
+        return
+    end if
+    if issue.code == 104 and owner == scanner.kw_fixed then
+        n = try describe(d, "this fixed conditional is never closed", "opened here", "D139: a fixed conditional closes with `end if`", "", "", 0)
+        return
+    end if
+    if issue.code == 104 and owner == scanner.kw_match then
+        n = try describe(d, "this match is never closed", "opened here", "D77: a match closes with `end match`", "", "", 0)
+        return
+    end if
+    if site == parser.at_bare_end and owner == scanner.kw_unchecked then
+        n = try describe(d, "an unchecked region closes with `end unchecked`", "this region", "[1120]: an unchecked region closes with `end unchecked`", "", "close it with `end unchecked`", 0)
+        return
+    end if
+    if site == parser.at_bare_end and owner == scanner.kw_loop then
+        n = try describe(d, "an unconditional loop closes with `end loop`", "this loop", "[1130]: a loop closes with `end loop`", "", "close it with `end loop`", 0)
+        return
+    end if
+    if site == parser.at_loop_value and owner <> scanner.identifier then
+        n = try describe(d, "a loop is a statement and gives no value", "the loop ends here", "D1651: write the result to a mutable local or the named result and leave with a plain `break`, or return it from a function of its own", "", "", 0)
+        return
+    end if
+    if site == parser.at_arrow and k == scanner.equal then
+        n = try describe(d, "a signature says what it returns after `->`", "declared here", "[1800]: a signature is the parameter list in parentheses, `->` and the returns: write `-> none` before `=` for a routine that returns nothing, or name the returns, as in `-> (code: i32)`", "", "", 0)
+        return
+    end if
+    if site == parser.at_divider and issue.wanted == scanner.kw_do then
+        n = try describe(d, "a loop body opens with `do`", "this loop", "[1140]: a while loop is `while condition do`, its body and `end while`", "", "", 1)
+        return
+    end if
+    if site == parser.at_recovery_exit and k == scanner.kw_break then
+        n = try describe(d, "a recovery that leaves holds its `break` in a block: write `else begin break end`", "this recovery", "[1030]: `else value` stands in for the call's result, `else (problem) ... end` names the error in its block, and `try` passes the failure on instead", "", "write `begin` before `break` and `end` after it", 1)
+        return
+    end if
+    if site == parser.at_recovery_exit and k == scanner.kw_continue then
+        n = try describe(d, "a recovery that leaves holds its `continue` in a block: write `else begin continue end`", "this recovery", "[1030]: `else value` stands in for the call's result, `else (problem) ... end` names the error in its block, and `try` passes the failure on instead", "", "write `begin` before `continue` and `end` after it", 1)
+        return
+    end if
+    if site == parser.at_recovery_exit and k == scanner.kw_fail then
+        n = try describe(d, "a recovery that leaves holds its `fail` in a block: write `else begin fail ... end`", "this recovery", "[1030]: `else value` stands in for the call's result, `else (problem) ... end` names the error in its block, and `try` passes the failure on instead", "", "write `begin` before `fail` and `end` after it", 1)
+        return
+    end if
+    if site == parser.at_named_expression and d.after_next.kind == scanner.kw_begin then
+        n = try describe(d, "a labelled bare block is a statement, not an expression", "required by this", "[1180]: only an unlabelled `begin` block also gives a value", "", "", 0)
+        return
+    end if
+    if site == parser.at_expression and (k == scanner.kw_inc or k == scanner.kw_dec) then
+        n = try describe(d, "`%p` begins a statement, and a statement has no value", "a value is required by this", "[0400]: `inc` and `dec` are statements; write one on its own line, then use the name", "", "", 0)
+        return
+    end if
+    if site == parser.at_block_token and k == scanner.kw_fixed then
+        n = try describe(d, "`fixed if` selects module declarations, not statements", "", "[1500]/D139: declare each system's routine in a module-level `fixed if`, or branch with `if` on a module value such as `on_linux: bool = compiler.os == linux` (D437)", "", "", 0)
+        return
+    end if
+    if site == parser.at_block_token and k == scanner.kw_when then
+        n = try describe(d, "only an exit takes `when`: `return`, `fail`, `break` or `continue`", "", "[0970]: any other statement runs on a condition inside `if condition then` ... `end if`", "", "", 0)
+        return
+    end if
+    if site == parser.at_shared_binding and d.call_result then
+        n = try describe(d, "an inferred binding names one binding; a call's results are bound by their own names in parentheses, each RESULT the name of one, `(RESULT: %p, RESULT: %a) := ...`", "", "the tour describes it at [0100]", "this is a recorded source-form boundary", "", 0)
+        return
+    end if
+    if site == parser.at_complete and k == scanner.identifier and d.simple_loop then
+        n = try describe(d, "a loop has no `complete` block", "", "D1651: every exit of a loop reaches the statement after it; run the block after the loop, behind a flag its `break`s clear where it has any", "", "close the loop before `complete` and run its block after it, between `begin` and `end`", 0)
+        return
+    end if
+    if site == parser.at_address and k == scanner.identifier then
+        n = try describe(d, "`addr` takes a named place, and a measure is a value with no address", "", "[0380]: `addr` names a binding, a field or an element; bind the measure to a name first, as in `count := lenof items`", "", "", 0)
+        return
+    end if
+    if reason == parser.deep_nest then
+        n = try describe(d, "this exceeds the compiler's nesting limit of 128", "the outermost of the nest", "an implementation limit, and parsing stops here; split the nest into smaller routines", "", "", 0)
+        return
+    end if
+    if site == parser.at_operand then
+        n = try describe(d, "an expression belongs after this operator", "the operator", "[1820]: every binary operator has a right operand", "", "", 0)
+        return
+    end if
+    if site == parser.at_comparison_chain then
+        n = try describe(d, "comparison takes at most one operator", "the first comparison", "[1820]: a chain read left to right would compare a bool with a number, and [0310] refuses that anyway", "", "", 0)
+        return
+    end if
+    if site == parser.at_operator_limit then
+        n = try describe(d, "this binary operator chain is longer than the compiler reads", "the chain begins here", "the compiler reads at most 128 binary operators at one precedence; split the chain into intermediate bindings", "", "", 0)
+        return
+    end if
+    if site == parser.at_missing_binding then
+        n = try describe(d, "a name belongs before this `%p`", "", "[1790]: a binding or an assignment names its place first, on its line", "", "", 0)
+        return
+    end if
+    if site == parser.at_assignment then
+        n = try describe(d, "assignment is a statement, never an expression", "", "[0390]: `==` compares; an assignment stands on its own", "", "", 0)
+        return
+    end if
+    if site == parser.at_gap_name then
+        n = try describe(d, "a name belongs here", "", "[1760]: a name is lower case, and a word the keyword rule spells is that keyword", "", "", 0)
+        return
+    end if
+    if site == parser.at_name then
+        n = try describe(d, "a name belongs here", "", "[1760]: a name is lower case, and a word the keyword rule spells is that keyword", "", "", 0)
+        return
+    end if
+    if site == parser.at_top_level then
+        n = try describe(d, "this begins no declaration", "", "[1740]: a file is declarations, each a binding or a function", "", "", 0)
+        return
+    end if
+    if site == parser.at_group_close then
+        n = try describe(d, "a parenthesised expression is closed with `)`", "opened here", "[1810]: a parenthesized expression is one primary expression", "", "", 0)
+        return
+    end if
+    if site == parser.at_body_public then
+        n = try describe(d, "`public` rides on a declaration, not on a statement", "this function's body", "[1740]: what a module exports is decided where the module is written, never inside a body", "", "", 0)
+        return
+    end if
+    if site == parser.at_statement_missing then
+        n = try describe(d, "a statement is missing here", "this function's body", "[1810]: the source ended where a statement belongs, inside a body that `end` never closed", "", "", 0)
+        return
+    end if
+    if site == parser.at_return_value then
+        n = try describe(d, "`return` carries no value", "the return it fills", "[0930]: assign the named result first, as in `r = expression`, then write a bare `return`", "", "", 0)
+        return
+    end if
+    if site == parser.at_discard_equal then
+        n = try describe(d, "a discard throws a value away with `=`", "the discard", "[1020]: discarding a result is written out", "", "", 0)
+        return
+    end if
+    if site == parser.at_cleanup then
+        n = try describe(d, "`defer` registers a call, not a constructed value", "the defer", "[1100]: write the call that runs when its block is left", "", "", 0)
+        return
+    end if
+    if site == parser.at_try_tail then
+        n = try describe(d, "a `try` statement ends with its call, and this goes on into a value, which is not a statement", "", "[1810]: a standalone `try` propagates its call's failure and discards the result; use the value, or discard one with `_ =`", "", "", 0)
+        return
+    end if
+    if site == parser.at_list_assignment then
+        n = try describe(d, "a parenthesised list of names is destructured by `:=`, never assigned with `=`", "", "[0990]: `(a, b) :=` declares new names; assign names already declared one at a time", "", "", 0)
+        return
+    end if
+    if site == parser.at_arena then
+        n = try describe(d, "the lexical `arena` block is withdrawn", "", "the tour describes it at [0820]", "this form is withdrawn; pass an ordinary allocator", "", 0)
+        return
+    end if
+    if site == parser.at_name_statement then
+        n = try describe(d, "a statement that begins with a name is a binding, an assignment or a call", "this name", "[1810]: `:` or `:=` opens a binding, `=` an assignment and `(` a call", "", "", 0)
+        return
+    end if
+    if site == parser.at_statement and k == scanner.left_paren then
+        n = try describe(d, "this begins no statement", "", "[1810]: parentheses begin a statement only in a destructuring binding", "", "", 0)
+        return
+    end if
+    if site == parser.at_statement then
+        n = try describe(d, "this begins no statement", "", "[1810]: a statement must be a binding, assignment, call or control form", "", "", 0)
+        return
+    end if
+    if site == parser.at_condition_value then
+        n = try describe(d, "a condition declaration needs an initializer after `=`", "declared here", "D185: the initialized binding's value is the condition", "", "", 0)
+        return
+    end if
+    if site == parser.at_convention_open then
+        n = try describe(d, "a convention opens with `(`", "this annotation", "[1580]: write `extern(c)` or `layout(c)`", "", "", 0)
+        return
+    end if
+    if site == parser.at_convention then
+        n = try describe(d, "expected c, interrupt or naked convention", "this annotation", "[1580]: write `extern(c)` or `layout(c)`", "", "", 0)
+        return
+    end if
+    if site == parser.at_convention_close then
+        n = try describe(d, "a convention closes with `)`", "this annotation", "[1580]: write `extern(c)` or `layout(c)`", "", "", 0)
+        return
+    end if
+    if site == parser.at_external_type then
+        n = try describe(d, "`extern` in a type position requires a signature", "this type", "[1580]: a C function type starts with extern(c) and retains its parameter and return lists", "", "", 0)
+        return
+    end if
+    if site == parser.at_volatile then
+        n = try describe(d, "a volatile pointer type is not part of the language", "", "the tour describes it at [0850]", "this form is withdrawn; use compiler.volatile_load, compiler.volatile_store, compiler.register_read or compiler.register_write through an ordinary pointer", "", 0)
+        return
+    end if
+    if site == parser.at_any_name then
+        n = try describe(d, "`any` requires one concept name", "the runtime-dispatch type", "[1370]: `any C` erases one value behind concept C", "", "", 0)
+        return
+    end if
+    if site == parser.at_array_close then
+        n = try describe(d, "an array's length is closed with `]`", "opened here", "[1790]: `[` opens the length and `]` closes it", "", "", 0)
+        return
+    end if
+    if site == parser.at_argument_type then
+        n = try describe(d, "a type or fixed integer belongs in a type application", "the applied type", "D135: type arguments are positional", "", "", 0)
+        return
+    end if
+    if site == parser.at_type_gap then
+        n = try describe(d, "a type belongs here", "declared here", "[1790]: a type is a scalar name, a declared type's name, `ptr T`, `[]T`, `[n]T`, a function type or `any C`", "", "", 0)
+        return
+    end if
+    if site == parser.at_type_invalid then
+        n = try describe(d, "this is not a type", "declared here", "[1790]: a type is a scalar name, a declared type's name, `ptr T`, `[]T`, `[n]T`, a function type or `any C`", "", "", 0)
+        return
+    end if
+    if site == parser.at_union_member then
+        n = try describe(d, "a union member names a type or writes one pointer type", "the type declared here", "[1795]: direct array, slice and function type spellings are not union members", "", "", 0)
+        return
+    end if
+    if site == parser.at_union_tail then
+        n = try describe(d, "an atom type name or `ptr` belongs after `|`", "the type declared here", "[0640]: an atom union is a nonempty run of atom type names, and D189 admits one pointer type beside them", "", "", 0)
+        return
+    end if
+    if site == parser.at_nested_union then
+        n = try describe(d, "a union inside an array, slice or function type needs a name of its own", "declared here", "[0640]: declare it, `name: type = a | b`, and write the name in the enclosing type", "", "", 0)
+        return
+    end if
+    if site == parser.at_inline_type then
+        n = try describe(d, "an inline struct requires a named type declaration", "", "the tour describes it at [0670]", "this is a recorded source-form boundary", "", 0)
+        return
+    end if
+    if site == parser.at_union_alias then
+        n = try describe(d, "a union here needs a name of its own", "declared here", "[0640]: declare it, `name: type = a | b`, and write the name; a union is written in place only as a binding's, a parameter's, a return's or a field's type", "", "", 0)
+        return
+    end if
+    if site == parser.at_constraint then
+        n = try describe(d, "a type constraint names a concept after `is`", "", "[1290]: a type formal may name one direct concept", "", "", 0)
+        return
+    end if
+    if site == parser.at_formals_open then
+        n = try describe(d, "a concept names its type formals in `(` `)`", "this concept", "[1230]: a concept names the types it is about first, as in `concept (t: type)`, then its requirements", "", "", 0)
+        return
+    end if
+    if site == parser.at_empty_formals then
+        n = try describe(d, "a parameterized alias has at least one formal", "opened here", "D135: a parameterized type declares at least one formal between its parentheses", "", "", 0)
+        return
+    end if
+    if site == parser.at_formal_colon then
+        n = try describe(d, "a type formal names its type after `:`", "the type declaration", "D135: a formal is `name: type` or `fixed name: type`", "", "", 0)
+        return
+    end if
+    if site == parser.at_formal_type then
+        n = try describe(d, "a type formal is declared with `type`", "the formal named here", "D135: `name: type` declares a type formal", "", "", 0)
+        return
+    end if
+    if site == parser.at_formals_close then
+        n = try describe(d, "a type declaration's formals close with `)`", "opened here", "D135: a parameterized type's formals are written between `(` and `)`", "", "", 0)
+        return
+    end if
+    if site == parser.at_origin then
+        n = try describe(d, "a `from` clause names at least one parameter", "", "[0790]: returned references name their sources", "", "", 0)
+        return
+    end if
+    if site == parser.at_explicit_in then
+        n = try describe(d, "`in` is not written on a parameter", "", "D1655: a parameter without `inout` or `sink` is read-only", "", "remove `in`: a parameter without a convention is read-only", 0)
+        return
+    end if
+    if site == parser.at_fixed_parameter then
+        n = try describe(d, "fixed parameters are only enabled on declared routines", "", "the tour describes it at [1290]", "this is a recorded source-form boundary", "", 0)
+        return
+    end if
+    if site == parser.at_field_colon then
+        n = try describe(d, "a field names its type after `:`", "the field named here", "[0750]: a field is a name and a type, in the order the layout keeps them", "", "", 0)
+        return
+    end if
+    if site == parser.at_shared_formal then
+        n = try describe(d, "a type or fixed formal names one formal", "", "the tour describes it at [1290]", "this is a recorded source-form boundary", "", 0)
+        return
+    end if
+    if site == parser.at_late_mode then
+        n = try describe(d, "`%p` is written before the parameter's name, as `%p %o: %n`", "declared here", "[1800]: a parameter's mode precedes `name: type`", "", "`%p` goes first", 1)
+        return
+    end if
+    if site == parser.at_shared_field then
+        n = try describe(d, "a field names one thing: declare each name on its own line", "", "D1656: one name per declaration; a parameter, result or payload list keeps its own form", "", "", 0)
+        return
+    end if
+    if site == parser.at_empty_returns then
+        n = try describe(d, "a routine that returns nothing is written `-> none`, not `-> ()`", "", "[1800]: a function's returns are named in parentheses, as in `(code: i32)`, or written `none`; empty parentheses name no return", "", "write `none` after `->`", 0)
+        return
+    end if
+    if site == parser.at_returns then
+        n = try describe(d, "returns are named, or `none`", "declared here", "[1800]: a function's returns are named in parentheses, as in `(code: i32)`, or written `none`", "", "", 0)
+        return
+    end if
+    if site == parser.at_unnamed_result and (k <> scanner.identifier or d.following.kind == scanner.dot or d.following.kind == scanner.left_paren or d.following.kind == scanner.bar) then
+        n = try describe(d, "a return is named as well as typed", "declared here", "[1800]: a function's returns are named in parentheses: write `(result: type)` and assign `result` in the body, or write `none`", "", "", 0)
+        return
+    end if
+    if site == parser.at_unnamed_result then
+        n = try describe(d, "a return is named as well as typed", "declared here", "[1800]: a function's returns are named in parentheses: write `(result: %p)` and assign `result` in the body, or write `none`", "", "", 0)
+        return
+    end if
+    if site == parser.at_error_set then
+        n = try describe(d, "an error set names at least one atom", "", "[0940]: `!` is followed by atom names", "", "", 0)
+        return
+    end if
+    if site == parser.at_signature_open then
+        n = try describe(d, "a signature opens with `(`", "declared here", "[1800]: a signature is the parameter list in parentheses, `->` and the returns", "", "", 0)
+        return
+    end if
+    if site == parser.at_variadic then
+        n = try describe(d, "`...` requires an extern(c) signature with at least one fixed parameter", "this parameter list", "[1580]: the variadic tail is final", "", "", 0)
+        return
+    end if
+    if site == parser.at_variadic_tail then
+        n = try describe(d, "`...` must be the final parameter", "this parameter list", "[1580]: the variadic tail is final", "", "", 0)
+        return
+    end if
+    if site == parser.at_arrow then
+        n = try describe(d, "a signature says what it returns after `->`", "declared here", "[1800]: a signature is the parameter list in parentheses, `->` and the returns", "", "", 0)
+        return
+    end if
+    if site == parser.at_anonymous_arrow then
+        n = try describe(d, "an anonymous function says what it returns after `->`", "the anonymous function", "[1010]: the signature precedes `=` and the body", "", "", 0)
+        return
+    end if
+    if site == parser.at_anonymous then
+        n = try describe(d, "a function is declared by name", "", "D1654: there are no anonymous functions; declare the function and pass its name, which means the same, since an anonymous function captured nothing", "", "", 0)
+        return
+    end if
+    if site == parser.at_body_open then
+        n = try describe(d, "a body opens with `=`", "declared here", "[1800]: `=` opens the body and `end` closes it", "", "", 0)
+        return
+    end if
+    if site == parser.at_body_statement then
+        n = try describe(d, "this begins no statement", "", "[1810]: a statement is a binding, an assignment, an `inc` or `dec`, a discard, a call, a `return` or a control expression", "", "", 0)
+        return
+    end if
+    if site == parser.at_routine_name then
+        n = try describe(d, "`%p` is not the name this function declares", "declared here", "[1800]: `end` may repeat the function's name, and must name no other", "", "close it with `end %o`", 0)
+        return
+    end if
+    if site == parser.at_routine_end then
+        n = try describe(d, "this function is never closed", "opened here", "[1800]: `=` opens the body and `end` closes it", "", "", 0)
+        return
+    end if
+    if site == parser.at_generic_function then
+        n = try describe(d, "a generic function takes its type as a parameter in its list, not in brackets before it", "declared here", "[1290]: write `name: (t: type, x: t) -> ...`", "", "", 0)
+        return
+    end if
+    if site == parser.at_shared_function then
+        n = try describe(d, "a function names one routine", "", "the tour describes it at [0100]", "this is a recorded source-form boundary", "", 0)
+        return
+    end if
+    if site == parser.at_fixed_if then
+        n = try describe(d, "`fixed` conditional is followed by `if`", "this `fixed`", "D139: a fixed conditional is `fixed if condition then`, the declarations it selects, and `end if`", "", "", 0)
+        return
+    end if
+    if site == parser.at_fixed_then then
+        n = try describe(d, "a fixed conditional condition is followed by `then`", "this fixed conditional arm", "D139: a fixed conditional's condition is followed by `then` and the declarations it selects", "", "", 0)
+        return
+    end if
+    if site == parser.at_fixed_body then
+        n = try describe(d, "this begins no declaration in a fixed conditional arm", "", "D139: an arm contains only module declarations", "", "", 0)
+        return
+    end if
+    if site == parser.at_late_import then
+        n = try describe(d, "an import belongs before every declaration", "the source prelude starts here", "[1450]: imports are a per-file prelude", "", "", 0)
+        return
+    end if
+    if site == parser.at_variant_empty then
+        n = try describe(d, "a variant needs at least one case", "the variant part named here", "[0680]: a variant part is one or more named cases", "", "", 0)
+        return
+    end if
+    if site == parser.at_case_colon then
+        n = try describe(d, "a variant case carries its payload after `:`, as `full: (...)`", "the case named here", "[0680]: a case is a name, followed by `:` and a parenthesized field list when it carries a payload", "", "write `:` after `%o`", 1)
+        return
+    end if
+    if site == parser.at_payload_open then
+        n = try describe(d, "a variant payload opens with `(`", "the case named here", "[0680]: a payload is a parenthesized field list", "", "", 0)
+        return
+    end if
+    if site == parser.at_payload_empty then
+        n = try describe(d, "a payload needs at least one field", "the case named here", "[0690]: a case with no payload is written bare", "", "", 0)
+        return
+    end if
+    if site == parser.at_payload_close then
+        n = try describe(d, "a variant payload is closed with `)`", "the case named here", "[0680]: `(` opens a payload and `)` closes it", "", "", 0)
+        return
+    end if
+    if site == parser.at_case_after_bar then
+        n = try describe(d, "a case name belongs after `|`", "", "[0680]: `|` separates named cases", "", "", 0)
+        return
+    end if
+    if site == parser.at_variant_end then
+        n = try describe(d, "a variant part ends with `end` and its name", "the variant part opened here", "[0680]: `end name` closes the part", "", "", 0)
+        return
+    end if
+    if site == parser.at_variant_name then
+        n = try describe(d, "the variant part's name belongs after `end`", "", "[0680]: `end name` closes the part", "", "", 0)
+        return
+    end if
+    if site == parser.at_variant_repeat then
+        n = try describe(d, "this name does not close the variant part", "the variant part named here", "[0680]: `end` repeats the part's name", "", "close it with `end %o`", 0)
+        return
+    end if
+    if site == parser.at_field_after_comma then
+        n = try describe(d, "a field belongs after the comma", "", "[0670]: an inline body has named fields", "", "", 0)
+        return
+    end if
+    if site == parser.at_empty_struct then
+        n = try describe(d, "a struct needs at least one field", "declared here", "[0670]: a struct is its fields, and one with none has no value to describe", "", "", 0)
+        return
+    end if
+    if site == parser.at_short_struct then
+        n = try describe(d, "a struct type is declared with `struct` and `end`", "", "D1657: the parenthesised field list is a parameter, result or payload list; a struct type is `struct`, a field a line, and `end`", "", "", 0)
+        return
+    end if
+    if site == parser.at_struct_end then
+        n = try describe(d, "this struct is never closed", "opened here", "[1795]: a struct body closes with `end`", "", "", 0)
+        return
+    end if
+    if site == parser.at_struct_repeat then
+        n = try describe(d, "this name does not close the struct", "declared here", "[1795]: `end` may repeat the struct's name, and must name no other", "", "close it with `end %o`", 0)
+        return
+    end if
+    if site == parser.at_struct_word then
+        n = try describe(d, "a struct closes with `end` or with its own name, not the word `struct`", "declared here", "[1795]: `end` may repeat the struct's name, and must name no other", "", "close it with `end %o`", 0)
+        return
+    end if
+    if site == parser.at_optimal_layout then
+        n = try describe(d, "fields are placed in the order written", "", "D1660: `layout(optimal)` left; write the fields largest alignment first for the smaller layout", "", "", 0)
+        return
+    end if
+    if site == parser.at_layout then
+        n = try describe(d, "the supported layouts are `c` and `packed`", "this annotation", "[0750]: ordinary structs retain natural layout", "", "", 0)
+        return
+    end if
+    if site == parser.at_c_packed then
+        n = try describe(d, "a C layout takes only `packed` after its comma", "this annotation", "[0750]/D410: `layout(c, packed)` places every field at alignment one, as C's `__attribute__((packed))` does", "", "", 0)
+        return
+    end if
+    if site == parser.at_carrier then
+        n = try describe(d, "a packed image carrier is u8, u16, u32 or u64", "this annotation", "[0730]: the carrier owns every stored bit", "", "", 0)
+        return
+    end if
+    if site == parser.at_layout_close then
+        n = try describe(d, "a layout annotation closes with `)`", "this annotation", "[0750]: write `layout(c)` or `layout(packed, u32)`", "", "", 0)
+        return
+    end if
+    if site == parser.at_layout_body then
+        n = try describe(d, "a layout annotation requires a struct body", "this type", "[0750]: a layout annotation precedes a struct body, `layout(c) struct` and its fields, closed by `end`", "", "", 0)
+        return
+    end if
+    if site == parser.at_concept_parent then
+        n = try describe(d, "a concept parent belongs after `is`", "", "[1340]: parent concepts are direct names", "", "", 0)
+        return
+    end if
+    if site == parser.at_concept_repeat then
+        n = try describe(d, "this name does not close the concept", "opened here", "[1230]: `end` may repeat the concept name", "", "close it with `end %o`", 0)
+        return
+    end if
+    if site == parser.at_concept_end then
+        n = try describe(d, "this concept is never closed", "opened here", "[1230]: a concept closes with `end` and an optional matching name", "", "", 0)
+        return
+    end if
+    if site == parser.at_encoded_equal then
+        n = try describe(d, "an encoded atom requires `=`", "this encoded union", "[0730]: each atom has an integer encoding", "", "", 0)
+        return
+    end if
+    if site == parser.at_encoded_close then
+        n = try describe(d, "an encoded union closes with `)`", "this encoded union", "[0730]: parentheses enclose explicit encodings", "", "", 0)
+        return
+    end if
+    if site == parser.at_type_equal then
+        n = try describe(d, "a type declaration names a type after `=`", "declared here", "[1795]: a type declaration is `name: type =` and the type it names", "", "", 0)
+        return
+    end if
+    if site == parser.at_range then
+        n = try describe(d, "a range subtype is gone: a value inside a range is a `distinct` type made by a checking function", "", "D1661: declare `%o: type = distinct T` and a function that checks the range, fails or traps outside it, and returns the value converted to it [1730]", "", "", 0)
+        return
+    end if
+    if site == parser.at_public_conformance then
+        n = try describe(d, "`public` cannot modify a conformance", "the conformance starts here", "[1280]: every reached conformance belongs to the whole-program register", "", "", 0)
+        return
+    end if
+    if site == parser.at_concept_name then
+        n = try describe(d, "a conformance names its concept after `is`", "", "[1240]: a conformance has one direct concept name", "", "", 0)
+        return
+    end if
+    if site == parser.at_conformance_is then
+        n = try describe(d, "a conformance puts `is` after its target type", "this conformance", "[1240]: a conformance is the target type, `is`, the concept's name and its entries in parentheses", "", "", 0)
+        return
+    end if
+    if site == parser.at_entries_open then
+        n = try describe(d, "a conformance opens its entries with `(`", "this conformance", "[1240]: a conformance's entries are written in parentheses after the concept's name", "", "", 0)
+        return
+    end if
+    if site == parser.at_entry_colon then
+        n = try describe(d, "a conformance label has a RHS after `:`", "the label named here", "[1240]: each conformance entry is the requirement's label, `:` and what supplies it", "", "", 0)
+        return
+    end if
+    if site == parser.at_entries_close then
+        n = try describe(d, "a conformance's entries close with `)`", "this conformance", "[1240]: a conformance's entries follow the concept's name between `(` and `)`", "", "", 0)
+        return
+    end if
+    if site == parser.at_through_field then
+        n = try describe(d, "a conformance names its field after `through`", "", "D1363: `through` names the field of the conforming type whose provider supplies the concept", "", "", 0)
+        return
+    end if
+    if site == parser.at_link_target then
+        n = try describe(d, "link applies to a function or module datum", "this annotation", "[1640]: a link annotation takes `section`, `symbol` and `region` with text, `align` and `vector` with an integer, and `keep`, `thread` and `boot_stage` alone, each once", "", "", 0)
+        return
+    end if
+    if site == parser.at_empty_link then
+        n = try describe(d, "a link annotation must not be empty", "this annotation", "[1640]: a link annotation takes `section`, `symbol` and `region` with text, `align` and `vector` with an integer, and `keep`, `thread` and `boot_stage` alone, each once", "", "", 0)
+        return
+    end if
+    if site == parser.at_attribute_label then
+        n = try describe(d, "a link attribute requires its label", "this annotation", "[1640]: a link annotation takes `section`, `symbol` and `region` with text, `align` and `vector` with an integer, and `keep`, `thread` and `boot_stage` alone, each once", "", "", 0)
+        return
+    end if
+    if site == parser.at_link_colon then
+        n = try describe(d, "a link label requires `:`", "this annotation", "[1640]: each attribute of a link annotation but `keep`, `thread` and `boot_stage` is a label, `:` and its value", "", "", 0)
+        return
+    end if
+    if site == parser.at_link_value then
+        n = try describe(d, "unknown link attribute or invalid literal value", "this annotation", "[1640]: a link annotation takes `section`, `symbol` and `region` with text, `align` and `vector` with an integer, and `keep`, `thread` and `boot_stage` alone, each once", "", "", 0)
+        return
+    end if
+    if site == parser.at_repeated_link then
+        n = try describe(d, "duplicate link attribute", "this annotation", "[1640]: a link annotation takes `section`, `symbol` and `region` with text, `align` and `vector` with an integer, and `keep`, `thread` and `boot_stage` alone, each once", "", "", 0)
+        return
+    end if
+    if site == parser.at_link_label then
+        n = try describe(d, "`link` requires the label `symbol`", "this annotation", "[1610]: a link symbol is written `link(symbol: \"name\")` before the declaration it names", "", "", 0)
+        return
+    end if
+    if site == parser.at_symbol_colon then
+        n = try describe(d, "`symbol` is followed by `:`", "this annotation", "[1610]: a link symbol is written `link(symbol: \"name\")` before the declaration it names", "", "", 0)
+        return
+    end if
+    if site == parser.at_symbol_text then
+        n = try describe(d, "a link symbol is a string literal", "this annotation", "[1610]: a link symbol is written `link(symbol: \"name\")` before the declaration it names", "", "", 0)
+        return
+    end if
+    if site == parser.at_link_close then
+        n = try describe(d, "a link annotation closes with `)`", "this annotation", "[1610]: a link symbol is written `link(symbol: \"name\")` before the declaration it names", "", "", 0)
+        return
+    end if
+    if site == parser.at_signature_colon then
+        n = try describe(d, "a function names its signature after `:`", "declared here", "[1800]: a function is its name, `:`, its signature and `=`, and its body closes with `end name`", "", "", 0)
+        return
+    end if
+    if site == parser.at_duplicate_link then
+        n = try describe(d, "duplicate link annotation", "this annotation", "[1640]: a link annotation takes `section`, `symbol` and `region` with text, `align` and `vector` with an integer, and `keep`, `thread` and `boot_stage` alone, each once", "", "", 0)
+        return
+    end if
+    if site == parser.at_public_import then
+        n = try describe(d, "`public` cannot modify an import", "the import starts here", "[1450]: an import is a per-file prelude, not a declaration", "", "", 0)
+        return
+    end if
+    if site == parser.at_public_fixed then
+        n = try describe(d, "`public` cannot modify a fixed conditional", "the fixed conditional starts here", "D139: a fixed conditional selects module declarations; it is not a declaration with an export modifier", "", "", 0)
+        return
+    end if
+    if site == parser.at_call_open then
+        n = try describe(d, "a call opens its arguments with `(`", "the value called", "[1820]: a call is what it calls and its arguments between `(` and `)`", "", "", 0)
+        return
+    end if
+    if site == parser.at_positional_tool then
+        n = try describe(d, "tool directive arguments are positional", "this directive", "[1560]: a tool directive is a call of a member of `compiler`, `assembler` or `linker` with positional arguments", "", "", 0)
+        return
+    end if
+    if site == parser.at_public_tool then
+        n = try describe(d, "a tool directive cannot be public", "this directive", "[1560]: a directive configures tools", "", "", 0)
+        return
+    end if
+    if site == parser.at_shared_atom then
+        n = try describe(d, "an atom declaration names one atom: declare each name on its own line", "", "D1656: one name per declaration; a parameter, result or payload list keeps its own form", "", "", 0)
+        return
+    end if
+    if site == parser.at_shared_declaration then
+        n = try describe(d, "a type declaration names one type", "", "the tour describes it at [0100]", "this is a recorded source-form boundary", "", 0)
+        return
+    end if
+    if site == parser.at_concept_type then
+        n = try describe(d, "a concept is declared `shape: type = concept (...)`", "declared here", "[1230]: a concept is a type, so its declaration is a type declaration", "", "write `type =` before `concept`", 1)
+        return
+    end if
+    if site == parser.at_duplicate_end then
+        n = try describe(d, "`%p` is written twice after `end`", "", "[1810]: each `end` closes the construct it names, once", "", "remove `%p`", 0)
+        return
+    end if
+    if site == parser.at_match_name then
+        n = try describe(d, "a match arm begins with a case name", "", "[1210]: each arm names a case of the variant, an atom of the set or `_`, then `:` and what it runs; `end match` closes them", "", "", 0)
+        return
+    end if
+    if site == parser.at_control_end then
+        n = try describe(d, "this branch is never closed", "opened here", "[1810]: an `if` closes with `end if`", "", "", 0)
+        return
+    end if
+    if issue.code == 104 and owner == scanner.kw_while then
+        n = try describe(d, "this loop is never closed", "opened here", "[1140]: a while loop closes with `end while`", "", "", 0)
+        return
+    end if
+    if issue.code == 104 and owner == scanner.kw_for then
+        n = try describe(d, "this for loop is never closed", "opened here", "[1150]: a for loop closes with `end for`", "", "", 0)
+        return
+    end if
+    if site == parser.at_bare_end and owner == scanner.kw_for then
+        n = try describe(d, "a for loop closes with `end for`", "this traversal", "[1150]: a for loop closes with `end for`", "", "close it with `end for`", 0)
+        return
+    end if
+    if site == parser.at_bare_end and owner == scanner.kw_while then
+        n = try describe(d, "a while loop closes with `end while`", "this loop", "[1140]: a while loop closes with `end while`", "", "close it with `end while`", 0)
+        return
+    end if
+    if site == parser.at_bare_end then
+        n = try describe(d, "a branch closes with `end if`", "this branch", "[1810]: an `if` closes with `end if`", "", "close it with `end if`", 0)
+        return
+    end if
+    if site == parser.at_wrong_end then
+        n = try describe(d, "this branch is never closed", "opened here", "[1810]: an `if` closes with `end if`", "", "", 0)
+        return
+    end if
+    if site == parser.at_missing_end then
+        n = try describe(d, "a branch closes with `end if`", "this branch", "[1810]: an `if` closes with `end if`", "", "close it with `end if`", 0)
+        return
+    end if
+    if site == parser.at_early_end then
+        n = try describe(d, "this `end` comes before the `else` that continues this branch", "", "[1810]: `elsif` and `else` divide an `if` between its `then` and its `end if`", "", "", 0)
+        return
+    end if
+    if site == parser.at_early_else then
+        n = try describe(d, "this `else` comes before an `elsif`, and divides nothing", "", "[1810]: an `if`'s `else` is its last branch; a call's recovery is `else value`, `else none` or `else (problem) ... end`", "", "remove `else`", 1)
+        return
+    end if
+    if site == parser.at_unchecked_begin then
+        n = try describe(d, "an unchecked region opens with `begin`", "this region", "[1120]: an unchecked region is `unchecked begin`, its statements and `end unchecked`", "", "", 0)
+        return
+    end if
+    if site == parser.at_block_end then
+        n = try describe(d, "this bare block is never closed", "opened here", "[1080]: a bare block closes with `end`", "", "", 0)
+        return
+    end if
+    if site == parser.at_loop_value then
+        n = try describe(d, "a loop is a statement and gives no value", "a value given here", "D1651: write the result to a mutable local or the named result and leave with a plain `break`, or return it from a function of its own", "", "", 0)
+        return
+    end if
+    if site == parser.at_keyword then
+        n = try describe(d, "`%p` is a keyword, and no keyword is available as a name", "", "[1760]: a word the keyword rule spells is that keyword everywhere, so this needs another name; a longer spelling such as `%p_value` is an ordinary name", "", "", 0)
+        return
+    end if
+    if site == parser.at_divider then
+        n = try describe(d, "a branch's condition is followed by `then`", "this branch", "[1810]: an `if` is its condition, `then` and the branch it runs", "", "", 0)
+        return
+    end if
+    if site == parser.at_operand_colon then
+        n = try describe(d, "an assembly operand declares its type with `:`", "this operand", "[1630]: an operand is written `in name: type at register = value`", "", "", 0)
+        return
+    end if
+    if site == parser.at_register_type then
+        n = try describe(d, "`%p` is a register class, not a type: an operand is typed, then placed `at %p`", "this operand", "[1630]: an operand is written `in name: type at register = value`", "", "", 0)
+        return
+    end if
+    if site == parser.at_register_name then
+        n = try describe(d, "an assembly operand names its register or register class after `at`", "", "[1630]: a register is a name the selected target's table answers for, never text", "", "", 0)
+        return
+    end if
+    if site == parser.at_operand_at then
+        n = try describe(d, "an assembly operand is placed `at` a register", "this operand", "[1630]: an operand is written `in name: type at register = value`", "", "", 0)
+        return
+    end if
+    if site == parser.at_output_value then
+        n = try describe(d, "an `out` operand takes no value; write `inout` to pass one in", "this output", "[1630]: an output is the block's result, and only `in` and `inout` carry a value into the register", "", "", 0)
+        return
+    end if
+    if site == parser.at_input_equal then
+        n = try describe(d, "an input operand is given its value with `=`", "this operand", "[1630]: an operand is written `in name: type at register = value`", "", "", 0)
+        return
+    end if
+    if site == parser.at_direction then
+        n = try describe(d, "a construction fill must be the last argument", "this labelled application", "[1810]: a labelled application permits one trailing `of` expression", "", "", 0)
+        return
+    end if
+    if site == parser.at_operand_after_text then
+        n = try describe(d, "an assembly operand follows the block's text, and only `assembler.block` takes one", "this call", "[1630]: `assembler.block(\"text\", in name: type at register = value)`", "", "", 0)
+        return
+    end if
+    if site == parser.at_operand_position then
+        n = try describe(d, "an assembly operand opens with `in`, `out` or `inout`", "this assembly block", "[1630]: after its text a block takes only operands", "", "", 0)
+        return
+    end if
+    if site == parser.at_fill_value then
+        n = try describe(d, "a construction fill requires an expression", "the fill begins here", "[1810]: trailing `of` fills are expressions", "", "", 0)
+        return
+    end if
+    if site == parser.at_positional_argument then
+        n = try describe(d, "a positional argument cannot follow a named argument", "", "[0980]: positional arguments come first", "", "", 0)
+        return
+    end if
+    if site == parser.at_unnamed_operand then
+        n = try describe(d, "assembly names its operands", "", "D1662: the positional value stood for `inout value: u32 at r0 = value`; write that operand", "", "", 0)
+        return
+    end if
+    if site == parser.at_grouped_else then
+        n = try describe(d, "parentheses after a call's `else` bind its error; write `else %n` for the branch's value", "", "[1820]: `else (name)` after a call opens that call's recovery, even in an `if` arm", "", "write `else %n`", 0)
+        return
+    end if
+    if site == parser.at_bare_else then
+        n = try describe(d, "this `else` recovers the call, and written bare it ends the `if` arm it stands in", "", "[1820]: in an `if` arm, a bare `else` divides the `if`; keep it the call's by binding the error, `else (problem) ... end`, or with parentheses, `(call(...) else value)` or `(call(...) else begin return end)`", "", "", 0)
+        return
+    end if
+    if site == parser.at_error_discard then
+        n = try describe(d, "an error binding names the error, and `_` names none", "", "[1030]: `else none` ignores the error, `else value` recovers without it, and `else (error)` binds it", "", "remove `(_)`", 1)
+        return
+    end if
+    if site == parser.at_recovery_end then
+        n = try describe(d, "this recovery clause is never closed", "opened here", "[1030]: a bound `else` clause closes with `end`", "", "", 0)
+        return
+    end if
+    if site == parser.at_recovery_begin then
+        n = try describe(d, "a recovery that runs statements opens a block after `else`: write `else begin`", "", "[1030]: `else value` stands in for the call's result; `else begin` opens a block that closes with `end`, and `else (problem)` opens one that names the error", "", "write `begin` after `else`", 1)
+        return
+    end if
+    if site == parser.at_recovery_exit then
+        n = try describe(d, "a recovery that leaves holds its `return` in a block: write `else begin return end`", "this recovery", "[1030]: `else value` stands in for the call's result, `else (problem) ... end` names the error in its block, and `try` passes the failure on instead", "", "write `begin` before `return` and `end` after it", 1)
+        return
+    end if
+    if site == parser.at_all_fill then
+        n = try describe(d, "a labelled construction requires at least one labelled field", "", "the tour describes it at [0720]", "this is a recorded source-form boundary", "", 0)
+        return
+    end if
+    if site == parser.at_adjacent_text then
+        n = try describe(d, "two text literals side by side are not joined, so this is a second argument with no `,` before it", "the literal before it", "[0260]: write the text as one literal, or as a raw literal [0280] when it spans lines; to build text from pieces, append each to a builder with `text.append`", "", "", 0)
+        return
+    end if
+    if site == parser.at_call_end then
+        n = try describe(d, "a call's arguments are never closed", "the value called", "[1820]: a call is what it calls and its arguments between `(` and `)`", "", "", 0)
+        return
+    end if
+    if site == parser.at_conversion_open then
+        n = try describe(d, "a written conversion opens its value with `(`", "the conversion type", "[0310]: the type is applied to one expression", "", "", 0)
+        return
+    end if
+    if site == parser.at_applied_call then
+        n = try describe(d, "an applied type is not called to make a value", "the applied type", "[1350]: a value of an applied type is its fields in parentheses where the type is declared, as in `value: %o(...) = (%p: ...)`", "", "", 0)
+        return
+    end if
+    if site == parser.at_conversion_call then
+        n = try describe(d, "a conversion result cannot be called directly", "the conversion type", "[0310]: a conversion is a call-result boundary", "", "", 0)
+        return
+    end if
+    if site == parser.at_literal_length then
+        n = try describe(d, "`lenof` measures what a name begins, and a text literal has no name", "", "[0370]: `lenof` takes a binding, a field or element path, a slice of one or a call's result; bind the text first, as in `word := \"abcde\"`, then write `lenof word`", "", "", 0)
+        return
+    end if
+    if site == parser.at_named_expression then
+        n = try describe(d, "an expression belongs here", "required by this", "[1820]: a literal, a name, a call or a parenthesised expression", "", "", 0)
+        return
+    end if
+    if site == parser.at_literal_index then
+        n = try describe(d, "a text literal is a value, and only a name is indexed", "the literal", "[0570]: give the text a name first, as `word := \"beta\"`, and index the name, `word[i]`", "", "", 0)
+        return
+    end if
+    if site == parser.at_wrapped_measure then
+        n = try describe(d, "`%o` takes a type without parentheses", "this measures a type", "[0370]: `%o t` measures the type `t`", "", "write `%o %n`", 1)
+        return
+    end if
+    if site == parser.at_struct_fill then
+        n = try describe(d, "a struct literal requires at least one labelled field", "", "the tour describes it at [0720]", "this is a recorded source-form boundary", "", 0)
+        return
+    end if
+    if site == parser.at_conversion_end then
+        n = try describe(d, "a written conversion takes exactly one value and closes with `)`", "the conversion type", "[0310]: the type is applied to one expression", "", "", 0)
+        return
+    end if
+    if site == parser.at_expression then
+        n = try describe(d, "an expression belongs here", "required by this", "[1820]: a literal, a name, a call or a parenthesised expression", "", "", 0)
+        return
+    end if
+    if site == parser.at_unexpected_end then
+        n = try describe(d, "this `end` closes nothing that is open here", "", "[1810]: each `end` closes the construct it names, and the innermost open one first", "", "", 0)
+        return
+    end if
+    if site == parser.at_return_tail then
+        n = try describe(d, "`return` carries no value", "the result it fills", "[0930]: assign the named result first, as in `r = expression`, then write a bare `return`", "", "", 0)
+        return
+    end if
+    if site == parser.at_final_value then
+        n = try describe(d, "this statement prefix cannot have a final value", "", "[1800]: value prefixes exclude unconditional exits and unchecked regions", "", "", 0)
+        return
+    end if
+    if site == parser.at_nonfinal_value then
+        n = try describe(d, "this value is not the block's last, and a value is not a statement", "", "[1800]: a block's value is its last line; discard one with `_ =`", "", "", 0)
+        return
+    end if
+    if site == parser.at_fixed_else then
+        n = try describe(d, "this begins no declaration in a fixed conditional else arm", "", "D139: an arm contains only module declarations", "", "", 0)
+        return
+    end if
+    if site == parser.at_else_branch then
+        n = try describe(d, "this is the `if`'s other branch, because the `else` before it divides the `if` rather than recovering the call", "", "[1820]: in an `if` arm, put the call and its recovery in parentheses, `(call(...) else value)` or `(call(...) else begin return end)`, or bind the error with `else (problem) ... end`", "", "", 0)
+        return
+    end if
+    if site == parser.at_continuation then
+        n = try describe(d, "this does not continue the expression before it", "", "[1820]: an expression continues only with an operator, a selection, an index or a call", "", "", 0)
+        return
+    end if
+    if site == parser.at_block_token then
+        n = try describe(d, "this begins no statement", "", "[1810]: a statement is a binding, an assignment, an `inc` or `dec`, a discard, a call, a `return` or a control expression", "", "", 0)
+        return
+    end if
+    if site == parser.at_shared_binding then
+        n = try describe(d, "an inferred binding names one binding; shared names write their type", "", "the tour describes it at [0100]", "this is a recorded source-form boundary", "", 0)
+        return
+    end if
+    if site == parser.at_mut_equal then
+        n = try describe(d, "`mut %o` declares a binding, which takes its value after `:=`, not `=`", "declared here", "[1790]: `mut %o := value` takes its type from the value, and `mut %o: T = value` names it; `=` alone assigns a name already declared", "", "write `:=` here", 1)
+        return
+    end if
+    if site == parser.at_binding_colon then
+        n = try describe(d, "a binding names its type after `:`", "declared here", "[1790]: a binding is a name, `:` and its type, optionally `= value`, or a name and `:=` with the value whose type it takes", "", "", 0)
+        return
+    end if
+    if site == parser.at_typed_initial then
+        n = try describe(d, "a binding that names its type takes its value after `=`", "declared here", "[1790]: `:=` is the form that infers the type, and it names none", "", "", 0)
+        return
+    end if
+    if site == parser.at_shared_local then
+        n = try describe(d, "a binding names one thing: declare each name on its own line", "", "D1656: one name per declaration; a parameter, result or payload list keeps its own form", "", "", 0)
+        return
+    end if
+    if site == parser.at_public_option then
+        n = try describe(d, "an option cannot be public", "this option", "[1530]: options configure the program", "", "", 0)
+        return
+    end if
+    if site == parser.at_option_type then
+        n = try describe(d, "an option needs an explicit type", "this option", "[1530]: an option is declared `option name: type = default`, with a type and a default value", "", "", 0)
+        return
+    end if
+    if site == parser.at_option_equal then
+        n = try describe(d, "an option needs a default value", "this option", "[1530]: an option is declared `option name: type = default`, with a type and a default value", "", "", 0)
+        return
+    end if
+    if site == parser.at_nested_pattern then
+        n = try describe(d, "Landin writes case tests in `match` arms", "", "[1820]: a binding cannot test a case. Use `match` to handle each possible case", "", "", 0)
+        return
+    end if
+    if site == parser.at_field_pattern then
+        n = try describe(d, "`from` is a keyword, and no keyword is available as a name", "", "[1760]: a word the keyword rule spells is that keyword everywhere, so this needs another name; a longer spelling such as `from_value` is an ordinary name", "", "", 0)
+        return
+    end if
+    if site == parser.at_field_name then
+        n = try describe(d, "a field pattern names a field or writes `_`", "", "[0990]: select fields by name", "", "", 0)
+        return
+    end if
+    if site == parser.at_pattern_close then
+        n = try describe(d, "a field pattern closes with `)`", "opened here", "[0990]: write the selected fields in parentheses", "", "", 0)
+        return
+    end if
+    if site == parser.at_destructure_equal then
+        n = try describe(d, "a binding reads its value after `:=`", "this field pattern", "[0990]: follow the field pattern with `:=` and the source value", "", "", 0)
+        return
+    end if
+    if site == parser.at_nested_case_name then
+        n = try describe(d, "a nested case needs parentheses", "", "[1210]: write `case_name()` for a case with no payload", "", "", 0)
+        return
+    end if
+    if site == parser.at_payload_name then
+        n = try describe(d, "a payload binding needs a name", "", "[1220]: bind a payload by name, with `inout` before one the arm writes and `sink` before one it consumes", "", "", 0)
+        return
+    end if
+    if site == parser.at_bindings_close then
+        n = try describe(d, "payload bindings end with `)`", "this match arm", "D78: an arm binds its case's payload by position in parentheses, a name for each field, `inout` before one it writes", "", "", 0)
+        return
+    end if
+    if site == parser.at_extra_statement then
+        n = try describe(d, "a match arm runs one statement, and this is a second", "the arm it follows", "[1210]: for several, make the arm a bare block: `begin` after the arm's `:`, its statements, then `end`", "", "", 0)
+        return
+    end if
+    if site == parser.at_match_label and k <> scanner.integer_literal then
+        n = try describe(d, "a match arm begins with a case name", "", "[1210]: each arm names a case of the variant, an atom of the set or `_`, then `:` and what it runs; `end match` closes them", "", "", 0)
+        return
+    end if
+    if site == parser.at_match_label then
+        n = try describe(d, "a match arm names a case or an atom, never a value; compare a number with `if` and `elsif`", "", "[1210]: a `match` selects one case of a variant or one atom of a set, and `if x == 1 then ... elsif x == 2 then ... end if` compares values", "", "", 0)
+        return
+    end if
+    if site == parser.at_case_comma then
+        n = try describe(d, "a case name follows `,` in a match arm", "", "D405: an arm names one case or several, separated by commas, then `:` and what it runs", "", "", 0)
+        return
+    end if
+    if site == parser.at_wildcard then
+        n = try describe(d, "`_` is an arm of its own, never one of several labels", "", "D405: `_` covers every case no other arm names; list the cases, or write `_:` alone", "", "", 0)
+        return
+    end if
+    if site == parser.at_several_cases then
+        n = try describe(d, "`_` is an arm of its own, never one of several labels", "", "D405: `_` covers every case no other arm names; list the cases, or write `_:` alone", "", "", 0)
+        return
+    end if
+    if site == parser.at_multiple_bindings then
+        n = try describe(d, "an arm that binds a payload names one case", "this arm names several cases", "D405: several cases share an arm only without bindings; give the case whose payload is bound an arm of its own", "", "", 0)
+        return
+    end if
+    if site == parser.at_arm_colon then
+        n = try describe(d, "a match arm puts `:` after its case", "this case", "D77, D405: an arm is its case, or several separated by commas, then `:` and what it runs", "", "", 0)
+        return
+    end if
+    if site == parser.at_no_arms then
+        n = try describe(d, "a match needs at least one case arm", "", "[1210]: a missing case is a compile error", "", "", 0)
+        return
+    end if
+    if site == parser.at_repetition then
+        n = try describe(d, "only a literal count may stand before `of` in this kernel; write the length in the binding's type and fill it with `[of value]`, as `name: [count]t = [of value]`", "", "the tour describes it at [0560]", "this is a recorded source-form boundary", "", 0)
+        return
+    end if
+    if site == parser.at_array_end then
+        n = try describe(d, "an array literal is closed with `]`", "opened here", "[0520]: an array literal is its elements between `[` and `]`, separated by commas", "", "", 0)
+        return
+    end if
+    if site == parser.at_repeated_end then
+        n = try describe(d, "array repetition is closed with `]`", "opened here", "[0560]: repetition stays between its brackets", "", "", 0)
+        return
+    end if
+    if site == parser.at_concept_arrow then
+        n = try describe(d, "a concept entry says what it returns after `->`", "the entry named here", "[1230]: a requirement retains a complete routine signature", "", "", 0)
+        return
+    end if
+    if site == parser.at_struct_name then
+        n = try describe(d, "a struct literal field name belongs here", "", "[1810]: each field of a struct value is its name, `:` and its value", "", "", 0)
+        return
+    end if
+    if site == parser.at_literal_colon then
+        n = try describe(d, "a struct literal field separates its name and value with `:`", "the field named here", "[1810]: each field of a struct value is its name, `:` and its value", "", "", 0)
+        return
+    end if
+    if site == parser.at_literal_close then
+        n = try describe(d, "a struct literal is closed with `)`", "opened here", "[1810]: a struct value's fields are written between its parentheses", "", "", 0)
+        return
+    end if
+    if site == parser.at_loop_binding and k <> scanner.underscore then
+        n = try describe(d, "a for loop names its element binding", "this traversal", "[1150]: a for loop names the element, and optionally its position, before `in`: `for item, idx in source do`", "", "", 0)
+        return
+    end if
+    if site == parser.at_loop_binding then
+        n = try describe(d, "a for loop names its element binding, and `_` names nothing", "this traversal", "[1150]: a for loop binds each item it walks; a loop that only repeats is `loop` [1130] or `while` [1140] with a counter of its own, as `while left > 0 do` with `dec left` in its body", "", "", 0)
+        return
+    end if
+    if site == parser.at_loop_index and k <> scanner.underscore then
+        n = try describe(d, "a for loop names its index binding", "this traversal", "[1150]: a for loop names the element, and optionally its position, before `in`: `for item, idx in source do`", "", "", 0)
+        return
+    end if
+    if site == parser.at_loop_index then
+        n = try describe(d, "a for loop names its index binding, and `_` names nothing", "this traversal", "[1150]: a for loop binds each item it walks; a loop that only repeats is `loop` [1130] or `while` [1140] with a counter of its own, as `while left > 0 do` with `dec left` in its body", "", "", 0)
+        return
+    end if
+    if site == parser.at_for_in then
+        n = try describe(d, "a for loop traverses with `in`", "this traversal", "[1150]: a for loop is `for item in source do`, its body and `end for`", "", "", 0)
+        return
+    end if
+    if site == parser.at_try_for then
+        n = try describe(d, "there is no `try for`", "", "D1652: a traversal whose steps can fail is a `while` whose body takes each item with `try` or a call's `else`, as in `while not (try at_end(s, c)) do`", "", "", 0)
+        return
+    end if
+    if site == parser.at_complete then
+        n = try describe(d, "a loop has no `complete` block", "", "D1651: every exit of a loop reaches the statement after it; run the block after the loop, behind a flag its `break`s clear where it has any", "", "", 0)
+        return
+    end if
+    if site == parser.at_continue_value then
+        n = try describe(d, "`continue` cannot carry a value", "", "[1180]: `continue` names at most the loop it continues", "", "", 0)
+        return
+    end if
+    if site == parser.at_transfer then
+        n = try describe(d, "this begins no statement", "", "[1810]: a statement is a binding, an assignment, an `inc` or `dec`, a discard, a call, a `return` or a control expression", "", "", 0)
+        return
+    end if
+    if site == parser.at_break_value and owner <> scanner.identifier then
+        n = try describe(d, "a `break` gives no value, and a loop is a statement", "the loop it leaves", "D1651: write the value to a mutable local or the named result before a plain `break`", "", "", 0)
+        return
+    end if
+    if site == parser.at_break_value then
+        n = try describe(d, "a `break` gives no value, and a labelled bare block takes none", "the block it leaves", "D1651: write the value to a mutable local or the named result before a plain `break`", "", "", 0)
+        return
+    end if
+    if site == parser.at_index then
+        n = try describe(d, "an index requires a named place; bind the value to a name, then index the name", "", "the tour describes it at [0570]", "this is a recorded source-form boundary", "", 0)
+        return
+    end if
+    if site == parser.at_select_call then
+        n = try describe(d, "a call's result is not selected from; bind it, then select from the name", "the call", "[1820]: a selection names a place, and a call is a value that is no place", "", "", 0)
+        return
+    end if
+    if site == parser.at_selectors then
+        n = try describe(d, "this chain of selectors is longer than the compiler reads", "the chain begins here", "the compiler reads at most 128 selectors; split the path into intermediate bindings", "", "", 0)
+        return
+    end if
+    if site == parser.at_empty_index then
+        n = try describe(d, "this line begins with `[`, which continues the line above as an index, and an index is never empty", "the line above ends with this", "[1750]: a line end ends no statement; to begin a value with `[`, write the value that ends the line above in parentheses, as `(name)`, so nothing indexes it", "", "", 0)
+        return
+    end if
+    if site == parser.at_index_comma then
+        n = try describe(d, "this line begins with `[`, which continues the line above as an index, and an index is one expression", "the line above ends with this", "[1750]: a line end ends no statement; to begin a value with `[`, write the value that ends the line above in parentheses, as `(name)`, so nothing indexes it", "", "", 0)
+        return
+    end if
+    if site == parser.at_index_end then
+        n = try describe(d, "an index is closed with `]`", "opened here", "[1820]: `[` opens an index and `]` closes it", "", "", 0)
+        return
+    end if
+    if site == parser.at_address then
+        n = try describe(d, "`addr` takes a named place, and a value has no address", "", "[0380]: `addr` names a binding, a field or an element; bind a value to a name first", "", "", 0)
+        return
+    end if
+    if site == parser.at_address_call then
+        n = try describe(d, "`addr` takes a named place, and a call's result has no address", "", "[0380]: bind the result to a name, then take `addr` of the name", "", "", 0)
+        return
+    end if
+    if site == parser.at_stray_divider then
+        n = try describe(d, "`%p` continues no branch that is open here", "", "[1810]: `elsif` and `else` divide an `if` between its `then` and its `end if`", "", "", 0)
+        return
+    end if
+    if site == parser.at_parameter_colon then
+        n = try describe(d, "a parameter names its type after `:`", "declared here", "[1800]: modifiers precede `name: type`", "", "", 0)
+        return
+    end if
+    if site == parser.at_result_colon then
+        n = try describe(d, "a named return names its type after `:`", "the return", "[1800]: a named return is a name, `:` and its type", "", "", 0)
+        return
+    end if
+    if site == parser.at_payload_colon then
+        n = try describe(d, "a payload field names its type after `:`", "the field named here", "[0680]: a payload is a field list", "", "", 0)
+        return
+    end if
+    if site == parser.at_returns_close then
+        n = try describe(d, "the named returns close with `)`", "opened here", "[1800]: a function's returns are named in parentheses, as in `(code: i32)`, or written `none`", "", "", 0)
+        return
+    end if
+    if site == parser.at_parameters_close then
+        n = try describe(d, "the parameter list is never closed", "declared here", "[1800]: a signature is the parameter list in parentheses, `->` and the returns", "", "", 0)
+        return
+    end if
+    if site == parser.at_application_close then
+        n = try describe(d, "a type application's arguments close with `)`", "the applied type", "D135: a type application's arguments are positional, between `(` and `)`", "", "", 0)
+        return
+    end if
+    if site == parser.at_union_argument then
+        n = try describe(d, "a union here needs a name of its own", "the applied type", "[0640]: declare it, `name: type = a | b`, and write the name; a union is written in place only as a binding's, a parameter's, a return's or a field's type", "", "", 0)
+        return
+    end if
+    if site == parser.at_union_target then
+        n = try describe(d, "a union here needs a name of its own", "this conformance", "[0640]: declare it, `name: type = a | b`, and write the name; a union is written in place only as a binding's, a parameter's, a return's or a field's type", "", "", 0)
+        return
+    end if
+    if site == parser.at_annotation_close then
+        n = try describe(d, "a link annotation closes with `)`", "this annotation", "[1640]: a link annotation's attributes are written between its parentheses", "", "", 0)
+        return
+    end if
+    if site == parser.at_conversion_operand then
+        n = try describe(d, "a written conversion takes exactly one value and closes with `)`", "the conversion type", "[0310]: the type is applied to one expression", "", "", 0)
+        return
+    end if
+    n = try describe(d, "a name belongs here", "", "[1760]: a name is lower case, and a word the keyword rule spells is that keyword", "", "", 0)
+end syntax_report

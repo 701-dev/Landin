@@ -10,17 +10,17 @@ constraint: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_t
     if peek(p, 0) == scanner.identifier then
         id = try qualified(p, syntax.k_concept_reference)
     else
-        try complain(p, 100, current(p), current(p))
+        try complain(p, at_constraint, 100, current(p), current(p))
         id = try emit_leaf(p, syntax.k_error_type, gap(p))
     end if
 end constraint
 
 type_formals: (p: header_state, owner: scanner.token) -> (closed: bool) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     opened: scanner.token = current(p)
-    closed = try expect(p, scanner.left_paren, owner)
+    closed = try expect(p, at_formals_open, scanner.left_paren, owner)
     return when not closed
     if peek(p, 0) == scanner.right_paren then
-        try complain(p, 101, gap(p), opened)
+        try complain(p, at_empty_formals, 101, gap(p), opened)
     end if
     while peek(p, 0) <> scanner.right_paren and peek(p, 0) <> scanner.end_of_input do
         start: scanner.token = current(p)
@@ -33,13 +33,13 @@ type_formals: (p: header_state, owner: scanner.token) -> (closed: bool) ! syntax
             item.kind = syntax.k_fixed_formal
         end if
         mut child: usize = 0
-        if try expect(p, scanner.colon, owner) then
+        if try expect(p, at_formal_colon, scanner.colon, owner) then
             if static_value then
                 child = try type_atom(p, at)
             elsif take(p, scanner.kw_type) then
                 child = try constraint(p)
             else
-                try complain(p, 101, current(p), at)
+                try complain(p, at_formal_type, 101, current(p), at)
                 _ = try emit_leaf(p, syntax.k_error_type, gap(p))
             end if
         else
@@ -54,7 +54,7 @@ type_formals: (p: header_state, owner: scanner.token) -> (closed: bool) ! syntax
             break
         end if
     end while
-    closed = try expect(p, scanner.right_paren, opened)
+    closed = try expect(p, at_formals_close, scanner.right_paren, opened)
     if not closed and not declaration_anchor(peek(p, 0)) then
         resync_header(p)
     end if
@@ -88,7 +88,7 @@ return_sources: (p: header_state) -> none ! syntax.no_room | syntax.invalid_tree
         return when peek(p, 0) <> scanner.comma or names_then_colon(p, 0)
         step(p)
     end while
-    try complain(p, 100, current(p), current(p))
+    try complain(p, at_origin, 100, current(p), current(p))
 end return_sources
 
 --  Keep the shared suffix on the stack while emitting one node per
@@ -128,7 +128,7 @@ parameter_mode: (p: header_state) -> (mode: usize) ! syntax.no_room =
     elsif take(p, scanner.kw_sink) then
         mode = 2
     elsif peek(p, 0) == scanner.kw_in then
-        try complain(p, 696, current(p), current(p))
+        try complain(p, at_explicit_in, 696, current(p), current(p))
         step(p)
     end if
 end parameter_mode
@@ -145,7 +145,7 @@ name_group: (p: header_state, kind: usize, allow_static: bool, record_name: usiz
         if take(p, scanner.kw_fixed) then
             item.kind = syntax.k_fixed_formal
             if not allow_static then
-                try complain(p, 10, start, start)
+                try complain(p, at_fixed_parameter, 10, start, start)
             end if
         elsif caller_word and peek(p, 1) == scanner.identifier then
             step(p)
@@ -177,9 +177,17 @@ name_group: (p: header_state, kind: usize, allow_static: bool, record_name: usiz
         last = p.c[0].index
         step(p)
     end while
-    typed: bool = try expect(p, scanner.colon, at)
+    mut site: usize = at_field_colon
+    if kind == syntax.k_parameter then
+        site = at_parameter_colon
+    elsif kind == syntax.k_named_return then
+        site = at_result_colon
+    elsif record_name == 0 then
+        site = at_payload_colon
+    end if
+    typed: bool = try expect(p, site, scanner.colon, at)
     if last > first and (item.kind == syntax.k_fixed_formal or (allow_static and peek(p, 0) == scanner.kw_type)) then
-        try complain(p, 10, at, at)
+        try complain(p, at_shared_formal, 10, at, at)
         last = first
     end if
     long_field: bool = record_name <> 0
@@ -194,7 +202,7 @@ name_group: (p: header_state, kind: usize, allow_static: bool, record_name: usiz
         try push_id(p, 0)
     else
         if kind == syntax.k_parameter and (peek(p, 0) == scanner.kw_inout or peek(p, 0) == scanner.kw_sink) then
-            try complain(p, 101, current(p), at)
+            try complain(p, at_late_mode, 101, current(p), at)
             item.convention = try parameter_mode(p)
         elsif kind == syntax.k_parameter and peek(p, 0) == scanner.kw_in then
             _ = try parameter_mode(p)
@@ -238,7 +246,7 @@ name_group: (p: header_state, kind: usize, allow_static: bool, record_name: usiz
         if long_field and last > first then
             mut later: scanner.token = p.seq[first + 2]
             later.limit = p.seq[last].limit
-            try complain(p, 696, later, at)
+            try complain(p, at_shared_field, 696, later, at)
         end if
     end if
     try shared_names(p, mark, first, last, start, item)
@@ -258,16 +266,16 @@ return_list: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_
     enclosed: bool = take(p, scanner.left_paren)
     if enclosed and peek(p, 0) == scanner.right_paren then
         at.limit = p.seq[p.c[0].index].limit
-        try complain(p, 100, at, at)
+        try complain(p, at_empty_returns, 100, at, at)
         step(p)
         return
     end if
     if not enclosed then
         if at.kind <> scanner.identifier and at.kind <> scanner.kw_ptr and at.kind <> scanner.left_bracket then
-            try complain(p, 103, gap(p), owner)
+            try complain(p, at_returns, 103, gap(p), owner)
             return
         end if
-        try complain(p, 103, at, owner)
+        try complain(p, at_unnamed_result, 103, at, owner)
     end if
     if not enclosed and not names_then_colon(p, 1) then
         try push_id(p, try declared_type(p, owner, false))
@@ -281,7 +289,7 @@ return_list: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_
             more = take(p, scanner.comma)
         end while
         if enclosed then
-            try close_list(p, at)
+            try close_list(p, at_returns_close, at)
         end if
     end if
     id = try finish_node(p, mark, at, header_node(syntax.k_return_list, at))
@@ -301,7 +309,7 @@ error_set: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
     mut more: bool = true
     while more do
         if peek(p, 0) <> scanner.identifier then
-            try complain(p, 100, current(p), at)
+            try complain(p, at_error_set, 100, current(p), at)
             p.top[0] = mark
             id = try finish_node(p, mark, at, header_node(syntax.k_error_type, at))
             return
@@ -323,17 +331,17 @@ signature: (p: header_state, part: syntax.node, start: scanner.token, owner: sca
     end if
     params: usize = p.top[0]
     opened: scanner.token = current(p)
-    if try expect(p, scanner.left_paren, owner) then
+    if try expect(p, at_signature_open, scanner.left_paren, owner) then
         mut more: bool = peek(p, 0) <> scanner.right_paren
         while more do
             if part.kind <> syntax.k_concept_entry and peek(p, 0) == scanner.dot_dot_dot then
                 item.variadic = 1
                 if item.c_abi == 0 or p.top[0] == params then
-                    try complain(p, 103, current(p), opened)
+                    try complain(p, at_variadic, 103, current(p), opened)
                 end if
                 step(p)
                 if peek(p, 0) <> scanner.right_paren then
-                    try complain(p, 103, current(p), opened)
+                    try complain(p, at_variadic_tail, 103, current(p), opened)
                     while take(p, scanner.comma) do
                         saved: usize = p.top[0]
                         try name_group(p, syntax.k_parameter, routine, 0)
@@ -346,10 +354,14 @@ signature: (p: header_state, part: syntax.node, start: scanner.token, owner: sca
             try name_group(p, syntax.k_parameter, routine, 0)
             more = p.c[0].index > before and take(p, scanner.comma)
         end while
-        try close_list(p, owner)
+        try close_list(p, at_parameters_close, owner)
     end if
     mut result: scanner.token = zeroed
-    if try expect(p, scanner.minus_greater, owner) then
+    mut arrow: usize = at_arrow
+    if part.kind == syntax.k_concept_entry then
+        arrow = at_concept_arrow
+    end if
+    if try expect(p, arrow, scanner.minus_greater, owner) then
         result = current(p)
         p.stack[mark] = try return_list(p, owner)
     end if

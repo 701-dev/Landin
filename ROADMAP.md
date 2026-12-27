@@ -5314,17 +5314,17 @@ before trailing blanks. The 2,033 required files agree on 86,165 nodes,
 280 combined records and 35 line edits. Damaged conventions and a
 missing `is` no longer abort the comparison. Written conversions keep
 both argument lists across line breaks. Separate mutation and deletion
-samples still differ on 491 of 18,000 comparisons (SR-4950). Ada still
+samples still differ on 491 of 18,000 comparisons (`SR-4950`). Ada still
 runs every stage.
 
 ### R37.14 — Diagnostics and frontend parity
 
-Status: planned
+Status: complete
 Depends on: R37.13
 
 Build the diagnostic catalogue, reporting and rendering in Landin.
 Exercise the whole frontend together against the Ada reference.
-Include the damaged buffers in SR-4950 in the adversarial audit.
+Include the damaged buffers in `SR-4950` in the adversarial audit.
 
 Exit evidence: compare token kinds, spans, coordinates, spacing, interned
 spellings, syntax dumps and rendered diagnostics byte for byte against Ada
@@ -5332,6 +5332,16 @@ on the positive, negative and diagnostic corpora. Include malformed input,
 lexical faults, shifts, recovery, table lifetimes, deterministic output and
 a targeted adversarial audit for silent frontend misparses or lookup
 surprises.
+
+Done: The [frontend comparison](roadmap/inputs/frontend.md#diagnostics-and-frontend-parity)
+matches Ada on all 162 catalogue entries and 2,033 required files,
+including rendered diagnostics. The parser now offers the missing edit
+and suppresses the extra report in `SR-4950`. A struct's bare `end`
+leaves the next declaration intact. Calls leave stray suffixes for
+recovery. Damaged link annotations preserve following atoms and routines.
+The translator keeps quoted `else` in messages. SR-4960 tracks differences
+on damaged input and SR-4961 an Ada failure on a misplaced import.
+Ada still runs every stage.
 
 ### R37.15 — Token cursor and import prelude
 

@@ -17,13 +17,13 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
         while take(p, scanner.kw_public) do
             bad.limit = after_previous(p.seq, p.c[0])
         end while
-        try complain(p, 108, bad, body_owner(p))
+        try complain(p, at_body_public, 108, bad, body_owner(p))
     end if
     start: scanner.token = current(p)
     k: usize = peek(p, 0)
     mut item: syntax.node = header_node(syntax.k_error_statement, start)
     if k == scanner.end_of_input then
-        try complain(p, 102, gap(p), body_owner(p))
+        try complain(p, at_statement_missing, 102, gap(p), body_owner(p))
         id = try emit_leaf(p, syntax.k_error_statement, start)
         return
     elsif try conversion_ahead(p) then
@@ -49,7 +49,7 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
         if take(p, scanner.kw_when) then
             guard = try expression(p)
         elsif k == scanner.kw_return and (literal_kind(next) <> syntax.k_error_expression or next == scanner.left_paren or next == scanner.minus or next == scanner.tilde or next == scanner.kw_not) then
-            try complain(p, 107, current(p), result_span(p))
+            try complain(p, at_return_value, 107, current(p), result_span(p))
             _ = try expression(p)
         end if
         try push_id(p, guard)
@@ -63,7 +63,7 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
     elsif take(p, scanner.underscore) then
         item.kind = syntax.k_discard
         mut discarded: usize = 0
-        if try expect(p, scanner.equal, start) then
+        if try expect(p, at_discard_equal, scanner.equal, start) then
             discarded = try expression(p)
         end if
         try push_id(p, discarded)
@@ -93,7 +93,7 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
             if call.kind == syntax.k_name_reference or call.kind == syntax.k_member_selection then
                 code = 103
             end if
-            try complain(p, code, span, start)
+            try complain(p, at_cleanup, code, span, start)
         end if
         try push_id(p, cleanup)
     elsif k == scanner.kw_try then
@@ -102,7 +102,7 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
         if tried.kind <> syntax.k_try_expression and tried.kind <> syntax.k_error_expression then
             mut span: scanner.token = start
             span.limit = tried.limit
-            try complain(p, 110, span, start)
+            try complain(p, at_try_tail, 110, span, start)
         end if
         return
     elsif k == scanner.left_paren and peek(p, past_pair(p, 0)) == scanner.colon_equal then
@@ -110,7 +110,7 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
         return
     elsif k == scanner.left_paren and peek(p, past_pair(p, 0)) == scanner.equal then
         skip_pair(p)
-        try complain(p, 110, current(p), start)
+        try complain(p, at_list_assignment, 110, current(p), start)
         skip_line(p)
     elsif k == scanner.identifier and peek(p, 1) == scanner.colon and (loop_head(p, 2) or peek(p, 2) == scanner.kw_begin) then
         id = try control_form(p, true, false)
@@ -120,7 +120,7 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
         id = try binding(p, start, 0, attributes)
         return
     elsif try arena_block(p) then
-        try complain(p, 10, start, start)
+        try complain(p, at_arena, 10, start, start)
         label: usize = p.seq[p.c[0].index + 1].name
         mut i: usize = p.c[0].index + 3
         while i + 1 < lenof p.seq and (p.c[0].fence == 0 or i < p.c[0].fence) do
@@ -161,8 +161,14 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
             id = try primary(p)
             return
         else
+            --  Line recovery can have already reported at this cursor
+            --  position before the block starts a fresh statement.
+            reports: usize = p.c[0].reports
+            unreported: bool = reports == 0 or p.issues[reports - 1].stopped < p.c[0].index
             step(p)
-            try complain(p, 103, gap(p), start)
+            if unreported then
+                try complain(p, at_name_statement, 103, gap(p), start)
+            end if
             try resync_statement(p)
         end if
     else
@@ -170,7 +176,7 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
         try resync_statement(p)
         mut stray: scanner.token = start
         stray.limit = after_previous(p.seq, p.c[0])
-        try complain(p, 110, stray, start)
+        try complain(p, at_statement, 110, stray, start)
     end if
     id = try finish_node(p, mark, start, item)
 end statement
@@ -184,7 +190,7 @@ condition_node: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.inval
         id = try binding(p, current(p), 0, attributes)
         p.top[0] = mark
         if try syntax.slot(p.store, p.tree[0], id, 2) == 0 then
-            try complain(p, 103, gap(p), anchor_of(try syntax.element(p.store, p.tree[0], id)))
+            try complain(p, at_condition_value, 103, gap(p), anchor_of(try syntax.element(p.store, p.tree[0], id)))
         end if
     else
         id = try expression(p)

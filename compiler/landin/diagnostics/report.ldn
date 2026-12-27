@@ -1,0 +1,366 @@
+import compiler/landin/parser
+import compiler/landin/scanner
+import compiler/landin/syntax
+import compiler/landin/sources
+import core/text/scanning
+
+--  Borrow one source and the committed trial alternatives only for
+--  the duration of rendering. No field refers into scanner scratch.
+detail: type = struct
+    out: []mut u8
+    at: usize
+    snap: sources.snapshot
+    issue: parser.report
+    seq: []scanner.token
+    choices: []parser.line_edit
+    primary: scanner.token
+    owner: scanner.token
+    following: scanner.token
+    after_next: scanner.token
+    movable: bool
+    assignment: bool
+    call_result: bool
+    simple_loop: bool
+end detail
+
+report_note: (out: []mut u8, at: usize, value: []u8) -> (n: usize) =
+    n = put(out, at, "  = note: ")
+    n = escaped(out, n, value)
+    n = put(out, n, "\n")
+end report_note
+
+help: (out: []mut u8, at: usize, value: []u8, guess: bool) -> (n: usize) =
+    if guess then
+        n = put(out, at, "  = help (guess): ")
+    else
+        n = put(out, at, "  = help: ")
+    end if
+    n = escaped(out, n, value)
+    n = put(out, n, "\n")
+end help
+
+is_word: (d: detail, word: []u8) -> (yes: bool) =
+    yes = false
+    return when d.primary.limit - d.primary.first <> lenof word
+    mut i: usize = 0
+    while i < lenof word do
+        return when d.snap.text[d.primary.first + i] <> word[i]
+        inc i
+    end while
+    yes = true
+end is_word
+
+--  %p names the primary token, %o its opener, %n and %a the
+--  following two tokens. Escape source bytes separately from prose.
+expand: (d: detail, at: usize, pattern: []u8) -> (n: usize) =
+    mut i: usize = 0
+    n = at
+    mut start: usize = 0
+    while i + 1 < lenof pattern do
+        if pattern[i] == 37 then
+            n = put(d.out, n, pattern[start..<i])
+            inc i
+            mut tok: scanner.token = d.primary
+            if pattern[i] == 111 then
+                tok = d.owner
+            elsif pattern[i] == 110 then
+                tok = d.following
+            elsif pattern[i] == 97 then
+                tok = d.after_next
+            end if
+            n = escaped(d.out, n, d.snap.text[tok.first..<tok.limit])
+            start = i + 1
+        end if
+        inc i
+    end while
+    stop: usize = lenof pattern
+    n = put(d.out, n, pattern[start..<stop])
+end expand
+
+describe: (d: detail, message: []u8, because: []u8, explanation: []u8, more: []u8, fix: []u8, guess: usize) -> (n: usize) ! syntax.no_room =
+    issue: parser.report = d.issue
+    out: []mut u8 = d.out
+    snap: sources.snapshot = d.snap
+    if issue.fixes > 0 then
+        n = try revised(out, d.at, snap, issue, d.seq, d.choices, because)
+        return
+    end if
+    n = expand(d, d.at, message)
+    next: scanner.token = d.seq[issue.stopped]
+    same_line: bool = next.kind <> scanner.end_of_input and issue.first == next.first
+    if issue.code == 104 then
+        mut i: usize = 0
+        if issue.outer_match + issue.outer_routine > 0 then
+            n = put(out, n, ", and neither is")
+        end if
+        while i < issue.outer_match do
+            n = put(out, n, " the match around it")
+            inc i
+            if i < issue.outer_match or issue.outer_routine > 0 then
+                n = put(out, n, ",")
+            end if
+        end while
+        if issue.outer_routine > 0 then
+            n = put(out, n, " the function around it")
+        end if
+    elsif issue.site <> parser.at_case_colon and (issue.wanted <> 0 or issue.site == parser.at_returns or issue.site == parser.at_typed_initial or issue.site == parser.at_call_open) and same_line and issue.displaced == 0 and lenof message > 0 and message[lenof message - 1] == 96 and issue.reason <> parser.foreign_spelling then
+        if next.kind == scanner.identifier then
+            n = expand(d, n, ", not the name `%p`")
+        elsif next.kind >= scanner.kw_addr and next.kind <= scanner.dot_dot_less then
+            n = expand(d, n, ", not `%p`")
+        else
+            n = put(out, n, ", not this")
+        end if
+    end if
+    n = put(out, n, "\n")
+    if issue.until <= issue.related or issue.related <> issue.first or issue.until <> issue.limit then
+        n = label(out, n, snap, issue.first, issue.limit, "")
+    end if
+    if issue.until > issue.related then
+        if issue.displaced == 1 then
+            n = label(out, n, snap, issue.related, issue.until, "this begins the next line")
+        elsif issue.displaced == 2 then
+            n = label(out, n, snap, issue.related, issue.until, "written before it")
+        else
+            n = label(out, n, snap, issue.related, issue.until, because)
+        end if
+    end if
+    n = put(out, n, "  = note: ")
+    n = expand(d, n, explanation)
+    n = put(out, n, "\n")
+    if lenof more > 0 then
+        n = report_note(out, n, more)
+    end if
+    if lenof fix > 0 then
+        if guess == 0 then
+            n = put(out, n, "  = help: ")
+        else
+            n = put(out, n, "  = help (guess): ")
+        end if
+        n = expand(d, n, fix)
+        n = put(out, n, "\n")
+    elsif issue.wanted == scanner.kw_then or issue.wanted == scanner.kw_do then
+        mut word: [4]u8 = zeroed
+        used: usize = try parser.write_wanted(word, 0, issue.wanted)
+        if not same_line and next.kind <> scanner.end_of_input and next.kind <> scanner.kw_end then
+            n = put(out, n, "  = help (guess): write `")
+            n = put(out, n, word[0..<used])
+            n = put(out, n, "` here\n")
+        elsif next.kind == scanner.identifier then
+            near: bool = (parser.near_keyword(snap.text[next.first..<next.limit], word[0..<used]) else false)
+            if near then
+                n = put(out, n, "  = help (guess): did you mean `")
+                n = put(out, n, word[0..<used])
+                n = put(out, n, "`?\n")
+            end if
+        end if
+    end if
+end describe
+
+typo: (d: detail, word: []u8) -> (n: usize) =
+    out: []mut u8 = d.out
+    issue: parser.report = d.issue
+    n = expand(d, d.at, "`%p` may be a misspelling of `")
+    n = put(out, n, word)
+    n = put(out, n, "`\n")
+    n = label(out, n, d.snap, issue.first, issue.limit, "")
+    if issue.until > issue.related then
+        n = label(out, n, d.snap, issue.related, issue.until, "found after this word")
+    end if
+    n = report_note(out, n, "[1760]: check the leading keyword; the offered respelling is a guess")
+    n = put(out, n, "  = help (guess): did you mean `")
+    n = put(out, n, word)
+    n = put(out, n, "`?\n")
+end typo
+
+--  Resolve all report offsets against the same immutable token stream.
+token_near: (seq: []scanner.token, index: usize) -> (tok: scanner.token) =
+    if index < lenof seq then
+        tok = seq[index]
+    else
+        tok = seq[lenof seq - 1]
+    end if
+end token_near
+
+write_issue: (out: []mut u8, at: usize, snap: sources.snapshot, seq: []scanner.token, faults: []scanner.fault, store: syntax.forest, t: syntax.tree, issue: parser.report, choices: []parser.line_edit) -> (n: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full =
+    entry: row = lookup(issue.code)
+    fail syntax.invalid_tree when entry.code == 0 or entry.retired <> 0 or issue.limit > lenof snap.text or issue.first > issue.limit
+    if entry.warning <> 0 then
+        n = put(out, at, "warning[L")
+    else
+        n = put(out, at, "error[L")
+    end if
+    mut power: usize = 1000
+    while power > 0 do
+        n = render_byte(out, n, u8(48 + (entry.code / power) % 10))
+        power = power / 10
+    end while
+    n = put(out, n, "]: ")
+    if issue.reason == parser.capital_word or (issue.reason >= 300 and issue.reason < 320) then
+        n = lexical_report(out, n, snap, issue, faults)
+        return
+    end if
+    i: usize = parser.token_from(seq, issue.first)
+    primary: scanner.token = token_near(seq, i)
+    owner: scanner.token = token_near(seq, parser.token_from(seq, issue.opener))
+    following: scanner.token = token_near(seq, i + 1)
+    after_next: scanner.token = token_near(seq, i + 2)
+    mut movable: bool = false
+    if issue.reason == parser.misplaced_import then
+        mut buffer: [131072]u8 = zeroed
+        move: parser.relocation = try parser.import_move(snap.text, seq, faults, store, t, issue, buffer)
+        movable = move.size > 0
+    end if
+    assignment: bool = following.kind == scanner.equal or following.kind == scanner.compound_assign
+    argument: scanner.token = token_near(seq, issue.stopped + 1)
+    call_result: bool = argument.kind == scanner.left_paren
+    mut simple_loop: bool = true
+    if issue.site == parser.at_complete then
+        mut j: usize = parser.token_from(seq, issue.opener)
+        while j < i do
+            if seq[j].kind == scanner.kw_break then
+                simple_loop = false
+            end if
+            inc j
+        end while
+    end if
+    d: detail = (out: out, at: n, snap: snap, issue: issue, seq: seq, choices: choices, primary: primary, owner: owner, following: following, after_next: after_next, movable: movable, assignment: assignment, call_result: call_result, simple_loop: simple_loop)
+    if issue.reason == parser.foreign_spelling then
+        n = try foreign_report(d)
+    elsif issue.reason == parser.leading_typo then
+        n = try suggest_leader(d)
+    else
+        n = try syntax_report(d)
+    end if
+end write_issue
+
+earlier: (left: parser.report, right: parser.report) -> (yes: bool) =
+    if left.first <> right.first then
+        yes = left.first < right.first
+    elsif left.limit <> right.limit then
+        yes = left.limit < right.limit
+    elsif left.code == 628 or right.code == 628 then
+        yes = right.code == 628 and left.code <> 628
+    else
+        yes = left.code < right.code
+    end if
+end earlier
+
+--  Render the combined report for one source. Stable ordering uses a
+--  permutation so the original trial positions remain usable afterwards.
+public render: (snap: sources.snapshot, seq: []scanner.token, faults: []scanner.fault, store: syntax.forest, t: syntax.tree, issues: []parser.report, fixes: []parser.line_edit, order: []mut usize, out: []mut u8) -> (size: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full =
+    fail syntax.no_room when lenof issues > lenof order or lenof issues > lenof fixes / 3 or lenof out < 128
+    fail syntax.invalid_tree when t.source <> snap.id or lenof seq == 0
+    mut i: usize = 0
+    while i < lenof issues do
+        mut j: usize = i
+        while j > 0 and earlier(issues[i], issues[order[j - 1]]) do
+            order[j] = order[j - 1]
+            dec j
+        end while
+        order[j] = i
+        inc i
+    end while
+    i = 0
+    size = 0
+    while i < lenof issues and size <= lenof out do
+        j: usize = order[i]
+        start: usize = j * 3
+        stop: usize = start + issues[j].fixes
+        size = try write_issue(out, size, snap, seq, faults, store, t, issues[j], fixes[start..<stop])
+        inc i
+    end while
+    size = finish(out, size)
+end render
+
+suggest_leader: (d: detail) -> (n: usize) ! scanning.full | syntax.no_room =
+    word: []u8 = d.snap.text[d.primary.first..<d.primary.limit]
+    if try parser.near_keyword(word, "mut") then
+        n = typo(d, "mut")
+        return
+    end if
+    if d.issue.inside <> 0 then
+        if try parser.near_keyword(word, "for") then
+            n = typo(d, "for")
+            return
+        end if
+        if try parser.near_keyword(word, "while") then
+            n = typo(d, "while")
+            return
+        end if
+        if try parser.near_keyword(word, "if") then
+            n = typo(d, "if")
+            return
+        end if
+        if try parser.near_keyword(word, "match") then
+            n = typo(d, "match")
+            return
+        end if
+        if try parser.near_keyword(word, "return") then
+            n = typo(d, "return")
+            return
+        end if
+        if try parser.near_keyword(word, "fail") then
+            n = typo(d, "fail")
+            return
+        end if
+        if try parser.near_keyword(word, "break") then
+            n = typo(d, "break")
+            return
+        end if
+        if try parser.near_keyword(word, "continue") then
+            n = typo(d, "continue")
+            return
+        end if
+        if try parser.near_keyword(word, "inc") then
+            n = typo(d, "inc")
+            return
+        end if
+        if try parser.near_keyword(word, "dec") then
+            n = typo(d, "dec")
+            return
+        end if
+        if try parser.near_keyword(word, "defer") then
+            n = typo(d, "defer")
+            return
+        end if
+        if try parser.near_keyword(word, "undo") then
+            n = typo(d, "undo")
+            return
+        end if
+        if try parser.near_keyword(word, "loop") then
+            n = typo(d, "loop")
+            return
+        end if
+        if try parser.near_keyword(word, "begin") then
+            n = typo(d, "begin")
+            return
+        end if
+        if try parser.near_keyword(word, "unchecked") then
+            n = typo(d, "unchecked")
+            return
+        end if
+        if try parser.near_keyword(word, "try") then
+            n = typo(d, "try")
+            return
+        end if
+    else
+        if try parser.near_keyword(word, "import") then
+            n = typo(d, "import")
+            return
+        end if
+        if try parser.near_keyword(word, "public") then
+            n = typo(d, "public")
+            return
+        end if
+        if try parser.near_keyword(word, "extern") then
+            n = typo(d, "extern")
+            return
+        end if
+        if try parser.near_keyword(word, "fixed") then
+            n = typo(d, "fixed")
+            return
+        end if
+    end if
+    n = try syntax_report(d)
+end suggest_leader

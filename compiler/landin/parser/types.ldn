@@ -52,31 +52,18 @@ read_convention: (p: header_state) -> (machine: usize) ! syntax.no_room | scanni
     at: scanner.token = current(p)
     machine = 0
     step(p)
-    if try expect(p, scanner.left_paren, at) then
+    if try expect(p, at_convention_open, scanner.left_paren, at) then
         c_word: bool = try word_is(p, "c")
         if try word_is(p, "interrupt") then
             machine = 1
         elsif try word_is(p, "naked") then
             machine = 2
         elsif not c_word then
-            try complain(p, 103, current(p), at)
+            try complain(p, at_convention, 103, current(p), at)
         end if
         _ = take(p, scanner.identifier)
-        if not try expect(p, scanner.right_paren, at) then
-            --  Discard the rest of the damaged annotation, keeping
-            --  the next declaration, signature or body in hand.
-            while peek(p, 0) <> scanner.end_of_input do
-                k: usize = peek(p, 0)
-                if k == scanner.right_paren or k == scanner.left_paren or k == scanner.kw_struct or k == scanner.kw_end or k == scanner.kw_public or k == scanner.kw_extern or k == scanner.kw_mut or k == scanner.kw_fixed or k == scanner.minus_greater or k == scanner.equal then
-                    break
-                end if
-                next: usize = peek(p, 1)
-                if k == scanner.identifier and (next == scanner.colon or next == scanner.colon_equal or next == scanner.left_paren) then
-                    break
-                end if
-                step(p)
-            end while
-            _ = take(p, scanner.right_paren)
+        if not try expect(p, at_convention_close, scanner.right_paren, at) then
+            recover_annotation(p)
         end if
     end if
 end read_convention
@@ -117,14 +104,14 @@ type_inner: (p: header_state, owner: scanner.token, terminal: bool) -> (id: usiz
             return
         end if
         if peek(p, 0) <> scanner.left_paren then
-            try complain(p, 101, at, owner)
+            try complain(p, at_external_type, 101, at, owner)
         else
             try refuse_type(p, at)
         end if
         id = try emit_leaf(p, syntax.k_error_type, at)
         return
     elsif peek(p, 1) == scanner.kw_ptr and volatile_word then
-        try complain(p, 10, at, at)
+        try complain(p, at_volatile, 10, at, at)
         step(p)
         _ = try read_type(p, owner, terminal)
         id = try finish_node(p, mark, at, item)
@@ -140,7 +127,7 @@ type_inner: (p: header_state, owner: scanner.token, terminal: bool) -> (id: usiz
             try push_id(p, try qualified(p, syntax.k_concept_reference))
         else
             mut point: scanner.token = current(p)
-            try complain(p, 101, point, at)
+            try complain(p, at_any_name, 101, point, at)
             point.limit = point.first
             try push_id(p, try emit_leaf(p, syntax.k_error_type, point))
         end if
@@ -165,7 +152,7 @@ type_inner: (p: header_state, owner: scanner.token, terminal: bool) -> (id: usiz
                 step(p)
             end if
         end if
-        if try expect(p, scanner.right_bracket, at) then
+        if try expect(p, at_array_close, scanner.right_bracket, at) then
             try push_id(p, try read_type(p, owner, terminal))
         else
             mut missing: scanner.token = current(p)
@@ -194,23 +181,23 @@ type_inner: (p: header_state, owner: scanner.token, terminal: bool) -> (id: usiz
                 step(p)
             elsif begins_type(k) then
                 try push_id(p, try type_atom(p, at))
-                try refuse_union(p, at)
+                try refuse_union(p, at_union_argument, at)
             else
-                try complain(p, 101, current(p), at)
+                try complain(p, at_argument_type, 101, current(p), at)
                 try push_id(p, try emit_leaf(p, syntax.k_error_type, gap(p)))
                 break
             end if
             more = take(p, scanner.comma)
         end while
-        try close_list(p, at)
+        try close_list(p, at_application_close, at)
     else
         k: usize = peek(p, 0)
         if k == scanner.end_of_input or k == scanner.equal or k == scanner.colon_equal or k == scanner.comma or k == scanner.right_paren or k == scanner.minus_greater or k == scanner.kw_end or k == scanner.kw_public or k == scanner.kw_mut or k == scanner.kw_return or k == scanner.kw_if or k == scanner.kw_inc or k == scanner.kw_dec or k == scanner.underscore then
-            try complain(p, 101, gap(p), owner)
+            try complain(p, at_type_gap, 101, gap(p), owner)
             id = try emit_leaf(p, syntax.k_error_type, gap(p))
         else
             if k <= scanner.dot_dot_less then
-                try complain(p, 101, at, owner)
+                try complain(p, at_type_invalid, 101, at, owner)
             else
                 mark_fault(p)
             end if
@@ -235,14 +222,14 @@ declared_type: (p: header_state, owner: scanner.token, alias: bool) -> (id: usiz
     --  A declaration keeps the original type on a bad first member.
     --  In a field the whole run becomes an error type instead.
     if alias and not valid then
-        try complain(p, 101, at, owner)
+        try complain(p, at_union_member, 101, at, owner)
         mark_refused(p)
         return
     end if
     try push_id(p, id)
     while take(p, scanner.bar) do
         if peek(p, 0) <> scanner.identifier and peek(p, 0) <> scanner.kw_ptr then
-            try complain(p, 101, current(p), owner)
+            try complain(p, at_union_tail, 101, current(p), owner)
             if not alias then
                 p.top[0] = mark
                 item.kind = syntax.k_error_type
@@ -257,7 +244,7 @@ declared_type: (p: header_state, owner: scanner.token, alias: bool) -> (id: usiz
     if not valid and not alias then
         mut extent: scanner.token = at
         extent.limit = after_previous(p.seq, p.c[0])
-        try complain(p, 101, extent, owner)
+        try complain(p, at_nested_union, 101, extent, owner)
         p.top[0] = mark
         item.kind = syntax.k_error_type
     end if
@@ -269,7 +256,7 @@ union_member: (k: usize) -> (yes: bool) =
 end union_member
 
 refuse_type: (p: header_state, at: scanner.token) -> none ! syntax.no_room =
-    try complain(p, 10, at, at)
+    try complain(p, at_inline_type, 10, at, at)
     mark_refused(p)
 end refuse_type
 
@@ -279,7 +266,7 @@ mark_refused: (p: header_state) -> none =
     p.c[0] = c
 end mark_refused
 
-refuse_union: (p: header_state, owner: scanner.token) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+refuse_union: (p: header_state, site: usize, owner: scanner.token) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     return when peek(p, 0) <> scanner.bar
     mut run: scanner.token = current(p)
     while take(p, scanner.bar) do
@@ -289,5 +276,22 @@ refuse_union: (p: header_state, owner: scanner.token) -> none ! syntax.no_room |
         _ = try type_atom(p, owner)
     end while
     run.limit = after_previous(p.seq, p.c[0])
-    try complain(p, 101, run, owner)
+    try complain(p, site, 101, run, owner)
 end refuse_union
+
+recover_annotation: (p: header_state) -> none =
+    --  Discard the rest of the damaged annotation, keeping
+    --  the next declaration, signature or body in hand.
+    while peek(p, 0) <> scanner.end_of_input do
+        k: usize = peek(p, 0)
+        if k == scanner.right_paren or k == scanner.left_paren or k == scanner.kw_struct or k == scanner.kw_end or k == scanner.kw_public or k == scanner.kw_extern or k == scanner.kw_mut or k == scanner.kw_fixed or k == scanner.minus_greater or k == scanner.equal then
+            break
+        end if
+        next: usize = peek(p, 1)
+        if k == scanner.identifier and (next == scanner.colon or next == scanner.colon_equal or next == scanner.left_paren) then
+            break
+        end if
+        step(p)
+    end while
+    _ = take(p, scanner.right_paren)
+end recover_annotation

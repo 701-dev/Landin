@@ -2,7 +2,8 @@
 
 The [Landin source table](../../compiler/landin/sources/sources.ldn),
 scanner, syntax table, imports, declaration headers, expressions,
-bindings, routine bodies and recovery have direct comparisons with Ada.
+bindings, routine bodies, recovery and diagnostics have direct comparisons
+with Ada.
 Ada still handles every file passed to `refine`.
 
 ## Where to compare
@@ -43,14 +44,14 @@ python3 compiler/trial/run.py "$out/stream" --refine "$refine"
 The [comparison](../../compiler/landin/compare.py) keeps inputs, generated
 programs and dumps in the new output directory. Each `.in` file
 can be redirected into the matching program. For the wide frames
-(`corpus-*`, `remaining-*`, `recovery-*`, `damaged-*` and `truncations-*`),
+(`corpus-*`, `remaining-*`, `audit-*`, `recovery-*`, `damaged-*` and `truncations-*`),
 use `ulimit -s 196608` in
 a subshell for the x86-64 binary or `qemu-aarch64 -s 201326592` for
 arm64. The script sets these limits for the corpus runs. Compare stdout
 with the corresponding `.ada` file. The Ada program calls `Landin.Source.Sets`, `Landin.Source`
 and `Landin.Tokens.Lexer` directly, plus the syntax forest and dump for
 the tree inputs, the parser for imports and declarations, and lexical
-reporting and repair for the wide frames. The four comparison
+reporting, repair and text rendering for the wide frames. The four comparison
 runs translate the same Landin closure to Python for each architecture
 or compile it with the Ada-built compiler for Linux x86-64 and arm64.
 QEMU runs the arm64 binary. These checks are manual and separate from
@@ -668,7 +669,7 @@ splitting rule, drawing from 200 positive fixtures smaller than
 Of 1,500 distinct buffers per seed, 39, 44, 45 and 40 differed for
 seeds 7 through 10 respectively. Both parsers reported errors on
 every differing input in the twelve samples at `50a57ea00`.
-[SR-4950](../register/SR-4950.md) gives examples for the frontend audit.
+The [frontend audit](#diagnostics-and-frontend-parity) repeats these samples.
 
 Hashes cover each group's Ada output in batch order from the repository root.
 
@@ -679,3 +680,86 @@ Hashes cover each group's Ada output in batch order from the repository root.
 | Prefixes | 1,463 | 1,125,661 | 8,445,487 | `fefb1c34736cc6c0b31b613c07da3b41689c48385fa54599231459d0a4c8ed3d` |
 | Positive, negative and diagnostic | 2,033 | 674,734 | 5,143,343 | `7052bf63e428b0cb2a4382a272dd18b87f843d192d8d6ace9f3cdb013e1d0c05` |
 | Remaining fixtures | 1,760 | 12,173,619 | 105,122,130 | `95c82ce487916ea68428cd71f54f71bf1ef6de1c927cef132fe548c2768d7599` |
+
+## Diagnostics and frontend parity
+
+At `46742217a`, run the [comparison above](#repeat-from-the-repository-root).
+The two-byte tag 65,530 requests the [catalogue](../../compiler/landin/diagnostics/catalogue.ldn).
+The generator reads the Ada table. Both programs list known codes
+from 1 through 9,999. Landin also probes zero as an unknown code.
+The comparison covers all 162 rows, including retired codes, their
+reporting constraints and rule text.
+Run `python3 compiler/landin/vocabulary.py` after changing the Ada table.
+
+The parser records which production reported an error. For example, a
+missing arrow in a concept entry and one in a function signature have
+the same code but different explanations. The [renderer](../../compiler/landin/diagnostics/report.ldn)
+uses the retained source, tokens, faults, tree and committed edits.
+It orders indices into the reports so the repair choices stay with
+their original reports. Each wide frame now includes two length-prefixed
+strings after each file's combined records. The first uses the normal
+output limit and the second allows only 128 bytes, including any
+truncation notice. This also exercises a second read of the same tables.
+The trial translator now distinguishes `else` in a quoted message from
+a fallback after a call.
+
+Both Python translations and both Linux binaries compare the scanner's
+2,560 snapshots and 742,177 positions, including token kinds, spans,
+coordinates, spacing and interned spellings. The [table checks](#scanning-and-interning)
+exercise growth and reuse. All four programs also agree with Ada on the
+wide frames for the 2,033 required files, 75 recovery probes, 28 damaged
+declarations and line breaks and 33 further audit inputs. The binaries
+also agree on 1,463 prefixes and 1,760 remaining fixture files.
+
+The [audit inputs](../../compiler/landin/compare.py) reuse one path with
+a tab, an escape byte and Unicode text for different snapshots. They
+include malformed bytes, adjacent and separated shift signs, upper-case
+C names, long lines, missing loop bindings and incomplete annotations.
+For `words[1:=]`, both parsers now offer to remove `:=`. After
+`++foo(1,,2)` and a line containing only `keep` at EOF, neither reports a
+third error at the end of the name. A call statement followed by `[2]`
+on the same line leaves the suffix for an error statement. The dumps
+also check the extent of a match arm before `[b]: keep(v)`, the block
+around `g(1)` followed by `(2) else 3` and the next declaration after
+an unfinished alternative. After a duplicate attribute in `link(keep, keep)`,
+both parsers keep the following `ok: atom` as an atom declaration.
+
+Review found that a struct ending in a bare `end` could consume the
+first name of the next declaration and report a mismatched closer.
+The parser now uses the same lookahead as a routine at its closing
+`end`. The comparison checks `other := 1` on the same line, after a
+newline and after a comment, as well as a conformance beginning with
+`other is` and a genuinely mismatched closer.
+
+A separate x86-64 run repeated the [twelve samples](#parsing-and-recovery)
+at `2a52b386888d` and after these changes. The first two columns of
+differences compare the same records and trees. The last also compares
+both renderings. Each seed contributes 1,500 distinct inputs. A buffer
+can recur across seeds.
+
+| Sample | Before | After | Including text |
+|---|---:|---:|---:|
+| Mutations, seeds 1–6, 11 and 12 | 323 | 276 | 326 |
+| Deletions, seeds 7–10 | 168 | 159 | 180 |
+
+The 435 differences before rendering are a subset of the original 491.
+In 71 further comparisons only the text differs. Both parsers emitted
+errors in all 506 comparisons.
+
+Five further samples from review used mutation seeds 101–103 and
+deletion seeds 104–105. Seed 102 exposed the bare `end` problem.
+After the fix, 7,499 of the 7,500 buffers produced both outputs.
+They differed 215 times, always with errors on both sides. On the
+remaining input, a late import after a damaged prelude, the Ada
+reference failed a postcondition before rendering. The same defect
+also stops `refine check` ([SR-4961](../register/SR-4961.md)).
+
+A separate check varied nine call and assignment forms, three separators
+and sixteen continuations before a following statement and routine. Of
+431 distinct buffers, 67 differed before the changes and 31 afterwards.
+All 31 differed before as well, and both parsers reported errors on each.
+For example, after `g(1) else match x` followed by `keep()` and `end f`,
+both report a missing payload name. Landin also reports an unclosed
+routine.
+
+[SR-4960](../register/SR-4960.md) records the remaining differences.

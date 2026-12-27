@@ -1,0 +1,182 @@
+import compiler/landin/parser
+import compiler/landin/scanner
+import compiler/landin/sources
+
+lexical_upper: (b: u8) -> (yes: bool) =
+    yes = b >= 65 and b <= 90
+end lexical_upper
+
+lexical_lower: (b: u8) -> (yes: bool) =
+    yes = b >= 97 and b <= 122
+end lexical_lower
+
+--  Split after a lower-case letter or digit, and before the last
+--  capital of an acronym followed by a lower-case letter.
+lower_spelling: (out: []mut u8, at: usize, word: []u8) -> (n: usize) =
+    n = at
+    mut i: usize = 0
+    while i < lenof word do
+        mut b: u8 = word[i]
+        if lexical_upper(b) then
+            if i > 0 then
+                prev: u8 = word[i - 1]
+                if lexical_lower(prev) or (prev >= 48 and prev <= 57) or (lexical_upper(prev) and i + 1 < lenof word and lexical_lower(word[i + 1])) then
+                    if n >= lenof out then
+                        n = lenof out + 1
+                        return
+                    end if
+                    out[n] = 95
+                    inc n
+                end if
+            end if
+            b = b + 32
+        end if
+        if n >= lenof out then
+            n = lenof out + 1
+            return
+        end if
+        out[n] = b
+        inc n
+        inc i
+    end while
+end lower_spelling
+
+--  The longest scanner keyword is nine bytes. Lowering never shortens
+--  a word and writes at most two bytes per source byte.
+lexical_reserved: (word: []u8) -> (yes: bool) =
+    yes = false
+    return when lenof word > 9
+    mut spelling: [18]u8 = zeroed
+    size: usize = lower_spelling(spelling, 0, word)
+    yes = scanner.keyword(spelling[0..<size]) <> scanner.identifier
+end lexical_reserved
+
+--  The parser sets c_name to 1 for the name of a C declaration with
+--  no explicit link symbol. Scanner word spellings are printable ASCII,
+--  so the dynamic note can be written directly into the output.
+lexical_word_note: (out: []mut u8, at: usize, word: []u8, c_name: bool) -> (n: usize) =
+    taken: bool = lexical_reserved(word)
+    if c_name then
+        n = put(out, at, "  = note: [1610]: a C function Landin cannot spell is linked by its symbol under a lower-case name: `extern(c) link(symbol: \"")
+        n = put(out, n, word)
+        n = put(out, n, "\") ")
+        if taken then
+            n = put(out, n, "NAME: ...`, where `")
+        else
+            n = lower_spelling(out, n, word)
+            n = put(out, n, ": ...`, called as `")
+        end if
+    else
+        n = put(out, at, "  = note: [1760]: identifier letters are lower-case ASCII")
+        if taken then
+            n = put(out, n, ", and `")
+        else
+            n = put(out, n, "; write `")
+        end if
+    end if
+    n = lower_spelling(out, n, word)
+    n = put(out, n, "`")
+    if taken then
+        n = put(out, n, " is reserved")
+    end if
+    n = put(out, n, "\n")
+end lexical_word_note
+
+lexical_missing_point: (faults: []scanner.fault, first: usize, limit: usize) -> (yes: bool) =
+    yes = false
+    mut i: usize = 0
+    while i < lenof faults do
+        f: scanner.fault = faults[i]
+        if f.kind == scanner.malformed_float_literal_run and f.first == first and f.limit == limit then
+            yes = f.secondary <> 0
+            return
+        end if
+        inc i
+    end while
+end lexical_missing_point
+
+lexical_report: (out: []mut u8, at: usize, snap: sources.snapshot, issue: parser.report, faults: []scanner.fault) -> (n: usize) =
+    first: usize = issue.first
+    limit: usize = issue.limit
+    if issue.reason == parser.capital_word then
+        n = escaped(out, at, "identifiers use lower-case letters")
+        n = put(out, n, "\n")
+        n = label(out, n, snap, first, limit, "")
+        word: []u8 = snap.text[first..<limit]
+        c_name: bool = issue.c_name == 1
+        n = lexical_word_note(out, n, word, c_name)
+        return
+    end if
+    k: usize = issue.reason - 300
+    mut initial: u8 = 0
+    if k == scanner.unknown_byte_run then
+        initial = snap.text[first]
+    end if
+    if k == scanner.malformed_integer_run then
+        n = escaped(out, at, "this is not an integer any base spells")
+    elsif k == scanner.malformed_float_literal_run then
+        n = escaped(out, at, "this is not a well-formed floating-point literal")
+    elsif k == scanner.malformed_character_literal_run then
+        n = escaped(out, at, "this character literal does not spell one codepoint")
+    elsif k == scanner.malformed_raw_literal_run then
+        n = escaped(out, at, "this raw literal has invalid source bytes or indentation")
+    elsif k == scanner.malformed_text_literal_run then
+        n = escaped(out, at, "this text literal contains malformed bytes or an escape")
+    elsif k == scanner.invalid_comment_encoding then
+        n = escaped(out, at, "this comment contains malformed UTF-8")
+    elsif k == scanner.bidirectional_control then
+        n = escaped(out, at, "a bidirectional control character is written here, and can show this text in another order than it is read in")
+    elsif k == scanner.unterminated_block_comment then
+        n = escaped(out, at, "this block comment is never closed")
+    elsif k == scanner.unterminated_literal then
+        n = escaped(out, at, "this literal is never closed")
+    elsif initial == 59 then
+        n = escaped(out, at, "Landin writes statements without a semicolon")
+    elsif initial == 123 or initial == 125 then
+        n = escaped(out, at, "Landin writes blocks with words, not braces")
+    else
+        n = escaped(out, at, "no rule spells these bytes")
+    end if
+    n = put(out, n, "\n")
+
+    opened: bool = k == scanner.unterminated_block_comment or k == scanner.unterminated_literal
+    op_first: usize = issue.related
+    op_limit: usize = issue.until
+    if not opened or first <> op_first or limit <> op_limit then
+        n = label(out, n, snap, first, limit, "")
+    end if
+
+    if k == scanner.unterminated_literal then
+        n = label(out, n, snap, op_first, op_limit, "opened here")
+    elsif k == scanner.unterminated_block_comment then
+        n = label(out, n, snap, op_first, op_limit, "opened here and never closed")
+    elsif k == scanner.malformed_integer_run then
+        n = report_note(out, n, "use digits of the selected base and underscores; start and end the digit run with a digit [1770]")
+    elsif k == scanner.malformed_float_literal_run then
+        if lexical_missing_point(faults, first, limit) then
+            n = report_note(out, n, "[0210] [0220]: a float literal needs a point with digits on both sides even when it has an exponent, as in `1.0e10` and `0x1.0p-20`")
+            guess: bool = false
+            n = help(out, n, "write `.0` before `the exponent`", guess)
+        else
+            n = report_note(out, n, "a float has digits on both sides of its dot and a complete exponent when one is required, and no name runs straight into it [0210] [0220] [0230] [1770]")
+        end if
+    elsif k == scanner.malformed_character_literal_run then
+        n = report_note(out, n, "write one source scalar, a simple escape, or `\\u{...}` [0250] [0270]")
+    elsif k == scanner.malformed_raw_literal_run then
+        n = report_note(out, n, "use matching quote counts and the exact indentation of a line-leading closer [0280]")
+    elsif k == scanner.malformed_text_literal_run then
+        n = report_note(out, n, "the escapes are `\\n`, `\\r`, `\\t`, `\\e`, `\\\\`, `\\\"`, `\\'`, `\\xNN` and `\\u{...}`, and no others [0270]")
+    elsif k == scanner.invalid_comment_encoding then
+        n = report_note(out, n, "[1750]: comment text must be shortest-form UTF-8")
+    elsif k == scanner.bidirectional_control then
+        n = report_note(out, n, "D1077: remove it, or write its escape in a text or character literal, `\\u{202E}` where text is meant and `\\xE2\\x80\\xAE` where bytes are; a raw literal and a comment have no escape")
+    elsif k == scanner.unknown_byte_run then
+        if initial == 59 then
+            n = report_note(out, n, "[1810]: remove the `;`; statements need no terminator, and a line may end after one")
+        elsif initial == 123 or initial == 125 then
+            n = report_note(out, n, "[1810]: write `if condition then` and `end if`, or a loop's `do` and `end for`/`end while`; an explicit block is `begin ... end`")
+        else
+            n = report_note(out, n, "no rule of the grammar spells these bytes [1750]")
+        end if
+    end if
+end lexical_report

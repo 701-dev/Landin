@@ -352,11 +352,14 @@ def translate(root, arch):
                     else:
                         # An if arm requires parentheses around a call
                         # recovered with a value. Strip only that form.
-                        recovered = re.fullmatch(r'\(([\w.]+\(.*\)) else (\d+)\)', rhs)
+                        recovered = re.fullmatch(r'\(([\w.]+\(.*\)) else (\d+|false|true)\)', rhs)
                         if recovered:
                             value, fallback = recovered.groups()
                         else:
-                            value, _, fallback = rhs.partition(' else ')
+                            # A direct string argument can contain ' else '.
+                            value, separator, fallback = rhs.rpartition(' else ')
+                            if not separator or '"' in fallback:
+                                value, fallback = rhs, ''
                         value = expression(value)
                         if kind in ('u8', 'i32', 'usize'):
                             value = f'{kind}({value})'

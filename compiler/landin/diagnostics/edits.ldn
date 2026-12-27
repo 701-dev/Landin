@@ -1,0 +1,198 @@
+import compiler/landin/parser
+import compiler/landin/scanner
+import compiler/landin/sources
+import compiler/landin/syntax
+
+repair_article: (buf: []mut u8, pos: usize, wanted: usize) -> (end_at: usize) ! syntax.no_room =
+    if wanted == scanner.identifier then
+        end_at = put(buf, pos, "a name")
+    elsif wanted == scanner.kw_type then
+        end_at = put(buf, pos, "a type")
+    elsif wanted == scanner.kw_then or wanted == scanner.kw_do or wanted == scanner.kw_in or wanted == scanner.right_paren or wanted == scanner.right_bracket or wanted == scanner.colon or wanted == scanner.equal then
+        end_at = put(buf, pos, "`")
+        end_at = try parser.write_wanted(buf, end_at, wanted)
+        end_at = put(buf, end_at, "`")
+    else
+        --  write_wanted uses 0 for other token kinds.
+        end_at = put(buf, pos, "a value")
+    end if
+end repair_article
+
+repair_primary_text: (buf: []mut u8, text: []u8, seq: []scanner.token, choice: parser.line_edit) -> (size: usize) ! syntax.no_room =
+    here: scanner.token = seq[choice.position]
+    word: []u8 = text[here.first..<here.limit]
+    kind: usize = choice.kind
+    --  Leave room for the fixed prose as well as both token spellings.
+    fail syntax.no_room when lenof buf < 64 or lenof word > lenof buf - 64
+    size = 0
+    if kind == parser.inserted or kind == parser.appended then
+        size = try repair_article(buf, size, choice.wanted)
+        if kind == parser.inserted then
+            size = put(buf, size, " belongs before `")
+        else
+            size = put(buf, size, " belongs after `")
+        end if
+        size = put(buf, size, word)
+        size = put(buf, size, "`")
+        return
+    end if
+    if kind == parser.called then
+        size = put(buf, size, "a call of ")
+    end if
+    size = put(buf, size, "`")
+    size = put(buf, size, word)
+    size = put(buf, size, "`")
+    if kind == parser.deleted then
+        size = put(buf, size, " does not belong here")
+    elsif kind == parser.moved then
+        size = put(buf, size, " begins the statement, not here")
+    elsif kind == parser.swapped then
+        second: scanner.token = seq[choice.position + 1]
+        other: []u8 = text[second.first..<second.limit]
+        fail syntax.no_room when lenof other > lenof buf - 64 - lenof word
+        size = put(buf, size, " and `")
+        size = put(buf, size, other)
+        size = put(buf, size, "` are written the wrong way round")
+    elsif kind == parser.called then
+        size = put(buf, size, " puts its operand in parentheses")
+    end if
+end repair_primary_text
+
+repair_help_text: (buf: []mut u8, text: []u8, seq: []scanner.token, line_low: usize, choice: parser.line_edit) -> (size: usize) ! syntax.no_room =
+    mut token: scanner.token = seq[choice.position]
+    kind: usize = choice.kind
+    --  Show an insertion between tokens as being after its left neighbour.
+    if kind == parser.inserted and choice.position > line_low then
+        token = seq[choice.position - 1]
+    end if
+    word: []u8 = text[token.first..<token.limit]
+    fail syntax.no_room when lenof buf < 64 or lenof word > lenof buf - 64
+    size = 0
+    if kind == parser.deleted then
+        size = put(buf, size, "remove `")
+    elsif kind == parser.called then
+        size = put(buf, size, "call `")
+    elsif kind == parser.swapped then
+        second: scanner.token = seq[choice.position + 1]
+        other: []u8 = text[second.first..<second.limit]
+        fail syntax.no_room when lenof other > lenof buf - 64 - lenof word
+        size = put(buf, size, "write `")
+        size = put(buf, size, other)
+        size = put(buf, size, "` before `")
+    elsif kind == parser.inserted or kind == parser.appended then
+        size = put(buf, size, "write ")
+        size = try repair_article(buf, size, choice.wanted)
+        if lenof word == 0 then
+            size = put(buf, size, " here")
+            return
+        elsif kind == parser.appended or choice.position > line_low then
+            size = put(buf, size, " after `")
+        else
+            size = put(buf, size, " before `")
+        end if
+    else
+        size = put(buf, size, "`")
+    end if
+    size = put(buf, size, word)
+    size = put(buf, size, "`")
+    if kind == parser.moved then
+        size = put(buf, size, " goes first")
+    elsif kind == parser.called then
+        size = put(buf, size, " with its operand in parentheses")
+    end if
+end repair_help_text
+
+repair_note_text: (buf: []mut u8, text: []u8, seq: []scanner.token, first: usize, stop: usize, choice: parser.line_edit, broken: bool) -> (size: usize) ! syntax.no_room =
+    prefix: usize = put(buf, 0, "written as `")
+    --  Keep room for either suffix while reapplying the trial edit.
+    room: usize = lenof buf - 20
+    written: usize = try parser.apply_edit(buf[prefix..<room], text, seq, first, stop, choice)
+    mut start: usize = prefix
+    mut limit: usize = prefix + written
+    while start < limit and (buf[start] == 32 or buf[start] == 9) do
+        inc start
+    end while
+    while limit > start and (buf[limit - 1] == 32 or buf[limit - 1] == 9) do
+        dec limit
+    end while
+    size = prefix
+    while start < limit do
+        buf[size] = buf[start]
+        inc size
+        inc start
+    end while
+    if broken then
+        size = put(buf, size, "` the routine parses")
+    else
+        size = put(buf, size, "` the line parses")
+    end if
+end repair_note_text
+
+--  Ada's broken-line label covers the first byte and the word bytes
+--  that follow it. The parser supplies the start of the next statement.
+repair_next_label_end: (text: []u8, first: usize) -> (limit: usize) =
+    limit = first
+    return when first >= lenof text
+    inc limit
+    while limit < lenof text do
+        b: u8 = text[limit]
+        return when not ((b >= 97 and b <= 122) or (b >= 65 and b <= 90) or (b >= 48 and b <= 57) or b == 95)
+        inc limit
+    end while
+end repair_next_label_end
+
+public revised: (out: []mut u8, at: usize, snap: sources.snapshot, issue: parser.report, seq: []scanner.token, choices: []parser.line_edit, because: []u8) -> (n: usize) ! syntax.no_room =
+    --  Parser trials cap the changed line at 131072 bytes. Allow room for
+    --  the surrounding prose in the same scratch buffer.
+    mut scratch: [131200]u8 = zeroed
+    buf: []mut u8 = scratch[0..<131200]
+    text: []u8 = snap.text
+    best: parser.line_edit = choices[0]
+    mut size: usize = try repair_primary_text(buf, text, seq, best)
+    n = escaped(out, at, buf[0..<size])
+    buf[0] = 10
+    n = put(out, n, buf[0..<1])
+
+    related: bool = issue.code <> 100 and (issue.related <> 0 or issue.until <> 0 or issue.displaced <> 0)
+    if not related or issue.related <> issue.first or issue.until <> issue.limit then
+        n = label(out, n, snap, issue.first, issue.limit, "")
+    end if
+    broken: bool = issue.broken <> 0
+    if related then
+        if broken then
+            next_end: usize = repair_next_label_end(text, issue.related)
+            n = label(out, n, snap, issue.related, next_end, "this begins the next statement")
+        elsif issue.displaced == 1 then
+            n = label(out, n, snap, issue.related, issue.until, "this begins the next line")
+        elsif issue.displaced == 2 then
+            n = label(out, n, snap, issue.related, issue.until, "written before it")
+        elsif issue.displaced == 3 then
+            n = label(out, n, snap, issue.related, issue.until, "where the parse stopped")
+        else
+            n = label(out, n, snap, issue.related, issue.until, because)
+        end if
+    end if
+
+    --  Stored positions are absolute in the stream. apply_edit expects
+    --  the position within the token slice of the repaired physical line.
+    here: scanner.token = seq[best.position]
+    first: usize = parser.physical_start(text, here.first)
+    mut stop: usize = parser.physical_stop(text, here.first)
+    if broken and issue.related > stop then
+        stop = parser.above_stop(text, parser.physical_start(text, issue.related))
+    end if
+    low: usize = parser.token_from(seq, first)
+    high: usize = parser.token_from(seq, stop)
+    mut local_edit: parser.line_edit = best
+    local_edit.position = best.position - low
+    size = try repair_note_text(buf, text, seq[low..<high], first, stop, local_edit, broken)
+    n = report_note(out, n, buf[0..<size])
+
+    mut i: usize = 0
+    while i < lenof choices do
+        size = try repair_help_text(buf, text, seq, low, choices[i])
+        guess: bool = issue.exact == 0 or choices[i].kind <> parser.deleted
+        n = help(out, n, buf[0..<size], guess)
+        inc i
+    end while
+end revised

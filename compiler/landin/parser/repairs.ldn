@@ -156,7 +156,7 @@ write_piece: (buffer: []mut u8, pos: usize, text: []u8) -> (stop: usize) ! synta
     stop = pos + i
 end write_piece
 
-write_wanted: (data: []mut u8, pos: usize, k: usize) -> (stop: usize) ! syntax.no_room =
+public write_wanted: (data: []mut u8, pos: usize, k: usize) -> (stop: usize) ! syntax.no_room =
     if k == scanner.kw_then then
         stop = try write_piece(data, pos, "then")
     elsif k == scanner.kw_do then
@@ -194,7 +194,7 @@ end joined
 
 --  Change only the selected tokens. In particular keep comments,
 --  indentation, and adjacency everywhere else, including shift pairs.
-apply_edit: (data: []mut u8, text: []u8, seq: []scanner.token, first: usize, stop: usize, edit: line_edit) -> (n: usize) ! syntax.no_room =
+public apply_edit: (data: []mut u8, text: []u8, seq: []scanner.token, first: usize, stop: usize, edit: line_edit) -> (n: usize) ! syntax.no_room =
     at: usize = edit.position
     k: usize = edit.kind
     here: scanner.token = seq[at]
@@ -442,21 +442,21 @@ choose_edits: (c: trial_context, issue: report) -> none ! syntax.no_room | synta
     end while
 end choose_edits
 
-physical_start: (text: []u8, at: usize) -> (first: usize) =
+public physical_start: (text: []u8, at: usize) -> (first: usize) =
     first = at
     while first > 0 and text[first - 1] <> 13 and text[first - 1] <> 10 do
         dec first
     end while
 end physical_start
 
-physical_stop: (text: []u8, at: usize) -> (stop: usize) =
+public physical_stop: (text: []u8, at: usize) -> (stop: usize) =
     stop = at
     while stop < lenof text and text[stop] <> 13 and text[stop] <> 10 do
         inc stop
     end while
 end physical_stop
 
-above_stop: (text: []u8, first: usize) -> (stop: usize) =
+public above_stop: (text: []u8, first: usize) -> (stop: usize) =
     stop = first
     if stop > 0 then
         dec stop
@@ -613,7 +613,9 @@ try_line: (c: trial_context, issue: report, seq: []scanner.token, body: usize, r
         high = low
         low = at
     else
-        return when complete or issue.code == 105
+        --  Plain assignment already offers a comparison fix. Other
+        --  assignment operators can still be reconsidered by the trial.
+        return when complete or (issue.code == 105 and issue.limit == issue.first + 1 and text[issue.first] == 61)
         return when high > low + 1 and (seq[low + 1].kind == scanner.colon or seq[low + 1].kind == scanner.left_paren) and match_arm_line(text, seq, first)
     end if
     return when high - low > token_limit or seq[high - 1].limit > stop
@@ -650,6 +652,7 @@ try_line: (c: trial_context, issue: report, seq: []scanner.token, body: usize, r
     result.change = best.kind
     result.wanted = best.wanted
     if broken then
+        result.broken = 1
         if here.kind == scanner.dot then
             result.code = 100
             result.related = 0
@@ -660,6 +663,7 @@ try_line: (c: trial_context, issue: report, seq: []scanner.token, body: usize, r
             result.until = next.limit
         end if
     elsif issue.related == here.first and issue.until == here.limit then
+        result.displaced = 3
         result.related = issue.first
         result.until = issue.limit
     end if

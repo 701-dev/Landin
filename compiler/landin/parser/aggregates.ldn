@@ -39,7 +39,7 @@ array_value: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.no
         if try word_is(p, "of") then
             count: syntax.node = try syntax.element(p.store, p.tree[0], child)
             if p.top[0] <> mark + 1 or count.kind <> syntax.k_integer_literal then
-                try complain(p, 10, current(p), opened)
+                try complain(p, at_repetition, 10, current(p), opened)
                 while peek(p, 0) <> scanner.end_of_input and peek(p, 0) <> scanner.right_bracket do
                     if peek(p, 0) == scanner.left_bracket then
                         skip_pair(p)
@@ -59,7 +59,11 @@ array_value: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.no
             break
         end if
     end while
-    if not try expect(p, scanner.right_bracket, opened) then
+    mut closing: usize = at_array_end
+    if item.kind == syntax.k_array_repetition then
+        closing = at_repeated_end
+    end if
+    if not try expect(p, closing, scanner.right_bracket, opened) then
         resync_list(p)
         _ = take(p, scanner.right_bracket)
     end if
@@ -81,11 +85,11 @@ struct_value: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.n
     while true do
         at: scanner.token = current(p)
         if not take(p, scanner.identifier) then
-            try complain(p, 100, at, opened)
+            try complain(p, at_struct_name, 100, at, opened)
             failed = true
             break
         end if
-        if not try expect(p, scanner.colon, at) then
+        if not try expect(p, at_literal_colon, scanner.colon, at) then
             failed = true
             break
         end if
@@ -102,7 +106,7 @@ struct_value: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.n
             break
         end if
     end while
-    if not try expect(p, scanner.right_paren, opened) then
+    if not try expect(p, at_literal_close, scanner.right_paren, opened) then
         failed = true
         resync_list(p)
         _ = take(p, scanner.right_paren)

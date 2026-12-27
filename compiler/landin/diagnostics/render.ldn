@@ -1,0 +1,267 @@
+import compiler/landin/sources
+
+--  An exact fill is still valid. The first excess byte sets the
+--  sentinel, and subsequent writes leave the retained prefix alone.
+render_byte: (out: []mut u8, at: usize, value: u8) -> (n: usize) =
+    n = lenof out + 1
+    return when at >= lenof out
+    out[at] = value
+    n = at + 1
+end render_byte
+
+public put: (out: []mut u8, at: usize, value: []u8) -> (n: usize) =
+    n = at
+    mut i: usize = 0
+    while i < lenof value and n < lenof out do
+        out[n] = value[i]
+        inc n
+        inc i
+    end while
+    if i < lenof value then
+        n = lenof out + 1
+    end if
+end put
+
+render_repeat: (out: []mut u8, at: usize, value: u8, count: usize) -> (n: usize) =
+    n = at
+    mut i: usize = 0
+    while i < count and n < lenof out do
+        out[n] = value
+        inc n
+        inc i
+    end while
+    if i < count then
+        n = lenof out + 1
+    end if
+end render_repeat
+
+public render_number: (out: []mut u8, at: usize, value: usize) -> (n: usize) =
+    n = at
+    mut divisor: usize = 1
+    while value / divisor >= 10 do
+        divisor = divisor * 10
+    end while
+    while divisor > 0 and n <= lenof out do
+        n = render_byte(out, n, u8(48 + value / divisor % 10))
+        divisor = divisor / 10
+    end while
+end render_number
+
+render_decimal_width: (value: usize) -> (width: usize) =
+    width = 1
+    mut rest: usize = value
+    while rest >= 10 do
+        rest = rest / 10
+        inc width
+    end while
+end render_decimal_width
+
+render_hex_digit: (value: u8) -> (digit: u8) =
+    if value < 10 then
+        digit = value + 48
+    else
+        digit = value + 55
+    end if
+end render_hex_digit
+
+render_display_width: (value: u8) -> (width: usize) =
+    if value == 9 then
+        width = 2
+    elsif value >= 32 and value <= 126 then
+        width = 1
+    else
+        width = 4
+    end if
+end render_display_width
+
+render_display_byte: (out: []mut u8, at: usize, value: u8) -> (n: usize) =
+    if value == 9 then
+        n = put(out, at, "\\t")
+    elsif value >= 32 and value <= 126 then
+        n = render_byte(out, at, value)
+    else
+        n = put(out, at, "\\x")
+        n = render_byte(out, n, render_hex_digit(value / 16))
+        n = render_byte(out, n, render_hex_digit(value % 16))
+    end if
+end render_display_byte
+
+render_continuation: (value: u8) -> (yes: bool) =
+    yes = value >= 128 and value <= 191
+end render_continuation
+
+--  Reject incomplete sequences, overlong encodings, surrogates and
+--  values beyond U+10FFFF before the caller decides how to display them.
+render_utf8_length: (value: []u8, at: usize) -> (count: usize) =
+    count = 0
+    lead: u8 = value[at]
+    if lead < 128 then
+        count = 1
+        return
+    end if
+    return when lead < 194 or lead > 244 or lenof value - at < 2
+    second: u8 = value[at + 1]
+    return when not render_continuation(second)
+    if lead <= 223 then
+        count = 2
+        return
+    end if
+    return when lenof value - at < 3 or not render_continuation(value[at + 2])
+    if lead <= 239 then
+        return when (lead == 224 and second < 160) or (lead == 237 and second > 159)
+        count = 3
+        return
+    end if
+    return when lenof value - at < 4 or not render_continuation(value[at + 3])
+    return when (lead == 240 and second < 144) or (lead == 244 and second > 143)
+    count = 4
+end render_utf8_length
+
+render_control: (value: []u8, at: usize, width: usize) -> (yes: bool) =
+    lead: u8 = value[at]
+    yes = lead < 32 or (lead >= 127 and lead <= 159)
+    if width == 2 then
+        second: u8 = value[at + 1]
+        --  C1 controls and the Arabic letter mark.
+        yes = (lead == 194 and second <= 159) or (lead == 216 and second == 156)
+    elsif width == 3 and lead == 226 then
+        second: u8 = value[at + 1]
+        third: u8 = value[at + 2]
+        --  Directional marks, embeddings, overrides and isolates.
+        yes = (second == 128 and ((third >= 142 and third <= 143) or (third >= 170 and third <= 174))) or (second == 129 and third >= 166 and third <= 169)
+    end if
+end render_control
+
+public escaped: (out: []mut u8, at: usize, value: []u8) -> (n: usize) =
+    n = at
+    mut i: usize = 0
+    while i < lenof value and n <= lenof out do
+        mut width: usize = render_utf8_length(value, i)
+        control: bool = render_control(value, i, width)
+        if width == 0 then
+            width = 1
+        end if
+        stop: usize = i + width
+        if control then
+            while i < stop and n <= lenof out do
+                n = render_display_byte(out, n, value[i])
+                inc i
+            end while
+        else
+            n = put(out, n, value[i..<stop])
+        end if
+        i = stop
+    end while
+end escaped
+
+--  Pass a snapshot from sources.get and a half-open byte span. An empty
+--  message suppresses the annotation, as for a primary label.
+public label: (out: []mut u8, at: usize, snap: sources.snapshot, first: usize, limit: usize, message: []u8) -> (n: usize) =
+    n = at
+    return when n > lenof out
+    n = put(out, n, "  --> ")
+    n = escaped(out, n, snap.name)
+    return when n > lenof out
+    if first > limit or limit > lenof snap.text then
+        n = put(out, n, ": <span outside this source>\n")
+        return
+    end if
+    place := sources.position(snap, first) else begin
+        n = put(out, n, ": <span outside this source>\n")
+        return
+    end
+    n = put(out, n, ":")
+    n = render_number(out, n, place.line)
+    n = put(out, n, ":")
+    n = render_number(out, n, place.column)
+    n = put(out, n, "\n")
+    width: usize = render_decimal_width(place.line)
+    n = render_repeat(out, n, 32, width)
+    n = put(out, n, " |\n")
+    n = render_number(out, n, place.line)
+    n = put(out, n, " | ")
+    return when n > lenof out
+
+    mut anchor: usize = first
+    if anchor > place.limit then
+        anchor = place.limit
+    end if
+    mut left: usize = place.first
+    if place.limit - left > 160 and anchor - left > 48 then
+        left = anchor - 48
+    end if
+    mut right: usize = place.limit
+    if right - left > 160 then
+        right = left + 160
+    end if
+    mut step: usize = 0
+    while step < 3 and left > place.first and render_continuation(snap.text[left]) do
+        dec left
+        inc step
+    end while
+    step = 0
+    while step < 3 and right < place.limit and render_continuation(snap.text[right]) do
+        dec right
+        inc step
+    end while
+
+    mut column: usize = 0
+    if left > place.first then
+        n = put(out, n, "... ")
+        column = 4
+    end if
+    mut marked: usize = limit - first
+    if marked > right - anchor then
+        marked = right - anchor
+    end if
+    mut carets: usize = 0
+    mut i: usize = left
+    while i < right and n <= lenof out do
+        value: u8 = snap.text[i]
+        cells: usize = render_display_width(value)
+        n = render_display_byte(out, n, value)
+        if i < anchor then
+            column = column + cells
+        elsif i - anchor < marked then
+            carets = carets + cells
+        end if
+        inc i
+    end while
+    return when n > lenof out
+    if right < place.limit then
+        n = put(out, n, " ...")
+    end if
+    n = put(out, n, "\n")
+    n = render_repeat(out, n, 32, width)
+    n = put(out, n, " | ")
+    n = render_repeat(out, n, 32, column)
+    if carets == 0 then
+        carets = 1
+    end if
+    n = render_repeat(out, n, 94, carets)
+    if lenof message > 0 then
+        n = put(out, n, " ")
+        n = escaped(out, n, message)
+    end if
+    n = put(out, n, "\n")
+end label
+
+--  Call only after all appends. For capacities below the note length
+--  (outside Ada's report limit range), retain as much of the note as fits.
+public finish: (out: []mut u8, at: usize) -> (n: usize) =
+    n = at
+    return when at <= lenof out
+    mut keep: usize = 0
+    if lenof out >= 57 then
+        keep = lenof out - 57
+    end if
+    mut step: usize = 0
+    while step < 3 and keep > 0 and render_continuation(out[keep]) do
+        dec keep
+        inc step
+    end while
+    n = put(out, keep, "\n  = note: diagnostic text truncated at the output limit\n")
+    if n > lenof out then
+        n = lenof out
+    end if
+end finish

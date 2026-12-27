@@ -33,11 +33,11 @@ open_target: (p: header_state, start: usize, label: usize, block: bool, valued: 
     p.c[0] = c
 end open_target
 
-traversal: (p: header_state, opened: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree =
+traversal: (p: header_state, opened: scanner.token, site: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree =
     mark: usize = p.top[0]
     at: scanner.token = current(p)
     if not take(p, scanner.identifier) then
-        try complain(p, 103, at, opened)
+        try complain(p, site, 103, at, opened)
         _ = take(p, scanner.underscore)
     end if
     try push_id(p, 0)
@@ -62,13 +62,13 @@ loop_body: (p: header_state, start: usize, label: usize, valued: bool) -> (item:
         item.kind = syntax.k_for_statement
         try push_id(p, 0)
         try push_id(p, 0)
-        try push_id(p, try traversal(p, opened))
+        try push_id(p, try traversal(p, opened, at_loop_binding))
         mut index: usize = 0
         if take(p, scanner.comma) then
-            index = try traversal(p, opened)
+            index = try traversal(p, opened, at_loop_index)
         end if
         try push_id(p, index)
-        if try expect(p, scanner.kw_in, opened) then
+        if try expect(p, at_for_in, scanner.kw_in, opened) then
             p.stack[mark] = try expression(p)
             if peek(p, 0) == scanner.dot_dot or peek(p, 0) == scanner.dot_dot_less then
                 if peek(p, 0) == scanner.dot_dot then
@@ -101,9 +101,9 @@ loop_body: (p: header_state, start: usize, label: usize, valued: bool) -> (item:
     end if
     try close_control(p, opened, word, label)
     if tried then
-        try complain(p, 696, prefix, opened)
+        try complain(p, at_try_for, 696, prefix, opened)
     elsif completes and not valued then
-        try complain(p, 696, complete_at, opened)
+        try complain(p, at_complete, 696, complete_at, opened)
     end if
     if (tried or completes) and not valued then
         p.top[0] = mark
@@ -149,7 +149,7 @@ transfer: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tre
     given: bool = try with_value(p)
     if given then
         if not leaving then
-            try complain(p, 110, value, start)
+            try complain(p, at_continue_value, 110, value, start)
         end if
         step(p)
         _ = try expression(p)
@@ -161,13 +161,13 @@ transfer: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tre
     end if
     if selected == 0 or (not leaving and p.targets[selected - 1].block <> 0) then
         if p.c[0].reports == p.c[0].routine_prior and p.c[0].declaration_issue == 0 then
-            try complain(p, 110, start, start)
+            try complain(p, at_transfer, 110, start, start)
         end if
         kind = syntax.k_error_statement
     elsif given and leaving then
         mut target: loop_target = p.targets[selected - 1]
         if target.valued == 0 then
-            try complain(p, 332, value, p.seq[target.start])
+            try complain(p, at_break_value, 332, value, p.seq[target.start])
             kind = syntax.k_error_statement
         elsif target.with_at == 0 then
             target.with_at = at
