@@ -5115,7 +5115,7 @@ R37.11 through R37.14 carry the remaining frontend comparisons. Batch
 
 ### R37.11 — Scanning and interned spellings
 
-Status: planned
+Status: active
 Depends on: R37.10
 
 Build the token and spacing streams, name table and lexical faults over
