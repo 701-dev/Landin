@@ -1,0 +1,165 @@
+import compiler/landin/syntax
+import core/text/scanning
+
+append: (space: []mut u8, used: usize, word: []u8) -> (n: usize) ! syntax.no_room =
+    n = used
+    if n > 0 and space[n - 1] <> 47 then
+        fail syntax.no_room when n >= lenof space
+        space[n] = 47
+        inc n
+    end if
+    fail syntax.no_room when lenof word > lenof space - n
+    mut i: usize = 0
+    while i < lenof word do
+        space[n] = word[i]
+        inc n
+        inc i
+    end while
+end append
+
+--  A missing directory permits fallback. A denied listing owns the
+--  diagnostic even if a later root could supply the entire path.
+candidate: (fs: host, names: scanning.table, root: usize, logical: []u8, space: []mut u8) -> (folder: entry) ! syntax.no_room | scanning.absent | scanning.full =
+    folder = lookup(fs, root)
+    return when folder.kind == 0
+    mut n: usize = try append(space, 0, try scanning.spelling(names, root))
+    mut i: usize = 0
+    while i < lenof logical do
+        if folder.kind == denied then
+            folder.kind = unreadable
+            return
+        elsif folder.kind <> directory then
+            folder = zeroed
+            return
+        end if
+        start: usize = i
+        while i < lenof logical and logical[i] <> 47 do
+            inc i
+        end while
+        n = try append(space, n, logical[start..<i])
+        folder = lookup(fs, try scanning.intern(names, space[0..<n]))
+        if folder.kind >= regular then
+            folder = zeroed
+        end if
+        inc i
+    end while
+end candidate
+
+--  D4239, D4340 and D4800 moved whole module trees. D4280
+--  removed only the named module. A supplied directory still wins.
+retired: (head: []u8, second: []u8, depth: usize) -> (yes: bool) =
+    yes = same(head, "core")
+    return when not yes
+    yes = among(second, "c heap dense sparse calculus ode pde optimize interpolation polynomial fourier filter statistics distribution learn special geometry complex fractional unicode encoding locale regex")
+    if depth == 2 and not yes then
+        yes = same(second, "failure")
+    end if
+end retired
+
+select_unit: (fs: host, names: scanning.table, g: graph, source: usize, item: syntax.node, moved: syntax.node, path: usize, library: bool, space: []mut u8) -> (id: usize) ! syntax.no_room | scanning.absent | scanning.full =
+    id = 1
+    while id <= g.used[0].units do
+        return when g.units[id - 1].logical == path
+        inc id
+    end while
+    id = 0
+    logical: []u8 = try scanning.spelling(names, path)
+    mut chosen: entry = zeroed
+    mut shadow: bool = false
+    mut i: usize = 0
+    if library and fs.library <> 0 then
+        chosen = try candidate(fs, names, fs.library, logical, space)
+        while i < lenof fs.roots do
+            if fs.roots[i] == fs.library then
+                shadow = false
+                break
+            end if
+            other: entry = try candidate(fs, names, fs.roots[i], logical, space)
+            shadow = shadow or other.kind == directory or other.kind == denied
+            inc i
+        end while
+    else
+        while i < lenof fs.roots do
+            found: entry = try candidate(fs, names, fs.roots[i], logical, space)
+            if chosen.kind == 0 then
+                chosen = found
+                if chosen.kind == unreadable or (chosen.kind <> 0 and try holds_source(fs, names, chosen.path)) then
+                    break
+                end if
+            elsif found.kind == directory and try holds_source(fs, names, found.path) then
+                try complain(g, 532, source, item)
+                return
+            end if
+            inc i
+        end while
+    end if
+    if chosen.kind == unreadable then
+        try complain(g, 7, source, item)
+    elsif chosen.kind == 0 then
+        if fs.library <> 0 and moved.limit > 0 then
+            try complain(g, 696, source, moved)
+        else
+            try complain(g, 6, source, item)
+        end if
+    else
+        prior: usize = g.used[0].units
+        id = try enqueue(g, path, chosen)
+        if id > prior and shadow then
+            try complain(g, 16, source, item)
+        end if
+    end if
+end select_unit
+
+discover: (fs: host, names: scanning.table, facts: target, g: graph, store: syntax.forest, t: syntax.tree, space: []mut u8) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    fail syntax.no_room when t.start + t.nodes > lenof g.nodes
+    mut i: usize = 0
+    empty: state = zeroed
+    while i < t.nodes do
+        g.nodes[t.start + i] = empty
+        inc i
+    end while
+    i = 1
+    while i <= t.imports do
+        id: usize = try syntax.slot(store, t, t.nodes, i)
+        item: syntax.node = try syntax.element(store, t, id)
+        mut span: syntax.node = zeroed
+        mut depth: usize = 0
+        mut n: usize = 0
+        mut root: usize = 0
+        mut second: usize = try scanning.intern(names, "")
+        while depth < item.slots do
+            child_id: usize = try syntax.slot(store, t, id, depth + 1)
+            part: syntax.node = try syntax.element(store, t, child_id)
+            if part.kind <> syntax.k_import_segment then
+                break
+            end if
+            span.limit = part.limit
+            inc depth
+            if depth == 1 then
+                span.first = part.first
+                root = part.name
+            elsif depth == 2 then
+                second = part.name
+            end if
+            n = try append(space, n, try scanning.spelling(names, part.name))
+        end while
+        path: usize = try scanning.intern(names, space[0..<n])
+        head: []u8 = try scanning.spelling(names, root)
+        next: []u8 = try scanning.spelling(names, second)
+        word: []u8 = try scanning.spelling(names, path)
+        builtin: bool = among(word, "landin/compiler landin/assembler landin/linker")
+        if builtin then
+            try complain(g, 203, t.source, item)
+        elsif not permitted(facts, head, next, depth) then
+            try complain(g, 15, t.source, item)
+        else
+            mut edge: state = zeroed
+            if not retired(head, next, depth) then
+                span.limit = 0
+            end if
+            edge.target = try select_unit(fs, names, g, t.source, item, span, path, library_root(head), space)
+            g.nodes[t.start + id - 1] = edge
+        end if
+        inc i
+    end while
+end discover

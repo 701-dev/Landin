@@ -1,0 +1,242 @@
+--  [1410] The host supplies directory entries, file identities and immutable
+--  snapshots. Only a reached file is assigned a compilation source id.
+import compiler/landin/syntax
+import compiler/landin/sources
+import core/text/scanning
+
+public directory: usize = 1
+public denied: usize = 2
+public regular: usize = 3
+public unreadable: usize = 4
+
+public entry: type = struct
+    kind: usize
+    path: usize
+    identity: usize
+    snapshot: usize
+end entry
+
+public host: type = struct
+    slots: []sources.record
+    lines: []usize
+    entries: []entry
+    roots: []usize
+    library: usize
+    main: usize
+end host
+
+public unit: type = struct
+    logical: usize
+    path: usize
+    identity: usize
+end unit
+
+public file: type = struct
+    owner: usize
+    snapshot: usize
+    path: usize
+    first: usize
+    limit: usize
+end file
+
+public state: type = struct
+    target: usize
+    inactive: usize
+    fact: usize
+    directive: usize
+    value: usize
+end state
+
+public issue: type = struct
+    code: usize
+    source: usize
+    first: usize
+    limit: usize
+    related: usize
+    start: usize
+    stop: usize
+end issue
+
+public counts: type = struct
+    units: usize
+    files: usize
+    reports: usize
+    errors: usize
+    options: usize
+    stage: usize
+end counts
+
+public graph: type = struct
+    units: []mut unit
+    files: []mut file
+    nodes: []mut state
+    reports: []mut issue
+    used: []mut counts
+end graph
+
+public report: (g: graph, code: usize, source: usize, item: syntax.node, related: usize, earlier: syntax.node) -> none ! syntax.no_room =
+    mut n: counts = g.used[0]
+    fail syntax.no_room when n.reports >= lenof g.reports
+    mut i: usize = n.reports
+    while i > 0 and n.stage <> 0 do
+        last: issue = g.reports[i - 1]
+        if last.code == 16 or last.source < source or (last.source == source and (last.first < item.first or (last.first == item.first and last.code <= code))) then
+            break
+        end if
+        g.reports[i] = last
+        dec i
+    end while
+    fresh: issue = (code: code, source: source, first: item.first, limit: item.limit, related: related, start: earlier.first, stop: earlier.limit)
+    g.reports[i] = fresh
+    inc n.reports
+    if code <> 16 then
+        inc n.errors
+    end if
+    g.used[0] = n
+end report
+
+complain: (g: graph, code: usize, source: usize, item: syntax.node) -> none ! syntax.no_room =
+    try report(g, code, source, item, 0, item)
+end complain
+
+same: (a: []u8, b: []u8) -> (yes: bool) =
+    yes = false
+    return when lenof a <> lenof b
+    mut i: usize = 0
+    while i < lenof a do
+        return when a[i] <> b[i]
+        inc i
+    end while
+    yes = true
+end same
+
+before: (a: []u8, b: []u8) -> (yes: bool) =
+    mut i: usize = 0
+    while i < lenof a and i < lenof b and a[i] == b[i] do
+        inc i
+    end while
+    yes = i < lenof b and (i == lenof a or a[i] < b[i])
+end before
+
+lookup: (fs: host, path: usize) -> (found: entry) =
+    mut i: usize = 0
+    while i < lenof fs.entries do
+        found = fs.entries[i]
+        return when found.path == path
+        inc i
+    end while
+    found = zeroed
+end lookup
+
+--  The prefix comparison includes the separator, and only direct
+--  children count. A subdirectory named like a source is still a directory.
+child: (parent: []u8, path: []u8) -> (yes: bool) =
+    yes = false
+    mut i: usize = lenof parent
+    return when i == 0 or i >= lenof path
+    return when not same(parent, path[0..<i])
+    if parent[i - 1] <> 47 then
+        return when path[i] <> 47
+        inc i
+    end if
+    n: usize = lenof path
+    return when i + 4 >= n
+    suffix: usize = n - 4
+    ext: []u8 = path[suffix..<n]
+    valid: bool = same(ext, ".ldn")
+    return when not valid
+    if i + 9 < n then
+        test_at: usize = n - 9
+        ending: []u8 = path[test_at..<n]
+        return when same(ending, "_test.ldn")
+    end if
+    while i < suffix do
+        return when path[i] == 47
+        inc i
+    end while
+    yes = true
+end child
+
+holds_source: (fs: host, names: scanning.table, path: usize) -> (yes: bool) ! scanning.absent =
+    parent: []u8 = try scanning.spelling(names, path)
+    mut i: usize = 0
+    yes = true
+    while i < lenof fs.entries do
+        e: entry = fs.entries[i]
+        return when e.kind >= regular and try child_path(names, parent, e.path)
+        inc i
+    end while
+    yes = false
+end holds_source
+
+child_path: (names: scanning.table, parent: []u8, path: usize) -> (yes: bool) ! scanning.absent =
+    yes = child(parent, try scanning.spelling(names, path))
+end child_path
+
+enqueue: (g: graph, logical: usize, folder: entry) -> (id: usize) ! syntax.no_room =
+    mut n: counts = g.used[0]
+    id = 1
+    while id <= n.units do
+        return when g.units[id - 1].identity == folder.identity
+        inc id
+    end while
+    fail syntax.no_room when id > lenof g.units
+    fresh: unit = (logical: logical, path: folder.path, identity: folder.identity)
+    g.units[n.units] = fresh
+    inc n.units
+    g.used[0] = n
+end enqueue
+
+start: (fs: host, g: graph) -> none ! syntax.no_room =
+    fail syntax.no_room when lenof g.used == 0
+    empty: counts = zeroed
+    g.used[0] = empty
+    folder: entry = lookup(fs, fs.main)
+    if folder.kind <> directory and folder.kind <> denied then
+        missing: syntax.node = zeroed
+        try complain(g, 7, 0, missing)
+        return
+    end if
+    _ = try enqueue(g, 0, folder)
+end start
+
+--  Insert only within this module's run. The parser sees the sorted
+--  run before discover reads its imports and appends to the FIFO.
+list_sources: (fs: host, names: scanning.table, g: graph, owner: usize) -> none ! syntax.no_room | scanning.absent =
+    path: usize = g.units[owner - 1].path
+    folder: entry = lookup(fs, path)
+    missing: syntax.node = zeroed
+    if folder.kind == denied then
+        try complain(g, 7, 0, missing)
+        return
+    end if
+    parent: []u8 = try scanning.spelling(names, path)
+    first: usize = g.used[0].files
+    mut i: usize = 0
+    while i < lenof fs.entries do
+        e: entry = fs.entries[i]
+        if e.kind >= regular and try child_path(names, parent, e.path) then
+            if e.kind == unreadable then
+                try complain(g, 3, 0, missing)
+            else
+                mut n: counts = g.used[0]
+                fail syntax.no_room when n.files >= lenof g.files
+                mut j: usize = n.files
+                name: []u8 = try scanning.spelling(names, e.path)
+                while j > first do
+                    last: file = g.files[j - 1]
+                    if not before(name, try scanning.spelling(names, last.path)) then
+                        break
+                    end if
+                    g.files[j] = last
+                    dec j
+                end while
+                fresh: file = (owner: owner, snapshot: e.snapshot, path: e.path, first: 0, limit: 0)
+                g.files[j] = fresh
+                inc n.files
+                g.used[0] = n
+            end if
+        end if
+        inc i
+    end while
+end list_sources

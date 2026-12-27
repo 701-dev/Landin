@@ -1,4 +1,4 @@
-"""Compare sources, tokens, syntax trees, diagnostics and lexical resolution from the repository root on Linux x86-64."""
+"""Compare sources, tokens, syntax trees, diagnostics, projects and lexical resolution from the repository root on Linux x86-64."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -796,7 +796,192 @@ def compare_resolution(reference, programs, output):
           declarations, "declarations", nodes, "nodes", reports, "reports", digest.hexdigest())
 
 
-def compare(refine, reference, output, resolution_only=False):
+def projects():
+    """A fake host in insertion order. Only the loader may choose the files."""
+    def host(main, files=None, *, roots=("root",), entry="entry", library="",
+             directories=(), unreadable=(), denied=(), options=(), aliases=()):
+        records = [(entry, library)] + [("@", root) for root in roots]
+        records.extend(("=" + key, value) for key, value in options)
+        contents = {entry + "/main.ldn": main, **(files or {})}
+        dirs = set(directories)
+        for path in [*contents, *unreadable, *denied, *directories]:
+            dirs.update(str(parent) for parent in Path(path).parents if str(parent) != ".")
+        records.extend(("+", name) for name in sorted(dirs.difference(denied)))
+        records.extend(("?", name) for name in denied)
+        records.extend(("!", name) for name in unreadable)
+        records.extend(contents.items())
+        records.extend(("~" + a, b) for a, b in aliases)
+        return [(key.encode(), value.encode()) for key, value in records]
+
+    value = "public value: i32 = 42\n"
+    use = "import lib\nanswer: i32 = lib.value\n"
+    lib = {"root/lib/a.ldn": value}
+    yield "siblings", host(use, {"root/lib/z.ldn": value, "root/lib/a.ldn": "other := value\n",
+                                 "entry/a.ldn": "earlier := answer\n", "entry/a_test.ldn": "?",
+                                 "entry/skip.txt": "?", "entry/sub/f.ldn": "?"})
+    yield "fifo", host("import a\nimport b\nv := a.v + b.value\n", {
+        "root/b/b.ldn": "import c\n" + value, "root/c/c.ldn": "import a\n" + value,
+        "root/a/a.ldn": "import c\npublic v := c.value\n"})
+    yield "back", host("import util\n" + value, {
+        "root/util/f.ldn": "import app\nv := app.value\n"}, entry="root/app")
+    yield "alias-dir", host("import app\n" + value, directories=["root/app"],
+                            aliases=[("entry", "root/app")], unreadable=["root/app/trap.ldn"])
+    for roots in [("root", "second"), ("second", "root"), ("absent", "root")]:
+        yield "roots-" + roots[0], host(use, {**lib, "second/lib/z.ldn": value}, roots=roots)
+    yield "retired", host("import core/heap as mem\nimport core/unicode/data\n"
+                          "import core/failure\nimport core/failure/sub\n", library="std")
+    yield "no-library", host("import core/heap\n")
+    yield "present", host("import core/heap\nx := heap.value\n",
+                          {"std/core/heap/m.ldn": value}, library="std")
+    yield "empty", host(use, lib, roots=["first", "root"], directories=["first/lib"])
+    yield "denied", host(use, lib, roots=["first", "root"], denied=["first"])
+    yield "denied-child", host(use, denied=["root/lib"])
+    yield "read", host(use, unreadable=["root/lib/f.ldn"])
+    yield "missing", host("import absent\nimport other\n")
+    yield "library", host("import core/lib\nv := lib.value\n", {
+        "root/core/lib/f.ldn": "?", "std/core/lib/g.ldn": value}, library="std")
+    for path in ("hosted/io", "platform/posix", "platform/unknown", "platform/riscv",
+                 "platform/riscv/timer", "platform/cortex_m/device", "platform/c"):
+        yield path.replace("/", "-"), host("import " + path + " as api\n", {
+            f"root/{path}/test.ldn": value})
+    for tool in ("compiler", "assembler", "linker"):
+        yield tool, host(f"import landin/{tool} as renamed\n", {f"root/landin/{tool}/trap.ldn": "?"})
+        yield tool + "-alias", host(f"import lib as {tool}\n", lib)
+        yield tool + "-member", host(f"v := {tool}.unavailable\n")
+    yield "alias", host("import lib as other\nx := other.value\n", lib)
+    yield "file-scope", host("import lib as other\nx := other.value\n",
+                             {**lib, "entry/z.ldn": "y := other.value\n"})
+    yield "collision", host("import lib\nimport lib as lib\n", lib)
+    yield "private", host(use, {"root/lib/n.ldn": "value: i32 = 7\n"})
+    yield "absent", host(use, {"root/lib/n.ldn": "public other: i32 = 7\n"})
+    yield "shadow", host(use + "lib := 9\nf: (lib: i32) -> (r: i32) = r = lib end f\n", lib)
+    yield "selected", host("import lib(value, hidden, missing)\nx := value + hidden + missing\n",
+                           {"root/lib/n.ldn": value + "hidden := 9\n"})
+    yield "cycle", host("option a: u8 = b\noption b: u8 = a\n")
+    yield "duplicate", host("import lib\noption x: bool = true\n",
+                            {"root/lib/x.ldn": "option x: bool = false\n"})
+    for key in ["linux", "rv32", "compiler", "debug"]:
+        yield "reserved-" + key, host(f"option {key}: bool = true\n")
+    yield "nested-option", host("fixed if false then\noption x: bool = true\nend if\n")
+    yield "independent", host("import lib\noption value: i32 = 3\nx := lib.value\n", lib)
+    for kind, body in [("binding", "answer := 2\n"), ("alias", "import lib as answer\n")]:
+        yield "option-" + kind, host(body, {**lib, "entry/options.ldn": "option answer: i32 = 1\n",
+                                            "entry/z.ldn": body})
+    for n, settings in enumerate([[], [("count", "5"), ("enabled", "true")],
+                                  [("enabled", "true"), ("count", "5")],
+                                  [("count", "256")], [("count", "x")], [("absent", "1")]]):
+        yield f"override-{n}", host("option next: u32 = count + 1\n"
+            "fixed if enabled and next == 6 then\nx := 1\nelse\ny := 2\nend if\n",
+            {"entry/z.ldn": "option count: u8 = 2\noption enabled: bool = false\n"}, options=settings)
+    yield "width", host(use, {"root/lib/a.ldn":
+        "fixed if compiler.word_size == 32 then\npublic value := 1\n"
+        "elsif compiler.word_size == 64 then\npublic value := 2\nelse\nbad := nope\nend if\n"})
+    yield "nested", host("fixed if compiler.arch == rv32 then\n"
+        "fixed if compiler.os == freestanding then\nx := 1\nelse\ny := bad\nend if\n"
+        "else\nx := 3\nend if\nv := x\n")
+    yield "facts", host("bits := compiler.word_size\nnative := compiler.os == linux\n"
+                        "abi := compiler.c_sysv_lp64\ncompiler.assert(compiler.byte_order == little)\n")
+    yield "range", host("option n: usize = 4294967296\n")
+    yield "assert", host("compiler.assert(compiler.word_size == 32)\n")
+    yield "type", host("option n: bool = 1\n")
+    yield "wrong", host("fixed if 1 then\nv := 2\nend if\n")
+    yield "unknown", host("fixed if bad then\nv := 2\nend if\n")
+    yield "directive", host("compiler.missing(true)\n")
+    yield "calls", host("import lib as l\nf: () -> (r: i32) = r = l.read() end f\n", {
+        "root/lib/f.ldn": "public read: () -> (r: i32) = r = value end read\n", **lib})
+    yield "cross-option", host(use + "option token: i32 = 7\n", {
+        "root/lib/defs.ldn": "token := 0\nfixed if token == 9 then\n" + value +
+        "else\nx := bad\nend if\n"}, options=[("token", "9")])
+    yield "option-uses", host("import lib as token\noption token: i32 = 7\n"
+                              "v := token.value + token.value\n", lib)
+    yield "qualified-type", host("import lib\nv: lib.number = 1\n",
+                                 {"root/lib/types.ldn": "public number: type = i32\n"})
+    yield "aliases", host("import lib as a\nimport lib as b\nx := a.value + b.value\n", lib)
+    yield "private-type", host("import lib\nv: lib.number = 1\n",
+                               {"root/lib/types.ldn": "number: type = i32\n"})
+    yield "later-guard", host("fixed if true then\nx := 1\nelsif unknown then\ny := 2\nend if\n")
+    yield "inactive-member", host(use, {"root/lib/n.ldn":
+        "fixed if compiler.word_size == 32 then\n" + value + "end if\n"})
+    yield "features", host("compiler.assert(compiler.feature.m == (compiler.arch == rv32))\n"
+                           "simd := compiler.feature.avx2\ncache := compiler.feature.cache\n")
+    yield "unknown-feature", host("fixed if compiler.feature.missing then\nx := 1\nend if\n")
+    yield "array-length", host("word: type = [compiler.word_size]u8\n")
+    yield "scalar", host("compiler.assert(alignof u128 == 8 and sizeof i128 == 16)\n"
+                         "compiler.assert(compiler.c_riscv_ilp32 == (compiler.arch == rv32))\n")
+    yield "signed", host("option a: i8 = -128\noption b: u32 = 0xff_ff\n"
+                         "compiler.assert(a < 0 and a / 2 == -64 and b == 65535)\n")
+    yield "min", host("option low: i64 = 0\ncompiler.assert(low < 0)\n",
+                      options=[("low", "-9223372036854775808")])
+    yield "overflow", host("option n: u64 = 18446744073709551615 + 1\n")
+    yield "divide", host("option n: u32 = 1 / 0\n")
+    yield "invalid-default", host("option n: u8 = 256\n", options=[("n", "1")])
+    yield "link", host('linker.library("m")\nlinker.directory("lib")\nlinker.library("m")\n')
+    yield "bad-link", host(r'linker.library("\x2dflag")' + "\n" + r'linker.directory("\x00")' + "\n")
+    for group in ("positive", "negative"):
+        for path in sorted((FIXTURES / group).glob("r430-*/main.ldn")):
+            yield path.parent.name, host(path.read_text())
+
+
+def compare_projects(reference, programs, output):
+    digest = hashlib.sha256()
+    stages = [0, 0, 0]
+    modules = files = issues = nodes = inactive = edges = 0
+    controls = {
+        "retired": [696, 696, 696, 6], "no-library": [6], "present": [],
+        "empty": [532], "denied": [7], "denied-child": [7], "read": [3],
+        "missing": [6, 6], "library": [16], "alias-dir": [], "fifo": [],
+        "private": [202], "collision": [200], "selected": [696, 202, 201],
+        "option-alias": [200], "option-binding": [200], "option-uses": [200],
+        "width": [], "nested": [], "features": [], "calls": [], "scalar": [],
+        "signed": [], "min": [], "invalid-default": [300], "overflow": [300],
+        "hosted-io": [15], "range": [300], "platform-riscv-timer": [],
+    }
+    for name, group in projects():
+        results = []
+        for width, prefix in [(64, b"\xff\xf8"), (32, b"\xff\xf7")]:
+            key = f"project-{name}-{width}"
+            data = prefix + frame(group)
+            (output / f"{key}.in").write_bytes(data)
+            expected = run([reference], output / f"{key}.ada", data)
+            lines = expected.splitlines()
+            stage, reached, sources, reports = map(int, lines[0].split())
+            at = 1 + reached
+            for _ in range(sources):
+                count = int(lines[at].split()[-1])
+                at += 1
+                for row in lines[at:at + count]:
+                    fields = row.split()
+                    edges += fields[0] != b"0"
+                    inactive += stage > 0 and fields[1] == b"0"
+                nodes += count
+                at += count
+            codes = [int(line.split()[0]) for line in lines[at:]]
+            wanted = controls.get(name)
+            if width == 64:
+                wanted = {"hosted-io": [], "range": [], "platform-riscv-timer": [15]}.get(name, wanted)
+            if len(codes) != reports or (wanted is not None and codes != wanted):
+                raise ValueError(f"{key}: unexpected diagnostics {codes}")
+            if name in ("alias-dir", "back", "fifo") and reached != {"alias-dir": 1, "back": 2, "fifo": 4}[name]:
+                raise ValueError(f"{key}: wrong number of modules")
+            stages[stage] += 1
+            modules += reached
+            files += sources
+            issues += reports
+            results.append(expected)
+            digest.update(expected)
+            for tag, command in programs.items():
+                path = output / f"{key}.{tag}"
+                if run(command, path, data) != expected:
+                    raise ValueError(f"{path} differs from {key}.ada")
+        if name == "width" and results[0] == results[1]:
+            raise ValueError("the two widths selected the same declaration")
+    if not all(stages) or not issues:
+        raise ValueError("incomplete project comparison")
+    print("projects", stages, "modules", modules, "files", files, "edges", edges,
+          "nodes", nodes, "inactive", inactive, "reports", issues, digest.hexdigest())
+
+
+def compare(refine, reference, output, resolution_only=False, projects_only=False):
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
         raise ValueError("stale scanner vocabulary, run python3 compiler/landin/vocabulary.py")
     if vocabulary.KINDS.read_text() != vocabulary.syntax_kinds():
@@ -821,6 +1006,10 @@ def compare(refine, reference, output, resolution_only=False):
                        check=True, timeout=120)
         programs[arch] = [binary] if arch == "x86_64" else ["qemu-aarch64", binary]
 
+    if not resolution_only:
+        compare_projects(reference, programs, output)
+    if projects_only:
+        return
     compare_resolution(reference, programs, output)
     if resolution_only:
         return
@@ -920,6 +1109,8 @@ if __name__ == "__main__":
     parser.add_argument("refine", type=Path)
     parser.add_argument("reference", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--resolution-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--resolution-only", action="store_true")
+    mode.add_argument("--projects-only", action="store_true")
     args = parser.parse_args()
-    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only)
+    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only)

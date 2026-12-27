@@ -1,5 +1,10 @@
 --  Test only. Use binary stdio so every byte survives the comparison.
 with Interfaces.C;
+with Landin.Configuration;
+with Landin.Driver.Loading;
+with Landin.Modules;
+with Landin.Platform;
+with Landin.Testing.Fakes;
 with Landin.Resolution;
 with Landin.Stages.Syntax;
 with Landin.Stages.Configuration;
@@ -291,6 +296,147 @@ procedure Reference is
    end Catalogue;
 
    --  Run the actual stage over in-memory sources on each target.
+   procedure Show_Issues (Issues : Landin.Diagnostics.Diagnostic_List);
+   procedure Show_Issues (Issues : Landin.Diagnostics.Diagnostic_List) is
+      package D renames Landin.Diagnostics;
+      procedure Site (Item : D.Label);
+      procedure Site (Item : D.Label) is
+      begin
+         Number (Natural (D.Source_Of (Item)));
+         Number (Natural (D.Span_Of (Item).First));
+         Number (Natural (D.Span_Of (Item).Last));
+      end Site;
+   begin
+      for I in 1 .. Issues.Count loop
+         declare
+            Issue : constant D.Diagnostic := Issues.Get (I);
+            Code : constant String := D.Code (Issue);
+         begin
+            Number (Natural'Value (Code (2 .. Code'Last)));
+            Site (D.Primary (Issue));
+            for J in 1 .. D.Label_Count (Issue) loop
+               Site (D.Nth_Label (Issue, J));
+            end loop;
+            Put (ASCII.LF);
+         end;
+      end loop;
+   end Show_Issues;
+
+   --  Run the same rooted request a driver issues. The frame holds a
+   --  fake filesystem, including files discovery must never try to parse.
+   procedure Project (Facts : Landin.Targets.Target_Facts);
+   procedure Project (Facts : Landin.Targets.Target_Facts) is
+      package P renames Landin.Stages;
+      package C renames Landin.Configuration;
+      package X renames Landin.Syntax;
+      package R renames Landin.Resolution;
+      package M renames Landin.Modules;
+      use type R.Verdict;
+      use type X.Node_Kind;
+      Work : P.Compilation := P.Create (Facts);
+      Host : Landin.Testing.Fakes.Fake_Filesystem;
+      Roots : Landin.Platform.Path_List;
+      Config : P.Configuration.Instance;
+      Resolver : P.Resolution.Instance;
+      Outcome : P.Stage_Outcome;
+      Graph : M.Table renames P.Modules (Work).all;
+      Activity : C.Table renames P.Configurations (Work).all;
+      Data : R.Table renames P.Meanings (Work).all;
+      Stage : Natural := 0;
+      First : constant S.Snapshot_Reference := Sources.Get (Sources.Nth (1));
+
+      procedure Show_Node (Tree : X.Tree; Node : X.Node_Id);
+      procedure Show_Node (Tree : X.Tree; Node : X.Node_Id) is
+         Id : constant S.Source_Id := X.Source_Of (Tree);
+         Kind : constant X.Node_Kind := X.Kind (Tree, Node);
+      begin
+         Number (Natural (Graph.Imported_Module (Id, Node)));
+         if Stage > 0 then
+            Number (Boolean'Pos (C.Is_Active (Activity, Id, Node)));
+            Number (C.Fact_Kind'Pos (C.Fact_At (Activity, Id, Node)));
+            if C.Fact_At (Activity, Id, Node) in C.Bool_Fact | C.Integer_Fact
+            then
+               Number (Natural (C.Fact_Value (Activity, Id, Node)));
+            end if;
+         end if;
+         if Stage = 2 then
+            Number (Natural (Data.Declaration_At (Id, Node)));
+            Number (if Data.Verdict_Of (Tree, Node) = R.Bound
+                    then Natural (Data.Bound_To (Tree, Node)) else 0);
+            if Kind in X.Import_Segment | X.Import_Alias_Name
+              | X.Import_Selected_Name
+            then
+               declare
+                  Name : constant S.Names.Name_Id := X.Name (Tree, Node);
+               begin
+                  Number (Natural (Data.Imported_Module_Of (Id, Name)));
+                  Number (Boolean'Pos (Data.Import_Refused (Id, Name)));
+                  Number (Natural (Data.Visible (Data.File_Scope_Of (Id),
+                                                 Name)));
+               end;
+            end if;
+         end if;
+         Put (ASCII.LF);
+      end Show_Node;
+   begin
+      for I in 2 .. Sources.Count loop
+         declare
+            Item : constant S.Snapshot_Reference :=
+              Sources.Get (Sources.Nth (I));
+            Key : constant String := S.Name (Item);
+            Value : constant String := S.Text (Item);
+         begin
+            case Key (Key'First) is
+               when '@' => Roots.Append (Value);
+               when '=' => C.Add_Override
+                 (Activity, Key (Key'First + 1 .. Key'Last), Value);
+               when '~' => Host.Add_Alias
+                 (Key (Key'First + 1 .. Key'Last), Value);
+               when '+' => Host.Add_Directory (Value);
+               when '!' => Host.Add_Unreadable (Value);
+               when '?' => Host.Add_Unlistable_Directory (Value);
+               when others => Host.Add_File (Key, Value);
+            end case;
+         end;
+      end loop;
+      Landin.Driver.Loading.Load_Reachable_Program
+        (Work, Host, Roots, S.Name (First), Library => S.Text (First));
+      if not P.Failed (Work) then
+         Stage := 1;
+         Config.Run (Work, Outcome);
+         if not P.Failed (Work) then
+            Stage := 2;
+            Resolver.Run (Work, Outcome);
+         end if;
+      end if;
+      Number (Stage);
+      Number (Graph.Module_Count);
+      Number (Graph.Source_Count);
+      Number (P.Report (Work).Count);
+      Put (ASCII.LF);
+      for Id in M.Entry_Module .. M.Module_Id (Graph.Module_Count) loop
+         Dump (Graph.Logical_Path (Id));
+         Dump (Graph.Directory_Path (Id));
+         Put (ASCII.LF);
+      end loop;
+      for I in 1 .. Graph.Source_Count loop
+         declare
+            Id : constant S.Source_Id := P.Nth_Source (Work, I);
+            Tree : X.Tree renames
+              X.Forest.Tree_Of (P.Trees (Work).all, Id).all;
+         begin
+            Number (Natural (Graph.Module_Of (Id)));
+            Dump (S.Name (P.Source (Work, Id)));
+            Number (Natural (X.Last_Node (Tree)));
+            Put (ASCII.LF);
+            for Node in X.Node_Id'(1) .. X.Last_Node (Tree) loop
+               Show_Node (Tree, Node);
+            end loop;
+         end;
+      end loop;
+      Show_Issues (P.Report (Work));
+   end Project;
+
    procedure Resolve (Facts : Landin.Targets.Target_Facts);
    procedure Resolve (Facts : Landin.Targets.Target_Facts) is
       package P renames Landin.Stages;
@@ -304,13 +450,6 @@ procedure Reference is
       Resolver : P.Resolution.Instance;
       Outcome : P.Stage_Outcome;
 
-      procedure Site (Item : D.Label);
-      procedure Site (Item : D.Label) is
-      begin
-         Number (Natural (D.Source_Of (Item)));
-         Number (Natural (D.Span_Of (Item).First));
-         Number (Natural (D.Span_Of (Item).Last));
-      end Site;
    begin
       for I in 1 .. Sources.Count loop
          declare
@@ -375,25 +514,13 @@ procedure Reference is
                end loop;
             end;
          end loop;
-         for I in 1 .. Issues.Count loop
-            declare
-               Issue : constant D.Diagnostic := Issues.Get (I);
-               Code : constant String := D.Code (Issue);
-            begin
-               Number (Natural'Value (Code (2 .. Code'Last)));
-               Site (D.Primary (Issue));
-               for J in 1 .. D.Label_Count (Issue) loop
-                  Site (D.Nth_Label (Issue, J));
-               end loop;
-               Put (ASCII.LF);
-            end;
-         end loop;
+         Show_Issues (Issues);
       end;
    end Resolve;
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header = 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_527 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    --  Use Leading independently of the parser's linear spacing pass.
@@ -727,7 +854,13 @@ begin
          end if;
       end;
    end loop;
-   if Header = 65_529 then
+   if Header = 65_528 then
+      Project (Landin.Targets.Linux_X86_64);
+      return;
+   elsif Header = 65_527 then
+      Project (Landin.Targets.RV32);
+      return;
+   elsif Header = 65_529 then
       Resolve (Landin.Targets.Linux_X86_64);
       Resolve (Landin.Targets.RV32);
       return;

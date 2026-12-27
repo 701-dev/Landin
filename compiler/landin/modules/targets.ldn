@@ -1,0 +1,82 @@
+import core/text/scanning
+
+--  The two comparison targets. Host word size plays no part in selection.
+public target: type = struct
+    bits: usize
+    riscv: usize
+    hosted: usize
+    arch: usize
+    system: usize
+    abi: usize
+    mode: usize
+end target
+
+public linux_x86_64: (names: scanning.table) -> (facts: target) ! scanning.full =
+    arch: usize = try scanning.intern(names, "x86_64")
+    system: usize = try scanning.intern(names, "linux")
+    abi: usize = try scanning.intern(names, "c_sysv_lp64")
+    mode: usize = try scanning.intern(names, "debug")
+    facts = (bits: 64, riscv: 0, hosted: 1, arch: arch, system: system, abi: abi, mode: mode)
+end linux_x86_64
+
+public rv32: (names: scanning.table) -> (facts: target) ! scanning.full =
+    arch: usize = try scanning.intern(names, "rv32")
+    system: usize = try scanning.intern(names, "freestanding")
+    abi: usize = try scanning.intern(names, "c_riscv_ilp32")
+    mode: usize = try scanning.intern(names, "debug")
+    facts = (bits: 32, riscv: 1, hosted: 0, arch: arch, system: system, abi: abi, mode: mode)
+end rv32
+
+--  Compare a spelling against whole words, never a partial path segment.
+among: (word: []u8, words: []u8) -> (yes: bool) =
+    yes = true
+    mut i: usize = 0
+    while i < lenof words do
+        start: usize = i
+        while i < lenof words and words[i] <> 32 do
+            inc i
+        end while
+        return when same(word, words[start..<i])
+        inc i
+    end while
+    yes = false
+end among
+
+library_root: (root: []u8) -> (yes: bool) =
+    yes = among(root, "core numeric strings hosted platform")
+end library_root
+
+permitted: (facts: target, root: []u8, second: []u8, depth: usize) -> (yes: bool) =
+    if same(root, "hosted") then
+        yes = facts.hosted <> 0
+    elsif same(root, "platform") then
+        yes = false
+        return when depth < 2
+        if among(second, "posix linux libc kqueue windows wasi browser") then
+            yes = facts.hosted <> 0
+        elsif among(second, "cortex_m riscv xtensa x86_64") then
+            yes = depth == 2
+            if same(second, "riscv") then
+                yes = yes or facts.riscv <> 0
+            end if
+        elsif same(second, "c") then
+            yes = facts.abi <> 0
+        end if
+    else
+        yes = true
+    end if
+end permitted
+
+--  Default levels x86-64-v3 and rv32imc, without a device description.
+--  A known feature from another family is false. An unknown name
+--  remains untyped for the configuration diagnostic.
+feature: (facts: target, word: []u8) -> (v: value) =
+    v = zeroed
+    if among(word, "cmpxchg16b lahf popcnt sse3 ssse3 sse4_1 sse4_2 avx avx2 bmi1 bmi2 f16c fma lzcnt movbe xsave") then
+        v = boolean(facts.riscv == 0)
+    elsif among(word, "i m c zicsr zifencei") then
+        v = boolean(facts.riscv <> 0)
+    elsif among(word, "avx512f avx512bw avx512cd avx512dq avx512vl aesni pclmulqdq sha lse crc32 rdm aes pmull sha2 sha512 sha3 thumb2 idiv dsp a f d zba xtheadba zkn zbkb v zvkn zbb salt fp fp_dp cache") then
+        v = boolean(false)
+    end if
+end feature

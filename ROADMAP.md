@@ -5459,7 +5459,7 @@ Ada still runs every stage.
 
 ### R37.21 — Configuration, modules and imports
 
-Status: planned
+Status: complete
 Depends on: R37.20
 
 Build module selection and configuration over the Landin source and
@@ -5471,6 +5471,14 @@ Exit evidence: compare graphs, active nodes, identities and diagnostics
 with Ada on multiple roots, sibling files, cycles, denied imports,
 conflicting options and branches that differ between target widths.
 Include the fake filesystem cases.
+
+Done: The [rooted comparison](roadmap/inputs/semantics.md#configuration-and-imports)
+matched Ada on 102 fake hosts at two target widths, including 87 import
+edges, 990 inactive nodes and 154 diagnostics. The expanded cases
+caught missing default CPU features, incorrect wide integer alignment
+and unchecked linker arguments. Review caught a missing diagnostic
+for moved and removed modules. Both translations and both Linux
+binaries now agree. Ada still runs every stage.
 
 ### R37.22 — Complete name resolution and application matching
 

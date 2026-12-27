@@ -1,3 +1,4 @@
+import compiler/landin/modules
 import compiler/landin/parser
 import compiler/landin/diagnostics
 import compiler/landin/scanner
@@ -53,16 +54,6 @@ parse_one: (tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []
     stream: scanner.stream = try scanner.scan(snapshot_at, names, tokens, spaces, faults)
     seq: []scanner.token = tokens[0..<stream.tokens]
     try parser.layout(seq, spaces[0..<stream.spaces], facts)
-    if header == 65529 then
-        fail bad_input when stream.faults <> 0
-        fresh: syntax.tree = try syntax.start_tree(store, count, stream.source, lenof snapshot_at.text)
-        imports: parser.parsed = try parser.prelude(seq, facts, names, store, fresh, declarations, issues)
-        module_at: parser.parsed = try parser.headers(seq, facts, names, [], store, imports, declarations, issues)
-        fail bad_input when module_at.position.reports <> 0
-        _ = try syntax.publish(store, count, module_at.built)
-        reports = 0
-        return
-    end if
     if stream.tokens > 2 then
         try cursor_controls(seq)
     end if
@@ -177,11 +168,17 @@ end wide_modules
 
 parse_batch: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table, header: usize, tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []mut scanner.fault, facts: []mut parser.line_fact, declarations: []mut usize, records: []mut syntax.tree, nodes: []mut syntax.node, edges: []mut usize, issues: []mut parser.report, bytes: []mut u8) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
     store: syntax.forest = storage(records, nodes, edges)
+    work: modules.workspace = (tokens: tokens, spaces: spaces, faults: faults, layout: facts, declarations: declarations, issues: issues, path: bytes)
+    if header == 65528 or header == 65527 then
+        try project(slots, data, lines, used, names, header, store, work)
+        return
+    end if
     if header == 65529 then
         mut files: usize = 0
         while files < used do
             snap: sources.snapshot = try sources.get(slots, data, lines, used, files + 1)
-            _ = try parse_one(tokens, spaces, faults, facts, declarations, snap, names, store, files, issues, header)
+            parsed: usize = accepted(snap, names, store, files, work) else 0
+            fail bad_input when parsed == 0
             inc files
         end while
         try show_names(store, used, names)
@@ -287,3 +284,9 @@ show_restated: (snap: sources.snapshot, seq: []scanner.token, faults: []scanner.
     dump(bytes[0..<short])
     _ = putchar(10)
 end show_restated
+
+
+accepted: (snap: sources.snapshot, names: scanning.table, store: syntax.forest, count: usize, work: modules.workspace) -> (ok: usize) ! syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | modules.invalid_source =
+    try modules.parse_source(snap, names, store, count, work)
+    ok = 1
+end accepted

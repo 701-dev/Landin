@@ -1,0 +1,284 @@
+import compiler/landin/syntax
+import compiler/landin/scanner
+import core/text/scanning
+
+public setting: type = struct
+    name: usize
+    text: usize
+end setting
+
+public option_row: type = struct
+    name: usize
+    source: usize
+    node: usize
+    progress: usize
+    kind: usize
+    magnitude: usize
+    negative: usize
+    conflict: usize
+    refused: usize
+end option_row
+
+public request: type = struct
+    g: graph
+    store: syntax.forest
+    names: scanning.table
+    facts: target
+    bytes: []u8
+    overrides: []setting
+    options: []mut option_row
+end request
+
+public find_option: (rows: []option_row, count: usize, name: usize) -> (index: usize) =
+    index = 1
+    while index <= count do
+        return when rows[index - 1].name == name
+        inc index
+    end while
+    index = 0
+end find_option
+
+public anchor: (item: syntax.node) -> (at: syntax.node) =
+    at = item
+    at.first = item.anchor
+    at.limit = item.after
+end anchor
+
+gather: (r: request, t: syntax.tree, id: usize, nested: bool) -> none ! syntax.no_room | syntax.invalid_tree | scanning.absent =
+    item: syntax.node = try syntax.element(r.store, t, id)
+    if item.kind == syntax.k_fixed_conditional or item.kind == syntax.k_fixed_arm then
+        mut i: usize = 1
+        if item.kind == syntax.k_fixed_arm then
+            i = 2
+        end if
+        while i <= item.slots do
+            try gather(r, t, try syntax.slot(r.store, t, id, i), true)
+            inc i
+        end while
+    elsif item.kind == syntax.k_option_declaration then
+        mut n: counts = r.g.used[0]
+        prior: usize = find_option(r.options, n.options, item.name)
+        word: []u8 = try scanning.spelling(r.names, item.name)
+        if nested then
+            try complain(r.g, 390, t.source, item)
+        elsif prior <> 0 then
+            old: option_row = r.options[prior - 1]
+            earlier: syntax.tree = try syntax.tree_of(r.store, n.files, old.source)
+            try report(r.g, 200, t.source, anchor(item), old.source, try syntax.element(r.store, earlier, old.node))
+        elsif among(word, "compiler assembler linker") then
+            try complain(r.g, 203, t.source, item)
+        elsif atom_kind(word) <> 0 then
+            try complain(r.g, 390, t.source, item)
+        else
+            fail syntax.no_room when n.options >= lenof r.options
+            mut row: option_row = zeroed
+            row.name = item.name
+            row.source = t.source
+            row.node = id
+            r.options[n.options] = row
+            inc n.options
+            r.g.used[0] = n
+        end if
+    end if
+end gather
+
+--  Evaluate a dependency once, including its override. Never substitute
+--  an override for an ill-typed default or use it to break a cycle.
+effective: (r: request, index: usize) -> (v: value) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
+    mut row: option_row = r.options[index - 1]
+    v = positive(row.kind, row.magnitude)
+    v.negative = row.negative
+    return when row.progress == 2
+    t: syntax.tree = try syntax.tree_of(r.store, r.g.used[0].files, row.source)
+    item: syntax.node = try syntax.element(r.store, t, row.node)
+    if row.progress == 1 then
+        try complain(r.g, 305, row.source, item)
+        return
+    end if
+    row.progress = 1
+    r.options[index - 1] = row
+    declared: syntax.node = try syntax.element(r.store, t, try syntax.slot(r.store, t, row.node, 1))
+    initial: usize = try syntax.slot(r.store, t, row.node, 2)
+    mut bits: usize = 0
+    mut expected: usize = 0
+    if declared.name <> 0 then
+        word: []u8 = try scanning.spelling(r.names, declared.name)
+        bits = integer_width(word, r.facts)
+        if same(word, "bool") then
+            expected = truth
+        elsif bits <> 0 then
+            expected = integer
+        end if
+    end if
+    if expected == 0 then
+        try complain(r.g, 390, t.source, item)
+    else
+        scalar: []u8 = try scanning.spelling(r.names, declared.name)
+        v = try evaluate(r, t, initial)
+        mut i: usize = 0
+        mut site: syntax.node = try syntax.element(r.store, t, initial)
+        while v.kind <> 0 do
+            if v.kind <> expected then
+                try report(r.g, 301, t.source, site, t.source, declared)
+                v = zeroed
+                break
+            elsif not fits(v, scalar, bits) then
+                try complain(r.g, 300, t.source, site)
+                v = zeroed
+                break
+            end if
+            while i < lenof r.overrides and r.overrides[i].name <> row.name do
+                inc i
+            end while
+            if i == lenof r.overrides then
+                break
+            end if
+            site = item
+            v = override_value(try scanning.spelling(r.names, r.overrides[i].text), expected)
+            if v.kind == 0 then
+                try report(r.g, 301, t.source, anchor(item), t.source, declared)
+            end if
+            inc i
+        end while
+    end if
+    row.kind = v.kind
+    row.magnitude = v.magnitude
+    row.negative = v.negative
+    row.progress = 2
+    r.options[index - 1] = row
+end effective
+
+compiler_fact: (r: request, t: syntax.tree, id: usize) -> (v: value) ! syntax.invalid_tree | scanning.absent | scanning.full =
+    v = zeroed
+    item: syntax.node = try syntax.element(r.store, t, id)
+    return when item.kind <> syntax.k_member_selection
+    prefix: usize = try syntax.slot(r.store, t, id, 1)
+    base: syntax.node = try syntax.element(r.store, t, prefix)
+    if base.kind == syntax.k_member_selection then
+        parent: syntax.node = try syntax.element(r.store, t, try syntax.slot(r.store, t, prefix, 1))
+        return when parent.kind <> syntax.k_name_reference
+        namespace: []u8 = try scanning.spelling(r.names, parent.name)
+        field: []u8 = try scanning.spelling(r.names, base.name)
+        compiler_base: bool = same(namespace, "compiler")
+        features: bool = same(field, "feature")
+        if compiler_base and features then
+            v = feature(r.facts, try scanning.spelling(r.names, item.name))
+            if v.kind == 0 then
+                v.kind = unknown_feature
+            end if
+        end if
+        return
+    end if
+    return when base.kind <> syntax.k_name_reference
+    name: []u8 = try scanning.spelling(r.names, base.name)
+    if same(name, "compiler") then
+        v = try fact_value(r.names, r.facts, item.name)
+    end if
+end compiler_fact
+
+--  Validate both operands, even in a short-circuited branch. Only the
+--  second pass performs arithmetic or demands a literal's magnitude.
+expression: (r: request, t: syntax.tree, id: usize, compute: bool) -> (v: value) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
+    item: syntax.node = try syntax.element(r.store, t, id)
+    k: usize = item.kind
+    v = zeroed
+    if k == syntax.k_integer_literal then
+        v.kind = integer
+        return when not compute
+        f: file = r.g.files[t.source - 1]
+        first: usize = f.first + item.digits
+        limit: usize = f.first + item.digit_end
+        mut radix: usize = 10
+        if item.base == scanner.binary then
+            radix = 2
+        elsif item.base == scanner.hexadecimal then
+            radix = 16
+        elsif item.base == scanner.octal then
+            radix = 8
+        end if
+        v = digits(r.bytes[first..<limit], radix, false)
+        if v.kind == 0 then
+            try complain(r.g, 300, t.source, item)
+        end if
+        return
+    elsif k == syntax.k_true_literal or k == syntax.k_false_literal then
+        v = boolean(k == syntax.k_true_literal)
+    elsif k == syntax.k_name_reference then
+        index: usize = find_option(r.options, r.g.used[0].options, item.name)
+        if index <> 0 then
+            v = try effective(r, index)
+            return
+        end if
+        v = positive(atom_kind(try scanning.spelling(r.names, item.name)), item.name)
+    elsif k == syntax.k_member_selection then
+        v = try compiler_fact(r, t, id)
+        if v.kind == unknown_feature then
+            v = zeroed
+        end if
+    elsif k == syntax.k_size_of or k == syntax.k_align_of then
+        measured: syntax.node = try syntax.element(r.store, t, try syntax.slot(r.store, t, id, 1))
+        if measured.name <> 0 then
+            word: []u8 = try scanning.spelling(r.names, measured.name)
+            bits: usize = integer_width(word, r.facts)
+            if k == syntax.k_align_of and bits == 128 then
+                v = positive(integer, 8)
+            elsif bits <> 0 then
+                v = positive(integer, bits / 8)
+            elsif same(word, "bool") then
+                v = positive(integer, 1)
+            elsif same(word, "f32") then
+                v = positive(integer, 4)
+            elsif same(word, "f64") then
+                v = positive(integer, 8)
+            end if
+        end if
+    elsif k == syntax.k_negation or k == syntax.k_logical_not then
+        operand: usize = try syntax.slot(r.store, t, id, 1)
+        v = try expression(r, t, operand, compute)
+        return when v.kind == 0
+        if (k == syntax.k_negation and v.kind <> integer) or (k == syntax.k_logical_not and v.kind <> truth) then
+            try report(r.g, 301, t.source, try syntax.element(r.store, t, operand), t.source, item)
+            v = zeroed
+        elsif k == syntax.k_logical_not then
+            v = boolean(v.magnitude == 0)
+        elsif v.magnitude <> 0 then
+            v.negative = 1 - v.negative
+        end if
+        return
+    elsif (k >= syntax.k_multiply and k <= syntax.k_remainder) or k == syntax.k_add or k == syntax.k_subtract or (k >= syntax.k_equal_to and k <= syntax.k_logical_or) then
+        left: usize = try syntax.slot(r.store, t, id, 1)
+        right: usize = try syntax.slot(r.store, t, id, 2)
+        a: value = try expression(r, t, left, compute)
+        if compute and ((k == syntax.k_logical_and and a.magnitude == 0) or (k == syntax.k_logical_or and a.magnitude <> 0)) then
+            v = a
+            return
+        end if
+        b: value = try expression(r, t, right, compute)
+        return when a.kind == 0 or b.kind == 0
+        logical: bool = k == syntax.k_logical_and or k == syntax.k_logical_or
+        equality: bool = k == syntax.k_equal_to or k == syntax.k_not_equal_to
+        if a.kind <> b.kind or (logical and a.kind <> truth) or (not logical and not equality and a.kind <> integer) then
+            try report(r.g, 301, t.source, try syntax.element(r.store, t, right), t.source, try syntax.element(r.store, t, left))
+        elsif not compute then
+            v.kind = integer
+            if k >= syntax.k_equal_to then
+                v.kind = truth
+            end if
+        elsif (k == syntax.k_divide or k == syntax.k_remainder) and b.magnitude == 0 then
+            try complain(r.g, 306, t.source, try syntax.element(r.store, t, right))
+        else
+            v = try calculate(r.g, t.source, item, a, b)
+        end if
+        return
+    end if
+    if v.kind == 0 then
+        try complain(r.g, 305, t.source, item)
+    end if
+end expression
+
+evaluate: (r: request, t: syntax.tree, id: usize) -> (v: value) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
+    v = try expression(r, t, id, false)
+    if v.kind <> 0 then
+        v = try expression(r, t, id, true)
+    end if
+end evaluate
