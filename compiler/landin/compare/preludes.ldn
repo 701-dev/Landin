@@ -43,6 +43,11 @@ attempt_prelude: (seq: []scanner.token, facts: []parser.line_fact, names: scanni
     ok = 1
 end attempt_prelude
 
+attempt_headers: (seq: []scanner.token, facts: []parser.line_fact, names: scanning.table, store: syntax.forest, part: parser.parsed, declarations: []mut usize, issues: []mut parser.report) -> (ok: usize) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
+    _ = try parser.headers(seq, facts, names, [], store, part, declarations, issues)
+    ok = 1
+end attempt_headers
+
 parse_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.forest, count: usize, issues: []mut parser.report, header: usize) -> (reports: usize) ! syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
     mut tokens: [2048]scanner.token = zeroed
     mut spaces: [2048]scanner.space = zeroed
@@ -83,15 +88,21 @@ parse_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.
     number(parser.lookahead(seq, c, 0))
     number(here.first)
     number(here.limit)
-    --  Test-only suffix recipe. The prelude must leave all three
-    --  tokens of a following atom declaration for its caller.
     mut n: usize = built.imports
     if header == 65532 then
+        --  Exhaust the fixed slots of a routine before trying its
+        --  parameters. The prefix must still be reusable.
+        if here.kind == scanner.kw_extern and parser.lookahead(seq, c, 5) == scanner.colon then
+            short_stop: usize = n + 2
+            partial: usize = (attempt_headers(seq, facts, names, store, part, declarations[0..<short_stop], issues) else 0)
+            fail bad_input when partial <> 0 or store.trees[count].source <> 0
+        end if
         program_at: parser.parsed = try parser.headers(seq, facts, names, faults[0..<stream.faults], store, part, declarations, issues)
         _ = try syntax.publish(store, count, program_at.built)
         reports = program_at.position.reports
         return
     elsif header == 65534 and here.kind <> scanner.end_of_input then
+        --  Test-only atom suffix for the prelude comparison.
         fail bad_input when here.kind <> scanner.identifier or parser.lookahead(seq, c, 1) <> scanner.colon or parser.lookahead(seq, c, 2) <> scanner.kw_atom
         mut atom_item: syntax.node = anchored(syntax.k_atom_declaration, here)
         atom_item.first = here.first

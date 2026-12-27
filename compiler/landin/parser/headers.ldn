@@ -192,6 +192,7 @@ simple_value: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no
 end simple_value
 
 public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table, faults: []scanner.fault, store: syntax.forest, part: parsed, declarations: []mut usize, issues: []mut report) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    fail syntax.no_room when lenof facts < lenof seq or part.built.imports > lenof declarations or part.position.reports > lenof issues
     mut top: [1]usize = zeroed
     mut prior: [1]usize = zeroed
     mut c: [1]cursor = zeroed

@@ -144,6 +144,9 @@ name_group: (p: header_state, kind: usize, allow_static: bool, record_name: usiz
         caller_word: bool = try word_is(p, "caller")
         if take(p, scanner.kw_fixed) then
             item.kind = syntax.k_fixed_formal
+            if not allow_static then
+                try complain(p, 10, start, start)
+            end if
         elsif caller_word and peek(p, 1) == scanner.identifier then
             step(p)
             item.site = 1
@@ -196,7 +199,9 @@ name_group: (p: header_state, kind: usize, allow_static: bool, record_name: usiz
         elsif kind == syntax.k_parameter and peek(p, 0) == scanner.kw_in then
             _ = try parameter_mode(p)
         end if
-        try push_id(p, try declared_type(p, at, false))
+        child: usize = try declared_type(p, at, false)
+        return when long_field and p.c[0].refused_type <> 0
+        try push_id(p, child)
     end if
     if target <> 0 then
         try push_id(p, target)
@@ -302,7 +307,7 @@ signature: (p: header_state, part: syntax.node, start: scanner.token, owner: sca
     if try expect(p, scanner.left_paren, owner) then
         mut more: bool = peek(p, 0) <> scanner.right_paren
         while more do
-            if peek(p, 0) == scanner.dot_dot_dot then
+            if part.kind <> syntax.k_concept_entry and peek(p, 0) == scanner.dot_dot_dot then
                 item.variadic = 1
                 if item.c_abi == 0 or p.top[0] == params then
                     try complain(p, 103, current(p), opened)

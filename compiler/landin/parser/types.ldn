@@ -73,6 +73,9 @@ type_atom: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_ro
         id = try emit_leaf(p, syntax.k_error_type, at)
         return
     end if
+    mut entering: cursor = p.c[0]
+    entering.refused_type = 0
+    p.c[0] = entering
     id = try type_inner(p, owner)
     p.c[0] = ascend(p.c[0])
 end type_atom
@@ -93,7 +96,16 @@ type_inner: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_r
             id = try signature(p, item, at, owner)
             return
         end if
-        try complain(p, 101, at, owner)
+        if at.kind == scanner.kw_extern then
+            try complain(p, 101, at, owner)
+        else
+            try refuse_type(p, at)
+        end if
+        id = try emit_leaf(p, syntax.k_error_type, at)
+        return
+    elsif at.kind == scanner.kw_type then
+        try refuse_type(p, at)
+        step(p)
         id = try emit_leaf(p, syntax.k_error_type, at)
         return
     elsif take(p, scanner.kw_any) then
@@ -146,6 +158,7 @@ type_inner: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_r
                 try push_id(p, try simple_value(p, at))
             elsif k == scanner.identifier or k == scanner.kw_ptr or k == scanner.kw_any or k == scanner.left_bracket or k == scanner.left_paren or k == scanner.kw_extern then
                 try push_id(p, try type_atom(p, at))
+                try refuse_union(p, at)
             else
                 try complain(p, 101, current(p), at)
                 try push_id(p, try emit_leaf(p, syntax.k_error_type, gap(p)))
@@ -173,7 +186,7 @@ declared_type: (p: header_state, owner: scanner.token, alias: bool) -> (id: usiz
     mark: usize = p.top[0]
     mut at: scanner.token = current(p)
     id = try type_atom(p, owner)
-    return when peek(p, 0) <> scanner.bar
+    return when p.c[0].refused_type <> 0 or peek(p, 0) <> scanner.bar
     first: syntax.node = try syntax.element(p.store, p.tree[0], id)
     at.first = first.first
     at.limit = first.limit
@@ -207,3 +220,23 @@ end declared_type
 union_member: (k: usize) -> (yes: bool) =
     yes = k == syntax.k_type_reference or k == syntax.k_member_selection or k == syntax.k_type_name or k == syntax.k_type_application or k == syntax.k_pointer_type
 end union_member
+
+refuse_type: (p: header_state, at: scanner.token) -> none ! syntax.no_room =
+    try complain(p, 10, at, at)
+    mut c: cursor = p.c[0]
+    c.refused_type = 1
+    p.c[0] = c
+end refuse_type
+
+refuse_union: (p: header_state, owner: scanner.token) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+    return when peek(p, 0) <> scanner.bar
+    mut run: scanner.token = current(p)
+    while take(p, scanner.bar) do
+        if peek(p, 0) <> scanner.identifier and peek(p, 0) <> scanner.kw_ptr then
+            break
+        end if
+        _ = try type_atom(p, owner)
+    end while
+    run.limit = after_previous(p.seq, p.c[0])
+    try complain(p, 101, run, owner)
+end refuse_union

@@ -94,7 +94,13 @@ record_body: (p: header_state, owner: scanner.token, policy: usize, bits: usize)
     item.bits = bits
     step(p)
     while peek(p, 0) == scanner.identifier or (peek(p, 0) >= scanner.kw_addr and peek(p, 0) <= scanner.kw_zeroed and peek(p, 0) <> scanner.kw_end and peek(p, 1) == scanner.colon) do
+        count: usize = p.top[0]
         try name_group(p, syntax.k_field, false, record_name)
+        if p.top[0] == count then
+            resync_header(p)
+            id = try finish_node(p, mark, opened, item)
+            return
+        end if
         if compact then
             if not take(p, scanner.comma) then
                 break
@@ -264,9 +270,13 @@ type_declaration: (p: header_state, start: scanner.token, owner: scanner.token, 
             step(p)
             base: usize = p.top[0]
             try push_id(p, try type_atom(p, owner))
+            try refuse_union(p, owner)
             body = try finish_node(p, base, at, header_node(syntax.k_distinct_body, at))
         else
             body = try declared_type(p, owner, true)
+            if p.c[0].refused_type <> 0 then
+                resync_header(p)
+            end if
         end if
         p.stack[mark] = body
     else
@@ -299,6 +309,7 @@ conformance: (p: header_state, start: scanner.token, exported: usize) -> (id: us
     end if
     if closed then
         p.stack[mark] = try type_atom(p, start)
+        try refuse_union(p, start)
     else
         p.stack[mark] = try emit_leaf(p, syntax.k_error_type, gap(p))
     end if
@@ -485,8 +496,35 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
     end if
     if peek(p, 0) == scanner.kw_extern then
         id = try external_routine(p, start, exported, attributes)
-    elsif peek(p, 0) == scanner.identifier and peek(p, 1) == scanner.colon then
+    elsif peek(p, 0) == scanner.identifier and names_then_colon(p, 1) then
         owner: scanner.token = try declared_name(p)
+        if peek(p, 0) == scanner.comma then
+            run_start: usize = p.c[0].index
+            while take(p, scanner.comma) do
+                step(p)
+            end while
+            if peek(p, 1) == scanner.kw_atom then
+                base: usize = p.top[0]
+                mut i: usize = run_start + 1
+                mut later: scanner.token = p.seq[i]
+                while i < p.c[0].index do
+                    mut later_atom: syntax.node = header_node(syntax.k_atom_declaration, p.seq[i])
+                    later_atom.exported = exported
+                    p.tree[0] = try syntax.append_node(p.store, p.tree[0], later_atom, [])
+                    try push_id(p, p.tree[0].nodes)
+                    later.limit = later_atom.after
+                    i = i + 2
+                end while
+                step(p)
+                step(p)
+                try complain(p, 696, later, owner)
+                mut head: syntax.node = header_node(syntax.k_atom_declaration, owner)
+                head.exported = exported
+                id = try finish_node(p, base, start, head)
+                return
+            end if
+            try complain(p, 10, owner, owner)
+        end if
         step(p)
         if take(p, scanner.kw_type) then
             id = try type_declaration(p, start, owner, exported)
