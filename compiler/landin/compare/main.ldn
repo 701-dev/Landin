@@ -81,13 +81,11 @@ show: (item: sources.snapshot) -> none ! locations.outside =
     _ = putchar(10)
 end show
 
-batch: () -> (result: i32) ! bad_input | locations.outside | locations.exhausted | scanner.exhausted | scanning.absent | scanning.full | syntax.no_room | syntax.invalid_tree =
+--  Keep the original frames runnable on the default host stack.
+--  Only the wide corpus frame needs the larger test workspaces.
+read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, spellings: []mut u8) -> (result: i32) ! bad_input | locations.outside | locations.exhausted | scanner.exhausted | scanning.absent | scanning.full | syntax.no_room | syntax.invalid_tree =
     mut slots: [257]sources.record = zeroed
-    mut data: [524288]u8 = zeroed
-    mut lines: [524288]usize = zeroed
     mut name: [65535]u8 = zeroed
-    mut text: [524288]u8 = zeroed
-    header: usize = try size()
     mut count: usize = header
     if header >= 65531 then
         count = try size()
@@ -101,14 +99,15 @@ batch: () -> (result: i32) ! bad_input | locations.outside | locations.exhausted
     fail bad_input when getchar() >= 0
     --  All input buffers have been reused before the first lookup.
     mut entries: [32768]scanning.entry = zeroed
-    mut spellings: [524288]u8 = zeroed
     mut heads: [16385]usize = zeroed
     mut names: scanning.table = name_table(entries, spellings, heads[0..<257])
     if header >= 65531 and header <= 65534 then
         if header == 65531 then
             names = name_table(entries, spellings, heads)
+            try wide_modules(slots, data, lines, used, names, header)
+        else
+            try compare_preludes(slots, data, lines, used, names, header)
         end if
-        try compare_preludes(slots, data, lines, used, names, header)
         result = 0
         return
     end if
@@ -130,6 +129,27 @@ batch: () -> (result: i32) ! bad_input | locations.outside | locations.exhausted
         inc id
     end while
     result = 0
+end read_batch
+
+wide_batch: (header: usize) -> (result: i32) ! bad_input | locations.outside | locations.exhausted | scanner.exhausted | scanning.absent | scanning.full | syntax.no_room | syntax.invalid_tree =
+    mut data: [524288]u8 = zeroed
+    mut lines: [524288]usize = zeroed
+    mut text: [524288]u8 = zeroed
+    mut spellings: [524288]u8 = zeroed
+    result = try read_batch(header, data, lines, text, spellings)
+end wide_batch
+
+batch: () -> (result: i32) ! bad_input | locations.outside | locations.exhausted | scanner.exhausted | scanning.absent | scanning.full | syntax.no_room | syntax.invalid_tree =
+    header: usize = try size()
+    if header == 65531 then
+        result = try wide_batch(header)
+        return
+    end if
+    mut data: [131072]u8 = zeroed
+    mut lines: [131072]usize = zeroed
+    mut text: [65535]u8 = zeroed
+    mut spellings: [131072]u8 = zeroed
+    result = try read_batch(header, data, lines, text, spellings)
 end batch
 
 public main: () -> (code: i32) =

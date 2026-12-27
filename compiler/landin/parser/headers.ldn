@@ -70,28 +70,6 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
             primary = p.seq[c.index - 1]
         end if
     end if
-    --  Preserve the scanner's two signs in the tree. The refusal
-    --  covers the touching foreign spelling, so its related label
-    --  moves to the nearest operand on the same line.
-    mut related: scanner.token = owner
-    if code == 102 and c.index > 1 and owner.limit == at.first and at.limit > at.first then
-        pair: bool = owner.kind == at.kind and (at.kind == scanner.ampersand or at.kind == scanner.bar)
-        comment: bool = owner.kind == scanner.slash and (at.kind == scanner.slash or at.kind == scanner.star)
-        postfix: bool = owner.kind == scanner.plus and at.kind == scanner.plus and (peek(p, 1) == scanner.end_of_input or p.facts[c.index + 1].starts <> 0)
-        if pair or comment or postfix or (owner.kind == scanner.dot_dot and at.kind == scanner.equal) then
-            primary.first = owner.first
-            if p.facts[c.index - 1].starts == 0 then
-                related = p.seq[c.index - 2]
-            elsif peek(p, 1) <> scanner.end_of_input and p.facts[c.index + 1].starts == 0 then
-                related = p.seq[c.index + 1]
-            else
-                related = zeroed
-            end if
-        end if
-    end if
-    if peek(p, 0) == scanner.bang and peek(p, 1) == scanner.equal and primary.first == p.seq[c.index].first and p.seq[c.index].limit == p.seq[c.index + 1].first then
-        primary.limit = p.seq[c.index + 1].limit
-    end if
     mut issue: report = zeroed
     issue.code = code
     issue.reason = code
@@ -100,8 +78,8 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
     issue.first = primary.first
     issue.limit = primary.limit
     if code <> 100 and code <> 696 and code <> 110 and code <> 10 and code <> 105 and code <> 112 then
-        issue.related = related.first
-        issue.until = related.limit
+        issue.related = owner.first
+        issue.until = owner.limit
         if code <> 104 and at.first == at.limit and primary.first == owner.first and primary.limit == owner.limit then
             if c.owner <> 0 and peek(p, 0) <> scanner.end_of_input then
                 issue.related = p.seq[c.index].first
@@ -219,13 +197,10 @@ public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table
             --  A preceding name can have been consumed as an error
             --  member. Keep the stray suffix outside the program slots.
             mut stray: scanner.token = current(p)
-            inequality: bool = stray.kind == scanner.bang and peek(p, 1) == scanner.equal and stray.limit == seq[before + 1].first
             resync_header(p)
             stray.limit = after_previous(seq, c[0])
             if before > 0 and seq[before - 1].kind == scanner.kw_end and facts[before].starts == 0 then
                 stray = seq[before - 1]
-            elsif inequality then
-                stray.limit = seq[before + 1].limit
             end if
             try complain(p, 110, stray, stray)
         else

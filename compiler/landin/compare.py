@@ -535,13 +535,43 @@ def body_limits(depth):
 
 
 def recovery():
-    # Keep the following declaration visible through a damaged inner body.
+    # Keep whole files, including malformed bytes, and check where
+    # parsing resumes after a broken statement or declaration.
     cases = [
+        b"@", b"\xff", b"bad: @\ngood: atom", b"x := @\nok: atom",
+        b"v := 1 + @\ngood: atom", b"v := f(1,,]\r\n\xff", b"call(1,,]\r\n\xff",
+        b"v = 4 >> 1", b"v := 4 >> 1", b"x := 16 >> 2 << 1\ny := 1 +\r\n  2",
+        b"v := 0b102 + 1\r\ngood: atom", b"x := (1 +\nok: atom",
+        b"x := 1 +\nend\nok: atom", b"x := a && b\nok: atom", b"fn f()\nok: atom",
+        b"from: atom\nfrom: atom", b"from: u32 = 1\na := from",
+        b"any: u32 = 1", b"begin: u32 = 1", b"bad: (begin: i32) -> none = end bad",
+        b"x: [3]i32 = [1,\n 2,\n 3]\nok: atom", b"extern(c) FOO: () -> none\nok: atom",
+        b"extern(c x: () -> none\nok: atom", b"public", b"public public main: () -> none = end main",
+        b"link()", b'link(symbol: "z")', b"f: () -> none = if x then return",
+        b"f: () -> none = if a then g: () -> none = end end if end f\nok: atom",
         b"f: () -> none =\n  if a then\n    g: () -> none = end\n  end if\nend f\nok: atom",
-        b"x := 16 >> 2 << 1\ny := 1 +\r\n  2",
-        b"x := 0b102\r\nok: atom",
-        b"x := 1 +\nend\nok: atom",
     ]
+    for body in [
+        b"@", b"from := 1\n    a := from", b"if a then\n        @\n    end if",
+        b"if a then\n        inc x\n    end if", b"if a thne\n        inc x\n    end if",
+        b"if a\n        inc x\n    end if", b"if a then\n        inc x",
+        b"if a then\n        inc x\n    end loop", b"if !x then\n        a = 1\n    end if",
+        b"while x != 3 do\n        inc x\n    end while",
+        b"for n in 1..=4 do\n        inc x\n    end for",
+        b"x =\n    inc a", b"x =\n    y = 2", b"x = 1 +\n    inc a",
+        b"x = 1 +\n    y = 2", b"x = foo(1,\n        2", b"x = (1 + 2",
+        b"x = 1 >>\n    y = 2", b"x := 1 << 2\n    x >>= 1",
+        b"foo(1,,2)", b"foo(@, 2)", b"a := 0xff\n    b := a >> 3",
+        b"total++", b"total--", b"pubilc x: u32 = 1",
+        b"if a then\n        return\n    else\n        return\n    end if",
+        b"match make().tag\n        leaf: x = 1\n    end match",
+        b"arena a do\n        x = 1\n    end a",
+        b"match x\n        1: x = 10\n        _: x = 0\n    end match",
+        b"if a then\n        g: () -> none = end\n    end if",
+        b"x = 1 +\n        2", b"x = bad.\n    inc x",
+        b"begin\n        dec x\n    end", b"a := foo(\n        1,\n        2\n    )",
+    ]:
+        cases.append(b"f: () -> none =\n    " + body + b"\n    keep()\nend f\nok: atom")
     return [(f"repair-{i}".encode(), text) for i, text in enumerate(cases)]
 
 
@@ -563,9 +593,9 @@ def modules_in_batches(files):
 def frame(group, wide=False):
     def size(n):
         return n.to_bytes(2, "big")
-    return size(len(group)) + b"".join(size(len(name)) + name +
-                                       len(text).to_bytes(4 if wide else 2, "big") + text
-                                       for name, text in group)
+    return size(len(group)) + b"".join(
+        size(len(name)) + name + len(text).to_bytes(4 if wide else 2, "big") + text
+        for name, text in group)
 
 
 def run(command, path, data=b"", status=0):
@@ -632,8 +662,8 @@ def compare(refine, reference, output):
             data = b"\xff\xfb" + frame(group, wide=True)
             (output / f"{name}.in").write_bytes(data)
             expected = run([reference], output / f"{name}.ada", data)
-            if not expected:
-                raise ValueError(f"empty {name} reference")
+            if expected.count(b" PROGRAM [") != len(group):
+                raise ValueError(f"incomplete {name} reference")
             for tag, command in programs.items():
                 if label == "remaining" and tag.endswith("-python"):
                     continue
@@ -646,7 +676,8 @@ def compare(refine, reference, output):
         print(label, len(files), "files", sum(len(t) for _, t in files), "source bytes",
               length_tree, "output bytes", digest_tree.hexdigest(), flush=True)
 
-    for name, prefix, group in [("recovery", b"\xff\xfc", recovery()),("headers", b"\xff\xfc", headers()),
+    for name, prefix, group in [("recovery", b"\xff\xfc", recovery()),
+                                ("headers", b"\xff\xfc", headers()),
                                 ("modules", b"\xff\xfc", modules()),
                                 ("body-files", b"\xff\xfc", body_files()),
                                 *((f"body-{n}", b"\xff\xfc", body_limits(n))

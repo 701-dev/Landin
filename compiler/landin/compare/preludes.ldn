@@ -131,6 +131,20 @@ parse_one: (tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []
 end parse_one
 
 compare_preludes: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table, header: usize) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
+    mut tokens: [4096]scanner.token = zeroed
+    mut spaces: [4096]scanner.space = zeroed
+    mut faults: [512]scanner.fault = zeroed
+    mut facts: [4096]parser.line_fact = zeroed
+    mut declarations: [4096]usize = zeroed
+    mut records: [257]syntax.tree = zeroed
+    mut nodes: [6144]syntax.node = zeroed
+    mut edges: [12288]usize = zeroed
+    mut issues: [512]parser.report = zeroed
+    mut bytes: [524288]u8 = zeroed
+    try parse_batch(slots, data, lines, used, names, header, tokens, spaces, faults, facts, declarations, records, nodes, edges, issues, bytes)
+end compare_preludes
+
+wide_modules: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table, header: usize) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
     mut tokens: [196608]scanner.token = zeroed
     mut spaces: [196608]scanner.space = zeroed
     mut faults: [4096]scanner.fault = zeroed
@@ -141,6 +155,10 @@ compare_preludes: (slots: []sources.record, data: []u8, lines: []usize, used: us
     mut edges: [393216]usize = zeroed
     mut issues: [4096]parser.report = zeroed
     mut bytes: [16777216]u8 = zeroed
+    try parse_batch(slots, data, lines, used, names, header, tokens, spaces, faults, facts, declarations, records, nodes, edges, issues, bytes)
+end wide_modules
+
+parse_batch: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table, header: usize, tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []mut scanner.fault, facts: []mut parser.line_fact, declarations: []mut usize, records: []mut syntax.tree, nodes: []mut syntax.node, edges: []mut usize, issues: []mut parser.report, bytes: []mut u8) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
     store: syntax.forest = storage(records, nodes, edges)
     number(parser.nesting_limit)
     _ = putchar(10)
@@ -184,4 +202,4 @@ compare_preludes: (slots: []sources.record, data: []u8, lines: []usize, used: us
             inc i
         end while
     end while
-end compare_preludes
+end parse_batch

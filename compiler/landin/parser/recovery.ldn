@@ -198,6 +198,9 @@ repair: (p: header_state, issue: report) -> (result: report) ! scanning.full | s
                 inc stop
             end if
         end if
+        if i == low and ((issue.code == 102 and k == scanner.bang and begins_value(next.kind)) or (issue.code == 101 and k == scanner.star)) then
+            hit = true
+        end if
         if k == scanner.identifier then
             if body and i == low and line.starts <> 0 and line.decrement <> 0 then
                 result.reason = foreign_spelling
