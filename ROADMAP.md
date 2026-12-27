@@ -5373,13 +5373,14 @@ and diagnostics on 32-bit and 64-bit targets. Audit recursive aliases,
 overflow, packed fields and C layout against Ada.
 
 Done: The [declaration comparison](roadmap/inputs/semantics.md#types-layout-and-constant-evaluation)
-matched Ada on 113 groups at both widths, including 153 diagnostics.
-The probes caught incorrect atom storage and unchecked operands before
-wrapping. Review corrected fixed counts that depended on layout,
-distinct array fields in C records and overflow sites in conversions.
-The translator now preserves wide record fields. Ada lowering now
-copies both limbs of a nested wide field after a scalar load failed.
-Both translations and both Linux binaries agree. Ada runs every stage.
+matched Ada on 155 groups at both widths, including 264 diagnostics.
+Review corrected fixed counts, C fields and signatures, overflow sites,
+missing and duplicate reports, and array identities in the Ada dump.
+The port now checks operands before wrapping and uses four-byte atom
+storage outside packed images. The translator preserves wide record
+fields. A failed scalar load in Ada lowering led to copying both limbs
+of nested wide fields. Both translations and both Linux binaries agree
+on the comparison. Ada runs every stage.
 
 ### R37.24 — Expression and routine checking
 
@@ -5387,7 +5388,8 @@ Status: planned
 Depends on: R37.23
 
 Port inference, contextual typing, conversions, calls, assignments,
-control flow and routine checking. Preserve the boundaries between
+control flow and routine checking. Take `SR-5001`, a valid wide integer
+used as an out-of-range array count. Preserve the boundaries between
 checking declarations and checking reached bodies.
 
 Exit evidence: compare typed expressions, calls, inferred bindings and

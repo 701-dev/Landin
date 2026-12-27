@@ -290,7 +290,7 @@ with the following command. `--semantics-only` includes them too.
 python3 compiler/landin/compare.py --types-only "$refine" "$out/ada/reference" "$out/types"
 ```
 
-Each of 113 groups runs with Linux x86-64 and RV32 target facts.
+Each of 155 groups runs with Linux x86-64 and RV32 target facts.
 The host addresses the tables. Target byte counts, array lengths and
 alignment use `u64`. Placement checks a product before multiplying
 and checks padding against the remaining space before adding it.
@@ -312,13 +312,28 @@ a chain of module bindings. A conversion of an out-of-range literal
 gets L0300 on the literal. For a computed operand such as `u8(255 + 1)`
 the same code points at the call.
 
-At `3b5351336` both repeatable Python translations and both Linux
+A second review compared declarations with several errors. The pass
+now checks independent fields before validating the layout, skips the
+outer count if the element failed, and visits both operands for
+static errors. It keeps the mathematical value of an out-of-range sum
+for the next initializer but reports a failed operation only once.
+C callback checks distinguish a rejected signature from a valid
+variadic signature used as a field. In the Ada dump, array elements
+in signatures and pointers now use the checker's separate scalar and
+nominal slots when there is no complex element descriptor. Otherwise
+a pointer to four bytes printed as a pointer to four Booleans.
+
+The comparison excludes the [out-of-range named count](../register/SR-5001.md)
+that leaves Ada without a layout. The Landin pass rejects that count
+at its use. The Ada probe cannot supply a normalized type for it.
+
+At `e002fd46c` both repeatable Python translations and both Linux
 binaries (x86-64 and arm64 under QEMU) agreed byte for byte with Ada.
-Of 226 requests, 89 succeeded and 137 produced 153 diagnostics.
+Of 310 requests, 100 succeeded and 210 produced 264 diagnostics.
 The refusal records compare ordered codes and primary and related
-source spans. Twenty-two groups changed with the target width.
+source spans. Twenty-six groups changed with the target width.
 The SHA-256 of the Ada outputs in driver order was
-`e901713bd24014f1bfdc55b9ccb1b4e7b8c454d5de7a8e88b8277c07a0d874c3`.
+`01b84c6b663b69e6d7531d08a7c47754b639a8c4b3eaa8fe7c8de437500a2e17`.
 
 The old translator refused an assignment to a record with a wide
 field. To repeat the refusal on the new sources, run
@@ -328,10 +343,10 @@ git show 29596aad0bf2:compiler/trial/translate.py > "$out/before.py"
 python3 -I -B "$out/before.py" compiler/landin/compare x86_64 > "$out/old.py"
 ```
 
-At `3b5351336` the refusal took 0.92 seconds and 15,136 KiB peak RSS.
+At `e002fd46c` the refusal took 0.93 seconds and 15,396 KiB peak RSS.
 The translator now checks each unsigned field at its declared width.
-It translated 72 files totalling 763,355 bytes in 1.02 seconds with
-16,768 KiB peak RSS. These are single GNU time observations on a shared
+It translated 72 files totalling 768,780 bytes in 1.04 seconds with
+16,420 KiB peak RSS. These are single GNU time observations on a shared
 Linux x86-64 host. They establish no native build budget.
 
 The translated comparison worked before the native build did. Copying
