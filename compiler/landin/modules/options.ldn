@@ -152,7 +152,23 @@ compiler_fact: (r: request, t: syntax.tree, id: usize) -> (v: value) ! syntax.in
     v = zeroed
     item: syntax.node = try syntax.element(r.store, t, id)
     return when item.kind <> syntax.k_member_selection
-    base: syntax.node = try syntax.element(r.store, t, try syntax.slot(r.store, t, id, 1))
+    prefix: usize = try syntax.slot(r.store, t, id, 1)
+    base: syntax.node = try syntax.element(r.store, t, prefix)
+    if base.kind == syntax.k_member_selection then
+        parent: syntax.node = try syntax.element(r.store, t, try syntax.slot(r.store, t, prefix, 1))
+        return when parent.kind <> syntax.k_name_reference
+        namespace: []u8 = try scanning.spelling(r.names, parent.name)
+        field: []u8 = try scanning.spelling(r.names, base.name)
+        compiler_base: bool = same(namespace, "compiler")
+        features: bool = same(field, "feature")
+        if compiler_base and features then
+            v = feature(r.facts, try scanning.spelling(r.names, item.name))
+            if v.kind == 0 then
+                v.kind = unknown_feature
+            end if
+        end if
+        return
+    end if
     return when base.kind <> syntax.k_name_reference
     name: []u8 = try scanning.spelling(r.names, base.name)
     if same(name, "compiler") then
@@ -196,12 +212,17 @@ expression: (r: request, t: syntax.tree, id: usize, compute: bool) -> (v: value)
         v = positive(atom_kind(try scanning.spelling(r.names, item.name)), item.name)
     elsif k == syntax.k_member_selection then
         v = try compiler_fact(r, t, id)
+        if v.kind == unknown_feature then
+            v = zeroed
+        end if
     elsif k == syntax.k_size_of or k == syntax.k_align_of then
         measured: syntax.node = try syntax.element(r.store, t, try syntax.slot(r.store, t, id, 1))
         if measured.name <> 0 then
             word: []u8 = try scanning.spelling(r.names, measured.name)
             bits: usize = integer_width(word, r.facts)
-            if bits <> 0 then
+            if k == syntax.k_align_of and bits == 128 then
+                v = positive(integer, 8)
+            elsif bits <> 0 then
                 v = positive(integer, bits / 8)
             elsif same(word, "bool") then
                 v = positive(integer, 1)

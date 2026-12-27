@@ -66,3 +66,17 @@ permitted: (facts: target, root: []u8, second: []u8, depth: usize) -> (yes: bool
         yes = true
     end if
 end permitted
+
+--  Default levels x86-64-v3 and rv32imc, without a device description.
+--  A known feature from another family is false. An unknown name
+--  remains untyped for the configuration diagnostic.
+feature: (facts: target, word: []u8) -> (v: value) =
+    v = zeroed
+    if among(word, "cmpxchg16b lahf popcnt sse3 ssse3 sse4_1 sse4_2 avx avx2 bmi1 bmi2 f16c fma lzcnt movbe xsave") then
+        v = boolean(facts.riscv == 0)
+    elsif among(word, "i m c zicsr zifencei") then
+        v = boolean(facts.riscv <> 0)
+    elsif among(word, "avx512f avx512bw avx512cd avx512dq avx512vl aesni pclmulqdq sha lse crc32 rdm aes pmull sha2 sha512 sha3 thumb2 idiv dsp a f d zba xtheadba zkn zbkb v zvkn zbb salt fp fp_dp cache") then
+        v = boolean(false)
+    end if
+end feature

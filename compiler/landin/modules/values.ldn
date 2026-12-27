@@ -9,6 +9,7 @@ machine: usize = 3
 system_kind: usize = 4
 order_kind: usize = 5
 mode_kind: usize = 6
+unknown_feature: usize = 7
 maximum: usize = 18446744073709551615
 
 value: type = struct

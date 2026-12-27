@@ -1,6 +1,7 @@
 --  [1410] The host supplies directory entries, file identities and immutable
 --  snapshots. Only a reached file is assigned a compilation source id.
 import compiler/landin/syntax
+import compiler/landin/sources
 import core/text/scanning
 
 public directory: usize = 1
@@ -16,6 +17,8 @@ public entry: type = struct
 end entry
 
 public host: type = struct
+    slots: []sources.record
+    lines: []usize
     entries: []entry
     roots: []usize
     library: usize
@@ -184,7 +187,7 @@ enqueue: (g: graph, logical: usize, folder: entry) -> (id: usize) ! syntax.no_ro
     g.used[0] = n
 end enqueue
 
-public start: (fs: host, g: graph) -> none ! syntax.no_room =
+start: (fs: host, g: graph) -> none ! syntax.no_room =
     fail syntax.no_room when lenof g.used == 0
     empty: counts = zeroed
     g.used[0] = empty
@@ -199,7 +202,7 @@ end start
 
 --  Insert only within this module's run. The parser sees the sorted
 --  run before discover reads its imports and appends to the FIFO.
-public list_sources: (fs: host, names: scanning.table, g: graph, owner: usize) -> none ! syntax.no_room | scanning.absent =
+list_sources: (fs: host, names: scanning.table, g: graph, owner: usize) -> none ! syntax.no_room | scanning.absent =
     path: usize = g.units[owner - 1].path
     folder: entry = lookup(fs, path)
     missing: syntax.node = zeroed

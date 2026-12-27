@@ -920,7 +920,16 @@ def projects():
 def compare_projects(reference, programs, output):
     digest = hashlib.sha256()
     stages = [0, 0, 0]
-    modules = files = issues = 0
+    modules = files = issues = nodes = inactive = edges = 0
+    controls = {
+        "empty": [532], "denied": [7], "denied-child": [7], "read": [3],
+        "missing": [6, 6], "library": [16], "alias-dir": [], "fifo": [],
+        "private": [202], "collision": [200], "selected": [696, 202, 201],
+        "option-alias": [200], "option-binding": [200], "option-uses": [200],
+        "width": [], "nested": [], "features": [], "calls": [], "scalar": [],
+        "signed": [], "min": [], "invalid-default": [300], "overflow": [300],
+        "hosted-io": [15], "range": [300], "platform-riscv-timer": [],
+    }
     for name, group in projects():
         results = []
         for width, prefix in [(64, b"\xff\xf8"), (32, b"\xff\xf7")]:
@@ -928,7 +937,26 @@ def compare_projects(reference, programs, output):
             data = prefix + frame(group)
             (output / f"{key}.in").write_bytes(data)
             expected = run([reference], output / f"{key}.ada", data)
-            stage, reached, sources, reports = map(int, expected.splitlines()[0].split())
+            lines = expected.splitlines()
+            stage, reached, sources, reports = map(int, lines[0].split())
+            at = 1 + reached
+            for _ in range(sources):
+                count = int(lines[at].split()[-1])
+                at += 1
+                for row in lines[at:at + count]:
+                    fields = row.split()
+                    edges += fields[0] != b"0"
+                    inactive += stage > 0 and fields[1] == b"0"
+                nodes += count
+                at += count
+            codes = [int(line.split()[0]) for line in lines[at:]]
+            wanted = controls.get(name)
+            if width == 64:
+                wanted = {"hosted-io": [], "range": [], "platform-riscv-timer": [15]}.get(name, wanted)
+            if len(codes) != reports or (wanted is not None and codes != wanted):
+                raise ValueError(f"{key}: unexpected diagnostics {codes}")
+            if name in ("alias-dir", "back", "fifo") and reached != {"alias-dir": 1, "back": 2, "fifo": 4}[name]:
+                raise ValueError(f"{key}: wrong number of modules")
             stages[stage] += 1
             modules += reached
             files += sources
@@ -943,7 +971,8 @@ def compare_projects(reference, programs, output):
             raise ValueError("the two widths selected the same declaration")
     if not all(stages) or not issues:
         raise ValueError("incomplete project comparison")
-    print("projects", stages, "modules", modules, "files", files, "reports", issues, digest.hexdigest())
+    print("projects", stages, "modules", modules, "files", files, "edges", edges,
+          "nodes", nodes, "inactive", inactive, "reports", issues, digest.hexdigest())
 
 
 def compare(refine, reference, output, resolution_only=False, projects_only=False):

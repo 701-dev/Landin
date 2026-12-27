@@ -1,5 +1,4 @@
 import compiler/landin/modules
-import compiler/landin/parser
 import compiler/landin/resolution
 import compiler/landin/scanner
 import compiler/landin/sources
@@ -90,7 +89,7 @@ end resolve_project
 
 --  Entry directory and library first, then roots, overrides and host
 --  entries. The metadata belongs to the test frame, never to the loader.
-project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table, header: usize, store: syntax.forest, tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []mut scanner.fault, facts: []mut parser.line_fact, declarations: []mut usize, issues: []mut parser.report, space: []mut u8) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
+project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table, header: usize, store: syntax.forest, work: modules.workspace) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
     mut entries: [257]modules.entry = zeroed
     mut roots: [257]usize = zeroed
     mut overrides: [257]modules.setting = zeroed
@@ -158,40 +157,25 @@ project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, name
         end if
         inc i
     end while
-    fs: modules.host = (entries: entries[0..<count], roots: roots[0..<paths], library: library, main: entry_id)
+    fs: modules.host = (slots: slots[0..<used], lines: lines, entries: entries[0..<count], roots: roots[0..<paths], library: library, main: entry_id)
     g: modules.graph = (units: units[0..<257], files: files[0..<257], nodes: nodes[0..<4096], reports: reports[0..<4096], used: progress[0..<1])
     mut target: modules.target = try modules.linux_x86_64(names)
     if header == 65527 then
         target = try modules.rv32(names)
     end if
     r: modules.request = (g: g, store: store, names: names, facts: target, bytes: data, overrides: overrides[0..<settings], options: options[0..<4096])
-    try modules.start(fs, g)
-    mut owner: usize = 1
-    while owner <= progress[0].units do
-        start: usize = progress[0].files
-        try modules.list_sources(fs, names, g, owner)
-        i = start
-        while i < progress[0].files do
-            mut f: modules.file = files[i]
-            original: sources.snapshot = try sources.get(slots, data, lines, used, f.snapshot)
-            record_at: sources.record = slots[f.snapshot - 1]
-            f.first = record_at.text_at
-            f.limit = record_at.text_end
-            files[i] = f
-            snap: sources.snapshot = (id: i + 1, name: original.name, text: original.text, starts: original.starts)
-            _ = try parse_one(tokens, spaces, faults, facts, declarations, snap, names, store, i, issues, 65529)
-            inc i
-        end while
-        if progress[0].errors <> 0 then
-            break
-        end if
-        i = start
-        while i < progress[0].files do
-            try modules.discover(fs, names, target, g, store, store.trees[i], space)
-            inc i
-        end while
-        inc owner
-    end while
+    --  Even a failure after processing the first module must allow
+    --  the same forest and host to be reused from source one.
+    short: modules.graph = (units: units[0..<1], files: files[0..<257], nodes: nodes[0..<4096], reports: reports[0..<4096], used: progress[0..<1])
+    limited: modules.request = (g: short, store: store, names: names, facts: target, bytes: data, overrides: overrides[0..<settings], options: options[0..<4096])
+    one: usize = load_project(fs, limited, work) else 0
+    ok: usize = load_project(fs, r, work) else 0
+    fail bad_input when ok == 0 or (one == 0) <> (progress[0].units > 1)
     try modules.configure(r)
     try resolve_project(r)
 end project
+
+load_project: (fs: modules.host, r: modules.request, work: modules.workspace) -> (ok: usize) ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | modules.invalid_source =
+    try modules.load(fs, r, work)
+    ok = 1
+end load_project

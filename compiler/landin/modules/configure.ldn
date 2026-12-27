@@ -28,6 +28,12 @@ record_facts: (r: request, t: syntax.tree, id: usize) -> none ! syntax.no_room |
     mut s: state = r.g.nodes[t.start + id - 1]
     return when s.inactive <> 0 or s.fact <> 0
     mut v: value = try compiler_fact(r, t, id)
+    if v.kind == unknown_feature then
+        try complain(r.g, 305, t.source, item)
+        s.fact = 3
+        r.g.nodes[t.start + id - 1] = s
+        return
+    end if
     if item.kind == syntax.k_equal_to or item.kind == syntax.k_not_equal_to then
         lhs: usize = try syntax.slot(r.store, t, id, 1)
         rhs: usize = try syntax.slot(r.store, t, id, 2)
@@ -93,9 +99,17 @@ directive: (r: request, t: syntax.tree, id: usize) -> none ! syntax.no_room | sy
         elsif operand.kind <> syntax.k_text_literal then
             try complain(r.g, 391, t.source, operand)
         else
-            mut s: state = r.g.nodes[t.start + id - 1]
-            s.directive = arg
-            r.g.nodes[t.start + id - 1] = s
+            offset: usize = r.g.files[t.source - 1].first
+            first: usize = offset + operand.first
+            limit: usize = offset + operand.limit
+            library: bool = same(name, "library")
+            if valid_link(r.bytes[first..<limit], library) then
+                mut s: state = r.g.nodes[t.start + id - 1]
+                s.directive = arg
+                r.g.nodes[t.start + id - 1] = s
+            else
+                try complain(r.g, 391, t.source, operand)
+            end if
         end if
     end if
     try hide(r, t, id)
@@ -187,3 +201,49 @@ public configure: (r: request) -> none ! syntax.no_room | syntax.invalid_tree | 
         inc phase
     end while
 end configure
+
+--  Validate the decoded spelling while retaining the argument node.
+--  The scanner has already checked every escape. A directory can use
+--  any non-NUL scalar. Library names are portable ASCII.
+valid_link: (text: []u8, library: bool) -> (yes: bool) =
+    yes = false
+    mut named: bool = false
+    mut i: usize = 1
+    while i + 1 < lenof text do
+        leading: bool = i == 1
+        mut c: usize = usize(text[i])
+        if c == 92 then
+            inc i
+            c = usize(text[i])
+            if c == 120 or c == 117 then
+                mut first: usize = i + 1
+                if c == 120 then
+                    i = i + 2
+                else
+                    inc first
+                    i = first
+                    while text[i] <> 125 do
+                        inc i
+                    end while
+                end if
+                mut limit: usize = i
+                if c == 120 then
+                    inc limit
+                end if
+                decoded: value = digits(text[first..<limit], 16, false)
+                c = decoded.magnitude
+            else
+                return when library
+            end if
+        end if
+        return when c == 0
+        if library then
+            return when c == 45 and leading
+            alpha: bool = (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
+            return when not alpha and (c < 48 or c > 57) and c <> 95 and c <> 45 and c <> 46
+        end if
+        named = named or c <> 46
+        inc i
+    end while
+    yes = i > 1 and (not library or named)
+end valid_link

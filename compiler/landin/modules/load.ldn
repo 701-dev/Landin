@@ -1,0 +1,64 @@
+import compiler/landin/parser
+import compiler/landin/scanner
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/locations
+import core/text/scanning
+
+public invalid_source: atom
+
+public workspace: type = struct
+    tokens: []mut scanner.token
+    spaces: []mut scanner.space
+    faults: []mut scanner.fault
+    layout: []mut parser.line_fact
+    declarations: []mut usize
+    issues: []mut parser.report
+    path: []mut u8
+end workspace
+
+--  This stage accepts complete syntax trees. A scanner or parser refusal
+--  stops the load before any of the module's imports can be followed.
+public parse_source: (item: sources.snapshot, names: scanning.table, store: syntax.forest, count: usize, work: workspace) -> none ! syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | invalid_source =
+    stream: scanner.stream = try scanner.scan(item, names, work.tokens, work.spaces, work.faults)
+    fail invalid_source when stream.faults <> 0
+    seq: []scanner.token = work.tokens[0..<stream.tokens]
+    try parser.layout(seq, work.spaces[0..<stream.spaces], work.layout)
+    fresh: syntax.tree = try syntax.start_tree(store, count, stream.source, lenof item.text)
+    imports: parser.parsed = try parser.prelude(seq, work.layout, names, store, fresh, work.declarations, work.issues)
+    parsed: parser.parsed = try parser.headers(seq, work.layout, names, [], store, imports, work.declarations, work.issues)
+    fail invalid_source when parsed.position.reports <> 0
+    _ = try syntax.publish(store, count, parsed.built)
+end parse_source
+
+--  Host snapshots may be in any order. Keep the underlying bytes and
+--  line starts and assign source ids only as directories are reached.
+--  On exhaustion discard the counts and retry from the same host.
+public load: (fs: host, r: request, work: workspace) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | invalid_source =
+    g: graph = r.g
+    try start(fs, g)
+    mut owner: usize = 1
+    while owner <= g.used[0].units do
+        first: usize = g.used[0].files
+        try list_sources(fs, r.names, g, owner)
+        mut i: usize = first
+        while i < g.used[0].files do
+            mut f: file = g.files[i]
+            original: sources.snapshot = try sources.get(fs.slots, r.bytes, fs.lines, lenof fs.slots, f.snapshot)
+            record_at: sources.record = fs.slots[f.snapshot - 1]
+            f.first = record_at.text_at
+            f.limit = record_at.text_end
+            g.files[i] = f
+            snap: sources.snapshot = (id: i + 1, name: original.name, text: original.text, starts: original.starts)
+            try parse_source(snap, r.names, r.store, i, work)
+            inc i
+        end while
+        return when g.used[0].errors <> 0
+        i = first
+        while i < g.used[0].files do
+            try discover(fs, r.names, r.facts, g, r.store, r.store.trees[i], work.path)
+            inc i
+        end while
+        inc owner
+    end while
+end load

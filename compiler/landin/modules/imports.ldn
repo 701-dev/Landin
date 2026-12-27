@@ -95,7 +95,7 @@ select_unit: (fs: host, names: scanning.table, g: graph, source: usize, item: sy
     end if
 end select_unit
 
-public discover: (fs: host, names: scanning.table, facts: target, g: graph, store: syntax.forest, t: syntax.tree, space: []mut u8) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
+discover: (fs: host, names: scanning.table, facts: target, g: graph, store: syntax.forest, t: syntax.tree, space: []mut u8) -> none ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     fail syntax.no_room when t.start + t.nodes > lenof g.nodes
     mut i: usize = 0
     empty: state = zeroed
