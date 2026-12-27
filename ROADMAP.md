@@ -3552,7 +3552,7 @@ batch 84's lean push gate passed in run `52003097272`.
 
 ### R32.25 — Wave 2 of the prose overhaul: the tour
 
-Status: planned
+Status: active
 Depends on: none
 
 Alongside `R36.20` to `R37.10`. The surface is `tour.md`, read top to
