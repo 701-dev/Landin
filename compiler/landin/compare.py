@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+import vocabulary
+
 HERE = Path("compiler/landin")
 TESTS = Path("compiler/tests")
 FIXTURES = TESTS / "fixtures"
@@ -67,6 +69,7 @@ def batches():
         b"Repeat new_name repeat name_0 name_1499",
     )]
     yield [(b"lex", data) for data in (
+        b"a[0250] [0260] x: [0280]u8 = zeroed",
         b"v = 4 >> 1 << 3 >>= <<= += -= *= /= %= &= |= ^= +%= -%= *%=",
         b"& | ^ : := , . = == > >= [ ( < <= <> - -> -% % + +% ] ) / * *% ~ _ ! ... .. ..<",
         b"addr alignof and any atom begin break continue dec defer do else elsif end "
@@ -98,6 +101,8 @@ def run(command, path, data=b"", status=0):
 
 
 def compare(refine, reference, output):
+    if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
+        raise ValueError("stale scanner vocabulary, run python3 compiler/landin/vocabulary.py")
     output.mkdir()
     programs = {}
     for arch, target in [("x86_64", "x86-64"), ("arm64", "arm64")]:
