@@ -1,0 +1,32 @@
+pair: type = struct
+    first: u128
+    second: i128
+end pair
+
+packet: type = struct
+    tag: u8
+    payload: pair
+    tail: u16
+end packet
+
+copy: (source: packet) -> (dest: packet) =
+    dest = source
+end copy
+
+public main: () -> (code: i32) =
+    mut original: packet = zeroed
+    original.tag = 7
+    original.payload.first = 18446744073709551619
+    original.payload.second = -36893488147419103237
+    original.tail = 999
+    saved: packet = copy(original)
+    mut target: pair = zeroed
+    target = saved.payload
+    original.payload = zeroed
+    code = 1
+    if saved.tag == 7 and saved.tail == 999 and
+       target.first == 18446744073709551619 and
+       target.second == -36893488147419103237 then
+        code = 42
+    end if
+end main

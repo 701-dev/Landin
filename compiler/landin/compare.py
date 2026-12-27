@@ -1,4 +1,4 @@
-"""Compare sources, tokens, syntax trees, diagnostics, projects and name resolution from the repository root on Linux x86-64."""
+"""Compare sources, tokens, syntax trees, diagnostics, projects, resolution and checked declarations from the repository root on Linux x86-64."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -7,6 +7,7 @@ import resource
 import subprocess
 import sys
 
+import type_cases
 import vocabulary
 
 HERE = Path("compiler/landin")
@@ -1196,7 +1197,41 @@ def compare_projects(reference, programs, output):
           "nodes", nodes, "inactive", inactive, "reports", issues, digest.hexdigest())
 
 
-def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False):
+def compare_types(reference, programs, output):
+    digest = hashlib.sha256()
+    accepted = rejected = reports = differences = 0
+    for name, group in type_cases.cases():
+        answers = []
+        for width, header in ((64, 65526), (32, 65525)):
+            key = f"types-{name}-{width}"
+            data = header.to_bytes(2, "big") + frame(group)
+            (output / f"{key}.in").write_bytes(data)
+            expected = run([reference], output / f"{key}.ada", data)
+            lines = expected.splitlines()
+            issues = int(lines[0])
+            if issues:
+                if len(lines) != issues + 1:
+                    raise ValueError(f"{key}: incomplete refusal")
+                rejected += 1
+                reports += issues
+            else:
+                if len(lines) < 2:
+                    raise ValueError(f"{key}: no declarations")
+                accepted += 1
+            for tag, command in programs.items():
+                path = output / f"{key}.{tag}"
+                if run(command, path, data) != expected:
+                    raise ValueError(f"{path} differs from {key}.ada")
+            answers.append(expected)
+            digest.update(expected)
+        differences += answers[0] != answers[1]
+    if not accepted or not rejected or not differences:
+        raise ValueError("need successful, refused and target-dependent type checks")
+    print("declarations", accepted, "accepted", rejected, "rejected", reports,
+          "reports", differences, "target differences", digest.hexdigest(), flush=True)
+
+
+def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False):
     if vocabulary.REMOVED.read_text() != vocabulary.members():
         raise ValueError("stale removed members, run python3 compiler/landin/vocabulary.py")
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
@@ -1223,6 +1258,10 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                        check=True, timeout=120)
         programs[arch] = [binary] if arch == "x86_64" else ["qemu-aarch64", binary]
 
+    if not (resolution_only or projects_only):
+        compare_types(reference, programs, output)
+    if types_only:
+        return
     if not resolution_only:
         compare_projects(reference, programs, output)
     if projects_only:
@@ -1330,5 +1369,6 @@ if __name__ == "__main__":
     mode.add_argument("--resolution-only", action="store_true")
     mode.add_argument("--projects-only", action="store_true")
     mode.add_argument("--semantics-only", action="store_true")
+    mode.add_argument("--types-only", action="store_true")
     args = parser.parse_args()
-    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only)
+    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only)
