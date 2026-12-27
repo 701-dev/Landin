@@ -577,3 +577,180 @@ end r
     yield "extent-alias", group("t: type = (p: [sizeof u]u8) -> none\nu: type = [65536][65536]u8")
     yield "extent-invalid", group("t: type = ptr [18446744073709551616]u8")
     yield "extent-negative", group("t: type = ptr [0 - 1]u8")
+
+
+    # A module initializer can be wider than a count. Keep the range
+    # diagnostic at the use, even when later queries demand the layout.
+    for name, value in (("last", "18446744073709551615"),
+                        ("next", "18446744073709551616"),
+                        ("computed", "18446744073709551615 + 1")):
+        yield "bound-direct-" + name, group(f"t: type = ptr [{value}]u8")
+        yield "bound-named-" + name, group(f"k: u128 = {value}\nt: type = ptr [k]u8")
+        yield "bound-record-" + name, group(f"""
+k: u128 = {value}
+q: type = struct
+    f: [k]u8
+    g: u8
+end q
+n: usize = offsetof q.g
+""")
+    yield "reader-ov26", group("""
+a: u64 = 18446744073709551615 + 1
+c: u64 = a / 0
+""")
+    yield "reader-di7", group("""
+d: type = distinct i8
+a: d = d(-3402823669209384634633746074317682114550)
+c: d = a
+e: i8 = i8(c)
+""")
+    yield "reader-di13", group("""
+d: type = distinct bool
+a: d = d(18446744073709551615 + 1 > 0)
+c: d = a
+e: bool = bool(c)
+""")
+    yield "reader-di16", group("""
+d: type = distinct u8
+e: type = distinct u16
+a: d = d(200 + 100)
+c: e = e(u16(u8(a)))
+""")
+    yield "reader-ct9", group("""
+a: u128 = 18446744073709551616
+v: [a - 18446744073709551615]u8
+""")
+    yield "reader-ct10", group("""
+a: u128 = 18446744073709551616
+b: u64 = 3
+v: [b]u8
+w: [a / a]u8
+""")
+    yield "reader-ct21", group("""
+a: i128 = 170141183460469231731687303715884105727
+v: [a + 1]u8
+w: [a - a + 1]u8
+""")
+    yield "reader-ct22", group("""
+a: u128 = 340282366920938463463374607431768211455
+v: [a + 1]u8
+""")
+    yield "reader-pe1", group("""
+f: (p: t) -> none =
+end f
+s: type = struct
+    x: t
+end s
+t: type = [sizeof s]u8
+""")
+    yield "reader-pq2", group("""
+s: type = struct
+    x: t
+end s
+t: type = [sizeof s + sizeof w]u8
+w: type = struct
+    y: t
+end w
+""")
+    yield "reader-pq3", group("""
+s: type = struct
+    x: t
+end s
+w: type = struct
+    y: t
+end w
+t: type = [sizeof s + sizeof w]u8
+""")
+    yield "reader-pq4", group("""
+w: type = struct
+    y: t
+end w
+t: type = [sizeof s + sizeof w]u8
+s: type = struct
+    x: t
+end s
+""")
+    yield "reader-pq5", group("""
+w: type = struct
+    y: t
+end w
+s: type = struct
+    x: t
+end s
+t: type = [sizeof s + sizeof w]u8
+""")
+    yield "reader-pz4", group("""
+r: type = struct
+    a: t
+    b: s
+end r
+t: type = [sizeof s]u8
+s: type = struct
+    x: t
+end s
+""")
+    yield "reader-pz5", group("""
+r: type = struct
+    a: t
+    b: s
+end r
+s: type = struct
+    x: t
+end s
+t: type = [sizeof s]u8
+""")
+    yield "reader-dn0", group("""
+d: type = distinct u8
+a: d = d(200 + 100)
+c: u16 = u16(u8(a))
+""")
+    yield "reader-dn3", group("""
+d: type = distinct u8
+e: type = distinct u16
+a: d = d(200 + 100)
+b: u8 = u8(a)
+c: e = e(u16(b))
+""")
+    yield "reader-dn11", group("""
+d: type = distinct bool
+a: d = d(18446744073709551615 + 1 > 0)
+e: bool = bool(a)
+""")
+    yield "reader-dn14", group("""
+a: u64 = 18446744073709551615 + 1
+c: u64 = a % 0
+""")
+    yield "reader-mo3", group("""
+u: type = ptr t
+s: type = struct
+    x: t
+end s
+t: type = [sizeof s]u8
+""")
+    yield "reader-mo5", group("""
+r: type = struct
+    a: ptr t
+end r
+s: type = struct
+    x: t
+end s
+t: type = [sizeof s]u8
+""")
+    yield "reader-mo6", group("""
+r: type = struct
+    a: t
+end r
+s: type = struct
+    x: t
+end s
+t: type = [sizeof s]u8
+""")
+    yield "reader-mo7", group("""
+r: type = struct
+    a: t
+end r
+t: type = [sizeof s]u8
+s: type = struct
+    x: t
+end s
+""")

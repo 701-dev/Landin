@@ -201,6 +201,27 @@ start_layout: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         end if
     elsif k == syntax.k_array_type then
         try start_layout(w, child(w, key, 2))
+    elsif k == syntax.k_function_declaration or k == syntax.k_function_type or k == syntax.k_pointer_type or k == syntax.k_slice_type or k == syntax.k_parameter or k == syntax.k_named_return or k == syntax.k_return_list then
+        --  Even a signature or referent can demand an alias count
+        --  before the declaration walk reaches the measured record.
+        mut i: usize = 1
+        while i <= w.store.items[key - 1].slots do
+            if k <> syntax.k_function_declaration or i <> 3 then
+                part: usize = child(w, key, i)
+                if part <> 0 then
+                    index: usize = w.meanings[part - 1].bound
+                    if index == 0 or w.declarations[index - 1].sort <> 2 then
+                        try start_layout(w, part)
+                    else
+                        alias: usize = declared(w, index)
+                        if w.store.items[child(w, alias, 1) - 1].kind == syntax.k_array_type then
+                            try start_layout(w, alias)
+                        end if
+                    end if
+                end if
+            end if
+            inc i
+        end while
     elsif k == syntax.k_binding then
         try start_layout(w, child(w, key, 1))
     end if

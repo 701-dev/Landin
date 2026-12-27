@@ -89,7 +89,12 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
                 if v.kind == integer and v.magnitude > narrow and not fits(v, kind, usize(w.rows[id].size) * 8) then
                     v = zeroed
                 end if
-                if via == 0 and v.kind == not_fixed then
+                --  Fixed expressions have a 64-bit magnitude at each
+                --  operand, even when a wider binding supplied it.
+                if via == 0 and v.kind == integer and v.magnitude > narrow then
+                    try report(w, 300, key, 0, true, false)
+                    v = zeroed
+                elsif via == 0 and v.kind == not_fixed then
                     try report(w, 305, key, 0, false, false)
                     v = zeroed
                 end if

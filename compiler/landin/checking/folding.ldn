@@ -62,7 +62,7 @@ constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsuppor
         --  when a literal already has the primary diagnostic. An
         --  image copy just carries the same failure to the next read.
         r.outside = 1
-        if not invalid and not copy_binding(w, key) then
+        if not invalid and w.rows[init].invalid == 0 and not copy_binding(w, key) then
             mut site: usize = init
             if w.rows[id].kind == nominal and w.store.items[init - 1].kind == syntax.k_call then
                 site = child(w, init, 2)
@@ -82,7 +82,7 @@ constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsuppor
         if w.store.items[init - 1].kind == syntax.k_call and base_kind(w, try conversion(w, init)) <> kind then
             try report(w, 301, init, key, false, false)
             v = zeroed
-        elsif not fits(v, kind, usize(w.rows[id].size) * 8) then
+        elsif w.rows[id].kind <> nominal and not fits(v, kind, usize(w.rows[id].size) * 8) then
             try report(w, 300, range_site(w, init), 0, false, false)
         end if
     end if
@@ -236,7 +236,7 @@ read_digits: (w: table, key: usize, maximum: u128) -> (v: value) =
 end read_digits
 
 evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | unsupported =
-    v = try evaluate_part(w, key, kind, true)
+    v = try evaluate_part(w, key, kind, true, true)
 end evaluate
 
 --  Like Check_Operands, visit the syntax under an initializer's
@@ -269,7 +269,7 @@ end measured_operands
 --  A skipped Boolean operand still has static checks, including
 --  division by zero. Reading another Boolean there would create a
 --  dependency that the short-circuit fold never enters.
-evaluate_part: (w: table, key: usize, kind: usize, needed: bool) -> (v: value) ! syntax.no_room | unsupported =
+evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> (v: value) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     k: usize = item.kind
     mut maximum: u128 = narrow
@@ -331,22 +331,38 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool) -> (v: value) !
         if carrier_kind == 0 then
             carrier_kind = target
         end if
-        v = try evaluate_part(w, operand, carrier_kind, needed)
+        v = try evaluate_part(w, operand, carrier_kind, needed, false)
         mut invalid: bool = false
         if v.kind <> bad_literal then
             invalid = try literal_errors(w, operand, true)
         end if
         if w.rows[id].kind == nominal then
-            if invalid and v.kind <> conversion_overflow then
+            if invalid and v.kind == arithmetic_overflow and w.store.items[operand - 1].kind <> syntax.k_integer_literal then
+                --  The image operand already has a literal error.
+                --  Its failed computation still reaches scalar reads.
+                mut refused: row = w.rows[key]
+                refused.invalid = 1
+                w.rows[key] = refused
+            elsif w.store.items[operand - 1].kind == syntax.k_name_reference and w.meanings[operand - 1].bound <> 0 and w.rows[w.rows[declared(w, w.meanings[operand - 1].bound)].identity].kind == nominal then
+            --  Unwrapping a distinct image is transparent to the fold.
+            --  The enclosing scalar image checks its own range.
+            return
+        elsif invalid and v.kind <> conversion_overflow then
                 v = positive(bad_literal, 0)
             elsif v.kind == integer and not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8) then
                 if literal(w, operand) then
                     try report(w, 300, range_site(w, operand), 0, false, false)
                     v = positive(bad_literal, 0)
                 else
-                    v = positive(arithmetic_overflow, 0)
+                    --  An image whose computed value is too large
+                    --  still supplies that value to a scalar reader.
+                    try report(w, 300, operand, 0, false, false)
                 end if
             end if
+        elsif w.store.items[operand - 1].kind == syntax.k_name_reference and w.meanings[operand - 1].bound <> 0 and w.rows[w.rows[declared(w, w.meanings[operand - 1].bound)].identity].kind == nominal then
+            --  Unwrapping a distinct image is transparent to the fold.
+            --  The enclosing scalar image checks its own range.
+            return
         elsif invalid and v.kind <> conversion_overflow then
             if v.kind == arithmetic_overflow or (v.kind == integer and not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8)) then
                 v = positive(conversion_overflow, 0)
@@ -371,7 +387,7 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool) -> (v: value) !
         return
     elsif k == syntax.k_negation or k == syntax.k_logical_not or k == syntax.k_complement then
         part: usize = child(w, key, 1)
-        v = try evaluate_part(w, part, kind, needed)
+        v = try evaluate_part(w, part, kind, needed, false)
         if k == syntax.k_negation and literal(w, key) and w.rows[part].outside <> 0 then
             mut entry: row = w.rows[key]
             entry.outside = 1
@@ -414,7 +430,7 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool) -> (v: value) !
                 context = 13
             end if
         end if
-        v = try evaluate_part(w, left, context, needed)
+        v = try evaluate_part(w, left, context, needed, false)
         logical: bool = k == syntax.k_logical_and or k == syntax.k_logical_or
         skip: bool = logical and (v.kind <> truth or (v.magnitude == 0) == (k == syntax.k_logical_and))
         if skip then
@@ -422,7 +438,7 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool) -> (v: value) !
             op.skip_right = 1
             w.rows[key] = op
         end if
-        mut b: value = try evaluate_part(w, right, context, needed and not skip)
+        mut b: value = try evaluate_part(w, right, context, needed and not skip, false)
         return when skip
         shift: bool = k == syntax.k_shift_left or k == syntax.k_shift_right
         if v.kind <> bad_literal and b.kind <> bad_literal then
@@ -434,7 +450,7 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool) -> (v: value) !
         --  diagnose a second time. A shift amount is a count even
         --  when its computed value exceeds the left operand's range.
         if b.kind == integer and (((k == syntax.k_divide or k == syntax.k_remainder) and b.magnitude == 0) or (shift and b.negative <> 0)) then
-            if not try literal_errors(w, right, false) then
+            if not (root and v.kind == arithmetic_overflow) and not try literal_errors(w, right, false) then
                 try report(w, 306, right, 0, false, false)
             end if
             b = zeroed
