@@ -12,3 +12,21 @@ end answer
 public broken: () -> (value: i32) =
     value = true
 end broken
+
+--  The only path from main to this provider is a call through the
+--  name of the type. The caller never mentions the concept.
+public counter: type = concept (t: type)
+    count: (self: t) -> (n: u32)
+end counter
+
+public box: type = struct
+    n: u32
+end box
+
+box_count: (self: box) -> (n: u32) = self.n end box_count
+
+box is counter (count: box_count)
+
+public make: (v: u32) -> (b: box) =
+    b = (n: v)
+end make

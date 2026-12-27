@@ -3,5 +3,8 @@
 import tally
 
 public main: () -> (code: i32) =
+    b: tally.box = tally.make(3)
+    code = 1
+    return when tally.box.count(b) <> 3
     code = tally.answer()
 end main
