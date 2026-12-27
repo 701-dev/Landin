@@ -578,7 +578,6 @@ end r
     yield "extent-invalid", group("t: type = ptr [18446744073709551616]u8")
     yield "extent-negative", group("t: type = ptr [0 - 1]u8")
 
-
     # A module initializer can be wider than a count. Keep the range
     # diagnostic at the use, even when later queries demand the layout.
     for name, value in (("last", "18446744073709551615"),
@@ -588,6 +587,15 @@ end r
         yield "bound-named-" + name, group(f"k: u128 = {value}\nt: type = ptr [k]u8")
         yield "bound-record-" + name, group(f"""
 k: u128 = {value}
+q: type = struct
+    f: [k]u8
+    g: u8
+end q
+n: usize = offsetof q.g
+""")
+    for kind in ("u64", "u128"):
+        yield "bound-intermediate-" + kind, group(f"""
+k: {kind} = (18446744073709551615 + 1) / 2
 q: type = struct
     f: [k]u8
     g: u8
