@@ -81,8 +81,9 @@ Apply the [target matrix](../../docs/capabilities.md) to each candidate:
 - Run Linux x86-64 and arm64 natively, Linux RV64 under QEMU, Darwin arm64
   natively and FreeBSD x86-64 and arm64 in guests. Preserve native compiler
   builds where available, debugger sessions and cross-host manifests.
-- Check Linux-produced Windows x86-64 and arm64 images on Windows, including
-  C peers, link variants, PDBs and debugger integration.
+- Run Linux-linked llvm-mingw images on Windows x86-64 and arm64. Also
+  link Linux-prepared inputs with `link.exe` on both Windows runners.
+  Preserve C peer, PDB and debugger checks.
 - Compare Cortex-M levels, RV32 and Xtensa images, size and stack limits,
   emulator results and physical board runs. Keep Cortex-M GDB coverage.
 - Run freestanding wasm32, wasm32-wasi and wasm32-browser through their
