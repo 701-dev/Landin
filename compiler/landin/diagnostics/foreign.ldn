@@ -1,0 +1,67 @@
+import compiler/landin/syntax
+import compiler/landin/scanner
+
+foreign_report: (d: detail) -> (n: usize) ! syntax.no_room =
+    k: usize = d.primary.kind
+    if k == scanner.star then
+        n = try describe(d, "Landin writes a pointer type as `ptr T`, not `*T`", "declared here", "[0430]: `ptr T` points at a `T` it may read, and `ptr mut T` at one it may also write", "", "write `ptr`", 1)
+        return
+    end if
+    if k == scanner.dot_dot then
+        n = try describe(d, "Landin writes `..` for a range that includes its end, not `..=`", "written after this", "[0360]: `first..last` includes `last`, and `first..<last` stops before it", "", "write `..`", 1)
+        return
+    end if
+    if k == scanner.ampersand then
+        n = try describe(d, "Landin writes `and`, not `&&`", "written after this", "[0340]: the logical operators are the words `and`, `or` and `not`; `&` and `|` are bitwise", "", "write `and`", 1)
+        return
+    end if
+    if k == scanner.bar then
+        n = try describe(d, "Landin writes `or`, not `||`", "written after this", "[0340]: the logical operators are the words `and`, `or` and `not`; `&` and `|` are bitwise", "", "write `or`", 1)
+        return
+    end if
+    if k == scanner.bang and d.following.kind == scanner.equal and d.following.first == d.primary.limit and d.issue.wanted == scanner.kw_do then
+        n = try describe(d, "Landin writes `<>` for inequality, not `!=`", "this loop", "[0350]: the comparisons are `==`, `<>`, `<`, `<=`, `>` and `>=`", "", "write `<>`", 1)
+        return
+    end if
+    if k == scanner.bang and d.following.kind == scanner.equal and d.following.first == d.primary.limit then
+        n = try describe(d, "Landin writes `<>` for inequality, not `!=`", "this branch", "[0350]: the comparisons are `==`, `<>`, `<`, `<=`, `>` and `>=`", "", "write `<>`", 1)
+        return
+    end if
+    if k == scanner.bang then
+        n = try describe(d, "Landin writes `not` for logical negation, not `!`", "required by this", "[0340]: `not condition` reverses a boolean condition; `!` declares a function's error channel, not negation", "", "write `not`", 1)
+        return
+    end if
+    if k == scanner.slash and d.following.kind == scanner.star then
+        n = try describe(d, "Landin writes `--( ... )--` for a block comment, not `/* ... */`", "", "[1780]: a block comment opens with `--(` and closes with `)--`; block comments nest", "", "", 0)
+        return
+    end if
+    if k == scanner.slash then
+        n = try describe(d, "Landin writes `--` for a line comment, not `//`", "", "[1780]: `--` comments out the rest of its line", "", "", 0)
+        return
+    end if
+    if k == scanner.plus then
+        n = try describe(d, "Landin writes `inc name` to add one, not `name++`", "", "[0400]: `inc` and `dec` are statements of their own, and there is no `++` or `--`", "", "write `inc %p`", 1)
+        return
+    end if
+    if is_word(d, "as") then
+        n = try describe(d, "Landin writes a conversion as its type applied to the value, `type(value)`, not with `as`", "", "[0310]: nothing converts on its own, and a conversion is a call of the type converted to, as in `u32(count)`", "", "", 0)
+        return
+    end if
+    if is_word(d, "elif") then
+        n = try describe(d, "Landin writes `elsif`, not `elif`, for another condition of an `if`", "", "[1810]: an `if` goes on with `elsif condition then` and ends with an optional `else` and `end if`", "", "write `elsif`", 1)
+        return
+    end if
+    if is_word(d, "elseif") then
+        n = try describe(d, "Landin writes `elsif`, not `elseif`, for another condition of an `if`", "", "[1810]: an `if` goes on with `elsif condition then` and ends with an optional `else` and `end if`", "", "write `elsif`", 1)
+        return
+    end if
+    if is_word(d, "fn") then
+        n = try describe(d, "Landin writes a function as `name: (parameters) -> (returns) =`, with no `fn`", "written before this", "[1800]: a function is its name, a colon, its signature and `=`, and its body closes with `end name`", "", "", 0)
+        return
+    end if
+    if d.issue.limit >= 2 and d.snap.text[d.issue.limit - 1] == 45 then
+        n = try describe(d, "Landin writes `dec name` to subtract one, not `name--`", "", "[0400]: `inc` and `dec` are statements of their own, and there is no `++` or `--`", "", "write `dec %p`", 1)
+        return
+    end if
+    n = try describe(d, "Landin writes `inc name` to add one, not `name++`", "", "[0400]: `inc` and `dec` are statements of their own, and there is no `++` or `--`", "", "write `inc %p`", 1)
+end foreign_report

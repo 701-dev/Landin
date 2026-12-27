@@ -40,16 +40,16 @@ variant_part: (p: header_state, part: scanner.token) -> (id: usize) ! syntax.no_
     mark: usize = p.top[0]
     step(p)
     if peek(p, 0) == scanner.kw_end then
-        try complain(p, 101, current(p), part)
+        try complain(p, at_variant_empty, 101, current(p), part)
     end if
     while peek(p, 0) == scanner.identifier do
         at: scanner.token = try declared_name(p)
         payload: usize = p.top[0]
         if peek(p, 0) == scanner.colon or peek(p, 0) == scanner.left_paren then
-            _ = try expect(p, scanner.colon, at)
-            if try expect(p, scanner.left_paren, at) then
+            _ = try expect(p, at_case_colon, scanner.colon, at)
+            if try expect(p, at_payload_open, scanner.left_paren, at) then
                 if peek(p, 0) == scanner.right_paren then
-                    try complain(p, 101, current(p), at)
+                    try complain(p, at_payload_empty, 101, current(p), at)
                 end if
                 while peek(p, 0) == scanner.identifier do
                     try name_group(p, syntax.k_field, false, 0)
@@ -57,7 +57,7 @@ variant_part: (p: header_state, part: scanner.token) -> (id: usize) ! syntax.no_
                         break
                     end if
                 end while
-                _ = try expect(p, scanner.right_paren, at)
+                _ = try expect(p, at_payload_close, scanner.right_paren, at)
             end if
         end if
         try push_id(p, try finish_node(p, payload, at, header_node(syntax.k_variant_case, at)))
@@ -65,16 +65,16 @@ variant_part: (p: header_state, part: scanner.token) -> (id: usize) ! syntax.no_
             break
         end if
         if peek(p, 0) <> scanner.identifier then
-            try complain(p, 100, current(p), at)
+            try complain(p, at_case_after_bar, 100, current(p), at)
         end if
     end while
     mut closed: bool = false
-    if try expect(p, scanner.kw_end, part) then
+    if try expect(p, at_variant_end, scanner.kw_end, part) then
         if peek(p, 0) <> scanner.identifier then
-            try complain(p, 100, current(p), part)
+            try complain(p, at_variant_name, 100, current(p), part)
         else
             if p.seq[p.c[0].index].name <> part.name then
-                try complain(p, 109, current(p), part)
+                try complain(p, at_variant_repeat, 109, current(p), part)
             end if
             step(p)
             closed = true
@@ -116,24 +116,24 @@ record_body: (p: header_state, owner: scanner.token, policy: usize, bits: usize)
                 break
             end if
             if not field_ahead(p) then
-                try complain(p, 100, current(p), opened)
+                try complain(p, at_field_after_comma, 100, current(p), opened)
             end if
         end if
     end while
     if p.top[0] == mark then
-        try complain(p, 101, current(p), owner)
+        try complain(p, at_empty_struct, 101, current(p), owner)
     end if
     if compact then
-        try close_list(p, opened)
-        try complain(p, 696, opened, owner)
-    elsif try expect(p, scanner.kw_end, opened) then
+        try close_list(p, at_annotation_close, opened)
+        try complain(p, at_short_struct, 696, opened, owner)
+    elsif try expect(p, at_struct_end, scanner.kw_end, opened) then
         if peek(p, 0) == scanner.identifier and (p.seq[p.c[0].index].name == owner.name or peek(p, 1) <> scanner.colon) then
             if p.seq[p.c[0].index].name <> owner.name then
-                try complain(p, 109, current(p), owner)
+                try complain(p, at_struct_repeat, 109, current(p), owner)
             end if
             step(p)
         elsif (peek(p, 0) == scanner.kw_struct or peek(p, 0) == scanner.kw_type) and p.facts[p.c[0].index].starts == 0 then
-            try complain(p, 103, current(p), owner)
+            try complain(p, at_struct_word, 103, current(p), owner)
             step(p)
         end if
     end if
@@ -153,9 +153,9 @@ layout_body: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_
     elsif try word_is(p, "optimal") then
         mut removed: scanner.token = opened
         removed.limit = p.seq[p.c[0].index].limit
-        try complain(p, 696, removed, opened)
+        try complain(p, at_optimal_layout, 696, removed, opened)
     else
-        try complain(p, 103, current(p), opened)
+        try complain(p, at_layout, 103, current(p), opened)
     end if
     _ = take(p, scanner.identifier)
     if take(p, scanner.comma) then
@@ -163,21 +163,21 @@ layout_body: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_
             if try word_is(p, "packed") then
                 policy = 3
             else
-                try complain(p, 103, current(p), opened)
+                try complain(p, at_c_packed, 103, current(p), opened)
             end if
         else
             bits = try packed_width(p)
             if not carrier(bits) then
-                try complain(p, 101, current(p), opened)
+                try complain(p, at_carrier, 101, current(p), opened)
             end if
         end if
         _ = take(p, scanner.identifier)
     end if
-    _ = try expect(p, scanner.right_paren, opened)
+    _ = try expect(p, at_layout_close, scanner.right_paren, opened)
     if peek(p, 0) == scanner.kw_struct or (peek(p, 0) == scanner.left_paren and not signature_ahead(p)) then
         id = try record_body(p, owner, policy, bits)
     else
-        try complain(p, 101, current(p), owner)
+        try complain(p, at_layout_body, 101, current(p), owner)
         id = try emit_leaf(p, syntax.k_error_type, current(p))
     end if
 end layout_body
@@ -193,7 +193,7 @@ concept_body: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no
         mut more: bool = true
         while more do
             if peek(p, 0) <> scanner.identifier then
-                try complain(p, 100, current(p), at)
+                try complain(p, at_concept_parent, 100, current(p), at)
                 break
             end if
             try push_id(p, try qualified(p, syntax.k_concept_reference))
@@ -214,12 +214,18 @@ concept_body: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no
     if take(p, scanner.kw_end) then
         if peek(p, 0) == scanner.identifier then
             if p.seq[p.c[0].index].name <> owner.name then
-                try complain(p, 109, current(p), at)
+                before: usize = p.c[0].reports
+                try complain(p, at_concept_repeat, 109, current(p), at)
+                if p.c[0].reports > before then
+                    mut issue: report = p.issues[before]
+                    issue.opener = owner.first
+                    p.issues[before] = issue
+                end if
             end if
             step(p)
         end if
     else
-        try complain(p, 104, gap(p), at)
+        try complain(p, at_concept_end, 104, gap(p), at)
     end if
     id = try finish_node(p, mark, at, header_node(syntax.k_concept_body, at))
 end concept_body
@@ -237,7 +243,7 @@ encoded_union: (p: header_state, owner: scanner.token, bits: usize) -> (id: usiz
     mut more: bool = true
     while more do
         try push_id(p, try type_atom(p, owner))
-        if not try expect(p, scanner.equal, opened) then
+        if not try expect(p, at_encoded_equal, scanner.equal, opened) then
             break
         end if
         before: usize = p.c[0].index
@@ -247,7 +253,7 @@ encoded_union: (p: header_state, owner: scanner.token, bits: usize) -> (id: usiz
         end if
         more = take(p, scanner.bar)
     end while
-    if not try expect(p, scanner.right_paren, opened) then
+    if not try expect(p, at_encoded_close, scanner.right_paren, opened) then
         resync_list(p)
     end if
     id = try finish_node(p, mark, opened, item)
@@ -264,7 +270,7 @@ type_declaration: (p: header_state, start: scanner.token, owner: scanner.token, 
     end if
     if not closed then
         p.stack[mark] = try emit_leaf(p, syntax.k_error_type, gap(p))
-    elsif try expect(p, scanner.equal, owner) then
+    elsif try expect(p, at_type_equal, scanner.equal, owner) then
         at: scanner.token = current(p)
         concept_word: bool = try word_is(p, "concept")
         layout_word: bool = try word_is(p, "layout")
@@ -286,7 +292,7 @@ type_declaration: (p: header_state, start: scanner.token, owner: scanner.token, 
             step(p)
             base: usize = p.top[0]
             try push_id(p, try type_atom(p, owner))
-            try refuse_union(p, owner)
+            try refuse_union(p, at_union_alias, owner)
             body = try finish_node(p, base, at, header_node(syntax.k_distinct_body, at))
         else
             body = try declared_type(p, owner, true)
@@ -299,7 +305,7 @@ type_declaration: (p: header_state, start: scanner.token, owner: scanner.token, 
                     _ = try expression(p)
                 end if
                 bounds.limit = after_previous(p.seq, p.c[0])
-                try complain(p, 696, bounds, owner)
+                try complain(p, at_range, 696, bounds, owner)
             elsif p.c[0].refused_type <> 0 then
                 resync_header(p)
             end if
@@ -325,7 +331,7 @@ end through_ahead
 conformance: (p: header_state, start: scanner.token, exported: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
     mark: usize = p.top[0]
     if exported <> 0 then
-        try complain(p, 103, start, current(p))
+        try complain(p, at_public_conformance, 103, start, current(p))
     end if
     try push_id(p, 0)
     try push_id(p, 0)
@@ -335,7 +341,7 @@ conformance: (p: header_state, start: scanner.token, exported: usize) -> (id: us
     end if
     if closed then
         p.stack[mark] = try type_atom(p, start)
-        try refuse_union(p, start)
+        try refuse_union(p, at_union_target, start)
     else
         p.stack[mark] = try emit_leaf(p, syntax.k_error_type, gap(p))
     end if
@@ -344,21 +350,21 @@ conformance: (p: header_state, start: scanner.token, exported: usize) -> (id: us
         if peek(p, 0) == scanner.identifier then
             p.stack[mark + 1] = try qualified(p, syntax.k_concept_reference)
         else
-            try complain(p, 100, current(p), start)
+            try complain(p, at_concept_name, 100, current(p), start)
             p.stack[mark + 1] = try emit_leaf(p, syntax.k_concept_reference, gap(p))
         end if
     else
         --  Lookahead can have seen the "is" of a later declaration.
         --  Keep the type already parsed and leave that declaration
         --  in place for the next turn of the program loop.
-        try complain(p, 103, gap(p), start)
+        try complain(p, at_conformance_is, 103, gap(p), start)
         p.stack[mark + 1] = try emit_leaf(p, syntax.k_concept_reference, gap(p))
     end if
-    if not try through_ahead(p) and try expect(p, scanner.left_paren, start) then
+    if not try through_ahead(p) and try expect(p, at_entries_open, scanner.left_paren, start) then
         while peek(p, 0) <> scanner.right_paren and peek(p, 0) <> scanner.end_of_input do
             at: scanner.token = try declared_name(p)
             base: usize = p.top[0]
-            if try expect(p, scanner.colon, at) then
+            if try expect(p, at_entry_colon, scanner.colon, at) then
                 try push_id(p, try argument_rhs(p))
             else
                 try push_id(p, try emit_leaf(p, syntax.k_error_expression, gap(p)))
@@ -368,7 +374,7 @@ conformance: (p: header_state, start: scanner.token, exported: usize) -> (id: us
                 break
             end if
         end while
-        if not try expect(p, scanner.right_paren, start) then
+        if not try expect(p, at_entries_close, scanner.right_paren, start) then
             resync_header(p)
         end if
     end if
@@ -379,7 +385,7 @@ conformance: (p: header_state, start: scanner.token, exported: usize) -> (id: us
             field: scanner.token = try declared_name(p)
             try push_id(p, try finish_node(p, p.top[0], through_at, header_node(syntax.k_conformance_field, field)))
         else
-            try complain(p, 100, current(p), through_at)
+            try complain(p, at_through_field, 100, current(p), through_at)
         end if
     end if
     id = try finish_node(p, mark, start, header_node(syntax.k_conformance_declaration, start))
@@ -394,7 +400,7 @@ link_attributes: (p: header_state) -> (item: syntax.node) ! syntax.no_room | sca
     step(p)
     step(p)
     if peek(p, 0) == scanner.right_paren then
-        try complain(p, 103, current(p), opened)
+        try complain(p, at_empty_link, 103, current(p), opened)
     end if
     while peek(p, 0) == scanner.identifier do
         keep: bool = try word_is(p, "keep")
@@ -417,14 +423,14 @@ link_attributes: (p: header_state) -> (item: syntax.node) ! syntax.no_room | sca
             duplicate = item.boot <> 0
             item.boot = 1
         else
-            if not try expect(p, scanner.colon, opened) then
+            if not try expect(p, at_link_colon, scanner.colon, opened) then
                 break
             end if
             value: scanner.token = current(p)
             if ((section or region or symbol) and value.kind == scanner.text_literal) or ((align or vector) and value.kind == scanner.integer_literal) then
                 step(p)
             else
-                try complain(p, 103, value, opened)
+                try complain(p, at_link_value, 103, value, opened)
                 break
             end if
             if section then
@@ -450,13 +456,13 @@ link_attributes: (p: header_state) -> (item: syntax.node) ! syntax.no_room | sca
             end if
         end if
         if duplicate then
-            try complain(p, 103, current(p), opened)
+            try complain(p, at_repeated_link, 103, current(p), opened)
         end if
         if not take(p, scanner.comma) then
             break
         end if
     end while
-    try close_list(p, opened)
+    try close_list(p, at_annotation_close, opened)
 end link_attributes
 
 external_routine: (p: header_state, start: scanner.token, visibility: usize) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
@@ -485,20 +491,20 @@ external_routine: (p: header_state, start: scanner.token, visibility: usize) -> 
         if try word_is(p, "symbol") then
             step(p)
         else
-            try complain(p, 103, current(p), opened)
+            try complain(p, at_link_label, 103, current(p), opened)
         end if
-        if try expect(p, scanner.colon, opened) then
+        if try expect(p, at_symbol_colon, scanner.colon, opened) then
             if peek(p, 0) == scanner.text_literal then
                 symbol = current(p)
                 step(p)
             else
-                try complain(p, 103, current(p), opened)
+                try complain(p, at_symbol_text, 103, current(p), opened)
             end if
         end if
-        _ = try expect(p, scanner.right_paren, opened)
+        _ = try expect(p, at_link_close, scanner.right_paren, opened)
     end if
     owner: scanner.token = try declared_name(p)
-    if not try expect(p, scanner.colon, owner) then
+    if not try expect(p, at_signature_colon, scanner.colon, owner) then
         resync_header(p)
         id = try finish_node(p, p.top[0], start, header_node(syntax.k_error_declaration, owner))
         return
@@ -529,7 +535,7 @@ external_routine: (p: header_state, start: scanner.token, visibility: usize) -> 
     end if
     id = try signature(p, item, begin_at, owner)
     if duplicate then
-        try complain(p, 103, current(p), prefix)
+        try complain(p, at_duplicate_link, 103, current(p), prefix)
     end if
 end external_routine
 
@@ -543,12 +549,12 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
     option_word: bool = try word_is(p, "option")
     if peek(p, 0) == scanner.kw_import then
         if exported <> 0 then
-            try complain(p, 103, start, current(p))
+            try complain(p, at_public_import, 103, start, current(p))
         end if
         id = try late_import(p)
     elsif peek(p, 0) == scanner.kw_fixed then
         if exported <> 0 then
-            try complain(p, 103, start, current(p))
+            try complain(p, at_public_fixed, 103, start, current(p))
         end if
         id = try fixed_selection(p)
     elsif peek(p, 1) == scanner.dot and try directive_name(p, 0) then
@@ -560,15 +566,15 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
         if peek(p, 0) == scanner.left_paren then
             called = try call_value(p, first, callee, true, false)
         else
-            try complain(p, 103, gap(p), at)
+            try complain(p, at_call_open, 103, gap(p), at)
             try push_id(p, callee)
             called = try finish_node(p, mark, at, header_node(syntax.k_error_expression, at))
         end if
         call: syntax.node = try syntax.element(p.store, p.tree[0], called)
         if call.kind == syntax.k_labeled_application then
-            try complain(p, 103, at, at)
+            try complain(p, at_positional_tool, 103, at, at)
         elsif exported <> 0 then
-            try complain(p, 103, start, at)
+            try complain(p, at_public_tool, 103, start, at)
         end if
         try push_id(p, called)
         id = try finish_node(p, mark, at, header_node(syntax.k_tool_directive, at))
@@ -612,19 +618,19 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
                 end while
                 step(p)
                 step(p)
-                try complain(p, 696, later, owner)
+                try complain(p, at_shared_atom, 696, later, owner)
                 mut head: syntax.node = header_node(syntax.k_atom_declaration, owner)
                 head.exported = exported
                 id = try finish_node(p, base, start, head)
                 return
             end if
-            try complain(p, 10, owner, owner)
+            try complain(p, at_shared_declaration, 10, owner, owner)
         end if
         step(p)
         if take(p, scanner.kw_type) then
             id = try type_declaration(p, start, owner, exported)
         elsif try word_is(p, "concept") then
-            try complain(p, 101, current(p), owner)
+            try complain(p, at_concept_type, 101, current(p), owner)
             mark: usize = p.top[0]
             try push_id(p, try concept_body(p, owner))
             mut concept_item: syntax.node = header_node(syntax.k_concept_declaration, owner)

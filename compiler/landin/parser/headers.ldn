@@ -73,9 +73,9 @@ public nested_case: usize = 206
 public hold_exit: usize = 207
 public stray_else: usize = 208
 
-specific: (p: header_state, code: usize, at: scanner.token, owner: scanner.token, reason: usize) -> none ! syntax.no_room =
+specific: (p: header_state, site: usize, code: usize, at: scanner.token, owner: scanner.token, reason: usize) -> none ! syntax.no_room =
     before: usize = p.c[0].reports
-    try complain(p, code, at, owner)
+    try complain(p, site, code, at, owner)
     if p.c[0].reports > before then
         mut issue: report = p.issues[before]
         issue.reason = reason
@@ -83,7 +83,7 @@ specific: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
     end if
 end specific
 
-complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token) -> none ! syntax.no_room =
+complain: (p: header_state, site: usize, code: usize, at: scanner.token, owner: scanner.token) -> none ! syntax.no_room =
     mut c: cursor = p.c[0]
     return when c.lexical_issue <> 0 and c.owner <> 0
     return when c.refused <> 0 or (c.reports > p.prior[0] and (code <> 104 or c.owner <> 0))
@@ -91,7 +91,16 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
     --  enclosing production can still report a missing operand or
     --  delimiter. Rewinding the cursor also withdraws the pending report.
     ending: bool = code == 104 and peek(p, 0) == scanner.end_of_input
-    return when ending and c.has_ending <> 0
+    if ending and c.has_ending <> 0 then
+        mut pending: report = p.ending[0]
+        if owner.kind == scanner.kw_match then
+            inc pending.outer_match
+        elsif site == at_routine_end then
+            pending.outer_routine = 1
+        end if
+        p.ending[0] = pending
+        return
+    end if
     fail syntax.no_room when c.reports == lenof p.issues
     mut primary: scanner.token = at
     if at.first == at.limit and c.index > 0 then
@@ -113,6 +122,9 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
     mut issue: report = zeroed
     issue.code = code
     issue.reason = code
+    issue.site = site
+    issue.stopped = c.index
+    issue.opener = owner.first
     issue.original = at.first
     issue.inside = c.owner
     issue.first = primary.first
@@ -122,9 +134,11 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
         issue.until = owner.limit
         if code <> 104 and at.first == at.limit and primary.first == owner.first and primary.limit == owner.limit then
             if c.owner <> 0 and peek(p, 0) <> scanner.end_of_input and peek(p, 0) <= scanner.dot_dot_less and p.facts[c.index].starts <> 0 then
+                issue.displaced = 1
                 issue.related = p.seq[c.index].first
                 issue.until = p.seq[c.index].limit
             elsif c.owner == 0 and c.index > 1 and p.facts[c.index - 1].starts == 0 and p.seq[c.index - 2].kind <= scanner.dot_dot_less then
+                issue.displaced = 2
                 issue.related = p.seq[c.index - 2].first
                 issue.until = p.seq[c.index - 2].limit
             else
@@ -145,7 +159,7 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
     p.c[0] = c
 end complain
 
-expect: (p: header_state, k: usize, owner: scanner.token) -> (ok: bool) ! syntax.no_room =
+expect: (p: header_state, site: usize, k: usize, owner: scanner.token) -> (ok: bool) ! syntax.no_room =
     skipped: bool = peek(p, 0) > scanner.dot_dot_less
     while peek(p, 0) > scanner.dot_dot_less do
         mark_fault(p)
@@ -154,7 +168,7 @@ expect: (p: header_state, k: usize, owner: scanner.token) -> (ok: bool) ! syntax
     ok = take(p, k)
     if not ok and not skipped then
         before: usize = p.c[0].reports
-        try complain(p, 103, gap(p), owner)
+        try complain(p, site, 103, gap(p), owner)
         if p.c[0].reports > before then
             mut issue: report = p.issues[before]
             issue.wanted = k
@@ -171,12 +185,12 @@ declared_name: (p: header_state) -> (at: scanner.token) ! syntax.no_room =
         elsif p.c[0].owner <> 0 and p.facts[p.c[0].index].starts <> 0 and (at.kind == scanner.kw_end or at.kind == scanner.kw_else or at.kind == scanner.kw_elsif) then
             --  Leave a later line's closer for the surrounding block.
             at = gap(p)
-            try complain(p, 100, at, at)
+            try complain(p, at_gap_name, 100, at, at)
             return
         elsif reserved_word(at.kind) then
             try keyword_issue(p, at)
         elsif at.kind <= scanner.dot_dot_less then
-            try complain(p, 100, at, at)
+            try complain(p, at_name, 100, at, at)
         end if
         at.name = 0
     end if
@@ -263,7 +277,7 @@ public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table
             if before > 0 and seq[before - 1].kind == scanner.kw_end and facts[before].starts == 0 then
                 stray = seq[before - 1]
             end if
-            try complain(p, 110, stray, stray)
+            try complain(p, at_top_level, 110, stray, stray)
         else
             try push_id(p, try declaration_header(p))
         end if
@@ -291,8 +305,8 @@ public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table
     result = try finish_program(seq, faults, store, tree[0], declarations[0..<count], issues, c[0])
 end headers
 
-close_list: (p: header_state, owner: scanner.token) -> none ! syntax.no_room =
-    return when try expect(p, scanner.right_paren, owner)
+close_list: (p: header_state, site: usize, owner: scanner.token) -> none ! syntax.no_room =
+    return when try expect(p, site, scanner.right_paren, owner)
     resync_list(p)
     _ = take(p, scanner.right_paren)
 end close_list

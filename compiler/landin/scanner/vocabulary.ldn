@@ -150,7 +150,7 @@ ahead: (data: []u8, first: usize, pattern: []u8) -> (yes: bool) =
     yes = true
 end ahead
 
-keyword: (word: []u8) -> (kind: usize) =
+public keyword: (word: []u8) -> (kind: usize) =
     kind = identifier
     if lenof word == 2 then
         if ahead(word, 0, "do") then

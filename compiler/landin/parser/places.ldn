@@ -15,7 +15,7 @@ end skip_pair
 
 refuse_index: (p: header_state) -> none ! syntax.no_room =
     if peek(p, 0) == scanner.left_bracket and p.facts[p.c[0].index].starts == 0 then
-        try complain(p, 10, current(p), current(p))
+        try complain(p, at_index, 10, current(p), current(p))
         skip_pair(p)
     end if
 end refuse_index
@@ -23,7 +23,7 @@ end refuse_index
 call_boundary: (p: header_state) -> none ! syntax.no_room =
     try refuse_index(p)
     if peek(p, 0) == scanner.dot and peek(p, 1) == scanner.identifier then
-        try complain(p, 103, current(p), p.seq[p.c[0].index - 1])
+        try complain(p, at_select_call, 103, current(p), p.seq[p.c[0].index - 1])
         while peek(p, 0) == scanner.dot and peek(p, 1) == scanner.identifier do
             step(p)
             step(p)
@@ -42,7 +42,7 @@ selectors: (p: header_state, root: usize) -> (id: usize) ! syntax.no_room | synt
         at: scanner.token = current(p)
         inc count
         if count == nesting_limit + 1 then
-            try complain(p, 111, at, start)
+            try complain(p, at_selectors, 111, at, start)
         end if
         if take(p, scanner.dot) then
             member: scanner.token = try declared_name(p)
@@ -58,7 +58,7 @@ selectors: (p: header_state, root: usize) -> (id: usize) ! syntax.no_room | synt
             if line.starts <> 0 and peek(p, 1) == scanner.right_bracket then
                 mut empty: scanner.token = at
                 empty.limit = p.seq[opener + 1].limit
-                try complain(p, 102, empty, previous)
+                try complain(p, at_empty_index, 102, empty, previous)
                 step(p)
                 step(p)
                 try push_id(p, id)
@@ -81,7 +81,7 @@ selectors: (p: header_state, root: usize) -> (id: usize) ! syntax.no_room | synt
                 end if
                 try push_id(p, try delimited(p))
             elsif line.starts <> 0 and peek(p, 0) == scanner.comma then
-                try complain(p, 103, current(p), previous)
+                try complain(p, at_index_comma, 103, current(p), previous)
                 mut c: cursor = p.c[0]
                 c.index = opener
                 p.c[0] = ascend(c)
@@ -90,7 +90,7 @@ selectors: (p: header_state, root: usize) -> (id: usize) ! syntax.no_room | synt
                 return
             end if
             p.c[0] = ascend(p.c[0])
-            if not try expect(p, scanner.right_bracket, at) then
+            if not try expect(p, at_index_end, scanner.right_bracket, at) then
                 id = try finish_node(p, mark, at, item)
                 return
             end if
@@ -126,7 +126,7 @@ address: (p: header_state, at: scanner.token) -> (id: usize) ! syntax.no_room | 
         item.kind = syntax.k_error_expression
     end if
     if item.kind == syntax.k_error_expression then
-        try complain(p, 100, bad, at)
+        try complain(p, at_address, 100, bad, at)
         if try enter_value(p, p.c[0].index - 1) then
             _ = try prefix_value(p)
             p.c[0] = ascend(p.c[0])
@@ -134,7 +134,7 @@ address: (p: header_state, at: scanner.token) -> (id: usize) ! syntax.no_room | 
     else
         try push_id(p, try place(p))
         if peek(p, 0) == scanner.left_paren and p.facts[p.c[0].index].starts == 0 then
-            try complain(p, 100, current(p), at)
+            try complain(p, at_address_call, 100, current(p), at)
             skip_pair(p)
         end if
     end if

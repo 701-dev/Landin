@@ -36,7 +36,7 @@ end take_word
 keyword_issue: (p: header_state, word: scanner.token) -> none ! syntax.no_room =
     return when was_taken(p.c[0], word.kind)
     count: usize = p.c[0].reports
-    try complain(p, 100, word, word)
+    try complain(p, at_keyword, 100, word, word)
     if p.c[0].reports > count then
         mut issue: report = p.issues[count]
         issue.reason = keyword_name
@@ -52,7 +52,7 @@ end bad_binding_name
 --  An opener lost in a damaged condition can still divide the body.
 --  Do not search through a new line or across another control.
 body_divider: (p: header_state, k: usize, owner: scanner.token) -> none ! syntax.no_room =
-    return when try expect(p, k, owner)
+    return when try expect(p, at_divider, k, owner)
     mut i: usize = 0
     while peek(p, i) <> scanner.end_of_input and p.facts[p.c[0].index + i].starts == 0 do
         token_at: usize = peek(p, i)

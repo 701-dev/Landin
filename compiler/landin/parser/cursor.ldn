@@ -107,6 +107,14 @@ public capital_word: usize = 9
 public report: type = struct
     code: usize
     reason: usize
+    site: usize
+    broken: usize
+    displaced: usize
+    c_name: usize
+    outer_match: usize
+    outer_routine: usize
+    stopped: usize
+    opener: usize
     original: usize
     inside: usize
     fixes: usize
@@ -129,7 +137,7 @@ record_issue: (issues: []mut report, c: cursor, reason: usize, first: usize, lim
     elsif reason == capital_word then
         code = 12
     end if
-    issue: report = (fixes: 0, exact: 0, change: 0, original: first, inside: c.owner, wanted: 0, code: code, reason: reason, first: first, limit: limit, related: related, until: until)
+    issue: report = (site: 0, broken: 0, displaced: 0, c_name: 0, outer_match: 0, outer_routine: 0, stopped: c.index, opener: related, fixes: 0, exact: 0, change: 0, original: first, inside: c.owner, wanted: 0, code: code, reason: reason, first: first, limit: limit, related: related, until: until)
     issues[c.reports] = issue
     next = c
     next.reports = c.reports + 1
@@ -160,7 +168,7 @@ public ascend: (c: cursor) -> (next: cursor) =
     next.depth = c.depth - 1
 end ascend
 
-token_from: (seq: []scanner.token, first: usize) -> (i: usize) =
+public token_from: (seq: []scanner.token, first: usize) -> (i: usize) =
     i = 0
     mut high: usize = lenof seq - 1
     while i < high do

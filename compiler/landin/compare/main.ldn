@@ -3,6 +3,8 @@
 --  Prefix the batch with 65535 for constructions or 65534 for preludes.
 --  Use 65533 for one damaged import followed by an arbitrary suffix.
 --  Use 65532 for modules, or 65531 for modules with u32 text lengths.
+--  Tag 65530 compares every diagnostic catalogue row.
+import compiler/landin/diagnostics
 import compiler/landin/syntax
 import compiler/landin/sources
 import compiler/landin/scanner
@@ -148,8 +150,46 @@ wide_batch: (header: usize) -> (result: i32) ! bad_input | locations.outside | l
     result = try read_batch(header, data, lines, text, spellings)
 end wide_batch
 
+compare_catalogue: () -> none ! bad_input =
+    mut text: [1024]u8 = zeroed
+    number(diagnostics.code_count)
+    _ = putchar(10)
+    mut code: usize = 0
+    mut count: usize = 0
+    while code < 10000 do
+        entry: diagnostics.row = diagnostics.lookup(code)
+        if entry.code <> 0 then
+            fail bad_input when code <> entry.code
+            number(code)
+            number(entry.warning)
+            number(entry.retired)
+            number(entry.source)
+            number(entry.bytes)
+            number(entry.least)
+            number(entry.most)
+            number(entry.notes)
+            number(entry.route)
+            number(entry.fixes)
+            number(entry.evidence)
+            n: usize = diagnostics.rule_text(code, text)
+            fail bad_input when n == 0 or n > lenof text
+            dump(text[0..<n])
+            _ = putchar(10)
+            inc count
+        end if
+        inc code
+    end while
+    fail bad_input when count <> diagnostics.code_count
+end compare_catalogue
+
 batch: () -> (result: i32) ! bad_input | locations.outside | locations.exhausted | scanner.exhausted | scanning.absent | scanning.full | syntax.no_room | syntax.invalid_tree =
     header: usize = try size()
+    if header == 65530 then
+        fail bad_input when getchar() >= 0
+        try compare_catalogue()
+        result = 0
+        return
+    end if
     if header == 65531 then
         result = try wide_batch(header)
         return

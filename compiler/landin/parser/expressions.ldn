@@ -102,7 +102,7 @@ end continued_by
 
 missing_value: (p: header_state, owner: scanner.token) -> (id: usize) ! syntax.no_room | syntax.invalid_tree =
     mut point: scanner.token = current(p)
-    try complain(p, 102, point, owner)
+    try complain(p, at_operand, 102, point, owner)
     point.limit = point.first
     id = try emit_leaf(p, syntax.k_error_expression, point)
 end missing_value
@@ -131,7 +131,7 @@ climb: (p: header_state, minimum: usize, assignments: bool) -> (id: usize) ! syn
         end if
         if rank == 3 then
             if first.limit <> 0 then
-                try complain(p, 106, op, first)
+                try complain(p, at_comparison_chain, 106, op, first)
             else
                 first = op
             end if
@@ -153,7 +153,7 @@ climb: (p: header_state, minimum: usize, assignments: bool) -> (id: usize) ! syn
             try push_id(p, right)
             id = try combine(p, mark, item)
         elsif count == nesting_limit + 1 then
-            try complain(p, 111, op, anchor_of(try syntax.element(p.store, p.tree[0], seed)))
+            try complain(p, at_operator_limit, 111, op, anchor_of(try syntax.element(p.store, p.tree[0], seed)))
         end if
     end while
     return when not assignments
@@ -161,9 +161,9 @@ climb: (p: header_state, minimum: usize, assignments: bool) -> (id: usize) ! syn
     while peek(p, 0) == scanner.equal or peek(p, 0) == scanner.colon_equal or peek(p, 0) == scanner.compound_assign do
         assign: scanner.token = current(p)
         if p.facts[p.c[0].index].starts <> 0 then
-            try complain(p, 100, assign, assign)
+            try complain(p, at_missing_binding, 100, assign, assign)
         else
-            try complain(p, 105, assign, assign)
+            try complain(p, at_assignment, 105, assign, assign)
         end if
         step(p)
         rhs: usize = try climb(p, 1, false)

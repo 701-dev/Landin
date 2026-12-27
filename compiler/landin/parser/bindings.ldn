@@ -28,22 +28,22 @@ binding: (p: header_state, start: scanner.token, exported: usize, attributes: sy
     mut value: usize = 0
     if take(p, scanner.colon_equal) then
         if last > first then
-            try complain(p, 10, owner, owner)
+            try complain(p, at_shared_binding, 10, owner, owner)
             last = first
         end if
         value = try expression(p)
     elsif writable and first == last and peek(p, 0) == scanner.equal and begins_value(peek(p, 1)) then
-        try specific(p, 103, current(p), owner, bind_with_colon_equal)
+        try specific(p, at_mut_equal, 103, current(p), owner, bind_with_colon_equal)
         step(p)
         value = try expression(p)
-    elsif try expect(p, scanner.colon, owner) then
+    elsif try expect(p, at_binding_colon, scanner.colon, owner) then
         declared = try declared_type(p, owner, false)
         if p.c[0].refused_type <> 0 then
             resync_header(p)
         elsif take(p, scanner.equal) then
             value = try expression(p)
         elsif peek(p, 0) == scanner.colon_equal then
-            try complain(p, 103, gap(p), owner)
+            try complain(p, at_typed_initial, 103, gap(p), owner)
             step(p)
             value = try expression(p)
         end if
@@ -51,7 +51,7 @@ binding: (p: header_state, start: scanner.token, exported: usize, attributes: sy
     if last > first then
         mut later: scanner.token = p.seq[first + 2]
         later.limit = p.seq[last].limit
-        try complain(p, 696, later, owner)
+        try complain(p, at_shared_local, 696, later, owner)
     end if
     id = 0
     mut i: usize = first
@@ -81,15 +81,15 @@ option_declaration: (p: header_state, start: scanner.token, exported: usize) -> 
     at: scanner.token = try declared_name(p)
     mark: usize = p.top[0]
     if exported <> 0 then
-        try complain(p, 103, start, opened)
+        try complain(p, at_public_option, 103, start, opened)
     end if
     mut declared: usize = 0
-    if try expect(p, scanner.colon, opened) then
+    if try expect(p, at_option_type, scanner.colon, opened) then
         declared = try type_atom(p, at)
     end if
     try push_id(p, declared)
     mut value: usize = 0
-    if try expect(p, scanner.equal, opened) then
+    if try expect(p, at_option_equal, scanner.equal, opened) then
         value = try expression(p)
     end if
     try push_id(p, value)

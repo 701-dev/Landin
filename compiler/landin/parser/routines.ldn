@@ -41,8 +41,8 @@ anonymous_value: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.inva
         try name_group(p, syntax.k_parameter, false, 0)
         more = p.c[0].index > before and take(p, scanner.comma)
     end while
-    try close_list(p, opened)
-    _ = try expect(p, scanner.minus_greater, opened)
+    try close_list(p, at_parameters_close, opened)
+    _ = try expect(p, at_anonymous_arrow, scanner.minus_greater, opened)
     mut result: scanner.token = current(p)
     returns: usize = try return_list(p, opened)
     result.limit = after_previous(p.seq, p.c[0])
@@ -50,7 +50,7 @@ anonymous_value: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.inva
     _ = try body_slot(p, opened, result, returns <> 0, true)
     set_arm(p, saved)
     p.c[0] = ascend(p.c[0])
-    try complain(p, 696, opened, opened)
+    try complain(p, at_anonymous, 696, opened, opened)
     p.top[0] = mark
     id = try finish_node(p, mark, opened, header_node(syntax.k_error_expression, opened))
 end anonymous_value
@@ -115,7 +115,7 @@ body_slot: (p: header_state, owner: scanner.token, result: scanner.token, values
     saved: cursor = p.c[0]
     header_clean: bool = p.prior[0] == saved.reports
     prior: usize = p.prior[0]
-    if try expect(p, scanner.equal, owner) then
+    if try expect(p, at_body_open, scanner.equal, owner) then
         mut c: cursor = p.c[0]
         c.arm = 0
         c.complete = 0
@@ -160,7 +160,7 @@ body_slot: (p: header_state, owner: scanner.token, result: scanner.token, values
         c = p.c[0]
         if not anonymous and c.fence > c.index then
             if c.refused == 0 then
-                try complain(p, 110, current(p), owner)
+                try complain(p, at_body_statement, 110, current(p), owner)
                 c = p.c[0]
             end if
             c.index = c.fence
@@ -199,12 +199,12 @@ body_slot: (p: header_state, owner: scanner.token, result: scanner.token, values
             if at.name == owner.name then
                 step(p)
             elsif not try next_declaration(p, 0) then
-                try complain(p, 109, at, owner)
+                try complain(p, at_routine_name, 109, at, owner)
                 step(p)
             end if
         end if
     else
-        try complain(p, 104, gap(p), owner)
+        try complain(p, at_routine_end, 104, gap(p), owner)
     end if
 end body_slot
 
@@ -218,7 +218,7 @@ module_binding: (p: header_state, start: scanner.token, exported: usize, attribu
             owner: scanner.token = current(p)
             step(p)
             step(p)
-            try complain(p, 103, current(p), owner)
+            try complain(p, at_generic_function, 103, current(p), owner)
             while peek(p, 0) <> scanner.end_of_input and p.facts[p.c[0].index].starts == 0 do
                 step(p)
             end while
@@ -229,7 +229,7 @@ module_binding: (p: header_state, start: scanner.token, exported: usize, attribu
             owner: scanner.token = current(p)
             step(p)
             if i > 1 then
-                try complain(p, 10, owner, owner)
+                try complain(p, at_shared_function, 10, owner, owner)
                 while take(p, scanner.comma) do
                     step(p)
                 end while
@@ -266,21 +266,25 @@ fixed_selection: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.inva
     end if
     step(p)
     mut at: scanner.token = current(p)
-    _ = try expect(p, scanner.kw_if, start)
+    _ = try expect(p, at_fixed_if, scanner.kw_if, start)
     while true do
         arm: usize = p.top[0]
         if at.kind == scanner.kw_else then
             try push_id(p, 0)
         else
             try push_id(p, try expression(p))
-            _ = try expect(p, scanner.kw_then, start)
+            _ = try expect(p, at_fixed_then, scanner.kw_then, start)
         end if
         while not try block_end(p) do
             before: usize = p.c[0].index
             if declaration_anchor(peek(p, 0)) then
                 try push_id(p, try declaration_header(p))
             else
-                try complain(p, 110, current(p), start)
+                if at.kind == scanner.kw_else then
+                    try complain(p, at_fixed_else, 110, current(p), start)
+                else
+                    try complain(p, at_fixed_body, 110, current(p), start)
+                end if
                 step(p)
             end if
             fail syntax.invalid_tree when before == p.c[0].index and p.c[0].refused == 0
@@ -304,7 +308,7 @@ end fixed_selection
 public misplaced_import: usize = 209
 
 late_import: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent =
-    try specific(p, 103, current(p), p.seq[0], misplaced_import)
+    try specific(p, at_late_import, 103, current(p), p.seq[0], misplaced_import)
     alias: usize = try scanning.intern(p.names, "as")
     fn_id: usize = try scanning.intern(p.names, "fn")
     mark: usize = p.top[0]

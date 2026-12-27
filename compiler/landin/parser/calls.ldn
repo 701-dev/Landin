@@ -49,11 +49,11 @@ assembly_operand: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.inv
         try push_id(p, 0)
     else
         _ = try declared_name(p)
-        if try expect(p, scanner.colon, start) then
+        if try expect(p, at_operand_colon, scanner.colon, start) then
             following: usize = peek(p, 1)
             general: bool = try word_is(p, "general")
             if general and (following == scanner.comma or following == scanner.right_paren or following == scanner.equal) then
-                try complain(p, 101, current(p), start)
+                try complain(p, at_register_type, 101, current(p), start)
                 try push_id(p, try emit_leaf(p, syntax.k_error_type, current(p)))
                 register = try emit_leaf(p, syntax.k_register_name, current(p))
                 step(p)
@@ -71,13 +71,13 @@ assembly_operand: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.inv
                 register = try emit_leaf(p, syntax.k_register_name, current(p))
                 step(p)
             else
-                try complain(p, 100, current(p), start)
+                try complain(p, at_register_name, 100, current(p), start)
                 if peek(p, 0) <> scanner.comma and peek(p, 0) <> scanner.right_paren then
                     step(p)
                 end if
             end if
         else
-            try complain(p, 103, gap(p), start)
+            try complain(p, at_operand_at, 103, gap(p), start)
         end if
         if register == 0 then
             register = try emit_leaf(p, syntax.k_error_expression, point_here(p))
@@ -86,13 +86,13 @@ assembly_operand: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.inv
     mut input: usize = 0
     if item.direction == 1 then
         if peek(p, 0) == scanner.equal then
-            try complain(p, 103, current(p), start)
+            try complain(p, at_output_value, 103, current(p), start)
             step(p)
             base: usize = p.top[0]
             try push_id(p, try delimited(p))
             register = try combine(p, base, header_node(syntax.k_error_expression, point_here(p)))
         end if
-    elsif try expect(p, scanner.equal, start) then
+    elsif try expect(p, at_input_equal, scanner.equal, start) then
         input = try delimited(p)
     else
         input = try emit_leaf(p, syntax.k_error_expression, point_here(p))
@@ -112,7 +112,7 @@ arguments: (p: header_state, start: scanner.token, direct: bool, assembly: bool)
         before: usize = p.c[0].index
         at: scanner.token = current(p)
         if filled then
-            try complain(p, 103, at, start)
+            try complain(p, at_direction, 103, at, start)
         end if
         of_word: bool = try word_is(p, "of")
         out_word: bool = try word_is(p, "out")
@@ -121,12 +121,12 @@ arguments: (p: header_state, start: scanner.token, direct: bool, assembly: bool)
         output: bool = out_word and (peek(p, 1) == scanner.identifier or peek(p, 1) == scanner.underscore)
         if not named and (output or at.kind == scanner.kw_in or at.kind == scanner.kw_inout) then
             if p.top[0] == first then
-                try complain(p, 103, at, start)
+                try complain(p, at_operand_after_text, 103, at, start)
             end if
             operands = true
             try push_id(p, try assembly_operand(p))
         elsif operands then
-            try complain(p, 103, at, start)
+            try complain(p, at_operand_position, 103, at, start)
             try push_id(p, try delimited(p))
         elsif at.kind == scanner.identifier and (peek(p, 1) == scanner.colon or fill) then
             if not named then
@@ -150,7 +150,7 @@ arguments: (p: header_state, start: scanner.token, direct: bool, assembly: bool)
                 mut span: scanner.token = at
                 span.first = value.first
                 span.limit = value.limit
-                try complain(p, 102, span, at)
+                try complain(p, at_fill_value, 102, span, at)
             end if
             try push_id(p, wrapper)
         else
@@ -168,13 +168,13 @@ arguments: (p: header_state, start: scanner.token, direct: bool, assembly: bool)
             end if
             if named then
                 if not reserved and not filled then
-                    try complain(p, 112, at, at)
+                    try complain(p, at_positional_argument, 112, at, at)
                 end if
                 mut anonymous: syntax.node = header_node(syntax.k_call_argument, at)
                 anonymous.name = 0
                 try push_id(p, try combine(p, base, anonymous))
             elsif assembly and base == first + 1 then
-                try complain(p, 696, at, start)
+                try complain(p, at_unnamed_operand, 696, at, start)
             end if
         end if
         return when p.c[0].index == before or not take(p, scanner.comma)
@@ -192,11 +192,11 @@ call_recovery: (p: header_state, part: syntax.node) -> (item: syntax.node) ! syn
     if arm <> 0 and binds and peek(p, 2) == scanner.identifier and peek(p, 4) == scanner.kw_end and peek(p, 5) == scanner.kw_if then
         mut grouped: scanner.token = p.seq[p.c[0].index + 1]
         grouped.limit = p.seq[p.c[0].index + 3].limit
-        try specific(p, 110, grouped, at, grouped_fallback)
+        try specific(p, at_grouped_else, 110, grouped, at, grouped_fallback)
         return
     elsif arm <> 0 and not binds and peek(p, 1) <> scanner.kw_none then
         if arm_continues(p) then
-            try specific(p, 110, at, at, stray_else)
+            try specific(p, at_bare_else, 110, at, at, stray_else)
         else
             item.left_else = at.first
             item.else_end = at.limit
@@ -210,7 +210,7 @@ call_recovery: (p: header_state, part: syntax.node) -> (item: syntax.node) ! syn
     if peek(p, 0) == scanner.left_paren and peek(p, 1) == scanner.underscore and peek(p, 2) == scanner.right_paren then
         mut discard: scanner.token = current(p)
         discard.limit = p.seq[p.c[0].index + 2].limit
-        try complain(p, 100, discard, at)
+        try complain(p, at_error_discard, 100, discard, at)
         skip_pair(p)
     end if
     opened: scanner.token = current(p)
@@ -226,16 +226,16 @@ call_recovery: (p: header_state, part: syntax.node) -> (item: syntax.node) ! syn
         if peek(p, 0) == scanner.kw_end and not outer_end(p) then
             step(p)
         else
-            try complain(p, 104, gap(p), at)
+            try complain(p, at_recovery_end, 104, gap(p), at)
         end if
     elsif p.facts[p.c[0].index].starts <> 0 and statement_head(p) and statement_start(k) and k <> scanner.kw_break and k <> scanner.kw_continue and not loop_head(p, 0) then
-        try complain(p, 100, at, at)
+        try complain(p, at_recovery_begin, 100, at, at)
         try push_id(p, try block_items(p, true, 0, false))
         _ = take(p, scanner.kw_end)
     elsif k == scanner.kw_return or k == scanner.kw_fail or k == scanner.kw_break or k == scanner.kw_continue then
         try push_id(p, 0)
         try push_id(p, try statement(p))
-        try specific(p, 102, opened, at, hold_exit)
+        try specific(p, at_recovery_exit, 102, opened, at, hold_exit)
         try push_id(p, try finish_node(p, mark, opened, header_node(syntax.k_block, opened)))
     else
         try push_id(p, try expression(p))
@@ -287,7 +287,7 @@ call_value: (p: header_state, first: usize, callee: usize, directive: bool, as_v
     try push_id(p, callee)
     step(p)
     if direct and try all_of(p) then
-        try complain(p, 10, at, at)
+        try complain(p, at_all_fill, 10, at, at)
         item.kind = syntax.k_error_expression
         mut c: cursor = p.c[0]
         c.index = opener
@@ -301,9 +301,9 @@ call_value: (p: header_state, first: usize, callee: usize, directive: bool, as_v
             previous: scanner.token = p.seq[p.c[0].index - 1]
             next: scanner.token = current(p)
             if (previous.kind == scanner.text_literal or previous.kind == scanner.raw_literal) and (next.kind == scanner.text_literal or next.kind == scanner.raw_literal) then
-                try complain(p, 103, next, previous)
+                try complain(p, at_adjacent_text, 103, next, previous)
             else
-                try complain(p, 103, gap(p), at)
+                try complain(p, at_call_end, 103, gap(p), at)
             end if
             if opener + after > p.c[0].index + 1 then
                 mut resume: cursor = p.c[0]
@@ -329,7 +329,9 @@ call_value: (p: header_state, first: usize, callee: usize, directive: bool, as_v
         step(p)
         try push_id(p, id)
         id = try finish_node(p, mark, at, header_node(syntax.k_member_selection, member))
-    else
+    --  A direct statement call leaves a following bracket for the
+    --  enclosing block, just as it leaves a following binding.
+    elsif as_value or directive then
         try call_boundary(p)
     end if
 end call_value

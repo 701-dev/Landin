@@ -30,13 +30,13 @@ conversion: (p: header_state, at: scanner.token) -> (id: usize) ! syntax.no_room
     target: usize = try read_type(p, at, true)
     try push_id(p, target)
     open_at: cursor = p.c[0]
-    if not try expect(p, scanner.left_paren, at) then
+    if not try expect(p, at_conversion_open, scanner.left_paren, at) then
         id = try combine(p, mark, header_node(syntax.k_error_expression, at))
         return
     end if
     item: syntax.node = try syntax.element(p.store, p.tree[0], target)
     if item.kind == syntax.k_type_application and peek(p, 0) == scanner.identifier and peek(p, 1) == scanner.colon then
-        try complain(p, 103, current(p), at)
+        try complain(p, at_applied_call, 103, current(p), at)
         mut resume: cursor = p.c[0]
         resume.index = open_at.index
         p.c[0] = resume
@@ -45,10 +45,10 @@ conversion: (p: header_state, at: scanner.token) -> (id: usize) ! syntax.no_room
         return
     end if
     try push_id(p, try delimited(p))
-    try close_list(p, at)
+    try close_list(p, at_conversion_operand, at)
     try call_boundary(p)
     if peek(p, 0) == scanner.left_paren then
-        try complain(p, 103, current(p), at)
+        try complain(p, at_conversion_call, 103, current(p), at)
         skip_pair(p)
     end if
     id = try finish_node(p, mark, at, header_node(syntax.k_call, at))
@@ -62,7 +62,7 @@ named_value: (p: header_state, at: scanner.token) -> (id: usize) ! syntax.no_roo
     if length_word and (peek(p, 1) == scanner.text_literal or peek(p, 1) == scanner.raw_literal) and p.facts[first + 1].starts == 0 then
         mut bad: scanner.token = at
         bad.limit = p.seq[first + 1].limit
-        try complain(p, 100, bad, at)
+        try complain(p, at_literal_length, 100, bad, at)
         step(p)
         step(p)
         id = try finish_node(p, mark, at, header_node(syntax.k_error_expression, at))
@@ -83,7 +83,7 @@ named_value: (p: header_state, at: scanner.token) -> (id: usize) ! syntax.no_roo
         id = try finish_node(p, mark, at, header_node(syntax.k_offset_of, at))
         return
     elsif (peek(p, 1) == scanner.colon or peek(p, 1) == scanner.colon_equal) and p.facts[first + 1].starts == 0 then
-        try complain(p, 102, gap(p), p.seq[first - 1])
+        try complain(p, at_named_expression, 102, gap(p), p.seq[first - 1])
         mut point: scanner.token = at
         point.limit = at.first
         id = try emit_leaf(p, syntax.k_error_expression, point)
@@ -114,7 +114,7 @@ primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
         step(p)
         id = try emit_leaf(p, literal, at)
         if (k == scanner.text_literal or k == scanner.raw_literal) and peek(p, 0) == scanner.left_bracket then
-            try complain(p, 103, current(p), at)
+            try complain(p, at_literal_index, 103, current(p), at)
             step(p)
             try push_id(p, id)
             try push_id(p, try delimited(p))
@@ -149,7 +149,7 @@ primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
         try push_id(p, try type_atom(p, at))
         if wrapped then
             _ = take(p, scanner.right_paren)
-            try specific(p, 101, opened, at, bare_measure)
+            try specific(p, at_wrapped_measure, 101, opened, at, bare_measure)
         end if
         id = try combine(p, mark, header_node(kind, at))
     elsif k == scanner.left_paren or k == scanner.left_bracket then
@@ -164,13 +164,13 @@ primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
             if peek(p, 0) == scanner.identifier and peek(p, 1) == scanner.colon then
                 id = try struct_value(p, at)
             elsif try all_of(p) then
-                try complain(p, 10, at, at)
+                try complain(p, at_struct_fill, 10, at, at)
                 resync_list(p)
                 _ = take(p, scanner.right_paren)
                 id = try finish_node(p, mark, at, header_node(syntax.k_error_expression, at))
             else
                 id = try delimited(p)
-                try close_list(p, at)
+                try close_list(p, at_group_close, at)
                 try refuse_index(p)
             end if
         end if
@@ -184,7 +184,7 @@ primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
         if k == scanner.kw_any then
             form = syntax.k_any_construction
         end if
-        if try expect(p, scanner.right_paren, at) then
+        if try expect(p, at_conversion_end, scanner.right_paren, at) then
             id = try finish_node(p, mark, at, header_node(form, at))
         else
             id = try combine(p, mark, header_node(form, at))
@@ -197,7 +197,7 @@ primary: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
             return
         end if
         if k <= scanner.dot_dot_less then
-            try complain(p, 102, at, p.seq[p.c[0].index - 1])
+            try complain(p, at_expression, 102, at, p.seq[p.c[0].index - 1])
         else
             mark_fault(p)
         end if

@@ -35,7 +35,7 @@ destructure: (p: header_state, head: bool, matching: bool) -> (id: usize) ! synt
                 elsif peek(p, 0) == scanner.left_paren then
                     local_id = try destructure(p, false, false)
                 elsif peek(p, 0) == scanner.identifier and (peek(p, 1) == scanner.left_paren or peek(p, 1) == scanner.dot) then
-                    try specific(p, 100, current(p), at, nested_case)
+                    try specific(p, at_nested_pattern, 100, current(p), at, nested_case)
                     step(p)
                     while take(p, scanner.dot) and peek(p, 0) == scanner.identifier do
                         step(p)
@@ -46,14 +46,14 @@ destructure: (p: header_state, head: bool, matching: bool) -> (id: usize) ! synt
                 elsif peek(p, 0) == scanner.identifier then
                     local_id = try emit_leaf(p, syntax.k_destructured_name, try declared_name(p))
                 else
-                    try complain(p, 100, current(p), at)
+                    try complain(p, at_field_pattern, 100, current(p), at)
                     resync_list(p)
                 end if
             end if
             try push_id(p, local_id)
             try push_id(p, try finish_node(p, field, at, header_node(syntax.k_destructured_field, at)))
         else
-            try complain(p, 100, at, at)
+            try complain(p, at_field_name, 100, at, at)
             resync_list(p)
             break
         end if
@@ -61,9 +61,9 @@ destructure: (p: header_state, head: bool, matching: bool) -> (id: usize) ! synt
             break
         end if
     end while
-    _ = try expect(p, scanner.right_paren, opened)
+    _ = try expect(p, at_pattern_close, scanner.right_paren, opened)
     p.c[0] = ascend(p.c[0])
-    if head and try expect(p, scanner.colon_equal, opened) then
+    if head and try expect(p, at_destructure_equal, scanner.colon_equal, opened) then
         p.stack[mark] = try expression(p)
     end if
     id = try finish_node(p, mark, opened, header_node(syntax.k_destructuring_binding, opened))
@@ -80,7 +80,7 @@ payload: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
         if peek(p, 0) == scanner.left_paren then
             try payload_list(p, at, true)
         else
-            try complain(p, 103, gap(p), at)
+            try complain(p, at_nested_case_name, 103, gap(p), at)
         end if
         id = try finish_node(p, mark, at, header_node(syntax.k_match_arm, at))
     else
@@ -89,7 +89,7 @@ payload: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tree
             mode = try parameter_mode(p)
         end if
         if peek(p, 0) <> scanner.identifier then
-            try complain(p, 100, current(p), at)
+            try complain(p, at_payload_name, 100, current(p), at)
             resync_list(p)
             id = 0
             return
@@ -117,7 +117,7 @@ payload_list: (p: header_state, at: scanner.token, nested: bool) -> none ! synta
         try push_id(p, child)
         more = take(p, scanner.comma)
     end while
-    _ = try expect(p, scanner.right_paren, at)
+    _ = try expect(p, at_bindings_close, scanner.right_paren, at)
     p.c[0] = ascend(p.c[0])
 end payload_list
 
@@ -159,7 +159,7 @@ match_body: (p: header_state, opened: scanner.token) -> none ! syntax.no_room | 
         --  Parse extra statements for their diagnostics and postorder
         --  ids, but keep them out of the one-item arm.
         while p.top[0] > first and p.facts[p.c[0].index].starts <> 0 and extra_arm_statement(p) do
-            try complain(p, 103, current(p), previous)
+            try complain(p, at_extra_statement, 103, current(p), previous)
             stop: usize = p.top[0]
             before: usize = p.c[0].index
             _ = try statement(p)
@@ -172,11 +172,8 @@ match_body: (p: header_state, opened: scanner.token) -> none ! syntax.no_room | 
         at: scanner.token = current(p)
         previous = at
         if at.kind <> scanner.identifier and at.kind <> scanner.underscore and at.kind <> scanner.kw_ptr then
-            try complain(p, 100, at, opened)
-            step(p)
-            while peek(p, 0) <> scanner.end_of_input and peek(p, 0) <> scanner.kw_end and not statement_start(peek(p, 0)) do
-                step(p)
-            end while
+            try complain(p, at_match_label, 100, at, opened)
+            try resync_statement(p)
             break
         end if
         arm: usize = p.top[0]
@@ -185,25 +182,25 @@ match_body: (p: header_state, opened: scanner.token) -> none ! syntax.no_room | 
         while take(p, scanner.comma) do
             k: usize = peek(p, 0)
             if k <> scanner.identifier and k <> scanner.underscore and k <> scanner.kw_ptr then
-                try complain(p, 100, current(p), at)
+                try complain(p, at_case_comma, 100, current(p), at)
                 break
             end if
             if k == scanner.underscore then
-                try complain(p, 100, current(p), at)
+                try complain(p, at_wildcard, 100, current(p), at)
             elsif at.kind == scanner.underscore then
-                try complain(p, 100, at, at)
+                try complain(p, at_several_cases, 100, at, at)
             end if
             try push_id(p, try match_label(p))
         end while
         if peek(p, 0) == scanner.left_paren then
             if p.top[0] > arm + 2 then
-                try complain(p, 103, current(p), at)
+                try complain(p, at_multiple_bindings, 103, current(p), at)
                 skip_pair(p)
             else
                 try payload_list(p, at, false)
             end if
         end if
-        _ = try expect(p, scanner.colon, at)
+        _ = try expect(p, at_arm_colon, scanner.colon, at)
         body: usize = p.top[0]
         try push_id(p, 0)
         if statement_head(p) then
@@ -222,7 +219,7 @@ match_body: (p: header_state, opened: scanner.token) -> none ! syntax.no_room | 
     end while
     try close_control(p, opened, scanner.kw_match, 0)
     if p.top[0] == first then
-        try complain(p, 100, opened, opened)
+        try complain(p, at_no_arms, 100, opened, opened)
         try push_id(p, try emit_leaf(p, syntax.k_error_expression, opened))
         try push_id(p, 0)
         try push_id(p, try combine(p, first + 1, header_node(syntax.k_block, opened)))

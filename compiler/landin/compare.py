@@ -639,6 +639,30 @@ def damaged_declarations():
     return [(f"damaged-{i}".encode(), text) for i, text in enumerate(cases)]
 
 
+def audit():
+    # Keep statement boundaries and the next declaration in the dump.
+    cases = [
+        b'f: () -> none =\n    mut words: [2]u32\n    words[0] = 1\n    _ = words[1:=]\nend f\n',
+        b'f: () -> none =\n    ++foo(1,,2)\n    keep',
+        b'f: () -> none =\n    g(1)[2]\nend f\n',
+        b'f: () -> none =\n    match x\n        a: g(1)\n        [b]: keep(v)\n    end match\nend f\n',
+        b'f: () -> none =\n    g(1)\n    (2) else 3\nend f\n',
+        b'f: () -> none =\n    g(1)\n    (2) else begin\nend f\nh: () -> none =\n    work()\nend h\n',
+        b'f: () -> none =\n    g(1)\n    (2) elsif a then\nend f\nh: () -> none =\n    work()\nend h\n',
+        b'f: () -> none =\n    g(1)\n    (2) else match x\nend f\nh: () -> none =\n    work()\nend h\n',
+        b'f: () -> none =\n    g(1).x()\nend f\n',
+        b"f: () -> none =\n    g(1)[2]\n    keep()\nend f\nok: atom",
+        b"f: () -> none =\n    g(1).x()\n    keep()\nend f\nok: atom",
+        b"f: () -> none =\n    a := 1 >> 2 << 3\n    b := a > > 1\nend f",
+        b"\t" + b" " * 170 + b"@ " + b" " * 189,
+        b"extern(c) HTTPServer: () -> none\r\nextern(c) IF: () -> none",
+        b'--\xff\xe2\x80\xae\nname := "bad\\q"\n',
+    ]
+    # Repeated paths with controls and well-formed UTF-8 test both escaping
+    # and retention of the selected snapshot across identical names.
+    return [(b"same\t\x1b/\xc3\xa9\xe2\x80\xae", text) for text in cases]
+
+
 def modules_in_batches(files):
     group = []
     used = 0
@@ -675,6 +699,8 @@ def compare(refine, reference, output):
         raise ValueError("stale scanner vocabulary, run python3 compiler/landin/vocabulary.py")
     if vocabulary.KINDS.read_text() != vocabulary.syntax_kinds():
         raise ValueError("stale syntax kinds, run python3 compiler/landin/vocabulary.py")
+    if vocabulary.CATALOGUE.read_text() != vocabulary.catalogue():
+        raise ValueError("stale diagnostic catalogue, run python3 compiler/landin/vocabulary.py")
     # Private probes keep the largest fixture and its entire syntax
     # table in caller-owned arrays. Leave the compiler stack unchanged.
     stack = 192 * 1024 * 1024
@@ -693,6 +719,15 @@ def compare(refine, reference, output):
                        check=True, timeout=120)
         programs[arch] = [binary] if arch == "x86_64" else ["qemu-aarch64", binary]
 
+    data = b"\xff\xfa"
+    expected = run([reference], output / "catalogue.ada", data)
+    if not expected or int(expected.splitlines()[0]) != len(expected.splitlines()) - 1:
+        raise ValueError("incomplete diagnostic catalogue")
+    for tag, command in programs.items():
+        path = output / f"catalogue.{tag}"
+        if run(command, path, data) != expected:
+            raise ValueError(f"{path} differs from catalogue.ada")
+    print("catalogue", len(expected.splitlines()) - 1, hashlib.sha256(expected).hexdigest())
     total = length = 0
     digest = hashlib.sha256()
     for i, group in enumerate(batches()):
@@ -747,7 +782,7 @@ def compare(refine, reference, output):
     covered = {name for name, _ in required}
     extra = [(str(path).encode(), path.read_bytes())
              for path in sorted(FIXTURES.rglob("*.ldn")) if str(path).encode() not in covered]
-    for label, files in [("recovery", recovery()), ("damaged", damaged_declarations()),
+    for label, files in [("audit", audit()), ("recovery", recovery()), ("damaged", damaged_declarations()),
                          ("truncations", list(truncations())), ("corpus", required),
                          ("remaining", extra)]:
         digest_tree = hashlib.sha256()

@@ -1,4 +1,5 @@
 import compiler/landin/parser
+import compiler/landin/diagnostics
 import compiler/landin/scanner
 import compiler/landin/sources
 import compiler/landin/syntax
@@ -106,7 +107,7 @@ parse_one: (tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []
         reports = program_at.position.reports
         if header == 65531 then
             show_reports(issues[0..<reports])
-            reports = try show_restated(snapshot_at.text, seq, faults[0..<stream.faults], store, program_at.built, issues, reports)
+            reports = try show_restated(snapshot_at, seq, faults[0..<stream.faults], store, program_at.built, issues, reports)
         end if
         return
     elsif header == 65534 and here.kind <> scanner.end_of_input then
@@ -217,7 +218,8 @@ show_reports: (issues: []parser.report) -> none =
     end while
 end show_reports
 
-show_restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, store: syntax.forest, t: syntax.tree, issues: []mut parser.report, count: usize) -> (total: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent | scanner.exhausted =
+show_restated: (snap: sources.snapshot, seq: []scanner.token, faults: []scanner.fault, store: syntax.forest, t: syntax.tree, issues: []mut parser.report, count: usize) -> (total: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full | scanning.absent | scanner.exhausted =
+    text: []u8 = snap.text
     mut fixes: [12288]parser.line_edit = zeroed
     mut buffer: [131072]u8 = zeroed
     total = try parser.restated(text, seq, faults, store, t, issues, count, fixes)
@@ -256,4 +258,12 @@ show_restated: (text: []u8, seq: []scanner.token, faults: []scanner.fault, store
         end if
         inc i
     end while
+    mut bytes: [1048576]u8 = zeroed
+    mut order: [4096]usize = zeroed
+    size: usize = try diagnostics.render(snap, seq, faults, store, t, issues[0..<total], fixes, order, bytes)
+    dump(bytes[0..<size])
+    _ = putchar(10)
+    short: usize = try diagnostics.render(snap, seq, faults, store, t, issues[0..<total], fixes, order, bytes[0..<128])
+    dump(bytes[0..<short])
+    _ = putchar(10)
 end show_restated
