@@ -2,8 +2,8 @@ import compiler/landin/syntax
 
 --  Compute the padding separately. Adding alignment - 1 first
 --  would overflow even at an already aligned address near the limit.
-padding: (at: usize, alignment: usize) -> (extra: usize) =
-    used: usize = at - at / alignment * alignment
+padding: (at: u64, alignment: u64) -> (extra: u64) =
+    used: u64 = at - at / alignment * alignment
     extra = 0
     if used > 0 then
         extra = alignment - used
@@ -39,7 +39,8 @@ pack: (w: table, field: usize, id: usize) -> (past: usize) ! syntax.no_room | un
     mut count: usize = 1
     mut leaf: row = w.rows[id]
     if leaf.kind == fixed_array then
-        count = leaf.length
+        return when leaf.length > 64
+        count = usize(leaf.length)
         leaf = w.rows[leaf.element]
     end if
     return when count == 0 or count > 64
@@ -53,15 +54,15 @@ pack: (w: table, field: usize, id: usize) -> (past: usize) ! syntax.no_room | un
     elsif leaf.kind < 6 or leaf.kind > 9 then
         return
     elsif width == 0 then
-        width = leaf.size * 8
+        width = usize(leaf.size) * 8
     end if
     return when width * count <> usize(high.magnitude - low.magnitude + 1)
     mut r: row = w.rows[field]
     r.bits = width
     r.low = usize(low.magnitude)
-    r.extent = usize(high.magnitude) + 1
+    r.past = usize(high.magnitude) + 1
     w.rows[field] = r
-    past = r.extent
+    past = r.past
 end pack
 
 finish_image: (w: table, shape: row) -> (r: row) ! syntax.no_room =
@@ -70,7 +71,7 @@ finish_image: (w: table, shape: row) -> (r: row) ! syntax.no_room =
     item: syntax.node = node(w, body)
     mut width: usize = item.bits
     if width == 0 then
-        width = r.extent
+        width = r.past
     end if
     r.size = scalar_bytes(carrier(width), w.target.bits)
     r.extent = r.size
@@ -79,7 +80,7 @@ finish_image: (w: table, shape: row) -> (r: row) ! syntax.no_room =
     while i <= item.slots do
         field: usize = child(w, body, i)
         mut f: row = w.rows[field]
-        if f.extent > width then
+        if f.past > width then
             try report(w, 336, field, body, false, true)
             r.progress = 3
             return
@@ -88,7 +89,7 @@ finish_image: (w: table, shape: row) -> (r: row) ! syntax.no_room =
         while j < i do
             earlier: usize = child(w, body, j)
             e: row = w.rows[earlier]
-            if e.low < f.extent and f.low < e.extent then
+            if e.low < f.past and f.low < e.past then
                 shared: bool = w.store.items[field - 1].first == w.store.items[earlier - 1].first
                 try report(w, 336, field, earlier, shared, shared)
                 r.progress = 3
@@ -96,7 +97,7 @@ finish_image: (w: table, shape: row) -> (r: row) ! syntax.no_room =
             end if
             inc j
         end while
-        f.storage = r.size * 8
+        f.storage = usize(r.size) * 8
         w.rows[field] = f
         inc i
     end while
@@ -108,15 +109,15 @@ variant: (w: table, body: usize, field: usize) -> (r: row) ! syntax.no_room | un
     r = w.rows[field]
     r.identity = field
     r.kind = 28
-    r.length = w.store.items[field - 1].slots
+    r.members = w.store.items[field - 1].slots
     r.element = 6
-    if r.length > 256 then
+    if r.members > 256 then
         r.element = 7
     end if
-    tag: usize = scalar_bytes(r.element, w.target.bits)
+    tag: u64 = scalar_bytes(r.element, w.target.bits)
     r.alignment = tag
     mut i: usize = 1
-    while i <= r.length do
+    while i <= r.members do
         part: usize = child(w, field, i)
         mut payload: row = zeroed
         payload.element = part
@@ -147,7 +148,7 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
     r = shape
     body: usize = r.element
     item: syntax.node = node(w, body)
-    limit: usize = ceiling(w)
+    limit: u64 = ceiling(w)
     r.alignment = 1
     mut i: usize = 1
     while i <= item.slots do
@@ -177,7 +178,12 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
             r.progress = 3
             return
         end if
-        mut align: usize = t.alignment
+        if r.policy <> 2 and t.bits > 0 and t.kind <> atoms then
+            try report(w, 336, written, field, false, false)
+            r.progress = 3
+            return
+        end if
+        mut align: u64 = t.alignment
         if item.kind == syntax.k_distinct_body then
             if c_field(w, id) then
                 r.policy = 1
@@ -205,8 +211,8 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
             if past == 0 then
                 try report(w, 336, field, body, false, false)
                 r.progress = 3
-            elsif past > r.extent then
-                r.extent = past
+            elsif past > r.past then
+                r.past = past
             end if
         else
             if w.store.items[field - 1].kind == syntax.k_field and w.store.items[field - 1].slots > 1 then
@@ -214,7 +220,7 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
                 r.progress = 3
             end if
             fail unsupported when align == 0
-            extra: usize = padding(r.extent, align)
+            extra: u64 = padding(r.extent, align)
             if extra > limit - r.extent or t.size > limit - r.extent - extra then
                 try report(w, 300, body, 0, false, false)
                 r.progress = 3
@@ -234,7 +240,7 @@ layout: (w: table, shape: row) -> (r: row) ! syntax.no_room | unsupported =
     if r.policy == 2 then
         r = try finish_image(w, r)
     else
-        extra: usize = padding(r.extent, r.alignment)
+        extra: u64 = padding(r.extent, r.alignment)
         if extra > limit - r.extent then
             try report(w, 300, body, 0, false, false)
             r.progress = 3

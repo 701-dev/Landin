@@ -22,16 +22,18 @@ public row: type = struct
     kind: usize
     owner: usize
     element: usize
-    length: usize
+    length: u64
+    members: usize
     view: usize
     writable: usize
     empty: usize
     policy: usize
     flexible: usize
-    extent: usize
-    alignment: usize
-    size: usize
-    offset: usize
+    extent: u64
+    alignment: u64
+    size: u64
+    offset: u64
+    past: usize
     low: usize
     bits: usize
     storage: usize
@@ -101,9 +103,9 @@ report: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bo
     w.count[0] = n + 1
 end report
 
---  The two bootstrap hosts have 64-bit words. The compilation target
---  selects the object limit and every pointer-sized field independently.
-ceiling: (w: table) -> (limit: usize) =
+--  Byte counts and array bounds use the full target range even when
+--  the host has smaller words. Only table indices use host words.
+ceiling: (w: table) -> (limit: u64) =
     limit = 18446744073709551615
     if w.target.bits == 32 then
         limit = 4294967295

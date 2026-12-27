@@ -75,7 +75,7 @@ show_type: (w: checking.table, key: usize) -> none =
     if r.kind == checking.nominal then
         number(r.owner)
     elsif r.kind == checking.fixed_array then
-        number(r.length)
+        wide_number(u128(r.length))
         show_type(w, r.element)
     elsif r.kind == checking.pointer or r.kind == checking.slice then
         number(r.view)
@@ -92,9 +92,9 @@ show_type: (w: checking.table, key: usize) -> none =
         show_signature(w, key)
     elsif r.kind == 28 then
         number(r.element)
-        number(r.length)
+        number(r.members)
         mut i: usize = 1
-        while i <= r.length do
+        while i <= r.members do
             part: usize = checking.child(w, key, i)
             fields: usize = w.store.items[part - 1].slots
             number(fields)
@@ -108,7 +108,7 @@ show_type: (w: checking.table, key: usize) -> none =
         end while
     elsif r.kind == checking.atoms then
         number(r.bits)
-        number(r.length)
+        number(r.members)
         if r.owner <> 0 then
             number(r.owner)
         else
@@ -129,16 +129,16 @@ end show_type
 
 show_layout: (w: checking.table, r: checking.row) -> none =
     number(r.policy)
-    number(r.extent)
-    number(r.alignment)
-    number(r.size)
+    wide_number(u128(r.extent))
+    wide_number(u128(r.alignment))
+    wide_number(u128(r.size))
     count: usize = w.store.items[r.element - 1].slots
     number(count)
     mut i: usize = 1
     while i <= count do
         field: usize = checking.child(w, r.element, i)
         f: checking.row = w.rows[field]
-        number(f.offset)
+        wide_number(u128(f.offset))
         number(f.low)
         number(f.bits)
         number(f.storage)

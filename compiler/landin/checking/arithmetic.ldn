@@ -75,7 +75,7 @@ arithmetic: (k: usize, a: value, b: value, maximum: u128) -> (v: value) =
     elsif k == syntax.k_add or k == syntax.k_subtract then
         v.negative = a.negative
         if (a.negative == b.negative) == (k == syntax.k_add) then
-            if x > maximum - y then
+            if y > maximum or x > maximum - y then
                 v.kind = 0
             else
                 v.magnitude = x + y

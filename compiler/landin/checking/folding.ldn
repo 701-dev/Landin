@@ -27,7 +27,7 @@ constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsuppor
     v = try evaluate(w, init, kind)
     if v.kind == integer then
         fail unsupported when kind < 6 or kind > 17
-        if not fits(v, kind, w.rows[id].size * 8) then
+        if not fits(v, kind, usize(w.rows[id].size) * 8) then
             try report(w, 300, init, 0, false, false)
             v.kind = 0
         end if
@@ -46,6 +46,7 @@ path: (w: table, key: usize) -> (r: row) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     if item.kind == syntax.k_name_reference then
         id: usize = try describe(w, key)
+        fail unsupported when id == 0
         try measure(w, id, key, 0)
         r = w.rows[id]
         return
@@ -72,6 +73,15 @@ fold: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsupported =
     v = try evaluate(w, key, 0)
 end fold
 
+literal: (w: table, key: usize) -> (yes: bool) =
+    k: usize = w.store.items[key - 1].kind
+    yes = k == syntax.k_integer_literal
+    if k == syntax.k_negation then
+        part: usize = child(w, key, 1)
+        yes = w.store.items[part - 1].kind == syntax.k_integer_literal
+    end if
+end literal
+
 evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     k: usize = item.kind
@@ -79,7 +89,7 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
     if kind == 10 or kind == 15 then
         maximum = widest
     end if
-    bits: usize = scalar_bytes(kind, w.target.bits) * 8
+    bits: usize = usize(scalar_bytes(kind, w.target.bits)) * 8
     if k == syntax.k_integer_literal then
         start: usize = w.slots[w.rows[key].source - 1].text_at
         first: usize = start + item.digits
@@ -103,9 +113,10 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
     elsif k == syntax.k_size_of or k == syntax.k_align_of then
         part: usize = child(w, key, 1)
         id: usize = try describe(w, part)
+        v = zeroed
+        return when id == 0
         try measure(w, id, part, 0)
         r: row = w.rows[id]
-        v = zeroed
         return when r.progress <> 2
         v = positive(integer, u128(r.size))
         if k == syntax.k_align_of then
@@ -119,7 +130,7 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
         target: usize = scalar_kind(word(w, child(w, key, 1)))
         fail unsupported when target < 6 or target > 17
         v = try evaluate(w, child(w, key, 2), target)
-        if v.kind <> 0 and not fits(v, target, scalar_bytes(target, w.target.bits) * 8) then
+        if v.kind <> 0 and not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8) then
             try report(w, 300, key, 0, false, false)
             v.kind = 0
         end if
@@ -145,12 +156,27 @@ evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | u
         end if
         v = try evaluate(w, child(w, key, 1), kind)
         return when v.kind == 0
-        return when k == syntax.k_logical_and and v.magnitude == 0
-        return when k == syntax.k_logical_or and v.magnitude <> 0
+        --  Static errors on the right are visible even when the
+        --  left would settle a logical expression at run time.
         b: value = try evaluate(w, child(w, key, 2), kind)
         if b.kind == 0 then
             v = b
             return
+        end if
+        if kind >= 6 and kind <= 17 then
+            --  Literal operands and inputs to width-dependent operations
+            --  must already fit. Ordinary intermediate sums may be wider.
+            left: usize = child(w, key, 1)
+            right: usize = child(w, key, 2)
+            if (not ordinary or literal(w, left)) and not fits(v, kind, bits) then
+                try report(w, 300, left, 0, false, false)
+                v = zeroed
+                return
+            elsif (not ordinary or literal(w, right)) and not fits(b, kind, bits) then
+                try report(w, 300, right, 0, false, false)
+                v = zeroed
+                return
+            end if
         end if
         if (k == syntax.k_divide or k == syntax.k_remainder) and b.magnitude == 0 then
             try report(w, 306, child(w, key, 2), 0, false, false)

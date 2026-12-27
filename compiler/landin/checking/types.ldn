@@ -17,7 +17,7 @@ scalar_kind: (text: []u8) -> (kind: usize) =
     kind = 0
 end scalar_kind
 
-scalar_bytes: (kind: usize, bits: usize) -> (size: usize) =
+scalar_bytes: (kind: usize, bits: usize) -> (size: u64) =
     size = 1
     return when kind == 6 or kind == 11 or kind == 20
     size = 2
@@ -28,7 +28,7 @@ scalar_bytes: (kind: usize, bits: usize) -> (size: usize) =
     return when kind == 9 or kind == 14 or kind == 19
     size = 16
     return when kind == 10 or kind == 15
-    size = bits / 8
+    size = u64(bits / 8)
 end scalar_bytes
 
 carrier: (width: usize) -> (kind: usize) =
@@ -131,6 +131,10 @@ describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
             r.policy = shape.policy
         else
             id = try describe(w, body)
+            if w.rows[id].bits > 0 and w.rows[id].kind <> atoms then
+                try report(w, 336, body, key, false, false)
+                id = 0
+            end if
         end if
     elsif k == syntax.k_binding or k == syntax.k_named_return or k == syntax.k_parameter or k == syntax.k_field then
         id = try describe(w, child(w, key, 1))
@@ -164,7 +168,7 @@ describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
             try report(w, 300, child(w, key, 1), 0, true, false)
             id = 0
         else
-            r.length = usize(n.magnitude)
+            r.length = u64(n.magnitude)
         end if
     elsif k == syntax.k_function_type or k == syntax.k_function_declaration then
         r.kind = callable
@@ -172,12 +176,12 @@ describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     elsif k == syntax.k_atom_declaration then
         r.kind = atoms
         r.owner = w.meanings[key - 1].declared
-        r.length = 1
+        r.members = 1
     elsif k == syntax.k_atom_union_type then
         r.kind = atoms
-        r.length = item.slots
+        r.members = item.slots
         if item.encoded <> 0 then
-            r.length = item.slots / 2
+            r.members = item.slots / 2
             r.bits = item.bits
             fail unsupported when r.bits == 0
         end if
@@ -205,17 +209,15 @@ describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
             end if
             inc i
         end while
-        r.alignment = 1
-        r.size = 1
-        if r.bits > 0 then
-            r.size = scalar_bytes(carrier(r.bits), w.target.bits)
-            r.alignment = r.size
-        end if
     else
         fail unsupported
     end if
-    if r.kind == pointer or r.kind == slice or r.kind == callable then
-        r.alignment = w.target.bits / 8
+    if r.kind == atoms then
+        --  Only a bit-packed field uses the encoded width.
+        r.size = 4
+        r.alignment = 4
+    elsif r.kind == pointer or r.kind == slice or r.kind == callable then
+        r.alignment = u64(w.target.bits / 8)
         r.size = r.alignment
         if r.kind == slice then
             r.size = r.size * 2

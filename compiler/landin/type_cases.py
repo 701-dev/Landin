@@ -20,10 +20,17 @@ def cases():
 
     yield "names", group("a: type = b\nb: type = u32\nc: type = [2]a")
     yield "nominal", group("""
-left: type = struct\n    n: usize\nend left
-right: type = struct\n    n: usize\nend right
+left: type = struct
+    n: usize
+end left
+right: type = struct
+    n: usize
+end right
 other: type = left
-pair: type = struct\n    a: other\n    b: right\nend pair
+pair: type = struct
+    a: other
+    b: right
+end pair
 """)
     yield "self", group("node: type = struct\n    next: ptr mut node\n    children: []node\nend node")
     units = ("chain: type = link\nhead: type = struct\n    back: ptr chain\n    count: u8\nend head",
@@ -35,7 +42,10 @@ pair: type = struct\n    a: other\n    b: right\nend pair
     yield "alias-pointer", group("a: type = ptr a")
     yield "signature", group("""
 op: type = (x, y: i32) -> (n: i32, ok: bool)
-table: type = struct\n    apply: op\n    next: ptr table\nend table
+table: type = struct
+    apply: op
+    next: ptr table
+end table
 use: (f: op, inout n: i32) -> none =
 end use
 """)
@@ -46,19 +56,32 @@ end use
     yield "views", group("words: type = struct\n    a: utf8\n    b: utf16\n    c: cstring\nend words")
     yield "distinct", group("metres: type = distinct usize\ndistance: type = metres")
     yield "padding", group("""
-packet: type = struct\n    lead: u8\n    data: usize\n    tail: u8\nend packet
+packet: type = struct
+    lead: u8
+    data: usize
+    tail: u8
+end packet
 size: usize = sizeof packet
 alignment: usize = alignof packet
 position: usize = offsetof packet.data
 """)
     yield "nested", group("""
-leaf: type = struct\n    x: u8\n    y: u32\nend leaf
-branch: type = struct\n    flag: bool\n    path: leaf\n    matrix: [2][3]u16\n    empty: [0]usize\nend branch
+leaf: type = struct
+    x: u8
+    y: u32
+end leaf
+branch: type = struct
+    flag: bool
+    path: leaf
+    matrix: [2][3]u16
+    empty: [0]usize
+end branch
 offset: usize = offsetof branch.path.y
 """)
     yield "scalar", group("record: type = struct\n    " + "\n    ".join(
         f"f{i}: {kind}" for i, kind in enumerate(
             "u8 u16 u32 u64 u128 i8 i16 i32 i64 i128 usize isize f32 f64 bool".split())) + "\nend record")
+
     def record(name, policy, fields):
         rows = "\n    ".join(fields.split(", "))
         return group(f"{name}: type = layout({policy}) struct\n    {rows}\nend {name}")
@@ -130,3 +153,47 @@ end image
     yield "shift", group("a: u32 = 2 << 3")
     yield "bitwise", group("a: u32 = (15 & 7) | 16")
     yield "reordered", group("a: atom\nb: atom\nchoice: type = b | a")
+    yield "atom-fields", group("""
+a: atom
+b: atom
+mode: type = u3 (a = 1 | b = 4)
+data: type = struct
+    tag: a
+    choice: a | b
+    field: mode
+end data
+""")
+    yield "unpacked-width", group("a: type = struct\n    x: u3\nend a")
+    yield "alias-width", group("a: type = u3")
+    yield "alias-signature", group("a: type = (x: a) -> none")
+    yield "alias-array", group("a: type = [1]b\nb: type = [2]a")
+    yield "alias-slice", group("a: type = []a")
+    yield "limit", group("a: type = [18446744073709551615]u8")
+    yield "product64", group("a: type = [9223372036854775808]u16")
+    yield "object64", group("""
+a: type = struct
+    x: [18446744073709551615]u8
+    y: u8
+end a
+""")
+    yield "edges128", group("""
+a: u128 = 340282366920938463463374607431768211455
+b: i128 = -170141183460469231731687303715884105728
+""")
+    yield "overflow128", group("a: u128 = 340282366920938463463374607431768211455 + 1")
+    yield "operations", group("""
+a: u8 = 255 +% 1
+b: i8 = 127 +% 1
+c: u8 = 2 -% 3
+d: u8 = 255 *% 5
+e: i32 = -17 % 3
+f: i32 = -8 >> 2
+g: u8 = 1 << 8
+h: u32 = 0xff ^ 1
+i: u8 = ~0
+j: u8 = 200 + 100 - 100
+""")
+    yield "before-wrap", group("a: u8 = 256 +% 1")
+    yield "before-shift", group("a: u8 = 1 >> -1")
+    yield "intermediate", group("a: u8 = (200 + 100) -% 2")
+    yield "short-circuit", group("a: bool = false and (1 / 0 == 0)")
