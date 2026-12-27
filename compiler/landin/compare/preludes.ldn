@@ -184,7 +184,7 @@ parse_batch: (slots: []sources.record, data: []u8, lines: []usize, used: usize, 
             _ = try parse_one(tokens, spaces, faults, facts, declarations, snap, names, store, files, issues, header)
             inc files
         end while
-        try show_names(store, used)
+        try show_names(store, used, names)
         return
     end if
     number(parser.nesting_limit)

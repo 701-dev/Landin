@@ -1,4 +1,5 @@
 import compiler/landin/syntax
+import core/text/scanning
 
 enter: (w: walk, t: syntax.tree, id: usize, parent: usize, kind: usize) -> (inside: usize) ! syntax.no_room =
     inside = try open_scope(w, parent, kind)
@@ -10,20 +11,19 @@ end enter
 --  A block's first slot is its final value. A conditional binding
 --  shares this block but its initializer and type see the parent.
 body: (w: walk, t: syntax.tree, id: usize, parent: usize, test: usize) -> none ! syntax.no_room | syntax.invalid_tree | unsupported =
+    mut binding: bool = false
     if test <> 0 then
         condition: syntax.node = try syntax.element(w.store, t, test)
-        if condition.kind <> syntax.k_binding then
+        binding = condition.kind == syntax.k_binding
+        if not binding then
             try resolve(w, t, test, parent)
         end if
     end if
     inside: usize = try enter(w, t, id, parent, block)
-    if test <> 0 then
-        guard: syntax.node = try syntax.element(w.store, t, test)
-        if guard.kind == syntax.k_binding then
-            try resolve(w, t, try syntax.slot(w.store, t, test, 2), parent)
-            try declare_one(w, t, test, inside)
-            try resolve(w, t, try syntax.slot(w.store, t, test, 1), parent)
-        end if
+    if binding then
+        try resolve(w, t, try syntax.slot(w.store, t, test, 2), parent)
+        try declare_one(w, t, test, inside)
+        try resolve(w, t, try syntax.slot(w.store, t, test, 1), parent)
     end if
     item: syntax.node = try syntax.element(w.store, t, id)
     mut i: usize = 2
@@ -134,9 +134,12 @@ end routine
 
 --  One import-free module, in source order. The caller owns all buffers.
 --  Publish only the returned counts. A retry rebuilds every used slot.
-public module_names: (store: syntax.forest, files: usize, data: table) -> (n: counts) ! syntax.no_room | syntax.invalid_tree | unsupported =
+public module_names: (store: syntax.forest, files: usize, names: scanning.table, data: table) -> (n: counts) ! scanning.full | syntax.no_room | syntax.invalid_tree | unsupported =
     mut used: [1]counts = zeroed
-    w: walk = (store: store, data: data, used: used[0..<1])
+    compiler_id: usize = try scanning.intern(names, "compiler")
+    assembler_id: usize = try scanning.intern(names, "assembler")
+    linker_id: usize = try scanning.intern(names, "linker")
+    w: walk = (store: store, data: data, used: used[0..<1], compiler_id: compiler_id, assembler_id: assembler_id, linker_id: linker_id)
     root: usize = try open_scope(w, 0, program)
     shared: usize = try open_scope(w, root, module_scope)
     mut phase: usize = 0

@@ -51,6 +51,9 @@ walk: type = struct
     store: syntax.forest
     data: table
     used: []mut counts
+    compiler_id: usize
+    assembler_id: usize
+    linker_id: usize
 end walk
 
 program: usize = 0
@@ -96,7 +99,7 @@ problem: (w: walk, t: syntax.tree, item: syntax.node, code: usize, earlier: usiz
     mut i: usize = n.reports
     while i > 0 do
         last: report = w.data.reports[i - 1]
-        if last.source < t.source or (last.source == t.source and last.first <= item.anchor) then
+        if last.source < t.source or (last.source == t.source and (last.first < item.anchor or (last.first == item.anchor and last.code <= code))) then
             break
         end if
         w.data.reports[i] = last
@@ -110,6 +113,10 @@ end problem
 
 declare_one: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! syntax.invalid_tree | syntax.no_room =
     item: syntax.node = try syntax.element(w.store, t, id)
+    return when item.name == 0
+    if item.name == w.compiler_id or item.name == w.assembler_id or item.name == w.linker_id then
+        try problem(w, t, item, 203, 0)
+    end if
     old: usize = here(w.data, inside, item.name)
     if old <> 0 then
         try problem(w, t, item, 200, old)

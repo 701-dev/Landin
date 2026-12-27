@@ -160,7 +160,7 @@ def translate(root, arch):
     seen = set()
     output = [RUNTIME]
     numeric_records = set()
-    modules = RESERVED.copy()
+    modules = RESERVED | {'_module'}
 
     def word_record(kind, file):
         return kind and (kind in numeric_records or
@@ -218,6 +218,9 @@ def translate(root, arch):
         # A routine can refer to a sibling file's private definitions even
         # when another module declares a record or routine of the same name.
         if path == root:
+            # Root definitions still live beside the module namespaces.
+            for name in sorted(symbols - RESERVED):
+                declare(modules, name)
             output.extend(body)
         elif exports:
             declare(modules, path.name)

@@ -1,4 +1,4 @@
-"""Compare sources, tokens, syntax trees and diagnostics from the repository root on Linux x86-64."""
+"""Compare sources, tokens, syntax trees, diagnostics and lexical resolution from the repository root on Linux x86-64."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -737,6 +737,8 @@ def lexical_scopes():
                    b" r = begin\n x := x + 1\n x\n end\n r = x\nend f\n",),
                   (b"f: (x: u32) -> (r: u32) =\n r = if true then x else x end if\nend f\n",),
                   (b"f: (a, b: word) -> (r: word) = a + b end f\n", provider, tail),
+                  (b"compiler := 1\ncompiler := 2\n",),
+                  (b"f: (assembler: i32) -> (linker: i32) = assembler end f\n",),
                   (b"first := last\nlast := first\n",),
                   (b"f: () -> none =\n while a := false do\n _ = a\n end while\n _ = a\nend f\n",),
                   (b"truth: type = bool\nf: () -> none =\n if truth: truth = true then\n"
