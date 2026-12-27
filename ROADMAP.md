@@ -5155,7 +5155,7 @@ whole phase, settling `SR-4491`.
 
 ### R37.13 — Parsing and recovery
 
-Status: active
+Status: complete
 Depends on: R37.18
 
 Complete the parser with the full recovery and repair rules. Keep
@@ -5165,6 +5165,14 @@ breaks. Exercise the combined parser on the whole fixture corpus.
 Exit evidence: compare syntax dumps and ordered diagnostic records byte
 for byte against Ada on the positive, negative and diagnostic corpora,
 including malformed input, lexical faults, shifts and recovery.
+
+Done: The [comparison](roadmap/inputs/frontend.md#parsing-and-recovery)
+matched Ada on 3,793 fixture sources and 75 recovery probes. Wider
+frames removed the token refusal. The parser now preserves the next
+statement across a broken line, handles lexical faults and recognizes
+a field selected from a call in a match subject. The 2,033 required
+files agree on 86,165 nodes, 280 combined records and 35 line edits.
+Ada still runs every stage.
 
 ### R37.14 — Diagnostics and frontend parity
 

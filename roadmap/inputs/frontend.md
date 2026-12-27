@@ -2,7 +2,7 @@
 
 The [Landin source table](../../compiler/landin/sources/sources.ldn),
 scanner, syntax table, imports, declaration headers, expressions,
-bindings and routine bodies have direct comparisons with Ada.
+bindings, routine bodies and recovery have direct comparisons with Ada.
 Ada still handles every file passed to `refine`.
 
 ## Where to compare
@@ -42,10 +42,14 @@ python3 compiler/trial/run.py "$out/stream" --refine "$refine"
 
 The [comparison](../../compiler/landin/compare.py) keeps inputs, generated
 programs and dumps in the new output directory. Each `.in` file
-can be redirected into any program. Compare stdout with the corresponding
-`.ada` file. The Ada program calls `Landin.Source.Sets`, `Landin.Source`
+can be redirected into the matching program. For the wide frames
+(`corpus-*`, `remaining-*` and `recovery-*`), use `ulimit -s 196608` in
+a subshell for the x86-64 binary or `qemu-aarch64 -s 201326592` for
+arm64. The script sets these limits for the corpus runs. Compare stdout
+with the corresponding `.ada` file. The Ada program calls `Landin.Source.Sets`, `Landin.Source`
 and `Landin.Tokens.Lexer` directly, plus the syntax forest and dump for
-the tree inputs and the parser for the import and declaration inputs. The four comparison
+the tree inputs, the parser for imports and declarations, and lexical
+reporting and repair for the wide frames. The four comparison
 runs translate the same Landin closure to Python for each architecture
 or compile it with the Ada-built compiler for Linux x86-64 and arm64.
 QEMU runs the arm64 binary. These checks are manual and separate from
@@ -110,7 +114,7 @@ views exist and reacquire by id after moving storage. The
 [controls](../../compiler/landin/compare/controls.ldn) reuse the input,
 exhaust each workspace, retry, relocate the prefixes, read through another
 append and reject bad ids, offsets, lines and spans. The test main uses
-binary stdio and bounds each batch to 257 files, 65,535 bytes per string
+binary stdio and bounds each ordinary batch to 257 files, 65,535 bytes per string
 and 131,072 slots each for bytes and line starts. These limits belong to
 the test transport. The table takes slices sized by its caller.
 
@@ -410,8 +414,8 @@ The agreement on damaged headers covers the inputs in
 first union members, duplicate link annotations, missing values, shared
 formals, misplaced modes, mismatched closers and a declaration after an
 unfinished bound. Other token deletions and substitutions can still
-change the first report or the recovered tree. R37.13 compares full
-recovery. The binding comparison below includes bare names without
+change the first report or the recovered tree. See the [corpus
+comparison](#parsing-and-recovery) for wider coverage. The binding comparison below includes bare names without
 `is` and bounds containing measurements and subtraction.
 
 ### Bootstrapping the headers
@@ -484,8 +488,8 @@ parallel parser bounds conversion nesting separately at 256 and returns
 closing parenthesis. Using that position on the way out fixed the
 extents of all its enclosing calls. The damaged inputs here exercise
 specific recoveries. Other mutations, including a scanner fault with
-additional damage, can still give different reports or trees. R37.13
-compares recovery across the corpus.
+additional damage, can still give different reports or trees. The
+[recovery comparison](#parsing-and-recovery) includes combined faults.
 
 ### Bootstrapping expressions
 
@@ -565,8 +569,62 @@ python3 -I -B "$out/old.py" < "$out/pairs/modules.in"
 
 Both Python translations, Linux x86-64 and Linux arm64 under QEMU
 matched Ada. The stream trial rebuilt identical binaries per target.
-The comparison still has fixed workspaces, including 2,048 tokens
-per file. General recovery, including damaged match subjects, keyword
-repairs and foreign spellings, can still differ from Ada. R37.13
-compares recovery across the corpus. No native machine budget has
-been established.
+The ordinary module frames allow 2,048 tokens per file.
+No native machine budget has been established.
+
+## Parsing and recovery
+
+At `b3babe8a2a75` the comparison above passed. Sending whole fixture
+files through its module frame one at a time found 1,991 matches,
+41 differences and one refusal. The outgoing-area fixture exceeded
+the token workspace. The other fixtures also exposed a valid match
+subject that selects a field after a call. A call in that position
+does not by itself start a new statement.
+
+The [comparison driver](../../compiler/landin/compare.py) now sends
+a wide frame with tag 65,531, a 16-bit file count and pairs of a
+16-bit name length and name, then a 32-bit source length and source.
+All integers are big-endian. Each batch holds up to 257 files and
+524,288 bytes of names and sources. The largest fixture has 381,511
+source bytes. The wide workspace allows 196,608 tokens and spacing
+pieces per source and 196,608 syntax nodes per batch. Only the wide
+frames use the larger test stack. The original nesting controls at
+127, 128 and 129 still run with the normal stack. These are comparison
+limits, independent of the shipping compiler.
+
+For each file the driver checks line starts and indentation, the cursor
+after the prelude, the parser's reports in order, extra node properties
+and the canonical syntax dump. A second list, marked `D`, holds the
+records after combining lexical faults and parser reports and trying
+repairs. Both lists compare the code, primary half-open byte span,
+label count and label spans in order. The original tree stays intact.
+The [repair search](../../compiler/landin/parser/repairs.ldn) checks a
+candidate line in isolation and again in its enclosing routine. When
+a new statement follows an unfinished operand, the routine decides
+whether completing the previous line works. Earlier repairs are
+retained for later trials. The search considers at most 40 tokens on
+a line and 16 refused lines per routine.
+
+For a restated line, `F` records compare the ordered alternatives,
+applicability, trimmed edit spans and replacement bytes. For a movable
+late import, `M` records compare the insertion point, removed span
+and inserted bytes, including the line ending. The renderer can use
+the retained reasons, wanted tokens and edit positions. R37.14 covers
+messages, notes, other production-specific fixes and rendered text.
+
+The 356 positive files and 1,644 negative files overlap the 1,694 files
+named by the diagnostic matrix, which adds 33 more. The resulting
+2,033 files have 86,165 nodes, 247 parser reports and 280 combined
+records. Repairs changed eight primary locations. The line search
+offered 35 edits on 27 reports, ten exact. Both Python translations
+and both Linux binaries compare these files and the 75 recovery probes.
+The probes include malformed bytes, adjacent shifts, incomplete
+expressions, CRLF and lone CR, imports with comments and both search
+limits. The two binaries also compare every remaining fixture source.
+Hashes cover each group's Ada output in batch order.
+
+| Group | Files | Source bytes | Output bytes | SHA-256 |
+|---|---:|---:|---:|---|
+| Recovery | 75 | 3,842 | 40,696 | `9f3d37538fece64f934e5d22995b1db8fdfeee4470ad3abc66bed674f224b101` |
+| Positive, negative and diagnostic | 2,033 | 674,734 | 5,143,343 | `7052bf63e428b0cb2a4382a272dd18b87f843d192d8d6ace9f3cdb013e1d0c05` |
+| Remaining fixtures | 1,760 | 12,173,619 | 105,122,130 | `95c82ce487916ea68428cd71f54f71bf1ef6de1c927cef132fe548c2768d7599` |
