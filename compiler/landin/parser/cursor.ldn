@@ -76,6 +76,7 @@ public joined_segment: usize = 6
 public open_selection: usize = 7
 public deep_nest: usize = 8
 public capital_word: usize = 9
+public foreign_comment: usize = 10
 
 public report: type = struct
     code: usize

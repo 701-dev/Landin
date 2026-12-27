@@ -114,6 +114,8 @@ def preludes():
         b"import", b"import  \r\n", b"import path/ -- missing\n",
         b'import "core/io"\nimport ok', b'import """\nraw\n"""',
         b"import 0", b"import core/701_dev/bad\nimport good",
+        b"import a//", b"import a/*", b"import a/ /", b"import a///b",
+        b"import //", b"import a/--(comment)--/", b"import a (-- note\r\nif, if)",
         b"import a-b/c as d\r\nimport good (a,b)",
         b"import a.b\nnext: atom", b"import a/.b",
         b"import a (", b"import a ()", b"import a (one,)",

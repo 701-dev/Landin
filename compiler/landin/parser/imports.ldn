@@ -30,6 +30,14 @@ parse_name: (seq: []scanner.token, issues: []mut report, taken: []mut u8, store:
             elsif here.kind <> scanner.kw_end and here.kind <> scanner.kw_else and here.kind <> scanner.kw_elsif then
                 taken[here.kind] = 1
             end if
+        elsif (here.kind == scanner.slash or here.kind == scanner.star) and seq[c.index - 1].kind == scanner.slash and seq[c.index - 1].limit == first then
+            --  A touching comment opener moves the report over both
+            --  signs. The malformed name itself still owns one token.
+            first = seq[c.index - 1].first
+            reason = foreign_comment
+        elsif here.kind == scanner.slash and here.limit == seq[c.index + 1].first and (seq[c.index + 1].kind == scanner.slash or seq[c.index + 1].kind == scanner.star) then
+            limit = seq[c.index + 1].limit
+            reason = foreign_comment
         elsif here.kind == scanner.underscore then
             reason = discard_name
         elsif here.kind == scanner.end_of_input then
@@ -63,7 +71,7 @@ parse_import: (seq: []scanner.token, facts: []line_fact, issues: []mut report, t
         c = advance(seq, c)
         item.kind = syntax.k_error_declaration
     else
-        while item.kind == syntax.k_import_declaration do
+        while true do
             here = seq[c.index]
             digit: bool = here.kind == scanner.integer_literal or here.kind == scanner.malformed_integer
             if digit or (count > 0 and (here.kind == scanner.minus or here.kind == scanner.dot) and facts[c.index].starts == 0) then
@@ -141,6 +149,8 @@ end parse_import
 --  Begin with a fresh unpublished tree. Leave the first non-import
 --  token for declaration dispatch and the prefix ids in declarations.
 public prelude: (seq: []scanner.token, facts: []line_fact, names: scanning.table, store: syntax.forest, t: syntax.tree, declarations: []mut usize, issues: []mut report) -> (result: parsed) ! syntax.no_room | syntax.invalid_tree | scanning.full =
+    fail syntax.no_room when lenof facts < lenof seq
+    --  Indexed by the reserved-word range through kw_zeroed.
     mut taken: [57]u8 = zeroed
     alias: usize = try scanning.intern(names, "as")
     mut c: cursor = zeroed

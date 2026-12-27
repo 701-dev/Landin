@@ -30,7 +30,18 @@ cursor_controls: (seq: []scanner.token) -> none ! syntax.no_room | bad_input =
     fail bad_input when parser.lookahead(seq, c, 0) <> scanner.end_of_input or parser.lookahead(seq, c, 1) <> scanner.end_of_input
     c = parser.advance(seq, c)
     fail bad_input when c.index <> 1
+    while c.depth > 0 do
+        c = parser.ascend(c)
+    end while
+    fail bad_input when parser.lookahead(seq, c, 0) <> scanner.end_of_input
 end cursor_controls
+
+--  A short workspace must leave the published prefix intact. Retry
+--  from the same descriptor and spelling table.
+attempt_prelude: (seq: []scanner.token, facts: []parser.line_fact, names: scanning.table, store: syntax.forest, t: syntax.tree, declarations: []mut usize, issues: []mut parser.report) -> (ok: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full =
+    _ = try parser.prelude(seq, facts, names, store, t, declarations, issues)
+    ok = 1
+end attempt_prelude
 
 parse_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.forest, count: usize, issues: []mut parser.report) -> (reports: usize) ! syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | bad_input =
     mut tokens: [2048]scanner.token = zeroed
@@ -52,6 +63,17 @@ parse_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.
     end while
     _ = putchar(10)
     t: syntax.tree = try syntax.start_tree(store, count, stream.source, lenof snapshot_at.text)
+    if seq[0].kind == scanner.kw_import then
+        short: usize = attempt_prelude(seq, facts, names, store, t, declarations[0..<0], issues) else 0
+        fail bad_input when short <> 0 or store.trees[count].source <> 0
+        if seq[1].kind == scanner.end_of_input then
+            silent: usize = attempt_prelude(seq, facts, names, store, t, declarations, issues[0..<0]) else 0
+            fail bad_input when silent <> 0 or store.trees[count].source <> 0
+        elsif seq[1].kind == scanner.identifier and seq[2].kind == scanner.slash and seq[3].kind == scanner.identifier then
+            path: usize = attempt_prelude(seq, facts, names, store, t, declarations[0..<1], issues) else 0
+            fail bad_input when path <> 0 or store.trees[count].source <> 0
+        end if
+    end if
     part: parser.parsed = try parser.prelude(seq, facts, names, store, t, declarations, issues)
     mut built: syntax.tree = part.built
     mut c: parser.cursor = part.position
