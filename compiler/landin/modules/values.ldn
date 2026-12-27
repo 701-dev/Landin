@@ -29,7 +29,7 @@ boolean: (test: bool) -> (v: value) =
     end if
 end boolean
 
-atom_kind: (word: []u8) -> (kind: usize) =
+public atom_kind: (word: []u8) -> (kind: usize) =
     kind = machine
     return when among(word, "x86_64 arm64 rv64 cortex_m0 rv32 xtensa wasm32 synthetic_32")
     kind = system_kind

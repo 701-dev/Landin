@@ -2,6 +2,7 @@
 --  order even when lookup visits a scope's newest declaration first.
 import compiler/landin/syntax
 import compiler/landin/modules
+import core/text/scanning
 
 public unsupported: atom
 
@@ -17,6 +18,8 @@ public declaration: type = struct
     name: usize
     inside: usize
     previous: usize
+    sort: usize
+    traversal: usize
     exported: usize
 end declaration
 
@@ -25,6 +28,10 @@ public meaning: type = struct
     opened: usize
     bound: usize
     deferred: usize
+    application: usize
+    role: usize
+    position: usize
+    parameter: usize
 end meaning
 
 public binding: type = struct
@@ -41,6 +48,8 @@ public counts: type = struct
     declarations: usize
     reports: usize
     imports: usize
+    edits: usize
+    replacement_bytes: usize
 end counts
 
 public table: type = struct
@@ -49,9 +58,13 @@ public table: type = struct
     nodes: []mut meaning
     reports: []mut modules.issue
     imports: []mut binding
+    edits: []mut edit
+    replacements: []mut u8
 end table
 
 walk: type = struct
+    names: scanning.table
+    bytes: []u8
     store: syntax.forest
     data: table
     g: modules.graph
@@ -136,6 +149,47 @@ problem: (w: walk, t: syntax.tree, item: syntax.node, code: usize, earlier: usiz
     try modules.report(w.g, code, t.source, modules.anchor(item), source, related)
 end problem
 
+child: (w: walk, t: syntax.tree, id: usize, position: usize) -> (part: usize) ! syntax.invalid_tree =
+    part = try syntax.slot(w.store, t, id, position)
+end child
+
+spelled: (w: walk, name: usize) -> (word: []u8 from w) =
+    word = scanning.spelling(w.names, name) else []
+end spelled
+
+--  The ordinal on the comparison wire is Declaration_Sort.
+declaration_sort: (k: usize, owner: usize) -> (sort: usize) =
+    if k == syntax.k_function_declaration then
+        sort = 0
+    elsif k == syntax.k_atom_declaration then
+        sort = 1
+    elsif k == syntax.k_type_declaration then
+        sort = 2
+    elsif k == syntax.k_concept_declaration then
+        sort = 3
+    elsif k == syntax.k_binding and owner == module_scope then
+        sort = 4
+    elsif k == syntax.k_variant_case then
+        sort = 5
+    elsif k == syntax.k_type_formal then
+        sort = 6
+    elsif k == syntax.k_fixed_formal then
+        sort = 7
+    elsif k == syntax.k_parameter then
+        sort = 8
+    elsif k == syntax.k_named_return then
+        sort = 9
+    elsif k == syntax.k_match_binding then
+        sort = 11
+    elsif k == syntax.k_destructured_name then
+        sort = 12
+    elsif k == syntax.k_recovery_clause then
+        sort = 13
+    else
+        sort = 10
+    end if
+end declaration_sort
+
 declare_one: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! syntax.invalid_tree | syntax.no_room =
     item: syntax.node = try syntax.element(w.store, t, id)
     return when item.name == 0
@@ -152,7 +206,8 @@ declare_one: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! synta
     mut n: counts = w.used[0]
     fail syntax.no_room when n.declarations >= lenof w.data.declarations
     mut owner: scope = w.data.scopes[inside - 1]
-    fresh: declaration = (source: t.source, node: id, name: item.name, inside: inside, previous: owner.head, exported: item.exported)
+    sort: usize = declaration_sort(item.kind, owner.kind)
+    fresh: declaration = (source: t.source, node: id, name: item.name, inside: inside, previous: owner.head, sort: sort, traversal: 0, exported: item.exported)
     w.data.declarations[n.declarations] = fresh
     inc n.declarations
     owner.head = n.declarations

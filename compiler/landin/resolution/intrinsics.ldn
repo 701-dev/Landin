@@ -1,0 +1,124 @@
+import compiler/landin/syntax
+import compiler/landin/modules
+
+--  Only a direct selection on a tool name has special meaning.
+tool_prefix: (w: walk, t: syntax.tree, id: usize) -> (name: usize) ! syntax.invalid_tree =
+    name = 0
+    item: syntax.node = try syntax.element(w.store, t, id)
+    return when item.kind <> syntax.k_member_selection
+    base: syntax.node = try syntax.element(w.store, t, try child(w, t, id, 1))
+    if base.kind == syntax.k_name_reference then
+        name = base.name
+    end if
+end tool_prefix
+
+--  Outside configuration, report the unavailable fact without also
+--  looking up its comparison atom as a program name.
+atom_pair: (w: walk, t: syntax.tree, selection: usize, operand: usize) -> (yes: bool) ! syntax.invalid_tree =
+    yes = false
+    return when try tool_prefix(w, t, selection) <> w.compiler_id
+    item: syntax.node = try syntax.element(w.store, t, selection)
+    known: bool = modules.among(spelled(w, item.name), "arch os byte_order build_mode")
+    return when not known
+    other: syntax.node = try syntax.element(w.store, t, operand)
+    return when other.kind <> syntax.k_name_reference
+    yes = modules.atom_kind(spelled(w, other.name)) <> 0
+end atom_pair
+
+--  A visible declaration takes precedence over a module or scalar
+--  spelling in compiler.name and compiler.summary.
+text_subject: (w: walk, t: syntax.tree, item: syntax.node, inside: usize) -> (skip: bool) =
+    skip = false
+    return when item.kind <> syntax.k_name_reference
+    return when visible(w.data, w.used[0], t.source, inside, item.name) <> 0
+    b: binding = imported(w.data, w.used[0], t.source, item.name)
+    skip = b.target <> 0
+    return when skip
+    skip = scalar(spelled(w, item.name))
+end text_subject
+
+--  Only the leading value arguments resolve. Orders and register
+--  contracts belong to the checker. A register write can also supply
+--  a fifth argument that names a value.
+--  Return the last value slot, including the callee in slot one.
+--  Zero means the member is not a memory operation.
+memory_limit: (word: []u8) -> (limit: usize) =
+    limit = 1
+    return when modules.among(word, "compiler_barrier thread_fence device_barrier completion_barrier")
+    limit = 2
+    return when modules.among(word, "register_read atomic_load volatile_load")
+    limit = 3
+    return when modules.among(word, "register_write atomic_store volatile_store atomic_exchange atomic_add stack_switch")
+    limit = 4
+    return when modules.among(word, "atomic_compare_exchange stack_prepare")
+    limit = 0
+end memory_limit
+
+intrinsic: (w: walk, t: syntax.tree, id: usize, inside: usize) -> (handled: bool) ! syntax.no_room | syntax.invalid_tree | unsupported =
+    handled = false
+    item: syntax.node = try syntax.element(w.store, t, id)
+    if item.kind == syntax.k_equal_to or item.kind == syntax.k_not_equal_to then
+        lhs: usize = try child(w, t, id, 1)
+        rhs: usize = try child(w, t, id, 2)
+        if try atom_pair(w, t, lhs, rhs) then
+            try resolve(w, t, lhs, inside)
+        elsif try atom_pair(w, t, rhs, lhs) then
+            try resolve(w, t, rhs, inside)
+        else
+            return
+        end if
+        handled = true
+        return
+    end if
+    return when item.kind <> syntax.k_call and item.kind <> syntax.k_labeled_application
+    callee: usize = try child(w, t, id, 1)
+    prefix: usize = try tool_prefix(w, t, callee)
+    return when prefix <> w.compiler_id and prefix <> w.assembler_id
+    target: syntax.node = try syntax.element(w.store, t, callee)
+    word: []u8 = spelled(w, target.name)
+    mut first: usize = 2
+    mut last: usize = item.slots
+    mut inspect_name: bool = false
+    mut fifth: bool = false
+    if prefix == w.assembler_id then
+        return when item.kind <> syntax.k_call
+        is_block: bool = modules.same(word, "block")
+        return when not is_block
+        first = 3
+    elsif item.kind == syntax.k_labeled_application then
+        trap: bool = modules.same(word, "unreachable")
+        return when not trap
+    else
+        inspect_name = modules.among(word, "name summary")
+        ordinary: bool = modules.among(word, "unreachable utf8_unvalidated utf16_unvalidated square_root fused_multiply_add widen_half narrow_half")
+        if not inspect_name and not ordinary then
+            bound: usize = memory_limit(word)
+            return when bound == 0
+            if bound < last then
+                last = bound
+            end if
+            fifth = modules.same(word, "register_write")
+        end if
+    end if
+
+    --  Slot one holds the callee. Recovery is a separate field and
+    --  these special calls return before the ordinary recovery walk.
+    handled = true
+    mut i: usize = first
+    while i <= last do
+        arg: usize = try child(w, t, id, i)
+        part: syntax.node = try syntax.element(w.store, t, arg)
+        if prefix == w.assembler_id and part.kind == syntax.k_assembly_operand then
+            try resolve(w, t, try child(w, t, arg, 1), inside)
+            try resolve(w, t, try child(w, t, arg, 3), inside)
+        elsif item.kind == syntax.k_labeled_application and part.kind == syntax.k_call_argument then
+            try resolve(w, t, try child(w, t, arg, 1), inside)
+        elsif not inspect_name or not text_subject(w, t, part, inside) then
+            try resolve(w, t, arg, inside)
+        end if
+        inc i
+    end while
+    if fifth and item.slots >= 6 then
+        try resolve(w, t, try child(w, t, id, 6), inside)
+    end if
+end intrinsic

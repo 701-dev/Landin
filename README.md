@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.22 — Complete name resolution and application matching (planned).**
+**Next roadmap item: R37.23 — Types, layout and constant evaluation (planned).**
 
 ## Questions, bugs and ideas
 

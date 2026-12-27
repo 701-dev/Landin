@@ -1,0 +1,272 @@
+import compiler/landin/syntax
+import compiler/landin/modules
+
+--  Each issue refers to a run of edits. Respellings are alternatives,
+--  while a selected import and all its uses change together. Keep the
+--  replacement bytes separate from interned names. An edit can contain
+--  arbitrary source, including comments and whitespace.
+public edit: type = struct
+    kind: usize
+    first: usize
+    limit: usize
+    applicability: usize
+    start: usize
+    stop: usize
+end edit
+
+append_edit: (w: walk, source: usize, where: usize, code: usize, change: edit) -> none ! syntax.no_room | syntax.invalid_tree =
+    mut n: counts = w.used[0]
+    fail syntax.no_room when n.edits >= lenof w.data.edits
+    n.replacement_bytes = change.stop
+    mut i: usize = w.g.used[0].reports
+    while i > 0 do
+        dec i
+        mut issue: modules.issue = w.g.reports[i]
+        if issue.source == source and issue.first == where and issue.code == code then
+            if issue.edits == 0 then
+                issue.edits_at = n.edits
+            end if
+            fail syntax.invalid_tree when issue.edits_at + issue.edits <> n.edits
+            mut j: usize = n.edits
+            while j > issue.edits_at and change.first < w.data.edits[j - 1].first do
+                w.data.edits[j] = w.data.edits[j - 1]
+                dec j
+            end while
+            w.data.edits[j] = change
+            inc issue.edits
+            inc n.edits
+            w.g.reports[i] = issue
+            w.used[0] = n
+            return
+        end if
+    end while
+    fail syntax.invalid_tree
+end append_edit
+
+name_edit: (w: walk, kind: usize, first: usize, limit: usize, prefix: usize, name: usize) -> (change: edit) ! syntax.no_room =
+    start: usize = w.used[0].replacement_bytes
+    mut stop: usize = start
+    if prefix <> 0 then
+        stop = try copy_part(w.data.replacements, stop, spelled(w, prefix))
+        stop = try copy_part(w.data.replacements, stop, ".")
+    end if
+    stop = try copy_part(w.data.replacements, stop, spelled(w, name))
+    change = (kind: kind, first: first, limit: limit, applicability: 0, start: start, stop: stop)
+end name_edit
+
+offer: (w: walk, t: syntax.tree, item: syntax.node, prefix: usize, name: usize) -> none ! syntax.no_room | syntax.invalid_tree =
+    mut change: edit = try name_edit(w, 0, item.anchor, item.after, prefix, name)
+    change.applicability = 1
+    try append_edit(w, t.source, item.anchor, 201, change)
+end offer
+
+--  D2174. An imported namespace in a sibling file wins over a
+--  unique reached library module with this last path segment.
+last_segment: (path: []u8, word: []u8) -> (yes: bool) =
+    mut i: usize = lenof path
+    while i > 0 and path[i - 1] <> 47 do
+        dec i
+    end while
+    n: usize = lenof path
+    yes = modules.same(path[i..<n], word)
+end last_segment
+
+wanted_path: (w: walk, source: usize, name: usize) -> (path: usize) =
+    path = 0
+    return when lenof w.g.units == 0
+    mut i: usize = 0
+    while i < w.used[0].imports do
+        b: binding = w.data.imports[i]
+        if b.name == name and b.target <> 0 and b.source <> source and owner_of(w, b.source) == owner_of(w, source) then
+            path = w.g.units[b.target - 1].logical
+            return
+        end if
+        inc i
+    end while
+    mut chosen: usize = 0
+    i = 0
+    while i < w.g.used[0].units do
+        logical: usize = w.g.units[i].logical
+        if logical <> 0 then
+            text: []u8 = spelled(w, logical)
+            mut stop: usize = 0
+            while stop < lenof text and text[stop] <> 47 do
+                inc stop
+            end while
+            if modules.library_root(text[0..<stop]) and last_segment(text, spelled(w, name)) then
+                return when chosen <> 0
+                chosen = i + 1
+            end if
+        end if
+        inc i
+    end while
+    return when chosen == 0
+    i = 0
+    while i < w.used[0].imports do
+        b: binding = w.data.imports[i]
+        return when b.source == source and b.target == chosen
+        inc i
+    end while
+    path = w.g.units[chosen - 1].logical
+end wanted_path
+
+wanted_import: (w: walk, t: syntax.tree, item: syntax.node) -> (found: bool) ! syntax.no_room | syntax.invalid_tree =
+    found = false
+    path: usize = wanted_path(w, t.source, item.name)
+    return when path == 0
+    mut i: usize = 0
+    mut first: usize = t.length
+    while i < t.nodes do
+        if w.store.items[t.start + i].kind == syntax.k_member_selection then
+            base: syntax.node = try syntax.element(w.store, t, try child(w, t, i + 1, 1))
+            if base.name == item.name and (base.kind == syntax.k_name_reference or base.kind == syntax.k_concept_reference) then
+                if base.first < first then
+                    first = base.first
+                end if
+                if base.first == item.first then
+                    found = true
+                end if
+            end if
+        end if
+        inc i
+    end while
+    return when not found or first <> item.first
+    mut at: usize = 0
+    if t.imports > 0 then
+        last: syntax.node = try syntax.element(w.store, t, try child(w, t, t.nodes, t.imports))
+        at = last.limit
+    end if
+    start: usize = w.used[0].replacement_bytes
+    buf: []mut u8 = w.data.replacements
+    mut stop: usize = start
+    if at <> 0 then
+        stop = try copy_part(buf, stop, "\n")
+    end if
+    stop = try copy_part(buf, stop, "import ")
+    stop = try copy_part(buf, stop, spelled(w, path))
+    if not last_segment(spelled(w, path), spelled(w, item.name)) then
+        stop = try copy_part(buf, stop, " as ")
+        stop = try copy_part(buf, stop, spelled(w, item.name))
+    end if
+    if at == 0 then
+        stop = try copy_part(buf, stop, "\n")
+    end if
+    change: edit = (kind: 25, first: at, limit: at, applicability: 0, start: start, stop: stop)
+    try append_edit(w, t.source, item.anchor, 201, change)
+end wanted_import
+
+qualifier: (w: walk, t: syntax.tree, id: usize) -> (pos: usize) ! syntax.invalid_tree =
+    item: syntax.node = try syntax.element(w.store, t, id)
+    pos = item.slots
+    while pos > 0 do
+        part: syntax.node = try syntax.element(w.store, t, try child(w, t, id, pos))
+        return when part.kind <> syntax.k_import_selected_name
+        dec pos
+    end while
+end qualifier
+
+--  D1658. A future module qualifier must be free throughout the
+--  file, even inside blocks where the selected name was never used.
+selected_fix: (w: walk, t: syntax.tree, id: usize, pos: usize) -> none ! syntax.no_room | syntax.invalid_tree =
+    item: syntax.node = try syntax.element(w.store, t, id)
+    return when pos == item.slots
+    base: syntax.node = try syntax.element(w.store, t, try child(w, t, id, pos))
+    mut target: usize = 0
+    if lenof w.g.nodes <> 0 then
+        target = w.g.nodes[t.start + id - 1].target
+    end if
+    mut i: usize = 1
+    mut whole: bool = false
+    while i <= t.imports do
+        other: usize = try child(w, t, t.nodes, i)
+        if other <> id then
+            q: usize = try qualifier(w, t, other)
+            name: syntax.node = try syntax.element(w.store, t, try child(w, t, other, q))
+            if name.name == base.name then
+                prior: syntax.node = try syntax.element(w.store, t, other)
+                return when q <> prior.slots or target == 0 or target <> w.g.nodes[t.start + other - 1].target
+                whole = true
+            end if
+        end if
+        inc i
+    end while
+    i = 0
+    while i < t.nodes do
+        part: syntax.node = w.store.items[t.start + i]
+        if part.name == base.name then
+            k: usize = part.kind
+            return when k == syntax.k_import_selected_name or k == syntax.k_binding or k == syntax.k_recovery_clause
+            return when k >= syntax.k_function_declaration and k <= syntax.k_concept_declaration
+            return when k >= syntax.k_variant_case and k <= syntax.k_fixed_formal
+            return when k == syntax.k_parameter or k == syntax.k_named_return or k == syntax.k_match_binding or k == syntax.k_destructured_name
+        end if
+        inc i
+    end while
+    first: syntax.node = try syntax.element(w.store, t, try child(w, t, id, pos + 1))
+    empty: usize = w.used[0].replacement_bytes
+    mut removal: edit = (kind: 22, first: base.limit, limit: item.limit, applicability: 0, start: empty, stop: empty)
+    if whole then
+        offset: usize = w.g.files[t.source - 1].first
+        removal.first = item.first
+        while removal.first > 0 and w.bytes[offset + removal.first - 1] <> 10 do
+            dec removal.first
+        end while
+        while removal.limit < t.length do
+            inc removal.limit
+            if w.bytes[offset + removal.limit - 1] == 10 then
+                break
+            end if
+        end while
+    end if
+    try append_edit(w, t.source, first.anchor, 696, removal)
+    return when target == 0
+    i = 0
+    while i < t.nodes do
+        use_site: syntax.node = w.store.items[t.start + i]
+        k: usize = use_site.kind
+        bound: usize = w.data.nodes[t.start + i].bound
+        if bound <> 0 and (k == syntax.k_name_reference or k == syntax.k_type_reference or k == syntax.k_concept_reference) then
+            mut j: usize = pos + 1
+            while j <= item.slots do
+                selected: syntax.node = try syntax.element(w.store, t, try child(w, t, id, j))
+                if selected.name == use_site.name and here(w.data, target + 1, selected.name) == bound and w.data.declarations[bound - 1].exported <> 0 then
+                    change: edit = try name_edit(w, 22, use_site.anchor, use_site.after, base.name, selected.name)
+                    try append_edit(w, t.source, first.anchor, 696, change)
+                end if
+                inc j
+            end while
+        end if
+        inc i
+    end while
+end selected_fix
+
+selected_repairs: (w: walk) -> none ! syntax.no_room | syntax.invalid_tree =
+    mut source: usize = 1
+    while source <= w.g.used[0].files do
+        t: syntax.tree = try syntax.tree_of(w.store, w.g.used[0].files, source)
+        mut i: usize = 1
+        while i <= t.imports do
+            id: usize = try child(w, t, t.nodes, i)
+            try selected_fix(w, t, id, try qualifier(w, t, id))
+            inc i
+        end while
+        inc source
+    end while
+end selected_repairs
+
+copy_part: (buf: []mut u8, at: usize, text: []u8) -> (stop: usize) ! syntax.no_room =
+    fail syntax.no_room when at > lenof buf or lenof text > lenof buf - at
+    mut i: usize = 0
+    while i < lenof text do
+        buf[at + i] = text[i]
+        inc i
+    end while
+    stop = at + i
+end copy_part
+
+library_edit: (w: walk, t: syntax.tree, site: syntax.node, first: usize, limit: usize, text: []u8) -> none ! syntax.no_room | syntax.invalid_tree =
+    start: usize = w.used[0].replacement_bytes
+    stop: usize = try copy_part(w.data.replacements, start, text)
+    change: edit = (kind: 24, first: first, limit: limit, applicability: 0, start: start, stop: stop)
+    try append_edit(w, t.source, site.anchor, 696, change)
+end library_edit

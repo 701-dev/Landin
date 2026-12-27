@@ -1,0 +1,233 @@
+import compiler/landin/syntax
+
+--  Signature slots start with returns and errors. Only declarations
+--  have a body slot. Static formals do not count as parameter positions.
+parameter_start: (kind: usize) -> (first: usize) =
+    first = 3
+    if kind == syntax.k_function_declaration then
+        first = 4
+    end if
+end parameter_start
+
+associate_label: (w: walk, t: syntax.tree, id: usize, source: usize) -> none ! syntax.invalid_tree =
+    return when source == 0
+    item: syntax.node = try syntax.element(w.store, t, id)
+    label: syntax.node = try syntax.element(w.store, t, source)
+    mut i: usize = parameter_start(item.kind)
+    mut position: usize = 0
+    while i <= item.slots do
+        param: usize = try child(w, t, id, i)
+        part: syntax.node = try syntax.element(w.store, t, param)
+        if part.kind == syntax.k_parameter then
+            inc position
+            if part.name == label.name then
+                mut fact: meaning = w.data.nodes[t.start + source - 1]
+                fact.parameter = position
+                w.data.nodes[t.start + source - 1] = fact
+                return
+            end if
+        end if
+        inc i
+    end while
+end associate_label
+
+--  The first name owns the group's type and all following source
+--  slots, including the single target of an escaping into parameter.
+associate_group: (w: walk, t: syntax.tree, id: usize, group: usize, first: usize) -> none ! syntax.invalid_tree =
+    return when group == 0
+    item: syntax.node = try syntax.element(w.store, t, group)
+    mut i: usize = first
+    while i <= item.slots do
+        binder: usize = try child(w, t, group, i)
+        part: syntax.node = try syntax.element(w.store, t, binder)
+        if part.shares == 0 and (part.kind == syntax.k_parameter or part.kind == syntax.k_named_return) then
+            mut j: usize = 2
+            while j <= part.slots do
+                try associate_label(w, t, id, try child(w, t, binder, j))
+                inc j
+            end while
+        end if
+        inc i
+    end while
+end associate_group
+
+associate_return_sources: (w: walk, t: syntax.tree, id: usize) -> none ! syntax.invalid_tree =
+    item: syntax.node = try syntax.element(w.store, t, id)
+    try associate_group(w, t, id, try child(w, t, id, 1), 1)
+    try associate_group(w, t, id, id, parameter_start(item.kind))
+end associate_return_sources
+
+--  A static formal's first slot is its constraint or fixed type.
+--  Runtime parameters may be interleaved with these formals.
+static_binder: (kind: usize) -> (yes: bool) =
+    yes = kind == syntax.k_type_formal or kind == syntax.k_fixed_formal
+end static_binder
+
+declare_group: (w: walk, t: syntax.tree, id: usize, inside: usize, first: usize, statics: bool) -> none ! syntax.invalid_tree | syntax.no_room =
+    return when id == 0
+    item: syntax.node = try syntax.element(w.store, t, id)
+    mut i: usize = first
+    while i <= item.slots do
+        binder: usize = try child(w, t, id, i)
+        part: syntax.node = try syntax.element(w.store, t, binder)
+        if statics then
+            if static_binder(part.kind) then
+                try declare_one(w, t, binder, inside)
+            end if
+        elsif part.kind == syntax.k_parameter or part.kind == syntax.k_named_return then
+            try declare_one(w, t, binder, inside)
+        end if
+        inc i
+    end while
+end declare_group
+
+group_types: (w: walk, t: syntax.tree, id: usize, inside: usize, first: usize, statics: bool) -> none ! syntax.no_room | syntax.invalid_tree | unsupported =
+    return when id == 0
+    item: syntax.node = try syntax.element(w.store, t, id)
+    mut i: usize = first
+    while i <= item.slots do
+        binder: usize = try child(w, t, id, i)
+        part: syntax.node = try syntax.element(w.store, t, binder)
+        runtime: bool = part.kind == syntax.k_parameter or part.kind == syntax.k_named_return
+        if (statics and static_binder(part.kind)) or (not statics and runtime and part.shares == 0) then
+            try resolve(w, t, try child(w, t, binder, 1), inside)
+        end if
+        inc i
+    end while
+end group_types
+
+--  Function types and concept entries introduce no scope. Visit their
+--  written types in slot order. Declarations have a separate error rule.
+runtime_types: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! syntax.no_room | syntax.invalid_tree | unsupported =
+    item: syntax.node = try syntax.element(w.store, t, id)
+    results: usize = try child(w, t, id, 1)
+    if item.kind == syntax.k_function_declaration then
+        try group_types(w, t, id, inside, 4, false)
+        try group_types(w, t, results, inside, 1, false)
+        try associate_return_sources(w, t, id)
+    else
+        try associate_return_sources(w, t, id)
+        try group_types(w, t, results, inside, 1, false)
+        try resolve(w, t, try child(w, t, id, 2), inside)
+        try group_types(w, t, id, inside, 3, false)
+    end if
+end runtime_types
+
+--  D4278 permits one type parameter as the entire error set. All
+--  other sets see the file scope, even when a parameter hides an atom.
+routine_errors: (w: walk, t: syntax.tree, written: usize, inside: usize, parent: usize) -> none ! syntax.no_room | syntax.invalid_tree | unsupported =
+    return when written == 0
+    item: syntax.node = try syntax.element(w.store, t, written)
+    if item.kind == syntax.k_atom_union_type and item.slots == 1 then
+        member: usize = try child(w, t, written, 1)
+        part: syntax.node = try syntax.element(w.store, t, member)
+        if part.kind == syntax.k_type_reference then
+            found: usize = visible(w.data, w.used[0], t.source, inside, part.name)
+            if found <> 0 and w.data.declarations[found - 1].sort == 6 then
+                mut fact: meaning = w.data.nodes[t.start + member - 1]
+                fact.bound = found
+                w.data.nodes[t.start + member - 1] = fact
+                return
+            end if
+        end if
+    end if
+    try resolve(w, t, written, parent)
+end routine_errors
+
+--  The first concept formal is the conforming type. Only subsequent
+--  formals select the type view of a labelled right hand side.
+concept_input: (w: walk, found: usize, name: usize) -> (yes: bool) ! syntax.invalid_tree =
+    yes = false
+    return when found == 0
+    decl: declaration = w.data.declarations[found - 1]
+    return when decl.sort <> 3
+    t: syntax.tree = try syntax.tree_of(w.store, w.g.used[0].files, decl.source)
+    group: usize = try child(w, t, decl.node, 1)
+    item: syntax.node = try syntax.element(w.store, t, group)
+    mut i: usize = 2
+    while i <= item.slots do
+        binder: usize = try child(w, t, group, i)
+        part: syntax.node = try syntax.element(w.store, t, binder)
+        return when not static_binder(part.kind)
+        yes = part.name == name
+        return when yes
+        inc i
+    end while
+end concept_input
+
+conformance_entries: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! syntax.no_room | syntax.invalid_tree | unsupported =
+    item: syntax.node = try syntax.element(w.store, t, id)
+    reference: usize = try child(w, t, id, 2)
+    try resolve(w, t, try child(w, t, id, 1), inside)
+    try resolve(w, t, reference, inside)
+    found: usize = w.data.nodes[t.start + reference - 1].bound
+    mut i: usize = 3
+    while i <= item.slots do
+        entry: usize = try child(w, t, id, i)
+        part: syntax.node = try syntax.element(w.store, t, entry)
+        if part.kind == syntax.k_conformance_entry then
+            rhs: usize = try child(w, t, entry, 1)
+            if try concept_input(w, found, part.name) then
+                try resolve_type(w, t, rhs, inside)
+            else
+                try resolve(w, t, rhs, inside)
+            end if
+        end if
+        inc i
+    end while
+end conformance_entries
+
+resolve_declaration: (w: walk, t: syntax.tree, id: usize, parent: usize) -> none ! syntax.no_room | syntax.invalid_tree | unsupported =
+    item: syntax.node = try syntax.element(w.store, t, id)
+    mut inside: usize = parent
+    if item.kind == syntax.k_concept_declaration then
+        inside = try enter(w, t, id, parent, 5)
+        group: usize = try child(w, t, id, 1)
+        contents: syntax.node = try syntax.element(w.store, t, group)
+        try declare_group(w, t, group, inside, 1, true)
+        try group_types(w, t, group, inside, 1, true)
+        mut i: usize = 1
+        while i <= contents.slots do
+            member: usize = try child(w, t, group, i)
+            part: syntax.node = try syntax.element(w.store, t, member)
+            if not static_binder(part.kind) then
+                try resolve(w, t, member, inside)
+            end if
+            inc i
+        end while
+    elsif item.kind == syntax.k_conformance_declaration then
+        inside = try enter(w, t, id, parent, 6)
+        try declare_group(w, t, id, inside, 3, true)
+        try group_types(w, t, id, inside, 3, true)
+        try conformance_entries(w, t, id, inside)
+    elsif item.kind == syntax.k_type_declaration then
+        if item.slots > 1 then
+            inside = try enter(w, t, id, parent, 4)
+            try declare_group(w, t, id, inside, 2, true)
+            try group_types(w, t, id, inside, 2, true)
+        end if
+        try resolve(w, t, try child(w, t, id, 1), inside)
+    elsif item.kind == syntax.k_binding then
+        if item.shares == 0 then
+            try resolve(w, t, try child(w, t, id, 1), parent)
+        end if
+        try resolve(w, t, try child(w, t, id, 2), parent)
+    elsif item.kind == syntax.k_function_declaration then
+        inside = try enter(w, t, id, parent, signature)
+        try declare_group(w, t, id, inside, 4, true)
+        try declare_group(w, t, id, inside, 4, false)
+        try declare_group(w, t, try child(w, t, id, 1), inside, 1, false)
+        try runtime_types(w, t, id, inside)
+        try group_types(w, t, id, inside, 4, true)
+        try routine_errors(w, t, try child(w, t, id, 2), inside, parent)
+        runs: usize = try child(w, t, id, 3)
+        return when runs == 0
+        executable: syntax.node = try syntax.element(w.store, t, runs)
+        if executable.kind == syntax.k_block then
+            nested: usize = try enter(w, t, runs, inside, block)
+            try walk_block(w, t, runs, nested)
+        else
+            try resolve(w, t, runs, inside)
+        end if
+    end if
+end resolve_declaration

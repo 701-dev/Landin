@@ -1,0 +1,183 @@
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/text/scanning
+
+respelling: type = struct
+    name: usize
+    distance: usize
+    depth: usize
+    head: usize
+end respelling
+
+--  Declaration sort ordinals for module types, concepts and type parameters.
+suggestion_fits: (kind: usize, sort: usize) -> (yes: bool) =
+    type_like: bool = sort == 2 or sort == 3 or sort == 6
+    if kind == syntax.k_type_reference then
+        yes = type_like
+    elsif kind == syntax.k_concept_reference then
+        yes = sort == 3
+    else
+        yes = not type_like
+    end if
+end suggestion_fits
+
+ranks_first: (w: walk, a: respelling, b: respelling) -> (yes: bool) =
+    if a.distance <> b.distance then
+        yes = a.distance < b.distance
+    elsif a.depth <> b.depth then
+        yes = a.depth < b.depth
+    elsif a.head <> b.head then
+        yes = a.head < b.head
+    else
+        yes = modules.before(spelled(w, a.name), spelled(w, b.name))
+    end if
+end ranks_first
+
+--  The shorter spelling sets the width of the three alignment rows.
+suggestion_distance: (a: []u8, b: []u8, rows: []mut usize) -> (distance: usize) ! syntax.no_room =
+    measured := scanning.alignment_distance(a, b, rows) else begin
+        fail syntax.no_room
+    end
+    distance = measured
+end suggestion_distance
+
+--  Visit innermost first, so an interned spelling already kept cannot
+--  improve its depth. Only the first three places can reach a diagnostic.
+rank_name: (w: walk, written: []u8, name: usize, depth: usize, kept: []mut respelling, rows: []mut usize) -> none ! syntax.no_room =
+    candidate: []u8 = spelled(w, name)
+    mut bound: usize = lenof written / 3
+    if bound == 0 then
+        bound = 1
+    end if
+    return when lenof written > lenof candidate + bound or lenof candidate > lenof written + bound
+    return when modules.same(written, candidate)
+    mut distance: usize = 0
+    if lenof candidate > lenof written then
+        distance = try suggestion_distance(candidate, written, rows)
+    else
+        distance = try suggestion_distance(written, candidate, rows)
+    end if
+    return when distance > bound or distance >= lenof written or distance >= lenof candidate
+    mut head: usize = distance
+    if lenof candidate > lenof written then
+        width: usize = lenof written
+        head = try suggestion_distance(written, candidate[0..<width], rows)
+    end if
+    fresh: respelling = (name: name, distance: distance, depth: depth, head: head)
+    mut pos: usize = 0
+    while pos < lenof kept and kept[pos].name <> 0 do
+        return when kept[pos].name == name
+        if ranks_first(w, fresh, kept[pos]) then
+            break
+        end if
+        inc pos
+    end while
+    return when pos == lenof kept
+    mut i: usize = lenof kept - 1
+    while i > pos do
+        kept[i] = kept[i - 1]
+        dec i
+    end while
+    kept[pos] = fresh
+end rank_name
+
+--  [1440] Prefer the first namespace in import order exposing this case.
+case_prefix: (w: walk, source: usize, inside: usize, name: usize) -> (prefix: usize) =
+    prefix = 0
+    mut at: usize = inside
+    while at <> 0 and w.data.scopes[at - 1].kind <> file_imports do
+        at = w.data.scopes[at - 1].parent
+    end while
+    return when at == 0
+    mut i: usize = 0
+    while i < w.used[0].imports do
+        b: binding = w.data.imports[i]
+        if b.source == source and b.member == 0 and b.target <> 0 then
+            id: usize = here(w.data, b.target + 1, name)
+            if id <> 0 then
+                decl: declaration = w.data.declarations[id - 1]
+                if decl.exported <> 0 and decl.sort == 5 then
+                    prefix = b.name
+                    return
+                end if
+            end if
+        end if
+        inc i
+    end while
+end case_prefix
+
+suggest: (w: walk, t: syntax.tree, item: syntax.node, inside: usize, target: usize) -> none ! syntax.no_room | syntax.invalid_tree =
+    written: []u8 = spelled(w, item.name)
+    return when lenof written == 0
+    if target == 0 then
+        mut i: usize = 0
+        while i < t.nodes do
+            call: syntax.node = w.store.items[t.start + i]
+            if call.kind == syntax.k_call or call.kind == syntax.k_labeled_application then
+                return when call.continued_end <> 0 and call.continued <= item.first and call.limit >= item.limit
+            end if
+            inc i
+        end while
+    end if
+    prefix: usize = case_prefix(w, t.source, inside, item.name)
+    if prefix <> 0 then
+        try offer(w, t, item, prefix, item.name)
+        return
+    end if
+    if target == 0 then
+        return when try wanted_import(w, t, item)
+        n: usize = lenof written
+        if n > 7 and lenof w.g.units <> 0 then
+            owner_id: usize = owner_of(w, t.source)
+            path: usize = w.g.units[owner_id - 1].logical
+            start: usize = n - 7
+            linux: bool = modules.same(spelled(w, path), "platform/linux")
+            if linux then
+                suffix: []u8 = written[start..<n]
+                return when modules.same(suffix, "_number")
+            end if
+        end if
+    end if
+    return when lenof written == 1
+    mut kept: [3]respelling = zeroed
+    mut rows: [3075]usize = zeroed
+    mut at: usize = inside
+    if target <> 0 then
+        at = target + 1
+    end if
+    mut depth: usize = 0
+    while at <> 0 do
+        owner: scope = w.data.scopes[at - 1]
+        if owner.kind == file_imports then
+            mut i: usize = 0
+            while i < w.used[0].imports do
+                b: binding = w.data.imports[i]
+                if b.source == t.source and b.member <> 0 then
+                    selected: declaration = w.data.declarations[b.member - 1]
+                    if suggestion_fits(item.kind, selected.sort) then
+                        try rank_name(w, written, selected.name, depth, kept, rows)
+                    end if
+                end if
+                inc i
+            end while
+        end if
+        mut id: usize = owner.head
+        while id <> 0 do
+            decl: declaration = w.data.declarations[id - 1]
+            if (target <> 0 and decl.exported <> 0) or (target == 0 and suggestion_fits(item.kind, decl.sort)) then
+                try rank_name(w, written, decl.name, depth, kept, rows)
+            end if
+            id = decl.previous
+        end while
+        if target <> 0 then
+            break
+        end if
+        at = owner.parent
+        inc depth
+    end while
+    mut index: usize = 0
+    while index < lenof kept and kept[index].name <> 0 and kept[index].distance == kept[0].distance do
+        try offer(w, t, item, 0, kept[index].name)
+        inc index
+    end while
+end suggest

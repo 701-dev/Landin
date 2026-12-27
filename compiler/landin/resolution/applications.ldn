@@ -1,0 +1,196 @@
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  A name in a type projection may be a builtin. Bind visible names
+--  without diagnosing the others as missing values.
+bind_type_name: (w: walk, t: syntax.tree, id: usize, inside: usize, name: usize) -> (meant: usize) =
+    meant = 0
+    return when name == 0
+    meant = visible(w.data, w.used[0], t.source, inside, name)
+    return when meant == 0
+    mut fact: meaning = w.data.nodes[t.start + id - 1]
+    fact.bound = meant
+    w.data.nodes[t.start + id - 1] = fact
+end bind_type_name
+
+resolve_type: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! syntax.no_room | syntax.invalid_tree | unsupported =
+    return when id == 0
+    item: syntax.node = try syntax.element(w.store, t, id)
+    if item.kind == syntax.k_name_reference then
+        _ = bind_type_name(w, t, id, inside, item.name)
+    elsif item.kind == syntax.k_call then
+        mut i: usize = 1
+        while i <= item.slots do
+            try resolve_type(w, t, try child(w, t, id, i), inside)
+            inc i
+        end while
+    else
+        try resolve(w, t, id, inside)
+    end if
+end resolve_type
+
+scalar: (word: []u8) -> (yes: bool) =
+    yes = modules.among(word, "u8 u16 u32 u64 u128 i8 i16 i32 i64 i128 usize isize f32 f64 bool")
+end scalar
+
+--  Include the refused spellings so checking owns their diagnostics.
+builtin_conversion: (w: walk, target: syntax.node) -> (yes: bool) =
+    yes = false
+    return when target.kind <> syntax.k_name_reference
+    word: []u8 = spelled(w, target.name)
+    yes = scalar(word)
+    return when yes
+    yes = modules.among(word, "utf8 utf16 cstring f16 arena")
+end builtin_conversion
+
+--  The positional cursor counts caller parameters in the ABI position
+--  but skips them when consuming a written argument.
+formal_cursor: type = struct
+    slot_at: usize
+    runtime: usize
+    role: usize
+    position: usize
+end formal_cursor
+
+match_formal: (w: walk, decl: declaration, arg: syntax.node, prior: formal_cursor) -> (found: formal_cursor) ! syntax.invalid_tree =
+    found = prior
+    found.role = 0
+    found.position = 0
+    if arg.fill <> 0 then
+        found.role = 6
+        return
+    end if
+    t: syntax.tree = try syntax.tree_of(w.store, w.g.used[0].files, decl.source)
+    routine_node: syntax.node = try syntax.element(w.store, t, decl.node)
+    mut i: usize = 4
+    mut runtime: usize = 0
+    mut generic_at: usize = 0
+    if arg.name == 0 then
+        i = prior.slot_at
+        runtime = prior.runtime
+    end if
+    while i <= routine_node.slots do
+        candidate: usize = try child(w, t, decl.node, i)
+        part: syntax.node = try syntax.element(w.store, t, candidate)
+        inc i
+        if part.kind == syntax.k_parameter then
+            inc runtime
+            if arg.name == 0 then
+                found.slot_at = i
+                found.runtime = runtime
+                if part.site == 0 then
+                    found.role = 1
+                    found.position = runtime
+                    return
+                end if
+            elsif part.name == arg.name and found.role == 0 then
+                --  Keep the first runtime match in case no generic wins.
+                found.role = 1
+                found.position = runtime
+            end if
+        else
+            fail syntax.invalid_tree when part.kind <> syntax.k_type_formal and part.kind <> syntax.k_fixed_formal
+            inc generic_at
+            if arg.name <> 0 and part.name == arg.name then
+                found.role = 3
+                if part.kind == syntax.k_type_formal then
+                    found.role = 2
+                end if
+                found.position = generic_at
+                return
+            end if
+        end if
+    end while
+end match_formal
+
+--  [0980] A resolved module selection is as direct as a bare name.
+--  Stored functions leave matching to the checker.
+labeled_arguments: (w: walk, t: syntax.tree, id: usize, inside: usize, item: syntax.node, callee: usize, target: syntax.node) -> none ! syntax.no_room | syntax.invalid_tree | unsupported =
+    mut meant: usize = 0
+    mut kind: usize = 1
+    if target.kind == syntax.k_name_reference then
+        meant = bind_type_name(w, t, callee, inside, target.name)
+        if meant == 0 then
+            kind = 0
+            if not builtin_conversion(w, target) then
+                try resolve(w, t, callee, inside)
+            end if
+        end if
+    else
+        try resolve(w, t, callee, inside)
+        meant = w.data.nodes[t.start + callee - 1].bound
+    end if
+    mut direct: bool = false
+    if meant <> 0 then
+        sort: usize = w.data.declarations[meant - 1].sort
+        direct = sort == 0
+        if sort == 2 then
+            kind = 2
+        elsif sort == 5 then
+            kind = 3
+        end if
+    end if
+    mut call_fact: meaning = w.data.nodes[t.start + id - 1]
+    call_fact.application = kind
+    w.data.nodes[t.start + id - 1] = call_fact
+    mut cursor: formal_cursor = zeroed
+    cursor.slot_at = 4
+    mut i: usize = 2
+    while i <= item.slots do
+        written: usize = try child(w, t, id, i)
+        arg: syntax.node = try syntax.element(w.store, t, written)
+        if direct then
+            cursor = try match_formal(w, w.data.declarations[meant - 1], arg, cursor)
+        elsif kind == 2 or kind == 3 then
+            cursor.position = i - 1
+            cursor.role = 4
+            if arg.fill <> 0 then
+                cursor.role = 6
+            elsif kind == 3 then
+                cursor.role = 5
+            end if
+        end if
+        if cursor.role <> 0 then
+            mut fact: meaning = w.data.nodes[t.start + written - 1]
+            fact.role = cursor.role
+            fact.position = cursor.position
+            w.data.nodes[t.start + written - 1] = fact
+        end if
+        if cursor.role == 2 then
+            try resolve_type(w, t, try syntax.type_projection(w.store, t, written), inside)
+        else
+            try resolve(w, t, try syntax.expression_projection(w.store, t, written), inside)
+        end if
+        inc i
+    end while
+end labeled_arguments
+
+application: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! syntax.no_room | syntax.invalid_tree | unsupported =
+    item: syntax.node = try syntax.element(w.store, t, id)
+    callee: usize = try child(w, t, id, 1)
+    target: syntax.node = try syntax.element(w.store, t, callee)
+    if item.kind == syntax.k_labeled_application then
+        try labeled_arguments(w, t, id, inside, item, callee, target)
+    else
+        if (target.kind >= syntax.k_error_type and target.kind <= syntax.k_function_type) or builtin_conversion(w, target) then
+            try resolve_type(w, t, callee, inside)
+        else
+            try resolve(w, t, callee, inside)
+        end if
+        mut i: usize = 2
+        while i <= item.slots do
+            written: usize = try child(w, t, id, i)
+            arg: syntax.node = try syntax.element(w.store, t, written)
+            if arg.kind == syntax.k_assembly_operand then
+                try resolve(w, t, try child(w, t, written, 1), inside)
+                try resolve(w, t, try child(w, t, written, 3), inside)
+            else
+                try resolve(w, t, written, inside)
+            end if
+            inc i
+        end while
+    end if
+    if item.recovery <> 0 then
+        try recovery(w, t, item.recovery, inside)
+    end if
+end application
