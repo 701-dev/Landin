@@ -1,7 +1,8 @@
 # Comparing frontend stages
 
 The [Landin source table](../../compiler/landin/sources/sources.ldn)
-and scanner have direct comparisons with Ada. Ada still handles every file passed to `refine`.
+and scanner have direct comparisons with Ada. Ada still handles every
+file passed to `refine`.
 
 ## Where to compare
 
@@ -43,8 +44,8 @@ programs and dumps in the new output directory. Each numbered `.in` file
 can be redirected into any program. Compare stdout with the corresponding
 `.ada` file. The Ada program calls `Landin.Source.Sets`, `Landin.Source`
 and `Landin.Tokens.Lexer` directly. The four comparison runs translate
-the same Landin closure to
-Python for each architecture or compile it with the Ada-built compiler
+the same Landin closure to Python for each architecture or compile it
+with the Ada-built compiler
 for Linux x86-64 and arm64. QEMU runs the arm64 binary. These checks are
 manual and separate from the shipping compiler build.
 
@@ -113,7 +114,7 @@ the test transport. The table takes slices sized by its caller.
 
 ## Scanning and interning
 
-At `95d076d62` the [scanner](../../compiler/landin/scanner/stream.ldn)
+At `031b138f4` the [scanner](../../compiler/landin/scanner/stream.ldn)
 reads a snapshot and fills three caller-owned slices. A stream identifies
 the snapshot and the three populated prefixes. The last token is EOF.
 Token and spacing spans together cover the original bytes. Keep the
@@ -151,6 +152,15 @@ and retry with the same spelling table. The
 [library fixture](../../compiler/tests/fixtures/runtime/core-text-scanning/main.ldn)
 also checks collisions, input reuse, byte exhaustion and malformed UTF-8.
 
+The comparison checks the committed vocabulary against the Ada
+enumerations and punctuation tables. Regenerate it with
+`python3 compiler/landin/vocabulary.py`. The first extraction also
+picked up documentation references from `Construct`. That made
+`a[0250]` look like a name followed by a character literal. The
+[generator](../../compiler/landin/vocabulary.py) now reads signs from
+`Sign_Spelling` and `Compound_At` alone. A regression input exercises
+all three bracketed references as decimal runs between brackets.
+
 ### Bootstrap and results
 
 Before adding the scanner, the source-only run reproduced the digest
@@ -161,14 +171,14 @@ The scanner has no target conditional. Both Python translations were
 identical. The other executions were native Linux x86-64 and Linux arm64
 under QEMU.
 
-The ten files reported by the translator total 58,663 bytes, including
+The ten files reported by the translator total 58,177 bytes, including
 the real source table, line index, scanning library and comparison code.
 To repeat the first refusal on this closure, use
 `git show d1829dd2f7fd:compiler/trial/translate.py > "$out/before.py"`
 and run that script in place of the translator above. Single GNU time
 observations with Python 3.14.7 on Linux x86-64 gave 0.05 s and
-13,180 KiB peak RSS to the refusal at remainder, then 0.10 s and
-13,600 KiB for the successful translation with all three extensions.
+13,084 KiB peak RSS to the refusal at remainder, then 0.11 s and
+13,752 KiB for the successful translation with all three extensions.
 
 | Previously unsupported construct | Executable reproducer |
 |---|---|
@@ -176,16 +186,16 @@ observations with Python 3.14.7 on Linux x86-64 gave 0.05 s and
 | Boolean negation | `run_end` in [numbers](../../compiler/landin/scanner/numbers.ldn) |
 | Exit from a loop | `quoted` in [literals](../../compiler/landin/scanner/literals.ldn) |
 
-Two runs agreed over 2,559 snapshots and 739,582 bytes. The earlier
+Two runs agreed over 2,560 snapshots and 739,617 bytes. The earlier
 corpus and controls gained 256 isolated byte cases, three growth inputs
-and ten lexical probes. These include `>>`, compound assignments,
+and eleven lexical probes. These include `>>`, compound assignments,
 malformed integers, floats and escapes, nested comments, bidirectional
 controls and raw indentation. All 95 token kinds, five spacing kinds
-and eleven fault kinds occurred among 161,763 tokens, 145,192 spacing
-records and 542 faults. The 15,118,337 bytes of Ada output in batch
+and eleven fault kinds occurred among 161,779 tokens, 145,197 spacing
+records and 542 faults. The 15,119,096 bytes of Ada output in batch
 order had SHA-256
-`34636b9910d825d4bf6df634cd784e81a114f8df48e683287e8e538e1a61203d`.
-The repeat took 48.23 s and peaked at 48,861,184 bytes in the logged
+`fb575cc5ec581eccfb9bc9aea9dec457d33b4cb9081353d3d0f0dbea674c7e82`.
+The repeat took 48.74 s and peaked at 49,012,736 bytes in the logged
 scope, including translation, both Landin builds and comparisons, with
 the Ada compiler and reference already built. These observations do
 not establish either native machine's budget. Rerun the comparison

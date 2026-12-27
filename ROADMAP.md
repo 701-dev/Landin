@@ -5127,8 +5127,10 @@ negative and diagnostic corpora. Include shifts, malformed literals,
 comments, repeated names and deterministic output after table growth.
 
 Done: The [scanner comparison](roadmap/inputs/frontend.md#scanning-and-interning)
-matched Ada across 2,559 snapshots, including all 95 token kinds and
-eleven fault kinds. The translator guards runtime names and handles
+matched Ada across 2,560 snapshots, including all 95 token kinds and
+eleven fault kinds. Restricting sign generation to punctuation fixed
+three bracketed decimals misread as literals. The translator guards
+runtime names and handles
 remainder, negation and loop exit. The scanning library supplies UTF-8
 recovery and stable spelling ids across index growth.
 
