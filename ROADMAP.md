@@ -5373,10 +5373,10 @@ and diagnostics on 32-bit and 64-bit targets. Audit recursive aliases,
 overflow, packed fields and C layout against Ada.
 
 Done: The [declaration comparison](roadmap/inputs/semantics.md#types-layout-and-constant-evaluation)
-matched Ada on 194 groups at both widths, including 362 diagnostics.
+matched Ada on 234 groups at both widths, including 469 diagnostics.
 Review corrected fixed counts, C fields and recursive callbacks,
-distinct constructors, overflow sites, missing and duplicate reports,
-and array identities in the Ada dump.
+distinct constructors and cycles, shift counts, overflow sites,
+missing and duplicate reports, and array identities in the Ada dump.
 The port now checks operands before wrapping and uses four-byte atom
 storage outside packed images. The translator preserves wide record
 fields. A failed scalar load in Ada lowering led to copying both limbs

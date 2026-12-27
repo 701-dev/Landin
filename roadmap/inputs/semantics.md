@@ -277,7 +277,9 @@ explicit types. It covers declaration signatures, including return
 sources and concrete errors. It leaves expression inference and routine
 bodies, generic instances, evidence and flow to separate comparisons.
 A folded value alone cannot establish that the initializer has the
-required type. The pass covers float storage but does not evaluate floating-point constants.
+required type. For example, the pass can compute a value for
+`a: u16 = u8(255) + 1` where Ada rejects the operand types. The pass
+covers float storage but does not evaluate floating-point constants.
 The small frames above supply one row per syntax node plus a sentinel.
 Neither the rows nor the numeric dump form a compiler interface.
 
@@ -290,7 +292,7 @@ with the following command. `--semantics-only` includes them too.
 python3 compiler/landin/compare.py --types-only "$refine" "$out/ada/reference" "$out/types"
 ```
 
-Each of 194 groups runs with Linux x86-64 and RV32 target facts.
+Each of 234 groups runs with Linux x86-64 and RV32 target facts.
 The host addresses the tables. Target byte counts, array lengths and
 alignment use `u64`. Placement checks a product before multiplying
 and checks padding against the remaining space before adding it.
@@ -337,18 +339,32 @@ and Boolean bindings. The `distinct-constructor` probe converts back to
 operand, independently of diagnostics in a binding it uses. This keeps
 the reports for `u8(k)` the same whichever declaration comes first.
 A complement or wrapping operation checks its operands before masking.
+A shift instead uses the entire count. In `shift-multiple` a count of
+`255 + 1` shifts all the bits out of a byte. A negative computed
+count gets L0306. A divisor with invalid literals gets their range
+errors without a second complaint about division by zero.
+
+The recursive array probes require the element's storage before
+evaluating the count. A field `x: [1 / 0]s` inside `s` gets L0313
+on the recursive type. The pointer case `x: [1 / 0]ptr s` reaches
+the division. When a payload makes a variant too large, L0300 names
+the enclosing record. The first field to demand its layout can
+trigger that error. A later field that needs the failed layout gets
+L0304. For a cycle of copies of a distinct value the initial image
+has one failure site. A constructor also reads its argument, which
+can expose a separate scalar cycle at the same site.
 
 The comparison excludes the [out-of-range named count](../register/SR-5001.md)
 that leaves Ada without a layout. The Landin pass rejects that count
 at its use. The Ada probe cannot supply a normalized type for it.
 
-At `1f8cc15a2` both repeatable Python translations and both Linux
+At `727bb44ed` both repeatable Python translations and both Linux
 binaries (x86-64 and arm64 under QEMU) agreed byte for byte with Ada.
-Of 388 requests, 111 succeeded and 277 produced 362 diagnostics.
+Of 468 requests, 131 succeeded and 337 produced 469 diagnostics.
 The refusal records compare ordered codes and primary and related
-source spans. Thirty-two groups changed with the target width.
+source spans. Thirty-six groups changed with the target width.
 The SHA-256 of the Ada outputs in driver order was
-`43448c5986bb2f28f65bbd8dbc5e59877e295ccef57699a9bca6d155c95593be`.
+`6b250810e4d684d94de564f8d8cd7c6d2362973f6cfaf9512f6003b4f63b4ea8`.
 
 The old translator refused an assignment to a record with a wide
 field. To repeat the refusal on the new sources, run
@@ -358,10 +374,10 @@ git show 29596aad0bf2:compiler/trial/translate.py > "$out/before.py"
 python3 -I -B "$out/before.py" compiler/landin/compare x86_64 > "$out/old.py"
 ```
 
-At `1f8cc15a2` the refusal took 0.92 seconds and 14,952 KiB peak RSS.
+At `727bb44ed` the refusal took 0.94 seconds and 14,976 KiB peak RSS.
 The translator now checks each unsigned field at its declared width.
-It translated 72 files totalling 774,246 bytes in 1.05 seconds with
-16,676 KiB peak RSS. These are single GNU time observations on a shared
+It translated 72 files totalling 777,691 bytes in 1.16 seconds with
+16,672 KiB peak RSS. These are single GNU time observations on a shared
 Linux x86-64 host. They establish no native build budget.
 
 The translated comparison worked before the native build did. Copying
