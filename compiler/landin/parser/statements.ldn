@@ -133,11 +133,11 @@ statement: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.invalid_tr
         else
             step(p)
             try complain(p, 103, gap(p), start)
-            skip_line(p)
+            try resync_statement(p)
         end if
     else
         step(p)
-        skip_line(p)
+        try resync_statement(p)
         mut stray: scanner.token = start
         stray.limit = after_previous(p.seq, p.c[0])
         try complain(p, 110, stray, start)

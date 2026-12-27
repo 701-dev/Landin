@@ -464,11 +464,10 @@ external_routine: (p: header_state, start: scanner.token, visibility: usize) -> 
         if take(p, scanner.kw_public) then
             exported = 1
         end if
-        if peek(p, 0) == scanner.identifier or peek(p, 0) == scanner.kw_mut then
+        if peek(p, 0) <> scanner.kw_extern then
             id = try module_binding(p, start, exported, attributes)
             return
         end if
-        fail syntax.invalid_tree when peek(p, 0) <> scanner.kw_extern
     end if
     machine: usize = try read_convention(p)
     mut symbol: scanner.token = zeroed
@@ -568,9 +567,6 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
         id = try external_routine(p, start, exported)
     elsif peek(p, 1) == scanner.identifier and option_word then
         id = try option_declaration(p, start, exported)
-    elsif bad_binding_name(p) then
-        attributes: syntax.node = zeroed
-        id = try binding(p, start, exported, attributes)
     elsif peek(p, 0) == scanner.identifier or peek(p, 0) == scanner.kw_mut then
         if peek(p, 0) == scanner.identifier and try conformance_from(p, 1) then
             id = try conformance(p, start, exported)
@@ -632,7 +628,10 @@ declaration_header: (p: header_state) -> (id: usize) ! syntax.no_room | syntax.i
         else
             fail syntax.invalid_tree
         end if
-    else
+    elsif peek(p, 0) == scanner.kw_ptr or peek(p, 0) == scanner.kw_any or peek(p, 0) == scanner.left_paren or peek(p, 0) == scanner.left_bracket then
         id = try conformance(p, start, exported)
+    else
+        attributes: syntax.node = zeroed
+        id = try binding(p, start, exported, attributes)
     end if
 end declaration_header

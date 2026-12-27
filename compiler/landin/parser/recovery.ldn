@@ -254,3 +254,20 @@ repair: (p: header_state, issue: report) -> (result: report) ! scanning.full | s
         end if
     end if
 end repair
+
+--  A divider belongs to the enclosing block. Otherwise pass at least
+--  one token, stopping at a plausible statement, even on the same line.
+resync_statement: (p: header_state) -> none ! scanning.full =
+    return when try block_end(p)
+    while peek(p, 0) <> scanner.end_of_input do
+        step(p)
+        k: usize = peek(p, 0)
+        if k == scanner.identifier then
+            return when statement_head(p) or after_place(p) == scanner.left_paren or try arena_block(p)
+        elsif k == scanner.underscore then
+            return when peek(p, 1) == scanner.equal
+        else
+            return when statement_start(k) or k == scanner.kw_else or k == scanner.kw_elsif or k == scanner.kw_end
+        end if
+    end while
+end resync_statement

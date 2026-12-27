@@ -203,12 +203,14 @@ module_binding: (p: header_state, start: scanner.token, exported: usize, attribu
         while peek(p, i) == scanner.comma and peek(p, i + 1) == scanner.identifier do
             i = i + 2
         end while
-        if peek(p, i) == scanner.colon and peek(p, i + 1) == scanner.left_bracket and peek(p, i + 2) == scanner.identifier and peek(p, i + 3) == scanner.colon then
+        if i == 1 and peek(p, i) == scanner.colon and peek(p, i + 1) == scanner.left_bracket and peek(p, i + 2) == scanner.identifier and peek(p, i + 3) == scanner.colon and peek(p, i + 4) == scanner.kw_type then
             owner: scanner.token = current(p)
             step(p)
             step(p)
             try complain(p, 103, current(p), owner)
-            skip_line(p)
+            while peek(p, 0) <> scanner.end_of_input and p.facts[p.c[0].index].starts == 0 do
+                step(p)
+            end while
             id = try finish_node(p, p.top[0], start, header_node(syntax.k_error_declaration, owner))
             return
         end if

@@ -199,7 +199,9 @@ type_inner: (p: header_state, owner: scanner.token, terminal: bool) -> (id: usiz
             try complain(p, 101, gap(p), owner)
             id = try emit_leaf(p, syntax.k_error_type, gap(p))
         else
-            try complain(p, 101, at, owner)
+            if k <= scanner.dot_dot_less then
+                try complain(p, 101, at, owner)
+            end if
             step(p)
             id = try emit_leaf(p, syntax.k_error_type, at)
         end if

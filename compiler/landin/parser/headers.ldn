@@ -103,7 +103,10 @@ complain: (p: header_state, code: usize, at: scanner.token, owner: scanner.token
         issue.related = related.first
         issue.until = related.limit
         if code <> 104 and at.first == at.limit and primary.first == owner.first and primary.limit == owner.limit then
-            if c.index > 1 and p.facts[c.index - 1].starts == 0 then
+            if c.owner <> 0 and peek(p, 0) <> scanner.end_of_input then
+                issue.related = p.seq[c.index].first
+                issue.until = p.seq[c.index].limit
+            elsif c.owner == 0 and c.index > 1 and p.facts[c.index - 1].starts == 0 then
                 issue.related = p.seq[c.index - 2].first
                 issue.until = p.seq[c.index - 2].limit
             else
