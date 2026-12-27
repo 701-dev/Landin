@@ -5248,7 +5248,7 @@ every stage.
 
 ### R37.18 — Routine bodies and module composition
 
-Status: planned
+Status: active
 Depends on: R37.17
 
 Connect statements, patterns, control expressions, nested routines and
