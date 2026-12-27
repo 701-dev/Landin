@@ -5136,7 +5136,7 @@ recovery and stable spelling ids across index growth.
 
 ### R37.12 — Syntax table and dump
 
-Status: planned
+Status: active
 Depends on: R37.11
 
 Build the syntax table, forest and canonical dump. Measure the parser
