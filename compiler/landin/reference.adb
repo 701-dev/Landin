@@ -431,16 +431,22 @@ procedure Reference is
       end loop;
    end Show_Issues;
 
+   procedure Show_Types
+     (Work : aliased in out Landin.Stages.Compilation;
+      Bodies : Boolean := False);
+
    --  Run the same rooted request a driver issues. The frame holds a
    --  fake filesystem, including files discovery must never try to parse.
-   procedure Project (Facts : Landin.Targets.Target_Facts);
-   procedure Project (Facts : Landin.Targets.Target_Facts) is
+   procedure Project
+     (Facts : Landin.Targets.Target_Facts; Bodies : Boolean := False);
+   procedure Project
+     (Facts : Landin.Targets.Target_Facts; Bodies : Boolean := False) is
       package P renames Landin.Stages;
       package C renames Landin.Configuration;
       package X renames Landin.Syntax;
       package R renames Landin.Resolution;
       package M renames Landin.Modules;
-      Work : P.Compilation := P.Create (Facts);
+      Work : aliased P.Compilation := P.Create (Facts);
       Host : Landin.Testing.Fakes.Fake_Filesystem;
       Roots : Landin.Platform.Path_List;
       Config : P.Configuration.Instance;
@@ -501,6 +507,10 @@ procedure Reference is
             Resolver.Run (Work, Outcome);
          end if;
       end if;
+      if Bodies then
+         Show_Types (Work, True);
+         return;
+      end if;
       Number (Stage);
       Number (Graph.Module_Count);
       Number (Graph.Source_Count);
@@ -535,8 +545,9 @@ procedure Reference is
       Show_Issues (P.Report (Work), Stage = 2);
    end Project;
 
-   procedure Show_Types (Work : aliased in out Landin.Stages.Compilation);
-   procedure Show_Types (Work : aliased in out Landin.Stages.Compilation) is
+   procedure Show_Types
+     (Work : aliased in out Landin.Stages.Compilation;
+      Bodies : Boolean := False) is
       package P renames Landin.Stages;
       package C renames Landin.Checking;
       package T renames Landin.Types;
@@ -679,6 +690,48 @@ procedure Reference is
             when C.Variant_Field => raise Program_Error;
          end case;
       end Shape;
+
+      procedure Expressions;
+      procedure Expressions is
+         use type R.Verdict;
+         use type T.Type_Kind;
+      begin
+         for I in 1 .. P.Source_Count (Work) loop
+            declare
+               Tree : X.Tree renames X.Forest.Tree_Of
+                 (P.Trees (Work).all, P.Nth_Source (Work, I)).all;
+            begin
+               for N in X.Node_Id'(1) .. X.Last_Node (Tree) loop
+                  if X.Kind (Tree, N) in X.Expression_Kind
+                    and then Map.Type_Of (Tree, N) >= T.No_Value
+                  then
+                     Number (I);
+                     Number (Natural (N));
+                     Number (X.Node_Kind'Pos (X.Kind (Tree, N)));
+                     Describe
+                       ((Kind => Map.Type_Of (Tree, N),
+                         Nominal => Map.Nominal_Of (Tree, N),
+                         Length => Map.Array_Length (Tree, N),
+                         Element => Map.Array_Element_Shape (Tree, N).Element,
+                         Element_Shape => Map.Array_Element_Shape (Tree, N),
+                         Signature => Map.Signature_Of (Tree, N),
+                         Reference => Map.Reference_Of (Tree, N),
+                         Atoms => Map.Atom_Set_Of (Tree, N), others => <>));
+                     if X.Kind (Tree, N) in X.Call | X.Labeled_Application then
+                        declare
+                           Head : constant X.Node_Id := X.Callee_Of (Tree, N);
+                        begin
+                           Number (if Data.Verdict_Of (Tree, Head) = R.Bound
+                                   then Natural (Data.Bound_To (Tree, Head))
+                                   else 0);
+                        end;
+                     end if;
+                     Put (ASCII.LF);
+                  end if;
+               end loop;
+            end;
+         end loop;
+      end Expressions;
    begin
       if P.Failed (Work) then
          raise Program_Error with P.Rendered_Report (Work);
@@ -695,8 +748,11 @@ procedure Reference is
             Id : constant R.Declaration_Id := R.Declaration_Id (I);
             Nom : constant C.Nominal_Type_Id := Map.Nominal_Of (Id);
          begin
-            if Data.Sort_Of (Id) in R.Module_Function | R.Module_Type
-              | R.Module_Binding | R.Module_Atom
+            if (not Bodies and then Data.Sort_Of (Id) in
+                  R.Module_Function | R.Module_Type
+                  | R.Module_Binding | R.Module_Atom)
+              or else (Bodies and then Data.Sort_Of (Id) in
+                         R.Module_Binding | R.Local_Binding)
             then
                Number (I);
                Describe
@@ -750,7 +806,11 @@ procedure Reference is
             end if;
          end;
       end loop;
-      P.Show_Constants (Work, Put'Access);
+      if Bodies then
+         Expressions;
+      else
+         P.Show_Constants (Work, Put'Access);
+      end if;
    end Show_Types;
 
    procedure Resolve
@@ -817,7 +877,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_525 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_523 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    --  Use Leading independently of the parser's linear spacing pass.
@@ -1151,7 +1211,11 @@ begin
          end if;
       end;
    end loop;
-   if Header = 65_528 then
+   if Header in 65_523 .. 65_524 then
+      Project ((if Header = 65_524 then Landin.Targets.Linux_X86_64
+                else Landin.Targets.RV32), True);
+      return;
+   elsif Header = 65_528 then
       Project (Landin.Targets.Linux_X86_64);
       return;
    elsif Header = 65_527 then
