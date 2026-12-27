@@ -2,7 +2,7 @@
 --  length-prefixed byte strings. All lengths are big-endian u16.
 --  Prefix the batch with 65535 for constructions or 65534 for preludes.
 --  Use 65533 for one damaged import followed by an arbitrary suffix.
---  Use 65532 for complete declaration and expression comparisons.
+--  Use 65532 for modules, or 65531 for modules with u32 text lengths.
 import compiler/landin/syntax
 import compiler/landin/sources
 import compiler/landin/scanner
@@ -21,8 +21,12 @@ size: () -> (n: usize) ! bad_input =
     n = usize(a * 256 + b)
 end size
 
-read_bytes: (room: []mut u8) -> (n: usize) ! bad_input =
+read_bytes: (room: []mut u8, wide: bool) -> (n: usize) ! bad_input =
     n = try size()
+    if wide then
+        low: usize = try size()
+        n = n * 65536 + low
+    end if
     fail bad_input when n > lenof room
     mut i: usize = 0
     while i < n do
@@ -79,28 +83,31 @@ end show
 
 batch: () -> (result: i32) ! bad_input | locations.outside | locations.exhausted | scanner.exhausted | scanning.absent | scanning.full | syntax.no_room | syntax.invalid_tree =
     mut slots: [257]sources.record = zeroed
-    mut data: [131072]u8 = zeroed
-    mut lines: [131072]usize = zeroed
+    mut data: [524288]u8 = zeroed
+    mut lines: [524288]usize = zeroed
     mut name: [65535]u8 = zeroed
-    mut text: [65535]u8 = zeroed
+    mut text: [524288]u8 = zeroed
     header: usize = try size()
     mut count: usize = header
-    if header >= 65532 then
+    if header >= 65531 then
         count = try size()
     end if
     mut used: usize = 0
     while used < count do
-        a: usize = try read_bytes(name)
-        b: usize = try read_bytes(text)
+        a: usize = try read_bytes(name, false)
+        b: usize = try read_bytes(text, header == 65531)
         used = try sources.add(slots, data, lines, used, name[0..<a], text[0..<b])
     end while
     fail bad_input when getchar() >= 0
     --  All input buffers have been reused before the first lookup.
     mut entries: [32768]scanning.entry = zeroed
-    mut spellings: [131072]u8 = zeroed
+    mut spellings: [524288]u8 = zeroed
     mut heads: [16385]usize = zeroed
     mut names: scanning.table = name_table(entries, spellings, heads[0..<257])
-    if header >= 65532 and header <= 65534 then
+    if header >= 65531 and header <= 65534 then
+        if header == 65531 then
+            names = name_table(entries, spellings, heads)
+        end if
         try compare_preludes(slots, data, lines, used, names, header)
         result = 0
         return

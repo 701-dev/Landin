@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 from pathlib import Path
+import resource
 import subprocess
 import sys
 
@@ -533,10 +534,38 @@ def body_limits(depth):
             for i, (start, left, value, right, end) in enumerate(shapes)]
 
 
-def frame(group):
+def recovery():
+    # Keep the following declaration visible through a damaged inner body.
+    cases = [
+        b"f: () -> none =\n  if a then\n    g: () -> none = end\n  end if\nend f\nok: atom",
+        b"x := 16 >> 2 << 1\ny := 1 +\r\n  2",
+        b"x := 0b102\r\nok: atom",
+        b"x := 1 +\nend\nok: atom",
+    ]
+    return [(f"repair-{i}".encode(), text) for i, text in enumerate(cases)]
+
+
+def modules_in_batches(files):
+    group = []
+    used = 0
+    for name, text in files:
+        size = len(name) + len(text)
+        if group and (len(group) == 257 or used + size > 262144):
+            yield group
+            group = []
+            used = 0
+        group.append((name, text))
+        used += size
+    if group:
+        yield group
+
+
+def frame(group, wide=False):
     def size(n):
         return n.to_bytes(2, "big")
-    return size(len(group)) + b"".join(size(len(s)) + s for pair in group for s in pair)
+    return size(len(group)) + b"".join(size(len(name)) + name +
+                                       len(text).to_bytes(4 if wide else 2, "big") + text
+                                       for name, text in group)
 
 
 def run(command, path, data=b"", status=0):
@@ -552,6 +581,9 @@ def compare(refine, reference, output):
         raise ValueError("stale scanner vocabulary, run python3 compiler/landin/vocabulary.py")
     if vocabulary.KINDS.read_text() != vocabulary.syntax_kinds():
         raise ValueError("stale syntax kinds, run python3 compiler/landin/vocabulary.py")
+    # Private probes keep the largest fixture and its entire syntax
+    # table in caller-owned arrays. Leave the compiler stack unchanged.
+    stack = 192 * 1024 * 1024
     output.mkdir()
     programs = {}
     for arch, target in [("x86_64", "x86-64"), ("arm64", "arm64")]:
@@ -565,7 +597,11 @@ def compare(refine, reference, output):
         subprocess.run([refine, "compile", "--root=.", "--library=.", "--link=libc",
                         "--target=linux-" + target, HERE / "compare", "-o", binary],
                        check=True, timeout=120)
-        programs[arch] = [binary] if arch == "x86_64" else ["qemu-aarch64", binary]
+        programs[arch] = [binary] if arch == "x86_64" else ["qemu-aarch64", "-s", str(stack), binary]
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
+    if soft != resource.RLIM_INFINITY and soft < stack:
+        resource.setrlimit(resource.RLIMIT_STACK, (stack, hard))
 
     total = length = 0
     digest = hashlib.sha256()
@@ -584,7 +620,33 @@ def compare(refine, reference, output):
         length += sum(len(text) for _, text in group)
         print(i, "matched", len(group), "snapshots", len(expected), "output bytes", flush=True)
 
-    for name, prefix, group in [("headers", b"\xff\xfc", headers()),
+    required = list(corpus())
+    covered = {name for name, _ in required}
+    extra = [(str(path).encode(), path.read_bytes())
+             for path in sorted(FIXTURES.rglob("*.ldn")) if str(path).encode() not in covered]
+    for label, files in [("corpus", required), ("remaining", extra)]:
+        digest_tree = hashlib.sha256()
+        length_tree = 0
+        for i, group in enumerate(modules_in_batches(files)):
+            name = f"{label}-{i}"
+            data = b"\xff\xfb" + frame(group, wide=True)
+            (output / f"{name}.in").write_bytes(data)
+            expected = run([reference], output / f"{name}.ada", data)
+            if not expected:
+                raise ValueError(f"empty {name} reference")
+            for tag, command in programs.items():
+                if label == "remaining" and tag.endswith("-python"):
+                    continue
+                path = output / f"{name}.{tag}"
+                if run(command, path, data) != expected:
+                    raise ValueError(f"{path} differs from {name}.ada")
+            digest_tree.update(expected)
+            length_tree += len(expected)
+            print(name, "matched", len(group), flush=True)
+        print(label, len(files), "files", sum(len(t) for _, t in files), "source bytes",
+              length_tree, "output bytes", digest_tree.hexdigest(), flush=True)
+
+    for name, prefix, group in [("recovery", b"\xff\xfc", recovery()),("headers", b"\xff\xfc", headers()),
                                 ("modules", b"\xff\xfc", modules()),
                                 ("body-files", b"\xff\xfc", body_files()),
                                 *((f"body-{n}", b"\xff\xfc", body_limits(n))

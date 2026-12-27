@@ -48,12 +48,7 @@ attempt_headers: (seq: []scanner.token, facts: []parser.line_fact, names: scanni
     ok = 1
 end attempt_headers
 
-parse_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.forest, count: usize, issues: []mut parser.report, header: usize) -> (reports: usize) ! syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
-    mut tokens: [2048]scanner.token = zeroed
-    mut spaces: [2048]scanner.space = zeroed
-    mut faults: [128]scanner.fault = zeroed
-    mut facts: [2048]parser.line_fact = zeroed
-    mut declarations: [2048]usize = zeroed
+parse_one: (tokens: []mut scanner.token, spaces: []mut scanner.space, faults: []mut scanner.fault, facts: []mut parser.line_fact, declarations: []mut usize, snapshot_at: sources.snapshot, names: scanning.table, store: syntax.forest, count: usize, issues: []mut parser.report, header: usize) -> (reports: usize) ! syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
     stream: scanner.stream = try scanner.scan(snapshot_at, names, tokens, spaces, faults)
     seq: []scanner.token = tokens[0..<stream.tokens]
     try parser.layout(seq, spaces[0..<stream.spaces], facts)
@@ -89,7 +84,7 @@ parse_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.
     number(here.first)
     number(here.limit)
     mut n: usize = built.imports
-    if header == 65532 then
+    if header <= 65532 then
         --  Exhaust the fixed slots of a routine before trying its
         --  parameters. The prefix must still be reusable.
         if here.kind == scanner.kw_extern and parser.lookahead(seq, c, 5) == scanner.colon then
@@ -136,19 +131,24 @@ parse_one: (snapshot_at: sources.snapshot, names: scanning.table, store: syntax.
 end parse_one
 
 compare_preludes: (slots: []sources.record, data: []u8, lines: []usize, used: usize, names: scanning.table, header: usize) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | bad_input =
+    mut tokens: [196608]scanner.token = zeroed
+    mut spaces: [196608]scanner.space = zeroed
+    mut faults: [4096]scanner.fault = zeroed
+    mut facts: [196608]parser.line_fact = zeroed
+    mut declarations: [196608]usize = zeroed
     mut records: [257]syntax.tree = zeroed
-    mut nodes: [4096]syntax.node = zeroed
-    mut edges: [4096]usize = zeroed
-    mut issues: [256]parser.report = zeroed
-    mut bytes: [65536]u8 = zeroed
+    mut nodes: [196608]syntax.node = zeroed
+    mut edges: [393216]usize = zeroed
+    mut issues: [4096]parser.report = zeroed
+    mut bytes: [16777216]u8 = zeroed
     store: syntax.forest = storage(records, nodes, edges)
     number(parser.nesting_limit)
     _ = putchar(10)
     mut count: usize = 0
     while count < used do
         item: sources.snapshot = try sources.get(slots, data, lines, used, count + 1)
-        reports: usize = try parse_one(item, names, store, count, issues, header)
-        --  All stream and scratch buffers are gone.
+        reports: usize = try parse_one(tokens, spaces, faults, facts, declarations, item, names, store, count, issues, header)
+        --  The next file may overwrite all stream and scratch buffers.
         number(reports)
         _ = putchar(10)
         mut i: usize = 0
@@ -174,7 +174,7 @@ compare_preludes: (slots: []sources.record, data: []u8, lines: []usize, used: us
             --  children belong to the declaration parser.
             tree_at.nodes = tree_at.nodes - 1
         end if
-        if header == 65532 then
+        if header <= 65532 then
             try show_headers(store, tree_at)
         end if
         n: usize = try syntax.canonical(store, tree_at, names, bytes)

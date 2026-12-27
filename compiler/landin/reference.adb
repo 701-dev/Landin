@@ -36,10 +36,12 @@ procedure Reference is
       return High * 256 + Low;
    end Size;
 
-   function Read return String;
-   function Read return String is
+   function Read (Wide : Boolean := False) return String;
+   function Read (Wide : Boolean := False) return String is
+      High : constant Natural := (if Wide then Size else 0);
+      Low  : constant Natural := Size;
    begin
-      return Text : String (1 .. Size) do
+      return Text : String (1 .. High * 65_536 + Low) do
          for Ch of Text loop
             Ch := Character'Val (Getchar);
          end loop;
@@ -249,7 +251,7 @@ procedure Reference is
    end Trees;
 
    Header : constant Natural := Size;
-   Count  : constant Natural := (if Header >= 65_532 then Size else Header);
+   Count  : constant Natural := (if Header >= 65_531 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    --  Use Leading independently of the parser's linear spacing pass.
@@ -349,7 +351,7 @@ procedure Reference is
                Put (ASCII.LF);
             end;
          end loop;
-         if Header = 65_532 then
+         if Header in 65_531 .. 65_532 then
             --  These properties and filtered runs are absent from Dump.
             for Id in X.Node_Id'(1) .. X.Last_Node (Parsed) loop
                declare
@@ -492,7 +494,7 @@ begin
    for Index in 1 .. Count loop
       declare
          Name : constant String := Read;
-         Id   : constant S.Source_Id := Sources.Add (Name, Read);
+         Id   : constant S.Source_Id := Sources.Add (Name, Read (Header = 65_531));
       begin
          if Natural (Id) /= Index then
             raise Program_Error;
@@ -502,7 +504,7 @@ begin
    if Header = 65_535 then
       Trees;
       return;
-   elsif Header in 65_532 .. 65_534 then
+   elsif Header in 65_531 .. 65_534 then
       Number (Landin.Syntax.Parser.Nesting_Limit);
       Put (ASCII.LF);
       for Index in 1 .. Sources.Count loop
