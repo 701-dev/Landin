@@ -5338,7 +5338,7 @@ binaries now agree. Ada still runs every stage.
 
 ### R37.22 — Complete name resolution and application matching
 
-Status: active
+Status: complete
 Depends on: R37.21
 
 Complete the scope walk for generics, concepts, patterns, loops, nested
@@ -5349,6 +5349,13 @@ Exit evidence: compare all resolution tables, refusals, suggestions and
 fixes against Ada across accepted and rejected fixtures. Audit shadowing
 across file and block boundaries, ambiguous labels and repeated uses
 of refused imports. Check stable ordering after table growth.
+
+Done: The [resolution comparison](roadmap/inputs/semantics.md#application-matching-and-repairs)
+matched Ada on 95 module groups and 242 rooted requests, including
+142 edits. It caught an extra unknown-name report for a wildcard.
+The probes cover nested function signatures and local function values,
+shadowing, ambiguous labels, repeated refused imports and both file
+orders after table growth. Ada still runs every stage.
 
 ### R37.23 — Types, layout and constant evaluation
 

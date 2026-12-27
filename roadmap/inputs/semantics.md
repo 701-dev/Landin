@@ -1,8 +1,8 @@
 # Comparing semantic stages
 
 Ada still compiles every program. The separate Landin path selects
-modules, evaluates fixed conditions and resolves imports and lexical
-names over the published syntax trees. Both selection and lookup use
+modules, evaluates fixed conditions, resolves names and matches
+applications over the published syntax trees. Both selection and lookup use
 the scanner's shared spelling table.
 
 ## Comparison boundaries
@@ -49,9 +49,9 @@ The records cover scope kinds and parents, declaration sites, scopes
 and visibility, and each node's declaration, opened scope, binding and
 deferred type lookup scope. Errors compare in source order by code,
 primary file and byte span, and the same fields for the earlier
-declaration on duplicates. This leaves wording, suggestions and fixes
-for the full resolution comparison. A type name bound to a value can
-pass resolution and still fail checking.
+declaration on duplicates. The original frames omitted suggestions and fixes.
+The [extended comparison](#application-matching-and-repairs) includes both.
+A type name bound to a value can pass resolution and still fail checking.
 
 At `1ea92a8c4` the two Python translations and both Linux binaries
 (x86-64 and arm64 under QEMU) agreed with Ada on 64 files in 57 modules.
@@ -150,10 +150,89 @@ an explicit library when supplied, default target levels, debug mode
 and syntactically valid reached files. Both comparison hosts have
 64-bit words for the option magnitudes. It does not exercise package
 manifests, named-file requests, device descriptions, late layout
-assertions or the native filesystem. The body walk still covers only
-the lexical subset above and simple calls and selections. Application
-classification, general body resolution and diagnostic wording and fixes
-belong to the next comparison.
+assertions or the native filesystem.
+
+## Application matching and repairs
+
+Build the Ada reference as in the [frontend recipe](frontend.md#repeat-from-the-repository-root).
+Run both semantic comparisons with one pair of builds.
+
+```sh
+python3 compiler/landin/compare.py --semantics-only "$refine" "$out/ada/reference" "$out/semantics"
+```
+
+The [declaration walk](../../compiler/landin/resolution/declarations.ldn)
+collects static and runtime parameters and named returns before looking
+up their types. A function type inside a signature has labels of its own.
+A return source names a runtime parameter position there without adding
+a declaration to the enclosing scope. The same rule handles an escaping
+parameter's destination. Under [1800] and [1810] a local can hold a
+function value. A nested named function definition is outside the block
+grammar. The comparison exercises nested signatures, local function
+values and calls in recovery blocks.
+
+The [application walk](../../compiler/landin/resolution/applications.ldn)
+resolves the callee first. A qualified public routine supplies the same
+formal positions as a bare one. In `ambiguous.ldn` the routine declares
+`t` twice. The type formal wins the label even on that refused signature.
+The positional argument skips the caller parameter and takes runtime
+position two. The unknown label still exposes the unresolved name in its
+value. A builtin conversion can take a type spelling without looking for a
+value of that name. Checking owns scalar conversion validity and the final
+match for a stored function.
+
+Both frames now include the declaration spelling, sort and traversal
+owner, import refusals and binding origins, return source positions,
+application classes, argument roles and positions. The rooted frame
+also includes the scope and declaration tables on reaching resolution.
+For resolution diagnostics the records include the ordered fixes, their
+kind and applicability and each edit's source, span and replacement bytes.
+A value of 256 ends a replacement, so a newline in an import edit stays
+inside the record. The comparison checks codes and sites, leaving
+rendered messages and explanatory notes outside the comparison.
+
+[Suggestions](../../compiler/landin/resolution/suggestions.ldn) use
+`core/text/scanning` to rank nearby spellings. Only public declarations
+compete for a qualified member. A refused selected import accounts for
+every later use of the name. The whole-import repair qualifies only
+uses bound to the selected declaration. The first rooted comparison
+reported L0201 on the wildcard at byte 685 in
+[the alias fixture](../../compiler/tests/fixtures/runtime/import-alias-selected-identities/main.ldn).
+That label has no spelling to look up. The correction removed the
+extra report on both targets.
+
+The [generator](../../compiler/landin/vocabulary.py) reads the removed
+member list from Ada. The probes cover renames, a successor in a
+different module, two errors with the same successor, swapping arguments,
+rewriting a tree lookup, calling a compiler member and a removal that
+needs a person to choose the replacement. The trial translator now
+accepts a literal byte slice as a result.
+
+At `d18072046` both Python translations and both Linux binaries
+(x86-64 and arm64 under QEMU) agreed byte for byte with Ada. Each
+translation repeated exactly. The stream trial rebuilt identical
+binaries on each architecture.
+
+The module comparison covered 106 files in 95 groups.
+Resolution accepted 51 and refused 44. The records contain 957 scopes,
+1,610 declarations, 7,059 nodes and 157 diagnostics. Each growth probe
+has 448 declarations and 125 scopes. The driver reverses the three files
+and checks each order against Ada after retrying with larger tables.
+The SHA-256 over one Ada answer per group in driver order was
+`cdd51a62c08489dd9857b03d649d31d06c9bd338f94bfa0e4de6a8a107b0209d`.
+
+The 121 rooted hosts supplied 242 requests. Of those, 29 stopped in
+loading, 74 in configuration and 139 reached resolution. The records
+contain 773 scopes, 412 declarations, 3,814 syntax nodes and 200
+diagnostics across all stages. The SHA-256 over the rooted answers was
+`33abae7534db393bb109ebf76223dc43faeeb8f1ac48a3b65fa9b8a057e69116`.
+The two comparisons together checked 142 individual edits.
+
+These are bounded comparisons over accepted syntax. The small frames
+allow 2,048 tokens per source and 4,096 nodes across the forest. The alignment workspace allows 1,024 bytes in
+the shorter spelling. The tree lookup rewrite has 65,536 bytes of
+scratch space. The fake host exercises reached library modules and
+sibling imports. It supplies no separate catalogue of unimported modules.
 
 ## Bootstrapping the comparison
 
