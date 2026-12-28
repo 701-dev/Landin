@@ -934,7 +934,9 @@ The following observations distinguish programs with similar results.
   destination's scope. Failure runs both deferred and undo actions.
   Recovery has its own continuation. A trap has no cleanup successor.
 - A call captures its function or erased receiver before evaluating the
-  arguments. A later argument can replace the original descriptor.
+  arguments. The callee can come from an indexed local or module
+  array, a slice, a parameter or a dereferenced pointer. A later
+  argument can replace the original descriptor.
   The failure slot is separate from the result. A generic instance
   gets its number on first use, including a use from a provider or
   from the tail checked for an implicit result.
@@ -942,11 +944,42 @@ The following observations distinguish programs with similar results.
   size, alignment and offsets, the lanes of array operations, and the
   register and memory operations each target accepts. A wide integer
   uses two 64-bit limbs even when a pointer occupies four bytes.
+  Slice size multiplies the target word size by two. An array asks
+  for the count times the element size. The operand order is visible
+  even where multiplication would give the same answer.
 
-At `905d2b0f4`, the 190 groups gave 346 units and 34 refusals.
-Twenty-one groups gave different records at the two widths. The SHA-256
+At `3adf5dad6`, the 306 groups gave 578 units and 34 refusals.
+Forty-one groups gave different records at the two widths. The SHA-256
 of the ordered Ada replies, one per group and target, was
-`4049e2ada8b8f5de385ef3a9227f0d1205f51e5e3b717a19e64cad0d2d79450d`.
+`528347d1538a22153c70f678c3914ed9c2fdc7c2cc5538f92ad67d8b4e28c203`.
+
+The [wider audit](../../compiler/landin/lowering_audit.py) uses the
+same requests and the native Linux x86-64 reader. Run it from the
+repository root after the comparison above.
+
+```sh
+python3 compiler/landin/lowering_audit.py "$out/ada/reference" "$out/lowered/x86_64" "$out/survey"
+```
+
+It takes each runtime fixture with just one Landin file, directly in
+the fixture directory, up to 60,000 bytes. It supplies that file alone
+to the fake host. The 1,586 fixtures include the runtime fixtures used
+in the fixed comparison. The table counts a missing Ada reply separately.
+For example, an import can require library files outside this request.
+The audit writes each outcome to `results.tsv` and keeps the inputs
+and both replies for disagreements. Its exit status tells whether the
+survey finished. The counts tell where the readers agree.
+
+| Target bits | No Ada reply | Ada replies | Equal | No Landin header | Different diagnostic or other response | Stopped after success header | Different units |
+|---|---|---|---|---|---|---|---|
+| 64 | 933 | 653 | 608 | 16 | 29 | 0 | 0 |
+| 32 | 935 | 651 | 606 | 16 | 29 | 0 | 0 |
+
+At `905d2b0f4` the same survey gave 48 stops after the success
+header and 22 differing units at each width. At `3adf5dad6`
+the remaining differences are [listed by fixture](../register/SR-5111.md).
+They include a placement accepted at 64 bits that Ada rejects and
+a different order of reports on memory operations at 32 bits.
 
 The projection leaves out private table identities and some signature
 and type metadata. Equal projections establish agreement on these
