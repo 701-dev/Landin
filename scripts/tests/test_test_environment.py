@@ -68,6 +68,11 @@ class TestEnvironment(unittest.TestCase):
             if launcher == "parallel-equivalence.sh":
                 arguments = ("--suite=memory", "--output=" + str(evidence))
             if launcher == "fixture-compiler.sh":
+                if arguments == ("--all",):
+                    (scripts / "assemble_targets.py").write_text(
+                        "def host_target(): return 'darwin-arm64'\n")
+                    (root / "compiler/tests").symlink_to(SCRIPTS.parent / "compiler/tests")
+                    (root / "compiler/ada/src").symlink_to(SCRIPTS.parent / "compiler/ada/src")
                 candidate = tools / "driver with ' quote"
                 candidate.write_text('#!/bin/sh\n[ "$1" = "an argument" ] && [ "$#" = 1 ]\n')
                 candidate.chmod(0o755)
@@ -155,6 +160,19 @@ class TestEnvironment(unittest.TestCase):
         self.assertEqual(result.returncode, 23, result.stderr)
         self.assertEqual(result.observations[-1]["arguments"], list(arguments))
         self.assertEqual(result.observations[-1]["tunables"], "glibc.malloc.tcache_count=0")
+
+    def test_all_uses_native_unrecorded_negatives(self):
+        result = self.launch("fixture-compiler.sh", None, arguments=("--all",))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        choices = result.observations[-1]["arguments"]
+        self.assertIn("--fixture=negative/variant-match-duplicate", choices)
+        self.assertIn("--case=fixture execution/runtime fixtures execute", choices)
+        for choice in choices:
+            if choice.startswith("--fixture="):
+                directory = SCRIPTS.parent / "compiler/tests/fixtures" / choice.split("=", 1)[1]
+                meta = (directory / "fixture.meta").read_text()
+                self.assertNotIn("\nexpect:", meta)
+                self.assertRegex(meta, r"(?m)^targets: .*darwin-arm64")
 
     def test_test_launcher_preserves_arguments_and_exit_status(self):
         arguments = ("--case=memory/a gate sees small allocation lifetimes",

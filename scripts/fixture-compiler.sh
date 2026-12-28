@@ -24,15 +24,32 @@ if [ ! -f "$compiler" ] || [ ! -x "$compiler" ]; then
     exit 2
 fi
 if [ "$#" -eq 1 ] && [ "$1" = --all ]; then
-    # The corpus cases run recorded negatives. The remaining negatives
-    # have a focused driver oracle in selected fixtures execute.
     set -- '--case=fixture execution/recorded expectations hold' \
         '--case=fixture execution/every positive fixture is emitted' \
         '--case=fixture execution/runtime fixtures execute'
-    for meta in "$LANDIN_ROOT"/compiler/tests/fixtures/negative/*/fixture.meta; do
-        directory=${meta%/fixture.meta}
-        set -- "$@" "--fixture=negative/${directory##*/}"
-    done
+    # Recorded negatives already run above. Use the same metadata and
+    # native target names as the assembler checks for the rest.
+    negatives=$(python3 -I -B - "$LANDIN_ROOT" <<'PYTHON'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+sys.path[:0] = [str(root / "scripts"), str(root / "compiler/tests")]
+from assemble_targets import host_target
+import fixture_meta
+
+target = host_target()
+if not target:
+    sys.exit("landin: no native fixture lane for this host")
+for meta in fixture_meta.discover(["negative"]):
+    if not meta.get("expect") and meta.applies_to(target):
+        print("--fixture=" + meta.label)
+PYTHON
+    )
+    while IFS= read -r argument; do
+        if [ -n "$argument" ]; then set -- "$@" "$argument"; fi
+    done <<EOF
+$negatives
+EOF
 else
     if [ "$#" -eq 0 ]; then usage >&2; exit 2; fi
     for argument do
