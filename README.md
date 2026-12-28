@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.31 — Optimization and pass decisions (planned).**
+**Current roadmap work: R37.31 — Optimization and pass decisions.**
 
 ## Questions, bugs and ideas
 

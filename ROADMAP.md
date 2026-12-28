@@ -5597,7 +5597,7 @@ through R37.39 carry the remaining comparisons. Ada remains in use.
 
 ### R37.31 — Optimization and pass decisions
 
-Status: planned
+Status: active
 Depends on: R37.30
 
 Port the remaining analyses, rewrites and optimization pipeline. Keep
