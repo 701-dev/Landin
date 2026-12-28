@@ -5,8 +5,8 @@ modules, evaluates fixed conditions, resolves names, matches
 applications and checks declarations, expressions, reached routines,
 generic instances, evidence and flow over the published syntax trees.
 Both selection and lookup use the scanner's shared spelling table.
-The Landin path also builds the [scalar subset of the IR](#ir-construction-and-scalar-lowering)
-for comparison before optimization.
+The Landin path also [lowers and verifies units](#verification-and-semantic-parity)
+for comparison with Ada before optimization.
 
 ## Comparison boundaries
 
@@ -637,17 +637,13 @@ instances, 140 tables, 236 generic calls, 198 evidence selections and
 digest in driver order was
 `e2e913bd525b9d340f7c71a70efb83bfd5630be694696f9dfbde1706e3e35adc`.
 
-An undeclared family head is outside those counts. The Ada reader
-and `refine check` accept an unused `nope(t)` with no declaration
-of `nope`. The Landin checker reports L0341. The
-[reproducer](../register/SR-5020.md) records that discrepancy.
-
-[Further probes](../register/SR-5021.md) found differences outside
-these groups. When reports share a primary span, Landin keeps
-arrival order and Ada breaks ties by severity, code and text.
-The driver compares refusals in the order each reader supplies.
-The probes also found differences in aggregate conditions, array
-updates and slice expressions.
+The [additional controls](#verification-and-semantic-parity) check
+the undeclared head of an unused conformance family. Both readers
+now give L0341 where the head is written. They also check aggregate
+conditions, array updates, slice expressions and reports tied at one
+primary span. The checker breaks ties by severity, code and diagnostic
+text. Swapping the order of instantiation tests the tie break. The
+driver keeps refusal records in the order each reader supplies.
 
 The semantic probes reserve a 32 MiB stack for caller-owned tables.
 The parser depth controls still use their original stack. The cases
@@ -707,12 +703,14 @@ In a flat destructuring pattern the checker looks up even a
 discarded field. An array literal cannot infer its element type
 from a list of named results.
 
-[Separate probes](../register/SR-5090.md) found differences outside
-these groups. Landin can accept an unchecked inner pattern when
-no inner name is read, and decline a valid use of an inner name.
-It also accepts a struct construction directly as a destructuring
-source where Ada reports L0334. The record group binds the struct
-to a name first.
+The [nested cases](#verification-and-semantic-parity) check the
+source before looking up any fields. A direct struct construction
+gets L0334. Binding that construction to a name first permits
+destructuring. Each inner name gets its field's type and origins,
+even when the body reads a different field. The expression reader
+can print a list of named results. Trying to deduce a generic type
+from the whole list gets L0340. Selecting a field first supplies
+an ordinary type.
 
 The two readers use the instance records above. A probe must
 parse and resolve before it reaches checking. If either step
@@ -737,83 +735,29 @@ a reference across `compiler.stack_switch`. The switch cases check
 the save and resume operands and the continuation. They do not
 switch a running stack.
 
-At `58cb4622b` the 657 groups gave 262 acceptances and 1,052 refusals
+At `66b2c40ae` the 657 groups gave 262 acceptances and 1,052 refusals
 with 1,286 reports across both widths. The flow answers agreed across
 widths. Their digest in driver order was
-`cbf11ecb50048e950551956042c4425aaf8073bcf6da0d8a710b933d5edda27c`.
+`ef1b33ced11e648f4eb4ebe83b743a6bdc374a40f2f3da589c328ff3c39088dd`.
 The groups include 261 negative and 54 runtime fixture sources.
 A runtime source here exercises checking only.
 
-Outside these groups there is a [known disagreement](../register/SR-5091.md).
-When a call consumes a place with more than one array index, Ada
-can accept a read of the element or an enclosing aggregate without
-an intervening assignment. Examples include `a[0][0]` and `a[0].v[1]`.
-The Landin checker keeps the consumed path and gives L0302 for
-these reads, as [1910] requires. The permanent groups cover
-restoration and a consumed row. They exclude the disagreements.
+Both readers now retain the complete sequence of fields and literal
+indices when a call consumes an element. Reading that element, its
+row or the whole array gives L0302 until a write covers the consumed
+path. A sibling remains live. The [additional cases](#verification-and-semantic-parity)
+also check computed indices, restoration and the obligations of
+`inout` at entry, return and failure. A slice element is inadmissible
+as a sink argument. After L0337, reading that element gives L0302.
+Reading a sibling or the descriptor for `lenof` adds no report.
+Assigning the element restores it even in this recovery path.
 
-The wider audit selects fixtures by diagnostic code or runtime
-fixture name. Repeat it after the flow command above. Run from
-the repository root on Linux x86-64. Change 65522 to 65521 to
-check the 32-bit target. The two readers agree on 305 inputs in
-this selection, all now permanent groups. They include a return
-inside an operand checked without an expected type, two immutable
-variant writes and a slice literal passed to a generic routine.
-
-The audit skips 78 inputs with imports and one that needs a
-companion file. For [47 other inputs](../register/SR-5090.md)
-the Landin reader stops before comparison. The script prints their
-names. A different refusal, a trap or unequal answers fail the run.
-
-```sh
-(
-ulimit -s 32768
-PYTHONPATH=compiler/landin python3 - "$out/ada/reference" "$out/flow/x86_64" <<'PY'
-from collections import Counter
-import re
-import subprocess
-import sys
-import compare
-
-counts = Counter()
-for kind in ("negative", "runtime"):
-    for meta in sorted((compare.FIXTURES / kind).glob("*/fixture.meta")):
-        name = meta.parent.name
-        if kind == "negative":
-            if not re.search(r"^codes: .*L0(30[23]|31[456]|33[79])\b", meta.read_text(), re.M):
-                continue
-        elif not re.search("origin|escape|inout|sink|borrow|held|assign|cleanup|defer|undo|reference|stack-switch", name):
-            continue
-        files = list(meta.parent.glob("*.ldn"))
-        if len(files) != 1:
-            continue
-        source = files[0].read_text()
-        if re.search("^import ", source, re.M):
-            counts["imports"] += 1
-            continue
-        data = (65522).to_bytes(2, "big") + compare.frame(compare.host(source))
-        answers = []
-        for reader in sys.argv[1:]:
-            run = subprocess.run([reader], input=data, capture_output=True, timeout=10)
-            if run.returncode:
-                if not answers and name == "r440-optional-origin-edges" and run.returncode == 1:
-                    counts["companion"] += 1
-                elif answers and run.returncode == 2:
-                    counts["unsupported"] += 1
-                    print(kind, name)
-                else:
-                    raise RuntimeError((name, reader, run.returncode, run.stderr))
-                break
-            lines = run.stdout.splitlines()
-            answers.append(lines if int(lines[0]) else sorted(lines))
-        else:
-            if answers[0] != answers[1]:
-                raise ValueError((name, answers))
-            counts["equal"] += 1
-print(counts)
-PY
-)
-```
+The wider flow audit selects single-file inputs by diagnostic code
+or runtime fixture name. At `8d31b7c7f0ee` each width gave 338 matches,
+nine stops and five differences. Both widths now give 64 acceptances
+and 288 refusals in agreement. This selection skips 78 imports.
+The remaining input, `r440-optional-origin-edges`, needs a companion
+file. The Ada reader stops at the undeclared name `absent` (L0201).
 
 ## IR construction and scalar lowering
 
@@ -954,44 +898,110 @@ The following observations distinguish programs with similar results.
   for the count times the element size. The operand order is visible
   even where multiplication would give the same answer.
 
-At `d4cac1080`, the 318 groups gave 602 units and 34 refusals.
+At `66b2c40ae`, the 319 groups gave 604 units and 34 refusals.
 Forty-one groups gave different records at the two widths. The SHA-256
 of the ordered Ada replies, one per group and target, was
-`8bf2d56050c76a864bca86a6f8cbc44edeb960b60fc7601e7654b9f8bf223984`.
+`3fb4863be65d55009b160b1f37ce128c17c4d2499ece746f27f3655051883123`.
 
-The [wider audit](../../compiler/landin/lowering_audit.py) uses the
-same requests and the native Linux x86-64 reader. Run it from the
-repository root after the comparison above.
+## Verification and semantic parity
+
+The [verifier](../../compiler/landin/verifier/graph.ldn) runs after
+each successful fill, including the exact-fit retry. It first checks
+table bounds, block ownership, terminators and operand order. It
+then selects each item's checked instance and checks its frame,
+static images, calls, storage paths and operators. The entry walk
+must reach every block. For each local address slot a second walk
+stops at stores. Any read it reaches lacks a store on some path.
+The checker and its type descriptors are trusted. A short scratch
+array raises `syntax.no_room`. The reader returns 4 for that error,
+including exhausted lowering tables, and 2 for unsupported lowering.
+
+Run the following from the repository root on Linux x86-64 after
+[the lowering comparison](#lowering-across-target-widths). To repeat
+the same substitutions, first run the lowering comparison and the
+first command below on a checkout of `8d31b7c7f0ee`. Keep that
+`survey/results.tsv` as `$base_survey`. Use a fresh output directory
+for the current tree. Omitting `--survey` runs the controls and wider
+flow selection alone.
 
 ```sh
 python3 compiler/landin/lowering_audit.py "$out/ada/reference" "$out/lowered/x86_64" "$out/survey"
+python3 compiler/landin/parity.py "$out/ada/reference" "$out/lowered/x86_64" "$out/parity" --survey "$base_survey"
+python3 compiler/landin/malformed.py "$out/lowered/x86_64.py" "$out/ada/reference"
 ```
 
-It takes each runtime fixture with just one Landin file, directly in
-the fixture directory, up to 60,000 bytes. It supplies that file alone
-to the fake host. The 1,586 fixtures include the runtime fixtures used
-in the fixed comparison. The table counts a missing Ada reply separately.
-For example, an import can require library files outside this request.
-The audit writes each outcome to `results.tsv` and keeps the inputs
-and both replies for disagreements. Its exit status tells whether the
-survey finished. The counts tell where the readers agree.
+The [malformed unit test](../../compiler/landin/malformed.py) intercepts
+the x86-64 translation at the verifier call. At each width it checks
+15 valid programs, rejects 35 individual corruptions, tests short
+scratch space and restores each changed field. The restored programs
+must still give Ada's projection twice. The cases include invalid
+cursors, overlapping blocks, a missing successor, a forward operand,
+a changed parameter mode, bad images and invalid call targets.
+The Ada verifier has its own malformed units in the `verifier` suite.
 
-| Target bits | No Ada reply | Ada replies | Equal | No Landin header | Different diagnostic or other response | Stopped after success header | Different units |
-|---|---|---|---|---|---|---|---|
-| 64 | 933 | 653 | 608 | 16 | 29 | 0 | 0 |
-| 32 | 935 | 651 | 606 | 16 | 29 | 0 | 0 |
+The [runtime survey](../../compiler/landin/lowering_audit.py) supplies
+the fake host with one file. It selects every runtime fixture with just
+one Landin file, directly in its directory, up to 60,000 bytes. It
+writes each outcome to `results.tsv`, keeps the input and both answers
+for disagreements and saves stderr for absent Ada replies. Its exit
+status records completion. Read the counts to judge agreement.
 
-At `905d2b0f4` the same survey gave 48 stops after the success
-header and 22 differing units at each width. At `b13a5f490`
-the remaining differences are [listed by fixture](../register/SR-5111.md).
-They include a placement accepted at 64 bits that Ada rejects and
-a different order of reports on memory operations at 32 bits.
+| Tree | Bits | Inputs | No Ada reply | Equal | Landin stopped | Different replies |
+|---|---:|---:|---:|---:|---:|---:|
+| `8d31b7c7f0ee` | 64 | 1,586 | 933 | 608 | 16 | 29 |
+| `8d31b7c7f0ee` | 32 | 1,586 | 935 | 606 | 16 | 29 |
+| `66b2c40ae` | 64 | 1,587 | 933 | 654 | 0 | 0 |
+| `66b2c40ae` | 32 | 1,587 | 935 | 652 | 0 | 0 |
+
+All 45 differences at each width preceded the unit comparison.
+The corrections cover contextual literals and control joins, named
+calls, retained references, nested aliases, text traversal, generic
+representations, evidence, distinct conversions and target checks.
+The additional fixture assigns both literal and local signed and
+unsigned wide integers to a variant payload and reads both limbs back.
+
+The missing replies stop before the Ada reader can supply a comparison
+record. At 64 bits, 929 requests lack a module (L0006), two lack a
+declaration (L0201) and two fail a fixed assertion (L0324). At 32 bits
+the corresponding counts are 912, three and three, with another 17
+imports unavailable on the target (L0015). These exclusions describe
+the one-file requests. The ordinary fixture harness can supply libraries,
+companion files and different target facts.
+
+The [controls](../../compiler/landin/parity_cases.py) compare both
+widths through the expression, instance or lowering request as
+appropriate. The [driver](../../compiler/landin/parity.py) compares
+diagnostic codes and both source ranges in order. Only successful
+instance records are sorted. It also checks the expected code lists
+for consumption and restoration independently of the Ada reader.
+At 64 bits, 103 requests succeeded and 165 were refused. At 32 bits,
+101 succeeded and 167 were refused.
+
+For the substitutions, take the 608 agreeing 64-bit inputs on the
+starting tree. On all lines except those starting with `public main`,
+replace one whole type name at a time. At 64 bits use `u32` to `u16`,
+`u8` to `u32`, `i32` to `i128` and `u16` to `u64`. At 32 bits use
+`i32` to `i64` or `i8`, `u64` to `u128` and `usize` to `u16`.
+Skip unchanged inputs. Of 1,712 requests on the starting tree, 922
+units and 685 refusals agreed, 90 differed and 15 lacked an Ada
+reply. One cleanup case needed 8,202 path entries. The reader now
+provides 16,384. Five substitutions exposed the missing second limb
+in Ada's variant payload assignment.
+
+There are now 960 matching units and 742 matching refusals. The ten
+remaining missing replies are all at 32 bits. Five substitutions
+make the source fail parsing (one L0101 and four L0103), two leave
+`copy` undeclared (L0201) and three fail a fixed assertion (L0324).
+The two surveys log those exclusions separately from agreements.
+The SHA-256 of the comparable answers to the controls, flow selection
+and substitutions in driver order, including both copies of each
+successful unit, was
+`3737185cec9813c06d6a8fc3a6d06506f03d3940b7a9c9886528fe321246c1da`.
 
 The projection leaves out private table identities and some signature
-and type metadata. Equal projections establish agreement on these
-examples. They do not prove that every source reaches lowering, or
-that the units pass an independent verifier. The comparison is a
-manual check and does not change the compiler used by the gate.
+and type metadata. These comparisons establish agreement on the
+tested inputs. They do not prove that the verifiers reject every
+possible malformed unit. The gate continues to use the Ada compiler.
 
 ## Bootstrapping the comparison
 

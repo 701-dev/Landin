@@ -5445,8 +5445,8 @@ supply no direct entry. Diagnostics point to the mismatched provider
 parameter or scalar receiver. The comparison distinguishes reports
 that name different scalar types at the same site, and counts the
 shared pointer error once. Only the semantic probes need a larger
-stack. SR-5020 records Ada’s acceptance of an undeclared family head.
-SR-5021 records differences in tied diagnostics and in expression
+stack. `SR-5020` records Ada’s acceptance of an undeclared family head.
+`SR-5021` records differences in tied diagnostics and in expression
 checks outside the comparison groups.
 
 ### R37.26 — Flow, origins and escape checks
@@ -5478,10 +5478,10 @@ Multiple results cannot supply an inferred array element type.
 A computed index cannot establish a whole array. Named results
 keep their write permission through views. A failed instance
 leaves no body to check.
-SR-5021 records further diagnostic differences outside these groups.
-SR-5090 records reader limits and differences on nested patterns
+`SR-5021` records further diagnostic differences outside these groups.
+`SR-5090` records reader limits and differences on nested patterns
 and destructuring a struct construction.
-SR-5091 records Ada accepting a read after a nested element was sunk.
+`SR-5091` records Ada accepting a read after a nested element was sunk.
 
 ### R37.27 — IR construction and scalar lowering
 
@@ -5528,28 +5528,28 @@ use pairs of limbs, including for comparisons and flag updates
 on distinct types. The audit also fixed indirect flag stores and
 module conversions. The wider runtime survey agrees on 608 of 653
 Ada replies at 64 bits and 606 of 651 at 32 bits. All pairs of
-lowered projections in that survey agree. SR-5111 records 45 earlier
-differences per width. The four named SR-5090 cases reach their
-diagnostics. SR-5110 records Ada's failure on a diverging collection
+lowered projections in that survey agree. `SR-5111` records 45 earlier
+differences per width. The four named `SR-5090` cases reach their
+diagnostics. `SR-5110` records Ada's failure on a diverging collection
 operand.
 
 ### R37.29 — IR verification and semantic parity
 
-Status: active
+Status: complete
 Depends on: R37.28
 
 Port the verifier. Exercise the entire semantic path from the source
 snapshot to the verified program, including the independent fake host
-and malformed IR tests. Retain the Ada comparison path. Take SR-5020
+and malformed IR tests. Retain the Ada comparison path. Take `SR-5020`
 in the resolution audit so an undeclared conformance family head
-cannot pass silently. Take SR-5021 in the typing audit for tied
-diagnostics and the aggregate and slice cases. Take SR-5090 in the
+cannot pass silently. Take `SR-5021` in the typing audit for tied
+diagnostics and the aggregate and slice cases. Take `SR-5090` in the
 origin and escape audit for unsupported inputs, nested patterns
 and the sources of destructuring bindings.
-Take SR-5091 in the sink-path comparison for nested array elements.
-Take SR-5110 in the lowering audit so both readers handle a
+Take `SR-5091` in the sink-path comparison for nested array elements.
+Take `SR-5110` in the lowering audit so both readers handle a
 diverging collection operand before requesting its storage.
-Take SR-5111 in the semantic parity audit. Repeat the runtime
+Take `SR-5111` in the semantic parity audit. Repeat the runtime
 survey and account for every missing or different response.
 
 Exit evidence: compare accepted and rejected programs, diagnostics and
@@ -5557,6 +5557,16 @@ verified IR behaviour across target widths. Rejected IR stays rejected.
 Repeat the adversarial audits of resolution, typing, origin and escape
 checks and lowering against Ada. Account for every difference before
 backend work starts.
+
+Done: The [Landin verifier and two-width audits](roadmap/inputs/semantics.md#verification-and-semantic-parity)
+check ordinary and exact-fit units and reject 35 corruptions per
+width. Both readers agree on all 654 and 652 runtime replies and
+1,702 of 1,712 substitutions. The other ten have no Ada reply.
+The audit fixed missing family and aggregate diagnostics, tied
+report order, named results, nested patterns and sink paths,
+diverging traversals, distinct conversions, target checks and
+the lost limbs of wide variant payloads. The reader now distinguishes
+exhausted tables from unsupported lowering.
 
 ### R37.30 — Native backends, tools and test infrastructure
 
