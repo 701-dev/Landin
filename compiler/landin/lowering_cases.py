@@ -76,6 +76,10 @@ def cases():
         runtime/aggregate-assignment-reads-old-value-through-views
         runtime/computed-array-index-reads-and-writes
         runtime/for-range-traversal
+        negative/variant-match-reference-payload-live-view
+        negative/r440-optional-origin-multi-frame
+        negative/r440-optional-origin-frame-retained
+        negative/lenof-slice-element-frame-escape
         negative/array-literal-assignment-reads-incoming-state
         negative/defer-read-not-assigned-on-return
         negative/generic-routine-repeated-deduction-conflict

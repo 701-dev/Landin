@@ -131,6 +131,12 @@ branches: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
                         elsif place_root(w, variant) <> 0 then
                             refs = try origins(w, rest.state, place_root(w, variant))
                         end if
+                        if carries(w, id, false, 0) then
+                            --  A copied reference is still a view into
+                            --  this case. Replacing the variant can
+                            --  invalidate a later use of that view.
+                            refs = try push_fact(w, refs, loan_ref, 0, variant, 0)
+                        end if
                         entry.state = try write_place(w, entry.state, binder, refs, binder, false)
                     end if
                     inc j
