@@ -78,9 +78,13 @@ routine: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
 end routine
 
 datum: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
+    try sh_guard(b, b.code.items[b.id - 1].shape)
     open(b, try fresh(b, key, 1))
     init: usize = checking.child(b.w, key, 2)
     kind: usize = b.code.items[b.id - 1].kind
+    if kind == checking.nominal then
+        try sh_guard(b, b.code.items[b.id - 1].shape)
+    end if
     if b.w.rows[b.code.items[b.id - 1].shape].kind == checking.callable then
         fn: usize = try ops_image(b, key)
         _ = try put(b, key, leave, no_type, 0, [fn])
@@ -238,6 +242,8 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
             while j < lenof w.declarations do
                 t.locals[j] = 0
                 t.aliases[j] = 0
+                empty_alias: variant_alias = zeroed
+                t.variant_aliases[j] = empty_alias
                 inc j
             end while
             mut key: usize = w.work[row.job].routine

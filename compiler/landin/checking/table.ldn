@@ -33,6 +33,7 @@ public row: type = struct
     failed_operand: usize
     inferring: usize
     destination: usize
+    distinct_cast: usize
     identity: usize
     kind: usize
     owner: usize

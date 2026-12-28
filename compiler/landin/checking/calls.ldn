@@ -54,6 +54,9 @@ construction: (w: table, key: usize, target: usize, first: usize, parameter: boo
                 owner = key
             end if
             _ = try expression(w, part, expected, owner)
+            if w.rows[target].policy == 2 then
+                try packed_fit(w, part, expected, w.rows[field].bits, lenof w.declarations)
+            end if
         end if
         inc i
     end while
@@ -68,7 +71,12 @@ construction: (w: table, key: usize, target: usize, first: usize, parameter: boo
                 inc k
             end while
             if k == i then
-                _ = try expression(w, child(w, key, 1), field_type(w, target, field), field)
+                fill: usize = child(w, key, 1)
+                expected: usize = field_type(w, target, field)
+                _ = try expression(w, fill, expected, field)
+                if w.rows[target].policy == 2 then
+                    try packed_fit(w, fill, expected, w.rows[field].bits, lenof w.declarations)
+                end if
             end if
             inc j
         end while
@@ -317,8 +325,9 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     arg: usize = child(w, key, 2)
     before: usize = w.count[0]
     mut context: usize = 0
-    if kind == nominal then
-        context = w.rows[child(w, w.rows[target].element, 1)].identity
+    base: usize = distinct_part(w, target)
+    if base <> 0 then
+        context = base
     elsif try hint(w, arg) == 0 then
         mut leaf: usize = arg
         while w.store.items[leaf - 1].kind == syntax.k_negation or (w.store.items[leaf - 1].kind >= syntax.k_multiply and w.store.items[leaf - 1].kind < syntax.k_equal_to) do
@@ -340,6 +349,21 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
             try report(w, 301, arg, callee, false, false)
             return
         end if
+    end if
+    source_base: usize = distinct_part(w, actual)
+    if base <> 0 or source_base <> 0 then
+        mut checked: row = w.rows[key]
+        if base <> 0 and agrees(w, base, actual) then
+            checked.distinct_cast = target
+        elsif source_base <> 0 and agrees(w, source_base, target) then
+            checked.distinct_cast = actual
+        else
+            try report(w, 301, arg, callee, false, false)
+            return
+        end if
+        w.rows[key] = checked
+        id = target
+        return
     end if
     if w.rows[actual].kind == fixed_array then
         if w.store.items[arg - 1].kind == syntax.k_name_reference then

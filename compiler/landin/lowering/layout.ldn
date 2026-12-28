@@ -91,7 +91,10 @@ static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
     row.image = b.code.used[image_end]
     id: usize = row.shape
     body: usize = try sh_element(b, id)
-    if row.kind == checking.fixed_array then
+    if checking.distinct_part(w, id) <> 0 then
+        fail unsupported when w.rows[source].distinct_cast <> id
+        try image_leaf(b, checking.child(w, source, 2), try sh_field(b, id, 1))
+    elsif row.kind == checking.fixed_array then
         mut i: usize = 1
         if n.kind == syntax.k_array_repetition then
             try image_leaf(b, checking.child(w, source, 2), body)

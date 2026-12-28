@@ -1,0 +1,236 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+lift_node: (w: checking.table, key: usize) -> (yes: bool) =
+    k: usize = w.store.items[key - 1].kind
+    yes = k == syntax.k_negation or (k >= syntax.k_multiply and k <= syntax.k_wrapping_subtract) or (k == syntax.k_call and ops_builtin(w, key) == 74)
+end lift_node
+
+lift_stable: (w: checking.table, key: usize, is_array: bool) -> (yes: bool) =
+    k: usize = w.store.items[key - 1].kind
+    yes = k == syntax.k_name_reference or (not is_array and (k == syntax.k_integer_literal or k == syntax.k_float_literal))
+end lift_stable
+
+--  The private driver supplies x86-64-v3 or rv32imc.
+lift_vector: (b: builder, op: usize, kind: usize, length: u64) -> (yes: bool) =
+    yes = false
+    return when b.w.target.riscv <> 0 or length < 2 or length > 32 or sh_wide(kind) or kind == 16 or kind == 17
+    widths: [14]u64 = [1, 2, 4, 8, 16, 1, 2, 4, 8, 16, 0, 0, 4, 8]
+    width: u64 = widths[kind - 6]
+    return when length * width <> 16 and length * width <> 32
+    if kind >= 18 then
+        yes = op == add or op == subtract or op == multiply or op == 39 or op == negate or op == 74
+    else
+        yes = op == 44 or op == 45 or (op == 41 and (width == 2 or width == 4))
+    end if
+end lift_vector
+
+lift_mark: (b: builder, local: usize) -> none =
+    at: usize = b.code.items[b.id - 1].slot_base + local - 1
+    mut s: slot = b.code.slots[at]
+    s.vector = 1
+    b.code.slots[at] = s
+end lift_mark
+
+lift_lanes: (b: builder, value: usize, count: usize, kind: usize, op: usize) -> none =
+    at: usize = b.code.items[b.id - 1].value_base + value - 1
+    mut ins: instruction = b.code.values[at]
+    ins.lanes = count
+    ins.lane_type = kind
+    ins.lane_op = op
+    b.code.values[at] = ins
+end lift_lanes
+
+lift_limb: (b: builder, key: usize, p: sh_place, index: usize, field: usize, value: usize) -> (result: usize) ! syntax.no_room | unsupported =
+    result = 0
+    if index == 0 then
+        part: sh_place = try sh_child(b, p, field, false)
+        result = try sh_load(b, key, part, 9, 0)
+        return
+    end if
+    --  This path descends below the dynamically indexed element.
+    part: sh_place = try sh_child(b, p, field, true)
+    mut ins_id: usize = 0
+    if value == 0 then
+        ins_id = try sh_emit(b, key, 20, 9, p, 0, 0, [index])
+        result = ins_id
+    else
+        ins_id = try sh_emit(b, key, 21, no_type, p, 0, 0, [index, value])
+    end if
+    at: usize = b.code.items[b.id - 1].value_base + ins_id - 1
+    mut ins: instruction = b.code.values[at]
+    ins.below = part.path
+    b.code.values[at] = ins
+end lift_limb
+
+lift_loop: (b: builder, key: usize, scope: usize, kind: usize, length: u64, op: usize, answer: sh_place, sources: []sh_place, arrays: []usize) -> none ! syntax.no_room | unsupported =
+    return when length == 0
+    cursor: usize = try allocate(b, key, 0, 16)
+    test: usize = try fresh(b, key, scope)
+    body: usize = try fresh(b, key, scope)
+    done: usize = try fresh(b, key, scope)
+    first: usize = try put(b, key, number, 16, 0, [])
+    _ = try put(b, key, store, no_type, cursor, [first])
+    _ = try put(b, key, jump, no_type, test, [])
+    open(b, test)
+    held: usize = try reload(b, key, cursor)
+    limit: usize = try emit(b, site(b.w, key), number, 16, u128(length), 0, [])
+    more: usize = try put(b, key, 55, 20, 0, [held, limit])
+    try choose(b, key, more, body, done)
+    open(b, body)
+    mut index: usize = try reload(b, key, cursor)
+    mut i: usize = 0
+    if sh_wide(kind) then
+        mut words: [2]sh_pair = zeroed
+        while i < lenof sources do
+            mut at: usize = 0
+            if arrays[i] <> 0 then
+                at = index
+            end if
+            lo: usize = try lift_limb(b, key, sources[i], at, 1, 0)
+            hi: usize = try lift_limb(b, key, sources[i], at, 2, 0)
+            pair: sh_pair = (lo: lo, hi: hi)
+            words[i] = pair
+            inc i
+        end while
+        result: sh_pair = try wide_operate(b, key, op, words[0], words[1], kind, kind)
+        index = try reload(b, key, cursor)
+        _ = try lift_limb(b, key, answer, index, 1, result.lo)
+        _ = try lift_limb(b, key, answer, index, 2, result.hi)
+    else
+        mut values: [3]usize = zeroed
+        while i < lenof sources do
+            mut at: usize = 0
+            if arrays[i] <> 0 then
+                at = index
+            end if
+            values[i] = try sh_load(b, key, sources[i], kind, at)
+            inc i
+        end while
+        value: usize = try put(b, key, op, kind, 0, values[0..<i])
+        try sh_store(b, key, answer, value, index)
+    end if
+    one: usize = try put(b, key, number, 16, 1, [])
+    next: usize = try put(b, key, add, 16, 0, [index, one])
+    _ = try put(b, key, store, no_type, cursor, [next])
+    _ = try put(b, key, jump, no_type, test, [])
+    open(b, done)
+end lift_loop
+
+lift_emit_vector: (b: builder, key: usize, kind: usize, length: usize, op: usize, answer: sh_place, sources: []sh_place, arrays: []usize) -> none ! syntax.no_room | unsupported =
+    mut values: [3]usize = zeroed
+    mut i: usize = 0
+    while i < lenof sources do
+        if arrays[i] <> 0 then
+            lift_mark(b, sources[i].root)
+            values[i] = try put(b, key, load, checking.fixed_array, sources[i].root, [])
+        else
+            held: usize = try reload(b, key, sources[i].root)
+            values[i] = try put(b, key, 69, checking.fixed_array, 0, [held])
+        end if
+        lift_lanes(b, values[i], length, kind, 0)
+        inc i
+    end while
+    lift_mark(b, answer.root)
+    result: usize = try put(b, key, 70, checking.fixed_array, 0, values[0..<i])
+    lift_lanes(b, result, length, kind, op)
+    stored: usize = try put(b, key, store, no_type, answer.root, [result])
+    lift_lanes(b, stored, length, kind, 0)
+end lift_emit_vector
+
+lift_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> none ! syntax.no_room | unsupported =
+    try sh_guard(b, id)
+    w: checking.table = b.w
+    fail unsupported when w.rows[id].kind <> checking.fixed_array
+    element: usize = try sh_element(b, id)
+    try sh_guard(b, element)
+    kind: usize = w.rows[element].kind
+    n: syntax.node = checking.node(w, key)
+    mut count: usize = 2
+    mut start: usize = 1
+    mut op: usize = negate
+    updating: bool = n.kind == syntax.k_assignment
+    if n.kind == syntax.k_negation then
+        count = 1
+    elsif n.kind == syntax.k_call then
+        fail unsupported when ops_builtin(w, key) <> 74 or n.slots <> 4 or (kind <> 18 and kind <> 19)
+        count = 3
+        start = 2
+        op = 74
+    elsif updating then
+        op = try wide_update_op(n)
+    else
+        fail unsupported when n.kind < syntax.k_multiply or n.kind > syntax.k_wrapping_subtract
+        op = multiply + n.kind - syntax.k_multiply
+    end if
+    fail unsupported when kind < 6 or kind > 19 or (sh_wide(kind) and count == 3)
+    fail unsupported when op <> negate and op <> 74 and (op < multiply or op > 45)
+    fail unsupported when kind >= 18 and (op == 40 or op == 41 or op == 44 or op == 45)
+    length: u64 = w.rows[id].length
+    vector: bool = lift_vector(b, op, kind, length)
+    fail unsupported when n.slots < count + start - 1
+    mut stable: bool = not updating
+    mut arrays: [3]usize = zeroed
+    mut sources: [3]sh_place = zeroed
+    mut i: usize = 0
+    while i < count do
+        operand: usize = checking.child(w, key, start + i)
+        source_id: usize = try sh_id(b, operand)
+        try sh_guard(b, source_id)
+        source: checking.row = w.rows[source_id]
+        if source.kind == checking.fixed_array then
+            arrays[i] = 1
+        end if
+        fail unsupported when updating and i == 0 and arrays[i] == 0
+        if arrays[i] <> 0 then
+            child: usize = try sh_element(b, source_id)
+            try sh_guard(b, child)
+            fail unsupported when source.length <> length or w.rows[child].kind <> kind
+        else
+            fail unsupported when source.kind <> kind or count == 3
+        end if
+        stable = stable and lift_stable(w, operand, arrays[i] <> 0)
+        inc i
+    end while
+    direct: bool = into.mode <> sh_runtime and sh_whole(into)
+    mut direct_answer: bool = direct and (not vector or into.mode == sh_frame)
+    i = 0
+    while i < count do
+        operand: usize = checking.child(w, key, start + i)
+        mut borrowed: bool = false
+        if arrays[i] <> 0 and stable and direct and not sh_wide(kind) then
+            p: sh_place = try sh_reach(b, operand, scope)
+            borrowed = sh_whole(p) and p.mode <> sh_runtime and (not vector or p.mode == sh_frame) and (p.mode <> into.mode or p.root <> into.root)
+            if borrowed then
+                sources[i] = p
+            end if
+        end if
+        if not borrowed then
+            mut shape: usize = element
+            if arrays[i] <> 0 then
+                direct_answer = false
+                shape = id
+            end if
+            sources[i] = try sh_temp(b, key, shape)
+            if updating and i == 0 then
+                try sh_copy(b, key, into, sources[i], shape)
+            else
+                try sh_write(b, operand, scope, shape, sources[i])
+            end if
+        end if
+        return when current(b) == 0
+        inc i
+    end while
+    mut answer: sh_place = into
+    if not direct_answer then
+        answer = try sh_temp(b, key, id)
+    end if
+    if vector then
+        try lift_emit_vector(b, key, kind, usize(length), op, answer, sources[0..<count], arrays[0..<count])
+    else
+        try lift_loop(b, key, scope, kind, length, op, answer, sources[0..<count], arrays[0..<count])
+    end if
+    if not direct_answer then
+        try sh_copy(b, key, answer, into, id)
+    end if
+end lift_write

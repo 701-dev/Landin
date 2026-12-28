@@ -223,6 +223,10 @@ end after_call
 atom_match: (b: builder, key: usize, scope: usize, destination: usize) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
     subject: usize = checking.child(w, key, 1)
+    if type_at(w, subject) == checking.variant_kind then
+        try variant_match(b, key, scope, destination)
+        return
+    end if
     fail unsupported when type_at(w, subject) <> checking.atoms
     saved: usize = try allocate(b, key, 0, 8)
     actual: usize = try expression(b, subject, scope)

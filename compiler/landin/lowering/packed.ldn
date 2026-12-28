@@ -1,0 +1,255 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+packed_access: type = struct
+    address: usize
+    field: usize
+    index: usize
+end packed_access
+
+packed_reach: (b: builder, key: usize, selected: usize, scope: usize, at: usize) -> (p: packed_access) ! syntax.no_room | unsupported =
+    parent: usize = checking.child(b.w, selected, 1)
+    id: usize = try sh_id(b, parent)
+    try sh_guard(b, id)
+    p = zeroed
+    p.field = try sh_position(b, id, selected)
+    reached: sh_place = try sh_reach(b, parent, scope)
+    return when current(b) == 0
+    pointer: sh_place = try sh_addressed(b, at, reached, id)
+    p.address = pointer.root
+    if selected <> key then
+        p.index = try expression(b, checking.child(b.w, key, 2), scope)
+    end if
+end packed_reach
+
+packed_load: (b: builder, at: usize, p: packed_access, kind: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    selected: sh_place = try sh_child(b, sh_root(sh_runtime, p.address), p.field, false)
+    if p.index == 0 then
+        value = try sh_emit(b, at, 18, kind, selected, 0, 0, [])
+    else
+        value = try sh_emit(b, at, 20, kind, selected, 0, 0, [p.index])
+    end if
+end packed_load
+
+packed_store: (b: builder, at: usize, p: packed_access, value: usize) -> none ! syntax.no_room | unsupported =
+    selected: sh_place = try sh_child(b, sh_root(sh_runtime, p.address), p.field, false)
+    if p.index == 0 then
+        _ = try sh_emit(b, at, 19, no_type, selected, 0, 0, [value])
+    else
+        _ = try sh_emit(b, at, 21, no_type, selected, 0, 0, [p.index, value])
+    end if
+end packed_store
+
+packed_update: (b: builder, key: usize, left: usize, field: usize, scope: usize, kind: usize) -> none ! syntax.no_room | unsupported =
+    n: syntax.node = checking.node(b.w, key)
+    if n.kind == syntax.k_assignment and n.assignment <> 0 then
+        --  A direct compound field write uses the ordinary slot-field
+        --  destination in Ada, although its read captures a typed address.
+        fail unsupported when left <> field or sh_dynamic(b.w, left, true)
+        before: usize = try expression(b, left, scope)
+        return when current(b) == 0
+        saved: usize = try save(b, key, kind, before)
+        right: usize = try expression(b, checking.child(b.w, key, 2), scope)
+        return when current(b) == 0
+        ops: [14]usize = [0, add, subtract, multiply, 39, 40, 48, 50, 49, 46, 47, 44, 45, 41]
+        old: usize = try reload(b, key, saved)
+        answer: usize = try put(b, key, ops[n.assignment], kind, 0, [old, right])
+        into: sh_place = try sh_reach(b, left, scope)
+        try sh_store(b, key, into, answer, 0)
+        return
+    end if
+    mut p: packed_access = try packed_reach(b, left, field, scope, key)
+    return when current(b) == 0
+    mut index: usize = 0
+    if p.index <> 0 then
+        index = try save(b, key, 16, p.index)
+    end if
+    mut answer: usize = 0
+    if n.kind == syntax.k_assignment then
+        answer = try expression(b, checking.child(b.w, key, 2), scope)
+        return when current(b) == 0
+    else
+        if index <> 0 then
+            p.index = try reload(b, key, index)
+        end if
+        before: usize = try packed_load(b, key, p, kind)
+        one: usize = try put(b, key, number, kind, 1, [])
+        answer = try put(b, key, add + n.kind - syntax.k_increment, kind, 0, [before, one])
+    end if
+    if index <> 0 then
+        p.index = try reload(b, key, index)
+    end if
+    try packed_store(b, key, p, answer)
+end packed_update
+
+packed_fill: type = struct
+    value: usize
+    array: usize
+end packed_fill
+
+packed_construct_field: (b: builder, at: usize, scope: usize, id: usize, address: sh_place, field: usize, given: usize, old: packed_fill) -> (saved: packed_fill) ! syntax.no_room | unsupported =
+    saved = old
+    return when b.w.store.items[given - 1].kind == syntax.k_zeroed_literal
+    part: usize = try sh_field(b, id, field)
+    mut p: packed_access = (address: address.root, field: field, index: 0)
+    if b.w.rows[part].kind <> checking.fixed_array then
+        if saved.value == 0 then
+            saved.value = try expression(b, given, scope)
+        end if
+        return when current(b) == 0
+        try packed_store(b, at, p, saved.value)
+        return
+    end if
+    mut source_place: sh_place = sh_root(sh_frame, saved.array)
+    if source_place.root == 0 then
+        source_place = try sh_temp(b, at, part)
+    end if
+    --  Ada takes the temporary's address before filling its ordinary array.
+    source: sh_place = try sh_addressed(b, at, source_place, part)
+    if saved.array == 0 then
+        try sh_write(b, given, scope, part, source_place)
+        saved.array = source_place.root
+    end if
+    return when current(b) == 0
+    leaf: usize = try sh_element(b, part)
+    mut i: usize = 0
+    while u64(i) < b.w.rows[part].length do
+        p.index = try put(b, at, number, 16, i, [])
+        value: usize = try sh_load(b, at, source, sh_carrier(b.w.rows[leaf].kind), p.index)
+        try packed_store(b, at, p, value)
+        inc i
+    end while
+end packed_construct_field
+
+packed_construct: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> none ! syntax.no_room | unsupported =
+    try sh_guard(b, id)
+    w: checking.table = b.w
+    body: usize = try sh_element(b, id)
+    count: usize = w.store.items[body - 1].slots
+    fail unsupported when count > 64
+    mut seen: u64 = 0
+    image: sh_place = try sh_temp(b, key, id)
+    address: sh_place = try sh_addressed(b, key, image, id)
+    _ = try sh_emit(b, key, 24, no_type, address, 0, 0, [])
+    n: syntax.node = checking.node(w, key)
+    mut i: usize = 2
+    mut fill: usize = 0
+    empty: packed_fill = zeroed
+    mut saved: packed_fill = zeroed
+    if n.kind == syntax.k_struct_literal then
+        i = 3
+        fill = checking.child(w, key, 1)
+    end if
+    while i <= n.slots do
+        label: usize = checking.child(w, key, i)
+        field: usize = try sh_position(b, id, label)
+        seen = seen | (u64(1) << u64(field - 1))
+        given: usize = checking.child(w, label, 1)
+        if given == fill then
+            saved = try packed_construct_field(b, key, scope, id, address, field, given, saved)
+        else
+            _ = try packed_construct_field(b, key, scope, id, address, field, given, empty)
+        end if
+        return when current(b) == 0
+        inc i
+    end while
+    if fill <> 0 then
+        i = 1
+        while i <= count do
+            if (seen & (u64(1) << u64(i - 1))) == 0 then
+                saved = try packed_construct_field(b, key, scope, id, address, i, fill, saved)
+                return when current(b) == 0
+            end if
+            inc i
+        end while
+    end if
+    try sh_copy(b, key, image, into, id)
+end packed_construct
+
+--  Copy via ordinary scalar values when either endpoint is bit-packed.
+--  Capture every read before writing back to a possibly shared carrier.
+packed_array_copy: (b: builder, key: usize, id: usize, source_place: sh_place, into: sh_place) -> none ! syntax.no_room | unsupported =
+    try sh_guard(b, id)
+    length: u64 = b.w.rows[id].length
+    fail unsupported when length > 64
+    leaf: usize = try sh_element(b, id)
+    kind: usize = sh_carrier(b.w.rows[leaf].kind)
+    source: sh_place = try sh_addressed(b, key, source_place, id)
+    target: sh_place = try sh_addressed(b, key, into, id)
+    mut saved: [64]usize = zeroed
+    mut i: usize = 0
+    while u64(i) < length do
+        index: usize = try put(b, key, number, 16, i, [])
+        saved[i] = try sh_load(b, key, source, kind, index)
+        inc i
+    end while
+    i = 0
+    while u64(i) < length do
+        index: usize = try put(b, key, number, 16, i, [])
+        try sh_store(b, key, target, saved[i], index)
+        inc i
+    end while
+end packed_array_copy
+
+packed_array_read: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> none ! syntax.no_room | unsupported =
+    source_place: sh_place = try sh_reach(b, key, scope)
+    return when current(b) == 0
+    source: sh_place = try packed_array_address(b, key, key, source_place, id)
+    try packed_array_copy(b, key, id, source, into)
+end packed_array_read
+
+packed_array_write: (b: builder, key: usize, left: usize, scope: usize, id: usize) -> none ! syntax.no_room | unsupported =
+    n: syntax.node = checking.node(b.w, key)
+    fail unsupported when n.kind <> syntax.k_assignment or n.assignment <> 0
+    reached: sh_place = try sh_reach(b, left, scope)
+    return when current(b) == 0
+    rhs: usize = checking.child(b.w, key, 2)
+    temp: sh_place = try sh_temp(b, rhs, id)
+    try sh_write(b, rhs, scope, id, temp)
+    return when current(b) == 0
+    source: sh_place = try sh_addressed(b, rhs, temp, id)
+    into: sh_place = try packed_array_address(b, rhs, left, reached, id)
+    try packed_array_copy(b, rhs, id, source, into)
+end packed_array_write
+
+--  Check the immediate children even when the caller clears or copies
+--  the whole image without ever selecting a field.
+packed_descriptor: (b: builder, image: checking.row, field: usize, part: usize) -> none ! unsupported =
+    f: checking.row = b.w.rows[field]
+    fail unsupported when image.size <> 1 and image.size <> 2 and image.size <> 4 and image.size <> 8
+    fail unsupported when f.storage <> usize(image.size) * 8 or f.bits == 0 or f.bits > 64 or f.past <= f.low or f.past > f.storage
+    mut r: checking.row = b.w.rows[part]
+    mut count: usize = 1
+    if r.kind == checking.fixed_array then
+        fail unsupported when r.length == 0 or r.length > 64
+        count = usize(r.length)
+        r = b.w.rows[try sh_element(b, part)]
+    end if
+    fail unsupported when f.bits * count <> f.past - f.low
+    if r.kind == checking.atoms then
+        fail unsupported when r.bits == 0 or r.bits > f.bits
+    elsif r.kind == 20 then
+        fail unsupported when f.bits <> 1
+    else
+        fail unsupported when r.kind < 6 or r.kind > 9
+        mut width: usize = r.bits
+        if width == 0 then
+            width = usize(r.size) * 8
+        end if
+        fail unsupported when f.bits <> width
+    end if
+end packed_descriptor
+
+--  A bit-array address carries the selected field's geometry, in
+--  addition to the ordinary fixed-array identity used by sh_slot.
+packed_array_address: (b: builder, key: usize, selected: usize, reached: sh_place, id: usize) -> (p: sh_place) ! syntax.no_room | unsupported =
+    parent: usize = try sh_id(b, checking.child(b.w, selected, 1))
+    try sh_guard(b, parent)
+    position: usize = try sh_position(b, parent, selected)
+    field: usize = checking.target_result_part(b.w, b.w.rows[parent], position)
+    p = try sh_addressed(b, key, reached, id)
+    at: usize = b.code.items[b.id - 1].slot_base + p.root - 1
+    mut address: slot = b.code.slots[at]
+    address.packed_field = field
+    b.code.slots[at] = address
+end packed_array_address

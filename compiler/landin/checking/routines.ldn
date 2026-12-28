@@ -238,10 +238,13 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
     matching: bool = w.store.items[key - 1].kind == syntax.k_match_statement
     mut last: usize = w.store.items[key - 1].slots
     if matching then
-        --  Atom matches in a recovery take their type from the
-        --  closed set, and have no separate else block.
-        selector: usize = try expression(w, child(w, key, 1), 0, key)
-        fail unsupported when w.rows[selector].kind <> atoms
+        subject: usize = child(w, key, 1)
+        selector: usize = try expression(w, subject, 0, key)
+        if w.rows[selector].kind == variant_kind then
+            try variant_arms(w, key, subject, selector)
+        else
+            fail unsupported when w.rows[selector].kind <> atoms
+        end if
     else
         inc last
     end if
@@ -333,10 +336,25 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
             return
         end if
         if k == syntax.k_assignment then
-            if item.assignment <> 0 and (w.rows[id].kind >= 20 or (item.assignment >= 5 and w.rows[id].kind >= 18)) then
+            if item.assignment <> 0 and w.rows[id].kind == fixed_array then
+                kinds: [14]usize = [0, syntax.k_add, syntax.k_subtract, syntax.k_multiply, syntax.k_divide, syntax.k_remainder, syntax.k_bitwise_and, syntax.k_bitwise_or, syntax.k_bitwise_xor, syntax.k_shift_left, syntax.k_shift_right, syntax.k_wrapping_add, syntax.k_wrapping_subtract, syntax.k_wrapping_multiply]
+                fail unsupported when item.assignment >= lenof kinds
+                right: usize = child(w, key, 2)
+                other: usize = try hint(w, right)
+                if w.rows[right].invalid == 0 then
+                    _ = try lifted(w, key, kinds[item.assignment], id, other)
+                end if
+            elsif item.assignment <> 0 and (w.rows[id].kind >= 20 or (item.assignment >= 5 and w.rows[id].kind >= 18)) then
                 try report_types(w, 301, key, key, true, false, id, 0)
             else
-                _ = try expression(w, child(w, key, 2), id, left)
+                rhs: usize = child(w, key, 2)
+                _ = try expression(w, rhs, id, left)
+                selected: usize = packed_selection(w, left)
+                if item.assignment == 0 and selected <> 0 then
+                    container: usize = w.rows[child(w, selected, 1)].typed
+                    field: usize = field_named(w, container, w.store.items[selected - 1].name)
+                    try packed_fit(w, rhs, id, w.rows[field].bits, lenof w.declarations)
+                end if
             end if
         elsif w.rows[id].kind >= 18 then
             try report_types(w, 301, left, key, false, false, id, 0)

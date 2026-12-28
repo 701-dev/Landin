@@ -331,7 +331,11 @@ atom_at: (w: table, id: usize, n: usize) -> (index: usize) =
         end while
         index = w.cells[at].id
     else
-        index = w.rows[w.rows[child(w, id, n)].identity].owner
+        mut position: usize = n
+        if w.store.items[id - 1].encoded <> 0 then
+            position = 2 * n - 1
+        end if
+        index = w.rows[w.rows[child(w, id, position)].identity].owner
     end if
 end atom_at
 

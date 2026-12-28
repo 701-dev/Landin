@@ -25,9 +25,18 @@ show_instruction: (w: checking.table, t: lowering.table, v: lowering.instruction
         if op == 22 or op == 23 then
             show_storage(t, v.from_mode, v.from_root, v.from_base, v.from_path)
         end if
-        show_storage(t, v.mode, v.root, v.base, v.path)
+        if op >= 18 and op <= 21 and v.mode == 2 then
+            show_storage(t, 1, v.root, v.base, v.path)
+        else
+            show_storage(t, v.mode, v.root, v.base, v.path)
+        end if
         if op == 20 or op == 21 then
-            number(0)
+            show_path(t, v.below)
+        elsif op >= 27 and op <= 29 then
+            wide_number(v.payload)
+            if op <> 28 then
+                number(v.extra)
+            end if
         elsif op == 25 then
             wide_number(v.payload)
         end if
@@ -82,6 +91,13 @@ show_instruction: (w: checking.table, t: lowering.table, v: lowering.instruction
         number(v.extra)
     end if
     mut i: usize = 0
+    if v.lanes <> 0 then
+        number(v.lanes)
+        number(v.lane_type)
+        if op == 70 then
+            number(v.lane_op)
+        end if
+    end if
     while i < v.count do
         number(t.operands[v.start + i])
         inc i
@@ -143,6 +159,9 @@ show_unit: (w: checking.table, t: lowering.table) -> none ! bad_input =
             elsif s.kind == checking.nominal then
                 try fields(w, s.shape)
             end if
+            if s.vector <> 0 then
+                number(1)
+            end if
             location(s.source, s.first, s.limit)
             inc j
         end while
@@ -185,6 +204,7 @@ show_code: (w: checking.table, data: resolution.table) -> none ! bad_input =
     mut values: [8192]lowering.instruction = zeroed
     mut operands: [8192]usize = zeroed
     mut symbols: [4096]usize = zeroed
+    mut variants: [4096]lowering.variant_alias = zeroed
     mut aliases: [4096]usize = zeroed
     mut locals: [4096]usize = zeroed
     mut rests: [4096]usize = zeroed
@@ -195,7 +215,7 @@ show_code: (w: checking.table, data: resolution.table) -> none ! bad_input =
     mut providers: [4097]usize = zeroed
     mut assembly: [1024]lowering.ops_operand = zeroed
     mut used: [32]usize = zeroed
-    t: lowering.table = (text_work: text_work[0..<65536], images: images[0..<4096], items: items[0..<512], slots: slots[0..<2048], blocks: blocks[0..<2048], values: values[0..<8192], operands: operands[0..<8192], symbols: symbols[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<8192], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
+    t: lowering.table = (text_work: text_work[0..<65536], images: images[0..<4096], items: items[0..<512], slots: slots[0..<2048], blocks: blocks[0..<2048], values: values[0..<8192], operands: operands[0..<8192], symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<8192], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
     ok: usize = attempt_code(w, t) else 0
     number(w.count[0])
     _ = putchar(10)
@@ -216,7 +236,7 @@ show_code: (w: checking.table, data: resolution.table) -> none ! bad_input =
     o: usize = used[4]
     mut stop: usize = v - 1
     while stop <= v do
-        exact: lowering.table = (text_work: text_work[0..<65536], images: images[0..<4096], items: items[0..<a], slots: slots[0..<s], blocks: blocks[0..<p], values: values[0..<stop], operands: operands[0..<o], symbols: symbols[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<8192], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
+        exact: lowering.table = (text_work: text_work[0..<65536], images: images[0..<4096], items: items[0..<a], slots: slots[0..<s], blocks: blocks[0..<p], values: values[0..<stop], operands: operands[0..<o], symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<8192], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
         built: usize = attempt_code(w, exact) else 0
         fail bad_input when (built == 1) <> (stop == v)
         inc stop
@@ -279,9 +299,20 @@ fields: (w: checking.table, id: usize) -> none ! bad_input =
     number(n)
     mut i: usize = 1
     while i <= n do
-        part: usize = checking.field_type(w, id, checking.target_result_part(w, shape, i))
+        field: usize = checking.target_result_part(w, shape, i)
+        part: usize = checking.field_type(w, id, field)
+        if shape.policy == 2 then
+            number(4)
+            number(w.rows[field].low)
+            number(w.rows[field].bits)
+            number(w.rows[field].storage)
+        end if
         held: usize = lowering.sh_carrier(w.rows[part].kind)
-        if held == checking.fixed_array then
+        if held == checking.variant_kind then
+            number(3)
+            number(w.rows[part].element)
+            number(1)
+        elsif held == checking.fixed_array then
             number(1)
             array_shape(w, part)
         elsif held == checking.nominal then

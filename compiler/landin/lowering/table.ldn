@@ -58,6 +58,8 @@ public slot: type = struct
     shape: usize
     address: usize
     signature: usize
+    vector: usize
+    packed_field: usize
 end slot
 
 public block: type = struct
@@ -91,6 +93,10 @@ public instruction: type = struct
     from_path: usize
     shape: usize
     assembly_count: usize
+    lanes: usize
+    lane_type: usize
+    lane_op: usize
+    below: usize
     upper: u128
 end instruction
 
@@ -104,6 +110,7 @@ public table: type = struct
     operands: []mut usize
     symbols: []mut usize
     aliases: []mut usize
+    variant_aliases: []mut variant_alias
     locals: []mut usize
     rests: []mut usize
     used: []mut usize

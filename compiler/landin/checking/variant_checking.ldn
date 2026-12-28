@@ -1,0 +1,113 @@
+import compiler/landin/syntax
+
+public variant_kind: usize = 28
+
+--  Resolution identifies the declaration. Its position in this part
+--  establishes both membership and the source-order tag.
+public variant_case: (w: table, part: usize, label: usize) -> (position: usize) =
+    position = 0
+    return when part == 0 or label == 0
+    decl: usize = w.meanings[label - 1].bound
+    return when decl == 0 or w.declarations[decl - 1].sort <> 5
+    key: usize = declared(w, decl)
+    mut i: usize = 1
+    while i <= w.rows[part].members do
+        if child(w, part, i) == key then
+            position = i
+            return
+        end if
+        inc i
+    end while
+end variant_case
+
+public variant_field: (w: table, case_key: usize, name: usize) -> (position: usize) =
+    position = 0
+    mut i: usize = 1
+    while i <= w.store.items[case_key - 1].slots do
+        field: usize = child(w, case_key, i)
+        if w.store.items[field - 1].name == name then
+            position = i
+            return
+        end if
+        inc i
+    end while
+end variant_field
+
+variant_value: (w: table, key: usize, part: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    id = 0
+    if w.store.items[key - 1].kind == syntax.k_zeroed_literal then
+        id = part
+        return
+    end if
+    k: usize = w.store.items[key - 1].kind
+    mut head: usize = key
+    mut last: usize = 1
+    if k == syntax.k_labeled_application or k == syntax.k_call then
+        head = child(w, key, 1)
+        last = w.store.items[key - 1].slots
+    end if
+    which: usize = variant_case(w, part, head)
+    fail unsupported when which == 0
+    case_key: usize = child(w, part, which)
+    mut i: usize = 2
+    while i <= last do
+        label: usize = child(w, key, i)
+        fail unsupported when w.store.items[label - 1].kind <> syntax.k_call_argument
+        name: usize = w.store.items[label - 1].name
+        pos: usize = variant_field(w, case_key, name)
+        fail unsupported when pos == 0
+        mut j: usize = 2
+        while j < i do
+            fail unsupported when w.store.items[child(w, key, j) - 1].name == name
+            inc j
+        end while
+        payload: usize = child(w, case_key, pos)
+        resolved: usize = try expression(w, child(w, label, 1), w.rows[payload].identity, label)
+        return when resolved == 0
+        inc i
+    end while
+    fail unsupported when last - 1 <> w.store.items[case_key - 1].slots
+    id = part
+end variant_value
+
+variant_arms: (w: table, key: usize, subject: usize, part: usize) -> none ! unsupported =
+    fail unsupported when w.store.items[subject - 1].kind <> syntax.k_member_selection
+    total: usize = w.store.items[key - 1].slots
+    mut seen: usize = 0
+    mut i: usize = 2
+    while i <= total do
+        arm: usize = child(w, key, i)
+        label: usize = child(w, arm, 1)
+        which: usize = variant_case(w, part, label)
+        fail unsupported when which == 0
+        mut j: usize = 2
+        while j < i do
+            prior: usize = child(w, child(w, key, j), 1)
+            fail unsupported when variant_case(w, part, prior) == which
+            inc j
+        end while
+        n: usize = w.store.items[arm - 1].slots
+        case_key: usize = child(w, part, which)
+        if n > 2 then
+            fail unsupported when n - 2 <> w.store.items[case_key - 1].slots
+            j = 3
+            while j <= n do
+                binder: usize = child(w, arm, j)
+                syntax_row: syntax.node = node(w, binder)
+                fail unsupported when syntax_row.kind <> syntax.k_match_binding or syntax_row.convention > 1
+                fail unsupported when syntax_row.writable <> 0 and writable_place(w, subject) == 0
+                field: usize = child(w, case_key, j - 2)
+                id: usize = w.rows[field].identity
+                fail unsupported when w.rows[id].kind < 6 or w.rows[id].kind > 20 or w.rows[id].kind == 10 or w.rows[id].kind == 15
+                mut r: row = w.rows[binder]
+                r.identity = id
+                r.typed = id
+                w.rows[binder] = r
+                inc j
+            end while
+        end if
+        inc seen
+        inc i
+    end while
+    fail unsupported when seen <> w.rows[part].members
+end variant_arms

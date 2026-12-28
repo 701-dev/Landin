@@ -5,6 +5,30 @@ type_at: (w: checking.table, key: usize) -> (kind: usize) =
     kind = w.rows[w.rows[key].typed].kind
 end type_at
 
+distinct_carrier: (w: checking.table, key: usize) -> (kind: usize) =
+    part: usize = checking.distinct_part(w, w.rows[key].typed)
+    held: usize = w.rows[part].kind
+    kind = 0
+    if held >= 6 and held <= 20 and not sh_wide(held) then
+        kind = held
+    elsif held == checking.pointer or held == checking.callable or held == checking.atoms then
+        kind = sh_carrier(held)
+    end if
+end distinct_carrier
+
+distinct_bitwise: (k: usize) -> (yes: bool) =
+    yes = k == syntax.k_complement or (k >= syntax.k_bitwise_and and k <= syntax.k_bitwise_or)
+end distinct_bitwise
+
+distinct_scalar_read: (b: builder, key: usize, arg: usize, scope: usize, kind: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    id: usize = try sh_id(b, arg)
+    saved: sh_place = try sh_temp(b, key, id)
+    try sh_into(b, arg, scope, id, saved)
+    value = 0
+    return when current(b) == 0
+    value = try sh_load(b, key, try sh_child(b, saved, 1, false), kind, 0)
+end distinct_scalar_read
+
 read: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no_room | unsupported =
     decl: usize = b.w.meanings[key - 1].bound
     fail unsupported when decl == 0
@@ -81,12 +105,25 @@ expression: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no
     w: checking.table = b.w
     n: syntax.node = checking.node(w, key)
     k: usize = n.kind
-    kind: usize = sh_carrier(type_at(w, key))
+    mut kind: usize = sh_carrier(type_at(w, key))
     value = 0
     if n.recovery <> 0 or k == syntax.k_try_expression then
         value = try recover(b, key, scope)
         return
-    elsif wide_scalar(w, key) then
+    end if
+    carrier: usize = distinct_carrier(w, key)
+    if carrier <> 0 then
+        if not distinct_bitwise(k) then
+            value = try distinct_scalar_read(b, key, key, scope, carrier)
+            return
+        end if
+        kind = carrier
+    elsif w.rows[key].distinct_cast <> 0 then
+        try scalar(kind)
+        value = try distinct_scalar_read(b, key, checking.child(w, key, 2), scope, kind)
+        return
+    end if
+    if wide_scalar(w, key) then
         value = try wide_compute(b, key, scope, sh_root(0, 0))
         return
     elsif k == syntax.k_call or k == syntax.k_labeled_application then
@@ -144,7 +181,11 @@ expression: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no
         left: usize = checking.child(w, key, 1)
         a: usize = try expression(b, left, scope)
         return when current(b) == 0
-        saved: usize = try save(b, left, sh_carrier(type_at(w, left)), a)
+        mut held: usize = distinct_carrier(w, left)
+        if held == 0 then
+            held = sh_carrier(type_at(w, left))
+        end if
+        saved: usize = try save(b, left, held, a)
         right: usize = try expression(b, checking.child(w, key, 2), scope)
         return when current(b) == 0
         first: usize = try reload(b, key, saved)

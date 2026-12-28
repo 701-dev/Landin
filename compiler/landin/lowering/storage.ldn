@@ -381,6 +381,18 @@ sh_read: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no_ro
     value = 0
     mut p: sh_place = zeroed
     mut index: usize = 0
+    selected: usize = checking.packed_selection(w, key)
+    if selected <> 0 and w.rows[id].kind <> checking.fixed_array then
+        reached: packed_access = try packed_reach(b, key, selected, scope, key)
+        return when current(b) == 0
+        value = try packed_load(b, key, reached, held)
+        return
+    end if
+    alias: variant_alias = variant_alias_at(b, key)
+    if alias.which <> 0 then
+        value = try variant_emit(b, key, 27, held, variant_place(alias), alias.which, alias.field, [])
+        return
+    end if
     if sh_indirect(w, key) then
         p = try sh_reach(b, key, scope)
         return when current(b) == 0
@@ -404,6 +416,11 @@ sh_update: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
     left: usize = checking.child(w, key, 1)
     id: usize = try sh_id(b, left)
     held: usize = sh_carrier(w.rows[id].kind)
+    selected: usize = checking.packed_selection(w, left)
+    if selected <> 0 then
+        try packed_update(b, key, left, selected, scope, held)
+        return
+    end if
     compound: bool = n.kind == syntax.k_assignment and n.assignment <> 0
     mut p: sh_place = zeroed
     mut index: usize = 0
@@ -718,8 +735,8 @@ end sh_array
 
 sh_constructor: (w: checking.table, key: usize) -> (yes: bool) =
     k: usize = w.store.items[key - 1].kind
-    yes = k == syntax.k_struct_literal
-    return when k <> syntax.k_labeled_application and k <> syntax.k_call
+    yes = k == syntax.k_struct_literal or w.rows[key].distinct_cast <> 0
+    return when yes or (k <> syntax.k_labeled_application and k <> syntax.k_call)
     callee: usize = checking.child(w, key, 1)
     decl: usize = w.meanings[callee - 1].bound
     yes = decl <> 0 and w.declarations[decl - 1].sort == 2 and type_at(w, key) == checking.nominal
@@ -728,7 +745,11 @@ end sh_constructor
 sh_struct: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
     body: usize = try sh_element(b, id)
-    fail unsupported when body > lenof w.store.items or w.rows[id].policy == 2
+    fail unsupported when body > lenof w.store.items
+    if w.rows[id].policy == 2 then
+        try packed_construct(b, key, scope, id, into)
+        return
+    end if
     count: usize = w.store.items[body - 1].slots
     n: syntax.node = checking.node(w, key)
     mut first: usize = 2
@@ -760,7 +781,10 @@ sh_struct: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> 
             kind: usize = w.rows[field].kind
             part: sh_place = try sh_child(b, into, j, false)
             if w.store.items[fill - 1].kind == syntax.k_zeroed_literal then
-                if sh_stored(kind) then
+                if kind == checking.variant_kind then
+                    try sh_guard(b, field)
+                    _ = try variant_emit(b, key, 28, no_type, try sh_leaf(b, part), 1, 0, [])
+                elsif sh_stored(kind) then
                     _ = try sh_emit(b, key, 24, no_type, part, 0, 0, [])
                 else
                     mut op: usize = number
@@ -806,7 +830,9 @@ end sh_into
 
 sh_unconverted: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> none ! syntax.no_room | unsupported =
     k: usize = b.w.store.items[key - 1].kind
-    if wide_computes(b.w, key) then
+    if b.w.rows[id].kind == checking.fixed_array and lift_node(b.w, key) then
+        try lift_write(b, key, scope, id, into)
+    elsif wide_computes(b.w, key) then
         _ = try wide_compute(b, key, scope, into)
     elsif k == syntax.k_if_statement or k == syntax.k_bare_block then
         fail unsupported when into.mode <> sh_frame or not sh_whole(into)
@@ -838,7 +864,9 @@ sh_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> n
     fail unsupported when id == 0 or id >= lenof w.rows or key == 0
     k: usize = w.store.items[key - 1].kind
     kind: usize = w.rows[id].kind
-    if not sh_stored(kind) then
+    if kind == checking.variant_kind then
+        try variant_write(b, key, scope, id, into, 0)
+    elsif not sh_stored(kind) then
         value: usize = try expression(b, key, scope)
         return when current(b) == 0
         mut p: sh_place = into
@@ -850,12 +878,27 @@ sh_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> n
         return
     elsif k == syntax.k_zeroed_literal then
         _ = try sh_emit(b, key, 24, no_type, into, 0, 0, [])
+    elsif kind == checking.fixed_array and lift_node(w, key) then
+        try lift_write(b, key, scope, id, into)
     elsif wide_computes(w, key) then
         _ = try wide_compute(b, key, scope, into)
+    elsif w.rows[key].distinct_cast <> 0 then
+        cast: usize = w.rows[key].distinct_cast
+        arg: usize = checking.child(w, key, 2)
+        fail unsupported when w.rows[key].typed <> cast
+        rep: usize = try sh_field(b, cast, 1)
+        try sh_guard(b, rep)
+        try sh_write(b, arg, scope, rep, try sh_child(b, into, 1, false))
+    elsif checking.distinct_part(w, id) <> 0 and distinct_bitwise(k) then
+        value: usize = try expression(b, key, scope)
+        return when current(b) == 0
+        try sh_store(b, key, try sh_child(b, into, 1, false), value, 0)
     elsif kind == checking.nominal and sh_constructor(w, key) then
         try sh_struct(b, key, scope, id, into)
     elsif kind == checking.fixed_array and k >= syntax.k_array_literal and k <= syntax.k_mixed_array_repetition then
         try sh_array(b, key, scope, id, into)
+    elsif kind == checking.fixed_array and checking.packed_selection(w, key) <> 0 then
+        try packed_array_read(b, key, scope, id, into)
     elsif k >= syntax.k_name_reference and k <= syntax.k_element_index and not (kind == checking.erased_type and (into.base <> 0 or into.path <> 0)) then
         source: sh_place = try sh_reach(b, key, scope)
         return when current(b) == 0
@@ -883,7 +926,11 @@ sh_fields: (b: builder, key: usize, id: usize, source: sh_place, into: sh_place)
         kind: usize = b.w.rows[child].kind
         left: sh_place = try sh_child(b, source, i, false)
         right: sh_place = try sh_child(b, into, i, false)
-        if kind == checking.nominal then
+        if kind == checking.variant_kind then
+            try sh_guard(b, child)
+            copied: usize = try put(b, key, 23, no_type, 0, [])
+            sh_mark(b, copied, try sh_leaf(b, right), try sh_leaf(b, left), 0)
+        elsif kind == checking.nominal then
             try sh_fields(b, key, child, left, right)
         elsif sh_stored(kind) then
             try sh_copy(b, key, left, right, child)
@@ -1018,13 +1065,42 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
     left: usize = checking.child(w, key, 1)
     id: usize = try sh_id(b, left)
     kind: usize = w.rows[id].kind
+    alias: variant_alias = variant_alias_at(b, left)
+    if kind == checking.variant_kind or alias.which <> 0 then
+        assignment: syntax.node = checking.node(w, key)
+        fail unsupported when assignment.kind <> syntax.k_assignment or assignment.assignment <> 0
+        value: usize = checking.child(w, key, 2)
+        if alias.which <> 0 then
+            held: usize = try expression(b, value, scope)
+            return when current(b) == 0
+            _ = try variant_emit(b, key, 29, no_type, variant_place(alias), alias.which, alias.field, [held])
+        else
+            fail unsupported when sh_dynamic(w, left, true)
+            p: sh_place = try sh_reach(b, left, scope)
+            return when current(b) == 0
+            try variant_write(b, value, scope, id, p, key)
+        end if
+        return
+    end if
     if not sh_stored(kind) then
         try sh_update(b, key, scope)
+        return
+    end if
+    if kind == checking.fixed_array and checking.packed_selection(w, left) <> 0 then
+        try packed_array_write(b, key, left, scope, id)
         return
     end if
     n: syntax.node = checking.node(w, key)
     if sh_wide(kind) and (n.kind <> syntax.k_assignment or n.assignment <> 0) then
         try wide_update(b, key, scope, left, id)
+        return
+    end if
+    if kind == checking.fixed_array and n.kind == syntax.k_assignment and n.assignment <> 0 then
+        try sh_guard(b, id)
+        reached: sh_place = try sh_reach(b, left, scope)
+        return when current(b) == 0
+        into: sh_place = try sh_addressed(b, key, reached, id)
+        try lift_write(b, key, scope, id, into)
         return
     end if
     fail unsupported when n.kind <> syntax.k_assignment or n.assignment <> 0
@@ -1047,7 +1123,9 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
     if dynamic then
         into = try sh_addressed(b, key, into, id)
     end if
-    if sh_wide(kind) and wide_computes(w, rhs) then
+    if kind == checking.fixed_array and lift_node(w, rhs) then
+        try lift_write(b, rhs, scope, id, into)
+    elsif sh_wide(kind) and wide_computes(w, rhs) then
         _ = try wide_compute(b, rhs, scope, into)
     elsif kind == checking.nominal and k >= syntax.k_name_reference and k <= syntax.k_element_index then
         try sh_aggregate(b, key, rhs, scope, id, into)
@@ -1091,8 +1169,10 @@ sh_guard: (b: builder, id: usize) -> none ! unsupported =
     w: checking.table = b.w
     fail unsupported when id == 0 or id >= lenof w.rows
     r: checking.row = w.rows[id]
-    fail unsupported when r.kind < 6 or r.kind > 27
-    if r.kind == checking.fixed_array then
+    fail unsupported when r.kind < 6 or r.kind > checking.variant_kind
+    if r.kind == checking.variant_kind then
+        try variant_guard(b, id)
+    elsif r.kind == checking.fixed_array then
         child: usize = try sh_element(b, id)
         fail unsupported when child == id
         fail unsupported when w.rows[child].kind < 6 or w.rows[child].kind > 27
@@ -1105,15 +1185,27 @@ sh_guard: (b: builder, id: usize) -> none ! unsupported =
         body: usize = try sh_element(b, id)
         fail unsupported when body > lenof w.store.items
         n: syntax.node = checking.node(w, body)
+        fail unsupported when r.policy == 2 and (r.progress <> 2 or n.kind <> syntax.k_struct_body or n.slots == 0 or n.slots > 64)
+        if n.kind == syntax.k_distinct_body then
+            fail unsupported when n.slots <> 1
+            rep: usize = try sh_field(b, id, 1)
+            fail unsupported when rep == id or w.rows[rep].kind < 6 or w.rows[rep].kind > 27
+            return
+        end if
         return when n.kind <> syntax.k_struct_body and n.kind <> syntax.k_return_list
         mut i: usize = 1
         while i <= n.slots do
             field: usize = checking.child(w, body, i)
             fail unsupported when field == 0 or field > lenof w.store.items
-            if w.store.items[field - 1].kind <> syntax.k_variant_part then
-                part: usize = try sh_field(b, id, i)
-                fail unsupported when part == id
+            part: usize = try sh_field(b, id, i)
+            fail unsupported when part == id
+            if w.store.items[field - 1].kind == syntax.k_variant_part then
+                try variant_guard(b, part)
+            else
                 fail unsupported when w.rows[part].kind < 6 or w.rows[part].kind > 27
+                if r.policy == 2 then
+                    try packed_descriptor(b, r, field, part)
+                end if
             end if
             inc i
         end while

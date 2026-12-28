@@ -6,6 +6,12 @@ from pathlib import Path
 
 def cases():
     for name in """
+        runtime/variant-match-selects-tag
+        runtime/variant-match-payload-bindings-update-storage
+        runtime/r640-packed-fields
+        runtime/r640-packed-construction
+        runtime/r450-array-compound-snapshot
+        runtime/r450-array-arithmetic-composition
         runtime/any-converts-to-parents
         runtime/array-arguments-cross-calls
         runtime/array-field-passed-inout
@@ -592,13 +598,225 @@ public main: () -> (code: i32) = p.y end main
         ("static-repeat", r"""a: [4]i32 = [4 of 3]
 public main: () -> (code: i32) = a[2] end main
 """),
+        ("variant-local-tag", r"""choice: type = struct
+    kind: variant
+        leaf |
+        pair: (first: u8, second: u8)
+    end kind
+end choice
+
+public main: () -> (code: i32) =
+    local: choice = (kind: pair(first: 20, second: 22))
+    match local.kind
+        leaf: code = 1
+        pair: code = 42
+    end match
+end main
+"""),
+        ("variant-module-alias", r"""choice: type = struct
+    kind: variant
+        leaf |
+        pair: (first: i32, second: i32)
+    end kind
+end choice
+
+mut state: choice
+
+public main: () -> (code: i32) =
+    state.kind = pair(first: 20, second: 21)
+    match state.kind
+        leaf: code = 1
+        pair(first, inout second): if true then
+                                       second = second + 1
+                                       code = first + second
+                                   end if
+    end match
+end main
+"""),
+        ("variant-module-array-zero", r"""choice: type = struct
+    kind: variant
+        leaf |
+        row: (values: [2]u16)
+    end kind
+end choice
+
+mut state: choice
+
+public main: () -> (code: i32) =
+    state.kind = row(values: zeroed)
+    match state.kind
+        leaf: code = 1
+        row: code = 42
+    end match
+end main
+"""),
+        ("packed-fields", r"""image: type = layout(packed) struct
+    flag: bool at 0
+    count: u4 at 4..7
+end image
+public main: () -> (code: i32) =
+    mut x: image = zeroed
+    x.flag = true
+    x.count = 13
+    code = 0
+    if x.flag and x.count == 13 then
+        code = 42
+    end if
+end main
+"""),
+        ("packed-construction", r"""a: atom
+b: atom
+mode: type = u4 (a = 0 | b = 4)
+image: type = layout(packed, u16) struct
+    state: mode at 0..3
+    pins: [2]u2 at 4..7
+    flag: bool at 15
+end image
+make: (n: u8) -> (result: image) =
+    result = (state: b, pins: [2 of n], flag: true)
+end make
+public main: () -> (code: i32) =
+    x: image = make(2)
+    code = i32(x.pins[1])
+    if x.state == b then
+        code += 40
+    end if
+end main
+"""),
+        ("packed-width-in-unchecked", r"""image: type = layout(packed) struct
+    field: u2 at 0..1
+end image
+amount: () -> (value: u8) = 4 end amount
+public main: () -> (code: i32) =
+    mut x: image = zeroed
+    unchecked begin
+        x.field = amount()
+    end unchecked
+    code = 99
+end main
+"""),
+        ("packed-index-in-unchecked", r"""image: type = layout(packed) struct
+    fields: [4]u2 at 0..7
+end image
+index: () -> (value: usize) = 4 end index
+public main: () -> (code: i32) =
+    mut x: image = zeroed
+    unchecked begin
+        x.fields[index()] = 1
+    end unchecked
+    code = 99
+end main
+"""),
+        ("packed-array-snapshot", r"""image: type = layout(packed, u16) struct
+    lo: [2]u2 at 0..3
+    hi: [2]u2 at 8..11
+end image
+public main: () -> (code: i32) =
+    mut x: image = zeroed
+    x.lo = [1, 3]
+    x.hi = x.lo
+    values: [2]u8 = x.hi
+    code = i32(values[1])
+end main
+"""),
+        ("distinct-flags", r"""flags: type = distinct u32
+public main: () -> (code: i32) =
+    a: flags = flags(1)
+    b: flags = a | flags(2)
+    code = i32(u32(b))
+end main
+"""),
+        ("distinct-call-image", r"""flags: type = distinct u32
+mask: flags = flags(42)
+identity: (x: flags) -> (y: flags) = x end identity
+public main: () -> (code: i32) =
+    a: flags = identity(flags(3))
+    code = i32(u32(a) + u32(mask))
+end main
+"""),
+        ("ordinary-enum-equality", r"""off: atom
+on: atom
+state: type = (off = 3 | on = 7)
+public main: () -> (code: i32) =
+    a: state = on
+    code = 42
+    if a == off then
+        code = 1
+    end if
+end main
+"""),
+        ("lift-loop", r"""public main: () -> (code: i32) =
+    a: [3]i32 = [39, 0, 0]
+    b := a + 3
+    code = b[0]
+end main
+"""),
+        ("lift-update", r"""public main: () -> (code: i32) =
+    mut a: [3]i32 = [39, 0, 0]
+    a += 3
+    code = a[0]
+end main
+"""),
+        ("lift-snapshot", r"""row: type = [3]i32
+mut a: row = [39, 0, 0]
+right: () -> (r: i32) =
+    a[0] = 1
+    r = 3
+end right
+public main: () -> (code: i32) =
+    a = a + right()
+    code = a[0]
+end main
+"""),
+        ("lift-broadcast", r"""public main: () -> (code: i32) =
+    a: [4]f32 = [39.0, 0.0, 0.0, 0.0]
+    b := a + 3.0
+    code = i32(b[0])
+end main
+"""),
+        ("lift-fma-vector", r"""public main: () -> (code: i32) =
+    a: [2]f64 = [20.0, 0.0]
+    b: [2]f64 = [2.0, 0.0]
+    c: [2]f64 = [2.0, 0.0]
+    d := compiler.fused_multiply_add(a, b, c)
+    code = i32(d[0])
+end main
+"""),
+        ("lift-fma-loop", r"""public main: () -> (code: i32) =
+    a: [3]f64 = [20.0, 0.0, 0.0]
+    b: [3]f64 = [2.0, 0.0, 0.0]
+    c: [3]f64 = [2.0, 0.0, 0.0]
+    d := compiler.fused_multiply_add(a, b, c)
+    code = i32(d[0])
+end main
+"""),
+        ("lift-wide", r"""public main: () -> (code: i32) =
+    a: [2]i128 = [39, 0]
+    b := a +% 3
+    code = i32(b[0])
+end main
+"""),
+        ("lift-array-comparison", r"""public main: () -> (code: i32) =
+    a: [2]i32 = [1, 2]
+    b: [2]i32 = [1, 2]
+    if a == b then code = 1 else code = 42 end if
+end main
+"""),
+        ("lift-mismatched-length", r"""public main: () -> (code: i32) =
+    mut a: [2]i32 = [1, 2]
+    b: [3]i32 = [3, 4, 5]
+    a += b
+    code = a[0]
+end main
+"""),
     ]:
-        yield name, source, name == "ops-code-guard"
+        yield name, source, name in {"ops-code-guard", "lift-array-comparison", "lift-mismatched-length"}
 
 
 # Both widths accept assembly with a register class. Only one accepts
 # the named x86 registers and the requested atomic and floating features.
-HOST_ONLY = {"targets-registers", "targets-atomic", "targets-float", "ops-sqrt"}
+HOST_ONLY = {"targets-registers", "targets-atomic", "targets-float", "ops-sqrt",
+             "lift-fma-vector", "lift-fma-loop"}
 
 
 def compare(reference, programs, output, host, frame, run):

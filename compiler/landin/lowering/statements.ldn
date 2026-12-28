@@ -29,13 +29,7 @@ binding: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no_ro
 end binding
 
 assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
-    w: checking.table = b.w
-    left: usize = checking.child(w, key, 1)
-    if sh_stored(type_at(w, left)) then
-        try sh_assign(b, key, scope)
-    else
-        try sh_update(b, key, scope)
-    end if
+    try sh_assign(b, key, scope)
 end assign
 
 transfer: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =

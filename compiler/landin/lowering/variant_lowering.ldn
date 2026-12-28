@@ -1,0 +1,171 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+public variant_alias: type = struct
+    mode: usize
+    root: usize
+    base: usize
+    path: usize
+    which: usize
+    field: usize
+end variant_alias
+
+variant_alias_at: (b: builder, key: usize) -> (a: variant_alias) =
+    a = zeroed
+    decl: usize = b.w.meanings[key - 1].bound
+    if decl <> 0 and b.w.declarations[decl - 1].sort == 11 then
+        a = b.code.variant_aliases[decl - 1]
+    end if
+end variant_alias_at
+
+variant_place: (a: variant_alias) -> (p: sh_place) =
+    p = (mode: a.mode, root: a.root, base: a.base, path: a.path)
+end variant_place
+
+variant_emit: (b: builder, key: usize, op: usize, kind: usize, p: sh_place, which: usize, field: usize, args: []usize) -> (value: usize) ! syntax.no_room | unsupported =
+    fail unsupported when p.base == 0
+    value = try emit(b, site(b.w, key), op, kind, u128(which), field, args)
+    sh_mark(b, value, p, p, 0)
+end variant_emit
+
+variant_step: (b: builder, p: sh_place, which: usize, field: usize) -> (result: sh_place) ! syntax.no_room =
+    n: usize = b.code.used[sh_steps]
+    fail syntax.no_room when n >= lenof b.code.paths
+    step: sh_step = (previous: p.path, field: field, variant: which)
+    b.code.paths[n] = step
+    b.code.used[sh_steps] = n + 1
+    result = p
+    result.path = n + 1
+end variant_step
+
+variant_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place, assignment: usize) -> none ! syntax.no_room | unsupported =
+    try sh_guard(b, id)
+    w: checking.table = b.w
+    k: usize = w.store.items[key - 1].kind
+    mut head: usize = key
+    mut last: usize = 1
+    if k == syntax.k_call or k == syntax.k_labeled_application then
+        head = checking.child(w, key, 1)
+        last = w.store.items[key - 1].slots
+    end if
+    mut which: usize = 1
+    if k <> syntax.k_zeroed_literal then
+        which = checking.variant_case(w, id, head)
+        fail unsupported when which == 0
+    end if
+    mut at: usize = key
+    if assignment <> 0 then
+        at = assignment
+    end if
+    p: sh_place = try sh_leaf(b, into)
+    _ = try variant_emit(b, at, 28, no_type, p, which, 0, [])
+    case_key: usize = checking.child(w, id, which)
+    mut i: usize = 2
+    while i <= last do
+        label: usize = checking.child(w, key, i)
+        field: usize = checking.variant_field(w, case_key, w.store.items[label - 1].name)
+        fail unsupported when field == 0
+        descriptor: usize = w.rows[checking.child(w, case_key, field)].identity
+        value: usize = checking.child(w, label, 1)
+        if assignment == 0 then
+            try sh_write(b, value, scope, descriptor, try variant_step(b, p, which, field))
+        elsif w.rows[descriptor].kind == checking.fixed_array then
+            try sh_write(b, value, scope, descriptor, try variant_step(b, p, which, field))
+        else
+            try scalar(sh_carrier(w.rows[descriptor].kind))
+            held: usize = try expression(b, value, scope)
+            return when current(b) == 0
+            _ = try variant_emit(b, at, 29, no_type, p, which, field, [held])
+        end if
+        return when current(b) == 0
+        inc i
+    end while
+end variant_write
+
+variant_bind: (b: builder, arm: usize, p: sh_place, which: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    mut i: usize = 3
+    while i <= w.store.items[arm - 1].slots do
+        key: usize = checking.child(w, arm, i)
+        fail unsupported when w.store.items[key - 1].kind <> syntax.k_match_binding
+        decl: usize = w.meanings[key - 1].declared
+        fail unsupported when decl == 0
+        fail syntax.no_room when decl > lenof b.code.variant_aliases
+        a: variant_alias = (mode: p.mode, root: p.root, base: p.base, path: p.path, which: which, field: i - 2)
+        b.code.variant_aliases[decl - 1] = a
+        inc i
+    end while
+end variant_bind
+
+variant_match: (b: builder, key: usize, scope: usize, destination: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    subject: usize = checking.child(w, key, 1)
+    part: usize = try sh_id(b, subject)
+    try sh_guard(b, part)
+    fail unsupported when sh_dynamic(w, subject, true)
+    tag: usize = w.rows[part].element
+    saved: usize = try allocate(b, subject, 0, tag)
+    place: sh_place = try sh_reach(b, subject, scope)
+    return when current(b) == 0
+    fail unsupported when place.mode == sh_runtime
+    p: sh_place = try sh_leaf(b, place)
+    actual: usize = try variant_emit(b, key, 26, tag, p, 0, 0, [])
+    _ = try put(b, key, store, no_type, saved, [actual])
+    mut join: usize = 0
+    total: usize = w.store.items[key - 1].slots
+    mut i: usize = 2
+    while i <= total do
+        arm: usize = checking.child(w, key, i)
+        label: usize = checking.child(w, arm, 1)
+        which: usize = checking.variant_case(w, part, label)
+        fail unsupported when which == 0
+        body: usize = checking.child(w, arm, 2)
+        taken: usize = try fresh(b, body, w.meanings[body - 1].opened)
+        mut next: usize = 0
+        if i < total then
+            next = try fresh(b, key, scope)
+            got: usize = try reload(b, key, saved)
+            wanted: usize = try put(b, key, number, tag, which - 1, [])
+            test: usize = try put(b, key, equal, 20, 0, [got, wanted])
+            try choose(b, key, test, taken, next)
+        else
+            _ = try put(b, key, jump, no_type, taken, [])
+        end if
+        open(b, taken)
+        try variant_bind(b, arm, p, which)
+        try statements(b, body, destination)
+        join = try merge(b, key, scope, join)
+        open(b, next)
+        inc i
+    end while
+    open(b, join)
+end variant_match
+
+--  Validate every case payload, including inactive cases and cases
+--  cleared by zero-initialization without a payload write.
+variant_guard: (b: builder, id: usize) -> none ! unsupported =
+    w: checking.table = b.w
+    fail unsupported when id == 0 or id > lenof w.store.items
+    r: checking.row = w.rows[id]
+    fail unsupported when r.kind <> checking.variant_kind or r.progress <> 2
+    fail unsupported when r.members == 0 or (r.element <> 6 and r.element <> 7)
+    mut i: usize = 1
+    while i <= r.members do
+        part: usize = checking.child(w, id, i)
+        fail unsupported when part == 0 or w.store.items[part - 1].kind <> syntax.k_variant_case
+        mut j: usize = 1
+        while j <= w.store.items[part - 1].slots do
+            field: usize = checking.child(w, part, j)
+            fail unsupported when field == 0
+            held: usize = w.rows[field].identity
+            fail unsupported when held == 0 or held >= lenof w.rows
+            if w.rows[held].kind == checking.fixed_array then
+                try scalar(w.rows[try sh_element(b, held)].kind)
+            else
+                try scalar(w.rows[held].kind)
+            end if
+            inc j
+        end while
+        inc i
+    end while
+end variant_guard
