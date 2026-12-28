@@ -697,8 +697,11 @@ that fault and any unhandled failure. It has no result type from
 that call with which to check the operator. A wrong argument
 count still leaves a `noreturn` call without a normal successor.
 A call with several named results supplies an aggregate. The
-groups check both destructuring and the refusal to use that
-aggregate where a scalar is required.
+groups check destructuring and the refusal to use that aggregate
+where a scalar is required. Two calls can supply the same aggregate
+when the names and types match in order. A copy or control join
+keeps the possible origins of each named field separate. A partial
+write leaves the whole set of possible origins for subsequent reads.
 
 The two readers use the instance records above. A probe must
 parse and resolve before it reaches checking. If either step
@@ -723,10 +726,10 @@ a reference across `compiler.stack_switch`. The switch cases check
 the save and resume operands and the continuation. They do not
 switch a running stack.
 
-At `f33943ab9` the 605 groups gave 236 acceptances and 974 refusals
-with 1,194 reports across both widths. The flow answers agreed across
+At `5b55733c9` the 641 groups gave 260 acceptances and 1,022 refusals
+with 1,256 reports across both widths. The flow answers agreed across
 widths. Their digest in driver order was
-`cba0bab1ca96fa383e02c385e7483581146bcdde91b6bb610c4879b9568b3c6b`.
+`be1b9c4d10839daeec002d0164fe138de961f77259df6e63d8db9cc439370f0f`.
 The groups include 261 negative and 54 runtime fixture sources.
 A runtime source here exercises checking only.
 
