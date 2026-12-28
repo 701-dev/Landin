@@ -431,6 +431,11 @@ procedure Reference is
       end loop;
    end Show_Issues;
 
+   Header : constant Natural := Size;
+   Count  : constant Natural :=
+     (if Header >= 65_531 or Header in 65_521 .. 65_529 then Size else Header);
+   Prefix_Only : constant Boolean := Header = 65_533;
+
    procedure Show_Types
      (Work : aliased in out Landin.Stages.Compilation;
       Bodies : Boolean := False);
@@ -691,6 +696,209 @@ procedure Reference is
          end case;
       end Shape;
 
+      --  Print semantic keys, never intern positions. Discovery order is
+      --  private to each checker. Entry and hidden argument order matter.
+      procedure Instances;
+      procedure Instances is
+         procedure Actual (Key : C.Actual_Key);
+         procedure Actual (Key : C.Actual_Key) is
+         begin
+            if C.Actual_Kind_Of (Key) in C.Fixed_Actual_Kind then
+               Number (0);
+               Wide (Landin.Targets.Byte_Count (C.Fixed_Magnitude_Of (Key)));
+               return;
+            end if;
+            case C.Type_Form_Of (Key) is
+               when C.Scalar_Actual_Type =>
+                  Number (T.Type_Kind'Pos (Map.Scalar_Of (Key)));
+               when C.Nominal_Actual_Type =>
+                  declare
+                     Id : constant C.Nominal_Type_Id := Map.Nominal_Of (Key);
+                  begin
+                     Number (24);
+                     Number (Natural (Map.Template_Of (Id)));
+                     Number (Map.Instance_Actual_Count (Id));
+                     for J in 1 .. Map.Instance_Actual_Count (Id) loop
+                        Actual (Map.Nth_Instance_Actual (Id, J));
+                     end loop;
+                  end;
+               when C.Any_Actual_Type =>
+                  Number (26);
+                  Number (Natural (Map.Concept_Declaration
+                            (Map.Any_Concept_Of (Key))));
+               when C.Fixed_Array_Actual_Type =>
+                  Number (25);
+                  Wide (Landin.Targets.Byte_Count (Map.Array_Length_Of (Key)));
+                  Shape (Map.Array_Element_Shape_Of (Key));
+               when C.Atom_Set_Actual_Type =>
+                  Describe ((Kind => T.Atom_Value,
+                             Atoms => Map.Atom_Set_Of (Key), others => <>));
+               when C.Reference_Actual_Type =>
+                  declare
+                     Ref : constant C.Reference_Id := Map.Reference_Of (Key);
+                  begin
+                     Describe ((Kind => Map.Descriptor_Of (Ref).Kind,
+                                Reference => Ref, others => <>));
+                  end;
+               when C.Function_Actual_Type =>
+                  Describe ((Kind => T.Function_Value,
+                             Signature => Map.Function_Signature_Of (Key),
+                             others => <>));
+            end case;
+         end Actual;
+
+         procedure Routine (Id : C.Routine_Instance_Id);
+         procedure Routine (Id : C.Routine_Instance_Id) is
+         begin
+            if not Map.Holds (Id) then
+               Number (0);
+               return;
+            end if;
+            Number (Natural (Map.Routine_Template_Of (Id)));
+            Number (Map.Routine_Actual_Count (Id));
+            for J in 1 .. Map.Routine_Actual_Count (Id) loop
+               Actual (Map.Nth_Routine_Actual (Id, J));
+            end loop;
+         end Routine;
+
+         procedure Evidence (Id : C.Conformance_Id);
+         procedure Evidence (Id : C.Conformance_Id) is
+         begin
+            Number (C.Conformance_Origin'Pos (Map.Conformance_Origin_Of (Id)));
+            Number (Natural (Map.Concept_Declaration
+                      (Map.Conformance_Concept (Id))));
+            Actual (Map.Conformance_Target (Id));
+            Number (Map.Conformance_Input_Count (Id));
+            for J in 1 .. Map.Conformance_Input_Count (Id) loop
+               Actual (Map.Nth_Conformance_Input (Id, J));
+            end loop;
+         end Evidence;
+
+         procedure View (Id : C.Routine_Instance_Id);
+         procedure View (Id : C.Routine_Instance_Id) is
+            Previous : C.Routine_Instance_Id;
+         begin
+            if Map.Holds (Id) then
+               Map.Activate_Routine_View (Id, Previous);
+            end if;
+            for I in 1 .. P.Source_Count (Work) loop
+               declare
+                  Tree : X.Tree renames X.Forest.Tree_Of
+                    (P.Trees (Work).all, P.Nth_Source (Work, I)).all;
+                  procedure Visit (N : X.Node_Id);
+                  procedure Visit (N : X.Node_Id) is
+                     Target : constant C.Routine_Instance_Id :=
+                       Map.Routine_Target_Of (Tree, N);
+                     Selected : constant C.Conformance_Id :=
+                       Map.Evidence_Of (Tree, N);
+                  begin
+                     if Map.Holds (Target) then
+                        Number (3);
+                        Routine (Id);
+                        Number (I);
+                        Number (Natural (N));
+                        Routine (Target);
+                        Put (ASCII.LF);
+                     end if;
+                     if Map.Holds (Selected) or Map.Is_Erased_Forward (Tree, N)
+                     then
+                        Number (4);
+                        Routine (Id);
+                        Number (I);
+                        Number (Natural (N));
+                        Number (Map.Evidence_Entry_Of (Tree, N));
+                        Number (Map.Evidence_Run_Position_Of (Tree, N));
+                        Number (Boolean'Pos (Map.Is_Erased_Forward (Tree, N)));
+                        if Map.Holds (Selected) then
+                           Evidence (Selected);
+                        end if;
+                        Put (ASCII.LF);
+                     end if;
+                  end Visit;
+               begin
+                  if Map.Holds (Id) then
+                     for N of Map.Overlaid_Nodes (Id, Tree) loop
+                        Visit (N);
+                     end loop;
+                  else
+                     for N in X.Node_Id'(1) .. X.Last_Node (Tree) loop
+                        Visit (N);
+                     end loop;
+                  end if;
+               end;
+            end loop;
+            if Map.Holds (Id) then
+               Map.Restore_Routine_View (Previous);
+            end if;
+         end View;
+
+         procedure Errors (Sig : C.Signature_Id);
+         procedure Errors (Sig : C.Signature_Id) is
+         begin
+            Number (C.Error_Set_Form'Pos (Map.Signature_Error_Form (Sig)));
+            if Map.Signature_Error_Form (Sig) in C.Concrete then
+               declare
+                  Set : constant C.Atom_Set_Id := Map.Signature_Errors (Sig);
+               begin
+                  Number (Map.Atom_Count (Set));
+                  for J in 1 .. Map.Atom_Count (Set) loop
+                     Number (Natural (Map.Nth_Atom (Set, J)));
+                  end loop;
+               end;
+            end if;
+            Put (ASCII.LF);
+         end Errors;
+      begin
+         View (C.No_Routine_Instance);
+         for I in 1 .. Map.Routine_Instance_Count loop
+            declare
+               Id : constant C.Routine_Instance_Id :=
+                 C.Routine_Identities.Nth (Map, I);
+            begin
+               Number (1);
+               Routine (Id);
+               Number (Map.Routine_Evidence_Count (Id));
+               for J in 1 .. Map.Routine_Evidence_Count (Id) loop
+                  Number (Map.Nth_Routine_Evidence_Formal (Id, J));
+                  Evidence (Map.Nth_Routine_Evidence (Id, J));
+               end loop;
+               Errors (Map.Routine_Signature_Of (Id));
+               View (Id);
+            end;
+         end loop;
+         for I in 1 .. Map.Conformance_Count loop
+            declare
+               Id : constant C.Conformance_Id :=
+                 C.Conformance_Identities.Nth (Map, I);
+            begin
+               Number (2);
+               Evidence (Id);
+               Number (Map.Conformance_Entry_Count (Id));
+               for J in 1 .. Map.Conformance_Entry_Count (Id) loop
+                  Number (Natural (Map.Conformance_Provider_Declaration
+                                    (Id, J)));
+                  Routine (Map.Conformance_Provider_Instance (Id, J));
+               end loop;
+               Put (ASCII.LF);
+            end;
+         end loop;
+         for I in 1 .. Data.Declaration_Count loop
+            declare
+               Id : constant R.Declaration_Id := R.Declaration_Id (I);
+            begin
+               if Data.Sort_Of (Id) in R.Module_Function
+                 and then Map.Holds (Map.Signature_Of (Id))
+                 and then Map.Signature_Error_Form (Map.Signature_Of (Id))
+                   not in C.Infallible
+               then
+                  Number (5);
+                  Number (I);
+                  Errors (Map.Signature_Of (Id));
+               end if;
+            end;
+         end loop;
+      end Instances;
+
       procedure Expressions;
       procedure Expressions is
          use type R.Verdict;
@@ -743,6 +951,10 @@ procedure Reference is
       Put (ASCII.LF);
       if P.Failed (Work) then
          Show_Issues (P.Report (Work), False);
+         return;
+      end if;
+      if Header in 65_521 .. 65_522 then
+         Instances;
          return;
       end if;
       if Bodies then
@@ -891,11 +1103,6 @@ procedure Reference is
          Show_Issues (Issues, True);
       end;
    end Resolve;
-
-   Header : constant Natural := Size;
-   Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_523 .. 65_529 then Size else Header);
-   Prefix_Only : constant Boolean := Header = 65_533;
 
    --  Use Leading independently of the parser's linear spacing pass.
    procedure Prelude (Item : S.Snapshot);
@@ -1228,8 +1435,8 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_523 .. 65_524 then
-      Project ((if Header = 65_524 then Landin.Targets.Linux_X86_64
+   if Header in 65_521 .. 65_524 then
+      Project ((if Header in 65_522 | 65_524 then Landin.Targets.Linux_X86_64
                 else Landin.Targets.RV32), True);
       return;
    elsif Header = 65_528 then
