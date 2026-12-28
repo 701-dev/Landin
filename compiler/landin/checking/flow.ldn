@@ -72,13 +72,20 @@ end flow_block
 
 --  Only reachable fallthroughs of a value-producing control owe
 --  an answer. This is decided after checking all the arm types.
-missing_value: (w: table, body: usize) -> (missing: bool) =
+check_arm_value: (w: table, key: usize, body: usize) -> none ! syntax.no_room =
     tail: usize = child(w, body, 1)
-    missing = tail == 0 or w.rows[w.rows[tail].typed].kind == 3
-    return when missing or w.rows[tail].typed <> 0
-    k: usize = w.store.items[tail - 1].kind
-    missing = k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block
-end missing_value
+    if tail == 0 and w.store.items[body - 1].slots == 1 then
+        --  The gap between delimiters has no token to stand on.
+        try report(w, 332, key, body, false, false)
+    elsif tail == 0 or w.rows[w.rows[tail].typed].kind == 3 then
+        try report(w, 332, body, key, false, false)
+    elsif w.rows[tail].typed == 0 then
+        k: usize = w.store.items[tail - 1].kind
+        if k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block then
+            try report(w, 332, body, key, false, false)
+        end if
+    end if
+end check_arm_value
 
 branches: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     mut rest: edge = before
@@ -101,8 +108,8 @@ branches: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         if test <> syntax.k_false_literal then
             body: usize = child(w, arm, 2)
             arrival: edge = try flow_block(w, rest, body)
-            if arrival.state <> 0 and rest.quiet == 0 and w.rows[key].typed <> 0 and missing_value(w, body) then
-                try report(w, 332, body, key, false, false)
+            if arrival.state <> 0 and rest.quiet == 0 and w.rows[key].typed <> 0 then
+                try check_arm_value(w, key, body)
             end if
             e = try join_edges(w, e, arrival)
         end if
@@ -117,8 +124,8 @@ branches: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         if arrival.state <> 0 and rest.quiet == 0 and w.rows[key].typed <> 0 then
             if fallback == 0 then
                 try report(w, 332, key, child(w, child(w, key, 2), 1), false, false)
-            elsif missing_value(w, fallback) then
-                try report(w, 332, fallback, key, false, false)
+            else
+                try check_arm_value(w, key, fallback)
             end if
         end if
         e = try join_edges(w, e, arrival)

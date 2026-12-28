@@ -472,6 +472,56 @@ f: () -> (r: i32) =
     b: [2]i32 = a[0].v
     r = b[0]
 end f""",
+        "empty-else-void": """
+step: () -> none = end step
+f: (c: bool, d: bool) -> (r: i32) =
+    x: i32 = if c then 1 elsif d then step() else end if
+    r = x
+end f""",
+        "failing-call-before-else": """
+bad: atom
+get: () -> (v: i32) ! bad = v = 1 end get
+f: (c: bool) -> (r: i32) =
+    x: i32 = if c then get() else 3 end if
+    r = x
+end f""",
+        "failing-void-before-else": """
+bad: atom
+step: () -> none ! bad = end step
+f: (c: bool) -> (r: i32) =
+    r = 0
+    if c then step() else step() end if
+end f""",
+        "empty-then": """
+f: (c: bool) -> (r: i32) =
+    x: i32 = if c then else 3 end if
+    r = x
+end f""",
+        "statement-then": """
+f: (c: bool) -> (r: i32) =
+    x: i32 = if c then y: i32 = 1 else 3 end if
+    r = x
+end f""",
+        "noreturn-two-returns": """
+g: (c: bool) -> noreturn =
+    if c then
+        return
+    end if
+    return
+end g""",
+        "noreturn-loop-exits": """
+g: (c: bool) -> noreturn =
+    while c do
+        return when c
+    end while
+end g""",
+        "empty-else": """
+f: (c: bool) -> (r: i32) = if c then 3 else end if end f""",
+        "empty-then-missing-else": """
+f: (c: bool) -> (r: i32) =
+    x: i32 = if c then end if
+    r = x
+end f""",
         "noreturn-literal": """
 g: () -> noreturn = 5 end g""",
         "void-tail-arms": """

@@ -146,8 +146,13 @@ report_values: (w: table, code: usize, key: usize, other: usize, short: bool, br
         issue.start = item.first
         issue.stop = item.limit
         --  A call at an arm boundary may leave its else to the
-        --  enclosing control. Point at that token when it owes a value.
-        if code == 332 and w.store.items[key - 1].kind == syntax.k_block then
+        --  enclosing control. Name that token for an unhandled failure
+        --  or a missing value.
+        if code == 329 and w.store.items[key - 1].left_else <> 0 then
+            issue.related = issue.source
+            issue.start = w.store.items[key - 1].left_else
+            issue.stop = w.store.items[key - 1].else_end
+        elsif code == 332 and w.store.items[key - 1].kind == syntax.k_block then
             --  Like Else_Left_Within, include nested control blocks.
             mut i: usize = w.store.trees[issue.source - 1].start
             while i < key do
@@ -169,7 +174,8 @@ report_values: (w: table, code: usize, key: usize, other: usize, short: bool, br
     end if
     --  The literal check and the image fold can both find the same
     --  impossible operand. A cycle can legitimately have two reports.
-    if (code == 300 or code == 306) and (w.rows[key].visited <> 0 or w.rows[key].typed <> 0) then
+    --  Each reachable normal exit violates the same noreturn contract.
+    if code == 343 or ((code == 300 or code == 306) and (w.rows[key].visited <> 0 or w.rows[key].typed <> 0)) then
         mut prior: usize = 0
         while prior < n do
             seen: modules.issue = w.issues[prior]
