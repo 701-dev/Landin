@@ -577,6 +577,25 @@ procedure Reference is
          package I renames Landin.IR;
          U : I.Unit renames P.Code (Work).all;
          Lower : P.Lowering.Instance;
+         procedure Symbol (Name : Landin.Source.Names.Name_Id);
+         procedure Symbol (Name : Landin.Source.Names.Name_Id) is
+            use type Landin.Source.Names.Name_Id;
+         begin
+            if Name = Landin.Source.Names.No_Name then
+               Number (0);
+            else
+               declare
+                  Word : constant String :=
+                    P.Identities (Work).Spelling (Name);
+               begin
+                  Number (Word'Length);
+                  for Ch of Word loop
+                     Number (Character'Pos (Ch));
+                  end loop;
+               end;
+            end if;
+         end Symbol;
+
          procedure Fold (N : T.Folded);
          procedure Fold (N : T.Folded) is
             use type T.Folded;
@@ -618,8 +637,11 @@ procedure Reference is
          end Site;
       begin
          Lower.Run (Work, Outcome);
+         Number (if P.Failed (Work) then P.Report (Work).Count else 0);
+         Put (ASCII.LF);
          if P.Failed (Work) then
-            raise Program_Error with P.Rendered_Report (Work);
+            Show_Issues (P.Report (Work), False);
+            return;
          end if;
          for J in 1 .. U.Item_Count loop
             declare
@@ -640,6 +662,7 @@ procedure Reference is
                  or else (U.Kind_Of (Id) in I.Routine and then
                           U.Signature_Uses_C_ABI (U.Signature_Of (Id)))
                then
+                  Symbol (U.Link_Symbol (Id));
                   Number (Boolean'Pos (U.Is_External (Id)));
                   Number (Boolean'Pos
                     (U.Signature_Uses_C_ABI (U.Signature_Of (Id))));
@@ -816,6 +839,25 @@ procedure Reference is
                         when I.Range_Check =>
                            Fold (U.Range_Lower (Id, V));
                            Fold (U.Range_Upper (Id, V));
+                        when I.Assembly =>
+                           Symbol (U.Assembly_Text (Id, V));
+                           Number (U.Assembly_Operand_Count (Id, V));
+                           for K in 1 .. U.Assembly_Operand_Count (Id, V) loop
+                              declare
+                                 A : constant I.Assembly_Operand :=
+                                   U.Nth_Assembly_Operand (Id, V, K);
+                              begin
+                                 Number (I.Assembly_Direction'Pos
+                                   (A.Direction));
+                                 Symbol (A.Name);
+                                 Number (T.Type_Kind'Pos (A.Kind));
+                                 Number (Natural (A.Output));
+                                 Number (A.Width);
+                                 for Ch of I.Register_Of (A) loop
+                                    Number (Character'Pos (Ch));
+                                 end loop;
+                              end;
+                           end loop;
                         when I.Memory_Access =>
                            Number (Landin.Memory.Operation'Pos
                              (U.Memory_Operation (Id, V)));
@@ -1242,16 +1284,16 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
+      if Header in 65_519 .. 65_520 and then not P.Failed (Work) then
+         Lowered_Code;
+         return;
+      end if;
       --  The refusal header counts reports only for a rejected
       --  request. A warning on success must not hide the type table.
       Number (if P.Failed (Work) then P.Report (Work).Count else 0);
       Put (ASCII.LF);
       if P.Failed (Work) then
          Show_Issues (P.Report (Work), False);
-         return;
-      end if;
-      if Header in 65_519 .. 65_520 then
-         Lowered_Code;
          return;
       end if;
       if Header in 65_521 .. 65_522 then
