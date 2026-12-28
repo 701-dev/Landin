@@ -610,6 +610,45 @@ public main: () -> (code: i32) =
     code = i32(u16(c))
 end main
 """),
+        ("distinct-indirect-update", r"""flags: type = distinct u16
+bump: (inout a: flags) -> none =
+    a |= flags(2)
+end bump
+public main: () -> (code: i32) =
+    mut a: flags = flags(40)
+    bump(a)
+    code = i32(u16(a))
+end main
+"""),
+        ("distinct-slice-update", r"""flags: type = distinct u16
+flip: (r: []mut flags, i: usize) -> none =
+    r[i] ^= flags(2)
+end flip
+public main: () -> (code: i32) =
+    mut r: [2]flags = [flags(1), flags(40)]
+    flip(r[0..2], 1)
+    code = i32(u16(r[1]))
+end main
+"""),
+        ("distinct-module-store", r"""flags: type = distinct u16
+mut stored: flags = flags(0)
+public main: () -> (code: i32) =
+    a: u16 = 42
+    stored = flags(a)
+    code = i32(u16(stored))
+end main
+"""),
+        ("wide-distinct-module", r"""stamp: type = distinct u128
+mut saved: stamp = stamp(0)
+mut bits: u128 = 0
+public main: () -> (code: i32) =
+    a: u32 = 41
+    saved = stamp(u128(a))
+    bits = u128(saved)
+    saved = stamp(bits + 1)
+    code = i32(u128(saved))
+end main
+"""),
         ("wide-carry", r"""public main: () -> (code: i32) = mut a: u128 = 18446744073709551615
 inc a
 a -= 1

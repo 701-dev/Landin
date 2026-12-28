@@ -235,6 +235,16 @@ sh_store: (b: builder, key: usize, p: sh_place, value: usize, index: usize) -> n
     end if
 end sh_store
 
+--  A scalar field below a runtime address needs its own address
+--  before the indirect store. Frame and module fields store directly.
+sh_store_scalar: (b: builder, key: usize, into: sh_place, id: usize, value: usize) -> none ! syntax.no_room | unsupported =
+    mut p: sh_place = into
+    if p.mode == sh_runtime then
+        p = try sh_addressed(b, key, into, id)
+    end if
+    try sh_store(b, key, p, value, 0)
+end sh_store_scalar
+
 sh_copy: (b: builder, key: usize, source: sh_place, into: sh_place, id: usize) -> none ! syntax.no_room | unsupported =
     try sh_guard(b, id)
     mut left: sh_place = source
@@ -924,11 +934,7 @@ sh_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> n
     elsif not sh_stored(kind) then
         value: usize = try expression(b, key, scope)
         return when current(b) == 0
-        mut p: sh_place = into
-        if p.mode == sh_runtime then
-            p = try sh_addressed(b, key, into, id)
-        end if
-        try sh_store(b, key, p, value, 0)
+        try sh_store_scalar(b, key, into, id, value)
     elsif k == syntax.k_uninit_literal then
         return
     elsif k == syntax.k_zeroed_literal then
@@ -1213,7 +1219,7 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
             return when current(b) == 0
             was: usize = try sh_load(b, key, try sh_child(b, saved, 1, false), held, 0)
             value: usize = try put(b, key, try wide_update_op(n), held, 0, [was, other])
-            try sh_store(b, key, field, value, 0)
+            try sh_store_scalar(b, key, field, checking.distinct_part(w, id), value)
         end if
         return
     end if
@@ -1262,7 +1268,9 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
         end if
         return when current(b) == 0
         try sh_copy(b, key, temp, into, id)
-    elsif k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block or ((k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression) and not sh_constructor(w, rhs)) then
+    --  Treat a distinct conversion like other calls for placement.
+    --  Only a frame destination can receive the stored result directly.
+    elsif w.rows[rhs].distinct_cast <> 0 or k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block or ((k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression) and not sh_constructor(w, rhs)) then
         if into.mode == sh_frame and k <> syntax.k_if_statement and k <> syntax.k_match_statement and k <> syntax.k_bare_block then
             try sh_into(b, rhs, scope, id, into)
             return
