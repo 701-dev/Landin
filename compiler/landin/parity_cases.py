@@ -416,6 +416,7 @@ FIELD_INIT = "    mut a: [2]cell = [(pair: [1, 2]), (pair: [3, 4])]\n"
 SINKS = {
     "slice-same": CONSUME + "f: (s: []mut i32) -> (r: i32) = consume(s[0]) r = s[0] end f\n",
     "slice-length": CONSUME + "f: (s: []mut i32) -> (r: usize) = consume(s[0]) r = lenof s end f\n",
+    "slice-restored": CONSUME + "f: (s: []mut i32) -> (r: i32) = consume(s[0]) s[0] = 3 r = s[0] end f\n",
     "slice-other": CONSUME + "f: (s: []mut i32) -> (r: i32) = consume(s[0]) r = s[1] end f\n",
     "element-dead": matrix("    r = a[0][0]\n"),
     "row-dead": matrix("    row: [2]i32 = a[0]\n    r = row[0]\n"),

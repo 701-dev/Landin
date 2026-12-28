@@ -13,23 +13,25 @@ call_signature: (w: table, call: usize) -> (routine: usize) =
     end while
 end call_signature
 
---  A literal index can name a path for recovery even when the
---  indexed object is a slice and the sink argument is invalid.
+--  A slice breaks the path for a legal sink. After diagnosing it
+--  we can still recognize a later read of that same indexed place.
 indexed_path: (w: table, part: usize, owned: bool) -> (ok: bool) =
     ok = false
-    root: usize = place_root(w, part)
+    mut i: usize = part
+    while path_parent(w, i) <> 0 do
+        if w.store.items[i - 1].kind == syntax.k_element_index then
+            return when owned and through_view(w, i)
+            return when w.store.items[child(w, i, 2) - 1].kind <> syntax.k_integer_literal
+        else
+            return when through_view(w, i)
+        end if
+        i = path_parent(w, i)
+    end while
+    root: usize = place_root(w, i)
     return when root == 0
     if w.store.items[root - 1].kind == syntax.k_match_binding and w.rows[root].kind == pointer then
         return when w.store.items[root - 1].convention <> 2
     end if
-    mut i: usize = part
-    while path_parent(w, i) <> 0 do
-        if w.store.items[i - 1].kind == syntax.k_element_index then
-            return when owned and w.rows[w.rows[path_parent(w, i)].typed].kind <> fixed_array
-            return when w.store.items[child(w, i, 2) - 1].kind <> syntax.k_integer_literal
-        end if
-        i = path_parent(w, i)
-    end while
     ok = true
 end indexed_path
 
@@ -138,8 +140,11 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         f: fact = w.facts[i]
         if w.store.items[f.tag - 1].convention == 2 and indexed_path(w, f.place, false) then
             try read_place(w, e, f.place)
-            subject: usize = w.rows[place_root(w, f.place)].sink_subject
-            if subject <> 0 then
+            root: usize = place_root(w, f.place)
+            subject: usize = w.rows[root].sink_subject
+            if root == 0 then
+                e.state = try push_fact(w, e.state, spent, f.place, 0, key)
+            elsif subject <> 0 then
                 e.state = try invalidate_payloads(w, e, subject, 0, true)
                 e.state = try lock_place(w, e, subject, key, true)
             else

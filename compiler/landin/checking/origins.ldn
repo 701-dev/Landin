@@ -164,7 +164,7 @@ end bind_alias
 write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, alias: bool) -> (set: usize) ! syntax.no_room =
     root: usize = place_root(w, part)
     set = state
-    return when state == 0 or root == 0
+    return when state == 0 or (root == 0 and alias)
     whole: bool = not alias and path_parent(w, part) == 0
     mut i: usize = state
     set = 1
@@ -179,13 +179,14 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
         if keep then
             --  A partial write loses the original split into results.
             mut field: usize = f.field
-            if f.place == root and f.tag <> alias_storage then
+            if root <> 0 and f.place == root and f.tag <> alias_storage then
                 field = 0
             end if
             set = try push_field(w, set, f.tag, f.place, f.source, f.site, field)
         end if
         i = f.next
     end while
+    return when root == 0
     --  Only a known path can discharge an assignment obligation.
     --  Promote an array whose every element was written. Nested
     --  records still need an explicit assignment of the child.
@@ -332,6 +333,11 @@ store_value: (w: table, e: edge, part: usize, site: usize, dest: usize) -> (stat
         end if
         state = try write_place(w, state, part, e.value, site, false)
         return
+    end if
+    --  Restore a literal slice element tracked during sink recovery.
+    --  Its effect on the backing storage still follows the references.
+    if w.count[0] <> 0 and indexed_path(w, part, false) and consumed(w, state, part) <> 0 then
+        state = try write_place(w, state, part, 0, site, false)
     end if
     mut i: usize = dest
     while i > 1 do
