@@ -5432,15 +5432,15 @@ recursive deduction and the imported scalar byte reversal.
 
 Done: The [instance comparison](roadmap/inputs/semantics.md#generic-instances-and-evidence)
 checks actuals, provider choices, hidden tables, erased slots and
-ordered refusals against Ada. A recovery can discover another
-instance. A key that needs its own unfinished error set gets L0340.
-The imported byte reversal now reaches its provider even when the
-call names only the scalar. Ada missed a fallible entry in error
-inference and stopped in lowering. An unhandled call now gets L0329.
-The comparison also caught overlapping providers, missing parent
-diagnostics and wrong spans for bad arguments. The larger tables exhausted the
-comparison program’s default stack. Only the semantic probes request
-the extra space.
+ordered refusals against Ada. A key that needs its own unfinished
+error set gets L0340. The imported scalar byte reversal reaches
+its provider. Ada missed fallible calls through a type name and
+closed a generic caller before its recovery found another instance.
+The checker now reports L0329 before lowering and infers the
+recovered call’s errors. The comparison caught malformed families,
+overlapping and missing providers, inherited slot and diagnostic span
+errors. Its larger tables exhausted the default stack, so only the
+semantic probes request more space.
 
 ### R37.26 — Flow, origins and escape checks
 
