@@ -1,4 +1,4 @@
-"""Compare sources, tokens, syntax trees, diagnostics, projects, resolution and checking from the repository root on Linux x86-64."""
+"""Compare sources, tokens, syntax trees, diagnostics, projects, resolution, checking and lowering from the repository root on Linux x86-64."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -10,6 +10,7 @@ import sys
 import expression_cases
 import instance_cases
 import flow_cases
+import scalar_cases
 import type_cases
 import vocabulary
 
@@ -1333,7 +1334,7 @@ def compare_instances(reference, programs, output, *, flow=False):
           flush=True)
 
 
-def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False):
+def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False, scalar_only=False):
     if vocabulary.REMOVED.read_text() != vocabulary.members():
         raise ValueError("stale removed members, run python3 compiler/landin/vocabulary.py")
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
@@ -1369,6 +1370,11 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
     if soft != resource.RLIM_INFINITY and soft < 32 << 20:
         resource.setrlimit(resource.RLIMIT_STACK, (32 << 20, hard))
     try:
+        if scalar_only or not (resolution_only or projects_only or types_only or
+                               expressions_only or instances_only or flow_only):
+            scalar_cases.compare(refine, reference, semantic, output, host, frame, run)
+        if scalar_only:
+            return
         if flow_only or not (resolution_only or projects_only or types_only or expressions_only or instances_only):
             compare_instances(reference, semantic, output, flow=True)
         if flow_only:
@@ -1495,8 +1501,9 @@ if __name__ == "__main__":
     mode.add_argument("--projects-only", action="store_true")
     mode.add_argument("--semantics-only", action="store_true")
     mode.add_argument("--types-only", action="store_true")
+    mode.add_argument("--scalar-only", action="store_true")
     mode.add_argument("--flow-only", action="store_true")
     mode.add_argument("--instances-only", action="store_true")
     mode.add_argument("--expressions-only", action="store_true")
     args = parser.parse_args()
-    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only, args.flow_only)
+    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only, args.flow_only, args.scalar_only)

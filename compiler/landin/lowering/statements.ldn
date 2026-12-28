@@ -1,0 +1,125 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+finish: (b: builder, at: origin) -> none ! syntax.no_room | unsupported =
+    result: usize = b.code.items[b.id - 1].result
+    if result == 0 then
+        _ = try emit(b, at, leave, no_type, 0, 0, [])
+    else
+        kind: usize = b.code.items[b.id - 1].kind
+        answer: usize = try emit(b, at, load, kind, u128(result), 0, [])
+        _ = try emit(b, at, leave, no_type, 0, 0, [answer])
+    end if
+end finish
+
+binding: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    id: usize = try named(b, key)
+    init: usize = checking.child(w, key, 2)
+    value = 0
+    return when init == 0 or w.store.items[init - 1].kind == syntax.k_uninit_literal
+    value = try expression(b, init, scope)
+    return when current(b) == 0
+    _ = try put(b, key, store, no_type, id, [value])
+end binding
+
+assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    n: syntax.node = checking.node(w, key)
+    left: usize = checking.child(w, key, 1)
+    decl: usize = w.meanings[left - 1].bound
+    fail unsupported when decl == 0
+    kind: usize = type_at(w, left)
+    try scalar(kind)
+    mut answer: usize = 0
+    if n.kind == syntax.k_assignment then
+        mut saved: usize = 0
+        if n.assignment <> 0 then
+            saved = try save(b, key, kind, try read(b, left))
+        end if
+        answer = try expression(b, checking.child(w, key, 2), scope)
+        return when current(b) == 0
+        if saved <> 0 then
+            ops: [14]usize = [0, add, subtract, multiply, 39, 40, 48, 50, 49, 46, 47, 44, 45, 41]
+            before: usize = try reload(b, key, saved)
+            answer = try put(b, key, ops[n.assignment], kind, 0, [before, answer])
+        end if
+    else
+        previous: usize = try read(b, left)
+        one: usize = try put(b, key, number, kind, 1, [])
+        answer = try put(b, key, add + n.kind - syntax.k_increment, kind, 0, [previous, one])
+    end if
+    target: usize = b.code.symbols[decl - 1]
+    if target == 0 then
+        id: usize = b.code.locals[decl - 1]
+        fail unsupported when id == 0
+        _ = try put(b, key, store, no_type, id, [answer])
+    else
+        _ = try put(b, key, write_datum, no_type, target, [answer])
+    end if
+end assign
+
+transfer: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
+    n: syntax.node = checking.node(b.w, key)
+    test: usize = checking.child(b.w, key, n.slots)
+    mut next: usize = 0
+    if test <> 0 then
+        next = try split(b, key, scope, test, key)
+        return when next == 0
+    end if
+    if n.kind == syntax.k_return_statement then
+        try finish(b, site(b.w, key))
+    else
+        fail unsupported when n.name <> 0 or b.code.used[head] == 0
+        mut target: usize = b.code.used[exit_block]
+        if n.kind == syntax.k_continue_statement then
+            target = b.code.used[head]
+        elsif target == 0 then
+            --  An unconditional loop first needs an exit at a break.
+            target = try fresh(b, b.code.used[loop_node], b.code.used[loop_scope])
+            b.code.used[exit_block] = target
+        end if
+        _ = try put(b, key, jump, no_type, target, [])
+    end if
+    open(b, next)
+end transfer
+
+statement: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
+    k: usize = b.w.store.items[key - 1].kind
+    if k == syntax.k_binding then
+        _ = try binding(b, key, scope)
+    elsif k >= syntax.k_assignment and k <= syntax.k_decrement then
+        try assign(b, key, scope)
+    elsif k == syntax.k_discard then
+        _ = try expression(b, checking.child(b.w, key, 1), scope)
+    elsif k == syntax.k_return_statement or k == syntax.k_break_statement or k == syntax.k_continue_statement then
+        try transfer(b, key, scope)
+    elsif k == syntax.k_while_statement or k == syntax.k_loop_statement then
+        try repeat(b, key, scope)
+    elsif k == syntax.k_if_statement or k == syntax.k_bare_block then
+        try conditional(b, key, scope, 0)
+    elsif k == syntax.k_call or k == syntax.k_labeled_application then
+        _ = try expression(b, key, scope)
+    else
+        fail unsupported
+    end if
+end statement
+
+statements: (b: builder, body: usize, destination: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    scope: usize = w.meanings[body - 1].opened
+    mut i: usize = 2
+    while i <= w.store.items[body - 1].slots and current(b) <> 0 do
+        try statement(b, checking.child(w, body, i), scope)
+        inc i
+    end while
+    tail: usize = checking.child(w, body, 1)
+    return when tail == 0 or current(b) == 0
+    if destination == 0 or type_at(w, tail) < 6 then
+        try statement(b, tail, scope)
+    else
+        value: usize = try expression(b, tail, scope)
+        return when current(b) == 0
+        _ = try put(b, tail, store, no_type, destination, [value])
+    end if
+end statements

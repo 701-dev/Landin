@@ -1,0 +1,152 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+named: (b: builder, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    decl: usize = w.meanings[key - 1].declared
+    fail unsupported when decl == 0
+    id = try allocate(b, key, decl, w.rows[w.rows[key].identity].kind)
+end named
+
+routine: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    owner: item = b.code.items[b.id - 1]
+    mut i: usize = 4
+    while i <= w.store.items[key - 1].slots do
+        part: usize = checking.child(w, key, i)
+        p: syntax.node = checking.node(w, part)
+        fail unsupported when p.kind <> syntax.k_parameter or p.convention <> 0
+        _ = try named(b, part)
+        inc i
+    end while
+    if owner.result <> 0 then
+        _ = try named(b, checking.child(w, checking.child(w, key, 1), 1))
+    end if
+    body: usize = checking.child(w, key, 3)
+    fail unsupported when body == 0
+    mut at: origin = site(w, key)
+    if w.store.items[body - 1].kind == syntax.k_block then
+        open(b, try fresh(b, body, w.meanings[body - 1].opened))
+        try statements(b, body, owner.result)
+        at.first = at.limit - 1
+    else
+        scope: usize = w.meanings[key - 1].opened
+        open(b, try fresh(b, body, scope))
+        if w.store.items[body - 1].kind == syntax.k_if_statement and type_at(w, body) < 6 then
+            try conditional(b, body, scope, 0)
+        else
+            value: usize = try expression(b, body, scope)
+            if current(b) <> 0 and owner.result <> 0 then
+                _ = try put(b, key, store, no_type, owner.result, [value])
+            end if
+        end if
+    end if
+    if current(b) <> 0 then
+        try finish(b, at)
+    end if
+end routine
+
+datum: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
+    open(b, try fresh(b, key, 1))
+    init: usize = checking.child(b.w, key, 2)
+    kind: usize = b.code.items[b.id - 1].kind
+    if kind == 20 then
+        --  Boolean images are static even for logical operators.
+        _ = try put(b, key, leave, no_type, 0, [])
+    else
+        mut value: usize = 0
+        if init == 0 or b.w.store.items[init - 1].kind == syntax.k_zeroed_literal then
+            value = try put(b, key, number, kind, 0, [])
+        else
+            value = try expression(b, init, 1)
+        end if
+        _ = try put(b, key, leave, no_type, 0, [value])
+    end if
+end datum
+
+enter: (w: checking.table, t: table, decl: usize, key: usize) -> none ! syntax.no_room | unsupported =
+    count: usize = t.used[entries]
+    fail syntax.no_room when count >= lenof t.items
+    n: syntax.node = checking.node(w, key)
+    fail unsupported when n.external <> 0 or n.c_abi <> 0 or n.machine <> 0 or n.symbol <> 0
+    mut row: item = zeroed
+    row.declaration = decl
+    row.source = w.rows[key].source
+    row.first = n.first
+    row.limit = n.limit
+    if n.kind == syntax.k_binding then
+        row.datum = 1
+        row.kind = w.rows[w.rows[key].identity].kind
+        try scalar(row.kind)
+        if row.kind == 20 then
+            row.bool_image = usize(w.rows[key].magnitude)
+        end if
+    else
+        fail unsupported when checking.child(w, key, 2) <> 0
+        row.parameters = n.slots - 3
+        row.kind = 3
+        returns: usize = checking.child(w, key, 1)
+        if returns <> 0 then
+            count_results: usize = w.store.items[returns - 1].slots
+            fail unsupported when count_results > 1
+            if count_results == 0 then
+                row.diverges = 1
+            else
+                part: usize = checking.child(w, returns, 1)
+                row.kind = w.rows[w.rows[part].identity].kind
+                try scalar(row.kind)
+                row.result = row.parameters + 1
+            end if
+        end if
+    end if
+    t.items[count] = row
+    t.symbols[decl - 1] = count + 1
+    t.used[entries] = count + 1
+end enter
+
+--  Only a successful build publishes a unit. Retrying resets every
+--  cursor and declaration map, including after a partial fill.
+public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupported =
+    fail unsupported when w.count[0] <> 0
+    fail syntax.no_room when lenof t.used < cursors or lenof t.symbols < lenof w.declarations or lenof t.locals < lenof w.declarations or lenof t.rests < lenof w.store.items
+    mut i: usize = 0
+    while i < cursors do
+        t.used[i] = 0
+        inc i
+    end while
+    --  Enumerate the dense definition order directly. No worklist,
+    --  spelling id or hash bucket can affect an item's symbol.
+    i = 1
+    while i <= lenof w.declarations do
+        t.symbols[i - 1] = 0
+        t.locals[i - 1] = 0
+        sort: usize = w.declarations[i - 1].sort
+        if sort == 0 or sort == 4 then
+            key: usize = checking.declared(w, i)
+            if w.rows[key].reached <> 0 then
+                try enter(w, t, i, key)
+            end if
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= t.used[entries] do
+        b: builder = (w: w, code: t, id: i)
+        mut row: item = t.items[i - 1]
+        row.slot_base = t.used[slots]
+        row.block_base = t.used[blocks]
+        row.value_base = t.used[values]
+        t.items[i - 1] = row
+        key: usize = checking.declared(w, row.declaration)
+        if row.datum <> 0 then
+            try datum(b, key)
+        else
+            try routine(b, key)
+        end if
+        row.slots = t.used[slots] - row.slot_base
+        row.blocks = t.used[blocks] - row.block_base
+        row.values = t.used[values] - row.value_base
+        t.items[i - 1] = row
+        inc i
+    end while
+end build

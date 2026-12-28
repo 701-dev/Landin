@@ -5633,7 +5633,7 @@ Batch 92 gate run `52290060304`.
 
 ### R37.27 — IR construction and scalar lowering
 
-Status: planned
+Status: complete
 Depends on: R37.26
 
 Build the IR tables and lower scalar expressions, places, calls and
@@ -5643,6 +5643,16 @@ Measure further lowering boundaries before extending this subset.
 Exit evidence: compare the IR and behaviour of scalar programs with Ada
 on both target widths. Audit evaluation order, traps, branches, source
 attribution and deterministic output under changes in table capacity.
+
+Done: The [scalar comparison](roadmap/inputs/semantics.md#ir-construction-and-scalar-lowering)
+checks the Landin IR against Ada in 62 groups at both widths. Item
+symbols follow definition order. Calls evaluate arguments in written
+order, then pass them in formal order. The comparison checks source
+spans, branch destinations and retry after storage exhaustion. It
+reads images only for emitted data and covers omitted and explicit
+zero initializers. The evaluator and Ada builds agree on 90 executions
+including 19 traps. Wide integer pairs use array slots and remain
+with aggregate lowering.
 
 ### R37.28 — Complete lowering
 

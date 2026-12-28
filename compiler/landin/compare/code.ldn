@@ -1,0 +1,112 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+location: (source: usize, first: usize, limit: usize) -> none =
+    number(source)
+    number(first)
+    number(limit)
+    _ = putchar(10)
+end location
+
+show_instruction: (t: lowering.table, v: lowering.instruction) -> none =
+    number(4)
+    number(v.inside)
+    op: usize = v.op
+    number(op)
+    number(v.kind)
+    number(v.loose)
+    if op == lowering.number or op == lowering.branch then
+        wide_number(v.payload)
+        number(v.extra)
+    elsif op == lowering.truth or op == lowering.load or op == lowering.store or op == lowering.read_datum or op == lowering.write_datum or op == lowering.call or op == lowering.jump or op == lowering.size or op == lowering.alignment then
+        wide_number(v.payload)
+    end if
+    mut i: usize = 0
+    while i < v.count do
+        number(t.operands[v.start + i])
+        inc i
+    end while
+    location(v.source, v.first, v.limit)
+end show_instruction
+
+show_unit: (t: lowering.table) -> none ! bad_input =
+    mut i: usize = 0
+    while i < t.used[lowering.entries] do
+        r: lowering.item = t.items[i]
+        fail bad_input when t.symbols[r.declaration - 1] <> i + 1
+        number(1)
+        number(r.declaration)
+        number(r.datum)
+        number(r.kind)
+        number(r.parameters)
+        number(r.result)
+        number(r.diverges)
+        number(r.bool_image)
+        location(r.source, r.first, r.limit)
+        mut j: usize = 0
+        while j < r.slots do
+            s: lowering.slot = t.slots[r.slot_base + j]
+            number(2)
+            number(s.declaration)
+            number(s.kind)
+            location(s.source, s.first, s.limit)
+            inc j
+        end while
+        j = 0
+        while j < r.blocks do
+            p: lowering.block = t.blocks[r.block_base + j]
+            fail bad_input when p.count == 0
+            number(3)
+            number(p.scope)
+            location(p.source, p.first, p.limit)
+            inc j
+        end while
+        j = 0
+        while j < r.values do
+            v: lowering.instruction = t.values[r.value_base + j]
+            part: lowering.block = t.blocks[r.block_base + v.inside - 1]
+            fail bad_input when j + 1 < part.start or j + 1 >= part.start + part.count
+            fail bad_input when (v.op >= lowering.jump) <> (j + 2 == part.start + part.count)
+            show_instruction(t, v)
+            inc j
+        end while
+        inc i
+    end while
+end show_unit
+
+attempt_code: (w: checking.table, t: lowering.table) -> (ok: usize) ! syntax.no_room | lowering.unsupported =
+    try lowering.build(w, t)
+    ok = 1
+end attempt_code
+
+--  Reuse dirty storage after a failed fill and an exact fit. The
+--  driver compares each successful projection to the same Ada result.
+show_code: (w: checking.table) -> none ! bad_input =
+    mut items: [512]lowering.item = zeroed
+    mut slots: [2048]lowering.slot = zeroed
+    mut blocks: [2048]lowering.block = zeroed
+    mut values: [8192]lowering.instruction = zeroed
+    mut operands: [8192]usize = zeroed
+    mut symbols: [4096]usize = zeroed
+    mut locals: [4096]usize = zeroed
+    mut rests: [4096]usize = zeroed
+    mut used: [11]usize = zeroed
+    t: lowering.table = (items: items[0..<512], slots: slots[0..<2048], blocks: blocks[0..<2048], values: values[0..<8192], operands: operands[0..<8192], symbols: symbols[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], used: used[0..<11])
+    ok: usize = attempt_code(w, t) else 0
+    fail bad_input when ok == 0 or used[3] == 0
+    try show_unit(t)
+    a: usize = used[0]
+    s: usize = used[1]
+    p: usize = used[2]
+    v: usize = used[3]
+    o: usize = used[4]
+    mut stop: usize = v - 1
+    while stop <= v do
+        exact: lowering.table = (items: items[0..<a], slots: slots[0..<s], blocks: blocks[0..<p], values: values[0..<stop], operands: operands[0..<o], symbols: symbols[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], used: used[0..<11])
+        built: usize = attempt_code(w, exact) else 0
+        fail bad_input when (built == 1) <> (stop == v)
+        inc stop
+    end while
+    try show_unit(t)
+end show_code
