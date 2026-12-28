@@ -5435,7 +5435,10 @@ checks actuals, provider choices, hidden tables, erased slots and
 ordered refusals against Ada. A recovery can discover another
 instance. A key that needs its own unfinished error set gets L0340.
 The imported byte reversal now reaches its provider even when the
-call names only the scalar. The larger fact tables exhausted the
+call names only the scalar. Ada missed a fallible entry in error
+inference and stopped in lowering. An unhandled call now gets L0329.
+The comparison also caught overlapping providers, missing parent
+diagnostics and wrong spans for bad arguments. The larger tables exhausted the
 comparison program’s default stack. Only the semantic probes request
 the extra space.
 

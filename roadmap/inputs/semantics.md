@@ -583,13 +583,28 @@ Boolean assignment in the provider. The refusal checks that selection
 also reaches its body. The separate [execution evidence](#direct-calls-through-a-type-name)
 below concerns the Ada compiler.
 
-At `93dfcbb24` the x86-64 host translation agreed with Ada on 121
-groups at both widths. The 100 successful requests gave 190 routine
-instances, 110 tables, 216 generic calls, 178 evidence selections and
-64 ordinary error sets. The 142 refusals gave 158 reports. The
+A whole family and a concrete provider for one of its members
+conflict before the first call, in either declaration order. A
+missing parent gives a refusal at the declaration and at each
+constrained call. The cases also check the source spans for a
+pattern of the wrong shape and for an extra argument to an erased
+entry.
+
+The `direct-unhandled`, `direct-try` and `direct-recovery` cases
+assign the result of a fallible `i32.read` to an existing variable.
+Inferring the type of a new local could select the entry early and
+hide the missing edge in Ada’s error inference. The checker now
+selects the signature before it closes the error sets. An unhandled
+call gets L0329, `try` propagates the atom and the recovery arm can
+pass it to another generic routine.
+
+At `c1f3dec6b` the x86-64 host translation agreed with Ada on 140
+groups at both widths. The 108 successful requests gave 196 routine
+instances, 114 tables, 222 generic calls, 182 evidence selections and
+74 ordinary error sets. The 172 refusals gave 192 reports. The
 `sizeof usize` count changed one group with target width. The SHA-256
 digest in driver order was
-`b57c20d2be2cdc29b738b16be6ca4683bae9471e28ff05acd5b2cabb9bff42fc`.
+`c2bad47952133998f71e06610c9eb0d89ae71a4616447aa266683c2e3332d68e`.
 
 The semantic probes reserve a 32 MiB stack for caller-owned tables.
 The parser depth controls still use their original stack. The cases
