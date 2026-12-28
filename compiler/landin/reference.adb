@@ -568,11 +568,34 @@ procedure Reference is
 
       --  Private projection of the lowering tables before optimization.
       --  The ordinary IR dump deliberately omits origins.
-      procedure Scalar_Code;
-      procedure Scalar_Code is
+      procedure Lowered_Code;
+      procedure Lowered_Code is
          package I renames Landin.IR;
          U : I.Unit renames P.Code (Work).all;
          Lower : P.Lowering.Instance;
+         procedure Storage (Place : I.Storage);
+         procedure Storage (Place : I.Storage) is
+         begin
+            Number (I.Storage_Kind'Pos (Place.Kind));
+            case Place.Kind is
+               when I.Module_Datum => Number (Natural (Place.Datum));
+               when I.Frame_Slot => Number (Natural (Place.Slot));
+               when I.Runtime_Address => Number (Natural (Place.Address));
+            end case;
+         end Storage;
+
+         procedure Path (Steps : I.Path_Step_Array);
+         procedure Path (Steps : I.Path_Step_Array) is
+         begin
+            Number (Steps'Length);
+            for Step of Steps loop
+               for Ch of I.Part_Position'Image (Step.Field) loop
+                  Put (Ch);
+               end loop;
+               Number (Step.Case_Index);
+            end loop;
+         end Path;
+
          procedure Site (At_Node : Landin.Provenance.Origin);
          procedure Site (At_Node : Landin.Provenance.Origin) is
          begin
@@ -601,17 +624,55 @@ procedure Reference is
                   U.Signature_Never_Returns (U.Signature_Of (Id))));
                Number (if U.Has_Bool_Image (Id)
                        then Natural (U.Bool_Image (Id)) else 0);
+               if U.Is_External (Id)
+                 or else (U.Kind_Of (Id) in I.Routine and then
+                          U.Signature_Uses_C_ABI (U.Signature_Of (Id)))
+               then
+                  Number (Boolean'Pos (U.Is_External (Id)));
+                  Number (Boolean'Pos
+                    (U.Signature_Uses_C_ABI (U.Signature_Of (Id))));
+               end if;
+               if Natural (U.Generic_Template_Of (Id)) /= 0 then
+                  Number (Natural (U.Generic_Template_Of (Id)));
+               end if;
                Site (U.Origin_Of (Id));
                for K in 1 .. U.Slot_Count (Id) loop
                   declare
                      S : constant I.Slot_Id := I.Slot_Id (K);
                   begin
                      Number (2);
-                     if U.Is_Array (Id, S) or else U.Is_Aggregate (Id, S) then
-                        raise Program_Error with "expected scalar slots";
-                     end if;
                      Number (Natural (U.Declares (Id, S)));
-                     Number (T.Type_Kind'Pos (U.Type_Of (Id, S)));
+                     if U.Is_Array (Id, S) then
+                        Number (T.Type_Kind'Pos (T.Fixed_Array));
+                        Number (T.Type_Kind'Pos
+                          (U.Slot_Array_Element (Id, S)));
+                        for Ch of I.Element_Total'Image
+                          (U.Slot_Array_Length (Id, S))
+                        loop
+                           Put (Ch);
+                        end loop;
+                     elsif U.Is_Aggregate (Id, S) then
+                        Number (T.Type_Kind'Pos (T.Aggregate));
+                        Number (U.Slot_Field_Count (Id, S));
+                        for F in 1 .. U.Slot_Field_Count (Id, S) loop
+                           declare
+                              Shape : constant I.Field_Shape :=
+                                U.Nth_Slot_Field_Shape (Id, S, F);
+                           begin
+                              Number (I.Field_Shape_Kind'Pos (Shape.Kind));
+                              Number (T.Type_Kind'Pos (Shape.Element));
+                              for Ch of I.Element_Total'Image (Shape.Length)
+                              loop
+                                 Put (Ch);
+                              end loop;
+                           end;
+                        end loop;
+                     else
+                        Number (T.Type_Kind'Pos (U.Type_Of (Id, S)));
+                        if U.Is_Address (Id, S) then
+                           Number (1);
+                        end if;
+                     end if;
                      Site (U.Origin_Of (Id, S));
                   end;
                end loop;
@@ -643,15 +704,78 @@ procedure Reference is
                            Number (Natural (U.Slot_Of (Id, V)));
                         when I.Load_Datum | I.Store_Datum =>
                            Number (Natural (U.Datum_Of (Id, V)));
-                        when I.Call =>
-                           Number (Natural (U.Callee_Of (Id, V)));
+                        when I.Atom =>
+                           Number (Natural (U.Atom_Of (Id, V)));
+                        when I.Function_Address | I.Call | I.Indirect_Call =>
+                           if Op not in I.Indirect_Call then
+                              Number (Natural (U.Callee_Of (Id, V)));
+                           end if;
+                           if Op in I.Call | I.Indirect_Call and then
+                             Natural (U.Failure_Slot_Of (Id, V)) /= 0
+                           then
+                              Number (0);
+                              Number (Natural (U.Failure_Slot_Of (Id, V)));
+                           end if;
+                        when I.Evidence_Address | I.Evidence_Function
+                           | I.Evidence_Parent =>
+                           Number (Natural (U.Evidence_Of (Id, V)));
+                           if Op not in I.Evidence_Address then
+                              Number (U.Evidence_Entry_Of (Id, V));
+                           end if;
+                        when I.Storage_Address | I.Place_Address
+                           | I.Load_Field .. I.Store_Variant_Field =>
+                           if Op in I.Copy_Array | I.Copy_Variant then
+                              Storage (U.Source_Of (Id, V));
+                              Number (U.Source_Field_Of (Id, V));
+                              Path (U.Source_Path_Of (Id, V));
+                           end if;
+                           if Op in I.Load_Field .. I.Store_Element then
+                              if U.Reaches_A_Slot (Id, V) then
+                                 Number (1);
+                                 Number (Natural (U.Slot_Of (Id, V)));
+                              else
+                                 Number (0);
+                                 Number (Natural (U.Datum_Of (Id, V)));
+                              end if;
+                           elsif Op in I.Load_Variant_Tag
+                             | I.Load_Variant_Field
+                           then
+                              Storage (U.Source_Of (Id, V));
+                           else
+                              Storage (U.Destination_Of (Id, V));
+                           end if;
+                           if Op in I.Load_Field | I.Store_Field then
+                              for Ch of I.Part_Position'Image
+                                (U.Field_Of (Id, V))
+                              loop
+                                 Put (Ch);
+                              end loop;
+                           else
+                              Number (U.Element_Field_Of (Id, V));
+                           end if;
+                           Path (U.Path_Of (Id, V));
+                           if Op in I.Load_Element | I.Store_Element then
+                              Path (U.Element_Path_Of (Id, V));
+                           end if;
+                           if Op in I.Fill_Array then
+                              for Ch of I.Part_Position'Image
+                                (U.First_Part_Of (Id, V))
+                              loop
+                                 Put (Ch);
+                              end loop;
+                           end if;
                         when I.Jump | I.Branch =>
                            Number (Natural (U.Target_Of (Id, V)));
                            if Op in I.Branch then
                               Number (Natural (U.Alternative_Of (Id, V)));
                            end if;
                         when I.Measure_Size | I.Measure_Align =>
-                           Number (T.Type_Kind'Pos (U.Measured_Of (Id, V)));
+                           if U.Is_Aggregate_Measurement (Id, V) then
+                              Number (T.Type_Kind'Pos (T.Aggregate));
+                              Number (U.Measurement_Field_Count (Id, V));
+                           else
+                              Number (T.Type_Kind'Pos (U.Measured_Of (Id, V)));
+                           end if;
                         when others => null;
                      end case;
                      for A in 1 .. U.Operand_Count (Id, V) loop
@@ -662,7 +786,7 @@ procedure Reference is
                end loop;
             end;
          end loop;
-      end Scalar_Code;
+      end Lowered_Code;
 
       procedure Wide (N : Landin.Targets.Byte_Count);
       procedure Wide (N : Landin.Targets.Byte_Count) is
@@ -1059,7 +1183,7 @@ procedure Reference is
          return;
       end if;
       if Header in 65_519 .. 65_520 then
-         Scalar_Code;
+         Lowered_Code;
          return;
       end if;
       if Header in 65_521 .. 65_522 then
