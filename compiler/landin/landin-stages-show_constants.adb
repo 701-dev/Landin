@@ -10,6 +10,7 @@ is
    package T renames Landin.Types;
    package R renames Landin.Resolution;
    use type T.Type_Kind;
+   use type X.Node_Kind;
    Data : R.Table renames Meanings (Work).all;
    Checked : Landin.Checking.Table renames Types (Work).all;
 
@@ -67,6 +68,23 @@ begin
          then
             Values.Fold_Wide
               (Unit, X.Value_Of (Unit, Node), 0, Value, Known, Overflowed);
+            --  The scalar folder handles named arrays and literals.
+            --  A selected field also has a checked length, even though
+            --  its value is not a scalar constant.
+            if not Known and then not Overflowed
+              and then X.Kind (Unit, X.Value_Of (Unit, Node)) = X.Len_Of
+            then
+               declare
+                  Asked : constant X.Node_Id :=
+                    X.Operand_Of (Unit, X.Value_Of (Unit, Node));
+               begin
+                  if Checked.Type_Of (Unit, Asked) = T.Fixed_Array then
+                     Value := (T.Pattern (Checked.Array_Length (Unit, Asked)),
+                               False);
+                     Known := True;
+                  end if;
+               end;
+            end if;
             if not Known or else Overflowed then
                raise Program_Error with "expected a folded module value";
             end if;
