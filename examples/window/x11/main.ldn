@@ -39,7 +39,7 @@ step: (self: demo, host: window.native, input: window.event, now: u64,
     elsif input.kind == window.pointer and input.a == -256 and input.b == 512 and input.c == 0 then
         self.flags.val = self.flags.val | 4
     elsif input.kind == window.button and input.a == window.secondary and input.b == 1 and
-          input.c == window.alt and host.raw == 0 then
+      input.c == window.alt and host.raw == 0 then
         self.flags.val = self.flags.val | 8
     elsif input.kind == window.message and host.raw <> 0 and custom(host.raw) == 1 then
         self.flags.val = self.flags.val | 16
