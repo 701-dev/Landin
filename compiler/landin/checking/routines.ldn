@@ -169,7 +169,12 @@ place: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     id = try expression(w, key, 0, 0)
     mut root: usize = key
     while w.meanings[root - 1].bound == 0 do
-        if w.store.items[root - 1].kind == syntax.k_member_selection and w.rows[w.rows[child(w, root, 1)].typed].kind == pointer and w.rows[w.rows[child(w, root, 1)].typed].writable <> 0 then
+        if through_view(w, root) then
+            base: usize = child(w, root, 1)
+            if w.rows[w.rows[base].typed].writable == 0 then
+                try report(w, 303, root, base, false, false)
+                id = 0
+            end if
             return
         end if
         fail unsupported when w.store.items[root - 1].slots == 0
@@ -255,6 +260,32 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     k: usize = item.kind
     if k == syntax.k_binding then
         try check_binding(w, key)
+    elsif k == syntax.k_destructuring_binding then
+        source: usize = child(w, key, 1)
+        _ = try expression(w, source, 0, 0)
+        routine: usize = call_signature(w, source)
+        fail unsupported when routine == 0
+        results: usize = child(w, routine, 1)
+        fail unsupported when results == 0
+        mut i: usize = 2
+        while i <= item.slots do
+            field: usize = child(w, key, i)
+            if w.store.items[field - 1].kind == syntax.k_destructured_field then
+                local: usize = child(w, field, 1)
+                mut j: usize = 1
+                while local <> 0 and j <= w.store.items[results - 1].slots do
+                    result: usize = child(w, results, j)
+                    if w.store.items[result - 1].name == w.store.items[field - 1].name then
+                        mut r: row = w.rows[local]
+                        r.identity = w.rows[result].identity
+                        w.rows[local] = r
+                        break
+                    end if
+                    inc j
+                end while
+            end if
+            inc i
+        end while
     elsif k == syntax.k_assignment or k == syntax.k_increment or k == syntax.k_decrement then
         left: usize = child(w, key, 1)
         id: usize = try place(w, left)
@@ -268,7 +299,7 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
             try report_types(w, 301, left, key, false, false, id, 0)
         end if
     elsif k == syntax.k_undo_statement or k == syntax.k_defer_statement then
-        try statement(w, child(w, key, 1))
+        _ = try expression(w, child(w, key, 1), 0, 0)
     elsif k == syntax.k_fail_statement then
         id: usize = try expression(w, child(w, key, 1), 0, key)
         task: instance = w.work[w.count[active_view]]
@@ -330,44 +361,6 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     end if
 end statement
 
---  For each named result track the paths that still owe a write.
---  An unconditional return closes its path. A loop with a condition
---  may execute zero times.
-owes: (w: table, key: usize, result: usize) -> (pending: bool) ! syntax.no_room =
-    pending = true
-    return when key == 0
-    item: syntax.node = node(w, key)
-    if item.kind == syntax.k_block then
-        mut i: usize = 2
-        while i <= item.slots and pending do
-            pending = try owes(w, child(w, key, i), result)
-            inc i
-        end while
-        if pending then
-            pending = try owes(w, child(w, key, 1), result)
-        end if
-    elsif item.kind == syntax.k_assignment then
-        pending = w.meanings[child(w, key, 1) - 1].bound <> w.meanings[result - 1].declared
-    elsif item.kind == syntax.k_fail_statement then
-        pending = child(w, key, 2) <> 0
-    elsif item.kind == syntax.k_return_statement then
-        try report(w, 302, key, result, true, true)
-        pending = child(w, key, 1) <> 0
-    elsif item.kind == syntax.k_if_statement then
-        pending = try owes(w, child(w, key, 1), result)
-        mut i: usize = 2
-        while i <= item.slots do
-            arm: usize = child(w, key, i)
-            if try owes(w, child(w, arm, 2), result) then
-                pending = true
-            end if
-            inc i
-        end while
-    elsif item.kind == syntax.k_while_statement or item.kind == syntax.k_loop_statement or item.kind == syntax.k_for_statement then
-        _ = try owes(w, child(w, key, item.slots), result)
-    end if
-end owes
-
 routine_body: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     body: usize = child(w, key, 3)
     return when body == 0
@@ -375,28 +368,29 @@ routine_body: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         returns: usize = child(w, key, 1)
         fail unsupported when returns == 0 or w.store.items[returns - 1].slots <> 1
         part: usize = child(w, returns, 1)
-        _ = try expression(w, body, w.rows[part].identity, part)
+        _ = try expression(w, body, w.rows[part].identity, returns)
         return
     end if
     try statements(w, body)
     tail: usize = child(w, body, 1)
     if tail <> 0 then
-        try statement(w, tail)
+        returns: usize = child(w, key, 1)
+        if returns <> 0 and w.store.items[returns - 1].slots == 1 then
+            expected: usize = w.rows[child(w, returns, 1)].identity
+            kind: usize = w.store.items[tail - 1].kind
+            if kind == syntax.k_call or kind == syntax.k_labeled_application or kind == syntax.k_try_expression then
+                actual: usize = try expression(w, tail, 0, 0)
+                if w.rows[actual].kind <> 3 then
+                    _ = try expression(w, tail, expected, returns)
+                end if
+            else
+                _ = try expression(w, tail, expected, returns)
+            end if
+        else
+            try statement(w, tail)
+        end if
     end if
     try type_operands(w, body, false)
-    results: usize = child(w, key, 1)
-    return when results == 0
-    mut i: usize = 1
-    while i <= w.store.items[results - 1].slots do
-        result: usize = child(w, results, i)
-        --  A rejected result type has no storage to initialize.
-        id: usize = w.rows[result].identity
-        t: row = w.rows[id]
-        if id <> 0 and not failed_distinct(w, t) and try owes(w, body, result) then
-            try report(w, 302, key, result, true, true)
-        end if
-        inc i
-    end while
 end routine_body
 
 --  [1940] Ordinary calls belong in a routine. Keep this check
@@ -515,6 +509,7 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
         inc i
     end while
     try close(w)
+    try check_flows(w)
     try module_images(w)
     coalesce(w)
 end program

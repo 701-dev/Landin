@@ -9,6 +9,7 @@ import sys
 
 import expression_cases
 import instance_cases
+import flow_cases
 import type_cases
 import vocabulary
 
@@ -1260,7 +1261,11 @@ def compare_checks(reference, programs, output, *, bodies=False):
           "reports", differences, "target differences", digest.hexdigest(), flush=True)
 
 
-def compare_instances(reference, programs, output):
+def compare_instances(reference, programs, output, *, flow=False):
+    label = "flow" if flow else "instances"
+    groups = flow_cases.cases(host) if flow else instance_cases.cases(host)
+    origins = set()
+
     # Interning order is private. Compare the multiset of records by
     # semantic key. Neither entry order inside a record nor diagnostic
     # order on a refusal may be normalized.
@@ -1276,13 +1281,13 @@ def compare_instances(reference, programs, output):
     accepted = rejected = reports = differences = 0
     digest = hashlib.sha256()
     names = set()
-    for name, group in instance_cases.cases(host):
+    for name, group in groups:
         if name in names:
             raise ValueError(f"duplicate instance group {name}")
         names.add(name)
         answers = []
         for width, header in ((64, 65522), (32, 65521)):
-            key = f"instances-{name}-{width}"
+            key = f"{label}-{name}-{width}"
             data = header.to_bytes(2, "big") + frame(group)
             (output / f"{key}.in").write_bytes(data)
             expected = records(run([reference], output / f"{key}.ada", data))
@@ -1295,6 +1300,12 @@ def compare_instances(reference, programs, output):
                 accepted += 1
                 for line in lines[1:]:
                     counts[int(line.split()[0])] += 1
+            if name.startswith("set-"):
+                _, shape, actual, claimed = name.split("-")
+                if not issues:
+                    origins.add((width, shape, int(actual), int(claimed)))
+                elif issues != 1 or lines[1].split()[0] != b"316":
+                    raise ValueError(f"{key}: expected a return-source disagreement")
             if name == "reverse" and (issues or not any(
                     line.split()[0] == b"4" for line in lines[1:])):
                 raise ValueError("missing imported scalar selection")
@@ -1307,14 +1318,19 @@ def compare_instances(reference, programs, output):
             answers.append(expected)
             digest.update(expected)
         differences += answers[0] != answers[1]
-    if not all(counts[1:]) or not rejected or not differences:
+    if flow:
+        required = {(width, shape, mask, mask) for width in (32, 64)
+                    for shape in ("ptr", "slice") for mask in range(1, 8)}
+        if origins != required or sum(n.startswith("set-") for n in names) != 112 or not counts[5]:
+            raise ValueError(f"incomplete origin or effect comparison: {origins ^ required}")
+    elif not all(counts[1:]) or not rejected or not differences:
         raise ValueError("incomplete instance comparison")
-    print("instances", accepted, "accepted", rejected, "rejected", reports,
+    print(label, accepted, "accepted", rejected, "rejected", reports,
           "reports", differences, "target differences", counts[1:], digest.hexdigest(),
           flush=True)
 
 
-def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False):
+def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False):
     if vocabulary.REMOVED.read_text() != vocabulary.members():
         raise ValueError("stale removed members, run python3 compiler/landin/vocabulary.py")
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
@@ -1350,6 +1366,10 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
     if soft != resource.RLIM_INFINITY and soft < 32 << 20:
         resource.setrlimit(resource.RLIMIT_STACK, (32 << 20, hard))
     try:
+        if flow_only or not (resolution_only or projects_only or types_only or expressions_only or instances_only):
+            compare_instances(reference, semantic, output, flow=True)
+        if flow_only:
+            return
         if instances_only or not (resolution_only or projects_only or types_only or expressions_only):
             compare_instances(reference, semantic, output)
         if instances_only:
@@ -1472,7 +1492,8 @@ if __name__ == "__main__":
     mode.add_argument("--projects-only", action="store_true")
     mode.add_argument("--semantics-only", action="store_true")
     mode.add_argument("--types-only", action="store_true")
+    mode.add_argument("--flow-only", action="store_true")
     mode.add_argument("--instances-only", action="store_true")
     mode.add_argument("--expressions-only", action="store_true")
     args = parser.parse_args()
-    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only)
+    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only, args.flow_only)

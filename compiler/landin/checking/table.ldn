@@ -79,6 +79,7 @@ public table: type = struct
     names: scanning.table
     declarations: []resolution.declaration
     meanings: []resolution.meaning
+    facts: []mut fact
     work: []mut instance
     evidence: []mut conformance
     selections: []mut selection

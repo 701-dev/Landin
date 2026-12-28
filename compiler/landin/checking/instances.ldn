@@ -417,6 +417,10 @@ same_signature: (w: table, left: usize, right: usize) -> (ok: bool) =
     mut q: usize = runtime_part(w, b, i)
     while p <> 0 and q <> 0 do
         return when w.store.items[p - 1].convention <> w.store.items[q - 1].convention or w.store.items[p - 1].escapes <> w.store.items[q - 1].escapes or not agrees(w, signature_part(w, left, p), signature_part(w, right, q))
+        return when w.store.items[p - 1].slots <> w.store.items[q - 1].slots
+        if w.store.items[p - 1].slots > 1 then
+            return when w.meanings[child(w, p, 2) - 1].parameter <> w.meanings[child(w, q, 2) - 1].parameter
+        end if
         inc i
         p = runtime_part(w, a, i)
         q = runtime_part(w, b, i)
@@ -428,7 +432,17 @@ same_signature: (w: table, left: usize, right: usize) -> (ok: bool) =
         return when w.store.items[p - 1].slots <> w.store.items[q - 1].slots
         i = 1
         while i <= w.store.items[p - 1].slots do
-            return when not agrees(w, signature_part(w, left, child(w, p, i)), signature_part(w, right, child(w, q, i)))
+            x: usize = child(w, p, i)
+            y: usize = child(w, q, i)
+            return when not agrees(w, signature_part(w, left, x), signature_part(w, right, y))
+            return when w.store.items[x - 1].slots <> w.store.items[y - 1].slots
+            mut j: usize = 2
+            while j <= w.store.items[x - 1].slots do
+                u: usize = child(w, x, j)
+                v: usize = child(w, y, j)
+                return when w.meanings[u - 1].parameter <> w.meanings[v - 1].parameter or w.store.items[u - 1].held <> w.store.items[v - 1].held
+                inc j
+            end while
             inc i
         end while
     elsif p <> q then

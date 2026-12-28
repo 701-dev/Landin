@@ -1,0 +1,186 @@
+import compiler/landin/syntax
+
+--  Immutable sets share tails across branches. Slot zero holds the
+--  allocation cursor. One is reachable with no facts, zero is no edge.
+public fact: type = struct
+    tag: usize
+    place: usize
+    source: usize
+    site: usize
+    next: usize
+end fact
+
+assigned_path: usize = 1
+spent: usize = 2
+invalidated: usize = 3
+frame_ref: usize = 4
+formal_ref: usize = 5
+held_ref: usize = 6
+external_ref: usize = 7
+loan_ref: usize = 8
+
+edge: type = struct
+    state: usize
+    value: usize
+    cleanup: usize
+    loop_id: usize
+    held: usize
+    quiet: usize
+end edge
+
+push_fact: (w: table, set: usize, tag: usize, place: usize, source: usize, site: usize) -> (at: usize) ! syntax.no_room =
+    mut cursor: fact = w.facts[0]
+    inc cursor.next
+    at = cursor.next
+    fail syntax.no_room when at >= lenof w.facts
+    w.facts[0] = cursor
+    f: fact = (tag: tag, place: place, source: source, site: site, next: set)
+    w.facts[at] = f
+end push_fact
+
+through_view: (w: table, key: usize) -> (yes: bool) =
+    k: usize = w.store.items[key - 1].kind
+    yes = false
+    return when k <> syntax.k_member_selection and k <> syntax.k_element_index
+    kind: usize = w.rows[w.rows[child(w, key, 1)].typed].kind
+    yes = kind == pointer or kind == slice
+end through_view
+
+--  A reference boundary ends a path through ordinary fields and
+--  fixed array elements. A module selection already has a binding.
+place_root: (w: table, key: usize) -> (root: usize) =
+    root = key
+    while root <> 0 do
+        index: usize = w.meanings[root - 1].bound
+        if index <> 0 then
+            root = declared(w, index)
+            return
+        end if
+        return when w.meanings[root - 1].declared <> 0
+        k: usize = w.store.items[root - 1].kind
+        if (k <> syntax.k_member_selection and k <> syntax.k_element_index) or through_view(w, root) then
+            root = 0
+            return
+        end if
+        root = child(w, root, 1)
+    end while
+end place_root
+
+path_parent: (w: table, key: usize) -> (p: usize) =
+    p = 0
+    return when key == 0 or w.meanings[key - 1].bound <> 0
+    k: usize = w.store.items[key - 1].kind
+    if k == syntax.k_member_selection or k == syntax.k_element_index then
+        p = child(w, key, 1)
+    end if
+end path_parent
+
+same_path: (w: table, a: usize, b: usize) -> (yes: bool) =
+    yes = a == b
+    return when yes or a == 0 or b == 0
+    x: usize = path_parent(w, a)
+    y: usize = path_parent(w, b)
+    if x == 0 or y == 0 then
+        yes = x == y and place_root(w, a) <> 0 and place_root(w, a) == place_root(w, b)
+        return
+    end if
+    return when w.store.items[a - 1].kind <> w.store.items[b - 1].kind
+    if w.store.items[a - 1].kind == syntax.k_element_index then
+        i: usize = child(w, a, 2)
+        j: usize = child(w, b, 2)
+        return when w.store.items[i - 1].kind <> syntax.k_integer_literal or w.store.items[j - 1].kind <> syntax.k_integer_literal
+        left: value = read_digits(w, i, widest)
+        right: value = read_digits(w, j, widest)
+        return when left.magnitude <> right.magnitude
+    else
+        return when w.store.items[a - 1].name <> w.store.items[b - 1].name
+    end if
+    yes = same_path(w, x, y)
+end same_path
+
+covers_path: (w: table, a: usize, b: usize) -> (yes: bool) =
+    mut p: usize = b
+    yes = true
+    while p <> 0 do
+        return when same_path(w, a, p)
+        p = path_parent(w, p)
+    end while
+    yes = false
+end covers_path
+
+overlaps: (w: table, a: usize, b: usize) -> (yes: bool) =
+    yes = covers_path(w, a, b) or covers_path(w, b, a)
+end overlaps
+
+has_fact: (w: table, set: usize, f: fact) -> (yes: bool) =
+    mut i: usize = set
+    yes = true
+    while i > 1 do
+        g: fact = w.facts[i]
+        if f.tag == g.tag then
+            return when f.tag == assigned_path and covers_path(w, g.place, f.place)
+            return when f.place == g.place and f.source == g.source and f.site == g.site
+        end if
+        i = g.next
+    end while
+    yes = false
+end has_fact
+
+subset_facts: (w: table, a: usize, b: usize) -> (yes: bool) =
+    mut i: usize = a
+    yes = false
+    while i > 1 and i <> b do
+        return when not has_fact(w, b, w.facts[i])
+        i = w.facts[i].next
+    end while
+    yes = true
+end subset_facts
+
+--  Writes must hold on both arrivals. A consumption, a possible
+--  origin or a pending view conflict suffices on either arrival.
+merge_facts: (w: table, a: usize, b: usize) -> (set: usize) ! syntax.no_room =
+    set = b
+    return when a == 0 or a == b
+    set = a
+    return when b == 0
+    set = 1
+    mut side: usize = 0
+    while side < 2 do
+        mut i: usize = a
+        mut other: usize = b
+        if side <> 0 then
+            i = b
+            other = a
+        end if
+        while i > 1 do
+            f: fact = w.facts[i]
+            if (f.tag <> assigned_path or has_fact(w, other, f)) and not has_fact(w, set, f) then
+                set = try push_fact(w, set, f.tag, f.place, f.source, f.site)
+            end if
+            i = f.next
+        end while
+        inc side
+    end while
+end merge_facts
+
+join_edges: (w: table, a: edge, b: edge) -> (outcome: edge) ! syntax.no_room =
+    outcome = b
+    return when a.state == 0
+    outcome = a
+    return when b.state == 0
+    outcome.state = try merge_facts(w, a.state, b.state)
+    outcome.value = try merge_facts(w, a.value, b.value)
+end join_edges
+
+--  Loans split at ordinary fields only. An element borrows the
+--  array and a dereference borrows through its descriptor.
+loan_path: (w: table, key: usize) -> (path: usize) =
+    path = key
+    mut i: usize = key
+    while path_parent(w, i) <> 0 do
+        if through_view(w, i) or w.store.items[i - 1].kind == syntax.k_element_index then
+            path = child(w, i, 1)
+        end if
+        i = path_parent(w, i)
+    end while
+end loan_path

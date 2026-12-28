@@ -1,4 +1,5 @@
 import compiler/landin/syntax
+import compiler/landin/modules
 
 field_named: (w: table, id: usize, name: usize) -> (field: usize) =
     field = 0
@@ -194,6 +195,23 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     if index == 0 and w.store.items[callee - 1].kind == syntax.k_member_selection then
         base: usize = child(w, callee, 1)
         binding: usize = w.meanings[base - 1].bound
+        tool: bool = modules.same(word(w, base), "compiler")
+        switching: bool = modules.same(word(w, callee), "stack_switch")
+        if binding == 0 and tool and switching then
+            if w.store.items[key - 1].slots <> 3 then
+                try report(w, 344, callee, key, false, false)
+                return
+            end if
+            save: usize = child(w, key, 2)
+            ref: row = w.rows[try expression(w, save, 0, key)]
+            if ref.kind <> pointer or ref.writable == 0 or w.rows[ref.element].kind <> 16 or ref.view <> 0 then
+                try report(w, 344, save, key, false, false)
+                return
+            end if
+            _ = try expression(w, child(w, key, 3), scalar_type(w, key, 16), key)
+            id = scalar_type(w, key, 3)
+            return
+        end if
         if binding <> 0 and w.declarations[binding - 1].sort <> 2 and lookup(w, w.work[w.count[active_view]], base) == 0 then
             receiver: usize = try expression(w, base, 0, key)
             if w.rows[receiver].kind == nominal then
@@ -232,7 +250,7 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         if results == 0 then
             id = scalar_type(w, key, 3)
         else
-            fail unsupported when w.store.items[results - 1].slots <> 1
+            return when w.store.items[results - 1].slots <> 1
             id = signature_part(w, target, child(w, results, 1))
         end if
         return

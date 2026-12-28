@@ -176,6 +176,20 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
             if try describe_part(w, result, written, enclosing, true) == 0 then
                 valid = false
             end if
+            mut j: usize = 2
+            while j <= w.store.items[result - 1].slots do
+                source: usize = child(w, result, j)
+                pos: usize = w.meanings[source - 1].parameter
+                prior: usize = source_clause(w, result, pos)
+                if pos == 0 or not carries(w, w.rows[result].identity, false, 0) then
+                    try report(w, 339, source, result, false, false)
+                    valid = false
+                elsif prior <> source then
+                    try report(w, 339, source, prior, false, false)
+                    valid = false
+                end if
+                inc j
+            end while
             if item.kind == syntax.k_function_declaration then
                 try routine_storage(w, result)
             end if
@@ -346,6 +360,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
     elsif k == syntax.k_function_type or k == syntax.k_function_declaration then
         r.kind = callable
         if not try signature(w, key, written, enclosing) then
+            r.invalid = 1
             id = 0
         end if
     elsif k == syntax.k_atom_declaration then
