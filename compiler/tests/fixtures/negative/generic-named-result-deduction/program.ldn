@@ -1,0 +1,10 @@
+pair: (a: i32) -> (x: i32, y: i32) =
+    x = a
+    y = a
+end pair
+
+identity: (t: type, value: t) -> (r: t) = value end identity
+
+f: () -> none =
+    _ = identity(pair(1))
+end f

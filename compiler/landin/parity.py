@@ -15,6 +15,7 @@ import parity_cases as cases
 
 def controls():
     for name in ("for-source-noreturn-call", "parameterized-conformance-unknown-head",
+                 "generic-named-result-deduction",
                  "nested-patterns", "nested-patterns-aliases"):
         directory = FIXTURES / "negative" / name
         main, = directory.glob("*.ldn")

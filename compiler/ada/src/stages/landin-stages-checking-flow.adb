@@ -190,7 +190,8 @@ package body Landin.Stages.Checking.Flow is
 
    --  Consumption names the complete path, independently of the sparse
    --  assignment facts above. Only a read may have a computed step.
-   type Place_Step_Kind is (Field_Step, Index_Step, Computed_Step);
+   type Place_Step_Kind is
+     (Field_Step, Index_Step, Slice_Step, Computed_Step);
 
    type Place_Step is record
       Kind  : Place_Step_Kind;
@@ -234,9 +235,9 @@ package body Landin.Stages.Checking.Flow is
              (Match_Computed
               and then
                 ((Parent (Step).Kind = Computed_Step
-                  and then Child (Step).Kind = Index_Step)
+                  and then Child (Step).Kind in Index_Step | Slice_Step)
                  or else
-                   (Parent (Step).Kind = Index_Step
+                   (Parent (Step).Kind in Index_Step | Slice_Step
                     and then Child (Step).Kind = Computed_Step)))
          then
             return False;
@@ -1604,11 +1605,16 @@ package body Landin.Stages.Checking.Flow is
                   --  path for a subsequent read during error recovery.
                   declare
                      Position : Ty.Magnitude;
+                     Kind : constant Place_Step_Kind :=
+                       (if Landin.Checking.Type_Of
+                          (Types.all, Of_Tree, Syn.Target_Of (Of_Tree, Part))
+                          = Ty.Slice_Value
+                        then Slice_Step else Index_Step);
                   begin
                      if Known_Index_Value
                        (Of_Tree, Syn.Index_Of (Of_Tree, Part), Position)
                      then
-                        Path.Prepend (Place_Step'(Index_Step, Position));
+                        Path.Prepend (Place_Step'(Kind, Position));
                      elsif Allow_Computed then
                         Path.Prepend (Place_Step'(Computed_Step, 0));
                      else
@@ -1715,12 +1721,14 @@ package body Landin.Stages.Checking.Flow is
                begin
                   exit when Fact.Declaration /= Place.Declaration;
                   if Prefix (Fact.Path, Place.Path, Match_Computed => True)
-                    --  An element is outside its slice descriptor.
+                    --  Reading a descriptor or any aggregate holding
+                    --  it does not read the slice's backing elements.
                     or else
-                      (Landin.Checking.Type_Of (Types.all, Of_Tree, Node)
-                         /= Ty.Slice_Value
-                       and then Prefix
-                         (Place.Path, Fact.Path, Match_Computed => True))
+                      (Prefix (Place.Path, Fact.Path, Match_Computed => True)
+                       and then
+                         (for all Step in Place.Path.Last_Index + 1
+                            .. Fact.Path.Last_Index =>
+                              Fact.Path (Step).Kind /= Slice_Step))
                   then
                      Consumed_At := Dead_Place_Maps.Element (At_Fact);
                      exit;

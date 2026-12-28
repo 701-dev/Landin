@@ -22198,8 +22198,8 @@ package body Landin.Stages.Checking is
                               Source  => Syn.Source_Of (Of_Tree),
                               Where   => Syn.Where (Of_Tree, Target_Node),
                               Message => "this parameterized conformance"
-                                         & " target has no declared type"
-                                         & " head",
+                                         & " target must name a declared"
+                                         & " type family",
                               Note    => "[1250]: name a declared"
                                          & " parameterized struct and"
                                          & " apply the complete binder",

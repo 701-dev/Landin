@@ -1,0 +1,6 @@
+class: negative
+summary: a list of named results cannot supply a generic type argument
+constructs: 1020, 1290, 1810, 1920
+program: program.ldn
+targets: linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
+codes: L0340

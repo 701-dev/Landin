@@ -126,6 +126,11 @@ covers_matching_path: (w: table, a: usize, b: usize, computed: bool) -> (yes: bo
     yes = true
     while p <> 0 do
         return when matching_path(w, a, p, computed)
+        --  A read cannot include elements behind a slice descriptor.
+        --  A write can still replace the descriptor during recovery.
+        if computed and through_view(w, p) then
+            break
+        end if
         p = path_parent(w, p)
     end while
     yes = false

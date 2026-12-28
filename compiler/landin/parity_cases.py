@@ -2,6 +2,10 @@
 
 
 RESOLUTION = {
+    "scalar-family-head": """marker: type = concept (t: type)
+end marker
+(t: type) i32(t) is marker ()
+""",
     "missing-family-head": """marker: type = concept (t: type)
 end marker
 (t: type) nope(t) is marker ()
@@ -414,6 +418,16 @@ end cell
 FIELD_INIT = "    mut a: [2]cell = [(pair: [1, 2]), (pair: [3, 4])]\n"
 
 SINKS = {
+    "slice-enclosing-record": CONSUME + """holder: type = struct
+    s: []mut i32
+    n: i32
+end holder
+use: (h: holder) -> (r: i32) = r = h.n end use
+f: (h: holder) -> (r: i32) =
+    consume(h.s[0])
+    r = h.n + use(h)
+end f
+""",
     "slice-same": CONSUME + "f: (s: []mut i32) -> (r: i32) = consume(s[0]) r = s[0] end f\n",
     "slice-length": CONSUME + "f: (s: []mut i32) -> (r: usize) = consume(s[0]) r = lenof s end f\n",
     "slice-restored": CONSUME + "f: (s: []mut i32) -> (r: i32) = consume(s[0]) s[0] = 3 r = s[0] end f\n",
