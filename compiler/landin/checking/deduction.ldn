@@ -275,7 +275,8 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
                 inc n
                 pattern: usize = child(w, p, 1)
                 if phase == 0 and explicit == 0 and dependent(w, env, pattern) then
-                    if w.store.items[pattern - 1].kind == syntax.k_slice_type and w.store.items[part - 1].kind == syntax.k_array_literal then
+                    k: usize = w.store.items[part - 1].kind
+                    if k == syntax.k_array_literal or k == syntax.k_array_repetition or k == syntax.k_mixed_array_repetition then
                         try report(w, 304, part, 0, false, false)
                         return
                     end if
@@ -284,7 +285,7 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
                     try deduce(w, env, pattern, actual, part)
                 elsif phase == 1 then
                     want: usize = try substitute(w, env, pattern)
-                    actual: usize = try expression(w, part, want, p)
+                    actual: usize = try contextual(w, part, want, p, true)
                     if actual == 0 and w.rows[want].kind <> slice and w.count[0] == before + 1 and w.issues[before].code == 301 then
                         w.count[0] = before
                         mut related: usize = pattern

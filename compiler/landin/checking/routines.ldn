@@ -516,6 +516,7 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
     end while
     try close(w)
     try module_images(w)
+    coalesce(w)
 end program
 
 module_images: (w: table) -> none ! syntax.no_room | unsupported =

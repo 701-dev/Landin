@@ -52,14 +52,17 @@ entry_env: (w: table, c: conformance, entry: usize) -> (env: instance) =
     env.arity = c.arity + 1
 end entry_env
 
-compatible: (w: table, required: instance, supplied: instance) -> (ok: bool) ! syntax.no_room | unsupported =
-    ok = false
+provider_mismatch: (w: table, required: instance, supplied: instance) -> (blame: usize) ! syntax.no_room | unsupported =
+    blame = supplied.routine
     mut i: usize = 1
     mut a: usize = runtime_part(w, required.routine, i)
     mut b: usize = runtime_part(w, supplied.routine, i)
     while a <> 0 and b <> 0 do
         return when w.store.items[a - 1].convention <> w.store.items[b - 1].convention
-        return when not agrees(w, try substitute(w, required, child(w, a, 1)), try substitute(w, supplied, child(w, b, 1)))
+        if not agrees(w, try substitute(w, required, child(w, a, 1)), try substitute(w, supplied, child(w, b, 1))) then
+            blame = b
+            return
+        end if
         inc i
         a = runtime_part(w, required.routine, i)
         b = runtime_part(w, supplied.routine, i)
@@ -81,11 +84,13 @@ compatible: (w: table, required: instance, supplied: instance) -> (ok: bool) ! s
     end if
     a = child(w, required.routine, 2)
     b = child(w, supplied.routine, 2)
-    ok = a == b
     if a <> 0 and b <> 0 then
-        ok = agrees(w, try describe(w, a), try describe(w, b))
+        return when not agrees(w, try describe(w, a), try describe(w, b))
+    elsif a <> b then
+        return
     end if
-end compatible
+    blame = 0
+end provider_mismatch
 
 --  Concept inputs and entry providers are indexed in declaration
 --  order even when their labels were written in another order.
@@ -175,14 +180,15 @@ register: (w: table, site: usize, index: usize, represented: usize, family: inst
                 end while
                 provider.target = try enqueue(w, supplied, site)
             end if
-            if not try compatible(w, entry_env(w, c, entry), supplied) then
+            mismatch: usize = try provider_mismatch(w, entry_env(w, c, entry), supplied)
+            if mismatch <> 0 then
                 --  Calls can still be checked against the concept's
                 --  signature, but not against this refused provider.
                 provider.id = 0
                 if family.arity > 0 then
                     try report(w, 341, site, entry, false, false)
                 else
-                    try report(w, 341, site, routine, false, false)
+                    try report(w, 341, site, mismatch, false, false)
                 end if
             end if
             w.cells[c.providers + j - 1] = provider

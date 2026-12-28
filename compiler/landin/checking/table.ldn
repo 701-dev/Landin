@@ -63,6 +63,15 @@ public row: type = struct
     negative: usize
 end row
 
+--  The same source expression can fail in several views. Keep the
+--  two types in a mismatch because they distinguish diagnostic text
+--  even when both spans and the code agree.
+public issue_context: type = struct
+    job: usize
+    actual: usize
+    expected: usize
+end issue_context
+
 public table: type = struct
     store: syntax.forest
     slots: []sources.record
@@ -76,6 +85,7 @@ public table: type = struct
     cells: []mut cell
     rows: []mut row
     issues: []mut modules.issue
+    contexts: []mut issue_context
     count: []mut usize
     target: modules.target
 end table
@@ -103,8 +113,12 @@ word: (w: table, key: usize) -> (text: []u8 from w) =
 end word
 
 report: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bool) -> none ! syntax.no_room =
+    try report_types(w, code, key, other, short, brief, 0, 0)
+end report
+
+report_types: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bool, actual: usize, expected: usize) -> none ! syntax.no_room =
     n: usize = w.count[0]
-    fail syntax.no_room when n >= lenof w.issues
+    fail syntax.no_room when n >= lenof w.issues or n >= lenof w.contexts
     mut issue: modules.issue = zeroed
     mut item: syntax.node = node(w, key)
     if short then
@@ -142,11 +156,53 @@ report: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bo
             break
         end if
         w.issues[i] = earlier
+        w.contexts[i] = w.contexts[i - 1]
         dec i
     end while
+    mut context: issue_context = zeroed
+    job: usize = w.count[active_view]
+    if w.work[job].arity <> 0 then
+        context.job = job
+        context.actual = try stable(w, actual)
+        context.expected = try stable(w, expected)
+    end if
+    w.contexts[i] = context
     w.issues[i] = issue
     w.count[0] = n + 1
-end report
+end report_types
+
+--  Keep the reports available for each pass to count until checking
+--  ends. Only combine matching reports from distinct instances of
+--  one template. Equal sites are already adjacent in source order.
+coalesce: (w: table) -> none =
+    mut i: usize = 0
+    mut kept: usize = 0
+    while i < w.count[0] do
+        issue: modules.issue = w.issues[i]
+        context: issue_context = w.contexts[i]
+        mut repeated: bool = false
+        mut j: usize = kept
+        while context.job <> 0 and j > 0 do
+            dec j
+            prior: modules.issue = w.issues[j]
+            if prior.source <> issue.source or prior.first <> issue.first or prior.limit <> issue.limit then
+                break
+            end if
+            other: issue_context = w.contexts[j]
+            if other.job <> 0 and other.job <> context.job and w.work[other.job].routine == w.work[context.job].routine and prior.code == issue.code and prior.related == issue.related and prior.start == issue.start and prior.stop == issue.stop and agrees(w, other.actual, context.actual) and agrees(w, other.expected, context.expected) then
+                repeated = true
+                break
+            end if
+        end while
+        if not repeated then
+            w.issues[kept] = issue
+            w.contexts[kept] = context
+            inc kept
+        end if
+        inc i
+    end while
+    w.count[0] = kept
+end coalesce
 
 --  Byte counts and array bounds use the full target range even when
 --  the host has smaller words. Only table indices use host words.

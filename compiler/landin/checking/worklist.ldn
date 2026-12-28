@@ -355,6 +355,7 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
     mut caller: usize = 0
     while caller <= w.count[jobs] do
         mut task: instance = w.work[caller]
+        w.count[active_view] = caller
         i = task.first_call
         task.first_call = 0
         w.work[caller] = task
@@ -364,6 +365,7 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
         end while
         inc caller
     end while
+    w.count[active_view] = 0
 end close
 
 check_effect: (w: table, s: selection) -> none ! syntax.no_room =

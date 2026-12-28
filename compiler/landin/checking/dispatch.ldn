@@ -168,7 +168,7 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         end if
         while i <= w.count[tables] do
             c: conformance = w.evidence[i]
-            if agrees(w, c.represented, actual) then
+            if c.incomplete == 0 and agrees(w, c.represented, actual) then
                 pos: usize = entry_named(w, c.concept_id, name)
                 if pos <> 0 then
                     if selected <> 0 then
@@ -245,6 +245,7 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         edge.related = blame
         w.selections[w.count[calls]] = edge
     end if
+    mut unknown: bool = false
     i = 2
     while i <= w.store.items[key - 1].slots do
         mut part: usize = child(w, key, i)
@@ -253,21 +254,24 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         if p == 0 then
             if w.store.items[part - 1].kind == syntax.k_call_argument and w.store.items[part - 1].name <> 0 then
                 try report(w, 327, part, blame, true, false)
+                unknown = true
             else
                 try report(w, 327, key, blame, false, false)
+                return
             end if
-            return
-        end if
-        if w.store.items[part - 1].kind == syntax.k_call_argument then
-            part = child(w, part, 1)
-        end if
-        if forward == 0 or i > 2 then
-            _ = try expression(w, part, try substitute(w, env, child(w, p, 1)), p)
         else
-            _ = try expression(w, part, 0, p)
+            if w.store.items[part - 1].kind == syntax.k_call_argument then
+                part = child(w, part, 1)
+            end if
+            if forward == 0 or i > 2 then
+                _ = try contextual(w, part, try substitute(w, env, child(w, p, 1)), p, true)
+            else
+                _ = try expression(w, part, 0, p)
+            end if
         end if
         inc i
     end while
+    return when unknown
     if w.store.items[key - 1].kind == syntax.k_labeled_application then
         mut pos: usize = start
         while runtime_part(w, operation, pos) <> 0 do

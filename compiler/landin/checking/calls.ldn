@@ -53,19 +53,22 @@ construction: (w: table, key: usize, target: usize, first: usize) -> (id: usize)
     id = target
 end construction
 
-array_value: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
+array_value: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -> (id: usize) ! syntax.no_room | unsupported =
     n: usize = w.store.items[key - 1].slots
     mut count: u64 = u64(n)
     mut first: usize = 1
     id = 0
     k: usize = w.store.items[key - 1].kind
     has_length: bool = w.rows[want].kind == fixed_array
-    if want <> 0 and not has_length and w.rows[want].kind <> slice then
+    --  Only the literal directly supplied to a slice parameter borrows
+    --  that shape. Neither a nested element nor a repetition does.
+    loan: bool = parameter and k == syntax.k_array_literal and w.rows[want].kind == slice
+    if want <> 0 and not has_length and not loan then
         try report(w, 304, key, 0, false, false)
         return
     end if
     mut element: usize = 0
-    if has_length or w.rows[want].kind == slice then
+    if has_length or loan then
         element = w.rows[want].element
     end if
     if k == syntax.k_array_repetition then
@@ -153,7 +156,7 @@ arguments: (w: table, key: usize, target: usize) -> none ! syntax.no_room | unsu
             unknown = true
         else
             param: usize = child(w, routine, first + position - 1)
-            _ = try expression(w, part, signature_part(w, target, param), param)
+            _ = try contextual(w, part, signature_part(w, target, param), param, true)
         end if
         inc i
     end while

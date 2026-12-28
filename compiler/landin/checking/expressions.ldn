@@ -273,13 +273,17 @@ literal_operand: (w: table, key: usize) -> none ! syntax.no_room =
 end literal_operand
 
 expression: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    id = try contextual(w, key, want, owner, false)
+end expression
+
+contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -> (id: usize) ! syntax.no_room | unsupported =
     fail unsupported when key == 0
     mut r: row = w.rows[key]
     id = r.typed
     if r.visited == 0 then
         r.visited = 1
         w.rows[key] = r
-        id = try synthesise(w, key, want, owner)
+        id = try synthesise(w, key, want, owner, parameter)
         r = w.rows[key]
         r.typed = id
         w.rows[key] = r
@@ -296,7 +300,7 @@ expression: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         id = 0
     elsif w.rows[id].kind == atoms and w.rows[want].kind == atoms and subset(w, id, want) then
         return
-    elsif w.rows[id].kind == fixed_array and w.rows[want].kind == slice then
+    elsif parameter and w.rows[id].kind == fixed_array and w.rows[want].kind == slice then
         if not agrees(w, w.rows[id].element, w.rows[want].element) or (w.rows[want].writable <> 0 and writable_place(w, key) == 0) then
             try report(w, 301, key, owner, false, false)
             id = 0
@@ -316,13 +320,13 @@ expression: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         elsif w.store.items[key - 1].kind == syntax.k_negation and literal(w, key) and w.store.items[owner - 1].kind <> syntax.k_float_literal then
             try report(w, 301, child(w, key, 1), owner, false, false)
         else
-            try report(w, 301, key, owner, false, false)
+            try report_types(w, 301, key, owner, false, false, id, want)
         end if
         id = 0
     end if
-end expression
+end contextual
 
-synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
+synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -> (id: usize) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     k: usize = item.kind
     kind: usize = w.rows[want].kind
@@ -412,7 +416,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
     elsif k == syntax.k_struct_literal then
         id = try construction(w, key, want, 3)
     elsif k == syntax.k_array_literal or k == syntax.k_array_repetition or k == syntax.k_mixed_array_repetition then
-        id = try array_value(w, key, want, owner)
+        id = try array_value(w, key, want, owner, parameter)
     elsif k == syntax.k_member_selection or k == syntax.k_element_index or k == syntax.k_len_of then
         root_index: usize = w.meanings[child(w, key, 1) - 1].bound
         if k == syntax.k_member_selection and w.store.items[child(w, key, 1) - 1].kind == syntax.k_type_name then

@@ -164,9 +164,10 @@ show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes:
     mut tables: [257]checking.conformance = zeroed
     mut selections: [1025]checking.selection = zeroed
     mut cells: [4097]checking.cell = zeroed
+    mut contexts: [4096]checking.issue_context = zeroed
     mut count: [9]usize = zeroed
     stop: usize = n.declarations
-    w: checking.table = (store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<257], evidence: tables[0..<257], selections: selections[0..<1025], cells: cells[0..<4097], rows: rows[0..<6145], issues: data.reports, count: count[0..<9], target: target)
+    w: checking.table = (store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<257], evidence: tables[0..<257], selections: selections[0..<1025], cells: cells[0..<4097], rows: rows[0..<6145], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<9], target: target)
     ok: usize = checked(w, files, owners) else 0
     fail bad_input when ok == 0
     number(count[0])

@@ -461,3 +461,41 @@ run: (x: i32) -> (v: i32) = v = i32.read({args}) end run
 use: (x: {pattern}) -> none = end use
 run: () -> none = use([1, 2, 3]) end run
 """)
+    # A loan gets its shape from the parameter at the call. A nested
+    # element, a local or an open deduction pattern cannot supply it.
+    yield "slice-binding", host("""
+run: (a: [3]i32) -> none =
+    mut x: []i32 = a
+    x = [1, 2, 3]
+end run
+""")
+    yield "slice-elements", host("""
+use: (x: [][]i32) -> none = end use
+run: () -> none = use([[1, 2], [3, 4]]) end run
+""")
+    for name, pattern, argument in (
+        ("bare", "t", "[1, 2, 3]"),
+        ("fixed", "[3]t", "[1, 2, 3]"),
+        ("repeated", "[]t", "[3 of 1]"),
+        ("explicit", "[]t", "t: i32, x: [1, 2, 3]"),
+    ):
+        yield "literal-" + name, host(f"""
+use: (t: type, x: {pattern}) -> none = end use
+run: () -> none = use({argument}) end run
+""")
+    # Both views reach the same spans. Only the first pair has
+    # the same mismatch in both views.
+    for name, value in (("shared", "true"), ("distinct", "x")):
+        yield "body-mismatch-" + name, host(f"""
+g: (t: type, x: t) -> (v: i32) = v = {value} end g
+run: (x: bool, y: u8) -> (v: i32) = v = g(x) + g(y) end run
+""")
+    yield "provider-parameter", host(renamed.replace(
+        "k: i32) -> (v: i32) = v = k", "k: bool) -> (v: i32) = v = 1"))
+    yield "missing-entry-direct", host(renamed.replace(
+        "end reader", "    peek: (self: ptr t) -> (v: i32)\nend reader") + """
+run: (x: i32) -> (v: i32) = v = i32.peek(addr x) + i32.read(addr x, true) end run
+""")
+    yield "entry-label-two-unknown", host(renamed + """
+run: (x: i32) -> (v: i32) = v = i32.read(arg: addr x, k: 2) end run
+""")
