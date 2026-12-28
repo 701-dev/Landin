@@ -1,6 +1,8 @@
-"""Compare pre-optimization units and ordered refusals on two target widths."""
+"""Compare units and ordered refusals on two target widths."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+from collections import Counter
+import layout_cases
 from pathlib import Path
 
 
@@ -1160,9 +1162,11 @@ public read: () -> (r: i32) ! bad = fail bad end read
 """}), True
 
 
-def compare(reference, programs, output, host, frame, run, analysis=False):
+def compare(reference, programs, output, host, frame, run, analysis=False, layout=False):
     stage = "liveness" if analysis else "lowering"
     tag64 = 65518 if analysis else 65520
+    if layout:
+        stage, tag64 = "layout", 65516
     groups = [(name, host(source), negative) for name, source, negative in cases()]
     groups.extend(projects(host))
     if len({name for name, *_ in groups}) != len(groups):
@@ -1181,30 +1185,53 @@ def compare(reference, programs, output, host, frame, run, analysis=False):
         if refused and len(records.splitlines()) != int(status):
             raise ValueError(f"{key}: incomplete Ada refusal")
         expected = ada if refused else ada + records
+        counts = Counter()
+        if layout and not refused:
+            # One reader request rebuilds each objective with notes on
+            # and off. Ada runs the isolated pass on fresh input each time.
+            projections = []
+            for objective, offset in zip(layout_cases.OBJECTIVES, (4, 0, -2)):
+                reply = ada if not offset else run(
+                    [reference], output / f"{key}.{objective}.ada",
+                    (tag + offset).to_bytes(2, "big") + data[2:])
+                if int(reply.splitlines()[0]) != 0:
+                    raise ValueError(f"{key}: Ada refused {objective}")
+                projections.append(reply.split(b"\n", 1)[1])
+            expected = None
         for label, command in programs.items():
             path = output / f"{key}.{label}"
             actual = run(command, path, data)
+            if layout and not refused and expected is None:
+                report, counts = layout_cases.reports(actual, projections, path)
+                (output / f"{key}.json").write_text(report)
+                expected = actual
             if actual != expected:
                 line = next((i for i, (a, b) in enumerate(
                     zip(actual.splitlines(), expected.splitlines()), 1) if a != b),
                     1 + min(actual.count(b"\n"), expected.count(b"\n")))
-                raise ValueError(f"{path} differs from {key}.ada at line {line}")
-        return refused, ada
+                raise ValueError(f"{path} differs from {key} reference at line {line}")
+        return refused, expected if layout else ada, counts
 
     # Every request has its own files. Consume results in source order.
     requests = [(name, source, negative, width, tag)
                 for name, source, negative in groups
                 for width, tag in ((64, tag64), (32, tag64 - 1))]
     digest = hashlib.sha256()
+    totals = Counter()
     refusals = differences = 0
     with ThreadPoolExecutor(max_workers=6) as pool:
-        for i, (refused, ada) in enumerate(pool.map(check, requests)):
-            digest.update(ada)
+        for i, (refused, response, counts) in enumerate(pool.map(check, requests)):
+            totals.update(counts)
+            digest.update(response)
             refusals += refused
             if i % 2:
-                differences += previous != ada
+                differences += previous != response
             else:
-                previous = ada
+                previous = response
     print(stage, len(groups), "groups", len(requests) - refusals, "units",
           refusals, "refusals", differences, "target differences",
           digest.hexdigest(), flush=True)
+    if layout:
+        print("layout across objectives", dict(totals), flush=True)
+        if not all(totals[k] for k in ("removed", "threaded", "rotated")):
+            raise ValueError("missing layout transformation")
