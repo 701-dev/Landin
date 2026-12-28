@@ -1923,69 +1923,7 @@ package body Landin.Tests.Checking_Suite is
      (Item : in out Landin.Testing.Context);
 
    procedure Entry_Errors_Precede_Graph_Closure
-     (Item : in out Landin.Testing.Context)
-   is
-      Source : constant String :=
-        "oops: atom" & LF
-        & "reader: type = concept (t: type)" & LF
-        & "    read: (self: ptr t) -> (v: i32) ! oops" & LF
-        & "end reader" & LF
-        & "a: (self: ptr i32) -> (v: i32) ! oops = fail oops end a" & LF
-        & "i32 is reader (read: a)" & LF;
-
-      procedure Check (Text : String; Accepted : Boolean);
-
-      procedure Check (Text : String; Accepted : Boolean) is
-         Work : Landin.Stages.Compilation :=
-           Landin.Stages.Create (Landin.Targets.Linux_X86_64);
-         Order : Landin.Stages.Pipeline;
-         Src : constant Landin.Source.Source_Id :=
-           Landin.Stages.Add_Source (Work, "entry-errors.ldn", Source & Text);
-         pragma Unreferenced (Src);
-         Ran : Natural;
-      begin
-         Landin.Stages.Append (Order, Frontend'Access);
-         Landin.Stages.Append (Order, Configurer'Access);
-         Landin.Stages.Append (Order, Names'Access);
-         Landin.Stages.Append (Order, Checker'Access);
-         Ran := Landin.Stages.Run (Order, Work);
-         Landin.Testing.Check_Equal (Item, Ran, 4, "the checker ran");
-         declare
-            Reports : constant Landin.Diagnostics.Diagnostic_List :=
-              Landin.Stages.Report (Work);
-         begin
-            Landin.Testing.Check
-              (Item,
-               (if Accepted then not Landin.Stages.Failed (Work)
-                else Landin.Stages.Failed (Work)
-                  and then Landin.Diagnostics.Count (Reports) = 1
-                  and then Landin.Diagnostics.Code
-                    (Landin.Diagnostics.Get (Reports, 1)) = "L0329"),
-               "fallible entries require handling and propagate through try");
-         end;
-      end Check;
-   begin
-      --  An inferred local would force selection before discovery.
-      Check
-        ("run: (x: i32) -> (v: i32) = v = i32.read(addr x) end run" & LF,
-         Accepted => False);
-      Check
-        ("direct: (x: i32) -> (v: i32) ! ... =" & LF
-         & "    v = try i32.read(addr x)" & LF
-         & "end direct" & LF
-         & "run: (x: i32) -> (v: i32) = v = direct(x) else 0 end run" & LF,
-         Accepted => True);
-      Check
-        ("relay: (t: type, x: t) -> none ! ... = fail x end relay" & LF
-         & "g: (t: type is reader, x: ptr t) -> (v: i32) ! ... =" & LF
-         & "    v = t.read(x) else (e)" & LF
-         & "        try relay(e)" & LF
-         & "        0" & LF
-         & "    end" & LF
-         & "end g" & LF
-         & "run: (x: i32) -> (v: i32) ! ... = v = try g(addr x) end run" & LF,
-         Accepted => True);
-   end Entry_Errors_Precede_Graph_Closure;
+     (Item : in out Landin.Testing.Context);
 
    procedure Generic_Instances_Infer_Errors_Per_Key
      (Item : in out Landin.Testing.Context);
@@ -4295,6 +4233,71 @@ package body Landin.Tests.Checking_Suite is
             "the public instance signature carries its concrete error set");
       end;
    end Generic_Instances_Carry_Declared_Errors;
+
+   procedure Entry_Errors_Precede_Graph_Closure
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "oops: atom" & LF
+        & "reader: type = concept (t: type)" & LF
+        & "    read: (self: ptr t) -> (v: i32) ! oops" & LF
+        & "end reader" & LF
+        & "a: (self: ptr i32) -> (v: i32) ! oops = fail oops end a" & LF
+        & "i32 is reader (read: a)" & LF;
+
+      procedure Check (Text : String; Accepted : Boolean);
+
+      procedure Check (Text : String; Accepted : Boolean) is
+         Work : Landin.Stages.Compilation :=
+           Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+         Order : Landin.Stages.Pipeline;
+         Src : constant Landin.Source.Source_Id :=
+           Landin.Stages.Add_Source (Work, "entry-errors.ldn", Source & Text);
+         pragma Unreferenced (Src);
+         Ran : Natural;
+      begin
+         Landin.Stages.Append (Order, Frontend'Access);
+         Landin.Stages.Append (Order, Configurer'Access);
+         Landin.Stages.Append (Order, Names'Access);
+         Landin.Stages.Append (Order, Checker'Access);
+         Ran := Landin.Stages.Run (Order, Work);
+         Landin.Testing.Check_Equal (Item, Ran, 4, "the checker ran");
+         declare
+            Reports : constant Landin.Diagnostics.Diagnostic_List :=
+              Landin.Stages.Report (Work);
+         begin
+            Landin.Testing.Check
+              (Item,
+               (if Accepted then not Landin.Stages.Failed (Work)
+                else Landin.Stages.Failed (Work)
+                  and then Landin.Diagnostics.Count (Reports) = 1
+                  and then Landin.Diagnostics.Code
+                    (Landin.Diagnostics.Get (Reports, 1)) = "L0329"),
+               "fallible entries require handling and propagate through try");
+         end;
+      end Check;
+   begin
+      --  An inferred local would force selection before discovery.
+      Check
+        ("run: (x: i32) -> (v: i32) = v = i32.read(addr x) end run" & LF,
+         Accepted => False);
+      Check
+        ("direct: (x: i32) -> (v: i32) ! ... =" & LF
+         & "    v = try i32.read(addr x)" & LF
+         & "end direct" & LF
+         & "run: (x: i32) -> (v: i32) = v = direct(x) else 0 end run" & LF,
+         Accepted => True);
+      Check
+        ("relay: (t: type, x: t) -> none ! ... = fail x end relay" & LF
+         & "g: (t: type is reader, x: ptr t) -> (v: i32) ! ... =" & LF
+         & "    v = t.read(x) else (e)" & LF
+         & "        try relay(e)" & LF
+         & "        0" & LF
+         & "    end" & LF
+         & "end g" & LF
+         & "run: (x: i32) -> (v: i32) ! ... = v = try g(addr x) end run" & LF,
+         Accepted => True);
+   end Entry_Errors_Precede_Graph_Closure;
 
    procedure Generic_Instances_Infer_Errors_Per_Key
      (Item : in out Landin.Testing.Context)
