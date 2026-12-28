@@ -3541,8 +3541,8 @@ once per rectangle in drawing order. Both rectangles are nonempty
 `display.rect` values in panel coordinates. Use an area of height one
 for a horizontal span. The call sets bits for true and clears them for
 false, preserving everything outside the intersection, including padding.
-An unrepresentable last coordinate or insufficient storage for the whole
-strip returns `display.invalid` before any write. Keep padding zero and
+An empty rectangle, an unrepresentable last coordinate or a short
+buffer returns `display.invalid` before any write. Keep padding zero and
 finish drawing before starting the transfer.
 
 Before submitting a strip, call

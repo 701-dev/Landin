@@ -179,6 +179,8 @@ rectangles: () -> (ok: bool) =
     full: graphics.box = (x: 0, y: 0, right: 5, bottom: 4)
     partial: graphics.box = (x: 1, y: -1, right: 4, bottom: 3)
     outside: graphics.box = (x: -1, y: 1, right: 6, bottom: 5)
+    wide: graphics.box = (x: -1, y: -1, right: 6, bottom: 5)
+    return when not compare(wide, full, 2, 0x11223388)
     empty: graphics.box = (x: 3, y: 2, right: 2, bottom: 4)
     for w in -1..<4 do
         return when not compare(full, full, w, 0x2060aa81)

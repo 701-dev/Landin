@@ -261,13 +261,13 @@ draw: (pixels: []mut u8, width: usize, height: usize, stride: usize,
     end for
 end draw
 
---- Composite a solid RRGGBBAA rectangle inside cut on a straight RGBA8 surface.
+--- Composite an RRGGBBAA rectangle inside cut on a straight RGBA8 surface.
 public fill_rect: (pixels: []mut u8, width: usize, height: usize, stride: usize,
                    area: box, cut: box, colour: u32) -> none ! invalid =
     try draw(pixels, width, height, stride, area, cut, -1, colour)
 end fill_rect
 
---- Composite the inner border once, including corners. Thickness counts pixels.
+--- Composite the inner border once, including corners. Thickness is in pixels.
 public stroke_rect: (pixels: []mut u8, width: usize, height: usize, stride: usize,
                      area: box, cut: box, thickness: u32, colour: u32) -> none ! invalid =
     try draw(pixels, width, height, stride, area, cut, i64(thickness), colour)
