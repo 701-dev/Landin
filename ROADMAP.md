@@ -5508,7 +5508,7 @@ with aggregate lowering.
 
 ### R37.28 — Complete lowering
 
-Status: planned
+Status: active
 Depends on: R37.27
 
 Lower aggregates, references, instances, evidence, erased calls, errors,
