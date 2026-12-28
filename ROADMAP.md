@@ -5529,7 +5529,7 @@ Array identities keep the full count even when only a pointer fits
 on RV32. The translator now preserves wide record fields. A failed scalar load
 in Ada lowering led to copying both limbs of nested wide fields. Both
 translations and both Linux binaries agree on the comparison. Ada
-runs every stage.
+runs every stage. Batch 92 gate run `52290060304`.
 
 ### R37.24 — Expression and routine checking
 
@@ -5562,7 +5562,7 @@ reached routines need body checks. Nested array products now take
 their shape from either operand. The comparisons cover invalid
 `zeroed` operands, whole-array conversions, comparisons and field
 paths in measurements. The declaration probe folds an array field’s
-length inside arithmetic too.
+length inside arithmetic too. Batch 92 gate run `52290060304`.
 
 ### R37.25 — Generic instances and evidence
 
@@ -5594,7 +5594,7 @@ that name different scalar types at the same site, and counts the
 shared pointer error once. Only the semantic probes need a larger
 stack. SR-5020 records Ada’s acceptance of an undeclared family head.
 SR-5021 records differences in tied diagnostics and in expression
-checks outside the comparison groups.
+checks outside the comparison groups. Batch 92 gate run `52290060304`.
 
 ### R37.26 — Flow, origins and escape checks
 
@@ -5629,6 +5629,7 @@ SR-5021 records further diagnostic differences outside these groups.
 SR-5090 records reader limits and differences on nested patterns
 and destructuring a struct construction.
 SR-5091 records Ada accepting a read after a nested element was sunk.
+Batch 92 gate run `52290060304`.
 
 ### R37.27 — IR construction and scalar lowering
 
