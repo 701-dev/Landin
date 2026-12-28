@@ -2,8 +2,8 @@
 
 Ada still compiles every program. The separate Landin path selects
 modules, evaluates fixed conditions, resolves names, matches
-applications and checks declarations, expressions and reached routines
-over the published syntax trees. Both selection and lookup use
+applications and checks declarations, expressions, reached routines,
+generic instances and evidence over the published syntax trees. Both selection and lookup use
 the scanner's shared spelling table.
 
 ## Comparison boundaries
@@ -524,6 +524,78 @@ coverage of every expression or statement. Text, patterns, calls with
 multiple results, generic instances, evidence, reference operations,
 error paths and full control-flow and origin analysis lie outside
 these cases. The shipped compiler still uses Ada.
+
+## Generic instances and evidence
+
+Build the probe as above. To run the [instance cases](../../compiler/landin/instance_cases.py)
+alone, use
+
+```sh
+python3 compiler/landin/compare.py --instances-only "$refine" "$out/ada/reference" "$out/instances"
+```
+
+The [Ada reader](../../compiler/landin/reference.adb) and
+[Landin reader](../../compiler/landin/compare/instances.ldn) give each
+routine instance a key made of the declaration and its ordered type
+and fixed arguments. Two uses of the same key share one body check.
+A [specialized view](../../compiler/landin/checking/worklist.ldn)
+keeps the routine’s facts, including the locals in a recovery arm,
+apart from the facts of other instances of the same routine.
+
+The first line counts diagnostics. On refusal the readers give each
+code and both source spans in order. On success the driver sorts
+whole records because the order in which the checkers intern keys
+can differ. It preserves duplicates and every position inside a record.
+
+| Tag | What the readers compare |
+|---|---|
+| 1 | Routine key, hidden tables by formal position and effective error set |
+| 2 | Concept, represented type, inputs, evidence origin and providers in entry order, including a forwarded field and its table |
+| 3 | Calling view, source and call node, and the selected routine key |
+| 4 | Calling view, source and selection node, entry slot, hidden position, erased forwarding and evidence where present |
+| 5 | Ordinary routine declaration and nonempty error set |
+
+The [deduction pass](../../compiler/landin/checking/deduction.ldn)
+matches nested patterns and checks repeated bindings against their
+first occurrence. A recursive call with the same arguments reuses
+the key. Changing the key on an expanding path gets L0340. In
+`cycle-unrelated`, the generic call takes a literal while its caller’s
+error set is open. In
+[the circular case](../../compiler/tests/fixtures/negative/r490-generic-error-key-cycle)
+the argument is the error itself. Its type would depend on the very
+instance being requested. The second program gets L0340 even through
+a local alias.
+
+The [register](../../compiler/landin/checking/evidence.ldn) places
+providers in concept order even when their labels arrive in reverse.
+The cases include a missing entry, a duplicate conformance, two
+different answers to a constraint, and two formals that need the
+same table. For [erased calls](../../compiler/landin/checking/dispatch.ldn)
+a concrete table supplies the shape. The runtime receiver supplies
+the provider. A call can precede the construction that first brings
+a parameterized table into the program. The checker revisits such
+selections after the worklist closes.
+
+In `reverse` the only route to the imported operation is the direct
+call through `u32` in [swap](../../compiler/tests/fixtures/runtime/type-name-entry-call/main.ldn).
+In `reverse-broken` the fake host supplies the same module with a
+Boolean assignment in the provider. The refusal checks that selection
+also reaches its body. The separate [execution evidence](#direct-calls-through-a-type-name)
+below concerns the Ada compiler.
+
+At `93dfcbb24` the x86-64 host translation agreed with Ada on 121
+groups at both widths. The 100 successful requests gave 190 routine
+instances, 110 tables, 216 generic calls, 178 evidence selections and
+64 ordinary error sets. The 142 refusals gave 158 reports. The
+`sizeof usize` count changed one group with target width. The SHA-256
+digest in driver order was
+`b57c20d2be2cdc29b738b16be6ca4683bae9471e28ff05acd5b2cabb9bff42fc`.
+
+The semantic probes reserve a 32 MiB stack for caller-owned tables.
+The parser depth controls still use their original stack. The cases
+exercise checking only. They do not execute the selected Landin
+providers or establish full pattern, control-flow, permission or
+origin checking.
 
 ## Bootstrapping the comparison
 

@@ -5419,7 +5419,7 @@ length inside arithmetic too.
 
 ### R37.25 — Generic instances and evidence
 
-Status: active
+Status: complete
 Depends on: R37.24
 
 Port deduction, constraints, conformance registration, provider selection,
@@ -5429,6 +5429,15 @@ worklists together. Include direct calls through type names.
 Exit evidence: compare instance keys, selected providers, evidence
 tables and failures with Ada. Audit conflicting and missing providers,
 recursive deduction and the imported scalar byte reversal.
+
+Done: The [instance comparison](roadmap/inputs/semantics.md#generic-instances-and-evidence)
+checks actuals, provider choices, hidden tables, erased slots and
+ordered refusals against Ada. A recovery can discover another
+instance. A key that needs its own unfinished error set gets L0340.
+The imported byte reversal now reaches its provider even when the
+call names only the scalar. The larger fact tables exhausted the
+comparison program’s default stack. Only the semantic probes request
+the extra space.
 
 ### R37.26 — Flow, origins and escape checks
 
