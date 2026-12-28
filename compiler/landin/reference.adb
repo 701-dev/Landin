@@ -697,6 +697,20 @@ procedure Reference is
                         end if;
                      end loop;
                   end if;
+                  for K in 1 .. U.Aggregate_Field_Image_Count (Id) loop
+                     declare
+                        Part : constant I.Aggregate_Field_Image :=
+                          U.Nth_Image_Descriptor (Id, K);
+                     begin
+                        Number (I.Field_Image_Form'Pos (Part.Form));
+                        Number (Part.Offset);
+                        Number (Part.Count);
+                        Fold (Part.Value);
+                        Number (Natural (Part.Target));
+                        Number (Boolean'Pos (Part.Slice));
+                        Wide (Landin.Targets.Byte_Count (Part.Slice_First));
+                     end;
+                  end loop;
                   Put (ASCII.LF);
                end if;
                for K in 1 .. U.Slot_Count (Id) loop
