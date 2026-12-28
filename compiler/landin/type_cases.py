@@ -47,6 +47,35 @@ def count_cases():
         yield "local-count-" + name, prefix + f"f: () -> none = mut x: [{count}]u8 end f\n"
 
 
+def aggregate_cases():
+    record = """q: type = struct n: usize end q
+s: type = struct
+    a: [2]u8
+    n: usize
+    b: q
+end s
+v: s = zeroed
+"""
+    for name, binding in (
+        ("addition", "j: usize = v.n + 1"), ("negation", "j := -v.n"),
+        ("chain", "j := v.b.n"), ("conversion", "j := usize(v.n)"),
+        ("record", "j: q = v.b"), ("inferred", "j := v.b"),
+        ("array", "j := v.a"), ("length", "j: usize = lenof v.a"),
+        ("index", "j: usize = v.a[0]"), ("scalar", "j: u8 = v"),
+        ("compare", "j: bool = v == v"), ("compare-inferred", "j := v <> v"),
+        ("arithmetic", "j: usize = v.a + 1"), ("pointer", "p: ptr s = zeroed\nj: usize = p.n"),
+        ("two", "j := v.n + v.n"), ("count", "j := v.n + 1\ny: [j]u8 = zeroed"),
+    ):
+        yield "module-field-" + name, record + binding + "\n"
+    for name, binding in (
+        ("typed", "j: [2]u8 = x + 1"), ("inferred", "j := x + 1"),
+        ("negated", "j := -x"), ("overflow", "j: u8 = x + 300"),
+        ("pointer", "j: ptr u8 = x + 1"), ("logical", "j: usize = x and x"),
+        ("equal", "j: bool = x == x"), ("order", "j := x < x"),
+    ):
+        yield "module-array-" + name, f"x: [2]u8 = zeroed\n{binding}\n"
+
+
 def cases():
     for name in NEGATIVE:
         source = Path("compiler/tests/fixtures/negative") / name / "program.ldn"
@@ -627,9 +656,12 @@ end r
 
     for name, source in count_cases():
         yield name, group(source)
+    for name, source in aggregate_cases():
+        yield name, group(source)
     yield "local-inferred-divisor", group("f: () -> none = x := 1 / 0 end f")
     yield "result-distinct-cycle", group("f: () -> (r: t) = end f\nt: type = distinct t")
     yield "local-measured-divisor", group("f: () -> none = x := sizeof [1 / 0]u8 end f")
+    yield "routine-offset", group("f: () -> none = end f\nj: usize = offsetof f.a")
     yield "routine-as-type", group("f: () -> none = end f\nj: f = 2")
     yield "local-written-divisor", group("f: () -> none = mut x: u8 = 1 / 0 end f")
     yield "result-and-body", group("f: () -> (r: [1 / 0]u8) = x := 1 / 0 end f")

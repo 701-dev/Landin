@@ -95,6 +95,52 @@ float_operator: (k: usize) -> (allowed: bool) =
     allowed = k == syntax.k_multiply or k == syntax.k_divide or k == syntax.k_add or k == syntax.k_subtract
 end float_operator
 
+storage_field: (w: table, key: usize) -> (yes: bool) =
+    yes = w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0
+end storage_field
+
+--  [0590] An array supplies both the shape of the result and the
+--  context of a scalar operand. A second array must agree in both
+--  length and element type. A comparison cannot use either aggregate.
+aggregate: (w: table, id: usize) -> (yes: bool) =
+    t: row = w.rows[id]
+    yes = t.kind == fixed_array or (t.kind == nominal and w.store.items[t.element - 1].kind == syntax.k_struct_body)
+end aggregate
+
+lifted: (w: table, key: usize, a: usize, b: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    left: usize = child(w, key, 1)
+    right: usize = child(w, key, 2)
+    k: usize = w.store.items[key - 1].kind
+    mut shape: usize = a
+    mut other: usize = b
+    if w.rows[a].kind <> fixed_array then
+        shape = b
+        other = a
+    end if
+    element: usize = w.rows[shape].element
+    kind: usize = w.rows[element].kind
+    id = 0
+    if kind < 6 or kind > 19 or k > syntax.k_wrapping_subtract or (kind >= 18 and not float_operator(k)) or (other <> 0 and not agrees(w, other, element) and not agrees(w, other, shape)) then
+        try report(w, 301, key, left, true, false)
+        return
+    end if
+    mut first: usize = element
+    mut second: usize = element
+    if w.rows[a].kind == fixed_array then
+        first = shape
+    end if
+    if w.rows[b].kind == fixed_array then
+        second = shape
+    end if
+    x: usize = try expression(w, left, first, key)
+    y: usize = try expression(w, right, second, key)
+    return when x == 0 or y == 0
+    if kind <= 17 then
+        try literal_operand(w, key)
+    end if
+    id = shape
+end lifted
+
 binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
     left: usize = child(w, key, 1)
     right: usize = child(w, key, 2)
@@ -108,9 +154,41 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
         context = scalar_type(w, key, 20)
     else
         prior: usize = w.count[0]
-        context = try hint(w, left)
+        first: usize = try hint(w, left)
+        second: usize = try hint(w, right)
+        if comparison and (aggregate(w, first) or aggregate(w, second)) then
+            mut blame: usize = left
+            if not aggregate(w, first) then
+                blame = right
+            end if
+            try report(w, 301, blame, key, false, false)
+            return
+        elsif w.rows[first].kind == fixed_array or w.rows[second].kind == fixed_array then
+            if w.rows[key].initializer <> 0 and w.rows[want].kind >= 6 and w.rows[want].kind <= 20 then
+                --  A scalar image cannot read either field. Check
+                --  both before blaming the unsupported operation.
+                mut refused: usize = 0
+                if storage_field(w, left) then
+                    try report(w, 305, left, 0, false, false)
+                    refused = left
+                end if
+                if storage_field(w, right) then
+                    try report(w, 305, right, 0, false, false)
+                    if refused == 0 then
+                        refused = right
+                    end if
+                end if
+                if refused <> 0 then
+                    try report(w, 301, key, refused, true, false)
+                    return
+                end if
+            end if
+            id = try lifted(w, key, first, second)
+            return
+        end if
+        context = first
         if context == 0 then
-            context = try hint(w, right)
+            context = second
         end if
         --  A failed conversion supplies no context for its sibling.
         return when context == 0 and w.count[0] > prior
@@ -122,13 +200,7 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             try report(w, 301, key, key, true, false)
             return
         end if
-        --  Arithmetic on a whole array cannot initialize a scalar.
-        --  The mismatch is with the result, not the operator.
-        if not comparison and w.rows[context].kind == fixed_array and w.rows[want].kind >= 6 and w.rows[want].kind <= 20 then
-            try report(w, 301, key, owner, false, false)
-            return
-        end if
-        if site == key and not comparison and w.rows[context].kind >= 20 and (w.rows[context].kind <> nominal or not literal(w, right)) then
+        if site == key and not comparison and w.rows[context].kind >= 20 and (aggregate(w, context) or w.rows[context].kind <> nominal or not literal(w, right)) then
             try report(w, 301, key, key, true, false)
             return
         end if
@@ -140,7 +212,14 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
     end if
     before: usize = w.count[0]
     b: usize = try expression(w, right, context, site)
-    return when a == 0 or b == 0
+    --  Logical operators still have a Boolean result when an operand
+    --  failed. Its enclosing declaration has its own requirement.
+    if a == 0 or b == 0 then
+        if logical and not agrees(w, context, want) then
+            try report(w, 301, key, owner, false, false)
+        end if
+        return
+    end if
     if (w.rows[a].kind == 18 or w.rows[a].kind == 19) and not comparison and not float_operator(k) then
         if site == owner then
             site = left
@@ -191,18 +270,36 @@ expression: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         r.typed = id
         w.rows[key] = r
     end if
+    k: usize = w.store.items[key - 1].kind
+    if r.initializer <> 0 and id <> 0 and k == syntax.k_element_index then
+        try report(w, 305, key, 0, false, false)
+        id = 0
+        return
+    end if
+    if r.initializer <> 0 and w.rows[id].kind == fixed_array and (k == syntax.k_negation or (k >= syntax.k_multiply and k <= syntax.k_wrapping_subtract)) then
+        if want == 0 then
+            try report(w, 305, key, 0, false, false)
+            return
+        elsif w.rows[want].kind == fixed_array then
+            try report(w, 304, owner, 0, false, false)
+            id = 0
+            return
+        end if
+    end if
     if w.rows[id].kind == 3 and owner <> 0 then
         try report(w, 331, key, owner, false, false)
         id = 0
     elsif not agrees(w, id, want) then
         if w.rows[id].kind == fixed_array and w.rows[want].kind <> fixed_array and w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0 then
             try report(w, 334, key, child(w, key, 1), false, false)
-        elsif w.rows[id].kind == fixed_array and w.rows[want].kind <> fixed_array and w.store.items[key - 1].kind == syntax.k_name_reference then
+        elsif aggregate(w, id) and not aggregate(w, want) and k == syntax.k_name_reference then
             try report(w, 334, key, declared(w, w.meanings[key - 1].bound), false, false)
         elsif w.rows[want].kind == nominal and w.store.items[key - 1].kind == syntax.k_call and w.rows[id].kind <> nominal and w.store.items[owner - 1].kind == syntax.k_binding then
             try report(w, 304, owner, 0, false, false)
         elsif w.store.items[key - 1].kind == syntax.k_negation and literal(w, key) and w.store.items[owner - 1].kind <> syntax.k_float_literal then
             try report(w, 301, child(w, key, 1), owner, false, false)
+        elsif w.rows[want].kind == pointer and w.store.items[owner - 1].kind == syntax.k_binding and child(w, owner, 1) <> 0 then
+            try report(w, 301, key, child(w, owner, 1), false, false)
         else
             try report(w, 301, key, owner, false, false)
         end if
@@ -251,7 +348,12 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
             context = want
         end if
         id = try expression(w, part, context, key)
-        if w.rows[id].kind >= 20 or (k == syntax.k_complement and w.rows[id].kind >= 18) then
+        if w.rows[id].kind == fixed_array then
+            element: usize = w.rows[w.rows[id].element].kind
+            return when k == syntax.k_negation and element >= 6 and element <= 19
+            try report(w, 301, key, part, true, false)
+            id = 0
+        elsif w.rows[id].kind >= 20 or (k == syntax.k_complement and w.rows[id].kind >= 18) then
             try report(w, 301, key, key, true, false)
             id = 0
         end if
@@ -269,15 +371,33 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         base: usize = try expression(w, child(w, key, 1), 0, key)
         return when base == 0
         if k == syntax.k_member_selection then
+            if w.rows[key].initializer <> 0 and w.rows[base].kind == pointer then
+                try report(w, 305, key, 0, false, false)
+                return
+            end if
             field: usize = field_named(w, base, item.name)
             if field == 0 then
                 try report(w, 308, key, 0, true, false)
             else
                 id = w.rows[field].identity
-                --  A scalar module image cannot read a field at run time.
-                if w.rows[key].initializer <> 0 and ((kind >= 6 and kind <= 20) or (kind == 0 and w.rows[id].kind >= 6 and w.rows[id].kind <= 20)) then
-                    try report(w, 305, key, 0, false, false)
-                    id = 0
+                --  A static array image can copy a field of a named
+                --  module value. It cannot evaluate a chain of reads.
+                if w.rows[key].initializer <> 0 then
+                    mut target: usize = kind
+                    if target == 0 then
+                        target = w.rows[id].kind
+                    end if
+                    if target == nominal or (target == fixed_array and w.store.items[child(w, key, 1) - 1].kind <> syntax.k_name_reference) then
+                        mut site: usize = owner
+                        if want == 0 then
+                            site = key
+                        end if
+                        try report(w, 304, site, 0, false, false)
+                        id = 0
+                    elsif target <> fixed_array then
+                        try report(w, 305, key, 0, false, false)
+                        id = 0
+                    end if
                 end if
             end if
         elsif k == syntax.k_len_of then
@@ -305,7 +425,17 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
             end if
         end if
     elsif k == syntax.k_offset_of then
-        _ = try path(w, child(w, key, 1))
+        selection: usize = child(w, key, 1)
+        mut root: usize = selection
+        while w.store.items[root - 1].kind == syntax.k_member_selection do
+            root = child(w, root, 1)
+        end while
+        index: usize = w.meanings[root - 1].bound
+        if index <> 0 and w.declarations[index - 1].sort == 0 then
+            try report(w, 304, selection, 0, false, false)
+            return
+        end if
+        _ = try path(w, selection)
         id = scalar_type(w, key, 16)
     elsif k == syntax.k_size_of or k == syntax.k_align_of then
         part: usize = child(w, key, 1)

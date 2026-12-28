@@ -316,6 +316,10 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> 
         if k == syntax.k_align_of then
             v.magnitude = u128(r.alignment)
         end if
+    elsif k == syntax.k_len_of then
+        asked: usize = w.rows[child(w, key, 1)].typed
+        fail unsupported when w.rows[asked].kind <> fixed_array
+        v = positive(integer, u128(w.rows[asked].length))
     elsif k == syntax.k_offset_of then
         reached: row = try path(w, child(w, key, 1))
         v = positive(integer, u128(reached.offset))

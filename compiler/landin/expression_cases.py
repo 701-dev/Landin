@@ -1,5 +1,5 @@
 """Small rooted programs for expression, binding and routine comparisons."""
-from type_cases import count_cases
+from type_cases import aggregate_cases, count_cases
 
 
 def cases(host):
@@ -208,3 +208,33 @@ n: usize = offsetof q.g
         yield "unused-value-" + name, host(main + binding + "\n")
         yield "unused-import-" + name, host(
             "import lib\n" + main, {"root/lib/util.ldn": binding + "\n"})
+
+    for name, source in aggregate_cases():
+        yield name, host(source)
+    for name, expr in (
+        ("add", "x + 1"), ("subtract", "x - 1"), ("pair", "x + x"),
+        ("left", "1 + x"), ("product", "x * 2"), ("divide", "x / 2"),
+        ("remainder", "x % 2"), ("wrap", "x +% 2"), ("negative", "-x"),
+        ("nested", "(x + 1) + 1"), ("typed", "u8(1) + x"),
+        ("width", "x + i32(1)"), ("length", "x + y"), ("element", "x + z"),
+        ("overflow", "x + 300"), ("zero", "x / 0"), ("shift", "x << 1"),
+        ("bit", "x & 1"), ("bool", "x + true"), ("equal", "x == x"),
+        ("unequal", "x <> x"), ("order", "x < x"), ("scalar", "1 == x"),
+        ("record", "v == v"), ("stored", "x + 1 mut k: [2]u8 = j"),
+    ):
+        yield "vector-" + name, host(
+            "s: type = struct n: usize end s\nv: s = zeroed\n"
+            "x: [2]u8 = zeroed\ny: [3]u8 = zeroed\nz: [2]i32 = zeroed\n"
+            f"f: () -> none = j := {expr} end f\n")
+    for name, element, expr in (
+        ("scale", "f32", "x * 2.0"), ("minus", "f64", "1.0 - x"),
+        ("float-zero", "f32", "x / 0.0"), ("float-wrap", "f64", "x +% x"),
+        ("invalid", "bool", "x + x"),
+    ):
+        yield "vector-" + name, host(f"f: (x: [2]{element}) -> none = j := {expr} end f\n")
+    yield "vector-local", host("f: () -> none = mut x: [2]u8 = zeroed j := x + 1 end f\n")
+    yield "vector-condition", host("f: (x: [2]u8) -> none = if x == x then end if end f\n")
+    yield "import-array-field", host("import lib\n" + main + "k := lib.v.a\n", {
+        "root/lib/util.ldn": "public s: type = struct a: [2]u8 end s\npublic v: s = zeroed\n"})
+    yield "import-routine-type", host("import lib\n" + main + "y: lib.g = 2\n", {
+        "root/lib/util.ldn": "public g: () -> none = end g\n"})
