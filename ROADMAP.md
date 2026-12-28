@@ -5488,7 +5488,9 @@ Depends on: R37.28
 
 Port the verifier. Exercise the entire semantic path from the source
 snapshot to the verified program, including the independent fake host
-and malformed IR tests. Retain the Ada comparison path.
+and malformed IR tests. Retain the Ada comparison path. Take SR-5020
+in the resolution audit so an undeclared conformance family head
+cannot pass silently.
 
 Exit evidence: compare accepted and rejected programs, diagnostics and
 verified IR behaviour across target widths. Rejected IR stays rejected.
