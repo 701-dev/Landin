@@ -162,7 +162,7 @@ expression: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no
         value = try put(b, key, op, kind, 0, [first, right])
     elsif k == syntax.k_logical_and or k == syntax.k_logical_or then
         value = try logical(b, key, scope)
-    elsif k == syntax.k_if_statement then
+    elsif k == syntax.k_if_statement or k == syntax.k_bare_block then
         answer: usize = try allocate(b, key, 0, kind)
         try conditional(b, key, scope, answer)
         return when current(b) == 0

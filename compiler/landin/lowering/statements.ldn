@@ -74,6 +74,10 @@ transfer: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsu
         mut target: usize = b.code.used[exit_block]
         if n.kind == syntax.k_continue_statement then
             target = b.code.used[head]
+        elsif target == 0 then
+            --  An unconditional loop first needs an exit at a break.
+            target = try fresh(b, b.code.used[loop_node], b.code.used[loop_scope])
+            b.code.used[exit_block] = target
         end if
         _ = try put(b, key, jump, no_type, target, [])
     end if
@@ -90,9 +94,9 @@ statement: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
         _ = try expression(b, checking.child(b.w, key, 1), scope)
     elsif k == syntax.k_return_statement or k == syntax.k_break_statement or k == syntax.k_continue_statement then
         try transfer(b, key, scope)
-    elsif k == syntax.k_while_statement then
+    elsif k == syntax.k_while_statement or k == syntax.k_loop_statement then
         try repeat(b, key, scope)
-    elsif k == syntax.k_if_statement then
+    elsif k == syntax.k_if_statement or k == syntax.k_bare_block then
         try conditional(b, key, scope, 0)
     elsif k == syntax.k_call or k == syntax.k_labeled_application then
         _ = try expression(b, key, scope)

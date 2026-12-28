@@ -95,6 +95,19 @@ end merge
 
 conditional: (b: builder, key: usize, scope: usize, destination: usize) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
+    if w.store.items[key - 1].kind == syntax.k_bare_block then
+        fail unsupported when w.store.items[key - 1].name <> 0
+        runs: usize = checking.child(w, key, 1)
+        start: usize = try fresh(b, runs, w.meanings[runs - 1].opened)
+        _ = try put(b, key, jump, no_type, start, [])
+        open(b, start)
+        depth: usize = b.code.used[region]
+        b.code.used[region] = depth + w.store.items[key - 1].unsafe_region
+        try statements(b, runs, destination)
+        b.code.used[region] = depth
+        open(b, try merge(b, key, scope, 0))
+        return
+    end if
     mut join: usize = 0
     mut i: usize = 2
     while i <= w.store.items[key - 1].slots do
@@ -125,17 +138,32 @@ head: usize = 6
 exit_block: usize = 7
 
 repeat: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
-    body: usize = checking.child(b.w, key, 2)
+    n: syntax.node = checking.node(b.w, key)
+    body: usize = checking.child(b.w, key, n.slots)
     top: usize = try fresh(b, key, scope)
     _ = try put(b, key, jump, no_type, top, [])
     open(b, top)
-    stop: usize = try split(b, key, scope, checking.child(b.w, key, 1), body)
-    return when stop == 0
+    mut stop: usize = 0
+    if n.kind == syntax.k_while_statement then
+        stop = try split(b, key, scope, checking.child(b.w, key, 1), body)
+        return when stop == 0
+    else
+        start: usize = try fresh(b, body, b.w.meanings[body - 1].opened)
+        _ = try put(b, key, jump, no_type, start, [])
+        open(b, start)
+    end if
+    parent: usize = b.code.used[loop_node]
+    outside: usize = b.code.used[loop_scope]
+    b.code.used[loop_node] = key
+    b.code.used[loop_scope] = scope
     outer: usize = b.code.used[head]
     after: usize = b.code.used[exit_block]
     b.code.used[head] = top
     b.code.used[exit_block] = stop
     try statements(b, body, 0)
+    stop = b.code.used[exit_block]
+    b.code.used[loop_node] = parent
+    b.code.used[loop_scope] = outside
     b.code.used[head] = outer
     b.code.used[exit_block] = after
     if current(b) <> 0 then

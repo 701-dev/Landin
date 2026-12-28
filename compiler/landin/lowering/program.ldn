@@ -102,9 +102,9 @@ end enter
 --  cursor and declaration map, including after a partial fill.
 public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupported =
     fail unsupported when w.count[0] <> 0
-    fail syntax.no_room when lenof t.used < 8 or lenof t.symbols < lenof w.declarations or lenof t.locals < lenof w.declarations or lenof t.rests < lenof w.store.items
+    fail syntax.no_room when lenof t.used < cursors or lenof t.symbols < lenof w.declarations or lenof t.locals < lenof w.declarations or lenof t.rests < lenof w.store.items
     mut i: usize = 0
-    while i < 8 do
+    while i < cursors do
         t.used[i] = 0
         inc i
     end while

@@ -53,6 +53,7 @@ public instruction: type = struct
     inside: usize
     op: usize
     kind: usize
+    loose: usize
     payload: u128
     extra: usize
     start: usize
@@ -87,6 +88,10 @@ blocks: usize = 2
 values: usize = 3
 operands: usize = 4
 active: usize = 5
+region: usize = 8
+loop_node: usize = 9
+loop_scope: usize = 10
+public cursors: usize = 11
 
 --  Positions in Landin.IR.Opcode, including the gaps for operations
 --  outside this slice. No logical and/or instruction exists.
@@ -180,7 +185,20 @@ emit: (b: builder, at: origin, op: usize, kind: usize, payload: u128, extra: usi
     end while
     part.count = part.count + 1
     t.blocks[index] = part
-    made: instruction = (inside: inside, op: op, kind: kind, payload: payload, extra: extra, start: first, count: i, source: at.source, first: at.first, limit: at.limit)
+    --  Only integer overflow and integer-to-integer conversions
+    --  lose their check here. Division and shifts still trap.
+    mut loose: usize = 0
+    if t.used[region] <> 0 and kind >= 6 and kind <= 17 then
+        if op == add or op == subtract or op == multiply or op == negate then
+            loose = 1
+        elsif op == conversion then
+            input: usize = t.values[owner.value_base + args[0] - 1].kind
+            if input >= 6 and input <= 17 then
+                loose = 1
+            end if
+        end if
+    end if
+    made: instruction = (inside: inside, loose: loose, op: op, kind: kind, payload: payload, extra: extra, start: first, count: i, source: at.source, first: at.first, limit: at.limit)
     t.values[n] = made
     t.used[operands] = first + i
     t.used[values] = n + 1

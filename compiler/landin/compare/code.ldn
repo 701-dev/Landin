@@ -15,7 +15,7 @@ show_instruction: (t: lowering.table, v: lowering.instruction) -> none =
     op: usize = v.op
     number(op)
     number(v.kind)
-    number(0)
+    number(v.loose)
     if op == lowering.number or op == lowering.branch then
         wide_number(v.payload)
         number(v.extra)
@@ -101,8 +101,8 @@ show_code: (w: checking.table) -> none ! bad_input =
     mut symbols: [4096]usize = zeroed
     mut locals: [4096]usize = zeroed
     mut rests: [4096]usize = zeroed
-    mut used: [8]usize = zeroed
-    t: lowering.table = (items: items[0..<512], slots: slots[0..<2048], blocks: blocks[0..<2048], values: values[0..<8192], operands: operands[0..<8192], symbols: symbols[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], used: used[0..<8])
+    mut used: [11]usize = zeroed
+    t: lowering.table = (items: items[0..<512], slots: slots[0..<2048], blocks: blocks[0..<2048], values: values[0..<8192], operands: operands[0..<8192], symbols: symbols[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], used: used[0..<11])
     ok: usize = attempt_code(w, t) else 0
     fail bad_input when ok == 0 or used[3] == 0
     try show_unit(t)
@@ -113,7 +113,7 @@ show_code: (w: checking.table) -> none ! bad_input =
     o: usize = used[4]
     mut stop: usize = v - 1
     while stop <= v do
-        exact: lowering.table = (items: items[0..<a], slots: slots[0..<s], blocks: blocks[0..<p], values: values[0..<stop], operands: operands[0..<o], symbols: symbols[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], used: used[0..<8])
+        exact: lowering.table = (items: items[0..<a], slots: slots[0..<s], blocks: blocks[0..<p], values: values[0..<stop], operands: operands[0..<o], symbols: symbols[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], used: used[0..<11])
         built: usize = attempt_code(w, exact) else 0
         fail bad_input when (built == 1) <> (stop == v)
         inc stop

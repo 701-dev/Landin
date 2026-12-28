@@ -28,6 +28,18 @@ def cases():
         ("negate", "x: i32 = -2147483648\ncode = -x", "-x"),
         ("cast", "x: i32 = 256\ni32(u8(x))", "u8(x)"),
         ("shadow", "x: i32 = 3\nif x == 3 then x: i32 = x + 1\nx else x end if", 4),
+        ("block", "begin x: i32 = 9\nx + 1 end", 10),
+        ("loop", "mut i: i32 = 0\nloop do inc i\nbreak when i >= 3 end loop\ni", 3),
+        ("unchecked", """mut i: u8 = 255
+unchecked begin
+    inc i
+    i += 5
+end unchecked
+code = i32(i)""", 5),
+        ("still-traps", """x: i32 = 0
+unchecked begin
+    code = 1 / x
+end unchecked""", "1 / x"),
         ("guard", "code = 17\nreturn when true\ncode = 5", 17),
         ("return-arm", "if true then code = 8\nreturn else 0 end if", 8),
         ("arms", "if false then 3 elsif true then 4 else 5 end if", 4),
@@ -194,7 +206,7 @@ def execute(records, width, source):
             values = {}
             for index, row in code[block]:
                 op, kind, unchecked, *args, file, start, end = row
-                if unchecked or file != 1:
+                if file != 1:
                     raise ValueError(row)
                 at = source[start:end].decode()
                 if op in (4, 17):
@@ -241,7 +253,7 @@ def execute(records, width, source):
                         answer = BINARY[op](a, b)
                 modulus = 1 << sizes[kind]
                 low = -(modulus // 2) if kind in (11, 12, 13, 14, 17) else 0
-                if op in (34, 41, 44, 45, 46):
+                if unchecked or op in (34, 41, 44, 45, 46):
                     answer = (answer - low) % modulus + low
                 if not low <= answer < low + modulus:
                     raise Trap(at)
