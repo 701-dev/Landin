@@ -878,6 +878,10 @@ procedure Reference is
                   Number (Natural (Map.Conformance_Provider_Declaration
                                     (Id, J)));
                   Routine (Map.Conformance_Provider_Instance (Id, J));
+                  if Map.Is_Supplied_Through (Id, J) then
+                     Number (Map.Conformance_Through_Field (Id, J));
+                     Evidence (Map.Conformance_Through (Id, J));
+                  end if;
                end loop;
                Put (ASCII.LF);
             end;
