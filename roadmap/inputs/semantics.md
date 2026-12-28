@@ -688,6 +688,11 @@ For a generic `noreturn` call the groups also check that a write
 in its recovery arm reaches the next read. The call contributes
 no normal path on which the write could be missing.
 
+A diverging call can end a control arm. For a concept operation
+the checker learns this from the selected signature. A binding,
+assignment, argument or operator that needs a value cannot take
+such a call as its input, even under `try`.
+
 The two readers use the instance records above. A probe must
 parse and resolve before it reaches checking. If either step
 fails, the Ada reader raises `Program_Error` with the earlier
@@ -696,9 +701,9 @@ diagnostic. Such a probe gives no checker result.
 The effective error sets include inferred errors from direct
 failure, propagation and recovery. Refusals compare codes and both
 spans in order. Neither reader publishes its private origin tables.
-Instead, for each of
-the seven nonempty sets of three pointer parameters, a program
-assigns exactly those possible sources to its result. The driver
+Instead, for each of the seven nonempty sets of three pointer
+parameters, a program assigns exactly those possible sources to
+its result. The driver
 tries all eight declarations of the result’s sources and repeats
 the experiment with slices. Exactly the matching set must pass.
 Every other declaration must give just L0316. These 112 groups
@@ -711,10 +716,10 @@ a reference across `compiler.stack_switch`. The switch cases check
 the save and resume operands and the continuation. They do not
 switch a running stack.
 
-At `702acc108` the 536 groups gave 222 acceptances and 850 refusals
-with 1,054 reports across both widths. The flow answers agreed across
+At `ced7abb1a` the 556 groups gave 232 acceptances and 880 refusals
+with 1,086 reports across both widths. The flow answers agreed across
 widths. Their digest in driver order was
-`d701e55437d82bb05de4c72a7c64195f35a31f40f83eafdf3e9fd01457717492`.
+`33eef4ddc01e82663ba56f74ac7c8745616c0a70c3da1770d38bd63cd6ee16f2`.
 The groups include 261 negative and 54 runtime fixture sources.
 A runtime source here exercises checking only.
 
