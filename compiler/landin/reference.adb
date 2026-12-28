@@ -11,6 +11,8 @@ with Landin.IR;
 with Landin.IR.Control_Flow;
 with Landin.IR.Liveness;
 with Landin.IR.Layout;
+with Landin.IR.Distinct_Scalars;
+with Landin.IR.Verifier;
 with Landin.Optimization;
 with Landin.Memory;
 with Landin.Backend;
@@ -443,7 +445,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_513 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_507 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    procedure Show_Types
@@ -573,7 +575,7 @@ procedure Reference is
       Checker : P.Checking.Instance;
       Outcome : P.Stage_Outcome;
 
-      --  Private projection before optimization or after layout alone.
+      --  Private projection before optimization or after one isolated pass.
       --  The ordinary IR dump deliberately omits origins.
       procedure Wide (N : Landin.Targets.Byte_Count);
       procedure Lowered_Code;
@@ -692,7 +694,15 @@ procedure Reference is
             Show_Issues (P.Report (Work), False);
             return;
          end if;
-         if Header in 65_513 .. 65_516 then
+         if Header in 65_507 .. 65_512 then
+            I.Verifier.Verify_Pass (U, P.Target (Work));
+            I.Distinct_Scalars.Run_On_Verified
+              (U, P.Target (Work),
+               (if Header <= 65_508 then Landin.Optimization.Speed
+                elsif Header <= 65_510 then Landin.Optimization.Size
+                else Landin.Optimization.None));
+            I.Verifier.Verify_Pass (U, P.Target (Work));
+         elsif Header in 65_513 .. 65_516 then
             I.Layout.Run
               (U, P.Target (Work),
                (if Header <= 65_514 then Landin.Optimization.Speed
@@ -753,6 +763,13 @@ procedure Reference is
                   Number (Natural (U.Generic_Template_Of (Id)));
                end if;
                Site (U.Origin_Of (Id));
+               if Header in 65_507 .. 65_512 then
+                  Number (9);
+                  for K in 1 .. U.Parameter_Count (Id) loop
+                     Number (Natural (U.Nth_Parameter (Id, K)));
+                  end loop;
+                  Put (ASCII.LF);
+               end if;
                if U.Kind_Of (Id) not in I.Routine
                  and then U.Result_Of (Id) in T.Fixed_Array | T.Aggregate
                  and then U.Has_Image (Id)
@@ -840,6 +857,9 @@ procedure Reference is
                      end if;
                      if U.Is_Vector_Slot (Id, S) then
                         Number (1);
+                     end if;
+                     if Header in 65_507 .. 65_512 then
+                        Number (Natural (U.First_Piece (Id, S)));
                      end if;
                      Site (U.Origin_Of (Id, S));
                   end;
@@ -1414,7 +1434,7 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
-      if Header in 65_513 .. 65_520 and then not P.Failed (Work) then
+      if Header in 65_507 .. 65_520 and then not P.Failed (Work) then
          Lowered_Code;
          return;
       end if;
@@ -1908,8 +1928,8 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_513 .. 65_524 then
-      Project ((if Header in 65_514 .. 65_524 and then Header mod 2 = 0
+   if Header in 65_507 .. 65_524 then
+      Project ((if Header in 65_508 .. 65_524 and then Header mod 2 = 0
                 then Landin.Targets.Linux_X86_64
                 else Landin.Targets.RV32), True);
       return;
