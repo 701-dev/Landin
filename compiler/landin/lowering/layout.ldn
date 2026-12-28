@@ -9,6 +9,10 @@ measure_type: (b: builder, key: usize, op: usize, id: usize) -> (value: usize) !
     if r.kind == checking.fixed_array or r.kind == checking.slice or r.kind == checking.erased_type then
         mut length: u64 = 2
         if r.kind == checking.fixed_array then
+            if r.length == 0 and op == size + 1 then
+                value = try put(b, key, number, 16, 1, [])
+                return
+            end if
             value = try measure_type(b, key, op, r.element)
             length = r.length
         else
@@ -16,7 +20,11 @@ measure_type: (b: builder, key: usize, op: usize, id: usize) -> (value: usize) !
         end if
         if op == size then
             times: usize = try emit(b, site(b.w, key), number, 16, u128(length), 0, [])
-            value = try put(b, key, multiply, 16, 0, [times, value])
+            if r.kind == checking.fixed_array then
+                value = try put(b, key, multiply, 16, 0, [times, value])
+            else
+                value = try put(b, key, multiply, 16, 0, [value, times])
+            end if
         end if
     else
         mut held: usize = sh_carrier(r.kind)
@@ -68,7 +76,19 @@ end measurement
 image_fold: (b: builder, key: usize, id: usize) -> (v: checking.value) ! unsupported =
     v = zeroed
     if key <> 0 and b.w.store.items[key - 1].kind <> syntax.k_zeroed_literal then
-        v = checking.image_value(b.w, key, b.w.rows[id].kind)
+        kind: usize = b.w.rows[id].kind
+        k: usize = b.w.store.items[key - 1].kind
+        if (kind == 18 or kind == 19) and k == syntax.k_float_literal then
+            v.kind = kind
+            v.magnitude = checking.literal_bits(b.w, key, kind)
+        elsif kind == checking.pointer and k == syntax.k_pointer_conversion then
+            v = checking.image_value(b.w, checking.child(b.w, key, 1), 16)
+        elsif kind == checking.atoms and b.w.meanings[key - 1].bound <> 0 then
+            v.kind = kind
+            v.magnitude = u128(b.w.meanings[key - 1].bound)
+        else
+            v = checking.image_value(b.w, key, kind)
+        end if
         fail unsupported when v.kind == 0
     end if
 end image_fold
@@ -155,7 +175,7 @@ end image_fields
 
 image_composite: (w: checking.table, id: usize) -> (yes: bool) =
     kind: usize = w.rows[id].kind
-    yes = kind == checking.fixed_array or kind == checking.variant_kind or kind == checking.nominal or sh_wide(kind)
+    yes = kind == checking.fixed_array or kind == checking.variant_kind or kind == checking.nominal or kind == checking.callable or kind == checking.atoms or kind == checking.slice or sh_wide(kind)
 end image_composite
 
 --  A sequence uses one descriptor per written prefix element and
@@ -225,9 +245,37 @@ image_array: (b: builder, source: usize, shape: usize, roots: usize, elements: u
     end if
 end image_array
 
-image_descriptor: (b: builder, part: usize, field: usize, position: usize, roots: usize, elements: usize) -> none ! syntax.no_room | unsupported =
+--  A static slice refers to storage by definition number. Preserve
+--  the lower bound separately from the length, in target elements.
+image_slice: (b: builder, part: usize) -> (desc: image_part) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    k: usize = w.store.items[part - 1].kind
+    desc = zeroed
+    return when k == syntax.k_empty_slice_literal
+    desc.view = 1
+    if k == syntax.k_inclusive_slice or k == syntax.k_half_open_slice then
+        base: usize = checking.child(w, part, 1)
+        decl: usize = w.meanings[base - 1].bound
+        fail unsupported when decl == 0
+        desc.target = b.code.symbols[decl - 1]
+        low: checking.value = checking.image_value(w, checking.child(w, part, 2), 16)
+        high: checking.value = checking.image_value(w, checking.child(w, part, 3), 16)
+        fail unsupported when low.kind == 0 or high.kind == 0 or low.magnitude > high.magnitude
+        desc.first = low.magnitude
+        desc.magnitude = high.magnitude - low.magnitude + u128(syntax.k_half_open_slice - k)
+    else
+        desc.target = try text_pool(w, b.code, part, false)
+        desc.magnitude = u128(b.code.items[desc.target - 1].image_count - 1)
+    end if
+end image_slice
+
+image_descriptor: (b: builder, input: usize, field: usize, position: usize, roots: usize, elements: usize) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
     kind: usize = w.rows[field].kind
+    mut part: usize = input
+    if kind == checking.fixed_array or kind == checking.nominal or kind == checking.slice then
+        part = try image_source(w, input, 0)
+    end if
     mut desc: image_part = zeroed
     desc.offset = b.code.used[image_end] - elements
     if part <> 0 and w.store.items[part - 1].kind <> syntax.k_zeroed_literal then
@@ -236,9 +284,7 @@ image_descriptor: (b: builder, part: usize, field: usize, position: usize, roots
             desc.count = 2
             try image_leaf(b, part, field)
         elsif kind == checking.slice then
-            desc.target = try text_pool(w, b.code, part, false)
-            desc.view = 1
-            desc.magnitude = u128(b.code.items[desc.target - 1].image_count - 1)
+            desc = try image_slice(b, part)
         elsif kind == checking.callable then
             desc.target = try image_routine(b, part)
         elsif kind == checking.variant_kind or kind == checking.nominal then
@@ -267,8 +313,7 @@ image_descriptor: (b: builder, part: usize, field: usize, position: usize, roots
         elsif kind == checking.fixed_array then
             desc = try image_array(b, part, field, roots, elements)
         else
-            fold: checking.value = checking.image_value(w, part, kind)
-            fail unsupported when fold.kind == 0
+            fold: checking.value = try image_fold(b, part, field)
             if position < roots then
                 b.code.images[elements - (roots - position)] = fold
             else
@@ -286,7 +331,11 @@ image_source: (w: checking.table, key: usize, depth: usize) -> (source: usize) !
     source = key
     return when key == 0
     fail unsupported when depth > lenof w.store.items
-    if sh_named(w, key) then
+    if w.rows[key].distinct_cast <> 0 and w.rows[key].distinct_cast <> w.rows[key].typed then
+        wrapped: usize = try image_source(w, checking.child(w, key, 2), depth + 1)
+        fail unsupported when wrapped == 0 or w.rows[wrapped].distinct_cast == 0
+        source = try image_source(w, checking.child(w, wrapped, 2), depth + 1)
+    elsif sh_named(w, key) then
         decl: usize = w.meanings[key - 1].bound
         fail unsupported when decl == 0 or w.declarations[decl - 1].sort <> 4
         init: usize = checking.child(w, checking.declared(w, decl), 2)
@@ -324,6 +373,15 @@ static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
     mut row: item = b.code.items[b.id - 1]
     row.image = b.code.used[image_end]
     id: usize = row.shape
+    if w.rows[id].kind == checking.slice then
+        window: image_part = try image_slice(b, source)
+        row.view_present = 1
+        row.text_target = window.target
+        row.view_start = window.first
+        row.view_count = window.magnitude
+        b.code.items[b.id - 1] = row
+        return
+    end if
     if sh_wide(w.rows[id].kind) then
         try image_leaf(b, source, id)
         row.image_count = 2
@@ -335,9 +393,8 @@ static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
     if checking.distinct_part(w, id) <> 0 then
         fail unsupported when w.rows[source].distinct_cast <> id
         index: usize = try image_reserve(b, 1)
-        empty: image_part = zeroed
-        b.code.descriptors[index] = empty
-        try image_leaf(b, checking.child(w, source, 2), try sh_field(b, id, 1))
+        try image_leaf(b, 0, id)
+        try image_descriptor(b, checking.child(w, source, 2), try sh_field(b, id, 1), index, index + 1, row.image + 1)
     elsif row.kind == checking.fixed_array and image_composite(w, body) then
         first: usize = try image_reserve(b, 1)
         try image_descriptor(b, source, id, first, first + 1, row.image)

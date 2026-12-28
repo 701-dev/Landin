@@ -49,6 +49,9 @@ public item: type = struct
     text_width: usize
     text_key: usize
     text_target: usize
+    view_present: usize
+    view_start: u128
+    view_count: u128
 end item
 
 public slot: type = struct

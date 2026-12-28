@@ -6,6 +6,20 @@ from pathlib import Path
 
 def cases():
     for name in """
+        runtime/module-struct-literal-array-image-copy-is-independent
+        runtime/module-struct-literal-selected-field-image-is-independent
+        runtime/r1990-repetition-and-lenof-of-structs
+        runtime/r250-references
+        runtime/r490-generic-atom-arrays
+        runtime/r490-review-generic-distinct-atom-array
+        runtime/sizeof-of-nominal-element-array
+        runtime/slice-place-in-value-arm
+        runtime/static-origin-satisfies-from
+        runtime/steps-divide-together-overflow-traps
+        runtime/vector-slot-literal-seen-through-its-address
+        runtime/variant-module-array-payload-image-copy-is-distinct
+        runtime/r491-generic-empty-slice-contexts
+        runtime/r490-distinct-generic-dispatch
         runtime/wide-integers
         runtime/wide-integer-fixed-updates
         runtime/wide-integer-products
@@ -105,6 +119,64 @@ def cases():
 
     # Each source also exercises the same storage after a short fill.
     for name, source in [
+        ("ops-module-index", r"""handler: type = (x: i32) -> (r: i32)
+one: (x: i32) -> (r: i32) = x + 1 end one
+two: (x: i32) -> (r: i32) = x + 2 end two
+table: [2]handler = [one, two]
+public main: () -> (code: i32) =
+    i: usize = 1
+    code = table[i](20)
+end main
+"""),
+        ("ops-local-index", r"""handler: type = (x: i32) -> (r: i32)
+one: (x: i32) -> (r: i32) = x + 1 end one
+two: (x: i32) -> (r: i32) = x + 2 end two
+public main: () -> (code: i32) =
+    t: [2]handler = [one, two]
+    code = t[1](20)
+end main
+"""),
+        ("ops-module-capture", r"""handler: type = (x: i32) -> (r: i32)
+one: (x: i32) -> (r: i32) = x + 1 end one
+two: (x: i32) -> (r: i32) = x + 2 end two
+table: [2]handler = [one, two]
+public main: () -> (code: i32) =
+    f: handler = table[1]
+    code = f(20)
+end main
+"""),
+        ("ops-pointer", r"""handler: type = (x: i32) -> (r: i32)
+one: (x: i32) -> (r: i32) = x + 1 end one
+two: (x: i32) -> (r: i32) = x + 2 end two
+public main: () -> (code: i32) =
+    f: handler = one
+    p: ptr handler = addr f
+    code = p.val(20)
+end main
+"""),
+        ("ops-slice", r"""handler: type = (x: i32) -> (r: i32)
+one: (x: i32) -> (r: i32) = x + 1 end one
+two: (x: i32) -> (r: i32) = x + 2 end two
+public main: () -> (code: i32) =
+    t: [2]handler = [one, two]
+    s: []handler = t[0..<2]
+    code = s[1](20)
+end main
+"""),
+        ("ops-parameter", r"""handler: type = (x: i32) -> (r: i32)
+one: (x: i32) -> (r: i32) = x + 1 end one
+two: (x: i32) -> (r: i32) = x + 2 end two
+call: (t: [2]handler) -> (r: i32) = t[1](20) end call
+public main: () -> (code: i32) =
+    t: [2]handler = [one, two]
+    code = call(t)
+end main
+"""),
+        ("ops-slice-size", r"""a: type = struct x: u8 y: u64 end a
+public main: () -> (code: i32) =
+    i32(sizeof a - sizeof []u8)
+end main
+"""),
         ("err-guard-try", r"""bad: atom
 leaf: (x: i32, y: i32) -> (v: i32) ! bad =
     fail bad when x == 0 or y == 0

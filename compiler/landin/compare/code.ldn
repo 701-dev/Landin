@@ -137,7 +137,7 @@ show_unit: (w: checking.table, t: lowering.table) -> none ! bad_input =
         end if
         location(r.source, r.first, r.limit)
         mut j: usize = 0
-        if r.image_count <> 0 or r.descriptor_count <> 0 or (r.text_target <> 0 and r.kind == checking.fixed_array) then
+        if r.image_count <> 0 or r.descriptor_count <> 0 or r.view_present <> 0 or (r.text_target <> 0 and r.kind == checking.fixed_array) then
             number(5)
             number(r.repeated)
             while j < r.image_count do

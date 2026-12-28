@@ -600,8 +600,16 @@ sh_slice_into: (b: builder, key: usize, scope: usize, id: usize, into: sh_place)
     elsif k >= syntax.k_name_reference and k <= syntax.k_element_index then
         source: sh_place = try sh_reach(b, key, scope)
         return when current(b) == 0
-        try sh_copy(b, key, source, into, id)
-        return
+        if source.base == 0 and source.path <> 0 and source.mode <> sh_runtime then
+            --  A statically indexed element is a path within an
+            --  array. Capture its address before reading both words.
+            p: sh_place = try sh_addressed(b, key, source, id)
+            start = try sh_component(b, key, p, 1)
+            count = try sh_component(b, key, p, 2)
+        else
+            try sh_copy(b, key, source, into, id)
+            return
+        end if
     else
         fail unsupported
     end if
@@ -908,7 +916,13 @@ sh_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> n
     elsif w.rows[key].distinct_cast <> 0 then
         cast: usize = w.rows[key].distinct_cast
         arg: usize = checking.child(w, key, 2)
-        fail unsupported when w.rows[key].typed <> cast
+        if w.rows[key].typed <> cast then
+            holder: sh_place = try sh_temp(b, key, cast)
+            try sh_into(b, arg, scope, cast, holder)
+            return when current(b) == 0
+            try sh_copy(b, key, try sh_child(b, holder, 1, false), into, id)
+            return
+        end if
         rep: usize = try sh_field(b, cast, 1)
         try sh_guard(b, rep)
         try sh_write(b, arg, scope, rep, try sh_child(b, into, 1, false))
