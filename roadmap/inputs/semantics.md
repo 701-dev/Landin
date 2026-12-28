@@ -277,12 +277,12 @@ This comparison starts after name resolution in one module, with
 explicit types. It covers declaration signatures, including return
 sources and concrete errors. It leaves expression inference and routine
 bodies, generic instances, evidence and flow to separate comparisons.
-A folded value alone cannot establish that the initializer has the
-required type. For example, the pass can compute a value for
-`a: u16 = u8(255) + 1` where Ada rejects the operand types. The pass
-covers float storage but does not evaluate floating-point constants.
-It does not check whether a binding can omit its initializer or a
-routine assigns its result.
+Both comparisons check the initializer's type before folding it.
+For example, the value of `k` in `k: u32 = 1` fits in a `u64`, but
+`j: u64 = k` still gets L0301. A failure in a measurement can leave
+an initializer untyped. The scalar walk still checks its operands.
+In `measure-sibling` this finds the zero divisor beside the recursive
+array count.
 The small frames above supply one row per syntax node plus a sentinel.
 Neither the rows nor the numeric dump form a compiler interface.
 
@@ -295,7 +295,7 @@ with the following command. `--semantics-only` includes them too.
 python3 compiler/landin/compare.py --types-only "$refine" "$out/ada/reference" "$out/types"
 ```
 
-Each of 465 groups runs with Linux x86-64 and RV32 target facts.
+Each of 473 groups runs with Linux x86-64 and RV32 target facts.
 The host addresses the tables. Target byte counts, array lengths and
 alignment use `u64`. Placement checks a product before multiplying
 and checks padding against the remaining space before adding it.
@@ -384,7 +384,9 @@ status 70. The initializer fits its type. Both checkers now keep the
 wide intermediate until the use of `k` and report L0300 there. The
 `bound-intermediate` pair also checks a sum that exceeds 64 bits before
 a division brings it back into range. Only the wide initializer can
-evaluate that sum.
+evaluate that sum. In `inferred-bound-sum`, `m := k + 1` inherits
+the wide type. The count in `[m]u8` receives the same diagnostic as
+a direct use of `k`.
 
 Extra probes on the same base found 22 differences in secondary
 diagnostics on rejected inputs. The declaration cases now include the
@@ -450,8 +452,10 @@ leave the type table visible.
   head to distinguish labeled arguments from struct fields. A result
   context can select the type of an anonymous struct or the length
   of an array repetition. The [float reader](../../compiler/landin/checking/floats.ldn)
-  rounds decimal and hexadecimal literals before checking immediate
-  conversions. It does not evaluate arbitrary floating-point expressions.
+  rounds decimal and hexadecimal literals at the chosen precision.
+  A conversion to an integer or Boolean can also require the rounded
+  sum, difference, product or quotient of literal operands. For example,
+  `bool(1.5 - 0.5)` succeeds and `bool(1.1 + 1.2)` gets L0300.
 - The [routine pass](../../compiler/landin/checking/routines.ldn)
   checks assignments, conditions, value arms, loops, numeric ranges and
   writes to named results. In an imported routine outside the roots,
@@ -460,14 +464,14 @@ leave the type table visible.
   and reports L0301. Calling the routine through a second imported
   routine brings the body into the check.
 
-At `4840cc10f` the host translation agreed with Ada on 229 rooted
-groups at both widths. The 181 successful requests compared 146
-bindings, 494 typed expressions and 77 applications. The 277 refusals
-compared 301 reports. Three groups changed with target width. The
-465 declaration groups at both widths gave 217 successes, 713 refusals
-and 1,088 reports. The SHA-256 digests in driver order were
-`93fe1ede84718eb4196aa8d50255a90a7cd1d340908072eec1a9cc5026cc18f9`
-and `7196aae4d159556253c5b51808e3711e906b1a27414b6abbaee8c20de43f1c5b`,
+At `1bc0799af` the x86-64 host translation agreed with Ada on 253
+rooted groups at both widths. The 196 successful requests compared
+167 bindings, 547 typed expressions and 87 applications. The 310
+refusals compared 334 reports. Four groups changed with target width.
+The 473 declaration groups at both widths gave 217 successes, 729
+refusals and 1,114 reports. The SHA-256 digests in driver order were
+`d88dd872a46c7f497188b4c194129665a046794de872e10c7a6bbdbed606e037`
+and `6e732dabbd4a0209a5119e813edb0bd43d20676adff1e131a600bcc5e025ae64`,
 respectively.
 
 This is a comparison over concrete programs. It does not establish
