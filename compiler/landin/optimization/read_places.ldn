@@ -197,6 +197,9 @@ read_place_holders: (t: lowering.table, r: lowering.item, holding: []mut usize, 
     end while
 end read_place_holders
 
+--  Each assembly output has a fresh local slot. It costs a memory
+--  access in copy_registers, but a load can still be made again in
+--  the continuation. A copied body cannot contain assembly.
 read_place_plain: (t: lowering.table, r: lowering.item, plain: []mut usize) -> none =
     mut i: usize = 0
     while i < r.slots do
@@ -220,15 +223,6 @@ read_place_plain: (t: lowering.table, r: lowering.item, plain: []mut usize) -> n
             plain[v.extra - 1] = 0
         elsif (v.op == 14 or v.op == 15) and v.payload <> 0 then
             plain[usize(v.payload) - 1] = 0
-        elsif v.op == 68 then
-            mut j: usize = 0
-            while j < v.assembly_count do
-                output: usize = t.assembly_parts[v.extra + j].output
-                if output <> 0 then
-                    plain[output - 1] = 0
-                end if
-                inc j
-            end while
         end if
         inc i
     end while

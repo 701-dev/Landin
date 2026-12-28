@@ -38,6 +38,26 @@ never: (v: u32) -> (r: u32) ! odd = r = v end never
 twice: (v: u32) -> (r: u32) ! odd = r = try half(v) + try never(v) end twice
 public main: () -> (code: i32) = code = i32(twice(4) else 0) end main
 """
+    yield "assembly-reload", """step: (i: f64) -> (v: f64) = v = i + 1.0 end step
+public main: () -> (code: i32) =
+    mut x: f64 = 4.0
+    unchecked begin
+        y := compiler.fused_multiply_add(
+            assembler.block("sqrtsd {x}, {r}", in x: f64 at float = x, out r: f64 at float),
+            step(x), x)
+        code = i32(y)
+    end unchecked
+end main
+"""
+    yield "arguments", """pair: type = struct a: i32 end pair
+mut total: i32 = 0
+take: (x: pair) -> (v: i32) = inc total v = x.a end take
+through: (inout p: pair) -> (v: i32) = v = take(p) end through
+public main: () -> (code: i32) =
+    mut p: pair = zeroed
+    code = through(p)
+end main
+"""
     yield "assembly", """machine_word: (a: i32) -> (word: i32) =
     word = assembler.block("movq {x}, {r}", in x: i32 at general = a, out r: i32 at general)
 end machine_word
@@ -70,12 +90,53 @@ def requests(host, frame):
     groups.extend(lowering_cases.projects(host))
     if len({name for name, *_ in groups}) != len(groups):
         raise ValueError("duplicate inlining case")
+    hosted = lowering_cases.HOST_ONLY | {"assembly-reload"}
     for name, source, negative in groups:
         for profile in (range(3) if name in matrix else (2,)):
             for width in (64, 32):
                 tag = 65488 - 2 * profile - int(width == 32)
-                yield (name, width, profile, negative or width == 32 and name in
-                       lowering_cases.HOST_ONLY, tag.to_bytes(2, "big") + frame(source))
+                yield (name, width, profile, negative or width == 32 and name in hosted,
+                       tag.to_bytes(2, "big") + frame(source))
+
+
+def trap(rows):
+    """Follow main until the checked byte add traps. This witness has no branches."""
+    values, slots, sites, blocks = {}, {}, {}, {}
+    item = 0
+    block = 1
+    sums = []
+    for line in rows:
+        row = list(map(int, line.split()))
+        if row[0] == 11 and row[1] == 2:
+            sites[row[2]] = row[-3:]
+        elif row[0] == 14 and row[1] == 2:
+            blocks[row[2]] = row[3]
+        elif row[0] == 1:
+            item += 1
+        elif row[0] == 4 and item == 2:
+            _, current, op, _, _, *args = row[:-3]
+            if current != block:
+                raise ValueError("unexpected control flow before trap")
+            value = None
+            if op == 0:
+                value = args[0]
+            elif op == 3:
+                value = slots[args[0]]
+            elif op == 4:
+                slots[args[0]] = values[args[1]]
+            elif op == 76:
+                block = args[0]
+            elif op == 42:
+                value = values[args[0]] + values[args[1]]
+                sums.append((value, blocks[block]))
+                if value > 255:
+                    if sums != [(250, 1), (450, 2)] or sites[1] == sites[2]:
+                        raise ValueError("wrong trap or inline site")
+                    return
+            else:
+                raise ValueError(f"unexpected opcode {op} before trap")
+            values[len(values) + 1] = value
+    raise ValueError("missing byte overflow")
 
 
 def coverage(key, expected, name, width, profile, negative):
@@ -115,9 +176,11 @@ def coverage(key, expected, name, width, profile, negative):
     if name == "inline-copies-trap-in-place":
         if len(checks) != (3 if copies else 1) or any(c != checks[0] for c in checks):
             raise ValueError(f"{key}: lost checked byte addition or its source")
+        if copies:
+            trap(lines)
     if name == "forward":
         targets = [5, 1, 1, 4] if width == 64 and profile else [6, 2, 3, 4]
-        if (calls if copies else calls[-4:] != targets):
+        if (copies and calls) or (not copies and calls[-4:] != targets):
             raise ValueError(f"{key}: incorrect forwarding")
     if copies:
         if name == "weight" and [d[3:5] for d in decisions] != [[0, 64], [4, 65]]:
@@ -161,7 +224,7 @@ def compare(reference, programs, output, host, frame, run):
           totals, digest.hexdigest(), flush=True)
     if not all(totals[64][k] for k in ("calls", "slots", "blocks", "bindings", "nested",
                                        "reason 0", "reason 1", "reason 2", "reason 3",
-                                       "reason 4", "reason 5", "reason 7", "reason 9")):
+                                       "reason 4", "reason 5", "reason 6", "reason 7", "reason 9")):
         raise ValueError("missing inlining coverage")
 
 
@@ -213,3 +276,38 @@ def controls(reader, host, frame):
     ns.update(getchar=lambda: next(iter(stream.read(1)), -1), putchar=lambda n: n)
     if ns["batch"]() or not tested:
         raise ValueError("inlining controls failed")
+
+    # Lowering saves addresses before calls. Move a zero-argument
+    # call past an address producer to exercise the crossing barrier
+    # on verified IR without changing any source-level evaluation.
+    def crossing(w, t, dest, objective, firmware, work):
+        main = t.items[t.used[0] - 1]
+        start = main.value_base
+        call, address, use = (t.values[start + j] for j in (2, 3, 4))
+        if (call.op, call.count, address.op, address.count, use.op) != (66, 0, 6, 0, 66):
+            raise ValueError("unexpected address witness")
+        t.values[start + 2] = address
+        t.values[start + 3] = call
+        t.operands[use.start] = 3
+        if not ns["verifier"].check(w, t, [0] * t.used[2], [0] * t.used[2]):
+            raise ValueError("invalid crossing input")
+        result = original(w, t, dest, objective, firmware, work)
+        if not any(work.rows[i].reason == 8 and work.rows[i].callee == call.payload
+                   for i in range(work.counts[0])):
+            raise ValueError("copied across a live address")
+        tested.append(True)
+        return result
+
+    opt.inline_calls = crossing
+    program = """idle: () -> none = return end idle
+bump: (inout x: i32) -> none = inc x end bump
+public main: () -> (code: i32) =
+    mut n: i32 = zeroed
+    idle()
+    bump(n)
+    code = n
+end main
+"""
+    stream = io.BytesIO((65484).to_bytes(2, "big") + frame(host(program)))
+    if ns["batch"]() or len(tested) != 2:
+        raise ValueError("inlining crossing control failed")
