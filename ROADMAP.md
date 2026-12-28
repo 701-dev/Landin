@@ -5451,7 +5451,7 @@ checks outside the comparison groups.
 
 ### R37.26 — Flow, origins and escape checks
 
-Status: active
+Status: complete
 Depends on: R37.25
 
 Complete definite assignment, failure and cleanup flow, origin tracking,
@@ -5460,6 +5460,15 @@ reference permissions and escape analysis. Preserve the fake host tests.
 Exit evidence: compare acceptance, inferred effects, origin sets and
 diagnostics across the checker corpus. Audit aliases, returned slices,
 held arguments, switch points, recovery and escapes against Ada.
+
+Done: The [flow comparison](roadmap/inputs/semantics.md#flow-origins-and-escape-checks)
+checks assignment, cleanup, effects, reference permissions and
+escapes against Ada in 471 groups at both widths. The Landin checker
+joins labelled breaks, follows failure out of a diverging call and
+tracks each destructured result and lent literal. A computed write
+cannot initialize an entire array. Named results keep their write
+permission through views. A failed instance leaves no body to check.
+SR-5090 records the inputs the reader still declines.
 
 ### R37.27 — IR construction and scalar lowering
 
@@ -5497,7 +5506,8 @@ snapshot to the verified program, including the independent fake host
 and malformed IR tests. Retain the Ada comparison path. Take SR-5020
 in the resolution audit so an undeclared conformance family head
 cannot pass silently. Take SR-5021 in the typing audit for tied
-diagnostics and the aggregate and slice cases.
+diagnostics and the aggregate and slice cases. Take SR-5090 in the
+origin and escape audit for the inputs the checker could not compare.
 
 Exit evidence: compare accepted and rejected programs, diagnostics and
 verified IR behaviour across target widths. Rejected IR stays rejected.

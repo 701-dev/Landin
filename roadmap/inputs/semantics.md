@@ -3,7 +3,8 @@
 Ada still compiles every program. The separate Landin path selects
 modules, evaluates fixed conditions, resolves names, matches
 applications and checks declarations, expressions, reached routines,
-generic instances and evidence over the published syntax trees. Both selection and lookup use
+generic instances, evidence and flow over the published syntax trees.
+Both selection and lookup use
 the scanner's shared spelling table.
 
 ## Comparison boundaries
@@ -652,6 +653,67 @@ The parser depth controls still use their original stack. The cases
 exercise checking only. They do not execute the selected Landin
 providers or establish full pattern, control-flow, permission or
 origin checking.
+
+## Flow, origins and escape checks
+
+Build the Ada reader as in the [frontend recipe](frontend.md#repeat-from-the-repository-root).
+The [driver](../../compiler/landin/compare.py) includes the
+[flow groups](../../compiler/landin/flow_cases.py) in `--semantics-only`.
+To repeat just these groups, use a fresh output directory.
+
+```sh
+python3 compiler/landin/compare.py --flow-only "$refine" "$out/ada/reference" "$out/flow"
+```
+
+The [flow pass](../../compiler/landin/checking/flow.ldn) runs after
+the instance and error worklists close. Each body starts with its
+own parameters. A join keeps writes made on every arriving edge
+and unions possible origins, consumptions and conflicts with a live
+view. A loop reaches a fixed point before reporting. Transfers run
+deferred calls down to the destination scope. Failure also runs
+undo calls. A call that cannot return normally can still reach its
+recovery arm or propagate failure through `try`.
+
+The two readers use the instance records above. The effective error
+sets include inferred errors from direct failure, propagation and
+recovery. Refusals compare codes and both spans in order. Neither
+reader publishes its private origin tables. Instead, for each of
+the seven nonempty sets of three pointer parameters, a program
+assigns exactly those possible sources to its result. The driver
+tries all eight declarations of the result’s sources and repeats
+the experiment with slices. Exactly the matching set must pass.
+Every other declaration must give just L0316. These 112 groups
+distinguish every set in this experiment at each target width.
+
+Other groups exercise held arguments, a store through an alias,
+views live across an `inout` call, sink arguments, a literal lent
+as a slice, destructuring, an escape into another parameter and
+a reference across `compiler.stack_switch`. The switch cases check
+the save and resume operands and the continuation. They do not
+switch a running stack.
+
+At `f32c2ebdc` the 471 groups gave 178 acceptances and 764 refusals
+with 952 reports across both widths. The flow answers agreed across
+widths. Their digest in driver order was
+`02a52f17a0385d812caddaaba2b70be20d444ee2aaebc1cb1d32570d7e982e77`.
+The groups include 258 negative and 54 runtime fixture sources.
+A runtime source here exercises checking only.
+
+A wider 64-bit audit selected negative fixture metadata with a
+`codes:` line containing L0302, L0303, L0314, L0315, L0316, L0337 or
+L0339, and runtime fixture names matching
+`origin|escape|inout|sink|borrow|held|assign|cleanup|defer|undo|reference|stack-switch`.
+It took directories with one local `.ldn` file, omitted 78 inputs
+with an import and omitted one whose Ada request needed a companion
+file. To repeat a request from Python in `compiler/landin`, use
+`(65522).to_bytes(2, "big") + compare.frame(compare.host(source))`
+as standard input to each reader with a 32 MiB stack. The permanent groups
+include the 302 inputs that both readers could check on the first
+run. Two further immutable variant writes agreed on the second run
+because the refused store stops checking the right operand. For the
+other 48
+the [Landin reader stops before comparison](../register/SR-5090.md).
+The audit leaves open the full project and pattern corpus.
 
 ## Bootstrapping the comparison
 
