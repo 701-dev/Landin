@@ -692,28 +692,75 @@ a reference across `compiler.stack_switch`. The switch cases check
 the save and resume operands and the continuation. They do not
 switch a running stack.
 
-At `f32c2ebdc` the 471 groups gave 178 acceptances and 764 refusals
-with 952 reports across both widths. The flow answers agreed across
+At `fd422ea75` the 491 groups gave 188 acceptances and 794 refusals
+with 990 reports across both widths. The flow answers agreed across
 widths. Their digest in driver order was
-`02a52f17a0385d812caddaaba2b70be20d444ee2aaebc1cb1d32570d7e982e77`.
-The groups include 258 negative and 54 runtime fixture sources.
+`96035fd4af90cbd5841e2f1ab76c88adba584c9518d3c8707ae5428695aac34c`.
+The groups include 261 negative and 54 runtime fixture sources.
 A runtime source here exercises checking only.
 
-A wider 64-bit audit selected negative fixture metadata with a
-`codes:` line containing L0302, L0303, L0314, L0315, L0316, L0337 or
-L0339, and runtime fixture names matching
-`origin|escape|inout|sink|borrow|held|assign|cleanup|defer|undo|reference|stack-switch`.
-It took directories with one local `.ldn` file, omitted 78 inputs
-with an import and omitted one whose Ada request needed a companion
-file. To repeat a request from Python in `compiler/landin`, use
-`(65522).to_bytes(2, "big") + compare.frame(compare.host(source))`
-as standard input to each reader with a 32 MiB stack. The permanent groups
-include the 302 inputs that both readers could check on the first
-run. Two further immutable variant writes agreed on the second run
-because the refused store stops checking the right operand. For the
-other 48
-the [Landin reader stops before comparison](../register/SR-5090.md).
-The audit leaves open the full project and pattern corpus.
+The wider audit selects fixtures by diagnostic code or runtime
+fixture name. Repeat it after the flow command above. Run from
+the repository root on Linux x86-64. Change 65522 to 65521 to
+check the 32-bit target. The two readers agree on 305 inputs in
+this selection, all now permanent groups. They include a return
+inside an operand checked without an expected type, two immutable
+variant writes and a slice literal passed to a generic routine.
+
+The audit skips 78 inputs with imports and one that needs a
+companion file. For [47 other inputs](../register/SR-5090.md)
+the Landin reader stops before comparison. The script prints their
+names. A different refusal, a trap or unequal answers fail the run.
+
+```sh
+(
+ulimit -s 32768
+PYTHONPATH=compiler/landin python3 - "$out/ada/reference" "$out/flow/x86_64" <<'PY'
+from collections import Counter
+import re
+import subprocess
+import sys
+import compare
+
+counts = Counter()
+for kind in ("negative", "runtime"):
+    for meta in sorted((compare.FIXTURES / kind).glob("*/fixture.meta")):
+        name = meta.parent.name
+        if kind == "negative":
+            if not re.search(r"^codes: .*L0(30[23]|31[456]|33[79])\b", meta.read_text(), re.M):
+                continue
+        elif not re.search("origin|escape|inout|sink|borrow|held|assign|cleanup|defer|undo|reference|stack-switch", name):
+            continue
+        files = list(meta.parent.glob("*.ldn"))
+        if len(files) != 1:
+            continue
+        source = files[0].read_text()
+        if re.search("^import ", source, re.M):
+            counts["imports"] += 1
+            continue
+        data = (65522).to_bytes(2, "big") + compare.frame(compare.host(source))
+        answers = []
+        for reader in sys.argv[1:]:
+            run = subprocess.run([reader], input=data, capture_output=True, timeout=10)
+            if run.returncode:
+                if not answers and name == "r440-optional-origin-edges" and run.returncode == 1:
+                    counts["companion"] += 1
+                elif answers and run.returncode == 2:
+                    counts["unsupported"] += 1
+                    print(kind, name)
+                else:
+                    raise RuntimeError((name, reader, run.returncode, run.stderr))
+                break
+            lines = run.stdout.splitlines()
+            answers.append(lines if int(lines[0]) else sorted(lines))
+        else:
+            if answers[0] != answers[1]:
+                raise ValueError((name, answers))
+            counts["equal"] += 1
+print(counts)
+PY
+)
+```
 
 ## Bootstrapping the comparison
 
