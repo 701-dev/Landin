@@ -5485,7 +5485,7 @@ SR-5091 records Ada accepting a read after a nested element was sunk.
 
 ### R37.27 — IR construction and scalar lowering
 
-Status: planned
+Status: active
 Depends on: R37.26
 
 Build the IR tables and lower scalar expressions, places, calls and
