@@ -1333,13 +1333,16 @@ module, and no `core` module is in an import cycle or reaches half of
   optional straight alpha.
   [`core/graphics`](library.md#coregraphics) replays polygons, rectangular
   clips, isolated layers, masks and images into straight RGBA8 rows.
-  `runtime/graphics` compares full and strip replay with PNG references.
+  Whole-pixel fills and inset strokes draw directly into clipped rows.
+  `runtime/graphics` compares them with even-odd polygon replay and
+  checks full and strip replay against PNG references.
   `runtime/library-shared-graphics` draws a clipped triangle.
   [`core/display`](library.md#coredisplay) packs dirty rectangles into
   caller-sized monochrome, grayscale or RGB565 strips. The caller releases
   each strip after transfer. A device can fill or blend a solid colour
   into the strip, with software fallback for declined operations.
-  `runtime/library-shared-display` checks both paths and early
+  Monochrome spans and rectangles can set or clear packed bits directly.
+  `runtime/library-shared-display` checks clipped bits, both paint paths and early
   reuse. It compares the updated panel with a full redraw.
   [`core/window`](library.md#corewindow) describes software surfaces and
   input events, modifier bits, buttons, one-shot wakes and a frame callback

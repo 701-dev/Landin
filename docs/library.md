@@ -3550,6 +3550,16 @@ green and blue with weights 0.299, 0.587 and 0.114 to a byte.
 `display.mono` sets a bit for gray values of 128 or more. Each row
 starts at the high bit of a new byte. Ignore padding at the right edge.
 
+For a monochrome panel, you can draw directly into a zeroed strip
+without a pixel callback. Call `display.mono_rect(strip, area, ink, bytes)`
+once per rectangle in drawing order. Both rectangles are nonempty
+`display.rect` values in panel coordinates. Use an area of height one
+for a horizontal span. The call sets bits for true and clears them for
+false, preserving everything outside the intersection, including padding.
+An empty rectangle, an unrepresentable last coordinate or a short
+buffer returns `display.invalid` before any write. Keep padding zero and
+finish drawing before starting the transfer.
+
 Before submitting a strip, call
 `display.paint(engine, format, area.width, area.height, rgb, opacity, bytes)`
 to fill it or blend a solid colour over it. Use `0x00RRGGBB` and an
@@ -3701,6 +3711,21 @@ reads the source pixel containing it and composites in list order
 with source-over in the supplied colour space. The result averages
 premultiplied samples before returning to straight alpha. Replay uses
 constant scratch space and walks the list for every sample.
+
+For whole-pixel rectangles, draw directly on the same straight RGBA8
+buffer. Call `graphics.fill_rect(pixels, width, height, stride, area, cut, colour)`
+or `graphics.stroke_rect(pixels, width, height, stride, area, cut, thickness, colour)`.
+Use a `graphics.box` for both `area` and `cut`. Its signed `x`, `y`,
+`right` and `bottom` count **whole pixels** from the buffer's top left.
+Right and bottom are exclusive. Empty or reversed boxes draw nothing.
+The same destination limits and stride checks apply as for replay with
+`first = 0`.
+
+The stroke extends inward by `thickness` pixels. Zero draws nothing.
+If no interior remains, the stroke fills the box. Clipping to `cut`
+and the buffer never adds a border along a clipped edge. Each covered
+pixel receives the colour once, even at corners. These calls composite
+immediately. Keep fractional edges and isolated groups in the replay list.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-graphics/main.ldn)
 

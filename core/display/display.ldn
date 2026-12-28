@@ -162,3 +162,42 @@ public paint: (device: type is painter, engine: device, format: u8,
         end if
     end if
 end paint
+
+-- Use inclusive ends so a rectangle may reach the last panel coordinate.
+last: (start: usize, count: usize) -> (value: usize) ! invalid =
+    maximum: usize = 0 -% 1
+    fail invalid when count == 0 or count - 1 > maximum - start
+    value = start + (count - 1)
+end last
+
+--- Set or clear a panel rectangle in a tightly packed mono strip.
+--- Use height one for a horizontal span. Preserve neighbours and padding.
+public mono_rect: (strip: rect, area: rect, ink: bool, bytes: []mut u8) -> none ! invalid =
+    right := try last(strip.x, strip.width)
+    bottom := try last(strip.y, strip.height)
+    stride := (strip.width - 1) / 8 + 1
+    fail invalid when strip.height > (lenof bytes) / stride
+    x := try last(area.x, area.width)
+    y := try last(area.y, area.height)
+    return when area.x > right or x < strip.x or area.y > bottom or y < strip.y
+
+    left := if area.x > strip.x then area.x - strip.x else usize(0) end if
+    top := if area.y > strip.y then area.y - strip.y else usize(0) end if
+    final := (if x < right then x else right end if) - strip.x
+    stop := (if y < bottom then y else bottom end if) - strip.y
+    first_mask := u8(255 >> u32(left % 8))
+    last_mask := u8(255 - (127 >> u32(final % 8)))
+    for row in top..<stop + 1 do
+        for col in left / 8..<final / 8 + 1 do
+            mut mask: u8 = 255
+            if col == left / 8 then mask = first_mask end if
+            if col == final / 8 then mask = mask & last_mask end if
+            at := row * stride + col
+            if ink then
+                bytes[at] = bytes[at] | mask
+            else
+                bytes[at] = bytes[at] & (255 - mask)
+            end if
+        end for
+    end for
+end mono_rect

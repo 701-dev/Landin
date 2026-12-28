@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Transfer dirty strips and refuse early buffer reuse
+summary: Transfer dirty strips, refuse early reuse and draw clipped monochrome spans
 program: main.ldn
 root: ../../../../..
 status: 42
