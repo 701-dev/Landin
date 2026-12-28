@@ -186,6 +186,43 @@ register: (w: table, site: usize, index: usize, represented: usize, family: inst
     end while
 end register
 
+--  Overlap is a comparison of nominal heads only after every
+--  quantified target has been checked against its complete binder.
+validate_families: (w: table) -> none ! syntax.no_room =
+    mut i: usize = 1
+    while i <= w.count[nodes] do
+        if w.store.items[i - 1].kind == syntax.k_conformance_declaration then
+            n: usize = formals(w, i, 3)
+            if n <> 0 then
+                target: usize = child(w, i, 1)
+                mut decl: usize = 0
+                if w.store.items[target - 1].kind == syntax.k_type_application and w.store.items[target - 1].slots == n + 1 then
+                    head: usize = w.meanings[child(w, target, 1) - 1].bound
+                    if head <> 0 and w.declarations[head - 1].sort == 2 then
+                        decl = declared(w, head)
+                    end if
+                end if
+                if decl == 0 or formals(w, decl, 2) <> n or w.store.items[child(w, decl, 1) - 1].kind <> syntax.k_struct_body then
+                    try report(w, 341, target, i, false, false)
+                else
+                    mut j: usize = 1
+                    while j <= n do
+                        arg: usize = child(w, target, j + 1)
+                        binder: usize = child(w, i, j + 2)
+                        k: usize = w.store.items[arg - 1].kind
+                        if (k <> syntax.k_type_reference and k <> syntax.k_name_reference) or w.meanings[arg - 1].bound <> w.meanings[binder - 1].declared or w.store.items[binder - 1].kind <> w.store.items[child(w, decl, j + 1) - 1].kind then
+                            try report(w, 341, arg, binder, false, false)
+                            break
+                        end if
+                        inc j
+                    end while
+                end if
+            end if
+        end if
+        inc i
+    end while
+end validate_families
+
 collect: (w: table, actual: usize) -> none ! syntax.no_room | unsupported =
     mut i: usize = 1
     while i <= w.count[nodes] do

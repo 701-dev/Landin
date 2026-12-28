@@ -26,6 +26,84 @@ witness: (w: table, concept_id: usize) -> (selected: usize) =
     end while
 end witness
 
+--  Each concept contributes its own entries once, then its parents
+--  in declaration order. Keep the declaring table's position separate
+--  from the slot in the receiver's flattened table.
+entry_search: type = struct
+    cursor: usize
+    owner: usize
+    entry: usize
+    slot: usize
+    matches: usize
+end entry_search
+
+visit_entries: (w: table, index: usize, name: usize, first: usize, prior: entry_search) -> (found: entry_search) ! syntax.no_room =
+    found = prior
+    return when index == 0 or found.matches > 1
+    mut i: usize = first
+    while i <= w.count[cells_used] do
+        return when w.cells[i].id == index
+        inc i
+    end while
+    at: usize = try reserve(w, 1)
+    mut seen: cell = zeroed
+    seen.id = index
+    w.cells[at] = seen
+    body: usize = concept_body(w, index)
+    mut pos: usize = 0
+    i = 1
+    while i <= w.store.items[body - 1].slots do
+        part: usize = child(w, body, i)
+        if w.store.items[part - 1].kind == syntax.k_concept_entry then
+            inc pos
+            found.cursor = found.cursor + 1
+            if w.store.items[part - 1].name == name then
+                found.matches = found.matches + 1
+                found.owner = index
+                found.entry = pos
+                found.slot = found.cursor
+            end if
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= w.store.items[body - 1].slots do
+        mut part: usize = child(w, body, i)
+        if i == 1 and w.store.items[part - 1].kind == syntax.k_type_formal then
+            part = child(w, part, 1)
+        end if
+        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference then
+            found = try visit_entries(w, w.meanings[part - 1].bound, name, first, found)
+        end if
+        inc i
+    end while
+end visit_entries
+
+--  A provider can rename its parameters and results. Its signature
+--  is the public shape only if every caller-visible label agrees.
+same_labels: (w: table, operation: usize, routine: usize, start: usize) -> (same: bool) =
+    same = false
+    mut i: usize = start
+    while runtime_part(w, operation, i) <> 0 do
+        p: usize = runtime_part(w, routine, i)
+        return when p == 0 or w.store.items[p - 1].name <> w.store.items[runtime_part(w, operation, i) - 1].name
+        inc i
+    end while
+    return when runtime_part(w, routine, i) <> 0
+    a: usize = child(w, operation, 1)
+    b: usize = child(w, routine, 1)
+    return when (a == 0) <> (b == 0)
+    if a <> 0 then
+        return when w.store.items[a - 1].slots <> w.store.items[b - 1].slots
+        i = 1
+        while i <= w.store.items[a - 1].slots do
+            return when w.store.items[child(w, a, i) - 1].name <> w.store.items[child(w, b, i) - 1].name
+            inc i
+        end while
+    end if
+    same = true
+end same_labels
+
 --  A static selection retains both the entry position and the
 --  particular constrained formal that contributed this table.
 select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
@@ -51,8 +129,13 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         while i <= task.hidden do
             h: cell = w.cells[task.evidence + i - 1]
             if h.formal == at - task.actuals + 1 then
-                entry = entry_named(w, w.evidence[h.id].concept_id, name)
-                if entry <> 0 then
+                pos: usize = entry_named(w, w.evidence[h.id].concept_id, name)
+                if pos <> 0 then
+                    if selected <> 0 then
+                        try report(w, 341, head, base, true, false)
+                        return
+                    end if
+                    entry = pos
                     selected = h.id
                     position = i
                     if w.evidence[h.id].origin == 2 then
@@ -60,7 +143,6 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
                         dynamic = w.evidence[h.id].concept_id
                         position = 0
                     end if
-                    break
                 end if
             end if
             inc i
@@ -92,68 +174,35 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         start = 2
     end if
     mut slot: usize = entry
+    mut c: conformance = w.evidence[selected]
     if dynamic <> 0 then
-        --  Direct entries precede inherited entries in an erased
-        --  table. The witness describes the shape, not the receiver.
         selected = witness(w, dynamic)
-        entry = entry_named(w, dynamic, name)
-        slot = entry
-        if entry == 0 then
-            while entry_at(w, dynamic, slot + 1) <> 0 do
-                inc slot
-            end while
+        saved: usize = w.count[cells_used]
+        empty: entry_search = zeroed
+        found: entry_search = try visit_entries(w, dynamic, name, saved + 1, empty)
+        w.count[cells_used] = saved
+        if found.matches > 1 then
+            try report(w, 342, head, base, true, false)
+            return
         end if
-        body: usize = concept_body(w, dynamic)
-        i = 1
-        while entry == 0 and i <= w.store.items[body - 1].slots do
-            parent: usize = child(w, body, i)
-            if w.store.items[parent - 1].kind == syntax.k_concept_reference then
-                parent_id: usize = w.meanings[parent - 1].bound
-                if entry == 0 then
-                    entry = entry_named(w, parent_id, name)
-                    slot = slot + entry
-                    if entry <> 0 then
-                        break
-                    end if
-                end if
-                mut j: usize = 1
-                while entry_at(w, parent_id, j) <> 0 do
-                    inc slot
-                    inc j
-                end while
-            end if
-            inc i
-        end while
+        entry = found.entry
+        slot = found.slot
+        c = w.evidence[selected]
+        if selected <> 0 and found.owner <> dynamic and found.owner <> 0 then
+            c = w.evidence[find_table(w, found.owner, c.represented)]
+        end if
+        c.concept_id = found.owner
     end if
     if entry == 0 then
         try report(w, 308, head, 0, true, false)
         return
     end if
-    mut c: conformance = w.evidence[selected]
-    if dynamic <> 0 and entry_named(w, dynamic, name) == 0 then
-        body: usize = concept_body(w, dynamic)
-        i = 1
-        while i <= w.store.items[body - 1].slots do
-            parent: usize = child(w, body, i)
-            if w.store.items[parent - 1].kind == syntax.k_concept_reference then
-                parent_id: usize = w.meanings[parent - 1].bound
-                if entry_named(w, parent_id, name) <> 0 then
-                    c = w.evidence[find_table(w, parent_id, c.represented)]
-                    break
-                end if
-            end if
-            inc i
-        end while
-    end if
-    if selected == 0 then
-        c.concept_id = dynamic
-    end if
     operation: usize = entry_at(w, c.concept_id, entry)
     env: instance = entry_env(w, c, operation)
     mut blame: usize = operation
-    if dynamic <> 0 and c.providers <> 0 and c.origin == 0 then
+    if (dynamic <> 0 or at <> 0) and c.providers <> 0 and c.origin == 0 then
         provider: cell = w.cells[c.providers + entry - 1]
-        if provider.id <> 0 then
+        if provider.id <> 0 and same_labels(w, operation, declared(w, provider.id), start) then
             blame = declared(w, provider.id)
         end if
     end if
@@ -176,6 +225,11 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
     faults: usize = child(w, operation, 2)
     if faults <> 0 then
         try signature_call(w, key, operation, try substitute(w, env, faults))
+        --  Keep the operation for substitution. A constrained or
+        --  erased call diagnoses the selected provider's signature.
+        mut edge: selection = w.selections[w.count[calls]]
+        edge.related = blame
+        w.selections[w.count[calls]] = edge
     end if
     i = 2
     while i <= w.store.items[key - 1].slots do

@@ -56,12 +56,14 @@ def cases(host):
         "negative/r490-generic-error-key-cycle-reordered",
         "negative/r490-generic-recovery-conflict",
         "negative/r490-recovery-expanding-generic",
+        "negative/r491-static-entry-collision",
         "negative/type-name-entry-has-no-conformance",
         "negative/type-name-entry-is-not-a-value",
         "negative/type-name-entry-no-conformance-declares",
         "negative/type-name-entry-two-conformances",
         "positive/generic-structural-deduction",
         "positive/parameterized-conformance-lookup",
+        "positive/r491-static-entry-diamond",
         "runtime/an-unreached-routine-is-checked-with-its-module-only",
         "runtime/any-composed-dispatch",
         "runtime/any-converts-to-parents",
@@ -334,4 +336,70 @@ run: (x: i32) -> (v: i32) ! ... =
         0
     end
 end run
+""")
+    diamond = erased + """
+left: type = concept (t: type) is reader
+    extra: (self: ptr t) -> (v: i32)
+end left
+right: type = concept (t: type) is reader
+    last: (self: ptr t) -> (v: i32)
+end right
+both: type = concept (t: type) is left, right
+end both
+i32 is left (extra: a)
+i32 is right (last: a)
+i32 is both ()
+run: (x: any both) -> (v: i32) = v = x.read() + x.last() end run
+"""
+    yield "erased-diamond", host(diamond)
+    yield "erased-collision", host(diamond.replace("last:", "read:").replace(" + x.last()", ""))
+    # A family must quantify its full nominal head in order. A bad
+    # binder is diagnosed before overlap with a concrete application.
+    pair = """
+pair: type (t: type, u: type) = struct
+    first: t
+    second: u
+end pair
+marker: type = concept (t: type)
+end marker
+"""
+    for name, target in (
+        ("partial-family", "(t: type) pair(t, i32)"),
+        ("nested-family", "(t: type, u: type) pair(pair(t, t), u)"),
+        ("reordered-family", "(t: type, u: type) pair(u, t)"),
+    ):
+        yield name, host(pair + target + " is marker ()\npair(i32, i32) is marker ()\n")
+    yield "erased-unhandled", host(fallible + """
+run: (x: any reader) -> (v: i32) = v = x.read() end run
+""")
+    yield "constrained-unhandled-twice", host(fallible + """
+b: (self: ptr u8) -> (v: i32) ! oops = fail oops end b
+u8 is reader (read: b)
+use: (t: type is reader, x: ptr t) -> (v: i32) =
+    v = t.read(x) else (e)
+        t.read(x)
+    end
+end use
+run: (x: i32, y: u8) -> (v: i32) = v = use(addr x) + use(addr y) end run
+""")
+    yield "constrained-relay", host(fallible + """
+relay: (t: type, x: t) -> none ! ... = fail x end relay
+use: (t: type is reader, x: ptr t) -> (v: i32) ! ... =
+    v = t.read(x) else (e)
+        try relay(e)
+        0
+    end
+end use
+run: (x: i32) -> (v: i32) ! ... = v = try use(addr x) end run
+""")
+    yield "slice-writable", host("""
+use: (t: type, x: []mut t) -> none = end use
+run: () -> none =
+    mut a: [3]i32 = [1, 2, 3]
+    use(a)
+end run
+""")
+    yield "slice-readonly", host("""
+use: (t: type, x: []mut t) -> none = end use
+run: (a: [3]i32) -> none = use(a) end run
 """)

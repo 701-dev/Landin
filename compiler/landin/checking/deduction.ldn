@@ -281,7 +281,7 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
                 elsif phase == 1 then
                     want: usize = try substitute(w, env, pattern)
                     actual: usize = try expression(w, part, want, p)
-                    if actual == 0 and w.count[0] == before + 1 and w.issues[before].code == 301 then
+                    if actual == 0 and w.rows[want].kind <> slice and w.count[0] == before + 1 and w.issues[before].code == 301 then
                         w.count[0] = before
                         mut related: usize = pattern
                         at: usize = lookup(w, env, pattern)

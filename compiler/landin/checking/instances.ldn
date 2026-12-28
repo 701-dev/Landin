@@ -21,6 +21,7 @@ public instance: type = struct
     saved: usize
     errors: usize
     inferred: usize
+    first_call: usize
     blocked: usize
     done: usize
 end instance
@@ -45,6 +46,8 @@ public selection: type = struct
     position: usize
     dynamic: usize
     erased: usize
+    next_call: usize
+    related: usize
     propagate: usize
     pending: usize
 end selection

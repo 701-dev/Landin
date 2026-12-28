@@ -296,7 +296,11 @@ expression: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         id = 0
     elsif w.rows[id].kind == atoms and w.rows[want].kind == atoms and subset(w, id, want) then
         return
-    elsif w.rows[id].kind == fixed_array and w.rows[want].kind == slice and w.rows[want].writable == 0 and agrees(w, w.rows[id].element, w.rows[want].element) then
+    elsif w.rows[id].kind == fixed_array and w.rows[want].kind == slice then
+        if not agrees(w, w.rows[id].element, w.rows[want].element) or (w.rows[want].writable <> 0 and writable_place(w, key) == 0) then
+            try report(w, 301, key, owner, false, false)
+            id = 0
+        end if
         return
     elsif w.rows[id].kind == erased_type and w.rows[want].kind == erased_type and inherits(w, w.rows[id].owner, w.rows[want].owner, 0) then
         return

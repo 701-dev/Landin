@@ -273,9 +273,11 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         id: usize = try expression(w, child(w, key, 1), 0, key)
         task: instance = w.work[w.count[active_view]]
         faults: usize = child(w, task.routine, 2)
-        if task.inferred <> 0 and w.rows[id].kind == atoms then
+        if w.rows[id].kind <> atoms then
+            try report(w, 329, child(w, key, 1), key, false, false)
+        elsif task.inferred <> 0 then
             try include_errors(w, w.count[active_view], id)
-        elsif faults == 0 or w.rows[id].kind <> atoms or not subset(w, id, try describe(w, faults)) then
+        elsif faults == 0 or not subset(w, id, try describe(w, faults)) then
             try report(w, 329, task.routine, key, false, false)
         end if
         try condition(w, child(w, key, 2), key)
@@ -346,6 +348,8 @@ owes: (w: table, key: usize, result: usize) -> (pending: bool) ! syntax.no_room 
         end if
     elsif item.kind == syntax.k_assignment then
         pending = w.meanings[child(w, key, 1) - 1].bound <> w.meanings[result - 1].declared
+    elsif item.kind == syntax.k_fail_statement then
+        pending = child(w, key, 2) <> 0
     elsif item.kind == syntax.k_return_statement then
         try report(w, 302, key, result, true, true)
         pending = child(w, key, 1) <> 0
@@ -440,6 +444,9 @@ end scalar_image
 public program: (w: table, files: usize, owners: []modules.file) -> none ! syntax.no_room | unsupported =
     try declarations(w, files)
     roots(w, owners)
+    prior: usize = w.count[0]
+    try validate_families(w)
+    return when w.count[0] <> prior
     try collect(w, 0)
     w.count[registered] = 1
     mut cursor: usize = w.count[nodes] + 1
