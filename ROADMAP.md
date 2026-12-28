@@ -5619,7 +5619,7 @@ emission. Ada still runs the production pipeline.
 
 ### R37.310 — Distinct scalar transport and general rewriting
 
-Status: active
+Status: complete
 Depends on: R37.31
 
 Port general IR compaction and insertion, then the pipeline's first
@@ -5630,6 +5630,14 @@ R37.318. Carry opt-in decisions and bailouts through each pass.
 Exit evidence: compare verified units, calling conventions and behaviour
 against Ada at every objective. Exercise address escapes, foreign and
 erased signatures, fallible results and short scratch space.
+
+Done: The [transport comparison](roadmap/inputs/backends.md#distinct-scalar-transport)
+matched Ada on 616 verified units and 34 refusals across both widths.
+All 12 evaluated returns agreed with machine code. Generic callbacks
+now use their caller's substitutions and source aliases keep their
+homes. The verifier checks the new parameter and result slots. Insertion
+and compaction controls cover unreachable assembly, invalid operands
+and short scratch. Production compilation still uses Ada.
 
 ### R37.311 — Specialization and its analyses
 

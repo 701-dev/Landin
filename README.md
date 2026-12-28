@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.310 — Distinct scalar transport and general rewriting.**
+**Next roadmap item: R37.311 — Specialization and its analyses (planned).**
 
 ## Questions, bugs and ideas
 
