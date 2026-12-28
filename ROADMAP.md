@@ -5411,7 +5411,9 @@ starting inference on an unfinished array declaration. Both checkers
 reject runtime locals and field copies as counts before lowering.
 A narrow initializer still checks each intermediate. Rooted checks
 now include unused module initializers even in imports, while only
-reached routines need body checks.
+reached routines need body checks. The comparisons cover element-wise
+array arithmetic, aggregate comparisons and the length of an array
+field that previously stopped the declaration probe.
 
 ### R37.25 — Generic instances and evidence
 
