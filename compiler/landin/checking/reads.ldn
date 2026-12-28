@@ -52,22 +52,16 @@ end initialized
 consumed: (w: table, state: usize, part: usize) -> (site: usize) =
     mut i: usize = state
     site = 0
-    --  Reading an unknown index may select any consumed element.
     mut path: usize = part
     root: usize = place_root(w, part)
     if root <> 0 and w.rows[root].sink_subject <> 0 then
         path = w.rows[root].sink_subject
     end if
-    mut p: usize = path
-    while path_parent(w, p) <> 0 do
-        if w.store.items[p - 1].kind == syntax.k_element_index and w.store.items[child(w, p, 2) - 1].kind <> syntax.k_integer_literal then
-            path = path_parent(w, p)
-        end if
-        p = path_parent(w, p)
-    end while
+    --  An unknown index can match any index at its own step. The other
+    --  steps, including known indices after it, still constrain overlap.
     while i > 1 do
         f: fact = w.facts[i]
-        if f.tag == spent and overlaps(w, f.place, path) then
+        if f.tag == spent and (covers_matching_path(w, f.place, path, true) or covers_matching_path(w, path, f.place, true)) then
             site = f.site
             return
         end if
@@ -94,7 +88,7 @@ read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
     subject: usize = assignment_subject(w, part)
     site: usize = consumed(w, e.state, part)
     if site <> 0 then
-        try flow_report(w, 302, subject, site, false)
+        try flow_report(w, 302, part, site, false)
     elsif not initialized(w, e.state, subject, w.rows[subject].typed) then
         try flow_report(w, 302, subject, root, true)
     end if

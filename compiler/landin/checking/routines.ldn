@@ -399,18 +399,27 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         mut permission: usize = 0
         mut id: usize = 0
         if high == 0 then
+            prior: usize = w.count[0]
             sequence: usize = try expression(w, low, 0, key)
-            fail unsupported when sequence == 0 or sequence >= lenof w.rows
-            source: row = w.rows[sequence]
-            if source.kind == fixed_array then
-                permission = writable_place(w, low)
-            elsif source.kind == slice and source.view == 0 then
-                permission = source.writable
+            if sequence == 0 then
+                --  Keep a refused operand's diagnostic. The binder has
+                --  no type to use while checking the rest of the body.
+                held: row = w.rows[low]
+                missing: bool = w.rows[held.typed].kind == 3 or held.diverges <> 0
+                fail unsupported when not missing and w.count[0] == prior and held.invalid == 0
             else
-                fail unsupported
+                fail unsupported when sequence >= lenof w.rows
+                source: row = w.rows[sequence]
+                if source.kind == fixed_array then
+                    permission = writable_place(w, low)
+                elsif source.kind == slice and source.view == 0 then
+                    permission = source.writable
+                else
+                    fail unsupported
+                end if
+                id = source.element
+                fail unsupported when id == 0 or id >= lenof w.rows
             end if
-            id = source.element
-            fail unsupported when id == 0 or id >= lenof w.rows
         else
             mut context: usize = try hint(w, low)
             if context == 0 then
@@ -429,7 +438,10 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         r.writable = permission
         w.rows[binder] = r
         if index <> 0 then
-            ordinal: usize = scalar_type(w, index, 16)
+            mut ordinal: usize = 0
+            if id <> 0 then
+                ordinal = scalar_type(w, index, 16)
+            end if
             mut counter: row = w.rows[index]
             counter.identity = ordinal
             counter.inferring = 2
