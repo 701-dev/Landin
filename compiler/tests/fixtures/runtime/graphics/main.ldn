@@ -164,9 +164,9 @@ compare: (area: graphics.box, cut: graphics.box, w: i32, colour: u32) -> (ok: bo
     mut slow := fast
     graphics.replay(path[0..<n + 1], "", slow, 5, 4, 24, 0) else begin return end
     if w < 0 then
-        graphics.fill_rect(fast, 5, 4, 24, area, cut, colour) else begin return end
+        graphics.fill_rect(fast, 5, 4, 24, area, cut, colour) else (problem) _ = problem return end
     else
-        graphics.stroke_rect(fast, 5, 4, 24, area, cut, u32(w), colour) else begin return end
+        graphics.stroke_rect(fast, 5, 4, 24, area, cut, u32(w), colour) else (problem) _ = problem return end
     end if
     for i in usize(0)..<96 do
         return when fast[i] <> slow[i]
