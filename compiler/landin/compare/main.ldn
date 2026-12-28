@@ -8,7 +8,7 @@
 --  Tags 65526 and 65525 check declarations on those targets.
 --  Tags 65524 and 65523 check expressions in rooted projects.
 --  Tags 65522 and 65521 compare instances and their evidence.
---  Tags 65520 and 65519 compare scalar lowering.
+--  Tags 65520 and 65519 compare lowering.
 import compiler/landin/diagnostics
 import compiler/landin/syntax
 import compiler/landin/sources

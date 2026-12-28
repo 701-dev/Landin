@@ -395,7 +395,7 @@ check_flows: (w: table) -> none ! syntax.no_room =
     mut job: usize = 1
     while job <= w.count[jobs] do
         routine: usize = w.work[job].routine
-        if routine <> 0 and w.store.items[routine - 1].kind == syntax.k_function_declaration and w.rows[routine].invalid == 0 and child(w, routine, 3) <> 0 then
+        if routine <> 0 and w.store.items[routine - 1].kind == syntax.k_function_declaration and w.store.items[routine - 1].external == 0 and w.rows[routine].invalid == 0 and child(w, routine, 3) <> 0 then
             w.count[active_view] = job
             try exchange(w, job)
             mut cursor: fact = zeroed

@@ -569,7 +569,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             try report(w, 301, part, key, false, false)
             return
         end if
-        index_type: usize = scalar_type(w, key, 16)
+        index_type: usize = try persist(w, w.rows[scalar_type(w, key, 16)])
         _ = try expression(w, child(w, key, 2), index_type, part)
         _ = try expression(w, child(w, key, 3), index_type, part)
         mut r: row = w.rows[key]

@@ -1,0 +1,166 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+--  A direct name, a function value and an evidence entry all use
+--  the same written argument order and the same two return channels.
+invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    n: syntax.node = checking.node(w, key)
+    head_key: usize = checking.child(w, key, 1)
+    job: usize = b.code.items[b.id - 1].job
+    edge: checking.selection = inst_edge(w, job, key)
+    dispatch: checking.selection = inst_edge(w, job, head_key)
+    decl: usize = w.rows[key].destination
+    mut target: usize = 0
+    mut routine_key: usize = 0
+    mut kind: usize = sh_carrier(type_at(w, key))
+    mut diverges: usize = w.rows[key].diverges
+    mut faults: usize = w.work[edge.target].errors
+    mut sig: usize = 0
+    mut hidden: usize = 0
+    mut offset: usize = 0
+    value = 0
+    if dispatch.entry <> 0 then
+        if dispatch.dynamic <> 0 and dispatch.evidence == 0 then
+            _ = try put(b, key, halt, no_type, 0, [])
+            return
+        end if
+        routine_key = try inst_operation(b, dispatch)
+        if dispatch.dynamic <> 0 and dispatch.erased == 0 then
+            offset = 1
+        end if
+    elsif decl <> 0 and w.declarations[decl - 1].sort == 0 then
+        routine_key = checking.declared(w, decl)
+        target = b.code.symbols[decl - 1]
+        if target == 0 then
+            target = try inst_target(b.code, edge.target)
+        end if
+        row: item = b.code.items[target - 1]
+        kind = row.kind
+        diverges = row.diverges
+        faults = row.faults
+        hidden = row.hidden
+    else
+        sig = try ops_signature(w, key)
+        routine_key = checking.signature_node(w, sig)
+    end if
+    if kind < 6 or inst_stored(kind) then
+        kind = 3
+    end if
+    pair: error_slots = try prepare_errors(b, key, faults)
+    mut saved: usize = 0
+    mut receiver: usize = 0
+    if dispatch.entry <> 0 then
+        if offset <> 0 then
+            self: usize = checking.child(w, head_key, 1)
+            shape: usize = w.rows[self].typed
+            receiver = try sh_slot(b, key, 0, shape, false)
+            try sh_into(b, self, scope, shape, sh_root(sh_frame, receiver))
+        elsif dispatch.dynamic == 0 then
+            saved = try inst_callee(b, key, dispatch)
+        end if
+    elsif target == 0 then
+        saved = try ops_capture(b, key, scope, sig)
+    end if
+    return when current(b) == 0
+    mut args: [258]usize = zeroed
+    mut count: usize = 0
+    mut i: usize = 2
+    while i <= n.slots do
+        raw: usize = checking.child(w, key, i)
+        if n.kind <> syntax.k_labeled_application or w.meanings[raw - 1].role < 2 then
+            inc count
+        end if
+        inc i
+    end while
+    mut start: usize = 0
+    if target == 0 then
+        start = 1
+    end if
+    first: usize = start + hidden
+    mut base: usize = first
+    if into.root <> 0 then
+        inc base
+    end if
+    past: usize = base + offset + count
+    fail syntax.no_room when past > lenof args
+    mut actuals: [258]usize = zeroed
+    mut modes: [258]usize = zeroed
+    mut written: usize = 0
+    mut pointer_self: bool = false
+    i = 2
+    while i <= n.slots do
+        raw: usize = checking.child(w, key, i)
+        if n.kind <> syntax.k_labeled_application or w.meanings[raw - 1].role < 2 then
+            inc written
+            mut pos: usize = written + offset
+            mut arg: usize = raw
+            if w.store.items[raw - 1].kind == syntax.k_call_argument then
+                if dispatch.entry <> 0 then
+                    pos = try inst_position(w, routine_key, raw, written, offset)
+                else
+                    pos = w.meanings[raw - 1].position
+                end if
+                arg = checking.child(w, raw, 1)
+            end if
+            fail unsupported when pos <= offset or pos > count + offset
+            index: usize = base + pos - 1
+            fail unsupported when actuals[index] <> 0
+            actuals[index] = arg
+            formal: usize = checking.runtime_part(w, routine_key, pos)
+            shape: usize = w.rows[arg].typed
+            held: usize = w.rows[shape].kind
+            if pos == 1 then
+                pointer_self = held == checking.pointer
+            end if
+            if formal <> 0 and w.store.items[formal - 1].convention == 1 then
+                p: sh_place = try sh_reach(b, arg, scope)
+                return when current(b) == 0
+                args[index] = try sh_emit(b, arg, 6, 16, p, 0, shape, [])
+            elsif sh_stored(held) then
+                p: sh_place = try sh_reach(b, arg, scope)
+                return when current(b) == 0
+                args[index] = try sh_emit(b, arg, 5, 16, p, 0, shape, [])
+            else
+                args[index] = try expression(b, arg, scope)
+                return when current(b) == 0
+                if formal == 0 and w.store.items[routine_key - 1].variadic <> 0 then
+                    args[index] = try ops_promote(b, arg, args[index])
+                end if
+            end if
+            if written < count then
+                carrier: usize = b.code.values[b.code.items[b.id - 1].value_base + args[index] - 1].kind
+                args[index] = try save(b, arg, carrier, args[index])
+                modes[index] = 1
+            end if
+        end if
+        inc i
+    end while
+    i = base + offset
+    while i < past do
+        if modes[i] <> 0 then
+            args[i] = try reload(b, key, args[i])
+        end if
+        inc i
+    end while
+    if into.root <> 0 then
+        args[start] = try sh_emit(b, key, 5, 16, into, 0, 0, [])
+        inc start
+    end if
+    if hidden <> 0 then
+        _ = try inst_arguments(b, key, edge.target, args[0..<258], start)
+    end if
+    mut op: usize = call
+    mut payload: usize = target
+    if target == 0 then
+        op = 67
+        payload = sig
+        if dispatch.dynamic <> 0 then
+            args[0] = try inst_dispatch(b, key, dispatch, receiver, pointer_self, args[0..<258], base)
+        else
+            args[0] = try reload(b, key, saved)
+        end if
+    end if
+    made: usize = try emit(b, site(w, key), op, kind, u128(payload), pair.failure, args[0..<past])
+    value = try after_call(b, key, scope, made, pair, diverges, into.root)
+end invoke

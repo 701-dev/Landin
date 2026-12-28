@@ -19,8 +19,25 @@ show_instruction: (t: lowering.table, v: lowering.instruction) -> none =
     if op == lowering.number or op == lowering.branch then
         wide_number(v.payload)
         number(v.extra)
-    elsif op == lowering.truth or op == lowering.load or op == lowering.store or op == lowering.read_datum or op == lowering.write_datum or op == lowering.call or op == lowering.jump or op == lowering.size or op == lowering.alignment then
+    elsif op == 5 or op == 6 or (op >= 18 and op <= 29) then
+        if op == 22 or op == 23 then
+            show_storage(t, v.from_mode, v.from_root, v.from_base, v.from_path)
+        end if
+        show_storage(t, v.mode, v.root, v.base, v.path)
+        if op == 20 or op == 21 then
+            number(0)
+        elsif op == 25 then
+            wide_number(v.payload)
+        end if
+    elsif op == 63 or op == 65 then
         wide_number(v.payload)
+        number(v.extra)
+    elsif op == 2 or op == 60 or op == 62 or op == lowering.truth or op == lowering.load or op == lowering.store or op == lowering.read_datum or op == lowering.write_datum or op == lowering.call or op == lowering.jump or op == lowering.size or op == lowering.alignment then
+        wide_number(v.payload)
+    end if
+    if (op == 66 or op == 67) and v.extra <> 0 then
+        number(0)
+        number(v.extra)
     end if
     mut i: usize = 0
     while i < v.count do
@@ -30,19 +47,30 @@ show_instruction: (t: lowering.table, v: lowering.instruction) -> none =
     location(v.source, v.first, v.limit)
 end show_instruction
 
-show_unit: (t: lowering.table) -> none ! bad_input =
+show_unit: (w: checking.table, t: lowering.table) -> none ! bad_input =
     mut i: usize = 0
     while i < t.used[lowering.entries] do
         r: lowering.item = t.items[i]
-        fail bad_input when t.symbols[r.declaration - 1] <> i + 1
+        fail bad_input when r.declaration <> 0 and t.symbols[r.declaration - 1] <> i + 1
         number(1)
         number(r.declaration)
         number(r.datum)
         number(r.kind)
         number(r.parameters)
         number(r.result)
-        number(r.diverges)
+        if r.faults == 0 then
+            number(r.diverges)
+        else
+            number(0)
+        end if
         number(r.bool_image)
+        if r.foreign <> 0 or r.c_abi <> 0 then
+            number(r.foreign)
+            number(r.c_abi)
+        end if
+        if r.template <> 0 then
+            number(r.template)
+        end if
         location(r.source, r.first, r.limit)
         mut j: usize = 0
         while j < r.slots do
@@ -50,6 +78,13 @@ show_unit: (t: lowering.table) -> none ! bad_input =
             number(2)
             number(s.declaration)
             number(s.kind)
+            if s.address <> 0 then
+                number(1)
+            elsif s.kind == checking.fixed_array then
+                array_shape(w, s.shape)
+            elsif s.kind == checking.nominal then
+                try fields(w, s.shape)
+            end if
             location(s.source, s.first, s.limit)
             inc j
         end while
@@ -91,11 +126,17 @@ show_code: (w: checking.table) -> none ! bad_input =
     mut symbols: [4096]usize = zeroed
     mut locals: [4096]usize = zeroed
     mut rests: [4096]usize = zeroed
-    mut used: [11]usize = zeroed
-    t: lowering.table = (items: items[0..<512], slots: slots[0..<2048], blocks: blocks[0..<2048], values: values[0..<8192], operands: operands[0..<8192], symbols: symbols[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], used: used[0..<11])
+    mut paths: [8192]lowering.sh_step = zeroed
+    mut cleanups: [4096]lowering.cleanup_entry = zeroed
+    mut witnesses: [257]lowering.witness = zeroed
+    mut live_jobs: [257]usize = zeroed
+    mut providers: [4097]usize = zeroed
+    mut assembly: [1024]lowering.ops_operand = zeroed
+    mut used: [32]usize = zeroed
+    t: lowering.table = (items: items[0..<512], slots: slots[0..<2048], blocks: blocks[0..<2048], values: values[0..<8192], operands: operands[0..<8192], symbols: symbols[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<8192], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
     ok: usize = attempt_code(w, t) else 0
     fail bad_input when ok == 0 or used[3] == 0
-    try show_unit(t)
+    try show_unit(w, t)
     a: usize = used[0]
     s: usize = used[1]
     p: usize = used[2]
@@ -103,10 +144,78 @@ show_code: (w: checking.table) -> none ! bad_input =
     o: usize = used[4]
     mut stop: usize = v - 1
     while stop <= v do
-        exact: lowering.table = (items: items[0..<a], slots: slots[0..<s], blocks: blocks[0..<p], values: values[0..<stop], operands: operands[0..<o], symbols: symbols[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], used: used[0..<11])
+        exact: lowering.table = (items: items[0..<a], slots: slots[0..<s], blocks: blocks[0..<p], values: values[0..<stop], operands: operands[0..<o], symbols: symbols[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<8192], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
         built: usize = attempt_code(w, exact) else 0
         fail bad_input when (built == 1) <> (stop == v)
         inc stop
     end while
-    try show_unit(t)
+    try show_unit(w, t)
 end show_code
+
+path_steps: (t: lowering.table, path: usize) -> none =
+    if path == 0 then
+        return
+    end if
+    step: lowering.sh_step = t.paths[path - 1]
+    path_steps(t, step.previous)
+    number(step.field)
+    number(step.variant)
+end path_steps
+
+show_storage: (t: lowering.table, mode: usize, root: usize, base: usize, path: usize) -> none =
+    number(mode)
+    number(root)
+    number(base)
+    mut depth: usize = 0
+    mut p: usize = path
+    while p <> 0 do
+        inc depth
+        p = t.paths[p - 1].previous
+    end while
+    number(depth)
+    path_steps(t, path)
+end show_storage
+
+array_shape: (w: checking.table, id: usize) -> none =
+    r: checking.row = w.rows[id]
+    if r.kind == checking.fixed_array then
+        held: usize = lowering.sh_carrier(w.rows[r.element].kind)
+        if held >= checking.nominal then
+            number(20)
+        else
+            number(held)
+        end if
+        wide_number(u128(r.length))
+    elsif r.kind == 10 or r.kind == 15 then
+        number(9)
+        number(2)
+    else
+        number(16)
+        number(2)
+    end if
+end array_shape
+
+fields: (w: checking.table, id: usize) -> none ! bad_input =
+    r: checking.row = w.rows[id]
+    fail bad_input when r.element == 0
+    n: usize = w.store.items[r.element - 1].slots
+    number(n)
+    mut i: usize = 1
+    while i <= n do
+        part: usize = checking.signature_part(w, id, checking.child(w, r.element, i))
+        held: usize = lowering.sh_carrier(w.rows[part].kind)
+        if held == checking.fixed_array then
+            number(1)
+            array_shape(w, part)
+        elsif held == checking.nominal then
+            number(2)
+            number(20)
+            number(w.store.items[w.rows[part].element - 1].slots)
+        else
+            number(0)
+            number(held)
+            number(1)
+        end if
+        inc i
+    end while
+end fields

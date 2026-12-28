@@ -1,0 +1,461 @@
+import compiler/landin/checking
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/text/scanning
+
+--  A signature is the checked descriptor, including substitutions.
+--  Use its syntax node only for the shape of the argument list.
+ops_carrier: (kind: usize) -> (held: usize) =
+    held = kind
+    if kind == checking.callable or kind == checking.pointer then
+        held = 16
+    elsif kind == checking.atoms then
+        held = 8
+    elsif kind == checking.nominal or kind == checking.fixed_array or kind == checking.slice or kind == 26 or kind == 0 then
+        held = 3
+    end if
+end ops_carrier
+
+ops_word: (w: checking.table, key: usize) -> (text: []u8 from w) =
+    text = scanning.spelling(w.names, w.store.items[key - 1].name) else []
+end ops_word
+
+--  Pass a decoded, interned explicit symbol, or zero when absent.
+ops_link: (w: checking.table, key: usize, initial: item, explicit: usize, hosted_main: bool) -> (made: item) ! unsupported =
+    n: syntax.node = checking.node(w, key)
+    made = initial
+    fail unsupported when n.symbol <> 0 and explicit == 0
+    made.foreign = n.external
+    made.c_abi = n.c_abi
+    made.link_name = explicit
+    if explicit == 0 and (n.external <> 0 or (n.c_abi <> 0 and n.exported <> 0)) then
+        made.link_name = n.name
+    end if
+    if hosted_main and made.link_name <> 0 then
+        spelling: []u8 = ops_word(w, key)
+        if modules.same(spelling, "main") then
+            made.link_name = 0
+        end if
+    end if
+    if n.kind == syntax.k_function_declaration then
+        if made.link_name <> 0 or (n.exported <> 0 and n.machine <> 0) then
+            made.exposed = 1
+        end if
+        if made.foreign <> 0 then
+            made.result = 0
+        end if
+    end if
+end ops_link
+
+ops_function: (b: builder, key: usize, target: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    fail unsupported when target == 0 or target > b.code.used[entries] or b.code.items[target - 1].datum <> 0
+    value = try put(b, key, 60, 16, target, [])
+end ops_function
+
+--  Static function images name the final routine even through an alias.
+ops_image: (b: builder, key: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    mut init: usize = checking.child(b.w, key, 2)
+    mut remaining: usize = b.code.used[entries]
+    value = 0
+    while remaining > 0 do
+        fail unsupported when init == 0
+        decl: usize = b.w.meanings[init - 1].bound
+        fail unsupported when decl == 0
+        target: usize = b.code.symbols[decl - 1]
+        fail unsupported when target == 0
+        if b.code.items[target - 1].datum == 0 then
+            value = try ops_function(b, key, target)
+            return
+        end if
+        init = checking.child(b.w, checking.declared(b.w, decl), 2)
+        dec remaining
+    end while
+    fail unsupported
+end ops_image
+
+ops_guard: (b: builder, key: usize, arg: usize, kind: usize, low: u128, high: u128) -> (value: usize) ! syntax.no_room | unsupported =
+    value = try emit(b, site(b.w, key), 11, kind, low, 1, [arg])
+    pos: usize = b.code.used[values] - 1
+    mut ins: instruction = b.code.values[pos]
+    ins.upper = high
+    ins.loose = 0
+    b.code.values[pos] = ins
+end ops_guard
+
+ops_code_head: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = false
+    n: syntax.node = checking.node(w, key)
+    return when n.kind <> syntax.k_call or n.slots <> 2 or type_at(w, key) <> checking.callable
+    head: usize = checking.child(w, key, 1)
+    k: usize = w.store.items[head - 1].kind
+    decl: usize = w.meanings[head - 1].bound
+    yes = k >= syntax.k_error_type and k <= syntax.k_function_type
+    if decl <> 0 then
+        sort: usize = w.declarations[decl - 1].sort
+        yes = yes or sort == 2 or (k == syntax.k_name_reference and sort == 6)
+    end if
+end ops_code_head
+
+ops_code_address: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    value = 0
+    raw: usize = try expression(b, checking.child(b.w, key, 2), scope)
+    return when current(b) == 0
+    high: u128 = (u128(1) << u128(b.w.target.bits)) - 1
+    checked: usize = try ops_guard(b, key, raw, 16, 1, high)
+    value = try put(b, key, 61, 16, b.w.rows[key].typed, [checked])
+end ops_code_address
+
+--  A named callback used as the head of a call need not itself have
+--  been visited as an expression by checking.application.
+ops_signature: (w: checking.table, key: usize) -> (sig: usize) ! unsupported =
+    head: usize = checking.child(w, key, 1)
+    sig = w.rows[head].typed
+    decl: usize = w.meanings[head - 1].bound
+    if sig == 0 and decl <> 0 then
+        sig = w.rows[checking.declared(w, decl)].identity
+    end if
+    fail unsupported when sig == 0 or w.rows[sig].kind <> checking.callable
+end ops_signature
+
+ops_slot_signature: (b: builder, id: usize, sig: usize) -> none =
+    pos: usize = b.code.items[b.id - 1].slot_base + id - 1
+    mut cell: slot = b.code.slots[pos]
+    cell.signature = sig
+    b.code.slots[pos] = cell
+end ops_slot_signature
+
+--  After allocating error and success slots, before the first actual.
+ops_capture: (b: builder, key: usize, scope: usize, sig: usize) -> (saved: usize) ! syntax.no_room | unsupported =
+    saved = try allocate(b, key, 0, 16)
+    ops_slot_signature(b, saved, sig)
+    head: usize = checking.child(b.w, key, 1)
+    fn: usize = try expression(b, head, scope)
+    return when current(b) == 0
+    _ = try put(b, key, store, no_type, saved, [fn])
+end ops_capture
+
+ops_promote: (b: builder, arg: usize, actual: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    value = actual
+    kind: usize = type_at(b.w, arg)
+    if kind == 6 or kind == 7 or kind == 11 or kind == 12 or kind == 20 then
+        value = try put(b, arg, conversion, 13, 0, [actual])
+    elsif kind == 18 then
+        value = try put(b, arg, conversion, 19, 0, [actual])
+    end if
+end ops_promote
+
+--  Memory operations use Landin.Memory.Operation positions. The
+--  remaining builtins use their IR opcode. Zero means an ordinary call.
+ops_builtin: (w: checking.table, key: usize) -> (op: usize) =
+    op = 0
+    head: usize = checking.child(w, key, 1)
+    return when w.store.items[head - 1].kind <> syntax.k_member_selection
+    base: usize = checking.child(w, head, 1)
+    return when w.store.items[base - 1].kind <> syntax.k_name_reference
+    name: []u8 = ops_word(w, head)
+    plain: bool = w.store.items[key - 1].kind == syntax.k_call
+    if modules.same(ops_word(w, base), "assembler") then
+        if modules.same(name, "block") then
+            if plain then
+                op = 68
+            end if
+        end if
+        return
+    end if
+    compiler_base: bool = modules.same(ops_word(w, base), "compiler")
+    return when not compiler_base
+    if modules.same(name, "unreachable") then
+        op = 80
+    elsif not plain then
+        return
+    elsif modules.same(name, "atomic_load") then
+        op = 1
+    elsif modules.same(name, "atomic_store") then
+        op = 2
+    elsif modules.same(name, "atomic_exchange") then
+        op = 3
+    elsif modules.same(name, "atomic_add") then
+        op = 4
+    elsif modules.same(name, "atomic_compare_exchange") then
+        op = 5
+    elsif modules.among(name, "volatile_load register_read") then
+        op = 6
+    elsif modules.among(name, "volatile_store register_write") then
+        op = 7
+    elsif modules.same(name, "compiler_barrier") then
+        op = 8
+    elsif modules.same(name, "thread_fence") then
+        op = 9
+    elsif modules.same(name, "device_barrier") then
+        op = 10
+    elsif modules.same(name, "completion_barrier") then
+        op = 11
+    elsif modules.same(name, "stack_prepare") then
+        op = 12
+    elsif modules.same(name, "stack_switch") then
+        op = 13
+    elsif modules.same(name, "square_root") then
+        op = 36
+    elsif modules.among(name, "widen_half narrow_half") then
+        op = 37
+    elsif modules.same(name, "fused_multiply_add") then
+        op = 74
+    end if
+end ops_builtin
+
+ops_float: (b: builder, key: usize, scope: usize, op: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    value = 0
+    kind: usize = type_at(b.w, key)
+    fail unsupported when kind == checking.fixed_array
+    mut count: usize = 1
+    if op == 74 then
+        count = 3
+    end if
+    fail unsupported when b.w.store.items[key - 1].slots <> count + 1
+    mut args: [3]usize = zeroed
+    mut i: usize = 0
+    while i < count do
+        args[i] = try expression(b, checking.child(b.w, key, i + 2), scope)
+        return when current(b) == 0
+        inc i
+    end while
+    value = try put(b, key, op, kind, 0, args[0..<count])
+end ops_float
+
+ops_order: (w: checking.table, key: usize) -> (order: usize) ! unsupported =
+    name: []u8 = ops_word(w, key)
+    if modules.same(name, "relaxed") then
+        order = 1
+    elsif modules.same(name, "acquire") then
+        order = 2
+    elsif modules.same(name, "release") then
+        order = 3
+    elsif modules.same(name, "acq_rel") then
+        order = 4
+    elsif modules.same(name, "seq_cst") then
+        order = 5
+    else
+        fail unsupported
+    end if
+end ops_order
+
+ops_register: (b: builder, key: usize, scope: usize, kind: usize, written: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    policy: []u8 = ops_word(w, checking.child(w, key, 5))
+    mask: usize = try expression(b, checking.child(w, key, 6), scope)
+    return when current(b) == 0
+    return when modules.same(policy, "preserve")
+    mut tested: usize = 0
+    mut required: u128 = 0
+    if modules.same(policy, "write_zero") then
+        inverse: usize = try put(b, key, 34, kind, 0, [mask])
+        tested = try put(b, key, 48, kind, 0, [written, inverse])
+    else
+        tested = try put(b, key, 50, kind, 0, [written, mask])
+        mut width: usize = w.target.bits
+        if kind >= 6 and kind <= 9 then
+            width = usize(8) << (kind - 6)
+        elsif kind >= 11 and kind <= 14 then
+            width = usize(8) << (kind - 11)
+        else
+            fail unsupported when kind <> 16 and kind <> 17
+        end if
+        required = (u128(1) << u128(width)) - 1
+    end if
+    _ = try ops_guard(b, key, tested, kind, required, required)
+end ops_register
+
+--  Only stack_prepare receives a pre-evaluated first argument, the
+--  two values from Lower_Slice. Neither ordering nor policy is a value.
+ops_memory: (b: builder, key: usize, scope: usize, op: usize, base: usize, length: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    value = 0
+    fail unsupported when op == 0 or op > 13
+    mut count: usize = 0
+    if op == 1 or op == 6 then
+        count = 1
+    elsif op == 5 then
+        count = 3
+    elsif op == 12 then
+        count = 4
+    elsif op < 5 or op == 7 or op == 13 then
+        count = 2
+    end if
+    mut args: [4]usize = zeroed
+    mut i: usize = 0
+    mut pos: usize = 2
+    mut kind: usize = 6
+    if op >= 12 then
+        kind = 16
+        if op == 12 then
+            return when current(b) == 0
+            args[0] = try save(b, key, 16, base)
+            args[1] = try save(b, key, 16, length)
+            i = 2
+            pos = 3
+        end if
+    elsif count > 0 then
+        ref: usize = w.rows[checking.child(w, key, 2)].typed
+        fail unsupported when w.rows[ref].kind <> checking.pointer
+        kind = w.rows[w.rows[ref].element].kind
+        fail unsupported when kind < 6 or kind > 20
+    end if
+    while i < count do
+        arg: usize = checking.child(w, key, pos)
+        actual: usize = try expression(b, arg, scope)
+        return when current(b) == 0
+        mut held: usize = 16
+        if op < 12 then
+            held = ops_carrier(type_at(w, arg))
+        end if
+        args[i] = try save(b, key, held, actual)
+        if op >= 12 and type_at(w, arg) == checking.callable then
+            ops_slot_signature(b, args[i], w.rows[arg].typed)
+        end if
+        inc pos
+        inc i
+    end while
+    i = 0
+    while i < count do
+        args[i] = try reload(b, key, args[i])
+        inc i
+    end while
+    mut success: usize = 0
+    mut failure: usize = 0
+    if op <= 5 or op == 9 then
+        success = try ops_order(w, checking.child(w, key, pos))
+        if op == 5 then
+            failure = try ops_order(w, checking.child(w, key, pos + 1))
+        end if
+    end if
+    if modules.same(ops_word(w, checking.child(w, key, 1)), "register_write") then
+        try ops_register(b, key, scope, kind, args[1])
+        return when current(b) == 0
+    end if
+    mut result: usize = no_type
+    if op == 1 or (op >= 3 and op <= 6) or op == 12 then
+        result = kind
+    end if
+    extra: usize = kind + 256 * success + 65536 * failure
+    value = try emit(b, site(w, key), 13, result, u128(op), extra, args[0..<count])
+end ops_memory
+
+public ops_operand: type = struct
+    direction: usize
+    name: usize
+    register: usize
+    kind: usize
+    output: usize
+end ops_operand
+
+--  Decode the literal first. Keep LF even on comment-only lines.
+--  Marker 47 denotes the two-byte Arm64 marker.
+ops_assembly_text: (w: checking.table, data: []mut u8) -> (name: usize) ! syntax.no_room | unsupported =
+    arch: []u8 = scanning.spelling(w.names, w.target.arch) else []
+    mut marker: u8 = 35
+    if modules.same(arch, "arm64") then
+        marker = 47
+    elsif modules.same(arch, "cortex_m0") then
+        marker = 64
+    elsif modules.same(arch, "wasm32") then
+        marker = 0
+    else
+        supported: bool = modules.among(arch, "x86_64 rv32 rv64 xtensa")
+        fail unsupported when not supported
+    end if
+    mut i: usize = 0
+    mut out_at: usize = 0
+    while i < lenof data do
+        if marker <> 0 and data[i] == marker and (marker <> 47 or (i + 1 < lenof data and data[i + 1] == marker)) then
+            while out_at > 0 and data[out_at - 1] == 32 do
+                dec out_at
+            end while
+            while i < lenof data and data[i] <> 10 do
+                inc i
+            end while
+        end if
+        if i < lenof data then
+            data[out_at] = data[i]
+            inc out_at
+            inc i
+        end if
+    end while
+    name = scanning.intern(w.names, data[0..<out_at]) else 0
+    fail syntax.no_room when name == 0
+end ops_assembly_text
+
+ops_assembly: (b: builder, key: usize, scope: usize, destination: usize, text: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    value = 0
+    w: checking.table = b.w
+    t: table = b.code
+    count: usize = w.store.items[key - 1].slots - 2
+    mut saved: [256]usize = zeroed
+    mut args: [256]usize = zeroed
+    mut parts: [256]ops_operand = zeroed
+    fail syntax.no_room when count > lenof saved
+    mut i: usize = 0
+    while i < count do
+        part: usize = checking.child(w, key, i + 3)
+        n: syntax.node = checking.node(w, part)
+        fail unsupported when n.kind <> syntax.k_assembly_operand
+        mut desc: ops_operand = zeroed
+        desc.direction = n.direction
+        desc.name = n.name
+        desc.kind = type_at(w, part)
+        if n.direction == 1 and n.name == 0 then
+            desc.direction = 3
+            desc.kind = no_type
+        end if
+        reg: usize = checking.child(w, part, 2)
+        classed: bool = modules.among(ops_word(w, reg), "general float")
+        if not classed then
+            desc.register = w.store.items[reg - 1].name
+        end if
+        if n.direction == 0 or n.direction == 2 then
+            actual: usize = try expression(b, checking.child(w, part, 3), scope)
+            return when current(b) == 0
+            saved[i] = try save(b, key, desc.kind, actual)
+        end if
+        if desc.direction == 1 or desc.direction == 2 then
+            desc.output = try allocate(b, key, 0, desc.kind)
+        end if
+        parts[i] = desc
+        inc i
+    end while
+    first: usize = t.used[25]
+    fail syntax.no_room when count > lenof t.assembly_parts - first
+    mut inputs: usize = 0
+    i = 0
+    while i < count do
+        t.assembly_parts[first + i] = parts[i]
+        if saved[i] <> 0 then
+            args[inputs] = try reload(b, key, saved[i])
+            inc inputs
+        end if
+        inc i
+    end while
+    t.used[25] = first + count
+    value = try emit(b, site(w, key), 68, no_type, u128(text), first, args[0..<inputs])
+    pos: usize = t.used[values] - 1
+    mut ins: instruction = t.values[pos]
+    ins.assembly_count = count
+    t.values[pos] = ins
+    mut outputs: usize = 0
+    aggregate: bool = type_at(w, key) == checking.nominal
+    i = 0
+    while i < count do
+        if parts[i].output <> 0 then
+            inc outputs
+            value = try reload(b, key, parts[i].output)
+            if aggregate then
+                fail unsupported when destination == 0
+                field: sh_place = try sh_child(b, sh_root(sh_frame, destination), outputs, false)
+                try sh_store(b, key, field, value, 0)
+            end if
+        end if
+        inc i
+    end while
+    if aggregate then
+        value = 0
+    end if
+end ops_assembly

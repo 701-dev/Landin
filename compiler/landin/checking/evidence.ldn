@@ -313,7 +313,7 @@ collect: (w: table, actual: usize) -> none ! syntax.no_room | unsupported =
     end if
 end collect
 
-find_table: (w: table, index: usize, id: usize) -> (found: usize) =
+public find_table: (w: table, index: usize, id: usize) -> (found: usize) =
     found = 0
     mut i: usize = 1
     while i <= w.count[tables] do

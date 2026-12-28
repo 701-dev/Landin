@@ -1,0 +1,285 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+public atom_op: usize = 2
+failure_test: usize = 59
+fail_op: usize = 79
+cleanup_count: usize = 11
+loop_base: usize = 12
+
+public cleanup_entry: type = struct
+    key: usize
+    scope: usize
+    depth: usize
+    disabled: usize
+end cleanup_entry
+
+register_cleanup: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room =
+    t: table = b.code
+    n: usize = t.used[cleanup_count]
+    fail syntax.no_room when n >= lenof t.cleanups
+    action: cleanup_entry = (key: key, scope: scope, depth: t.used[region], disabled: 0)
+    t.cleanups[n] = action
+    t.used[cleanup_count] = n + 1
+end register_cleanup
+
+--  Each edge links only the entries it disabled. A return inside an
+--  argument skips them, but a nested failure can still see skipped undos.
+unwind: (b: builder, base: usize, failing: bool) -> none ! syntax.no_room | unsupported =
+    t: table = b.code
+    depth: usize = t.used[region]
+    mut i: usize = t.used[cleanup_count]
+    mut chain: usize = 0
+    while i > base and current(b) <> 0 do
+        dec i
+        mut action: cleanup_entry = t.cleanups[i]
+        if action.disabled == 0 and (failing or b.w.store.items[action.key - 1].kind == syntax.k_defer_statement) then
+            action.disabled = chain + 1
+            chain = i + 1
+            t.cleanups[i] = action
+            t.used[region] = action.depth
+            operand: usize = checking.child(b.w, action.key, 1)
+            _ = try application(b, operand, action.scope)
+            t.used[region] = depth
+        end if
+    end while
+    while chain <> 0 do
+        pos: usize = chain - 1
+        mut restored: cleanup_entry = t.cleanups[pos]
+        chain = restored.disabled - 1
+        restored.disabled = 0
+        t.cleanups[pos] = restored
+    end while
+end unwind
+
+--  Keep the lexical frame around the tail store even when the tail
+--  itself transfers control. The caller opens the next sibling edge.
+statements: (b: builder, body: usize, destination: usize) -> none ! syntax.no_room | unsupported =
+    base: usize = b.code.used[cleanup_count]
+    try statement_list(b, body, destination)
+    try unwind(b, base, false)
+    b.code.used[cleanup_count] = base
+end statements
+
+propagate: (b: builder, key: usize, error: usize) -> none ! syntax.no_room | unsupported =
+    return when current(b) == 0
+    saved: usize = try save(b, key, 8, error)
+    try unwind(b, 0, true)
+    return when current(b) == 0
+    carried: usize = try reload(b, key, saved)
+    _ = try put(b, key, fail_op, no_type, 0, [carried])
+end propagate
+
+--  Called on the taken edge of transfer, after its optional guard.
+depart: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
+    n: syntax.node = checking.node(b.w, key)
+    if n.kind == syntax.k_fail_statement then
+        error: usize = try expression(b, checking.child(b.w, key, 1), scope)
+        try propagate(b, key, error)
+    elsif n.kind == syntax.k_return_statement then
+        try unwind(b, 0, false)
+        if current(b) <> 0 then
+            try finish(b, site(b.w, key))
+        end if
+    else
+        fail unsupported when n.name <> 0 or b.code.used[head] == 0
+        try unwind(b, b.code.used[loop_base], false)
+        return when current(b) == 0
+        mut target: usize = b.code.used[exit_block]
+        if n.kind == syntax.k_continue_statement then
+            target = b.code.used[head]
+        elsif target == 0 then
+            target = try fresh(b, b.code.used[loop_node], b.code.used[loop_scope])
+            b.code.used[exit_block] = target
+        end if
+        _ = try put(b, key, jump, no_type, target, [])
+    end if
+end depart
+
+--  The source atom has a declaration identity. Only the empty case
+--  of a pointer union becomes a numeric zero.
+atom_reference: (b: builder, key: usize, decl: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    if type_at(b.w, key) == checking.pointer then
+        value = try put(b, key, number, 16, 0, [])
+    else
+        value = try put(b, key, atom_op, 8, decl, [])
+    end if
+end atom_reference
+
+error_slots: type = struct
+    failure: usize
+    success: usize
+end error_slots
+
+--  Allocate these before the receiver, callee and written arguments.
+--  Stored results already have their own destination.
+prepare_errors: (b: builder, key: usize, faults: usize) -> (pair: error_slots) ! syntax.no_room | unsupported =
+    pair = zeroed
+    return when faults == 0
+    pair.failure = try allocate(b, key, 0, 8)
+    mut kind: usize = type_at(b.w, key)
+    if kind == checking.atoms then
+        kind = 8
+    elsif kind == checking.pointer or kind == checking.callable then
+        kind = 16
+    end if
+    if kind >= 6 and kind <= 20 and kind <> 10 and kind <> 15 then
+        pair.success = try allocate(b, key, 0, kind)
+    end if
+end prepare_errors
+
+--  The checked call owns both the call instruction and its failure
+--  test. The arm is tree-local. Its join and binder use the arm's site.
+recover: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    n: syntax.node = checking.node(b.w, key)
+    if n.kind == syntax.k_try_expression then
+        operand: usize = checking.child(b.w, key, 1)
+        fail unsupported when b.w.store.items[operand - 1].recovery <> 0
+        value = try application(b, operand, scope)
+    else
+        fail unsupported when n.recovery == 0
+        value = try application(b, key, scope)
+    end if
+end recover
+
+recover_body: (b: builder, key: usize, arm: usize, failure: usize, destination: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    if w.store.items[arm - 1].name <> 0 then
+        decl: usize = w.meanings[arm - 1].declared
+        fail unsupported when decl == 0
+        error: usize = try reload(b, key, failure)
+        mut id: usize = b.code.locals[decl - 1]
+        if id == 0 then
+            id = try allocate(b, arm, decl, 8)
+        end if
+        _ = try put(b, key, store, no_type, id, [error])
+    end if
+    body: usize = checking.child(w, arm, 1)
+    if w.store.items[body - 1].kind == syntax.k_block then
+        try statements(b, body, destination)
+    else
+        recovered: usize = try expression(b, body, w.meanings[arm - 1].opened)
+        if current(b) <> 0 and destination <> 0 then
+            _ = try put(b, key, store, no_type, destination, [recovered])
+        end if
+    end if
+end recover_body
+
+--  On a checked failing call the absence of an arm means try.
+--  The failure-only success edge halts before the failure arm runs.
+after_call: (b: builder, key: usize, scope: usize, made: usize, pair: error_slots, diverges: usize, destination: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    value = 0
+    return when current(b) == 0
+    if pair.failure == 0 then
+        if diverges <> 0 then
+            _ = try put(b, key, halt, no_type, 0, [])
+        else
+            value = made
+        end if
+        return
+    end if
+    if pair.success <> 0 then
+        _ = try put(b, key, store, no_type, pair.success, [made])
+    end if
+    code: usize = try reload(b, key, pair.failure)
+    test: usize = try put(b, key, failure_test, 20, 0, [code])
+    failed: usize = try fresh(b, key, scope)
+    passed: usize = try fresh(b, key, scope)
+    try choose(b, key, test, failed, passed)
+    if diverges <> 0 then
+        open(b, passed)
+        _ = try put(b, key, halt, no_type, 0, [])
+    end if
+    w: checking.table = b.w
+    local_arm: usize = w.store.items[key - 1].recovery
+    if local_arm == 0 then
+        open(b, failed)
+        error: usize = try reload(b, key, pair.failure)
+        try propagate(b, key, error)
+        return when diverges <> 0
+        open(b, passed)
+    else
+        arm: usize = w.store.trees[w.rows[key].source - 1].start + local_arm
+        mut join: usize = 0
+        if diverges == 0 then
+            join = try fresh(b, arm, scope)
+        end if
+        open(b, failed)
+        mut target: usize = destination
+        if pair.success <> 0 then
+            target = pair.success
+        end if
+        try recover_body(b, key, arm, pair.failure, target)
+        if diverges <> 0 then
+            return when current(b) == 0
+            join = try fresh(b, arm, scope)
+        end if
+        if current(b) <> 0 then
+            _ = try put(b, key, jump, no_type, join, [])
+        end if
+        if diverges == 0 then
+            open(b, passed)
+            _ = try put(b, key, jump, no_type, join, [])
+        end if
+        open(b, join)
+    end if
+    value = made
+    if pair.success <> 0 then
+        value = try reload(b, key, pair.success)
+    end if
+end after_call
+
+--  Atom dispatch shares one block across all labels of an arm.
+--  The last exhaustive label needs no comparison.
+atom_match: (b: builder, key: usize, scope: usize, destination: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    subject: usize = checking.child(w, key, 1)
+    fail unsupported when type_at(w, subject) <> checking.atoms
+    saved: usize = try allocate(b, key, 0, 8)
+    actual: usize = try expression(b, subject, scope)
+    return when current(b) == 0
+    _ = try put(b, key, store, no_type, saved, [actual])
+    mut join: usize = 0
+    total: usize = w.store.items[key - 1].slots
+    mut i: usize = 2
+    while i <= total do
+        arm: usize = checking.child(w, key, i)
+        body: usize = checking.child(w, arm, 2)
+        taken: usize = try fresh(b, body, w.meanings[body - 1].opened)
+        last: usize = w.store.items[arm - 1].slots
+        mut next: usize = 0
+        mut j: usize = 1
+        while j <= last do
+            label: usize = checking.child(w, arm, j)
+            fail unsupported when w.store.items[label - 1].kind == syntax.k_match_binding
+            done: bool = j == last or last == 2
+            if w.store.items[label - 1].name == 0 or (i == total and done) then
+                fail unsupported when i <> total or not done
+                _ = try put(b, key, jump, no_type, taken, [])
+                next = 0
+            else
+                next = try fresh(b, key, scope)
+                decl: usize = w.meanings[label - 1].bound
+                fail unsupported when decl == 0
+                got: usize = try reload(b, key, saved)
+                wanted: usize = try put(b, key, atom_op, 8, decl, [])
+                test: usize = try put(b, key, equal, 20, 0, [got, wanted])
+                try choose(b, key, test, taken, next)
+                if not done then
+                    open(b, next)
+                end if
+            end if
+            if j == 1 then
+                j = 3
+            else
+                inc j
+            end if
+        end while
+        open(b, taken)
+        try statements(b, body, destination)
+        join = try merge(b, key, scope, join)
+        open(b, next)
+        inc i
+    end while
+    open(b, join)
+end atom_match

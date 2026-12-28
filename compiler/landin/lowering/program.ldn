@@ -5,22 +5,42 @@ named: (b: builder, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     w: checking.table = b.w
     decl: usize = w.meanings[key - 1].declared
     fail unsupported when decl == 0
-    id = try allocate(b, key, decl, w.rows[w.rows[key].identity].kind)
+    id = b.code.locals[decl - 1]
+    return when id <> 0
+    id = try sh_slot(b, key, decl, w.rows[key].identity, w.store.items[key - 1].convention == 1)
 end named
 
 routine: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
     owner: item = b.code.items[b.id - 1]
+    if inst_stored(owner.kind) then
+        _ = try allocate(b, key, w.meanings[key - 1].declared, 16)
+    end if
+    try inst_parameters(b, key)
     mut i: usize = 4
     while i <= w.store.items[key - 1].slots do
         part: usize = checking.child(w, key, i)
         p: syntax.node = checking.node(w, part)
-        fail unsupported when p.kind <> syntax.k_parameter or p.convention <> 0
-        _ = try named(b, part)
+        if p.kind == syntax.k_parameter then
+            _ = try named(b, part)
+        end if
         inc i
     end while
     if owner.result <> 0 then
-        _ = try named(b, checking.child(w, checking.child(w, key, 1), 1))
+        results: usize = checking.child(w, key, 1)
+        if w.store.items[results - 1].slots > 1 then
+            _ = try allocate(b, key, 0, checking.nominal)
+            index: usize = b.code.used[slots] - 1
+            mut bundle: slot = b.code.slots[index]
+            bundle.shape = results
+            b.code.slots[index] = bundle
+        else
+            _ = try named(b, checking.child(w, results, 1))
+        end if
+    end if
+    if owner.bound_to <> 0 then
+        try inst_bound(b, key)
+        return
     end if
     body: usize = checking.child(w, key, 3)
     fail unsupported when body == 0
@@ -32,7 +52,9 @@ routine: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
     else
         scope: usize = w.meanings[key - 1].opened
         open(b, try fresh(b, body, scope))
-        if w.store.items[body - 1].kind == syntax.k_if_statement and type_at(w, body) < 6 then
+        if inst_stored(owner.kind) then
+            try sh_into(b, body, scope, owner.shape, sh_root(sh_frame, owner.result))
+        elsif w.store.items[body - 1].kind == syntax.k_if_statement and type_at(w, body) < 6 then
             try conditional(b, body, scope, 0)
         else
             value: usize = try expression(b, body, scope)
@@ -50,7 +72,10 @@ datum: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
     open(b, try fresh(b, key, 1))
     init: usize = checking.child(b.w, key, 2)
     kind: usize = b.code.items[b.id - 1].kind
-    if kind == 20 then
+    if b.w.rows[b.code.items[b.id - 1].shape].kind == checking.callable then
+        fn: usize = try ops_image(b, key)
+        _ = try put(b, key, leave, no_type, 0, [fn])
+    elsif kind == 20 then
         --  Boolean images are static even for logical operators.
         _ = try put(b, key, leave, no_type, 0, [])
     else
@@ -64,43 +89,71 @@ datum: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
     end if
 end datum
 
-enter: (w: checking.table, t: table, decl: usize, key: usize) -> none ! syntax.no_room | unsupported =
+enter: (w: checking.table, t: table, decl: usize, key: usize, job: usize) -> none ! syntax.no_room | unsupported =
     count: usize = t.used[entries]
     fail syntax.no_room when count >= lenof t.items
     n: syntax.node = checking.node(w, key)
-    fail unsupported when n.external <> 0 or n.c_abi <> 0 or n.machine <> 0 or n.symbol <> 0
+    try inst_begin(w, t, job)
     mut row: item = zeroed
+    row.job = job
     row.declaration = decl
+    if w.work[job].arity <> 0 then
+        row.template = decl
+        row.declaration = 0
+    end if
     row.source = w.rows[key].source
     row.first = n.first
     row.limit = n.limit
     if n.kind == syntax.k_binding then
         row.datum = 1
-        row.kind = w.rows[w.rows[key].identity].kind
-        try scalar(row.kind)
+        row.shape = w.rows[key].identity
+        row.kind = sh_carrier(w.rows[row.shape].kind)
         if row.kind == 20 then
             row.bool_image = usize(w.rows[key].magnitude)
         end if
     else
-        fail unsupported when checking.child(w, key, 2) <> 0
-        row.parameters = n.slots - 3
+        row.c_abi = n.c_abi
+        row.faults = w.work[job].errors
+        row.hidden = inst_hidden(w, job)
+        row.parameters = row.hidden
+        mut i: usize = 4
+        while i <= n.slots do
+            if w.store.items[checking.child(w, key, i) - 1].kind == syntax.k_parameter then
+                inc row.parameters
+            end if
+            inc i
+        end while
         row.kind = 3
         returns: usize = checking.child(w, key, 1)
         if returns <> 0 then
             count_results: usize = w.store.items[returns - 1].slots
-            fail unsupported when count_results > 1
             if count_results == 0 then
                 row.diverges = 1
             else
-                part: usize = checking.child(w, returns, 1)
-                row.kind = w.rows[w.rows[part].identity].kind
-                try scalar(row.kind)
+                if count_results == 1 then
+                    part: usize = checking.child(w, returns, 1)
+                    row.shape = w.rows[part].identity
+                    row.kind = sh_carrier(w.rows[row.shape].kind)
+                else
+                    row.shape = returns
+                    row.kind = checking.nominal
+                end if
+                if inst_stored(row.kind) then
+                    inc row.parameters
+                end if
                 row.result = row.parameters + 1
             end if
         end if
     end if
+    row = try ops_link(w, key, row, 0, false)
+    if row.foreign <> 0 then
+        row.parameters = 0
+    end if
     t.items[count] = row
-    t.symbols[decl - 1] = count + 1
+    if row.declaration <> 0 then
+        t.symbols[decl - 1] = count + 1
+    end if
+    inst_end(w, t)
     t.used[entries] = count + 1
 end enter
 
@@ -114,6 +167,8 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
         t.used[i] = 0
         inc i
     end while
+    defer inst_end(w, t)
+    try inst_prepare(w, t, true)
     --  Enumerate the dense definition order directly. No worklist,
     --  spelling id or hash bucket can affect an item's symbol.
     i = 1
@@ -123,12 +178,20 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
         sort: usize = w.declarations[i - 1].sort
         if sort == 0 or sort == 4 then
             key: usize = checking.declared(w, i)
-            if w.rows[key].reached <> 0 then
-                try enter(w, t, i, key)
+            if w.rows[key].reached <> 0 and (sort == 4 or not inst_template(w, key)) then
+                try enter(w, t, i, key, inst_job(w, key))
             end if
         end if
         inc i
     end while
+    i = 1
+    while i <= w.count[checking.jobs] do
+        if w.work[i].arity <> 0 and t.live_jobs[i] <> 0 then
+            try instance_tree(w, t, i)
+        end if
+        inc i
+    end while
+    try inst_tables(w, t)
     i = 1
     while i <= t.used[entries] do
         b: builder = (w: w, code: t, id: i)
@@ -137,11 +200,23 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
         row.block_base = t.used[blocks]
         row.value_base = t.used[values]
         t.items[i - 1] = row
-        key: usize = checking.declared(w, row.declaration)
         if row.datum <> 0 then
-            try datum(b, key)
-        else
+            try datum(b, checking.declared(w, row.declaration))
+        elsif row.via <> 0 then
+            try inst_through(b)
+        elsif row.foreign == 0 then
+            try inst_begin(w, t, row.job)
+            mut j: usize = 0
+            while j < lenof w.declarations do
+                t.locals[j] = 0
+                inc j
+            end while
+            mut key: usize = w.work[row.job].routine
+            if key == 0 then
+                key = checking.declared(w, row.declaration)
+            end if
             try routine(b, key)
+            inst_end(w, t)
         end if
         row.slots = t.used[slots] - row.slot_base
         row.blocks = t.used[blocks] - row.block_base
@@ -150,3 +225,20 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
         inc i
     end while
 end build
+
+--  The checker queues work breadth first. The reference gives each
+--  newly encountered instance a number before checking its body.
+--  Follow first-use parents to recover that order, including recursion.
+instance_tree: (w: checking.table, t: table, job: usize) -> none ! syntax.no_room | unsupported =
+    return when t.live_jobs[job] == 3
+    t.live_jobs[job] = 3
+    key: usize = w.work[job].routine
+    try enter(w, t, w.meanings[key - 1].declared, key, job)
+    mut i: usize = job + 1
+    while i <= w.count[checking.jobs] do
+        if w.work[i].parent == job and w.work[i].arity <> 0 and t.live_jobs[i] <> 0 then
+            try instance_tree(w, t, i)
+        end if
+        inc i
+    end while
+end instance_tree
