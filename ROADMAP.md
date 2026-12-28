@@ -5652,7 +5652,7 @@ spans, branch destinations and retry after storage exhaustion. It
 reads images only for emitted data and covers omitted and explicit
 zero initializers. The evaluator and Ada builds agree on 90 executions
 including 19 traps. Wide integer pairs use array slots and remain
-with aggregate lowering.
+with aggregate lowering. Batch 93 gate run `52350616175`.
 
 ### R37.28 — Complete lowering
 
@@ -5679,7 +5679,7 @@ Ada replies at 64 bits and 606 of 651 at 32 bits. All pairs of
 lowered projections in that survey agree. `SR-5111` records 45 earlier
 differences per width. The four named `SR-5090` cases reach their
 diagnostics. `SR-5110` records Ada's failure on a diverging collection
-operand.
+operand. Batch 93 gate run `52350616175`.
 
 ### R37.29 — IR verification and semantic parity
 
@@ -5717,7 +5717,8 @@ the lost limbs of wide variant payloads. A refused slice sink no
 longer marks its enclosing record dead. Reads and restoring writes
 respect loop back edges even before the first report. Refusing
 a write leaves the consumed place unavailable. The reader now
-distinguishes exhausted tables from unsupported lowering.
+distinguishes exhausted tables from unsupported lowering. Batch 93
+gate run `52350616175`.
 
 ### R37.30 — Native backends, tools and test infrastructure
 
