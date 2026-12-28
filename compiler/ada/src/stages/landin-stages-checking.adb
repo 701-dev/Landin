@@ -43915,21 +43915,11 @@ package body Landin.Stages.Checking is
                            begin
                               Recovery_Signatures (Positive (Id)) :=
                                 Signature;
-                              if Landin.Checking.Signature_Error_Form
-                                   (Types.all, Signature)
-                                     = Landin.Checking.Concrete
-                                and then Landin.Checking.State_Of
-                                  (Types.all, Id) = Landin.Checking.Untouched
-                              then
-                                 Landin.Checking.Begin_Inference
-                                   (Types.all, Id);
-                                 Landin.Checking.Note_Atom_Set
-                                   (Types.all, Id,
-                                    Landin.Checking.Signature_Errors
-                                      (Types.all, Signature));
-                                 Landin.Checking.Settle
-                                   (Types.all, Id, Ty.Atom_Value);
-                              end if;
+                              --  Leave a newly resolved entry's binding
+                              --  untouched until deferred discovery below.
+                              --  Otherwise a try whose key needs this error
+                              --  looks ready before it has a target, closing
+                              --  the caller without the propagation edge.
                            end;
                         end if;
                         if Signature = Landin.Checking.No_Signature then
@@ -44231,6 +44221,9 @@ package body Landin.Stages.Checking is
                         if Landin.Checking.State_Of (Types.all, Id)
                              = Landin.Checking.Untouched
                         then
+                           --  Even a previously interned key can gain a
+                           --  new caller without growing the signature table.
+                           Progress := True;
                            Landin.Checking.Begin_Inference (Types.all, Id);
                            if Errors = Landin.Checking.No_Atom_Set then
                               Landin.Checking.Settle
