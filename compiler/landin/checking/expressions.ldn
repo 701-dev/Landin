@@ -25,12 +25,12 @@ agrees: (w: table, left: usize, right: usize) -> (ok: bool) =
     return when a.kind <> b.kind
     if a.kind == nominal then
         return when not multiple_results(w, left) or not multiple_results(w, right)
-        n: usize = w.store.items[a.element - 1].slots
-        return when n <> w.store.items[b.element - 1].slots
+        n: usize = target_result_count(w, a)
+        return when n <> target_result_count(w, b)
         mut i: usize = 1
         while i <= n do
-            x: usize = child(w, a.element, i)
-            y: usize = child(w, b.element, i)
+            x: usize = target_result_part(w, a, i)
+            y: usize = target_result_part(w, b, i)
             return when w.store.items[x - 1].name <> w.store.items[y - 1].name or not agrees(w, field_type(w, left, x), field_type(w, right, y))
             inc i
         end while
@@ -223,7 +223,10 @@ operand_failed: (w: table, key: usize) -> (failed: bool) ! syntax.no_room | unsu
 end operand_failed
 
 multiple_results: (w: table, id: usize) -> (yes: bool) =
-    yes = w.rows[id].kind == nominal and w.store.items[w.rows[id].element - 1].kind == syntax.k_return_list
+    yes = false
+    return when w.rows[id].kind <> nominal
+    k: usize = w.store.items[w.rows[id].element - 1].kind
+    yes = k == syntax.k_return_list or k == syntax.k_call
 end multiple_results
 
 --  A control whose first arm has a numeric literal can still be

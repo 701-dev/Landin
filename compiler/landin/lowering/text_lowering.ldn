@@ -151,6 +151,9 @@ scan_range: (w: checking.table, t: table, first: usize, last: usize, literals: b
     while key <= last do
         k: usize = w.store.items[key - 1].kind
         if not literals and w.rows[key].reached <> 0 then
+            if k == syntax.k_call then
+                try checking.release_target(w, key)
+            end if
             try wide_scan(w, t, key)
         end if
         if literals and w.rows[key].reached <> 0 and (k == syntax.k_text_literal or k == syntax.k_raw_literal) and w.rows[key].typed <> 0 then

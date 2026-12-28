@@ -14,8 +14,8 @@ carries: (w: table, id: usize, writable: bool, depth: usize) -> (yes: bool) =
         yes = carries(w, w.rows[child(w, r.element, 1)].identity, writable, depth + 1)
     elsif r.kind == nominal and (w.store.items[r.element - 1].kind == syntax.k_struct_body or multiple_results(w, id)) then
         mut i: usize = 1
-        while i <= w.store.items[r.element - 1].slots do
-            field: usize = child(w, r.element, i)
+        while i <= target_result_count(w, r) do
+            field: usize = target_result_part(w, r, i)
             return when carries(w, field_type(w, id, field), writable, depth + 1)
             inc i
         end while

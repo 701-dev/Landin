@@ -207,6 +207,7 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
     end while
     try inst_tables(w, t)
     try scan_live(w, t, false)
+    fail unsupported when w.count[0] <> 0
     try wide_register(w, t)
     try scan_live(w, t, true)
     try text_images(w, t)

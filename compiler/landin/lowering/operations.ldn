@@ -459,3 +459,10 @@ ops_assembly: (b: builder, key: usize, scope: usize, destination: usize, text: u
         value = 0
     end if
 end ops_assembly
+
+assembly_call: (b: builder, key: usize, scope: usize, into: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    literal: usize = checking.child(b.w, key, 2)
+    stop: usize = try text_decode(b.w, b.code, checking.text_token(b.w, literal), 0)
+    name: usize = try ops_assembly_text(b.w, b.code.text_work[0..<stop])
+    value = try ops_assembly(b, key, scope, into, name)
+end assembly_call

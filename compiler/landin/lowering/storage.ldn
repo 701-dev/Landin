@@ -84,8 +84,8 @@ sh_position: (b: builder, id: usize, key: usize) -> (pos: usize) ! unsupported =
     fail unsupported when b.w.rows[id].kind <> checking.nominal or body > lenof b.w.store.items
     name: usize = b.w.store.items[key - 1].name
     pos = 1
-    while pos <= b.w.store.items[body - 1].slots do
-        part: usize = checking.child(b.w, body, pos)
+    while pos <= checking.target_result_count(b.w, b.w.rows[id]) do
+        part: usize = checking.target_result_part(b.w, b.w.rows[id], pos)
         fail unsupported when part == 0
         return when b.w.store.items[part - 1].name == name
         inc pos
@@ -95,8 +95,8 @@ end sh_position
 
 sh_field: (b: builder, id: usize, pos: usize) -> (part: usize) ! unsupported =
     body: usize = try sh_element(b, id)
-    fail unsupported when body > lenof b.w.store.items or pos == 0 or pos > b.w.store.items[body - 1].slots
-    field: usize = checking.child(b.w, body, pos)
+    fail unsupported when body > lenof b.w.store.items or pos == 0 or pos > checking.target_result_count(b.w, b.w.rows[id])
+    field: usize = checking.target_result_part(b.w, b.w.rows[id], pos)
     fail unsupported when field == 0
     part = b.w.rows[field].identity
     first: usize = b.w.rows[id].fields
@@ -802,6 +802,9 @@ sh_into: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> no
     elsif k == syntax.k_if_statement or k == syntax.k_bare_block then
         fail unsupported when into.mode <> sh_frame or not sh_whole(into)
         try conditional(b, key, scope, into.root)
+    elsif k == syntax.k_call and ops_builtin(b.w, key) == 68 then
+        fail unsupported when into.mode <> sh_frame or not sh_whole(into)
+        _ = try assembly_call(b, key, scope, into.root)
     elsif k == syntax.k_call and b.w.rows[id].kind == checking.slice and b.w.store.items[checking.child(b.w, key, 1) - 1].kind == syntax.k_slice_type then
         try text_projection(b, key, scope, id, into)
     elsif (k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression) and not sh_constructor(b.w, key) then

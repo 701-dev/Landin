@@ -30,6 +30,12 @@ application: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.n
     op: usize = ops_builtin(w, key)
     if op == halt then
         _ = try put(b, key, halt, no_type, 0, [])
+    elsif op == 68 then
+        value = try assembly_call(b, key, scope, 0)
+    elsif op == 12 then
+        parts: sh_pair = try sh_slice(b, checking.child(w, key, 2), scope)
+        return when current(b) == 0
+        value = try ops_memory(b, key, scope, op, parts.lo, parts.hi)
     elsif op == 36 or op == 37 or op == 74 then
         value = try ops_float(b, key, scope, op)
     elsif op >= 1 and op <= 13 then
