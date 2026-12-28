@@ -649,6 +649,25 @@ public main: () -> (code: i32) =
     code = i32(u128(saved))
 end main
 """),
+        ("distinct-indexed-bits", r"""flags: type = distinct u16
+mut words: [2]flags = [flags(0), flags(1)]
+public main: () -> (code: i32) =
+    mut i: usize = 0
+    a: flags = flags(40)
+    words[i] = a | flags(2)
+    code = i32(u16(words[i]))
+end main
+"""),
+        ("wide-distinct-indexed-bits", r"""stamp: type = distinct u128
+replace: (a: []mut stamp, i: usize, bits: stamp) -> none =
+    a[i] = ~bits & stamp(42)
+end replace
+public main: () -> (code: i32) =
+    mut words: [2]stamp = [stamp(0), stamp(1)]
+    replace(words[0..2], 1, stamp(1))
+    code = i32(u128(words[1]))
+end main
+"""),
         ("wide-carry", r"""public main: () -> (code: i32) = mut a: u128 = 18446744073709551615
 inc a
 a -= 1

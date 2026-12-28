@@ -963,7 +963,7 @@ sh_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> n
     elsif checking.distinct_part(w, id) <> 0 and distinct_bitwise(k) then
         value: usize = try expression(b, key, scope)
         return when current(b) == 0
-        try sh_store(b, key, try sh_child(b, into, 1, false), value, 0)
+        try sh_store_scalar(b, key, try sh_child(b, into, 1, false), checking.distinct_part(w, id), value)
     elsif kind == checking.nominal and sh_constructor(w, key) then
         mut destination: sh_place = into
         if into.base == 0 and into.path <> 0 then
@@ -1259,7 +1259,7 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
         try lift_write(b, rhs, scope, id, into)
     elsif kind == checking.nominal and k >= syntax.k_name_reference and k <= syntax.k_element_index then
         try sh_aggregate(b, key, rhs, scope, id, into)
-    elsif dynamic and kind == checking.nominal then
+    elsif dynamic and kind == checking.nominal and not distinct_bitwise(k) then
         temp: sh_place = try sh_temp(b, rhs, id)
         if k == syntax.k_zeroed_literal then
             _ = try sh_emit(b, key, 24, no_type, temp, 0, 0, [])
