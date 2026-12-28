@@ -15102,20 +15102,30 @@ package body Landin.Stages.Lowering is
                      begin
                         case Shape.Kind is
                            when Landin.Checking.Scalar_Field =>
-                              declare
-                                 Held : constant IR.Value_Id :=
-                                   Lower_Expression
-                                     (Of_Tree,
-                                      Construction_Field_Value
-                                        (Of_Tree, Label), Scope);
-                              begin
-                                 if Current /= IR.No_Block then
-                                    IR.Emit_Variant_Field_Store
-                                      (Unit.all, Filling, Destination,
-                                       Base, Which, Payload_Field, Held,
-                                       Site, Nested => Steps);
-                                 end if;
-                              end;
+                              --  Wide scalars occupy two u64 elements in IR.
+                              if Ty.Is_Wide (Shape.Element) then
+                                 Write_Array_Value
+                                   (Construction_Field_Value
+                                      (Of_Tree, Label), Destination,
+                                    Base, Path => Steps,
+                                    Variant_Case => Which,
+                                    Variant_Payload_Field => Payload_Field);
+                              else
+                                 declare
+                                    Held : constant IR.Value_Id :=
+                                      Lower_Expression
+                                        (Of_Tree,
+                                         Construction_Field_Value
+                                           (Of_Tree, Label), Scope);
+                                 begin
+                                    if Current /= IR.No_Block then
+                                       IR.Emit_Variant_Field_Store
+                                         (Unit.all, Filling, Destination,
+                                          Base, Which, Payload_Field, Held,
+                                          Site, Nested => Steps);
+                                    end if;
+                                 end;
+                              end if;
 
                            when Landin.Checking.Reference_Field =>
                               if Landin.Checking.Descriptor_Of
