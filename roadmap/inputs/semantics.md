@@ -604,13 +604,27 @@ the recovered error has given the nested call a key. The
 [checking suite](../../compiler/ada/tests/src/landin-tests-checking_suite.adb)
 tests both paths in `entry errors precede graph closure`.
 
-At `aff1dd5d9` the x86-64 host translation agreed with Ada on 152
-groups at both widths. The 116 successful requests gave 204 routine
-instances, 132 tables, 230 generic calls, 190 evidence selections and
-78 ordinary error sets. The 188 refusals gave 210 reports. The
+In `conditional-family` the binder needs a table for the inner type.
+The checker looks for an existing table before it admits the family.
+An outer application does not recursively supply its own premise.
+In `entry-labels`, a positional receiver precedes a named argument
+on a direct call and a constrained call. All three forms of dispatch
+use the concept’s label even when the provider spells it differently.
+A rejected family need not hide a second error. The combined case
+reports L0341, L0317 and L0301 in source order.
+
+At `19db49dd2` the x86-64 host translation agreed with Ada on 163
+groups at both widths. The 124 successful requests gave 208 routine
+instances, 140 tables, 234 generic calls, 198 evidence selections and
+78 ordinary error sets. The 202 refusals gave 230 reports. The
 `sizeof usize` count changed one group with target width. The SHA-256
 digest in driver order was
-`5a1a6b5e5eb287c7cca5028e68ed3eaa9ed890e925cc47b594eeda85e1b43d1c`.
+`e2d78eede21fcc9f3a1fa0a73d3e9c37e363ed3340a1c3df7ed95ce722250d6d`.
+
+An undeclared family head is outside those counts. The Ada reader
+and `refine check` accept an unused `nope(t)` with no declaration
+of `nope`. The Landin checker reports L0341. The
+[reproducer](../register/SR-5020.md) records that discrepancy.
 
 The semantic probes reserve a 32 MiB stack for caller-owned tables.
 The parser depth controls still use their original stack. The cases

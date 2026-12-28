@@ -5438,9 +5438,10 @@ its provider. Ada missed fallible calls through a type name and
 closed a generic caller before its recovery found another instance.
 The checker now reports L0329 before lowering and infers the
 recovered call’s errors. The comparison caught malformed families,
-overlapping and missing providers, inherited slot and diagnostic span
-errors. Its larger tables exhausted the default stack, so only the
-semantic probes request more space.
+missing binder constraints, provider conflicts, incorrect inherited
+slots and lost diagnostics. Mixed entry calls now keep their positional
+arguments. Only the semantic probes need a larger stack. SR-5020
+records Ada’s acceptance of an undeclared family head.
 
 ### R37.26 — Flow, origins and escape checks
 
