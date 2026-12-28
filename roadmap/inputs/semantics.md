@@ -640,6 +640,13 @@ and `refine check` accept an unused `nope(t)` with no declaration
 of `nope`. The Landin checker reports L0341. The
 [reproducer](../register/SR-5020.md) records that discrepancy.
 
+[Further probes](../register/SR-5021.md) found differences outside
+these groups. When reports share a primary span, Landin keeps
+arrival order and Ada breaks ties by severity, code and text.
+The driver compares refusals in the order each reader supplies.
+The probes also found differences in aggregate conditions, array
+updates and slice expressions.
+
 The semantic probes reserve a 32 MiB stack for caller-owned tables.
 The parser depth controls still use their original stack. The cases
 exercise checking only. They do not execute the selected Landin

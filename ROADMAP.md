@@ -5446,6 +5446,8 @@ parameter or scalar receiver. The comparison distinguishes reports
 that name different scalar types at the same site, and counts the
 shared pointer error once. Only the semantic probes need a larger
 stack. SR-5020 records Ada’s acceptance of an undeclared family head.
+SR-5021 records differences in tied diagnostics and in expression
+checks outside the comparison groups.
 
 ### R37.26 — Flow, origins and escape checks
 
@@ -5494,7 +5496,8 @@ Port the verifier. Exercise the entire semantic path from the source
 snapshot to the verified program, including the independent fake host
 and malformed IR tests. Retain the Ada comparison path. Take SR-5020
 in the resolution audit so an undeclared conformance family head
-cannot pass silently.
+cannot pass silently. Take SR-5021 in the typing audit for tied
+diagnostics and the aggregate and slice cases.
 
 Exit evidence: compare accepted and rejected programs, diagnostics and
 verified IR behaviour across target widths. Rejected IR stays rejected.
