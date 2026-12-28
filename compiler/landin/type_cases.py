@@ -9,6 +9,24 @@ NEGATIVE = ("type-alias-cycle", "nominal-struct-recursive-layout",
             "module-scalar-fold-overflow", "fixed-array-bound-invalid", "c-packed-aligned-part")
 
 
+def count_cases():
+    """Compare the same array declarations with and without a rooted body."""
+    for name, binding in (("named", "j := x"), ("plus", "j := x + 1"),
+                          ("written", "j: usize = x")):
+        array = "x: [j]u8 = zeroed"
+        yield "count-cycle-" + name, f"{binding}\n{array}\n"
+        yield "count-back-" + name, f"{array}\n{binding}\n"
+
+    wide = "k: u128 = 18446744073709551616\n"
+    for name, prefix, count in (
+        ("plain", "", "2"), ("negative", "m: i32 = -1\n", "m"),
+        ("wide", wide, "k"), ("inferred", wide + "j := k + 1\n", "j"),
+        ("product", "", "5000000000 * 5000000000"),
+        ("literal", "", "1 / 0"), ("computed", "", "1 / (2 - 2)"),
+    ):
+        yield "local-count-" + name, prefix + f"f: () -> none = mut x: [{count}]u8 end f\n"
+
+
 def cases():
     for name in NEGATIVE:
         source = Path("compiler/tests/fixtures/negative") / name / "program.ldn"
@@ -586,6 +604,9 @@ end r
     yield "extent-alias", group("t: type = (p: [sizeof u]u8) -> none\nu: type = [65536][65536]u8")
     yield "extent-invalid", group("t: type = ptr [18446744073709551616]u8")
     yield "extent-negative", group("t: type = ptr [0 - 1]u8")
+
+    for name, source in count_cases():
+        yield name, group(source)
 
     # A module initializer can be wider than a count. Keep the range
     # diagnostic at the use, even when later queries demand the layout.

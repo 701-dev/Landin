@@ -146,21 +146,32 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
     if comparison then
         id = scalar_type(w, key, 20)
     end if
-    if k == syntax.k_divide or k == syntax.k_remainder or k == syntax.k_shift_left or k == syntax.k_shift_right then
-        --  The module fold knows whether the dividend failed before
-        --  evaluation reached a zero divisor.
-        if w.rows[key].initializer == 0 and literal(w, right) and w.count[0] == before then
-            mut part: usize = right
-            if w.store.items[right - 1].kind == syntax.k_negation then
-                part = child(w, right, 1)
-            end if
-            amount: value = read_digits(w, part, widest)
-            if amount.kind == integer and (((k == syntax.k_divide or k == syntax.k_remainder) and amount.magnitude == 0) or (k >= syntax.k_shift_left and right <> part and amount.magnitude <> 0)) then
-                try report(w, 306, right, 0, false, false)
-            end if
-        end if
+    --  The module fold knows whether the dividend failed before
+    --  evaluation reached a zero divisor.
+    if w.rows[key].initializer == 0 and w.count[0] == before then
+        try literal_operand(w, key)
     end if
 end binary
+
+literal_operand: (w: table, key: usize) -> none ! syntax.no_room =
+    k: usize = w.store.items[key - 1].kind
+    return when k <> syntax.k_divide and k <> syntax.k_remainder and k <> syntax.k_shift_left and k <> syntax.k_shift_right
+    right: usize = child(w, key, 2)
+    return when not literal(w, right)
+    mut part: usize = right
+    if w.store.items[right - 1].kind == syntax.k_negation then
+        part = child(w, right, 1)
+    end if
+    amount: value = read_digits(w, part, widest)
+    return when amount.kind <> integer
+    if k == syntax.k_divide or k == syntax.k_remainder then
+        if amount.magnitude == 0 then
+            try report(w, 306, right, 0, false, false)
+        end if
+    elsif right <> part and amount.magnitude <> 0 then
+        try report(w, 306, right, 0, false, false)
+    end if
+end literal_operand
 
 expression: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
     fail unsupported when key == 0

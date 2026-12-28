@@ -50,9 +50,25 @@ roots: (w: table, owners: []modules.file) -> none =
     end while
 end roots
 
+--  In a checked routine the operand walk also visits written types.
+--  A literal zero divisor gets a report here as well as at layout.
+--  Only the layout walk folds a computed divisor.
+local_operands: (w: table, key: usize) -> none ! syntax.no_room =
+    return when key == 0
+    mut i: usize = 1
+    while i <= w.store.items[key - 1].slots do
+        try local_operands(w, child(w, key, i))
+        inc i
+    end while
+    try literal_operand(w, key)
+end local_operands
+
 check_binding: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     id: usize = try binding_type(w, key)
     init: usize = child(w, key, 2)
+    if w.declarations[w.meanings[key - 1].declared - 1].sort == 10 then
+        try local_operands(w, child(w, key, 1))
+    end if
     return when id == 0
     if init == 0 then
         if w.rows[id].kind == pointer and w.declarations[w.meanings[key - 1].declared - 1].sort == 4 then

@@ -93,7 +93,12 @@ count_part: (w: table, key: usize, via: usize, written: usize, body: usize) -> (
             mut use_site: row = w.rows[key]
             use_site.count_kind = 0
             use_site.past_narrow = 0
-            if child(w, binding, 1) <> 0 then
+            annotation: usize = child(w, binding, 1)
+            if annotation <> 0 and w.store.items[annotation - 1].kind == syntax.k_array_type then
+                --  An array cannot supply an integer. Demanding its
+                --  layout here could re-enter this very count.
+                use_site.count_kind = fixed_array
+            elsif annotation <> 0 then
                 id: usize = try describe(w, binding)
                 return when id == 0
                 use_site.count_kind = w.rows[id].kind

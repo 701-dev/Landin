@@ -1,4 +1,5 @@
 """Small rooted programs for expression, binding and routine comparisons."""
+from type_cases import count_cases
 
 
 def cases(host):
@@ -114,6 +115,8 @@ j := {expr}
 k: u128 = 18446744073709551616
 n: usize = offsetof q.g
 """)
+    for name, source in count_cases():
+        yield name, host(source)
     for name, value in (("length", "lenof x"), ("index", "x[0]"),
                         ("sum", "lenof x + 1"), ("chain", "y\ny := lenof x")):
         binding = "j := " + value
