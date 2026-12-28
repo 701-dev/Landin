@@ -26,6 +26,7 @@ public row: type = struct
     refused_write: usize
     recovery_type: usize
     sink_subject: usize
+    pattern_subject: usize
     lent: usize
     readonly_view: usize
     reached: usize

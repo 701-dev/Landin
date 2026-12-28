@@ -379,7 +379,14 @@ operation_indirect: (w: checking.table, t: lowering.table, r: lowering.item, v: 
         --  A nonzero payload witnesses the address slot that was loaded.
         return when v.payload > u128(r.slots) or address.op <> lowering.load or address.payload <> v.payload
         cell: lowering.slot = t.slots[r.slot_base + usize(v.payload) - 1]
-        return when cell.address == 0 or not operation_shape(w, cell.shape)
+        return when cell.address == 0
+        --  The only descriptor-free address is a saved u64 limb.
+        --  Its defining store checks the projected storage part.
+        if cell.shape == 0 then
+            ok = v.op == 15 and kind == 9 and v.lanes == 0
+            return
+        end if
+        return when not operation_shape(w, cell.shape)
         sh: checking.row = w.rows[cell.shape]
         if v.lanes == 0 then
             return when lowering.sh_carrier(sh.kind) <> kind

@@ -322,6 +322,9 @@ store_value: (w: table, e: edge, part: usize, site: usize, dest: usize) -> (stat
                 i = f.next
             end while
             state = try write_place(w, state, part, e.value, site, true)
+            if w.rows[root].owner <> 0 and e.value > 1 then
+                state = try update_payload_origins(w, state, part, root, e.value, site, dest)
+            end if
             return
         end if
         if module_place(w, root) or (w.store.items[root - 1].kind == syntax.k_parameter and w.store.items[root - 1].convention == 1) then
@@ -341,6 +344,26 @@ store_value: (w: table, e: edge, part: usize, site: usize, dest: usize) -> (stat
         i = f.next
     end while
 end store_value
+
+--  Another binding of the same storage observes this store. Add the
+--  possible origins only to bindings whose selected paths overlap.
+update_payload_origins: (w: table, before: usize, part: usize, root: usize, refs: usize, site: usize, dest: usize) -> (state: usize) ! syntax.no_room =
+    state = before
+    anchor: usize = frame_backing(w, dest)
+    mut i: usize = before
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag == alias_storage and f.field == payload_ref and f.place <> root and (anchor == 0 or f.site == 0 or anchor == f.site) then
+            binding: row = w.rows[f.place]
+            if w.store.items[f.place - 1].kind == syntax.k_match_binding and binding.owner <> 0 and f.source == payload_variant(w, f.place) and carries(w, binding.identity, false, 0) then
+                if covers_payload(w, part, f.place, dest) or covers_payload(w, f.place, part, 0) then
+                    state = try write_place(w, state, f.place, refs, site, true)
+                end if
+            end if
+        end if
+        i = f.next
+    end while
+end update_payload_origins
 
 source_clause: (w: table, result: usize, param: usize) -> (source: usize) =
     mut i: usize = 2

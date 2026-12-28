@@ -335,7 +335,13 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
         try type_constraints(w, r, key)
     end if
     try substitute_fields(w, env, body, r.fields)
-    if r.policy == 2 then
+    --  A variant has no shared layout on the generic declaration.
+    --  Compute the tag and payload area in this application.
+    i = 1
+    while i <= w.store.items[body - 1].slots and w.store.items[child(w, body, i) - 1].kind <> syntax.k_variant_part do
+        inc i
+    end while
+    if r.policy == 2 or i <= w.store.items[body - 1].slots then
         try measure(w, id, key, 0)
     end if
 end applied_type

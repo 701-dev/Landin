@@ -53,13 +53,52 @@ retags_first: (w: table, part: usize, rhs: usize) -> (yes: bool) =
     yes = decl <> 0 and w.declarations[decl - 1].sort == 2 and w.rows[w.rows[rhs].typed].kind == nominal
 end retags_first
 
+--  The type pass records the field and owner of each pattern step.
+--  A top-level arm stands for its subject, or for its own snapshot.
+payload_base: (w: table, part: usize) -> (base: usize) =
+    base = part
+    return when part == 0 or path_parent(w, part) <> 0
+    root: usize = place_root(w, part)
+    if root <> 0 and w.store.items[root - 1].kind == syntax.k_match_binding and w.rows[root].owner <> 0 then
+        base = root
+    end if
+    subject: usize = w.rows[base].pattern_subject
+    if subject <> 0 and not copied_variant(w, subject) then
+        base = subject
+    end if
+end payload_base
+
+payload_parent: (w: table, part: usize) -> (parent: usize) =
+    parent = path_parent(w, part)
+    if w.rows[part].pattern_subject == 0 and (w.store.items[part - 1].kind == syntax.k_match_binding or w.store.items[part - 1].kind == syntax.k_destructuring_binding or w.store.items[part - 1].kind == syntax.k_match_arm) then
+        parent = w.rows[part].owner
+    end if
+end payload_parent
+
+payload_variant: (w: table, binding: usize) -> (variant: usize) =
+    variant = w.rows[binding].owner
+    while w.store.items[variant - 1].kind <> syntax.k_match_arm do
+        variant = w.rows[variant].owner
+    end while
+    variant = payload_base(w, variant)
+end payload_variant
+
+payload_field: (w: table, part: usize, parent: usize) -> (name: usize) =
+    name = w.store.items[part - 1].name
+    if parent == w.rows[part].owner then
+        name = w.store.items[w.rows[part].element - 1].name
+    end if
+end payload_field
+
 --  Two computed indices may select the same element. Keep the rest
 --  of the path so separate fields still borrow separate storage.
-payload_path: (w: table, a: usize, b: usize, dest: usize) -> (yes: bool) =
+payload_path: (w: table, left_path: usize, right_path: usize, dest: usize) -> (yes: bool) =
+    a: usize = payload_base(w, left_path)
+    b: usize = payload_base(w, right_path)
     yes = same_path(w, a, b)
     return when yes or a == 0 or b == 0
-    x: usize = path_parent(w, a)
-    y: usize = path_parent(w, b)
+    x: usize = payload_parent(w, a)
+    y: usize = payload_parent(w, b)
     if x <> 0 and through_view(w, a) then
         mut i: usize = dest
         while i > 1 do
@@ -71,8 +110,12 @@ payload_path: (w: table, a: usize, b: usize, dest: usize) -> (yes: bool) =
             i = f.next
         end while
     end if
-    return when x == 0 or y == 0 or w.store.items[a - 1].kind <> w.store.items[b - 1].kind
-    if w.store.items[a - 1].kind == syntax.k_element_index then
+    return when x == 0 or y == 0
+    if (x == w.rows[a].owner and w.store.items[x - 1].kind == syntax.k_match_arm) or (y == w.rows[b].owner and w.store.items[y - 1].kind == syntax.k_match_arm) then
+        --  Case members carry their declaration identity as well as a name.
+        return when x <> w.rows[a].owner or y <> w.rows[b].owner or w.rows[a].element <> w.rows[b].element
+    elsif w.store.items[a - 1].kind == syntax.k_element_index or w.store.items[b - 1].kind == syntax.k_element_index then
+        return when w.store.items[a - 1].kind <> w.store.items[b - 1].kind
         i: usize = child(w, a, 2)
         j: usize = child(w, b, 2)
         if w.store.items[i - 1].kind == syntax.k_integer_literal and w.store.items[j - 1].kind == syntax.k_integer_literal then
@@ -81,10 +124,23 @@ payload_path: (w: table, a: usize, b: usize, dest: usize) -> (yes: bool) =
             return when left.magnitude <> right.magnitude
         end if
     else
-        return when w.store.items[a - 1].name <> w.store.items[b - 1].name
+        return when payload_field(w, a, x) <> payload_field(w, b, y)
     end if
     yes = payload_path(w, x, y, dest)
 end payload_path
+
+covers_payload: (w: table, part: usize, source: usize, dest: usize) -> (yes: bool) =
+    mut path: usize = payload_base(w, source)
+    yes = true
+    while path <> 0 do
+        return when payload_path(w, part, path, dest)
+        if through_view(w, path) then
+            break
+        end if
+        path = payload_base(w, payload_parent(w, path))
+    end while
+    yes = false
+end covers_payload
 
 replaces_payload: (w: table, part: usize, loan: fact, dest: usize, anchor: usize) -> (yes: bool) =
     yes = false
@@ -93,15 +149,7 @@ replaces_payload: (w: table, part: usize, loan: fact, dest: usize, anchor: usize
     if loan.site <> 0 and path_parent(w, part) == 0 then
         return when place_root(w, part) == loan.site
     end if
-    mut path: usize = loan.source
-    while path <> 0 do
-        return when payload_path(w, part, path, dest)
-        if through_view(w, path) then
-            break
-        end if
-        path = path_parent(w, path)
-    end while
-    yes = false
+    yes = covers_payload(w, part, loan.source, dest)
 end replaces_payload
 
 --  A later use, including a write or an unwound cleanup, makes this

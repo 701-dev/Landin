@@ -328,6 +328,9 @@ variant_arms: (w: table, key: usize, subject: usize, part: usize) -> none ! synt
                     if last - 2 <> w.store.items[case_key - 1].slots then
                         try report(w, 333, label, subject, false, false)
                     else
+                        mut pattern: row = w.rows[arm]
+                        pattern.pattern_subject = subject
+                        w.rows[arm] = pattern
                         tests = try check_variant_payload(w, arm, case_key, variant_payload(w, part, which), subject, subject, 0)
                     end if
                 end if

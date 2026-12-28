@@ -123,11 +123,12 @@ flow_variant_pattern: (w: table, e: edge, key: usize, subject: usize) -> (state:
         else
             storage = try backing(w, subject, e.value)
             anchor: usize = frame_backing(w, storage)
-            storage = try push_fact(w, storage, payload_ref, 0, subject, anchor)
+            variant: usize = payload_variant(w, key)
+            storage = try push_fact(w, storage, payload_ref, 0, variant, anchor)
             --  A copied reference is independent of the case's storage.
             --  Keep its source for the call's inout/sink lock check.
             if has_refs then
-                refs = try push_fact(w, refs, payload_read, 0, subject, anchor)
+                refs = try push_fact(w, refs, payload_read, 0, variant, anchor)
             end if
         end if
         state = try bind_alias(w, state, key, refs, storage)
