@@ -1,10 +1,11 @@
 import compiler/landin/syntax
+import compiler/landin/modules
 
 field_named: (w: table, id: usize, name: usize) -> (field: usize) =
     field = 0
     return when w.rows[id].kind <> nominal
     body: usize = w.rows[id].element
-    return when w.store.items[body - 1].kind <> syntax.k_struct_body
+    return when w.store.items[body - 1].kind <> syntax.k_struct_body and w.store.items[body - 1].kind <> syntax.k_return_list
     mut i: usize = 1
     while i <= w.store.items[body - 1].slots do
         part: usize = child(w, body, i)
@@ -16,7 +17,7 @@ field_named: (w: table, id: usize, name: usize) -> (field: usize) =
     end while
 end field_named
 
-construction: (w: table, key: usize, target: usize, first: usize) -> (id: usize) ! syntax.no_room | unsupported =
+construction: (w: table, key: usize, target: usize, first: usize, parameter: bool) -> (id: usize) ! syntax.no_room | unsupported =
     id = 0
     if w.rows[target].kind <> nominal then
         try report(w, 304, key, 0, false, false)
@@ -43,11 +44,32 @@ construction: (w: table, key: usize, target: usize, first: usize) -> (id: usize)
                 end if
                 inc j
             end while
-            _ = try expression(w, child(w, arg, 1), field_type(w, target, field), arg)
+            part: usize = child(w, arg, 1)
+            expected: usize = field_type(w, target, field)
+            mut owner: usize = arg
+            if parameter and w.store.items[part - 1].kind == syntax.k_array_literal and w.rows[expected].kind == slice then
+                owner = key
+            end if
+            _ = try expression(w, part, expected, owner)
         end if
         inc i
     end while
-    if valid and i - first <> w.store.items[body - 1].slots then
+    if first == 3 and child(w, key, 1) <> 0 then
+        --  The fill expression is stored ahead of the explicit fields.
+        --  It must fit every field not already supplied.
+        mut j: usize = 1
+        while j <= w.store.items[body - 1].slots do
+            field: usize = child(w, body, j)
+            mut k: usize = first
+            while k < i and w.store.items[child(w, key, k) - 1].name <> w.store.items[field - 1].name do
+                inc k
+            end while
+            if k == i then
+                _ = try expression(w, child(w, key, 1), field_type(w, target, field), field)
+            end if
+            inc j
+        end while
+    elsif valid and i - first <> w.store.items[body - 1].slots then
         try report(w, 310, key, 0, false, false)
     end if
     id = target
@@ -64,7 +86,11 @@ array_value: (w: table, key: usize, want: usize, owner: usize, parameter: bool) 
     --  that shape. Neither a nested element nor a repetition does.
     loan: bool = parameter and k == syntax.k_array_literal and w.rows[want].kind == slice
     if want <> 0 and not has_length and not loan then
-        try report(w, 304, key, 0, false, false)
+        mut site: usize = key
+        if owner <> 0 and w.store.items[owner - 1].kind == syntax.k_struct_literal then
+            site = owner
+        end if
+        try report(w, 304, site, 0, false, false)
         return
     end if
     mut element: usize = 0
@@ -115,6 +141,11 @@ array_value: (w: table, key: usize, want: usize, owner: usize, parameter: bool) 
     while i <= n do
         actual: usize = try expression(w, child(w, key, i), element, owner)
         if i == first and element == 0 then
+            --  A list of named results cannot supply an array element type.
+            if multiple_results(w, actual) then
+                try report(w, 304, child(w, key, i), 0, false, false)
+                return
+            end if
             element = actual
         end if
         inc i
@@ -131,7 +162,10 @@ array_value: (w: table, key: usize, want: usize, owner: usize, parameter: bool) 
     id = key
 end array_value
 
-arguments: (w: table, key: usize, target: usize) -> none ! syntax.no_room | unsupported =
+arguments: (w: table, key: usize, target: usize) -> (matched: bool) ! syntax.no_room | unsupported =
+    --  Without a parameter for each argument the call cannot
+    --  supply its result type to a surrounding expression.
+    matched = false
     routine: usize = signature_node(w, target)
     signature: syntax.node = node(w, routine)
     first: usize = first_parameter(signature)
@@ -160,6 +194,7 @@ arguments: (w: table, key: usize, target: usize) -> none ! syntax.no_room | unsu
         end if
         inc i
     end while
+    matched = not unknown
     return when not labeled or unknown
     i = first
     while i <= signature.slots do
@@ -169,6 +204,7 @@ arguments: (w: table, key: usize, target: usize) -> none ! syntax.no_room | unsu
             arg: usize = child(w, key, j)
             if w.meanings[arg - 1].position == i + 1 - first then
                 if seen <> 0 then
+                    matched = false
                     try report(w, 327, arg, seen, true, false)
                 else
                     seen = arg
@@ -177,6 +213,7 @@ arguments: (w: table, key: usize, target: usize) -> none ! syntax.no_room | unsu
             inc j
         end while
         if seen == 0 then
+            matched = false
             try report(w, 327, key, child(w, routine, i), false, false)
         end if
         inc i
@@ -194,6 +231,29 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     if index == 0 and w.store.items[callee - 1].kind == syntax.k_member_selection then
         base: usize = child(w, callee, 1)
         binding: usize = w.meanings[base - 1].bound
+        tool: bool = modules.same(word(w, base), "compiler")
+        trap: bool = modules.same(word(w, callee), "unreachable")
+        if binding == 0 and tool and trap and w.store.items[key - 1].slots == 1 then
+            r.diverges = 1
+            w.rows[key] = r
+            return
+        end if
+        switching: bool = modules.same(word(w, callee), "stack_switch")
+        if binding == 0 and tool and switching then
+            if w.store.items[key - 1].slots <> 3 then
+                try report(w, 344, callee, key, false, false)
+                return
+            end if
+            save: usize = child(w, key, 2)
+            ref: row = w.rows[try expression(w, save, 0, key)]
+            if ref.kind <> pointer or ref.writable == 0 or w.rows[ref.element].kind <> 16 or ref.view <> 0 then
+                try report(w, 344, save, key, false, false)
+                return
+            end if
+            _ = try expression(w, child(w, key, 3), scalar_type(w, key, 16), key)
+            id = scalar_type(w, key, 3)
+            return
+        end if
         if binding <> 0 and w.declarations[binding - 1].sort <> 2 and lookup(w, w.work[w.count[active_view]], base) == 0 then
             receiver: usize = try expression(w, base, 0, key)
             if w.rows[receiver].kind == nominal then
@@ -219,7 +279,7 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         return
     end if
     if kind == callable then
-        try arguments(w, key, target)
+        matched: bool = try arguments(w, key, target)
         if w.store.items[signature_node(w, target) - 1].kind == syntax.k_function_declaration then
             mut env: instance = zeroed
             env.routine = target
@@ -228,12 +288,28 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         else
             try indirect_call(w, key, target)
         end if
+        --  Error propagation still depends on the called signature.
         results: usize = child(w, signature_node(w, target), 1)
+        if not matched then
+            r.invalid = 1
+        end if
+        if results <> 0 and w.store.items[results - 1].slots == 0 then
+            r.diverges = 1
+        end if
+        w.rows[key] = r
+        return when not matched or r.diverges <> 0
         if results == 0 then
             id = scalar_type(w, key, 3)
-        else
-            fail unsupported when w.store.items[results - 1].slots <> 1
+        elsif w.store.items[results - 1].slots == 1 then
             id = signature_part(w, target, child(w, results, 1))
+        else
+            --  Return lists describe structural aggregates. Keep
+            --  the list for field lookup and shape comparison.
+            r.kind = nominal
+            r.element = results
+            r.owner = signature_node(w, target)
+            w.rows[key] = r
+            id = key
         end if
         return
     end if
@@ -242,7 +318,7 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
             try report(w, 301, callee, key, false, false)
             return
         end if
-        id = try construction(w, key, target, 2)
+        id = try construction(w, key, target, 2, false)
         return
     end if
     if w.store.items[key - 1].slots <> 2 then
@@ -264,8 +340,18 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
             context = target
         end if
     end if
+    if no_operand(w, arg) and w.rows[arg].invalid == 0 then
+        try report(w, 301, arg, callee, false, false)
+        return
+    end if
     actual: usize = try expression(w, arg, context, callee)
     return when actual == 0 or (w.count[0] > before and (literal(w, arg) or w.store.items[arg - 1].kind == syntax.k_float_literal))
+    if kind == slice and w.rows[target].view == 0 and w.rows[actual].kind == slice and w.rows[actual].view <> 0 then
+        if w.rows[target].writable <> 0 or w.rows[w.rows[target].element].kind <> 5 + w.rows[actual].view then
+            try report(w, 301, arg, callee, false, false)
+            return
+        end if
+    end if
     if w.rows[actual].kind == fixed_array then
         if w.store.items[arg - 1].kind == syntax.k_name_reference then
             try report(w, 334, arg, declared(w, w.meanings[arg - 1].bound), false, false)

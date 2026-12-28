@@ -216,6 +216,12 @@ result_type: (w: table, key: usize, env: instance) -> (id: usize) ! syntax.no_ro
     results: usize = child(w, env.routine, 1)
     if results == 0 then
         id = scalar_type(w, key, 3)
+    elsif w.store.items[results - 1].slots == 0 then
+        --  Like an ordinary noreturn call, only failure can leave it.
+        mut r: row = w.rows[key]
+        r.diverges = 1
+        w.rows[key] = r
+        id = 0
     else
         fail unsupported when w.store.items[results - 1].slots <> 1
         id = try substitute(w, env, child(w, child(w, results, 1), 1))

@@ -1,0 +1,435 @@
+import compiler/landin/syntax
+
+--  Registration records syntax only. A transfer runs just the
+--  applicable suffix of the stack, using values at exit.
+unwind: (w: table, from_edge: edge, limit: usize, failure: bool) -> (e: edge) ! syntax.no_room =
+    e = from_edge
+    while e.cleanup <> limit and e.state <> 0 do
+        action: fact = w.facts[e.cleanup]
+        e.cleanup = action.next
+        if failure or action.tag == syntax.k_defer_statement then
+            e = try flow_node(w, e, action.place)
+        end if
+    end while
+    e.value = from_edge.value
+end unwind
+
+exit_edge: (w: table, before: edge, site: usize, failure: bool) -> none ! syntax.no_room =
+    return when before.state == 0 or before.quiet <> 0
+    e: edge = try unwind(w, before, 0, failure)
+    routine: usize = w.work[w.count[active_view]].routine
+    mut i: usize = 4
+    while i <= w.store.items[routine - 1].slots do
+        p: usize = child(w, routine, i)
+        if w.store.items[p - 1].convention == 1 and consumed(w, e.state, p) <> 0 then
+            try report(w, 302, site, p, true, false)
+        end if
+        inc i
+    end while
+    results: usize = child(w, routine, 1)
+    return when failure or results == 0
+    if w.store.items[results - 1].slots == 0 then
+        try report(w, 343, routine, routine, true, false)
+        return
+    end if
+    i = 1
+    while i <= w.store.items[results - 1].slots do
+        result: usize = child(w, results, i)
+        id: usize = w.rows[result].identity
+        if id <> 0 and not failed_distinct(w, w.rows[id]) then
+            if not initialized(w, e.state, result, id) or consumed(w, e.state, result) <> 0 then
+                shadow: usize = shadowing_local(w, routine, result)
+                if shadow <> 0 then
+                    try report(w, 302, shadow, result, true, false)
+                else
+                    try report(w, 302, site, result, true, consumed(w, e.state, result) == 0)
+                end if
+            end if
+            try return_origins(w, e, routine, result, site)
+        end if
+        inc i
+    end while
+end exit_edge
+
+flow_block: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
+    e = before
+    e.value = 0
+    return when key == 0
+    mut i: usize = 2
+    while i <= w.store.items[key - 1].slots and e.state <> 0 do
+        e = try flow_node(w, e, child(w, key, i))
+        inc i
+    end while
+    tail: usize = child(w, key, 1)
+    e = try flow_node(w, e, tail)
+    routine: usize = w.work[w.count[active_view]].routine
+    results: usize = child(w, routine, 1)
+    if tail <> 0 and w.rows[tail].typed <> 0 and w.rows[w.rows[tail].typed].kind <> 3 and key == child(w, routine, 3) and results <> 0 and w.store.items[results - 1].slots == 1 then
+        e.state = try write_place(w, e.state, child(w, results, 1), e.value, tail, false)
+    end if
+    e = try unwind(w, e, before.cleanup, false)
+end flow_block
+
+--  Only reachable fallthroughs of a value-producing control owe
+--  an answer. This is decided after checking all the arm types.
+check_arm_value: (w: table, key: usize, body: usize) -> none ! syntax.no_room =
+    tail: usize = child(w, body, 1)
+    if tail == 0 and w.store.items[body - 1].slots == 1 then
+        --  The gap between delimiters has no token to stand on.
+        try report(w, 332, key, body, false, false)
+    elsif tail == 0 or w.rows[w.rows[tail].typed].kind == 3 then
+        try report(w, 332, body, key, false, false)
+    elsif w.rows[tail].typed == 0 then
+        k: usize = w.store.items[tail - 1].kind
+        if k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block then
+            try report(w, 332, body, key, false, false)
+        end if
+    end if
+end check_arm_value
+
+branches: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
+    mut rest: edge = before
+    e = before
+    e.state = 0
+    item: syntax.node = node(w, key)
+    matching: bool = item.kind == syntax.k_match_statement
+    if matching then
+        rest = try flow_node(w, rest, child(w, key, 1))
+    end if
+    mut i: usize = 2
+    while i <= item.slots and rest.state <> 0 do
+        arm: usize = child(w, key, i)
+        mut test: usize = 0
+        if not matching then
+            guard: usize = child(w, arm, 1)
+            rest = try flow_node(w, rest, guard)
+            test = w.store.items[guard - 1].kind
+        end if
+        if test <> syntax.k_false_literal then
+            body: usize = child(w, arm, 2)
+            arrival: edge = try flow_block(w, rest, body)
+            if arrival.state <> 0 and rest.quiet == 0 and w.rows[key].typed <> 0 then
+                try check_arm_value(w, key, body)
+            end if
+            e = try join_edges(w, e, arrival)
+        end if
+        if test == syntax.k_true_literal then
+            rest.state = 0
+        end if
+        inc i
+    end while
+    if not matching and rest.state <> 0 then
+        fallback: usize = child(w, key, 1)
+        arrival: edge = try flow_block(w, rest, fallback)
+        if arrival.state <> 0 and rest.quiet == 0 and w.rows[key].typed <> 0 then
+            if fallback == 0 then
+                try report(w, 332, key, child(w, child(w, key, 2), 1), false, false)
+            else
+                try check_arm_value(w, key, fallback)
+            end if
+        end if
+        e = try join_edges(w, e, arrival)
+    end if
+end branches
+
+--  Meet the entry and every back edge until no fact changes.
+--  Breaks contribute only to the exit. Emit diagnostics once, with
+--  the stable head, so a later iteration can expose an earlier read.
+flow_loop: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
+    e = before
+    item: syntax.node = node(w, key)
+    mut entry: edge = before
+    if item.kind == syntax.k_for_statement then
+        sequence: usize = child(w, key, 1)
+        entry = try flow_node(w, entry, sequence)
+        binder: usize = child(w, key, 3)
+        mut refs: usize = 0
+        if child(w, key, 2) == 0 then
+            loan: usize = try push_fact(w, 0, loan_ref, 0, sequence, 0)
+            entry.held = try hold(w, entry.held, loan, sequence)
+            if carries(w, w.rows[binder].identity, false, 0) then
+                refs = try merge_facts(w, entry.value, loan)
+            end if
+        else
+            entry = try flow_node(w, entry, child(w, key, 2))
+        end if
+        entry.state = try write_place(w, entry.state, binder, refs, binder, false)
+    end if
+    mut head: edge = entry
+    loop_id: usize = try push_fact(w, entry.loop_id, key, entry.cleanup, 0, 0)
+    head.loop_id = loop_id
+    head.quiet = 1
+    mut final_round: bool = false
+    while true do
+        mut target: fact = w.facts[loop_id]
+        target.source = 0
+        target.site = 0
+        w.facts[loop_id] = target
+        e = head
+        if item.kind == syntax.k_while_statement then
+            e = try flow_node(w, head, child(w, key, 1))
+        end if
+        body: edge = try flow_block(w, e, child(w, key, item.slots))
+        target = w.facts[loop_id]
+        if final_round then
+            if item.kind == syntax.k_loop_statement then
+                e.state = target.site
+            else
+                e.state = try merge_facts(w, e.state, target.site)
+            end if
+            e.loop_id = before.loop_id
+            e.held = before.held
+            e.value = 0
+            return
+        end if
+        back: usize = try merge_facts(w, body.state, target.source)
+        next: usize = try merge_facts(w, head.state, back)
+        if subset_facts(w, next, head.state) and subset_facts(w, head.state, next) then
+            head.quiet = before.quiet
+            final_round = true
+        end if
+        head.state = next
+    end while
+end flow_loop
+
+--  Evaluate the base and index of a destination without reading
+--  the component it will replace. A dereference reads its descriptor.
+locate: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
+    e = before
+    e.value = 0
+    parent: usize = path_parent(w, key)
+    return when parent == 0
+    if through_view(w, key) then
+        e = try flow_node(w, e, parent)
+    else
+        e = try locate(w, e, parent)
+    end if
+    if w.store.items[key - 1].kind == syntax.k_element_index then
+        captured: usize = e.value
+        e = try flow_node(w, e, child(w, key, 2))
+        e.value = captured
+    end if
+end locate
+
+flow_node: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
+    e = before
+    e.value = 0
+    return when key == 0 or e.state == 0
+    item: syntax.node = node(w, key)
+    k: usize = item.kind
+    if k == syntax.k_binding then
+        init: usize = child(w, key, 2)
+        if init <> 0 then
+            e = try flow_node(w, e, init)
+            e.state = try write_place(w, e.state, key, e.value, init, false)
+        end if
+    elsif k == syntax.k_destructuring_binding then
+        call: usize = child(w, key, 1)
+        e = try flow_node(w, e, call)
+        mut i: usize = 2
+        while i <= item.slots do
+            field: usize = child(w, key, i)
+            if w.store.items[field - 1].kind == syntax.k_destructured_field then
+                local: usize = child(w, field, 1)
+                if local <> 0 then
+                    refs: usize = try result_origins(w, e.value, w.store.items[field - 1].name)
+                    e.state = try write_place(w, e.state, local, refs, call, false)
+                end if
+            end if
+            inc i
+        end while
+    elsif k == syntax.k_assignment then
+        part: usize = child(w, key, 1)
+        rhs: usize = child(w, key, 2)
+        e = try locate(w, e, part)
+        if w.rows[key].refused_write <> 0 then
+            e.state = try write_place(w, e.state, part, 0, rhs, false)
+            return
+        end if
+        dest: usize = e.value
+        if item.assignment <> 0 then
+            try read_place(w, e, part)
+        end if
+        e = try flow_node(w, e, rhs)
+        if e.state <> 0 then
+            e.state = try store_value(w, e, part, rhs, dest)
+        end if
+    elsif k == syntax.k_defer_statement or k == syntax.k_undo_statement then
+        e.cleanup = try push_fact(w, e.cleanup, k, child(w, key, 1), 0, 0)
+    elsif k == syntax.k_return_statement or k == syntax.k_fail_statement or k == syntax.k_break_statement or k == syntax.k_continue_statement then
+        guard: usize = child(w, key, item.slots)
+        e = try flow_node(w, e, guard)
+        mut taken: edge = e
+        if k == syntax.k_fail_statement then
+            taken = try flow_node(w, e, child(w, key, 1))
+        end if
+        if k == syntax.k_return_statement or k == syntax.k_fail_statement then
+            try exit_edge(w, taken, key, k == syntax.k_fail_statement)
+        elsif e.loop_id <> 0 then
+            mut target_id: usize = e.loop_id
+            while target_id <> 0 do
+                target_node: syntax.node = node(w, w.facts[target_id].tag)
+                if (item.name == 0 and target_node.kind <> syntax.k_bare_block) or (item.name <> 0 and target_node.name == item.name) then
+                    break
+                end if
+                target_id = w.facts[target_id].next
+            end while
+            return when target_id == 0
+            taken = try unwind(w, taken, w.facts[target_id].place, false)
+            mut target: fact = w.facts[target_id]
+            if k == syntax.k_continue_statement then
+                target.source = try merge_facts(w, target.source, taken.state)
+            else
+                target.site = try merge_facts(w, target.site, taken.state)
+            end if
+            w.facts[target_id] = target
+        end if
+        if guard == 0 then
+            e.state = 0
+        end if
+    elsif k == syntax.k_try_expression then
+        call: usize = child(w, key, 1)
+        e = try flow_call(w, e, call)
+        try exit_edge(w, e, key, true)
+        if w.rows[call].diverges <> 0 then
+            e.state = 0
+        end if
+    elsif k == syntax.k_loop_statement or k == syntax.k_for_statement or k == syntax.k_while_statement then
+        e = try flow_loop(w, e, key)
+    elsif k == syntax.k_bare_block and item.name <> 0 then
+        target_id: usize = try push_fact(w, e.loop_id, key, e.cleanup, 0, 0)
+        e.loop_id = target_id
+        e = try branches(w, e, key)
+        e.state = try merge_facts(w, e.state, w.facts[target_id].site)
+        e.loop_id = before.loop_id
+    elsif k == syntax.k_if_statement or k == syntax.k_bare_block or k == syntax.k_match_statement then
+        e = try branches(w, e, key)
+    elsif k == syntax.k_call or k == syntax.k_labeled_application then
+        e = try flow_call(w, e, key)
+        if w.rows[key].diverges <> 0 and item.recovery == 0 then
+            e.state = 0
+        end if
+    elsif k == syntax.k_name_reference or k == syntax.k_member_selection or k == syntax.k_element_index then
+        e = try locate(w, e, key)
+        try read_place(w, e, key)
+        if w.rows[key].typed == 0 then
+            --  A failed lookup supplies no evidence for or against
+            --  the declared origins of a result.
+            e.value = try push_fact(w, 0, invalid_ref, 0, 0, 0)
+        elsif w.rows[w.rows[key].typed].kind == atoms then
+            e.value = try push_fact(w, 0, absent_ref, 0, 0, 0)
+        elsif not carries(w, w.rows[key].typed, false, 0) then
+            e.value = 0
+        elsif place_root(w, key) <> 0 then
+            root: usize = place_root(w, key)
+            e.value = try origins(w, e.state, root)
+            if path_parent(w, key) <> 0 then
+                if multiple_results(w, w.rows[root].identity) then
+                    mut field: usize = key
+                    while path_parent(w, path_parent(w, field)) <> 0 do
+                        field = path_parent(w, field)
+                    end while
+                    e.value = try result_origins(w, e.value, w.store.items[field - 1].name)
+                end if
+                e.value = try push_fact(w, e.value, loan_ref, 0, root, 0)
+            end if
+        else
+            e.value = try merge_facts(w, e.value, try held_origins(w, e.value, e.state))
+            e.value = try projected(w, e.value)
+            e.value = try push_fact(w, e.value, loan_ref, 0, loan_path(w, key), 0)
+        end if
+    elsif k == syntax.k_address_of or k == syntax.k_half_open_slice or k == syntax.k_inclusive_slice then
+        part: usize = child(w, key, 1)
+        if k == syntax.k_address_of then
+            e = try locate(w, e, part)
+            try read_place(w, e, part)
+            e.value = try backing(w, part, e.value)
+        else
+            mut refs: usize = 0
+            if w.rows[w.rows[part].typed].kind == fixed_array then
+                e = try locate(w, e, part)
+                try read_place(w, e, part)
+                refs = try backing(w, part, e.value)
+            else
+                e = try flow_node(w, e, part)
+                refs = try push_fact(w, e.value, loan_ref, 0, part, 0)
+            end if
+            e = try flow_node(w, e, child(w, key, 2))
+            e = try flow_node(w, e, child(w, key, 3))
+            e.value = refs
+        end if
+    elsif k == syntax.k_pointer_conversion then
+        e = try flow_node(w, e, child(w, key, 1))
+        if e.value == 0 then
+            e.value = try push_fact(w, 0, raw_ref, 0, 0, 0)
+        end if
+    elsif k == syntax.k_logical_and or k == syntax.k_logical_or then
+        e = try flow_node(w, e, child(w, key, 1))
+        e = try join_edges(w, e, try flow_node(w, e, child(w, key, 2)))
+        e.value = 0
+    elsif k == syntax.k_len_of and w.rows[w.rows[child(w, key, 1)].typed].kind == fixed_array then
+        return
+    elsif k <> syntax.k_size_of and k <> syntax.k_align_of and k <> syntax.k_offset_of and k < syntax.k_error_type then
+        mut refs: usize = 0
+        mut i: usize = 1
+        while i <= item.slots and e.state <> 0 do
+            part: usize = child(w, key, i)
+            e = try flow_node(w, e, part)
+            e.held = try hold(w, e.held, e.value, part)
+            refs = try merge_facts(w, refs, e.value)
+            inc i
+        end while
+        e.held = before.held
+        if k == syntax.k_field_value or k == syntax.k_call_argument or carries(w, w.rows[key].typed, false, 0) then
+            e.value = refs
+        else
+            e.value = 0
+        end if
+    end if
+end flow_node
+
+--  Recovery arms have been typed and calls selected by close.
+--  Do not let one concrete instantiation's locals reach another.
+check_flows: (w: table) -> none ! syntax.no_room =
+    fail syntax.no_room when lenof w.facts < 2
+    mut job: usize = 1
+    while job <= w.count[jobs] do
+        routine: usize = w.work[job].routine
+        if routine <> 0 and w.store.items[routine - 1].kind == syntax.k_function_declaration and w.rows[routine].invalid == 0 and child(w, routine, 3) <> 0 then
+            w.count[active_view] = job
+            try exchange(w, job)
+            mut cursor: fact = zeroed
+            cursor.next = 1
+            w.facts[0] = cursor
+            mut e: edge = zeroed
+            e.state = 1
+            mut i: usize = 4
+            while i <= w.store.items[routine - 1].slots do
+                p: usize = child(w, routine, i)
+                if w.store.items[p - 1].kind == syntax.k_parameter and carries(w, w.rows[p].identity, false, 0) then
+                    e.state = try push_fact(w, e.state, formal_ref, p, p, p)
+                end if
+                inc i
+            end while
+            body: usize = child(w, routine, 3)
+            if w.store.items[body - 1].kind == syntax.k_block then
+                e = try flow_block(w, e, body)
+                try exit_edge(w, e, routine, false)
+            else
+                e = try flow_node(w, e, body)
+                results: usize = child(w, routine, 1)
+                if terminal_control(w, body, true) then
+                    try exit_edge(w, e, routine, false)
+                else
+                    if results <> 0 and w.store.items[results - 1].slots == 1 then
+                        e.state = try write_place(w, e.state, child(w, results, 1), e.value, body, false)
+                    end if
+                    try exit_edge(w, e, body, false)
+                end if
+            end if
+            try exchange(w, job)
+            w.count[active_view] = 0
+        end if
+        inc job
+    end while
+end check_flows

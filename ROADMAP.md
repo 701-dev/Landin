@@ -5598,7 +5598,7 @@ checks outside the comparison groups.
 
 ### R37.26 — Flow, origins and escape checks
 
-Status: planned
+Status: complete
 Depends on: R37.25
 
 Complete definite assignment, failure and cleanup flow, origin tracking,
@@ -5607,6 +5607,28 @@ reference permissions and escape analysis. Preserve the fake host tests.
 Exit evidence: compare acceptance, inferred effects, origin sets and
 diagnostics across the checker corpus. Audit aliases, returned slices,
 held arguments, switch points, recovery and escapes against Ada.
+
+Done: The [flow comparison](roadmap/inputs/semantics.md#flow-origins-and-escape-checks)
+checks assignment, cleanup, effects, reference permissions and
+escapes against Ada in 657 groups at both widths. The Landin checker
+joins labelled breaks, follows nested control and recovery arms,
+and tracks each destructured result and lent literal. A final
+control can leave an assigned result intact when no arm supplies
+a value. An empty arm points to the gap between its delimiters.
+Multiple returns violate a single `noreturn` contract. Generic
+calls preserve it through recovery. A diverging call can end an
+arm, including a concept call, but cannot supply an operand.
+Wrong argument counts still allow an unhandled failure report.
+Copies and joins of multiple results keep each field’s possible
+origins separate. Flat patterns check even unused fields.
+Multiple results cannot supply an inferred array element type.
+A computed index cannot establish a whole array. Named results
+keep their write permission through views. A failed instance
+leaves no body to check.
+SR-5021 records further diagnostic differences outside these groups.
+SR-5090 records reader limits and differences on nested patterns
+and destructuring a struct construction.
+SR-5091 records Ada accepting a read after a nested element was sunk.
 
 ### R37.27 — IR construction and scalar lowering
 
@@ -5644,7 +5666,10 @@ snapshot to the verified program, including the independent fake host
 and malformed IR tests. Retain the Ada comparison path. Take SR-5020
 in the resolution audit so an undeclared conformance family head
 cannot pass silently. Take SR-5021 in the typing audit for tied
-diagnostics and the aggregate and slice cases.
+diagnostics and the aggregate and slice cases. Take SR-5090 in the
+origin and escape audit for unsupported inputs, nested patterns
+and the sources of destructuring bindings.
+Take SR-5091 in the sink-path comparison for nested array elements.
 
 Exit evidence: compare accepted and rejected programs, diagnostics and
 verified IR behaviour across target widths. Rejected IR stays rejected.

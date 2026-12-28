@@ -22,6 +22,10 @@ public row: type = struct
     fields: usize
     source: usize
     typed: usize
+    diverges: usize
+    refused_write: usize
+    recovery_type: usize
+    lent: usize
     reached: usize
     initializer: usize
     failed_operand: usize
@@ -79,6 +83,7 @@ public table: type = struct
     names: scanning.table
     declarations: []resolution.declaration
     meanings: []resolution.meaning
+    facts: []mut fact
     work: []mut instance
     evidence: []mut conformance
     selections: []mut selection
@@ -140,6 +145,25 @@ report_values: (w: table, code: usize, key: usize, other: usize, short: bool, br
         issue.related = w.rows[other].source
         issue.start = item.first
         issue.stop = item.limit
+        --  A call at an arm boundary may leave its else to the
+        --  enclosing control. Name that token for an unhandled failure
+        --  or a missing value.
+        if code == 329 and w.store.items[key - 1].left_else <> 0 then
+            issue.related = issue.source
+            issue.start = w.store.items[key - 1].left_else
+            issue.stop = w.store.items[key - 1].else_end
+        elsif code == 332 and w.store.items[key - 1].kind == syntax.k_block then
+            --  Like Else_Left_Within, include nested control blocks.
+            mut i: usize = w.store.trees[issue.source - 1].start
+            while i < key do
+                part: syntax.node = w.store.items[i]
+                if part.left_else <> 0 and part.first >= issue.first and part.limit <= issue.limit then
+                    issue.start = part.left_else
+                    issue.stop = part.else_end
+                end if
+                inc i
+            end while
+        end if
     end if
     mut context: issue_context = zeroed
     job: usize = w.count[active_view]
@@ -150,7 +174,8 @@ report_values: (w: table, code: usize, key: usize, other: usize, short: bool, br
     end if
     --  The literal check and the image fold can both find the same
     --  impossible operand. A cycle can legitimately have two reports.
-    if (code == 300 or code == 306) and (w.rows[key].visited <> 0 or w.rows[key].typed <> 0) then
+    --  Each reachable normal exit violates the same noreturn contract.
+    if code == 343 or ((code == 300 or code == 306) and (w.rows[key].visited <> 0 or w.rows[key].typed <> 0)) then
         mut prior: usize = 0
         while prior < n do
             seen: modules.issue = w.issues[prior]
@@ -176,15 +201,36 @@ report_values: (w: table, code: usize, key: usize, other: usize, short: bool, br
 end report_values
 
 --  Keep the reports available for each pass to count until checking
---  ends. Only combine matching reports from distinct instances of
---  one template. Equal sites are already adjacent in source order.
+--  ends. Each missing control value has one report, even when
+--  several arms point to that same control. Walk backwards so that
+--  every earlier primary and related place still participates.
 coalesce: (w: table) -> none =
-    mut i: usize = 0
+    mut i: usize = w.count[0]
+    while i > 0 do
+        dec i
+        mut issue: modules.issue = w.issues[i]
+        if issue.code == 332 and issue.related <> 0 then
+            mut j: usize = 0
+            while j < i do
+                prior: modules.issue = w.issues[j]
+                primary: bool = prior.source == issue.related and prior.first == issue.start and prior.limit == issue.stop
+                related: bool = prior.related == issue.related and prior.start == issue.start and prior.stop == issue.stop
+                if prior.code == 332 and (primary or related) then
+                    issue.code = 0
+                    w.issues[i] = issue
+                    break
+                end if
+                inc j
+            end while
+        end if
+    end while
+    --  Also combine matching reports from distinct instances of
+    --  one template. Equal sites are adjacent in source order.
     mut kept: usize = 0
     while i < w.count[0] do
         issue: modules.issue = w.issues[i]
         context: issue_context = w.contexts[i]
-        mut repeated: bool = false
+        mut repeated: bool = issue.code == 0
         mut j: usize = kept
         while context.job <> 0 and j > 0 do
             dec j

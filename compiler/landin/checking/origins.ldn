@@ -1,0 +1,299 @@
+import compiler/landin/syntax
+
+--  References are leaves for containment. A writable destination
+--  can also be reached through a read-only outer pointer.
+carries: (w: table, id: usize, writable: bool, depth: usize) -> (yes: bool) =
+    r: row = w.rows[id]
+    yes = true
+    return when r.kind == erased_type or depth > 64
+    if r.kind == pointer or r.kind == slice then
+        yes = not writable or r.writable <> 0 or carries(w, r.element, true, depth + 1)
+    elsif r.kind == fixed_array then
+        yes = carries(w, r.element, writable, depth + 1)
+    elsif r.kind == nominal and w.store.items[r.element - 1].kind == syntax.k_distinct_body then
+        yes = carries(w, w.rows[child(w, r.element, 1)].identity, writable, depth + 1)
+    elsif r.kind == nominal and (w.store.items[r.element - 1].kind == syntax.k_struct_body or multiple_results(w, id)) then
+        mut i: usize = 1
+        while i <= w.store.items[r.element - 1].slots do
+            field: usize = child(w, r.element, i)
+            return when carries(w, field_type(w, id, field), writable, depth + 1)
+            inc i
+        end while
+        yes = false
+    else
+        yes = false
+    end if
+end carries
+
+module_place: (w: table, root: usize) -> (yes: bool) =
+    yes = false
+    return when root == 0
+    d: usize = w.meanings[root - 1].declared
+    yes = d <> 0 and w.declarations[d - 1].sort == 4
+end module_place
+
+--  An address of the descriptor is different from an address
+--  through it. Keep the path as well as the storage lifetime.
+backing: (w: table, part: usize, refs: usize) -> (set: usize) ! syntax.no_room =
+    root: usize = place_root(w, part)
+    set = refs
+    if root == 0 then
+        if path_parent(w, part) <> 0 then
+            set = try push_fact(w, refs, loan_ref, 0, loan_path(w, part), 0)
+        end if
+        return
+    end if
+    mut tag: usize = frame_ref
+    if module_place(w, root) and w.store.items[root - 1].thread == 0 then
+        tag = external_ref
+    elsif w.store.items[root - 1].kind == syntax.k_parameter and w.store.items[root - 1].convention == 1 then
+        tag = formal_ref
+    end if
+    set = try push_fact(w, 0, tag, 0, root, 0)
+    set = try push_fact(w, set, loan_ref, 0, part, 0)
+end backing
+
+origins: (w: table, state: usize, root: usize) -> (set: usize) ! syntax.no_room =
+    set = 0
+    mut i: usize = state
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag >= frame_ref and f.place == root then
+            set = try push_field(w, set, f.tag, 0, f.source, 0, f.field)
+        end if
+        i = f.next
+    end while
+    if module_place(w, root) and carries(w, w.rows[root].identity, false, 0) then
+        set = try push_fact(w, set, external_ref, 0, root, 0)
+    end if
+end origins
+
+result_origins: (w: table, refs: usize, name: usize) -> (set: usize) ! syntax.no_room =
+    mut i: usize = refs
+    set = 0
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.field == 0 or f.field == name then
+            set = try push_fact(w, set, f.tag, 0, f.source, 0)
+        end if
+        i = f.next
+    end while
+end result_origins
+
+held_origins: (w: table, refs: usize, state: usize) -> (set: usize) ! syntax.no_room =
+    set = 0
+    mut i: usize = refs
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag == formal_ref or f.tag == held_ref then
+            set = try push_fact(w, set, held_ref, 0, f.source, 0)
+        elsif f.tag == external_ref then
+            set = try push_fact(w, set, external_ref, 0, f.source, 0)
+        elsif f.tag == frame_ref then
+            set = try merge_facts(w, set, try origins(w, state, f.source))
+        end if
+        i = f.next
+    end while
+end held_origins
+
+--  Overwriting the whole descriptor ends its old loans. Field
+--  writes and stores through an alias can only add possible origins.
+write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, alias: bool) -> (set: usize) ! syntax.no_room =
+    root: usize = place_root(w, part)
+    set = state
+    return when state == 0 or root == 0
+    whole: bool = not alias and path_parent(w, part) == 0
+    mut i: usize = state
+    set = 1
+    while i > 1 do
+        f: fact = w.facts[i]
+        mut keep: bool = true
+        if f.tag == assigned_path or f.tag == spent then
+            keep = alias or not covers_path(w, part, f.place)
+        elsif whole and f.place == root then
+            keep = false
+        end if
+        if keep then
+            --  A partial write loses the original split into results.
+            mut field: usize = f.field
+            if f.place == root then
+                field = 0
+            end if
+            set = try push_field(w, set, f.tag, f.place, f.source, f.site, field)
+        end if
+        i = f.next
+    end while
+    --  Only a known path can discharge an assignment obligation.
+    --  Promote an array whose every element was written. Nested
+    --  records still need an explicit assignment of the child.
+    parent_path: usize = path_parent(w, part)
+    if not alias and assignment_subject(w, part) == part and sink_path(w, part) then
+        set = try push_fact(w, set, assigned_path, part, 0, 0)
+        mut parent: usize = parent_path
+        while parent <> 0 and w.rows[w.rows[parent].typed].kind == fixed_array and initialized(w, set, parent, w.rows[parent].typed) do
+            set = try push_fact(w, set, assigned_path, parent, 0, 0)
+            parent = path_parent(w, parent)
+        end while
+    end if
+    i = refs
+    while i > 1 do
+        f: fact = w.facts[i]
+        mut field: usize = 0
+        if whole and multiple_results(w, w.rows[root].identity) then
+            field = f.field
+        end if
+        set = try push_field(w, set, f.tag, root, f.source, site, field)
+        i = f.next
+    end while
+end write_place
+
+--  A lent literal has no declaration. Relate its escape to the
+--  parameter that retains it, including retention into a local.
+escape_cause: (w: table, source: usize, formal: usize, dest: usize) -> (cause: usize) =
+    cause = source
+    if formal <> 0 and w.store.items[source - 1].kind == syntax.k_array_literal then
+        cause = formal
+    elsif module_place(w, source) then
+        cause = dest
+    end if
+end escape_cause
+
+--  A parameter may store its own origins, or those explicitly
+--  declared escaping into it. Zero destination means indefinite retention.
+retention: (w: table, e: edge, refs: usize, dest: usize, site: usize, formal: usize) -> none ! syntax.no_room =
+    return when e.quiet <> 0
+    mut i: usize = refs
+    while i > 1 do
+        f: fact = w.facts[i]
+        mut bad: bool = f.tag == frame_ref
+        if f.tag == formal_ref or f.tag == held_ref then
+            param: syntax.node = node(w, f.source)
+            bad = param.escapes == 0 and dest <> f.source
+            if param.slots > 1 then
+                target: usize = child(w, f.source, 2)
+                bad = bad and dest <> runtime_part(w, w.work[w.count[active_view]].routine, w.meanings[target - 1].parameter)
+            end if
+        end if
+        if bad then
+            cause: usize = escape_cause(w, f.source, formal, dest)
+            try report(w, 314, site, cause, false, false)
+            return
+        end if
+        i = f.next
+    end while
+end retention
+
+store_value: (w: table, e: edge, part: usize, site: usize, dest: usize) -> (state: usize) ! syntax.no_room =
+    root: usize = place_root(w, part)
+    state = e.state
+    if root <> 0 then
+        if module_place(w, root) or (w.store.items[root - 1].kind == syntax.k_parameter and w.store.items[root - 1].convention == 1) then
+            try retention(w, e, e.value, root, site, 0)
+        end if
+        state = try write_place(w, state, part, e.value, site, false)
+        return
+    end if
+    mut i: usize = dest
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag == frame_ref then
+            state = try write_place(w, state, f.source, e.value, site, true)
+        elsif f.tag <> loan_ref then
+            try retention(w, e, e.value, f.source, site, 0)
+        end if
+        i = f.next
+    end while
+end store_value
+
+source_clause: (w: table, result: usize, param: usize) -> (source: usize) =
+    mut i: usize = 2
+    source = 0
+    while i <= w.store.items[result - 1].slots do
+        part: usize = child(w, result, i)
+        if w.meanings[part - 1].parameter == param then
+            source = part
+            return
+        end if
+        inc i
+    end while
+end source_clause
+
+return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) -> none ! syntax.no_room =
+    id: usize = w.rows[result].identity
+    return when e.quiet <> 0 or not carries(w, id, false, 0)
+    mut i: usize = e.state
+    mut independent: bool = false
+    mut known: bool = false
+    mut absent: bool = false
+    mut raw: bool = false
+    mut invalid: bool = false
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.place == result then
+            known = known or (f.tag >= frame_ref and f.tag <= external_ref)
+            known = known or f.tag == exposed_ref
+            absent = absent or f.tag == absent_ref
+            raw = raw or f.tag == raw_ref
+            invalid = invalid or f.tag == invalid_ref
+            if f.tag == frame_ref then
+                mut at: usize = f.site
+                mut cause: usize = f.source
+                if w.store.items[cause - 1].kind == syntax.k_array_literal then
+                    cause = result
+                end if
+                body: usize = child(w, routine, 3)
+                if w.store.items[body - 1].kind == syntax.k_block and child(w, body, 1) == at then
+                    at = routine
+                end if
+                try report(w, 314, at, cause, false, false)
+                return
+            elsif f.tag == external_ref then
+                independent = true
+            end if
+        end if
+        i = f.next
+    end while
+    return when not known and (invalid or raw or (absent and w.rows[id].empty <> 0))
+    mutable: bool = carries(w, id, true, 0)
+    mut bad: bool = independent and mutable and w.store.items[result - 1].slots > 1
+    mut pos: usize = 1
+    mut param: usize = runtime_part(w, routine, pos)
+    while param <> 0 and not bad do
+        mut present: bool = false
+        mut direct_view: bool = false
+        i = e.state
+        while i > 1 do
+            f: fact = w.facts[i]
+            if f.place == result and f.source == param and (f.tag == formal_ref or f.tag == held_ref) then
+                present = true
+                direct_view = direct_view or f.tag == formal_ref
+            end if
+            i = f.next
+        end while
+        source: usize = source_clause(w, result, pos)
+        if source == 0 then
+            bad = present
+        elsif not present then
+            bad = (mutable or not independent) and (not template(w, routine) or carries(w, w.rows[param].identity, false, 0))
+        else
+            bad = direct_view and w.store.items[source - 1].held <> 0
+        end if
+        inc pos
+        param = runtime_part(w, routine, pos)
+    end while
+    if bad then
+        try report(w, 316, site, result, false, false)
+    end if
+end return_origins
+
+projected: (w: table, refs: usize) -> (set: usize) ! syntax.no_room =
+    set = 0
+    mut i: usize = refs
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag <> formal_ref then
+            set = try push_fact(w, set, f.tag, 0, f.source, 0)
+        end if
+        i = f.next
+    end while
+end projected

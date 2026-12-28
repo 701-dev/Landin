@@ -3,7 +3,8 @@
 Ada still compiles every program. The separate Landin path selects
 modules, evaluates fixed conditions, resolves names, matches
 applications and checks declarations, expressions, reached routines,
-generic instances and evidence over the published syntax trees. Both selection and lookup use
+generic instances, evidence and flow over the published syntax trees.
+Both selection and lookup use
 the scanner's shared spelling table.
 
 ## Comparison boundaries
@@ -652,6 +653,166 @@ The parser depth controls still use their original stack. The cases
 exercise checking only. They do not execute the selected Landin
 providers or establish full pattern, control-flow, permission or
 origin checking.
+
+## Flow, origins and escape checks
+
+Build the Ada reader as in the [frontend recipe](frontend.md#repeat-from-the-repository-root).
+The [driver](../../compiler/landin/compare.py) includes the
+[flow groups](../../compiler/landin/flow_cases.py) in `--semantics-only`.
+To repeat just these groups, use a fresh output directory.
+
+```sh
+python3 compiler/landin/compare.py --flow-only "$refine" "$out/ada/reference" "$out/flow"
+```
+
+The [flow pass](../../compiler/landin/checking/flow.ldn) runs after
+the instance and error worklists close. Each body starts with its
+own parameters. A join keeps writes made on every arriving edge
+and unions possible origins, consumptions and conflicts with a live
+view. A loop reaches a fixed point before reporting. Transfers run
+deferred calls down to the destination scope. Failure also runs
+undo calls. A call that cannot return normally can still reach its
+recovery arm or propagate failure through `try`.
+
+A control at the end of a routine block supplies its result only
+when an arm supplies a value. Otherwise each surviving path must
+have assigned the named result. A control used as the entire
+expression body owes a value on each fallthrough. Reports about
+the same missing value fold together after source ordering.
+For an empty arm the report stands on the control and names the
+gap between the delimiters. A missing `else` can still give a
+separate report. A failing call that leaves its `else` to the
+enclosing `if` names that token in the unhandled failure report.
+A `noreturn` body gets one report however many normal exits it has.
+For a generic `noreturn` call the groups also check that a write
+in its recovery arm reaches the next read. The call contributes
+no normal path on which the write could be missing.
+
+A diverging call can end a control arm. For a concept operation
+the checker learns this from the selected signature. A binding,
+assignment, argument or operator that needs a value cannot take
+such a call as its input, even under `try`. When the other operand
+is a call with the wrong number of arguments, the checker reports
+that fault and any unhandled failure. It has no result type from
+that call with which to check the operator. A wrong argument
+count still leaves a `noreturn` call without a normal successor.
+A call with several named results supplies an aggregate. The
+groups check destructuring and the refusal to use that aggregate
+where a scalar is required. Two calls can supply the same aggregate
+when the names and types match in order. A copy or control join
+keeps the possible origins of each named field separate. A partial
+write leaves the whole set of possible origins for subsequent reads.
+In a flat destructuring pattern the checker looks up even a
+discarded field. An array literal cannot infer its element type
+from a list of named results.
+
+[Separate probes](../register/SR-5090.md) found differences outside
+these groups. Landin can accept an unchecked inner pattern when
+no inner name is read, and decline a valid use of an inner name.
+It also accepts a struct construction directly as a destructuring
+source where Ada reports L0334. The record group binds the struct
+to a name first.
+
+The two readers use the instance records above. A probe must
+parse and resolve before it reaches checking. If either step
+fails, the Ada reader raises `Program_Error` with the earlier
+diagnostic. Such a probe gives no checker result.
+
+The effective error sets include inferred errors from direct
+failure, propagation and recovery. Refusals compare codes and both
+spans in order. Neither reader publishes its private origin tables.
+Instead, for each of the seven nonempty sets of three pointer
+parameters, a program assigns exactly those possible sources to
+its result. The driver tries all eight declarations of the result’s
+sources and repeats the experiment with slices. Exactly the
+matching set must pass. Every other declaration must give just
+L0316. These 112 groups
+distinguish every set in this experiment at each target width.
+
+Other groups exercise held arguments, a store through an alias,
+views live across an `inout` call, sink arguments, a literal lent
+as a slice, destructuring, an escape into another parameter and
+a reference across `compiler.stack_switch`. The switch cases check
+the save and resume operands and the continuation. They do not
+switch a running stack.
+
+At `58cb4622b` the 657 groups gave 262 acceptances and 1,052 refusals
+with 1,286 reports across both widths. The flow answers agreed across
+widths. Their digest in driver order was
+`cbf11ecb50048e950551956042c4425aaf8073bcf6da0d8a710b933d5edda27c`.
+The groups include 261 negative and 54 runtime fixture sources.
+A runtime source here exercises checking only.
+
+Outside these groups there is a [known disagreement](../register/SR-5091.md).
+When a call consumes a place with more than one array index, Ada
+can accept a read of the element or an enclosing aggregate without
+an intervening assignment. Examples include `a[0][0]` and `a[0].v[1]`.
+The Landin checker keeps the consumed path and gives L0302 for
+these reads, as [1910] requires. The permanent groups cover
+restoration and a consumed row. They exclude the disagreements.
+
+The wider audit selects fixtures by diagnostic code or runtime
+fixture name. Repeat it after the flow command above. Run from
+the repository root on Linux x86-64. Change 65522 to 65521 to
+check the 32-bit target. The two readers agree on 305 inputs in
+this selection, all now permanent groups. They include a return
+inside an operand checked without an expected type, two immutable
+variant writes and a slice literal passed to a generic routine.
+
+The audit skips 78 inputs with imports and one that needs a
+companion file. For [47 other inputs](../register/SR-5090.md)
+the Landin reader stops before comparison. The script prints their
+names. A different refusal, a trap or unequal answers fail the run.
+
+```sh
+(
+ulimit -s 32768
+PYTHONPATH=compiler/landin python3 - "$out/ada/reference" "$out/flow/x86_64" <<'PY'
+from collections import Counter
+import re
+import subprocess
+import sys
+import compare
+
+counts = Counter()
+for kind in ("negative", "runtime"):
+    for meta in sorted((compare.FIXTURES / kind).glob("*/fixture.meta")):
+        name = meta.parent.name
+        if kind == "negative":
+            if not re.search(r"^codes: .*L0(30[23]|31[456]|33[79])\b", meta.read_text(), re.M):
+                continue
+        elif not re.search("origin|escape|inout|sink|borrow|held|assign|cleanup|defer|undo|reference|stack-switch", name):
+            continue
+        files = list(meta.parent.glob("*.ldn"))
+        if len(files) != 1:
+            continue
+        source = files[0].read_text()
+        if re.search("^import ", source, re.M):
+            counts["imports"] += 1
+            continue
+        data = (65522).to_bytes(2, "big") + compare.frame(compare.host(source))
+        answers = []
+        for reader in sys.argv[1:]:
+            run = subprocess.run([reader], input=data, capture_output=True, timeout=10)
+            if run.returncode:
+                if not answers and name == "r440-optional-origin-edges" and run.returncode == 1:
+                    counts["companion"] += 1
+                elif answers and run.returncode == 2:
+                    counts["unsupported"] += 1
+                    print(kind, name)
+                else:
+                    raise RuntimeError((name, reader, run.returncode, run.stderr))
+                break
+            lines = run.stdout.splitlines()
+            answers.append(lines if int(lines[0]) else sorted(lines))
+        else:
+            if answers[0] != answers[1]:
+                raise ValueError((name, answers))
+            counts["equal"] += 1
+print(counts)
+PY
+)
+```
 
 ## Bootstrapping the comparison
 

@@ -1,0 +1,168 @@
+import compiler/landin/syntax
+
+--  Assignment facts name a path of fields with at most one array
+--  selection. For a further selection the array operand must itself
+--  be assigned. Keep the complete path separately for consumption.
+assignment_subject: (w: table, part: usize) -> (subject: usize) =
+    subject = part
+    mut p: usize = part
+    mut index: usize = 0
+    while path_parent(w, p) <> 0 do
+        if w.store.items[p - 1].kind == syntax.k_element_index then
+            if index <> 0 then
+                subject = path_parent(w, index)
+            end if
+            index = p
+        end if
+        p = path_parent(w, p)
+    end while
+end assignment_subject
+
+--  A write covering the entire path suffices. Otherwise count
+--  separately written children, never expanding an array extent.
+initialized: (w: table, state: usize, part: usize, id: usize) -> (yes: bool) =
+    root: usize = place_root(w, part)
+    yes = true
+    return when root == 0 or module_place(w, root)
+    k: usize = w.store.items[root - 1].kind
+    return when k <> syntax.k_named_return and k <> syntax.k_binding
+    mut i: usize = state
+    mut count: u64 = 0
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag == assigned_path then
+            return when covers_path(w, f.place, part)
+            if same_path(w, path_parent(w, f.place), part) then
+                inc count
+            end if
+        end if
+        i = f.next
+    end while
+    --  Only a write of the element itself establishes the whole
+    --  element. Its fields may still be read individually.
+    yes = false
+    return when w.store.items[part - 1].kind == syntax.k_element_index
+    t: row = w.rows[id]
+    yes = t.kind == fixed_array and count == t.length
+    if t.kind == nominal and w.store.items[t.element - 1].kind == syntax.k_struct_body then
+        yes = path_parent(w, part) == 0 and count == u64(w.store.items[t.element - 1].slots)
+    end if
+end initialized
+
+consumed: (w: table, state: usize, part: usize) -> (site: usize) =
+    mut i: usize = state
+    site = 0
+    --  Reading an unknown index may select any consumed element.
+    mut path: usize = part
+    mut p: usize = part
+    while path_parent(w, p) <> 0 do
+        if w.store.items[p - 1].kind == syntax.k_element_index and w.store.items[child(w, p, 2) - 1].kind <> syntax.k_integer_literal then
+            path = path_parent(w, p)
+        end if
+        p = path_parent(w, p)
+    end while
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag == spent and overlaps(w, f.place, path) then
+            site = f.site
+            return
+        end if
+        i = f.next
+    end while
+end consumed
+
+--  A deferred read may occur on more than one edge. Report the
+--  read and its cause only once per instance.
+flow_report: (w: table, code: usize, part: usize, other: usize, brief: bool) -> none ! syntax.no_room =
+    mut i: usize = w.count[0]
+    while i > 0 do
+        dec i
+        if w.issues[i].code == code and w.issues[i].source == w.rows[part].source and w.issues[i].first == w.store.items[part - 1].first and w.issues[i].limit == w.store.items[part - 1].limit and (w.contexts[i].job == 0 or w.contexts[i].job == w.count[active_view]) then
+            return
+        end if
+    end while
+    try report(w, code, part, other, false, brief)
+end flow_report
+
+read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
+    root: usize = place_root(w, part)
+    return when root == 0 or e.quiet <> 0 or e.state == 0
+    subject: usize = assignment_subject(w, part)
+    site: usize = consumed(w, e.state, part)
+    if site <> 0 then
+        try flow_report(w, 302, subject, site, false)
+    elsif not initialized(w, e.state, subject, w.rows[subject].typed) then
+        try flow_report(w, 302, subject, root, true)
+    end if
+    mut i: usize = e.state
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag == invalidated then
+            if f.place == root then
+                try flow_report(w, 315, f.site, root, false)
+            else
+                mut j: usize = e.state
+                while j > 1 do
+                    g: fact = w.facts[j]
+                    if g.tag == frame_ref and g.place == root and g.source == f.place then
+                        try flow_report(w, 315, f.site, root, false)
+                    end if
+                    j = g.next
+                end while
+            end if
+        end if
+        i = f.next
+    end while
+end read_place
+
+--  Delay a conflict with a named loan until the next reachable
+--  read. A replacement removes the marker along with the old loan.
+lock_place: (w: table, e: edge, part: usize, call: usize, sink_mode: bool) -> (state: usize) ! syntax.no_room =
+    state = e.state
+    return when state == 0
+    mut i: usize = state
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag == loan_ref and overlaps(w, loan_path(w, f.source), loan_path(w, part)) and f.place <> place_root(w, part) then
+            state = try push_fact(w, state, invalidated, f.place, 0, part)
+        end if
+        i = f.next
+    end while
+    i = e.held
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag == loan_ref and overlaps(w, loan_path(w, f.source), loan_path(w, part)) and f.site <> part and e.quiet == 0 then
+            try flow_report(w, 315, part, f.site, false)
+        end if
+        i = f.next
+    end while
+    if sink_mode then
+        state = try push_fact(w, state, spent, part, 0, call)
+    end if
+end lock_place
+
+hold: (w: table, held: usize, refs: usize, site: usize) -> (set: usize) ! syntax.no_room =
+    set = held
+    mut i: usize = refs
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag == loan_ref then
+            set = try push_fact(w, set, loan_ref, 0, f.source, site)
+        end if
+        i = f.next
+    end while
+end hold
+
+shadowing_local: (w: table, routine: usize, result: usize) -> (shadow: usize) =
+    body: usize = child(w, routine, 3)
+    mut i: usize = first_node(w, body)
+    shadow = 0
+    while i <= body do
+        item: syntax.node = node(w, i)
+        if (item.kind == syntax.k_binding or item.kind == syntax.k_destructured_name) and item.name == w.store.items[result - 1].name then
+            shadow = i
+            return
+        end if
+        inc i
+    end while
+end shadowing_local
