@@ -99,19 +99,24 @@ estimate: (w: checking.table, t: lowering.table, s: specialization_work, i: usiz
     elsif d.entries == 0 then
         d.reason = 1
     else
-        d.selected = 1
+        s.items[i].candidate = 1
+        s.items[i].clears_cost = profitable(d.score, d.growth, speed)
         s.eligible[r.template - 1] = s.eligible[r.template - 1] + 1
     end if
 end estimate
 
-decide: (s: specialization_work, r: lowering.item, initial: specialization, speed: bool, mode: usize) -> (d: specialization) =
-    d = initial
-    return when d.selected == 0
+decide: (s: specialization_work, r: lowering.item, i: usize, decisions: []specialization, mode: usize) -> (d: specialization) =
+    d = zeroed
+    if lenof decisions <> 0 then
+        d = decisions[i]
+    end if
+    return when s.items[i].candidate == 0
+    d.selected = 1
     if mode == 2 then
         d.reason = 5
     elsif s.eligible[r.template - 1] == 1 then
         d.reason = 4
-    elsif profitable(d.score, d.growth, speed) then
+    elsif s.items[i].clears_cost then
         d.reason = 6
     else
         d.selected = 0
@@ -144,11 +149,13 @@ redirect: (t: lowering.table, s: specialization_work, r: lowering.item, initial:
 end redirect
 
 --  Consume a verified unit. Modes are off, auto and all (0, 1, 2).
+--  Pass an empty decision slice to disable reporting. Candidates are
+--  counted per template before any cost threshold decides a rewrite.
 --  Only speed waives growth. All scratch checks and measurements
 --  precede the first edit. Discard the buffer on invalid_rewrite.
 public specialize: (w: checking.table, t: lowering.table, speed: bool, mode: usize, s: specialization_work, decisions: []mut specialization) -> (changed: usize) ! syntax.no_room | invalid_rewrite =
     fail invalid_rewrite when mode > 2
-    fail syntax.no_room when t.used[0] > lenof s.items or t.used[0] > lenof decisions or t.used[1] > lenof s.slots
+    fail syntax.no_room when t.used[0] > lenof s.items or (lenof decisions <> 0 and t.used[0] > lenof decisions) or t.used[1] > lenof s.slots
     fail syntax.no_room when t.used[3] > lenof s.values or t.used[3] > lenof s.keep
     blank: instance_state = zeroed
     empty_slot: slot_state = zeroed
@@ -191,7 +198,10 @@ public specialize: (w: checking.table, t: lowering.table, speed: bool, mode: usi
     i = 0
     while i < t.used[0] do
         if t.items[i].template <> 0 then
-            decisions[i] = try estimate(w, t, s, i, speed, mode)
+            estimated: specialization = try estimate(w, t, s, i, speed, mode)
+            if lenof decisions <> 0 then
+                decisions[i] = estimated
+            end if
         end if
         inc i
     end while
@@ -200,9 +210,12 @@ public specialize: (w: checking.table, t: lowering.table, speed: bool, mode: usi
     while i < t.used[0] do
         r: lowering.item = t.items[i]
         if r.template <> 0 then
-            d: specialization = decide(s, r, decisions[i], speed, mode)
-            decisions[i] = redirect(t, s, r, d)
-            if decisions[i].direct <> 0 then
+            d: specialization = decide(s, r, i, decisions, mode)
+            made: specialization = redirect(t, s, r, d)
+            if lenof decisions <> 0 then
+                decisions[i] = made
+            end if
+            if made.direct <> 0 then
                 changed = 1
             end if
         end if

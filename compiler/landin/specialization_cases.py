@@ -227,7 +227,7 @@ def controls(reader, host, frame):
             try:
                 original(w, t, speed, mode,
                          work if key == "decisions" else work._replace(**{key: []}),
-                         [] if key == "decisions" else decisions)
+                         ns["view"](decisions, 0, t.used[0] - 1) if key == "decisions" else decisions)
             except ns["Failure"] as reason:
                 if reason.args != (ns["syntax"].no_room,):
                     raise
@@ -251,7 +251,16 @@ def controls(reader, host, frame):
             pool[index] = saved
             if snapshot() != before:
                 raise ValueError("declined instance was rewritten")
+        # Compare the same unit in dirty scratch with reporting off
+        # and on. No assembly descriptors occur in this witness.
+        original(w, t, speed, mode, work, [])
+        silent = snapshot()
+        for pool, saved in zip((t.used, t.items, t.slots, t.blocks, t.values, t.operands), before):
+            for j, value in enumerate(saved):
+                pool[j] = value
         result = original(w, t, speed, mode, work, decisions)
+        if silent != snapshot():
+            raise ValueError("reporting changed the rewrite")
         r = t.items[i]
         if r.removed != 2 or not check(w, t, marks, queue):
             raise ValueError("failed retry after short scratch")

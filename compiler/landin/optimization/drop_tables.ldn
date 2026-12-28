@@ -113,7 +113,9 @@ drop_tables: (t: lowering.table, s: specialization_work, decisions: []mut specia
                     id: usize = lowering.parameter(t, r, pos)
                     if t.slots[r.slot_base + id - 1].evidence <> 0 and unread(t, s, r, id) then
                         remove_argument(t, s, i, pos, id)
-                        decisions[i].retained = 0
+                        if lenof decisions <> 0 then
+                            decisions[i].retained = 0
+                        end if
                         changed = true
                         dropped = true
                     end if

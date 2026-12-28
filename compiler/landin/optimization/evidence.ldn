@@ -8,6 +8,8 @@ import compiler/landin/syntax
 public instance_state: type = struct
     exposed: usize
     proven: usize
+    candidate: usize
+    clears_cost: bool
     dependent: usize
     queued: usize
     calls: usize
