@@ -689,6 +689,7 @@ terminal_tail: (w: table, tail: usize, expression_body: bool) -> (yes: bool) =
     k: usize = w.store.items[call - 1].kind
     return when k <> syntax.k_call and k <> syntax.k_labeled_application
     return when expression_body and w.store.items[call - 1].recovery <> 0
+    return when w.rows[call].invalid <> 0
     --  Concept operations only reveal their signature at selection.
     if w.rows[call].diverges <> 0 then
         yes = true
@@ -697,7 +698,12 @@ terminal_tail: (w: table, tail: usize, expression_body: bool) -> (yes: bool) =
     callee: usize = child(w, call, 1)
     index: usize = w.meanings[callee - 1].bound
     if index <> 0 and w.declarations[index - 1].sort == 0 then
-        results: usize = child(w, declared(w, index), 1)
+        routine: usize = declared(w, index)
+        if k == syntax.k_call then
+            count: usize = w.store.items[call - 1].slots - 1
+            return when runtime_part(w, routine, count + 1) <> 0 or (count <> 0 and runtime_part(w, routine, count) == 0)
+        end if
+        results: usize = child(w, routine, 1)
         yes = results <> 0 and w.store.items[results - 1].slots == 0
     elsif index == 0 and w.store.items[callee - 1].kind == syntax.k_member_selection then
         tool: bool = modules.same(word(w, child(w, callee, 1)), "compiler")

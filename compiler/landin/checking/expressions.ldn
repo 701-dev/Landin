@@ -63,7 +63,7 @@ binding_type: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
     w.rows[key] = r
     init: usize = child(w, key, 2)
     id = try expression(w, init, 0, key)
-    if w.rows[init].diverges <> 0 or w.rows[w.rows[init].typed].kind == 3 then
+    if w.rows[init].invalid == 0 and (w.rows[init].diverges <> 0 or w.rows[w.rows[init].typed].kind == 3) then
         --  Uses of the inferred binding also lack a value.
         r.kind = 3
         id = key
@@ -94,12 +94,7 @@ hint: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     elsif k == syntax.k_if_statement or k == syntax.k_match_statement then
         --  A first arm that needs a context cannot give one to
         --  its siblings. Leave them until the operator is typed.
-        return when w.store.items[key - 1].slots < 2
-        body: usize = child(w, child(w, key, 2), 2)
-        tail: usize = child(w, body, 1)
-        if tail <> 0 then
-            return when literal(w, tail) or w.store.items[tail - 1].kind == syntax.k_float_literal
-        end if
+        return when literal_family(w, key) <> 0
         id = try expression(w, key, 0, key)
     elsif k <> syntax.k_integer_literal and k <> syntax.k_float_literal and k <> syntax.k_struct_literal and k <> syntax.k_array_literal and k <> syntax.k_zeroed_literal then
         id = try expression(w, key, 0, 0)
@@ -179,19 +174,62 @@ lifted: (w: table, key: usize, a: usize, b: usize) -> (id: usize) ! syntax.no_ro
     id = shape
 end lifted
 
---  After hint, an unvisited control still needs a representation
---  from its operator. Do not default its literals on a failed path.
-pending_control: (w: table, key: usize) -> (pending: bool) =
+--  Check nested operators from the inside out when the surrounding
+--  operator cannot give a literal its type. A pending control must
+--  wait for a context, but its sibling can still invalidate the use.
+operand_failed: (w: table, key: usize) -> (failed: bool) ! syntax.no_room | unsupported =
     k: usize = w.store.items[key - 1].kind
-    pending = false
-    if k == syntax.k_if_statement or k == syntax.k_match_statement then
-        pending = w.rows[key].visited == 0
-    elsif k == syntax.k_negation or k == syntax.k_complement then
-        pending = pending_control(w, child(w, key, 1))
-    elsif k >= syntax.k_multiply and k < syntax.k_equal_to then
-        pending = pending_control(w, child(w, key, 1)) or pending_control(w, child(w, key, 2))
+    failed = w.rows[key].invalid <> 0
+    return when failed or w.rows[key].visited <> 0 or k < syntax.k_negation or k > syntax.k_logical_or
+    left: usize = child(w, key, 1)
+    failed = try operand_failed(w, left)
+    return when failed
+    if k < syntax.k_multiply then
+        return when w.rows[left].visited == 0 and not literal(w, left)
+    else
+        right: usize = child(w, key, 2)
+        failed = try operand_failed(w, right)
+        return when failed
+        if w.rows[left].visited == 0 or w.rows[right].visited == 0 then
+            mut other: usize = left
+            if w.rows[left].visited == 0 then
+                other = right
+            end if
+            kind: usize = w.rows[w.rows[other].typed].kind
+            if w.rows[other].visited == 0 or (kind >= 6 and kind <= 19) then
+                return when not literal(w, left) and w.rows[left].visited == 0
+                return when not literal(w, right) and w.rows[right].visited == 0
+            end if
+        end if
     end if
-end pending_control
+    failed = try expression(w, key, 0, 0) == 0
+end operand_failed
+
+multiple_results: (w: table, id: usize) -> (yes: bool) =
+    yes = w.rows[id].kind == nominal and w.store.items[w.rows[id].element - 1].kind == syntax.k_return_list
+end multiple_results
+
+--  A control whose first arm has a numeric literal can still be
+--  constrained to a width, but it already has a numeric family.
+literal_family: (w: table, key: usize) -> (kind: usize) =
+    kind = 0
+    return when key == 0
+    k: usize = w.store.items[key - 1].kind
+    if literal(w, key) then
+        kind = 4
+    elsif k == syntax.k_float_literal then
+        kind = 5
+    elsif (k == syntax.k_if_statement or k == syntax.k_match_statement) and w.store.items[key - 1].slots >= 2 then
+        body: usize = child(w, child(w, key, 2), 2)
+        kind = literal_family(w, child(w, body, 1))
+    end if
+end literal_family
+
+no_operand: (w: table, key: usize) -> (missing: bool) =
+    r: row = w.rows[key]
+    k: usize = w.store.items[key - 1].kind
+    missing = r.diverges <> 0 or w.rows[r.typed].kind == 3 or (r.visited <> 0 and r.typed == 0 and (k == syntax.k_if_statement or k == syntax.k_match_statement))
+end no_operand
 
 binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
     left: usize = child(w, key, 1)
@@ -217,26 +255,38 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
         second: usize = try hint(w, right)
         --  Arithmetic and comparisons need two values. Check the
         --  other operand first so an inner bad operator takes priority.
-        no_left: bool = w.rows[left].diverges <> 0 or w.rows[w.rows[left].typed].kind == 3
-        no_right: bool = w.rows[right].diverges <> 0 or w.rows[w.rows[right].typed].kind == 3
+        return when w.rows[left].invalid <> 0 or w.rows[right].invalid <> 0
+        no_left: bool = no_operand(w, left)
+        no_right: bool = no_operand(w, right)
         if no_left or no_right then
             mut other: usize = left
             if no_left then
                 other = right
             end if
-            return when w.rows[other].visited <> 0 and w.rows[other].typed == 0 and w.rows[other].diverges == 0
-            kind: usize = w.store.items[other - 1].kind
-            if kind >= syntax.k_negation and kind <= syntax.k_logical_or and not pending_control(w, other) then
-                return when try expression(w, other, 0, key) == 0
-            end if
+            return when try operand_failed(w, other)
             try report(w, 301, key, key, true, false)
             return
+        end if
+        if first == 0 and second == 0 then
+            a_family: usize = literal_family(w, left)
+            b_family: usize = literal_family(w, right)
+            if a_family <> 0 and b_family <> 0 and a_family <> b_family then
+                try report(w, 301, right, left, false, false)
+                return
+            end if
         end if
         if (k == syntax.k_equal_to or k == syntax.k_not_equal_to) and w.rows[first].kind == atoms and w.rows[second].kind == atoms then
             id = scalar_type(w, key, 20)
             return
         end if
-        if comparison and (aggregate(w, first) or aggregate(w, second)) then
+        if comparison and (multiple_results(w, first) or multiple_results(w, second)) then
+            mut blame: usize = left
+            if not multiple_results(w, first) then
+                blame = right
+            end if
+            try report(w, 301, blame, key, false, false)
+            return
+        elsif comparison and (aggregate(w, first) or aggregate(w, second)) then
             mut blame: usize = left
             if not aggregate(w, first) then
                 blame = right
@@ -261,7 +311,7 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             try report_types(w, 301, key, key, true, false, context, 0)
             return
         end if
-        if site == key and not comparison and w.rows[context].kind >= 20 and (aggregate(w, context) or w.rows[context].kind <> nominal or not literal(w, right)) then
+        if site == key and not comparison and w.rows[context].kind >= 20 and (aggregate(w, context) or w.rows[context].kind <> nominal or multiple_results(w, context) or not literal(w, right)) then
             try report_types(w, 301, key, key, true, false, context, 0)
             return
         end if
@@ -269,7 +319,9 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
     a: usize = try expression(w, left, context, site)
     if context == 0 then
         context = a
-        site = left
+        if w.store.items[right - 1].kind <> syntax.k_if_statement and w.store.items[right - 1].kind <> syntax.k_match_statement then
+            site = left
+        end if
     end if
     before: usize = w.count[0]
     b: usize = try expression(w, right, context, site)
@@ -330,8 +382,12 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     if r.visited == 0 then
         r.visited = 1
         w.rows[key] = r
+        prior: usize = w.count[0]
         id = try synthesise(w, key, want, owner, parameter)
         r = w.rows[key]
+        if id == 0 and prior <> w.count[0] and w.count[active_view] <> 0 then
+            r.invalid = 1
+        end if
         r.typed = id
         if w.store.items[key - 1].recovery <> 0 and w.rows[want].empty <> 0 then
             r.recovery_type = want
@@ -344,6 +400,11 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             try report(w, 305, key, 0, false, false)
             return
         end if
+    end if
+    return when r.invalid <> 0 and id == 0
+    if id == 0 and owner <> 0 and owner <> key and (k == syntax.k_if_statement or k == syntax.k_match_statement) and w.store.items[owner - 1].kind == syntax.k_negation then
+        try report(w, 331, key, owner, false, false)
+        return
     end if
     --  A diverging routine tail needs no value unless it recovers.
     if r.diverges <> 0 and owner <> 0 and w.store.items[owner - 1].kind == syntax.k_return_list and w.store.items[key - 1].recovery == 0 then
@@ -451,9 +512,10 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         id = try application(w, key)
     elsif k == syntax.k_try_expression then
         call: usize = child(w, key, 1)
-        id = try expression(w, call, want, 0)
+        id = try expression(w, call, 0, 0)
         mut r: row = w.rows[key]
         r.diverges = w.rows[call].diverges
+        r.invalid = w.rows[call].invalid
         w.rows[key] = r
         mut i: usize = w.count[calls]
         while i > 0 do

@@ -284,18 +284,27 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
             try indirect_call(w, key, target)
         end if
         --  Error propagation still depends on the called signature.
-        return when not matched
         results: usize = child(w, signature_node(w, target), 1)
+        if not matched then
+            r.invalid = 1
+        end if
+        if results <> 0 and w.store.items[results - 1].slots == 0 then
+            r.diverges = 1
+        end if
+        w.rows[key] = r
+        return when not matched or r.diverges <> 0
         if results == 0 then
             id = scalar_type(w, key, 3)
-        else
-            if w.store.items[results - 1].slots == 0 then
-                r.diverges = 1
-                w.rows[key] = r
-                return
-            end if
-            return when w.store.items[results - 1].slots <> 1
+        elsif w.store.items[results - 1].slots == 1 then
             id = signature_part(w, target, child(w, results, 1))
+        else
+            --  The named results together form a single aggregate
+            --  with the identity of this signature.
+            r.kind = nominal
+            r.element = results
+            r.owner = signature_node(w, target)
+            w.rows[key] = r
+            id = key
         end if
         return
     end if

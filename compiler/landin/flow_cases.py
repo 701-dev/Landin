@@ -1032,3 +1032,54 @@ f: (x: ptr i32) -> (r: ptr i32 from x) =
     r = {"first" if result == "left" else "second"}
 end f
 """)
+
+    # Keep errors from a call apart from the shape of its result.
+    # An invalid call to a diverging routine can still end a path.
+    for name, body in {
+        "pair-right": "r = die(c) + pair(1)",
+        "pair-left": "r = pair(1) + die(c)",
+        "pair-void": "r = nothing(c) + pair(1)",
+        "pair-compare": "b: bool = die(c) == pair(1)\n_ = b\nr = 1",
+        "pair-negation": "r = -pair(1)",
+        "pair-argument": "r = two(pair(1), 1)",
+        "pair-convert": "r = i32(pair(1))",
+        "pair-bind": "x: i32 = pair(1)\nr = x",
+        "pair-condition": "if pair(1) then r = 1 end if",
+        "pair-result": "r = pair(1)",
+        "pair-inferred": "x := pair(1)\nr = x",
+        "pair-second": "r = 1 + pair(1)",
+        "pair-both": "r = pair(1) + pair(1)",
+        "pair-unpack": "(x, y) := pair(1)\nr = x + y",
+        "arity-left": "r = two(1) + c",
+        "arity-right": "r = c + two(1)",
+        "arity-stop": "if c then die(c, c) else r = 1 end if",
+        "arity-both": "if c then die(c, c) else die() end if",
+        "arity-infer": "x := die()\nr = x",
+        "stop-control": "r = die(c) + (if c then die(c) else die(c) end if)",
+        "control-stop": "r = (if c then die(c) else die(c) end if) + die(c)",
+        "stop-arms": "r = 1 + (if c then die(c) else die(c) end if)",
+        "stop-negation": "r = -(if c then die(c) else die(c) end if)",
+        "stop-result": "r = if c then die(c) else die(c) end if",
+        "stop-inner": "r = die(c) + (c + (if c then 1 else 2 end if))",
+        "stop-product": "r = die(c) + (c * 1 + (if c then 1 else 2 end if))",
+        "stop-arity": "r = die(c) + (two(1) + (if c then 1 else 2 end if))",
+        "stop-unary": "r = die(c) + (-c + (if c then 1 else 2 end if))",
+        "stop-void": "r = die(c) + (nothing(c) + (if c then 1 else 2 end if))",
+        "stop-pending": "r = die(c) + -(if c then 1 else c end if)",
+        "integer-control": "y: f64 = 1.5 + (if c then 1 else 2 end if)\n_ = y\nr = 1",
+        "float-control": "r = 1 + (if c then 1.5 else 2.5 end if)",
+        "compare-control": "b: bool = 1 == (if c then 3 else c end if)\n_ = b\nr = 1",
+    }.items():
+        indented = body.replace("\n", "\n    ")
+        yield "result-" + name, host(f"""
+die: (v: bool) -> noreturn = compiler.unreachable() end die
+two: (a: i32, b: i32) -> (r: i32) = r = a + b end two
+pair: (a: i32) -> (x: i32, y: i32) =
+    x = a
+    y = a
+end pair
+nothing: (v: bool) -> none = _ = v end nothing
+f: (c: bool) -> (r: i32) =
+    {indented}
+end f
+""")
