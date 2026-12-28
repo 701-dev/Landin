@@ -3650,13 +3650,15 @@ ar rcs liblandin_x11.a x11.o
 refine compile --library=. --root=. --link=libc -L. main.ldn -o demo
 ```
 
-The first event is a resize at one pixel per point. Check each resize
+The first event is a resize at one pixel per point. Configuration
+changes can repeat the same size. Check each resize
 with `fit` and skip painting when the surface no longer fits. Invalid
 initial storage or a paint request beyond capacity fails with
 `window.invalid`. The adapter requires a 24-bit TrueColor default visual
 with RGB masks 0xff0000, 0xff00 and 0xff. It ignores alpha. Dimensions
-up to 32767 per side are supported. Failure to open the display, an
-unsupported visual or failure to allocate the transfer image returns
+up to 32767 per side are supported. Opening an unavailable display, using
+an unsupported visual, a failed connection wait, or presenting an
+oversized image or one the adapter cannot allocate fails with
 `x11.unavailable`. Xlib retains its default protocol and I/O error handlers.
 
 On the loop thread, `host.display` is the Display pointer, `host.handle`

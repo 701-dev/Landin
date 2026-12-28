@@ -1,6 +1,7 @@
 import core/window
 import hosted/x11
 
+extern(c) read_pixel: (display: usize, handle: usize) -> (rgb: i32)
 extern(c) probe: (display: usize, handle: usize) -> (ok: i32)
 extern(c) custom: (raw: usize) -> (yes: i32)
 
@@ -14,8 +15,14 @@ step: (self: demo, host: window.native, input: window.event, now: u64,
     stop = false
     if input.kind == window.resize then
         view := (window.fit(input, lenof pixels) else begin stop = true return end)
-        return when view.width <> 32 or view.height <> 24
-        pixels[0] = 17
+        if view.width == 16 and view.height == 12 then
+            pixels[0] = 68
+        elsif view.width == 32 and view.height == 24 then
+            pixels[0] = 17
+        else
+            stop = true
+            return
+        end if
         pixels[1] = 34
         pixels[2] = 51
         pixels[3] = 255
@@ -36,10 +43,16 @@ step: (self: demo, host: window.native, input: window.event, now: u64,
         self.flags.val = self.flags.val | 8
     elsif input.kind == window.message and host.raw <> 0 and custom(host.raw) == 1 then
         self.flags.val = self.flags.val | 16
+    elsif input.kind == window.scroll and input.a == 0 and input.b == -256 then
+        self.flags.val = self.flags.val | 64
+    elsif input.kind == window.focus and input.a == 1 then
+        self.flags.val = self.flags.val | 128
+    elsif input.kind == window.close and read_pixel(host.display, host.handle) == 0x442233 then
+        self.flags.val = self.flags.val | 256
     elsif input.kind == window.wake then
         self.flags.val = self.flags.val | 32
     end if
-    stop = self.flags.val == 63
+    stop = self.flags.val == 511
 end step
 
 demo is window.client (frame: step)
@@ -53,5 +66,5 @@ public main: () -> (code: i32) =
         if problem == x11.unavailable then code = 2 end if
         return
     end
-    if flags == 63 then code = 0 end if
+    if flags == 511 then code = 0 end if
 end main
