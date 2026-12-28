@@ -1,0 +1,216 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/verifier
+import compiler/landin/syntax
+
+--  Reasons follow Build_Reports.Decision_Reason. Index by item, so
+--  ordinary items and wrappers can stand between template instances.
+public specialization: type = struct
+    selected: usize
+    reason: usize
+    entries: usize
+    depth: usize
+    represented: u64
+    score: usize
+    growth: usize
+    direct: usize
+    retained: usize
+    fallback: usize
+end specialization
+
+direct_target: (w: checking.table, t: lowering.table, s: specialization_work, i: usize, v: lowering.instruction) -> (target: usize) =
+    target = 0
+    return when v.op <> 67 or v.count == 0
+    r: lowering.item = t.items[i]
+    fn: lowering.instruction = t.values[s.values[r.value_base + t.operands[v.start] - 1].original - 1]
+    return when fn.op <> 63
+    source: usize = static_table(w, t, s, i, t.operands[fn.start])
+    return when source == 0 or u128(t.witnesses[source].plain_id) <> fn.payload
+    target = verifier.calls_entry(w, t, fn, source)
+end direct_target
+
+--  Freeze the targets before rewriting any projection, including one
+--  shared by several calls. Charge a body only where sharing can be lost.
+estimate: (w: checking.table, t: lowering.table, s: specialization_work, i: usize, speed: bool, mode: usize) -> (d: specialization) ! syntax.no_room =
+    r: lowering.item = t.items[i]
+    d = zeroed
+    d.retained = 1
+    mut dispatch: bool = false
+    mut j: usize = r.value_base
+    while j < r.value_base + r.values do
+        v: lowering.instruction = t.values[j]
+        if not speed then
+            cost: usize = weight(v.op)
+            if d.growth > 2147483647 - cost then
+                d.growth = 2147483647
+            else
+                d.growth = d.growth + cost
+            end if
+        end if
+        if v.op == 63 then
+            source: usize = verifier.calls_witness(w, t, v.payload)
+            dispatch = dispatch or (source <> 0 and u128(t.witnesses[source].plain_id) == v.payload)
+        elsif v.op == 67 then
+            target: usize = direct_target(w, t, s, i, v)
+            s.values[j].target = target
+            if target <> 0 then
+                if d.entries < 32 then
+                    inc d.entries
+                end if
+                if v.call_depth > d.depth then
+                    d.depth = v.call_depth
+                    if d.depth > 4 then
+                        d.depth = 4
+                    end if
+                end if
+            end if
+        end if
+        inc j
+    end while
+    j = 1
+    while j <= r.parameters do
+        evidence: usize = t.slots[r.slot_base + lowering.parameter(t, r, j) - 1].evidence
+        if evidence <> 0 then
+            bytes: byte_extent = try extent(w, w.evidence[evidence].represented)
+            if bytes.size > byte_limit - d.represented then
+                d.represented = byte_limit
+            else
+                d.represented = d.represented + bytes.size
+            end if
+        end if
+        inc j
+    end while
+    word: u64 = u64(w.target.bits / 8)
+    mut words: usize = 16
+    if d.represented < 16 * word then
+        words = usize((d.represented + word - 1) / word)
+    end if
+    d.score = benefit(d.entries, d.depth, words)
+    if mode == 0 then
+        d.reason = 0
+    elsif not dispatch then
+        d.reason = 1
+    elsif s.items[i].exposed <> 0 then
+        d.reason = 3
+    elsif s.items[i].proven == 0 then
+        d.reason = 2
+    elsif d.entries == 0 then
+        d.reason = 1
+    else
+        d.selected = 1
+        s.eligible[r.template - 1] = s.eligible[r.template - 1] + 1
+    end if
+end estimate
+
+decide: (s: specialization_work, r: lowering.item, initial: specialization, speed: bool, mode: usize) -> (d: specialization) =
+    d = initial
+    return when d.selected == 0
+    if mode == 2 then
+        d.reason = 5
+    elsif s.eligible[r.template - 1] == 1 then
+        d.reason = 4
+    elsif profitable(d.score, d.growth, speed) then
+        d.reason = 6
+    else
+        d.selected = 0
+        d.reason = 7
+    end if
+end decide
+
+redirect: (t: lowering.table, s: specialization_work, r: lowering.item, initial: specialization) -> (d: specialization) =
+    d = initial
+    mut j: usize = r.value_base
+    while j < r.value_base + r.values do
+        v: lowering.instruction = t.values[j]
+        target: usize = s.values[j].target
+        if d.selected <> 0 and target <> 0 then
+            index: usize = s.values[r.value_base + t.operands[v.start] - 1].original - 1
+            t.values[index].op = 60
+            t.values[index].payload = u128(target)
+            t.values[index].extra = 0
+            t.values[index].count = 0
+            t.values[j].op = lowering.call
+            t.values[j].payload = u128(target)
+            t.values[j].start = v.start + 1
+            t.values[j].count = v.count - 1
+            inc d.direct
+        elsif v.op == 67 then
+            d.fallback = 1
+        end if
+        inc j
+    end while
+end redirect
+
+--  Consume a verified unit. Modes are off, auto and all (0, 1, 2).
+--  Only speed waives growth. All scratch checks and measurements
+--  precede the first edit. Discard the buffer on invalid_rewrite.
+public specialize: (w: checking.table, t: lowering.table, speed: bool, mode: usize, s: specialization_work, decisions: []mut specialization) -> (changed: usize) ! syntax.no_room | invalid_rewrite =
+    fail invalid_rewrite when mode > 2
+    fail syntax.no_room when t.used[0] > lenof s.items or t.used[0] > lenof decisions or t.used[1] > lenof s.slots
+    fail syntax.no_room when t.used[3] > lenof s.values or t.used[3] > lenof s.keep
+    blank: instance_state = zeroed
+    empty_slot: slot_state = zeroed
+    empty_value: value_state = zeroed
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        fail syntax.no_room when r.blocks > lenof s.nodes or r.blocks > lenof s.tree or r.values > lenof s.ids or r.template > lenof s.eligible
+        s.items[i] = blank
+        if r.template <> 0 then
+            s.eligible[r.template - 1] = 0
+        end if
+        inc i
+    end while
+    i = 0
+    while i < t.used[1] do
+        s.slots[i] = empty_slot
+        if t.slots[i].has_alias <> 0 then
+            s.slots[i].held = 1
+        end if
+        inc i
+    end while
+    i = 0
+    while i < t.used[3] do
+        s.values[i] = empty_value
+        s.keep[i] = 1
+        inc i
+    end while
+    exposures(w, t, s)
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        if r.template <> 0 and r.hidden <> 0 and s.items[i].exposed == 0 then
+            s.items[i].proven = 1
+        end if
+        try aliases(t, r, s)
+        inc i
+    end while
+    proof(w, t, s)
+    i = 0
+    while i < t.used[0] do
+        if t.items[i].template <> 0 then
+            decisions[i] = try estimate(w, t, s, i, speed, mode)
+        end if
+        inc i
+    end while
+    changed = 0
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        if r.template <> 0 then
+            d: specialization = decide(s, r, decisions[i], speed, mode)
+            decisions[i] = redirect(t, s, r, d)
+            if decisions[i].direct <> 0 then
+                changed = 1
+            end if
+        end if
+        inc i
+    end while
+    if mode <> 0 and drop_tables(t, s, decisions) then
+        changed = 1
+    end if
+    if changed <> 0 then
+        n: usize = t.used[3]
+        try rewrite(t, s.keep[0..<n], [], s.nodes, s.ids)
+    end if
+end specialize

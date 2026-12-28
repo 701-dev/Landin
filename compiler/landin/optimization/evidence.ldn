@@ -1,0 +1,239 @@
+--  Evidence is a property of all incoming calls. A stored expectation
+--  on a parameter alone cannot establish what was actually passed.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/verifier
+import compiler/landin/syntax
+
+public instance_state: type = struct
+    exposed: usize
+    proven: usize
+    dependent: usize
+    queued: usize
+    calls: usize
+    gone: usize
+end instance_state
+
+public slot_state: type = struct
+    unstable: usize
+    pinned: usize
+    stored: usize
+    block: usize
+    writes: usize
+    held: usize
+    gone: usize
+end slot_state
+
+public value_state: type = struct
+    original: usize
+    target: usize
+    link: usize
+    owner: usize
+    uses: usize
+end value_state
+
+public specialization_work: type = struct
+    items: []mut instance_state
+    slots: []mut slot_state
+    values: []mut value_state
+    nodes: []mut node
+    tree: []mut dominator
+    keep: []mut usize
+    ids: []mut usize
+    eligible: []mut usize
+end specialization_work
+
+pin: (s: specialization_work, base: usize, slot: usize) -> none =
+    return when slot == 0
+    s.slots[base + slot - 1].pinned = 1
+    s.slots[base + slot - 1].unstable = 1
+    s.slots[base + slot - 1].held = 1
+end pin
+
+--  Only the addresses in the retained unit expose a routine. Include
+--  aggregate images and provider entries even without a function literal.
+exposures: (w: checking.table, t: lowering.table, s: specialization_work) -> none =
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        if r.exposed <> 0 or r.foreign <> 0 then
+            s.items[i].exposed = 1
+        end if
+        mut j: usize = 0
+        while j < r.descriptor_count do
+            target: usize = t.descriptors[r.descriptors + j].target
+            if target <> 0 and target <= t.used[0] then
+                s.items[target - 1].exposed = 1
+            end if
+            inc j
+        end while
+        j = 0
+        while j < r.values do
+            v: lowering.instruction = t.values[r.value_base + j]
+            if v.op == 60 then
+                s.items[usize(v.payload) - 1].exposed = 1
+            elsif v.op == lowering.store or ((v.op == 14 or v.op == 15) and v.payload <> 0) then
+                index: usize = r.slot_base + usize(v.payload) - 1
+                s.slots[index].unstable = 1
+                s.slots[index].held = 1
+                if v.op <> lowering.store then
+                    s.slots[index].pinned = 1
+                end if
+            elsif v.op == 5 or v.op == 6 or (v.op >= 18 and v.op <= 29) then
+                if v.mode <> 0 then
+                    pin(s, r.slot_base, v.root)
+                end if
+                if (v.op == 22 or v.op == 23) and v.from_mode <> 0 then
+                    pin(s, r.slot_base, v.from_root)
+                end if
+            elsif v.op == 68 then
+                mut k: usize = 0
+                while k < v.assembly_count do
+                    output: usize = t.assembly_parts[v.extra + k].output
+                    if output <> 0 then
+                        s.slots[r.slot_base + output - 1].unstable = 1
+                        s.slots[r.slot_base + output - 1].held = 1
+                    end if
+                    inc k
+                end while
+            end if
+            inc j
+        end while
+        inc i
+    end while
+    i = 1
+    while i <= w.count[checking.tables] do
+        c: checking.conformance = w.evidence[i]
+        mut j: usize = 0
+        while j < c.entries do
+            target: usize = t.providers[c.providers + j]
+            if target <> 0 and target <= t.used[0] then
+                s.items[target - 1].exposed = 1
+            end if
+            inc j
+        end while
+        inc i
+    end while
+end exposures
+
+--  Aliases are absolute one-based value positions. An assembly output
+--  kills the local definition. A later store can start another one.
+aliases: (t: lowering.table, r: lowering.item, s: specialization_work) -> none ! syntax.no_room =
+    mut across: bool = false
+    mut i: usize = r.value_base
+    while i < r.value_base + r.values do
+        v: lowering.instruction = t.values[i]
+        s.values[i].original = i + 1
+        if v.op == lowering.load or v.op == lowering.store then
+            slot: usize = r.slot_base + usize(v.payload) - 1
+            if s.slots[slot].pinned == 0 then
+                if v.op == lowering.store then
+                    s.slots[slot].stored = s.values[r.value_base + t.operands[v.start] - 1].original
+                    s.slots[slot].block = v.inside
+                    s.slots[slot].writes = s.slots[slot].writes + 1
+                elsif s.slots[slot].block == v.inside then
+                    s.values[i].original = s.slots[slot].stored
+                else
+                    across = true
+                end if
+            end if
+        elsif v.op == 68 then
+            mut j: usize = 0
+            while j < v.assembly_count do
+                output: usize = t.assembly_parts[v.extra + j].output
+                if output <> 0 then
+                    index: usize = r.slot_base + output - 1
+                    s.slots[index].block = 0
+                    s.slots[index].writes = 2
+                end if
+                inc j
+            end while
+        end if
+        inc i
+    end while
+    return when not across
+    --  A try in an argument may split the callee save from its reload.
+    _ = try dominance(t, r, s.nodes, s.tree)
+    i = r.value_base
+    while i < r.value_base + r.values do
+        v: lowering.instruction = t.values[i]
+        if v.op == lowering.load and s.values[i].original == i + 1 then
+            a: slot_state = s.slots[r.slot_base + usize(v.payload) - 1]
+            if a.writes == 1 and a.block <> v.inside and dominates(s.tree, a.block, v.inside) then
+                s.values[i].original = a.stored
+            end if
+        end if
+        inc i
+    end while
+end aliases
+
+static_table: (w: checking.table, t: lowering.table, s: specialization_work, owner: usize, value: usize) -> (source: usize) =
+    source = 0
+    r: lowering.item = t.items[owner]
+    v: lowering.instruction = t.values[s.values[r.value_base + value - 1].original - 1]
+    if v.op == 62 then
+        id: usize = verifier.calls_witness(w, t, v.payload)
+        if id <> 0 and u128(t.witnesses[id].plain_id) == v.payload then
+            source = id
+        end if
+    elsif v.op == lowering.load and s.items[owner].proven <> 0 then
+        slot: usize = r.slot_base + usize(v.payload) - 1
+        if s.slots[slot].unstable == 0 then
+            source = t.slots[slot].evidence
+        end if
+    end if
+end static_table
+
+--  A false root invalidates just its dependents. Each call contributes
+--  at most one edge and each instance can enter the queue only once.
+proof: (w: checking.table, t: lowering.table, s: specialization_work) -> none =
+    mut tail: usize = 0
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        mut j: usize = r.value_base
+        while j < r.value_base + r.values do
+            v: lowering.instruction = t.values[j]
+            if v.op == lowering.call and s.items[usize(v.payload) - 1].proven <> 0 then
+                index: usize = usize(v.payload) - 1
+                callee: lowering.item = t.items[index]
+                mut depends: bool = false
+                mut k: usize = 0
+                while k < callee.parameters do
+                    formal: lowering.slot = t.slots[callee.slot_base + lowering.parameter(t, callee, k + 1) - 1]
+                    if formal.evidence <> 0 then
+                        arg: usize = t.operands[v.start + k]
+                        if static_table(w, t, s, i, arg) <> formal.evidence then
+                            s.items[index].proven = 0
+                            s.items[tail].queued = index
+                            inc tail
+                            break
+                        end if
+                        depends = depends or t.values[s.values[r.value_base + arg - 1].original - 1].op == lowering.load
+                    end if
+                    inc k
+                end while
+                if depends and s.items[index].proven <> 0 then
+                    s.values[j].link = s.items[i].dependent
+                    s.items[i].dependent = j + 1
+                end if
+            end if
+            inc j
+        end while
+        inc i
+    end while
+    i = 0
+    while i < tail do
+        mut edge: usize = s.items[s.items[i].queued].dependent
+        while edge <> 0 do
+            index: usize = usize(t.values[edge - 1].payload) - 1
+            if s.items[index].proven <> 0 then
+                s.items[index].proven = 0
+                s.items[tail].queued = index
+                inc tail
+            end if
+            edge = s.values[edge - 1].link
+        end while
+        inc i
+    end while
+end proof

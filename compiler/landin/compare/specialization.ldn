@@ -1,0 +1,91 @@
+import compiler/landin/checking
+import compiler/landin/optimization
+import compiler/landin/lowering
+import compiler/landin/verifier
+import compiler/landin/syntax
+
+show_specialization: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut usize, profile: usize) -> none ! syntax.no_room | bad_input =
+    mut items: [512]optimization.instance_state = zeroed
+    mut slots: [8192]optimization.slot_state = zeroed
+    mut values: [49152]optimization.value_state = zeroed
+    mut nodes: [32768]optimization.node = zeroed
+    mut tree: [32768]optimization.dominator = zeroed
+    mut ids: [49152]usize = zeroed
+    mut keep: [49152]usize = zeroed
+    mut eligible: [4096]usize = zeroed
+    mut decisions: [512]optimization.specialization = zeroed
+    s: optimization.specialization_work = (items: items[0..<512], slots: slots[0..<8192], values: values[0..<49152], nodes: nodes[0..<32768], tree: tree[0..<32768], ids: ids[0..<49152], keep: keep[0..<49152], eligible: eligible[0..<4096])
+    mut i: usize = 0
+    while i <= 80 do
+        number(6)
+        number(i)
+        number(optimization.effects(i))
+        number(optimization.weight(i))
+        _ = putchar(10)
+        inc i
+    end while
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        counts: optimization.tree_counts = try optimization.dominance(t, r, s.nodes, s.tree)
+        number(7)
+        number(i + 1)
+        number(counts.reached)
+        number(counts.steps)
+        mut j: usize = 0
+        while j < r.blocks do
+            number(tree[j].immediate)
+            number(tree[j].position)
+            number(tree[j].last)
+            number(tree[j].block_at)
+            inc j
+        end while
+        _ = putchar(10)
+        j = 1
+        while j <= r.parameters do
+            source: usize = t.slots[r.slot_base + lowering.parameter(t, r, j) - 1].evidence
+            if source <> 0 then
+                bytes: optimization.byte_extent = try optimization.extent(w, w.evidence[source].represented)
+                number(8)
+                number(i + 1)
+                number(j)
+                number(t.witnesses[source].plain_id)
+                wide_number(u128(bytes.size))
+                number(bytes.alignment)
+                _ = putchar(10)
+            end if
+            inc j
+        end while
+        inc i
+    end while
+    changed := optimization.specialize(w, t, profile >= 6, profile % 3, s, decisions[0..<512]) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail bad_input
+    end
+    fail bad_input when profile % 3 == 0 and changed <> 0
+    sound: bool = try verifier.check(w, t, seen, queue)
+    fail bad_input when not sound
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        if r.template <> 0 then
+            d: optimization.specialization = decisions[i]
+            number(10)
+            number(i + 1)
+            number(r.template)
+            number(d.selected)
+            number(d.reason)
+            number(d.entries)
+            number(d.depth)
+            wide_number(u128(d.represented))
+            number(d.score)
+            number(d.growth)
+            number(d.direct)
+            number(d.retained)
+            number(d.fallback)
+            _ = putchar(10)
+        end if
+        inc i
+    end while
+    try show_projection(w, t, true)
+end show_specialization

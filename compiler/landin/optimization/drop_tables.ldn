@@ -1,0 +1,133 @@
+import compiler/landin/lowering
+
+--  Count the remaining uses after devirtualization. Link calls by
+--  absolute position while each caller still has its original numbering.
+link_calls: (t: lowering.table, s: specialization_work) -> none =
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        mut j: usize = r.value_base
+        while j < r.value_base + r.values do
+            v: lowering.instruction = t.values[j]
+            mut k: usize = 0
+            while k < v.count do
+                arg: usize = r.value_base + t.operands[v.start + k] - 1
+                s.values[arg].uses = s.values[arg].uses + 1
+                inc k
+            end while
+            if v.op == lowering.call then
+                target: usize = usize(v.payload) - 1
+                s.values[j].link = s.items[target].calls
+                s.values[j].owner = i
+                s.items[target].calls = j + 1
+            end if
+            inc j
+        end while
+        inc i
+    end while
+end link_calls
+
+--  Only the anonymous evidence prefix may go. Return origins are
+--  checker references to written parameters, so they cannot name a
+--  table and still identify the same slot after removal.
+unread: (t: lowering.table, s: specialization_work, r: lowering.item, id: usize) -> (yes: bool) =
+    yes = false
+    held: slot_state = s.slots[r.slot_base + id - 1]
+    return when held.held <> 0 or held.gone <> 0
+    mut j: usize = r.value_base
+    while j < r.value_base + r.values do
+        v: lowering.instruction = t.values[j]
+        return when v.op == lowering.load and v.payload == u128(id) and s.values[j].uses <> 0
+        inc j
+    end while
+    yes = true
+end unread
+
+remove_argument: (t: lowering.table, s: specialization_work, i: usize, pos: usize, id: usize) -> none =
+    r: lowering.item = t.items[i]
+    s.items[i].gone = s.items[i].gone + 1
+    s.slots[r.slot_base + id - 1].gone = 1
+    mut j: usize = r.value_base
+    while j < r.value_base + r.values do
+        v: lowering.instruction = t.values[j]
+        if v.op == lowering.load and v.payload == u128(id) then
+            s.keep[j] = 0
+        end if
+        inc j
+    end while
+    mut edge: usize = s.items[i].calls
+    while edge <> 0 do
+        caller: lowering.item = t.items[s.values[edge - 1].owner]
+        arg: usize = caller.value_base + t.operands[t.values[edge - 1].start + pos - 1] - 1
+        s.values[arg].uses = s.values[arg].uses - 1
+        if s.values[arg].uses == 0 and t.values[arg].op == 62 then
+            s.keep[arg] = 0
+        end if
+        edge = s.values[edge - 1].link
+    end while
+end remove_argument
+
+shrink: (t: lowering.table, s: specialization_work, i: usize) -> none =
+    r: lowering.item = t.items[i]
+    mut edge: usize = s.items[i].calls
+    while edge <> 0 do
+        v: lowering.instruction = t.values[edge - 1]
+        mut j: usize = 0
+        mut kept: usize = 0
+        while j < v.count do
+            if j >= r.parameters or s.slots[r.slot_base + lowering.parameter(t, r, j + 1) - 1].gone == 0 then
+                t.operands[v.start + kept] = t.operands[v.start + j]
+                inc kept
+            end if
+            inc j
+        end while
+        t.values[edge - 1].count = kept
+        edge = s.values[edge - 1].link
+    end while
+    mut j: usize = r.slot_base
+    while j < r.slot_base + r.slots do
+        if s.slots[j].gone <> 0 then
+            t.slots[j].evidence = 0
+            t.slots[j].omitted = 1
+        end if
+        inc j
+    end while
+    t.items[i].removed = r.removed + s.items[i].gone
+    t.items[i].parameters = r.parameters - s.items[i].gone
+    t.items[i].hidden = r.hidden - s.items[i].gone
+end shrink
+
+drop_tables: (t: lowering.table, s: specialization_work, decisions: []mut specialization) -> (dropped: bool) =
+    link_calls(t, s)
+    dropped = false
+    mut changed: bool = true
+    mut i: usize = 0
+    while changed do
+        changed = false
+        i = 0
+        while i < t.used[0] do
+            if s.items[i].proven <> 0 then
+                r: lowering.item = t.items[i]
+                mut pos: usize = 1
+                while pos <= r.parameters do
+                    id: usize = lowering.parameter(t, r, pos)
+                    if t.slots[r.slot_base + id - 1].evidence <> 0 and unread(t, s, r, id) then
+                        remove_argument(t, s, i, pos, id)
+                        decisions[i].retained = 0
+                        changed = true
+                        dropped = true
+                    end if
+                    inc pos
+                end while
+            end if
+            inc i
+        end while
+    end while
+    i = 0
+    while i < t.used[0] do
+        if s.items[i].gone <> 0 then
+            shrink(t, s, i)
+        end if
+        inc i
+    end while
+end drop_tables
