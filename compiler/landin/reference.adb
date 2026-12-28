@@ -10,6 +10,8 @@ with Landin.Checking;
 with Landin.IR;
 with Landin.IR.Control_Flow;
 with Landin.IR.Liveness;
+with Landin.IR.Layout;
+with Landin.Optimization;
 with Landin.Memory;
 with Landin.Backend;
 with Landin.Targets.Layouts;
@@ -441,7 +443,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_517 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_513 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    procedure Show_Types
@@ -571,7 +573,7 @@ procedure Reference is
       Checker : P.Checking.Instance;
       Outcome : P.Stage_Outcome;
 
-      --  Private projection of the lowering tables before optimization.
+      --  Private projection before optimization or after layout alone.
       --  The ordinary IR dump deliberately omits origins.
       procedure Wide (N : Landin.Targets.Byte_Count);
       procedure Lowered_Code;
@@ -690,7 +692,12 @@ procedure Reference is
             Show_Issues (P.Report (Work), False);
             return;
          end if;
-         if Header <= 65_518 then
+         if Header in 65_513 .. 65_516 then
+            I.Layout.Run
+              (U, P.Target (Work),
+               (if Header <= 65_514 then Landin.Optimization.Speed
+                else Landin.Optimization.Size));
+         elsif Header <= 65_518 then
             Analysis;
             return;
          end if;
@@ -1383,7 +1390,7 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
-      if Header in 65_517 .. 65_520 and then not P.Failed (Work) then
+      if Header in 65_513 .. 65_520 and then not P.Failed (Work) then
          Lowered_Code;
          return;
       end if;
@@ -1877,8 +1884,8 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_517 .. 65_524 then
-      Project ((if Header in 65_518 | 65_520 | 65_522 | 65_524
+   if Header in 65_513 .. 65_524 then
+      Project ((if Header in 65_514 | 65_516 | 65_518 | 65_520 | 65_522 | 65_524
                 then Landin.Targets.Linux_X86_64
                 else Landin.Targets.RV32), True);
       return;

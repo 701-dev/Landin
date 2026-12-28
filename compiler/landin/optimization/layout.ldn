@@ -1,0 +1,202 @@
+--  Layout consumes verified IR. Block ids are one-based, slice indices
+--  zero-based. The pass never changes instruction order within a block.
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+public placement: type = struct
+    resolved: usize
+    walking: usize
+    stack: usize
+    original: usize
+    sequence: usize
+    position: usize
+    stamp: usize
+    member: usize
+    segment: usize
+    header: usize
+    calls: usize
+    follow: usize
+    pulled: usize
+end placement
+
+--  One entry per original block when requested. A zero destination
+--  means threading made the block unreachable. A nonzero loop code
+--  explains why a back edge did or did not lead to rotation.
+public decision: type = struct
+    destination: usize
+    threaded: usize
+    rotation: usize
+    pulled: usize
+end decision
+
+public layout_work: type = struct
+    nodes: []mut node
+    places: []mut placement
+    saved: []mut lowering.block
+end layout_work
+
+ending: (t: lowering.table, r: lowering.item, b: usize) -> (index: usize) =
+    part: lowering.block = t.blocks[r.block_base + b - 1]
+    index = r.value_base + part.start + part.count - 2
+end ending
+
+--  Resolve each forwarding chain once. A cycle ends at its first
+--  repeated block, including when the entry itself only jumps.
+resolve: (t: lowering.table, r: lowering.item, p: []mut placement, start: usize) -> (dest: usize) =
+    dest = start
+    mut count: usize = 0
+    while p[dest - 1].resolved == 0 and p[dest - 1].walking == 0 do
+        part: lowering.block = t.blocks[r.block_base + dest - 1]
+        v: lowering.instruction = t.values[r.value_base + part.start - 1]
+        break when part.count <> 1 or v.op <> lowering.jump
+        p[dest - 1].walking = 1
+        p[count].stack = dest
+        inc count
+        dest = usize(v.payload)
+    end while
+    if p[dest - 1].resolved <> 0 then
+        dest = p[dest - 1].resolved
+    end if
+    while count <> 0 do
+        dec count
+        b: usize = p[count].stack
+        p[b - 1].resolved = dest
+        p[b - 1].walking = 0
+    end while
+end resolve
+
+thread: (t: lowering.table, r: lowering.item, p: []mut placement, notes: []mut decision) -> none =
+    mut i: usize = 0
+    while i < r.blocks do
+        index: usize = ending(t, r, i + 1)
+        mut v: lowering.instruction = t.values[index]
+        if v.op == lowering.jump or v.op == lowering.branch then
+            first: usize = resolve(t, r, p, usize(v.payload))
+            mut second: usize = 0
+            if v.op == lowering.branch then
+                second = resolve(t, r, p, v.extra)
+            end if
+            if first == second then
+                if lenof notes <> 0 then
+                    notes[i].threaded = 2
+                end if
+            elsif u128(first) <> v.payload or (second <> 0 and second <> v.extra) then
+                v.payload = u128(first)
+                v.extra = second
+                t.values[index] = v
+                if lenof notes <> 0 then
+                    notes[i].threaded = 1
+                end if
+            end if
+        end if
+        inc i
+    end while
+end thread
+
+remap: (v: lowering.instruction, p: []placement) -> (now: lowering.instruction) =
+    now = v
+    now.inside = p[v.inside - 1].position
+    if v.op == lowering.jump or v.op == lowering.branch then
+        now.payload = u128(p[usize(v.payload) - 1].position)
+        if v.op == lowering.branch then
+            now.extra = p[v.extra - 1].position
+        end if
+    end if
+end remap
+
+--  Only jump-only blocks can disappear. They own no operands or
+--  assembly descriptors. A verified operand always belongs to its
+--  consumer's block, hence both ids shrink by the same amount.
+compact: (t: lowering.table, r: lowering.item, blocks: usize, values: usize, w: layout_work) -> (made: lowering.item) ! syntax.no_room =
+    try traverse(t, r, w.nodes, false)
+    made = r
+    made.block_base = blocks
+    made.value_base = values
+    made.blocks = 0
+    made.values = 0
+    mut i: usize = 0
+    while i < r.blocks do
+        if w.nodes[i].order <> 0 then
+            t.blocks[blocks + made.blocks] = t.blocks[r.block_base + i]
+            w.places[made.blocks].original = i + 1
+            inc made.blocks
+            w.places[i].position = made.blocks
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.values do
+        v: lowering.instruction = t.values[r.value_base + i]
+        if w.places[v.inside - 1].position <> 0 then
+            now: lowering.instruction = remap(v, w.places)
+            part: usize = blocks + now.inside - 1
+            removed: usize = i - made.values
+            if v.op >= lowering.jump then
+                t.blocks[part].start = t.blocks[part].start - removed
+            end if
+            mut j: usize = 0
+            while j < v.count do
+                t.operands[v.start + j] = t.operands[v.start + j] - removed
+                inc j
+            end while
+            t.values[values + made.values] = now
+            inc made.values
+        end if
+        inc i
+    end while
+end compact
+
+--  Check all capacities before mutating even the first routine.
+--  Provide an empty notes slice to disable decision collection.
+public layout: (t: lowering.table, enabled: bool, pull: bool, w: layout_work, notes: []mut decision) -> none ! syntax.no_room =
+    fail syntax.no_room when lenof notes <> 0 and lenof notes < t.used[2]
+    mut i: usize = 0
+    while i < t.used[lowering.entries] do
+        n: usize = t.items[i].blocks
+        fail syntax.no_room when enabled and (n > lenof w.nodes or n > lenof w.places or n > lenof w.saved)
+        inc i
+    end while
+    mut blocks: usize = 0
+    mut values: usize = 0
+    i = 0
+    while i < t.used[lowering.entries] do
+        r: lowering.item = t.items[i]
+        mut start: usize = 0
+        mut stop: usize = 0
+        if lenof notes <> 0 then
+            start = r.block_base
+            stop = start + r.blocks
+            mut j: usize = 0
+            while j < r.blocks do
+                blank: decision = zeroed
+                notes[start + j] = blank
+                if not enabled then
+                    notes[start + j].destination = j + 1
+                end if
+                inc j
+            end while
+        end if
+        if enabled then
+            sites: []mut decision = notes[start..<stop]
+            mut k: usize = 0
+            while k < r.blocks do
+                empty: placement = zeroed
+                w.places[k] = empty
+                inc k
+            end while
+            if r.blocks > 1 then
+                thread(t, r, w.places, sites)
+            end if
+            made: lowering.item = try compact(t, r, blocks, values, w)
+            t.items[i] = made
+            try arrange(t, made, pull, w, sites)
+            blocks = blocks + made.blocks
+            values = values + made.values
+        end if
+        inc i
+    end while
+    if enabled then
+        t.used[2] = blocks
+        t.used[3] = values
+    end if
+end layout

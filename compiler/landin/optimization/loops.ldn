@@ -1,0 +1,203 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  A predecessor closes a loop at h exactly when its DFS visit is
+--  in h's subtree. Postorder processes the inner loops first.
+join: (p: []mut placement, h: usize, b: usize, n: usize) -> (count: usize) =
+    count = n
+    if p[b - 1].stamp <> h then
+        p[b - 1].stamp = h
+        p[n].member = b
+        inc count
+    end if
+end join
+
+rotate: (nodes: []node, p: []mut placement, h: usize) -> (reason: usize) =
+    head: node = nodes[h - 1]
+    mut count: usize = join(p, h, h, 0)
+    mut edge: usize = head.incoming
+    while edge <> 0 do
+        pred: usize = source(edge)
+        visit: usize = nodes[pred - 1].order
+        if visit >= head.order and visit <= head.last_visit then
+            p[h - 1].header = 1
+            count = join(p, h, pred, count)
+        end if
+        edge = previous(nodes, edge)
+    end while
+    reason = 0
+    return when p[h - 1].header == 0
+    reason = 2
+    return when h == 1 or head.second == 0
+    reason = 3
+    mut i: usize = 1
+    while i < count do
+        edge = nodes[p[i].member - 1].incoming
+        while edge <> 0 do
+            b: usize = source(edge)
+            return when b == 1
+            count = join(p, h, b, count)
+            edge = previous(nodes, edge)
+        end while
+        inc i
+    end while
+    reason = 4
+    first_in: bool = p[head.first - 1].stamp == h
+    return when count < 2 or first_in == (p[head.second - 1].stamp == h)
+    mut outside: usize = head.first
+    if first_in then
+        outside = head.second
+    end if
+    start: usize = p[h - 1].position
+    mut last: usize = start
+    mut step: usize = 0
+    reason = 5
+    i = 0
+    while i < count do
+        b: usize = p[i].member
+        pos: usize = p[b - 1].position
+        return when pos < start
+        if pos > last then
+            last = pos
+        end if
+        if nodes[b - 1].first == h and nodes[b - 1].second == 0 and (step == 0 or pos > p[step - 1].position) then
+            step = b
+        end if
+        inc i
+    end while
+    reason = 6
+    return when step == 0
+    --  Stable partition of the span, with step and test together
+    --  and the exit immediately following when it was in the span.
+    mut filled: usize = 0
+    i = start
+    while i <= last do
+        b: usize = p[i - 1].sequence
+        if p[b - 1].stamp == h and b <> h and b <> step then
+            p[filled].segment = b
+            inc filled
+        end if
+        inc i
+    end while
+    p[filled].segment = step
+    inc filled
+    p[filled].segment = h
+    inc filled
+    if p[outside - 1].position >= start and p[outside - 1].position <= last then
+        p[filled].segment = outside
+        inc filled
+    end if
+    i = start
+    while i <= last do
+        b: usize = p[i - 1].sequence
+        if p[b - 1].stamp <> h and b <> outside then
+            p[filled].segment = b
+            inc filled
+        end if
+        inc i
+    end while
+    i = 0
+    while i < filled do
+        b: usize = p[i].segment
+        p[start + i - 1].sequence = b
+        p[b - 1].position = start + i
+        inc i
+    end while
+    reason = 1
+end rotate
+
+--  Count blocks with a call effect in each prefix of the new order.
+--  Memory access and assembly share that effect with the two calls.
+preheaders: (t: lowering.table, r: lowering.item, nodes: []node, p: []mut placement) -> none =
+    mut calls: usize = 0
+    mut i: usize = 0
+    while i < r.blocks do
+        part: lowering.block = t.blocks[r.block_base + p[i].sequence - 1]
+        mut j: usize = 0
+        while j < part.count do
+            op: usize = t.values[r.value_base + part.start - 1 + j].op
+            if op == 13 or (op >= lowering.call and op <= 68) then
+                inc calls
+                break
+            end if
+            inc j
+        end while
+        p[i].calls = calls
+        inc i
+    end while
+    i = 0
+    while i < r.blocks do
+        next: usize = nodes[i].first
+        if next > 1 and nodes[i].second == 0 then
+            dest: node = nodes[next - 1]
+            pos: usize = p[next - 1].position
+            source_pos: usize = p[i].position
+            if pos > source_pos + 1 and previous(nodes, dest.incoming) == 0 and dest.first <> 0 and dest.second == 0 and t.blocks[r.block_base + next - 1].count > 1 and p[dest.first - 1].header <> 0 and p[dest.first - 1].position <> pos + 1 and p[pos - 2].calls > p[source_pos - 1].calls then
+                p[i].follow = next
+                p[next - 1].pulled = 1
+            end if
+        end if
+        inc i
+    end while
+    --  Chains terminate because every link increases the old position.
+    mut filled: usize = 0
+    i = 0
+    while i < r.blocks do
+        mut b: usize = p[i].sequence
+        if p[b - 1].pulled == 0 then
+            while b <> 0 do
+                p[filled].segment = b
+                inc filled
+                b = p[b - 1].follow
+            end while
+        end if
+        inc i
+    end while
+    i = 0
+    while i < filled do
+        b: usize = p[i].segment
+        p[i].sequence = b
+        p[b - 1].position = i + 1
+        inc i
+    end while
+end preheaders
+
+arrange: (t: lowering.table, r: lowering.item, pull: bool, w: layout_work, notes: []mut decision) -> none ! syntax.no_room =
+    p: []mut placement = w.places
+    mut i: usize = 0
+    while i < r.blocks do
+        p[i].position = i + 1
+        p[i].sequence = i + 1
+        w.saved[i] = t.blocks[r.block_base + i]
+        inc i
+    end while
+    if r.blocks > 2 then
+        try traverse(t, r, w.nodes, false)
+        i = 0
+        while i < r.blocks do
+            h: usize = w.nodes[i].post
+            why: usize = rotate(w.nodes, p, h)
+            if lenof notes <> 0 then
+                notes[p[h - 1].original - 1].rotation = why
+            end if
+            inc i
+        end while
+        if pull then
+            preheaders(t, r, w.nodes, p)
+        end if
+    end if
+    i = 0
+    while i < r.blocks do
+        t.blocks[r.block_base + i] = w.saved[p[i].sequence - 1]
+        if lenof notes <> 0 then
+            notes[p[i].original - 1].destination = p[i].position
+            notes[p[i].original - 1].pulled = p[i].pulled
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.values do
+        t.values[r.value_base + i] = remap(t.values[r.value_base + i], p)
+        inc i
+    end while
+end arrange

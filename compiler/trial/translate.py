@@ -333,10 +333,11 @@ def translate(root, arch):
                     prefix = 'if ' + expression(condition) + ': ' if condition else ''
                     emit(prefix + ('return ' + (result or 'None') if what == 'return'
                                    else f'raise Failure({what[5:]})'))
-                elif s == 'break':
+                elif s == 'break' or s.startswith('break when '):
                     if 'while' not in blocks:
                         raise ValueError('break outside loop')
-                    emit('break')
+                    condition = s.removeprefix('break when ')
+                    emit('break' if s == 'break' else f'if {expression(condition)}: break')
                 elif s.startswith(('inc ', 'dec ')):
                     emit(s[4:] + (' += 1' if s.startswith('inc') else ' -= 1'))
                 elif m := re.fullmatch(r'(\w+) := (.+) else \((\w+)\)', s):
