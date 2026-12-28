@@ -15,6 +15,7 @@ with Landin.IR.Dominance;
 with Landin.IR.Effects;
 with Landin.IR.Shape_Measurement;
 with Landin.IR.Specialization;
+with Landin.IR.Inlining;
 with Landin.Build_Reports;
 with Landin.IR.Distinct_Scalars;
 with Landin.IR.Verifier;
@@ -450,7 +451,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_489 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_483 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    procedure Show_Types
@@ -781,6 +782,90 @@ procedure Reference is
             Number (Natural (At_Node.Where.Last));
             Put (ASCII.LF);
          end Site;
+
+         procedure Inline_Calls;
+         procedure Inline_Calls is
+            package B renames Landin.Build_Reports;
+            Report : B.Report;
+         begin
+            I.Verifier.Verify_Pass (U, P.Target (Work));
+            I.Inlining.Run_On_Verified
+              (U, P.Target (Work),
+               Landin.Optimization.Objective'Val ((65_488 - Header) / 2),
+               Report);
+            I.Verifier.Verify_Pass (U, P.Target (Work));
+            for K in 1 .. Report.Copy_Count loop
+               declare
+                  D : constant B.Copy_Decision := Report.Nth_Copy (K);
+               begin
+                  Number (10);
+                  Number (Natural (D.Caller));
+                  Number (Natural (D.Callee));
+                  Number (B.Copy_Reason'Pos (D.Reason));
+                  Number (D.Weight);
+                  Number (D.Depth);
+                  Number (Natural (D.Within));
+                  Site (D.Site);
+               end;
+            end loop;
+            for J in 1 .. U.Item_Count loop
+               declare
+                  Id : constant I.Item_Id := I.Item_Id (J);
+               begin
+                  for K in 1 .. U.Inline_Site_Count (Id) loop
+                     declare
+                        S : constant I.Inline_Site :=
+                          U.Nth_Inline_Site (Id, K);
+                     begin
+                        Number (11);
+                        Number (J);
+                        Number (K);
+                        Number (Natural (S.Callee));
+                        Number (S.Parent);
+                        Number (Natural (S.Scope));
+                        Site (S.Call);
+                     end;
+                  end loop;
+                  for K in 1 .. U.Source_Alias_Count (Id) loop
+                     declare
+                        A : constant I.Source_Alias :=
+                          U.Nth_Source_Alias (Id, K);
+                     begin
+                        Number (12);
+                        Number (J);
+                        Number (U.Alias_Inlined_At (Id, K));
+                        Number (U.Alias_Inlined_Origin (Id, K));
+                        Number (Natural (U.Alias_Inlined_Parameter (Id, K)));
+                        Number (Natural (A.Binding));
+                        Storage (A.Place);
+                        Number (A.Field);
+                        Path (U.Source_Alias_Path (Id, K));
+                        Number (Boolean'Pos (A.Initialized_On_Entry));
+                        Site (A.Site);
+                     end;
+                  end loop;
+                  for K in 1 .. U.Slot_Count (Id) loop
+                     declare
+                        S : constant I.Slot_Id := I.Slot_Id (K);
+                     begin
+                        Number (13);
+                        Number (J);
+                        Number (K);
+                        Number (U.Inlined_At (Id, S));
+                        Number (Natural (U.Inlined_Origin (Id, S)));
+                        Put (ASCII.LF);
+                     end;
+                  end loop;
+                  for K in 1 .. U.Block_Count (Id) loop
+                     Number (14);
+                     Number (J);
+                     Number (K);
+                     Number (U.Inlined_At (Id, I.Block_Id (K)));
+                     Put (ASCII.LF);
+                  end loop;
+               end;
+            end loop;
+         end Inline_Calls;
       begin
          Lower.Run (Work, Outcome);
          Number (if P.Failed (Work) then P.Report (Work).Count else 0);
@@ -789,7 +874,9 @@ procedure Reference is
             Show_Issues (P.Report (Work), False);
             return;
          end if;
-         if Header <= 65_506 then
+         if Header <= 65_488 then
+            Inline_Calls;
+         elsif Header <= 65_506 then
             Specialize;
          elsif Header in 65_507 .. 65_512 then
             I.Verifier.Verify_Pass (U, P.Target (Work));
@@ -860,7 +947,7 @@ procedure Reference is
                   Number (Natural (U.Generic_Template_Of (Id)));
                end if;
                Site (U.Origin_Of (Id));
-               if Header in 65_489 .. 65_512 then
+               if Header in 65_483 .. 65_512 then
                   Number (9);
                   for K in 1 .. U.Parameter_Count (Id) loop
                      Number (Natural (U.Nth_Parameter (Id, K)));
@@ -955,7 +1042,7 @@ procedure Reference is
                      if U.Is_Vector_Slot (Id, S) then
                         Number (1);
                      end if;
-                     if Header in 65_489 .. 65_512 then
+                     if Header in 65_483 .. 65_512 then
                         Number (Natural (U.First_Piece (Id, S)));
                      end if;
                      Site (U.Origin_Of (Id, S));
@@ -1531,7 +1618,7 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
-      if Header in 65_489 .. 65_520 and then not P.Failed (Work) then
+      if Header in 65_483 .. 65_520 and then not P.Failed (Work) then
          Lowered_Code;
          return;
       end if;
@@ -2025,8 +2112,8 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_489 .. 65_524 then
-      Project ((if Header in 65_490 .. 65_524 and then Header mod 2 = 0
+   if Header in 65_483 .. 65_524 then
+      Project ((if Header in 65_484 .. 65_524 and then Header mod 2 = 0
                 then Landin.Targets.Linux_X86_64
                 else Landin.Targets.RV32), True);
       return;
