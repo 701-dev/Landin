@@ -5349,6 +5349,12 @@ package body Landin.Stages.Checking is
             when Syn.Name_Reference | Syn.Member_Selection =>
                if Res.Verdict_Of (Meanings.all, Of_Tree, Node) /= Res.Bound
                then
+                  --  A field selection has no bound declaration here.
+                  --  Its image can still be valid (an array copy, for
+                  --  example), so the count use needs its own refusal.
+                  if Kind = Syn.Member_Selection then
+                     return Count_Outside;
+                  end if;
                   return Count_Faulty;
                elsif Res.Sort_Of
                  (Meanings.all, Res.Bound_To (Meanings.all, Of_Tree, Node))
