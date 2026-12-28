@@ -36,6 +36,15 @@ public main: () -> (code: i32) =
     return when not same(rendered[0..<8], "\x00\x00\x00\x00\x00\x00\x00\x00")
     return when not same(rendered[264..<272], "\x70\x88\x88\xf8\x88\x88\x88\x00")
     return when not same(rendered[760..<768], "\x20\x50\xf8\xd8\xf8\x50\x20\x00")
+    return when not same(rendered[128..<136], "\x70\x88\x98\xa8\xc8\x88\x70\x00") -- 0
+    return when not same(rendered[136..<144], "\x20\x60\xa0\x20\x20\x20\xf8\x00") -- 1
+    return when not same(rendered[168..<176], "\xf8\x80\x80\xf0\x08\x08\xf0\x00") -- 5
+    return when not same(rendered[192..<200], "\x70\x88\x88\x70\x88\x88\x70\x00") -- 8
+    return when not same(rendered[272..<280], "\xf0\x88\x88\xf0\x88\x88\xf0\x00") -- B
+    return when not same(rendered[328..<336], "\xf8\x20\x20\x20\x20\x20\xf8\x00") -- I
+    return when not same(rendered[376..<384], "\x70\x88\x88\x88\x88\x88\x70\x00") -- O
+    return when not same(rendered[408..<416], "\x78\x88\x80\x70\x08\x88\xf0\x00") -- S
+    return when not same(rendered[608..<616], "\x60\x20\x20\x20\x20\x20\x18\x00") -- l
     absent: [6]u32 = [0, 31, 127, 0xd800, 0x110000, 0xffffffff]
     replacement := glyphs.lookup5x7(0xfffd)
     for i in usize(0)..<lenof absent do
