@@ -10,6 +10,7 @@ rounded: type = struct
     power: usize
     precision: usize
     overflow: usize
+    negative: usize
 end rounded
 
 --  Extract leading binary digits from a radix fraction by doubling.
@@ -200,6 +201,150 @@ decode_float: (w: table, key: usize, kind: usize) -> (result: rounded) =
     end if
 end decode_float
 
+--  Keep three extra bits below the significand. The low bit records
+--  whether any of the discarded bits was set, including a remainder
+--  from division. All intermediates fit two binary64 significands.
+shift_sticky: (n: u128, distance: usize) -> (v: u128) =
+    v = 0
+    return when n == 0
+    if distance >= 128 then
+        v = 1
+        return
+    end if
+    v = n >> u128(distance)
+    if (v << u128(distance)) <> n then
+        v = v | 1
+    end if
+end shift_sticky
+
+round_result: (n: u128, power: usize, bits: usize, negative: bool) -> (f: rounded) =
+    f = zeroed
+    f.precision = bits
+    return when n == 0
+    mut low: usize = float_bias - 126
+    mut high: usize = float_bias + 127
+    if bits == 53 then
+        low = float_bias - 1022
+        high = float_bias + 1023
+    end if
+    mut v: u128 = n
+    mut p: usize = power
+    unit: u128 = u128(1) << u128(bits + 2)
+    while v >= unit * 2 do
+        v = shift_sticky(v, 1)
+        inc p
+    end while
+    while v < unit and p > low do
+        v = v * 2
+        dec p
+    end while
+    if p < low then
+        v = shift_sticky(v, low - p)
+        p = low
+    end if
+    if (v & 7) > 4 or (v & 15) == 12 then
+        v = v + 8
+    end if
+    if v >= unit * 2 then
+        v = v / 2
+        inc p
+    end if
+    f.fraction = u64(v / 8)
+    f.power = p
+    if negative then
+        f.negative = 1
+    end if
+    if p > high then
+        f.overflow = 2
+    end if
+end round_result
+
+--  A conversion can require the value of a literal expression.
+--  Precision zero leaves a runtime operand alone. Overflow one
+--  denotes an already diagnosed literal, two a nonfinite result.
+float_value: (w: table, key: usize) -> (f: rounded) =
+    f = zeroed
+    kind: usize = w.rows[w.rows[key].typed].kind
+    return when kind <> 18 and kind <> 19
+    k: usize = w.store.items[key - 1].kind
+    if k == syntax.k_float_literal then
+        f = decode_float(w, key, kind)
+        return
+    elsif k == syntax.k_negation then
+        f = float_value(w, child(w, key, 1))
+        f.negative = 1 - f.negative
+        return
+    elsif k == syntax.k_call and w.rows[key].destination == 0 then
+        a: rounded = float_value(w, child(w, key, 2))
+        return when a.precision == 0
+        f = a
+        return when a.overflow <> 0 or a.fraction == 0
+        if kind == 18 and a.precision == 53 then
+            f = round_result(shift_sticky(u128(a.fraction), 26), a.power, 24, a.negative <> 0)
+        elsif kind == 19 and a.precision == 24 then
+            f = round_result(u128(a.fraction) << 32, a.power, 53, a.negative <> 0)
+        end if
+        return
+    end if
+    return when not float_operator(k)
+    a: rounded = float_value(w, child(w, key, 1))
+    b: rounded = float_value(w, child(w, key, 2))
+    bits: usize = a.precision
+    return when bits == 0 or bits <> b.precision
+    if a.overflow <> 0 or b.overflow <> 0 then
+        f = a
+        if a.overflow == 0 or b.overflow == 1 then
+            f = b
+        end if
+        return
+    end if
+    mut left: u128 = u128(a.fraction)
+    mut right: u128 = u128(b.fraction)
+    different: bool = a.negative <> b.negative
+    if k == syntax.k_multiply then
+        f.precision = bits
+        return when left == 0 or right == 0
+        f = round_result(left * right, a.power + b.power - float_bias - (bits - 4), bits, different)
+    elsif k == syntax.k_divide then
+        if right == 0 then
+            f.precision = bits
+            f.overflow = 2
+            return
+        end if
+        f.precision = bits
+        return when left == 0
+        mut p: usize = float_bias + a.power - b.power
+        while left < right do
+            left = left * 2
+            dec p
+        end while
+        while left >= right * 2 do
+            right = right * 2
+            inc p
+        end while
+        scaled: u128 = left << u128(bits + 2)
+        mut quotient: u128 = scaled / right
+        if quotient * right <> scaled then
+            quotient = quotient | 1
+        end if
+        f = round_result(quotient, p, bits, different)
+    else
+        mut p: usize = a.power
+        if b.power > p then
+            p = b.power
+        end if
+        left = shift_sticky(left * 8, p - a.power)
+        right = shift_sticky(right * 8, p - b.power)
+        if different == (k == syntax.k_subtract) then
+            f = round_result(left + right, p, bits, a.negative <> 0)
+        elsif left >= right then
+            f = round_result(left - right, p, bits, a.negative <> 0)
+        else
+            f = round_result(right - left, p, bits, a.negative == 0)
+        end if
+    end if
+end float_value
+
 truncated: (f: rounded, negative: bool) -> (v: value) =
     v = positive(integer, 0)
     return when f.fraction == 0 or f.power < float_bias
@@ -235,20 +380,25 @@ convert_literal: (w: table, call: usize, arg: usize, target: usize) -> none ! sy
             try report(w, 300, call, 0, false, false)
         end if
     end if
-    return when w.store.items[key - 1].kind <> syntax.k_float_literal or target == 18 or target == 19
-    f: rounded = decode_float(w, key, 18)
-    return when f.overflow <> 0
+    return when target == 18 or target == 19
+    f: rounded = float_value(w, arg)
+    return when f.precision == 0 or f.overflow == 1
+    if f.overflow == 2 then
+        try report(w, 300, call, 0, false, false)
+        return
+    end if
     if target == 20 then
-        if f.fraction <> 0 and (negative or f.power <> float_bias or f.fraction <> 8388608) then
+        one: u64 = u64(1) << u64(f.precision - 1)
+        if f.fraction <> 0 and (f.negative <> 0 or f.power <> float_bias or f.fraction <> one) then
             try report(w, 300, call, 0, false, false)
         end if
         return
-    elsif target == 10 or target == 15 then
-        try report(w, 301, call, arg, false, false)
-        return
     end if
-    a: value = truncated(f, negative)
-    b: value = truncated(decode_float(w, key, 19), negative)
+    a: value = truncated(f, f.negative <> 0)
+    mut b: value = zeroed
+    if w.store.items[key - 1].kind == syntax.k_float_literal then
+        b = truncated(decode_float(w, key, 19), negative)
+    end if
     bits: usize = usize(scalar_bytes(target, w.target.bits)) * 8
     if b.kind == integer and fits(b, target, bits) and (a.kind == 0 or a.magnitude <> b.magnitude) then
         try report(w, 350, arg, 0, false, false)

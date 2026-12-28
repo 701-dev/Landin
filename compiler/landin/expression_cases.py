@@ -34,6 +34,14 @@ def cases(host):
         ("tie-even", "bool(1.00000001)"), ("fraction", "bool(2.5)"),
         ("truncate", "i8(-128.99)"), ("lost-bit", "u32(16777217.0)"),
         ("round-up", "u8(255.9999999)"), ("range", "u32(4294967296.0)"),
+        ("float-sum", "bool(1.1 + 1.2)"), ("float-difference", "bool(1.5 - 0.5)"),
+        ("float-product", "u8(1.0e30 * 1.0e30)"), ("float-infinite", "u8(1.0 / 0.0)"),
+        ("subnormal-division", "bool(1.0e-40 / 1.0e-40)"),
+        ("float-tiny", "bool(1.0 + 1.0e-39)"), ("float-call", "bool(f64(1.00000001))"),
+        ("float-quotient", "u8(f64(256.0) / 2.0)"), ("float-cast", "u8(f64(257.0))"),
+        ("wide-from-float", "u128(1.0)"), ("float-from-wide", "f64(i128(1))"),
+        ("float-shift", "1 << f64(1.0)"), ("float-neg", "1.0 + -1"),
+        ("bool-neg", "true == -1"), ("negative-shift", "u8(1) << -1"),
         ("array", "[1,2]"), ("first", "[u8(1),2]"), ("second", "[1,u8(2)]"),
         ("repeat", "[3 of 1]"), ("empty", "[]"), ("zeroed", "zeroed"),
         ("anonymous", "(x: 2)"), ("control", "if true then 1 else 2 end if"),
@@ -95,6 +103,12 @@ q: type = struct
 end q
 n: usize = offsetof q.g
 """)
+
+    for name, expr in (("named", "k"), ("quotient", "k / 2")):
+        yield "narrow-bound-" + name, host(
+            f"k: u128 = 18446744073709551616\nj: u64 = {expr}\nq: type = [j]u8\n")
+    yield "measured-count", host("j := sizeof i32\nq: type = [j]u8\n")
+    yield "literal-count", host("j := 4\nq: type = [j]u8\n")
 
     for name, body in (
         ("shadow", "x := 1 y := x + 2"), ("mut", "mut x := 1 x = 2 inc x dec x"),

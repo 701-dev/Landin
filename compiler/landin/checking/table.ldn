@@ -20,6 +20,8 @@ public row: type = struct
     source: usize
     typed: usize
     reached: usize
+    initializer: usize
+    refused_literal: usize
     inferring: usize
     destination: usize
     identity: usize
@@ -274,6 +276,14 @@ declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
         d: resolution.declaration = w.declarations[index - 1]
         if d.sort <= 4 then
             key: usize = declared(w, index)
+            if d.sort == 4 then
+                init: usize = child(w, key, 2)
+                if init <> 0 then
+                    mut image: row = w.rows[init]
+                    image.initializer = 1
+                    w.rows[init] = image
+                end if
+            end if
             if d.sort <> 4 or child(w, key, 1) <> 0 then
                 id: usize = try describe(w, key)
                 if id <> 0 then
@@ -292,12 +302,9 @@ public check: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
     while index <= lenof w.declarations do
         if w.declarations[index - 1].sort == 4 then
             binding: usize = declared(w, index)
-            kind: usize = base_kind(w, w.rows[binding].identity)
-            if (kind >= 6 and kind <= 17) or kind == 20 then
-                _ = try constant_value(w, binding)
-            end if
+            try check_binding(w, binding)
         end if
         inc index
     end while
-    try check_cycles(w)
+    try module_images(w, false)
 end check

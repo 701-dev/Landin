@@ -80,10 +80,7 @@ constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsuppor
         v = zeroed
     elsif v.kind == integer then
         fail unsupported when kind < 6 or kind > 17
-        if w.store.items[init - 1].kind == syntax.k_call and base_kind(w, try conversion(w, init)) <> kind then
-            try report(w, 301, init, key, false, false)
-            v = zeroed
-        elsif w.rows[id].kind <> nominal and not fits(v, kind, usize(w.rows[id].size) * 8) then
+        if w.rows[id].kind <> nominal and not fits(v, kind, usize(w.rows[id].size) * 8) then
             try report(w, 300, range_site(w, init), 0, false, false)
         end if
     end if

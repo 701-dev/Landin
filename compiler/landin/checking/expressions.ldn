@@ -84,9 +84,16 @@ check_number: (w: table, key: usize, kind: usize) -> none ! syntax.no_room =
         v.negative = 1
     end if
     if v.kind == 0 or not fits(v, kind, usize(scalar_bytes(kind, w.target.bits)) * 8) then
+        mut r: row = w.rows[key]
+        r.refused_literal = 1
+        w.rows[key] = r
         try report(w, 300, range_site(w, key), 0, false, false)
     end if
 end check_number
+
+float_operator: (k: usize) -> (allowed: bool) =
+    allowed = k == syntax.k_multiply or k == syntax.k_divide or k == syntax.k_add or k == syntax.k_subtract
+end float_operator
 
 binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
     left: usize = child(w, key, 1)
@@ -100,13 +107,20 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
     if logical then
         context = scalar_type(w, key, 20)
     else
+        prior: usize = w.count[0]
         context = try hint(w, left)
         if context == 0 then
             context = try hint(w, right)
         end if
+        --  A failed conversion supplies no context for its sibling.
+        return when context == 0 and w.count[0] > prior
         if context == 0 and not comparison and want <> 0 then
             context = want
             site = owner
+        end if
+        if site == key and not comparison and (w.rows[context].kind == 18 or w.rows[context].kind == 19) and not float_operator(k) then
+            try report(w, 301, key, key, true, false)
+            return
         end if
         if site == key and not comparison and w.rows[context].kind >= 20 and (w.rows[context].kind <> nominal or not literal(w, right)) then
             try report(w, 301, key, key, true, false)
@@ -118,9 +132,10 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
         context = a
         site = left
     end if
+    before: usize = w.count[0]
     b: usize = try expression(w, right, context, site)
     return when a == 0 or b == 0
-    if (w.rows[a].kind == 18 or w.rows[a].kind == 19) and not comparison and k <> syntax.k_multiply and k <> syntax.k_divide and k <> syntax.k_add and k <> syntax.k_subtract then
+    if (w.rows[a].kind == 18 or w.rows[a].kind == 19) and not comparison and not float_operator(k) then
         if site == owner then
             site = left
         end if
@@ -132,7 +147,9 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
         id = scalar_type(w, key, 20)
     end if
     if k == syntax.k_divide or k == syntax.k_remainder or k == syntax.k_shift_left or k == syntax.k_shift_right then
-        if literal(w, right) then
+        --  The module fold knows whether the dividend failed before
+        --  evaluation reached a zero divisor.
+        if w.rows[key].initializer == 0 and literal(w, right) and w.count[0] == before then
             mut part: usize = right
             if w.store.items[right - 1].kind == syntax.k_negation then
                 part = child(w, right, 1)
@@ -163,6 +180,8 @@ expression: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
     elsif not agrees(w, id, want) then
         if w.rows[want].kind == nominal and w.store.items[key - 1].kind == syntax.k_call and w.rows[id].kind <> nominal and w.store.items[owner - 1].kind == syntax.k_binding then
             try report(w, 304, owner, 0, false, false)
+        elsif w.store.items[key - 1].kind == syntax.k_negation and literal(w, key) and w.store.items[owner - 1].kind <> syntax.k_float_literal then
+            try report(w, 301, child(w, key, 1), owner, false, false)
         else
             try report(w, 301, key, owner, false, false)
         end if
@@ -268,6 +287,10 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         if measured <> 0 then
             try measure(w, measured, part, 0)
             id = scalar_type(w, key, 16)
+        elsif w.rows[key].initializer <> 0 then
+            --  The fold cannot use this measurement. Its operands
+            --  still need their independent initializer checks.
+            try measured_operands(w, part)
         end if
     elsif k == syntax.k_empty_slice_literal then
         if kind == slice then

@@ -248,6 +248,11 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         try report(w, 301, arg, callee, false, false)
         return
     end if
+    from_kind: usize = w.rows[actual].kind
+    if ((kind == 10 or kind == 15) and (from_kind == 18 or from_kind == 19)) or ((from_kind == 10 or from_kind == 15) and (kind == 18 or kind == 19)) then
+        try report(w, 301, key, arg, false, false)
+        return
+    end if
     if kind >= 6 and kind <= 20 then
         try convert_literal(w, key, arg, kind)
     end if

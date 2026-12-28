@@ -318,17 +318,37 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
         end if
         inc i
     end while
-    i = 1
+    try module_images(w, true)
+end program
+
+--  Both requests type an initializer before folding it. Only a
+--  project request can leave an entire module value unreached.
+module_images: (w: table, rooted: bool) -> none ! syntax.no_room | unsupported =
+    mut i: usize = 1
     while i <= lenof w.declarations do
         if w.declarations[i - 1].sort == 4 then
             key: usize = declared(w, i)
             mut r: row = w.rows[key]
-            if r.reached == 0 or r.identity == 0 or r.invalid <> 0 or not try scalar_image(w, child(w, key, 2)) then
+            init: usize = child(w, key, 2)
+            --  A failed literal conversion can leave the expression
+            --  untyped. The scalar walk still checks the other operand
+            --  and records whether dependent images can be read.
+            mut foldable: bool = false
+            if (not rooted or r.reached <> 0) and r.identity <> 0 and init <> 0 then
+                if r.invalid == 0 then
+                    foldable = try scalar_image(w, init)
+                else
+                    kind: usize = base_kind(w, r.identity)
+                    if (kind >= 6 and kind <= 17) or kind == 20 then
+                        foldable = has_refused_literal(w, init)
+                    end if
+                end if
+            end if
+            if not foldable then
                 r.folded = skipped
                 --  A rejected binary can still contain a scalar read.
                 --  Its operand failure and a dependency cycle have
                 --  independent sites.
-                init: usize = child(w, key, 2)
                 if r.invalid <> 0 and init <> 0 then
                     mut part: usize = init
                     while w.store.items[part - 1].kind == syntax.k_call and w.store.items[part - 1].slots == 2 do
@@ -354,4 +374,18 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
         inc i
     end while
     try check_cycles(w)
-end program
+end module_images
+
+has_refused_literal: (w: table, key: usize) -> (found: bool) =
+    found = w.rows[key].refused_literal <> 0
+    return when found
+    mut i: usize = 1
+    while i <= w.store.items[key - 1].slots do
+        part: usize = child(w, key, i)
+        if part <> 0 and has_refused_literal(w, part) then
+            found = true
+            return
+        end if
+        inc i
+    end while
+end has_refused_literal

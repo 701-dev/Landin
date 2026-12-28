@@ -290,6 +290,11 @@ cb: type = extern(c) (v: s) -> (r: s)
     yield "array-signature", group(prefix + "cb: type = (x: [4]u16, y: ptr [2]s) -> (r: [3]s)")
     yield "fold-conversions", group("a: u8 = u8(255 + 1) + u8(255 + 2)")
     yield "literal-before-fold", group("a: u8 = u8(255 + 1) + u8(256)")
+    for kind, value in (("u32", "1"), ("u128", "18446744073709551616")):
+        for name, expr in (("named", "k"), ("quotient", "k / 2")):
+            yield f"bound-carrier-{kind}-{name}", group(
+                f"k: {kind} = {value}\nj: u64 = {expr}\nq: type = [j]u8")
+    yield "recursive-measurement", group("a: u8 = sizeof [a]u8")
     yield "conversion-binding", group("a: u8 = u16(255)")
     yield "distinct-bound", group("d: type = distinct usize\nk: d = d(3)\nt: type = [k]u8")
     yield "wide-bound", group("k: u128 = 4\nt: type = [k]u8\nn: usize = sizeof t")
