@@ -22,6 +22,7 @@ public row: type = struct
     fields: usize
     source: usize
     typed: usize
+    diverges: usize
     reached: usize
     initializer: usize
     failed_operand: usize

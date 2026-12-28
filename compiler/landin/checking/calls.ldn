@@ -196,6 +196,12 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         base: usize = child(w, callee, 1)
         binding: usize = w.meanings[base - 1].bound
         tool: bool = modules.same(word(w, base), "compiler")
+        trap: bool = modules.same(word(w, callee), "unreachable")
+        if binding == 0 and tool and trap and w.store.items[key - 1].slots == 1 then
+            r.diverges = 1
+            w.rows[key] = r
+            return
+        end if
         switching: bool = modules.same(word(w, callee), "stack_switch")
         if binding == 0 and tool and switching then
             if w.store.items[key - 1].slots <> 3 then
@@ -250,6 +256,11 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         if results == 0 then
             id = scalar_type(w, key, 3)
         else
+            if w.store.items[results - 1].slots == 0 then
+                r.diverges = 1
+                w.rows[key] = r
+                return
+            end if
             return when w.store.items[results - 1].slots <> 1
             id = signature_part(w, target, child(w, results, 1))
         end if

@@ -122,6 +122,10 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         if p.convention == 1 then
             try read_place(w, e, f.place)
             e.state = try lock_place(w, e, f.place, key, false)
+            root: usize = place_root(w, f.place)
+            if root <> 0 and w.rows[w.rows[f.place].typed].empty <> 0 then
+                e.state = try push_fact(w, e.state, external_ref, root, 0, f.place)
+            end if
         end if
         if p.slots > 1 then
             target: usize = w.meanings[child(w, f.tag, 2) - 1].parameter
@@ -147,30 +151,24 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
                 j = other.next
             end while
         end if
-        if ret <> 0 then
-            source: usize = source_clause(w, ret, f.site)
-            if source <> 0 then
-                mut refs: usize = f.source
-                if w.store.items[source - 1].held <> 0 then
-                    refs = try held_origins(w, refs, e.state)
-                elsif p.convention == 1 then
-                    refs = try merge_facts(w, refs, try backing(w, f.place, refs))
-                    if place_root(w, f.place) == 0 then
-                        refs = try push_fact(w, refs, loan_ref, 0, loan_path(w, f.place), 0)
-                    end if
-                elsif w.rows[w.rows[f.place].typed].kind == nominal then
-                    refs = try push_fact(w, refs, loan_ref, 0, f.place, 0)
-                end if
-                result = try merge_facts(w, result, refs)
-            end if
-        end if
         i = f.next
     end while
     e.held = before.held
-    if carries(w, w.rows[key].typed, false, 0) then
-        if ret <> 0 and w.store.items[ret - 1].slots == 1 then
-            result = try push_fact(w, 0, external_ref, 0, 0, 0)
+    e.parts = 0
+    if ret <> 0 then
+        returns: usize = child(w, routine, 1)
+        if w.store.items[returns - 1].slots > 1 then
+            i = 1
+            while i <= w.store.items[returns - 1].slots do
+                part: usize = child(w, returns, i)
+                refs: usize = try call_origins(w, part, ordered, e.state)
+                e.parts = try push_fact(w, e.parts, 0, part, refs, 0)
+                inc i
+            end while
+        elsif carries(w, w.rows[key].typed, false, 0) then
+            e.value = try call_origins(w, ret, ordered, e.state)
         end if
+    elsif carries(w, w.rows[key].typed, false, 0) then
         e.value = result
     end if
     if item.recovery <> 0 then
@@ -181,3 +179,33 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         end if
     end if
 end flow_call
+
+--  One reconstruction per return, using the same actual values
+--  captured before the call. A sibling result cannot lend its origin.
+call_origins: (w: table, ret: usize, ordered: usize, state: usize) -> (result: usize) ! syntax.no_room =
+    result = 0
+    if w.store.items[ret - 1].slots == 1 then
+        result = try push_fact(w, 0, external_ref, 0, 0, 0)
+        return
+    end if
+    mut i: usize = ordered
+    while i > 1 do
+        f: fact = w.facts[i]
+        source: usize = source_clause(w, ret, f.site)
+        if source <> 0 then
+            mut refs: usize = f.source
+            if w.store.items[source - 1].held <> 0 then
+                refs = try held_origins(w, refs, state)
+            elsif w.store.items[f.tag - 1].convention == 1 then
+                refs = try merge_facts(w, refs, try backing(w, f.place, refs))
+                if place_root(w, f.place) == 0 then
+                    refs = try push_fact(w, refs, loan_ref, 0, loan_path(w, f.place), 0)
+                end if
+            elsif w.rows[w.rows[f.place].typed].kind == nominal then
+                refs = try push_fact(w, refs, loan_ref, 0, f.place, 0)
+            end if
+            result = try merge_facts(w, result, refs)
+        end if
+        i = f.next
+    end while
+end call_origins

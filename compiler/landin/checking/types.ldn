@@ -166,6 +166,20 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
         end if
         inc i
     end while
+    --  Targets may follow their escaping parameter.
+    i = first
+    while i <= item.slots do
+        p: usize = child(w, key, i)
+        if w.store.items[p - 1].slots > 1 then
+            label: usize = child(w, p, 2)
+            target: usize = runtime_part(w, key, w.meanings[label - 1].parameter)
+            if target == 0 or target == p or not carries(w, w.rows[target].identity, false, 0) then
+                try report(w, 339, label, p, false, false)
+                valid = false
+            end if
+        end if
+        inc i
+    end while
     results: usize = child(w, key, 1)
     mut count: usize = 0
     if results <> 0 then

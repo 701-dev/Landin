@@ -368,14 +368,18 @@ routine_body: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         returns: usize = child(w, key, 1)
         fail unsupported when returns == 0 or w.store.items[returns - 1].slots <> 1
         part: usize = child(w, returns, 1)
-        _ = try expression(w, body, w.rows[part].identity, returns)
+        if terminal_control(w, body) then
+            try statement(w, body)
+        else
+            _ = try expression(w, body, w.rows[part].identity, returns)
+        end if
         return
     end if
     try statements(w, body)
     tail: usize = child(w, body, 1)
     if tail <> 0 then
         returns: usize = child(w, key, 1)
-        if returns <> 0 and w.store.items[returns - 1].slots == 1 then
+        if returns <> 0 and w.store.items[returns - 1].slots == 1 and not terminal_control(w, tail) then
             expected: usize = w.rows[child(w, returns, 1)].identity
             kind: usize = w.store.items[tail - 1].kind
             if kind == syntax.k_call or kind == syntax.k_labeled_application or kind == syntax.k_try_expression then
@@ -401,7 +405,10 @@ scalar_image: (w: table, key: usize) -> (ok: bool) ! syntax.no_room =
     ok = false
     return when key == 0
     k: usize = w.store.items[key - 1].kind
-    if k == syntax.k_call or k == syntax.k_labeled_application then
+    if k == syntax.k_address_of then
+        try report(w, 305, key, 0, false, false)
+        return
+    elsif k == syntax.k_call or k == syntax.k_labeled_application then
         index: usize = w.rows[key].destination
         if index <> 0 and w.declarations[index - 1].sort <> 2 then
             try report(w, 305, key, 0, false, false)
@@ -585,3 +592,43 @@ has_failed_operand: (w: table, key: usize) -> (found: bool) =
         inc i
     end while
 end has_failed_operand
+
+--  In a final control whose only answers diverge, surviving arms
+--  must assign the results themselves.
+terminal_control: (w: table, key: usize) -> (yes: bool) =
+    item: syntax.node = node(w, key)
+    yes = false
+    return when item.kind <> syntax.k_match_statement and item.kind <> syntax.k_if_statement
+    mut i: usize = 1
+    if item.kind == syntax.k_match_statement then
+        i = 2
+    end if
+    while i <= item.slots do
+        mut body: usize = child(w, key, i)
+        if i > 1 then
+            body = child(w, body, 2)
+        end if
+        if body <> 0 then
+            tail: usize = child(w, body, 1)
+            if tail <> 0 then
+                if w.store.items[tail - 1].kind <> syntax.k_call then
+                    yes = false
+                    return
+                end if
+                callee: usize = child(w, tail, 1)
+                index: usize = w.meanings[callee - 1].bound
+                yes = false
+                if index <> 0 and w.declarations[index - 1].sort == 0 then
+                    results: usize = child(w, declared(w, index), 1)
+                    yes = results <> 0 and w.store.items[results - 1].slots == 0
+                elsif index == 0 and w.store.items[callee - 1].kind == syntax.k_member_selection then
+                    tool: bool = modules.same(word(w, child(w, callee, 1)), "compiler")
+                    trap: bool = modules.same(word(w, callee), "unreachable")
+                    yes = tool and trap
+                end if
+                return when not yes
+            end if
+        end if
+        inc i
+    end while
+end terminal_control

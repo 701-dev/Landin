@@ -24,11 +24,29 @@ def cases(host):
         sink-through-dereference sink-computed-index-names-the-local-copy
         sink-in-zero-or-more-loop sink-repeated-by-while sink-past-continue
         sunk-inout-not-restored sunk-inout-field-in-loop r491-sunk-inout-exit-edges
-    """.split():
-        directory = Path("compiler/tests/fixtures/negative") / name
-        yield name, host(next(directory.glob("*.ldn")).read_text())
-
-    for name in """
+        aggregate-call-result-not-assigned-on-every-path deep-nested-child-copy-unassigned
+        function-field-unassigned function-result-unassigned local-struct-inferred-source-unassigned
+        local-struct-initializer-source-unassigned nested-storage-argument-unassigned
+        nested-struct-argument-unassigned nested-struct-array-copy-unassigned
+        nested-struct-array-element-unassigned nested-struct-child-copy-unassigned
+        nested-struct-child-inference-unassigned nested-struct-child-initializer-unassigned
+        r491-generic-array-field-unassigned struct-array-field-copy-source-unassigned
+        struct-array-field-element-not-assigned-on-every-path struct-array-field-initializer-source-unassigned
+        struct-array-field-local-computed-unassigned struct-array-field-local-unassigned-scalar
+        struct-array-field-whole-copy-source-unassigned struct-array-field-whole-self-copy-unassigned
+        struct-literal-array-field-source-unassigned trapping-arm-unassigned-return
+        derived-address-live-view derived-address-wrong-from derived-array-slice-wrong-from
+        escaping-into-target escaping-into-function-value escaping-into-later-local
+        escaping-into-third-place escaping-frame-reference escaping-inout-is-spelled-for-an-inout-part
+        generic-reference-result-frame generic-reference-result-wrong-from
+        generic-explicit-reference-frame generic-slice-field-wrong-from
+        generic-from-pointer-handle-beside-inout returned-reference-missing-from
+        static-origin-writable-from written-type-origin-escape written-type-wrong-from
+        r490-distinct-origin array-reference-zeroed reference-expression-body-permission
+        r440-optional-origin-frame-join r440-optional-origin-missing-from
+        r440-optional-origin-wrong-parameter r440-optional-origin-loop-frame
+        r440-optional-origin-static-present r440-optional-origin-aliased-write
+        r440-optional-origin-inout-write r440-optional-origin-module-write
         r491-sink-entry-overlap r491-sink-slice-storage
         control-expression-fallthrough-does-not-borrow-returned-facts
         control-expression-fallthrough-without-value control-expression-branch-type-mismatch
@@ -103,6 +121,20 @@ end f""",
         "static": "v: i32 = 1\nf: (x: ptr i32) -> (p: ptr i32 from x) = addr v end f",
         "static-write": "mut v: i32 = 1\nf: (x: ptr mut i32) -> (p: ptr mut i32 from x) = addr v end f",
         "implicit": "f: (x: ptr i32) -> (p: ptr i32 from x) = local := x\n local end f",
+        "dynamic-write": "f: (i: usize) -> (r: [1]i32) = r[i] = 1 end f",
+        "all-elements": "f: (i: usize) -> (r: i32) = mut a: [2]i32 a[0] = 1 a[1] = 2 r = a[i] end f",
+        "else-no-value": "f: (x: bool) -> (r: i32) = if x then 1 else _ = x end if end f",
+        "trap": "f: () -> (r: i32) = compiler.unreachable() end f",
+        "nested-write": """
+inner: type = struct value: i32 end inner
+outer: type = struct nested: inner end outer
+f: () -> (r: outer) = r.nested.value = 42 end f""",
+        "named-address": "f: () -> (r: i32) = r = 0 a := addr r a.val = 1 end f",
+        "named-slice": "f: () -> (r: [2]i32) = r = [1, 2] s := r[0..1] s[0] = 3 end f",
+        "named-argument": """
+init: (p: ptr mut i32) -> none = p.val = 1 end init
+f: () -> (r: i32) = r = 0 init(addr r) end f""",
+        "module-address": "k: i32 = 1\nmut g: ptr i32 = addr k",
         "true": "f: () -> (r: i32) = if true then r = 1 end if end f",
         "false": "f: () -> (r: i32) = if false then r = 1 end if end f",
         "loop-break": "f: () -> (r: i32) = loop do r = 1 break end loop end f",
@@ -154,3 +186,18 @@ relay: () -> none ! bad =
 end relay""",
     }.items():
         yield name, host(program + "\n")
+
+    for pos in ("left", "right"):
+        for result in ("left", "right"):
+            a, b = ("addr local", "x") if pos == "left" else ("x", "addr local")
+            yield f"parts-{pos}-{result}", host(f"""
+two: (a: ptr i32, b: ptr i32) -> (left: ptr i32 from a, right: ptr i32 from b) =
+    left = a
+    right = b
+end two
+f: (x: ptr i32) -> (r: ptr i32 from x) =
+    local: i32 = 1
+    (right: second, left: first) := two({a}, {b})
+    r = {"first" if result == "left" else "second"}
+end f
+""")

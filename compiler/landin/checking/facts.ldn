@@ -18,10 +18,13 @@ formal_ref: usize = 5
 held_ref: usize = 6
 external_ref: usize = 7
 loan_ref: usize = 8
+absent_ref: usize = 9
+raw_ref: usize = 10
 
 edge: type = struct
     state: usize
     value: usize
+    parts: usize
     cleanup: usize
     loop_id: usize
     held: usize
