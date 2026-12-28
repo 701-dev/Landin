@@ -5520,12 +5520,13 @@ Ada across target widths. Audit overlapping places, recovery and cleanup
 edges, indirect calls and target-specific layouts.
 
 Done: The [two-width comparison](roadmap/inputs/semantics.md#lowering-across-target-widths)
-matches Ada on 590 units and 34 refusals across 312 groups. The
+matches Ada on 602 units and 34 refusals across 318 groups. The
 audit fixed snapshots of overlapping places, computed callees,
 recovery and cleanup edges, instance order, packed widths, slice
 layout and a temporary allocation for a repeated zero. Wide integers
 use pairs of limbs, including for comparisons and flag updates
-on distinct types. The wider runtime survey agrees on 608 of 653
+on distinct types. The audit also fixed indirect flag stores and
+module conversions. The wider runtime survey agrees on 608 of 653
 Ada replies at 64 bits and 606 of 651 at 32 bits. All pairs of
 lowered projections in that survey agree. SR-5111 records 45 earlier
 differences per width. The four named SR-5090 cases reach their

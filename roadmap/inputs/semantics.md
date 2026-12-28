@@ -945,16 +945,19 @@ The following observations distinguish programs with similar results.
   register and memory operations each target accepts. A wide integer
   uses two 64-bit limbs even when a pointer occupies four bytes.
   Comparisons of distinct wide integers save the wrapper before
-  extracting its two limbs. A conversion assigned to a module datum
-  computes both limbs in a temporary before copying them into place.
+  extracting its two limbs. A stored conversion assigned to a module
+  datum builds the result in a temporary before copying it into place.
+  A flag update through a slice retains the selected element across
+  the right operand and stores through the address of the flag field.
+  A bitwise expression can write straight to that field.
   Slice size multiplies the target word size by two. An array asks
   for the count times the element size. The operand order is visible
   even where multiplication would give the same answer.
 
-At `b13a5f490`, the 312 groups gave 590 units and 34 refusals.
+At `d4cac1080`, the 318 groups gave 602 units and 34 refusals.
 Forty-one groups gave different records at the two widths. The SHA-256
 of the ordered Ada replies, one per group and target, was
-`1f827bb3c87563537be63ce328a70ae7533a96c36ec041429f109395a5a7f1f9`.
+`8bf2d56050c76a864bca86a6f8cbc44edeb960b60fc7601e7654b9f8bf223984`.
 
 The [wider audit](../../compiler/landin/lowering_audit.py) uses the
 same requests and the native Linux x86-64 reader. Run it from the
