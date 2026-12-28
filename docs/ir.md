@@ -640,6 +640,17 @@ access through a home described solely by its scalar piece.
 rebuilds the reachable block, instruction, operand and assembly runs.
 An insertion can use an earlier insertion in the same block.
 
+The experimental [specializer](../compiler/landin/optimization/specialization.ldn)
+uses a routine's [dominator tree](../compiler/landin/optimization/dominance.ldn)
+when a call saves its callee in one block and reloads it in another.
+It can follow a private slot across that boundary if the slot has one
+store and that store's block dominates the load's. An assembly output
+counts as a write. The pass proves incoming evidence across the unit
+before choosing which calls to make direct. Removing an unread evidence
+argument can make another table unread in the caller, so removal repeats
+until the remaining signatures are stable. The verifier checks the
+surviving bindings and rejects references to omitted slots.
+
 The following pipeline describes the Ada compiler used by `refine`.
 
 Verification runs in release builds as well as debug builds. It checks the
