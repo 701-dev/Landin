@@ -16,7 +16,7 @@ show_analysis: (t: lowering.table) -> none ! syntax.no_room | bad_input =
         if n <> 0 then
             last: usize = n - 1
             short: optimization.workspace = (nodes: w.nodes, spans: w.spans, uses: uses[0..<last])
-            fits: usize = optimization.analyze(t, r, short) else 0
+            fits: usize = (optimization.analyze(t, r, short) else 0)
             fail bad_input when fits <> 0
         end if
         exact: optimization.workspace = (nodes: w.nodes, spans: w.spans, uses: uses[0..<n])
