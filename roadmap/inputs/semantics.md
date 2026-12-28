@@ -619,15 +619,21 @@ during deduction. An incomplete table supplies no direct entry.
 A mismatched provider parameter gives the related span for L0341.
 In `body-mismatch-shared`, two instances report the same error once.
 In `body-mismatch-distinct` the mismatches involve different types.
-Both reports survive despite their identical spans.
+Both reports survive despite their identical spans. The checker
+compares the kinds or fixed values named in these diagnostics.
+In `body-range`, 300 fits neither `u8` nor `i8`, so both reports
+survive. In `body-pointer`, Ada describes both pointer types as
+“a pointer”. The four instances of `h` give three reports.
+The comparison checks the counts, codes and spans. It does not
+compare the rendered messages.
 
-At `53434e256` the x86-64 host translation agreed with Ada on 174
+At `179d8172f` the x86-64 host translation agreed with Ada on 184
 groups at both widths. The 126 successful requests gave 210 routine
 instances, 140 tables, 236 generic calls, 198 evidence selections and
-78 ordinary error sets. The 222 refusals gave 262 reports. The
+78 ordinary error sets. The 242 refusals gave 302 reports. The
 `sizeof usize` count changed one group with target width. The SHA-256
 digest in driver order was
-`a110c14d025c495d719e6f7b193ae1119d4b9f055c685c9f0e34fac582781ab7`.
+`e2e913bd525b9d340f7c71a70efb83bfd5630be694696f9dfbde1706e3e35adc`.
 
 An undeclared family head is outside those counts. The Ada reader
 and `refine check` accept an unused `nope(t)` with no declaration

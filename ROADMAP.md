@@ -5442,9 +5442,10 @@ missing binder constraints, provider conflicts, incorrect inherited
 slots and lost diagnostics. Mixed entry calls keep their positional
 arguments. Slice loans stop at the parameter. Incomplete tables
 supply no direct entry. Diagnostics point to the mismatched provider
-parameter and combine identical reports across instances. Only the
-semantic probes need a larger stack. SR-5020
-records Ada’s acceptance of an undeclared family head.
+parameter or scalar receiver. The comparison distinguishes reports
+that name different scalar types at the same site, and counts the
+shared pointer error once. Only the semantic probes need a larger
+stack. SR-5020 records Ada’s acceptance of an undeclared family head.
 
 ### R37.26 — Flow, origins and escape checks
 
