@@ -1,5 +1,6 @@
 """Compare sources, tokens, syntax trees, diagnostics, projects, resolution, checking, lowering and optimization from the repository root on Linux x86-64."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 from pathlib import Path
 import re
@@ -1336,6 +1337,21 @@ def compare_instances(reference, programs, output, *, flow=False):
           flush=True)
 
 
+@contextmanager
+def probe_stack(programs, output, mib):
+    """Keep the caller-owned analysis tables off the parser's stack budget."""
+    stack = mib << 20
+    probes = dict(programs)
+    probes["arm64"] = ["qemu-aarch64", "-s", str(stack), output / "arm64"]
+    soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
+    if soft != resource.RLIM_INFINITY and soft < stack:
+        resource.setrlimit(resource.RLIMIT_STACK, (stack, hard))
+    try:
+        yield probes
+    finally:
+        resource.setrlimit(resource.RLIMIT_STACK, (soft, hard))
+
+
 def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False, scalar_only=False, lowering_only=False, liveness_only=False, layout_only=False, transport_only=False, specialization_only=False):
     if vocabulary.REMOVED.read_text() != vocabulary.members():
         raise ValueError("stale removed members, run python3 compiler/landin/vocabulary.py")
@@ -1377,15 +1393,8 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only)):
             for arch in ("x86_64", "arm64"):
                 specialization_cases.controls(output / f"{arch}.py", host, frame)
-            specialized = dict(semantic)
-            specialized["arm64"] = ["qemu-aarch64", "-s", str(64 << 20), output / "arm64"]
-            prior = resource.getrlimit(resource.RLIMIT_STACK)
-            if prior[0] != resource.RLIM_INFINITY and prior[0] < 64 << 20:
-                resource.setrlimit(resource.RLIMIT_STACK, (64 << 20, hard))
-            try:
+            with probe_stack(semantic, output, 64) as specialized:
                 specialization_cases.compare(reference, specialized, output, host, frame, run)
-            finally:
-                resource.setrlimit(resource.RLIMIT_STACK, prior)
         if specialization_only:
             return
         if transport_only or not (resolution_only or projects_only or types_only or
@@ -1394,16 +1403,9 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
             for arch in ("x86_64", "arm64"):
                 transport_cases.controls(output / f"{arch}.py", host, frame)
             # Two independent units keep the original available on a short fill.
-            transport = dict(semantic)
-            transport["arm64"] = ["qemu-aarch64", "-s", str(64 << 20), output / "arm64"]
-            prior = resource.getrlimit(resource.RLIMIT_STACK)
-            if prior[0] != resource.RLIM_INFINITY and prior[0] < 64 << 20:
-                resource.setrlimit(resource.RLIMIT_STACK, (64 << 20, hard))
-            try:
+            with probe_stack(semantic, output, 64) as transport:
                 lowering_cases.compare(reference, transport, output, host, frame, run,
                                        transport=True, refine=refine)
-            finally:
-                resource.setrlimit(resource.RLIMIT_STACK, prior)
         if transport_only:
             return
         if layout_only or not (resolution_only or projects_only or types_only or
@@ -1413,23 +1415,19 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 layout_cases.controls(output / f"{arch}.py")
             # Layout holds the graph, permutation and decision buffer
             # alongside the lowered unit. Scope the extra stack to it.
-            layout = dict(semantic)
-            layout["arm64"] = ["qemu-aarch64", "-s", str(48 << 20), output / "arm64"]
-            prior = resource.getrlimit(resource.RLIMIT_STACK)
-            if prior[0] != resource.RLIM_INFINITY and prior[0] < 48 << 20:
-                resource.setrlimit(resource.RLIMIT_STACK, (48 << 20, hard))
-            try:
+            with probe_stack(semantic, output, 48) as layout:
                 lowering_cases.compare(reference, layout, output, host, frame, run, layout=True,
                                        refine=refine)
-            finally:
-                resource.setrlimit(resource.RLIMIT_STACK, prior)
         if layout_only:
             return
         if liveness_only or not (resolution_only or projects_only or types_only or
                                  expressions_only or instances_only or flow_only or scalar_only or lowering_only):
             for arch in ("x86_64", "arm64"):
                 liveness_cases.controls(output / f"{arch}.py")
-            lowering_cases.compare(reference, semantic, output, host, frame, run, analysis=True)
+            # The graph and intervals coexist with the full instruction
+            # table, which now carries source loop depth for each call.
+            with probe_stack(semantic, output, 48) as live:
+                lowering_cases.compare(reference, live, output, host, frame, run, analysis=True)
         if liveness_only:
             return
         if lowering_only or not (resolution_only or projects_only or types_only or
