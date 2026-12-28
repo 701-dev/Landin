@@ -133,7 +133,7 @@ end transfer
 instruction: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction, id: usize) -> (ok: bool) =
     ok = false
     op: usize = v.op
-    return when v.loose > 1 or (v.loose <> 0 and op <> 7 and op <> 9 and op <> 33 and op <> 38 and op <> 42 and op <> 43)
+    return when v.loose > 1 or (v.loose <> 0 and op <> 5 and op <> 7 and op <> 9 and op <> 20 and op <> 21 and op <> 33 and op <> 38 and op <> 42 and op <> 43)
     if op == 3 or op == 4 or op == 16 or op == 17 then
         ok = transfer(t, r, v)
     elsif op == 5 or op == 6 or (op >= 18 and op <= 29) then

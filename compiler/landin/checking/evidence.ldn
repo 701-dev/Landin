@@ -456,7 +456,11 @@ zeroable_image: (w: table, id: usize, representation: bool) -> (yes: bool) =
         mut i: usize = 1
         while i <= w.store.items[r.element - 1].slots do
             field: usize = child(w, r.element, i)
-            return when not zeroable_image(w, field_type(w, id, field), strict)
+            --  Packed fields have an all-zero storage image even
+            --  when the logical atom set reserves zero.
+            if r.policy <> 2 or w.rows[field].bits == 0 then
+                return when not zeroable_image(w, field_type(w, id, field), strict)
+            end if
             inc i
         end while
         yes = true

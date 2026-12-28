@@ -209,6 +209,18 @@ attempt_code: (w: checking.table, t: lowering.table) -> (ok: usize) ! syntax.no_
     ok = 1
 end attempt_code
 
+--  A target report can become reachable during the scan of live
+--  instances. Preserve that refusal even though no unit was built.
+lower_program: (w: checking.table, t: lowering.table) -> (ok: usize) ! syntax.no_room | bad_input =
+    ok = 0
+    built := attempt_code(w, t) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail bad_input when w.count[0] == 0
+        return
+    end
+    ok = built
+end lower_program
+
 --  Reuse dirty storage after a failed fill and an exact fit. The
 --  driver compares each successful projection to the same Ada result.
 show_code: (w: checking.table, data: resolution.table) -> none ! bad_input | syntax.no_room =
@@ -237,10 +249,7 @@ show_code: (w: checking.table, data: resolution.table) -> none ! bad_input | syn
     t: lowering.table = (text_work: text_work[0..<65536], images: images[0..<4096], descriptors: descriptors[0..<4096], items: items[0..<512], slots: slots[0..<8192], blocks: blocks[0..<32768], values: values[0..<49152], operands: operands[0..<32768], symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<16384], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
     mut seen: [32768]usize = zeroed
     mut queue: [32768]usize = zeroed
-    ok := attempt_code(w, t) else (reason)
-        fail syntax.no_room when reason == syntax.no_room
-        fail bad_input
-    end
+    ok: usize = try lower_program(w, t)
     number(w.count[0])
     _ = putchar(10)
     if w.count[0] <> 0 then

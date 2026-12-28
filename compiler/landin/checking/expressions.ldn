@@ -743,7 +743,12 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         sort: usize = w.declarations[index - 1].sort
         if sort == 6 or (sort == 2 and distinct_part(w, w.rows[binding].identity) <> 0) then
             if owner <> 0 and w.store.items[owner - 1].kind == syntax.k_len_of then
-                try report(w, 301, key, binding, false, false)
+                actual: usize = w.rows[binding].identity
+                if sort == 6 and w.rows[actual].kind == fixed_array then
+                    id = actual
+                else
+                    try report(w, 301, key, binding, false, false)
+                end if
             else
                 try report(w, 338, key, binding, false, false)
             end if
