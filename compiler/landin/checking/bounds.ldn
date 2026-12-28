@@ -59,7 +59,7 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
             end if
             return
         end if
-    elsif k == syntax.k_name_reference then
+    elsif k == syntax.k_name_reference or k == syntax.k_member_selection then
         index: usize = w.meanings[key - 1].bound
         fail unsupported when index == 0
         binding: usize = declared(w, index)
@@ -74,19 +74,15 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
                 end if
                 return
             end if
-            id: usize = try describe(w, binding)
+            id: usize = try binding_type(w, binding)
             return when id == 0
             kind: usize = w.rows[id].kind
             if kind >= 6 and kind <= 17 then
-                mut site: usize = via
-                if site == 0 then
-                    site = key
-                end if
                 mut r: row = w.rows[binding]
                 r.counting = 1
                 w.rows[binding] = r
-                v = try fixed_bound(w, child(w, binding, 2), site, written, body)
-                if v.kind == integer and v.magnitude > narrow and not fits(v, kind, usize(w.rows[id].size) * 8) then
+                v = try fixed_bound(w, child(w, binding, 2), key, written, body)
+                if v.kind == integer and v.magnitude > narrow and (not fits(v, kind, usize(w.rows[id].size) * 8) or (via <> 0 and v.magnitude > maximum)) then
                     v = zeroed
                 end if
                 --  Fixed expressions have a 64-bit magnitude at each

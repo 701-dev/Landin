@@ -272,7 +272,7 @@ scalar_image: (w: table, key: usize) -> (ok: bool) ! syntax.no_room =
     kind: usize = base_kind(w, w.rows[key].typed)
     return when kind < 6 or (kind > 17 and kind <> 20)
     ok = true
-    return when k == syntax.k_size_of or k == syntax.k_align_of or k == syntax.k_name_reference
+    return when k == syntax.k_size_of or k == syntax.k_align_of or k == syntax.k_offset_of or k == syntax.k_name_reference
     if k == syntax.k_member_selection or k == syntax.k_len_of or k == syntax.k_zeroed_literal then
         ok = false
         return

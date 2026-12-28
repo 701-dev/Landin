@@ -259,6 +259,9 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
                 try report(w, 301, child(w, key, 1), key, false, false)
             end if
         end if
+    elsif k == syntax.k_offset_of then
+        _ = try path(w, child(w, key, 1))
+        id = scalar_type(w, key, 16)
     elsif k == syntax.k_size_of or k == syntax.k_align_of then
         part: usize = child(w, key, 1)
         measured: usize = try describe(w, part)

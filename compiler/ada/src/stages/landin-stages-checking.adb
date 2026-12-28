@@ -5246,29 +5246,32 @@ package body Landin.Stages.Checking is
             return Count_Outside;
          end if;
          Counting.Insert (Means);
-         if Written /= Syn.No_Node
-           and then Type_At (Their_Tree.all, Written) not in Ty.Integer_Name
-         then
-            Outcome := Count_Outside;
-         else
-            --  Preserve the 64-bit intermediate limit for narrow
-            --  initializers, even if a later operation shrinks the result.
-            Outcome := Module_Count
-              (Their_Tree.all, Image,
-               Written /= Syn.No_Node
-                 and then Ty.Is_Wide (Type_At (Their_Tree.all, Written)),
-               Value);
-            --  A valid wide integer can still exceed the count range.
-            --  Leave an invalid initializer to its own type check.
-            if Outcome = Count_Admitted
-              and then Value.Absolute > Ty.Pattern (Ty.Magnitude'Last)
-              and then Written /= Syn.No_Node
-              and then not Holds_Integer
-                (Value, Type_At (Their_Tree.all, Written))
-            then
+         declare
+            --  Inference can pick a wide carrier from either operand.
+            --  A declaration without a written type need not be narrow.
+            Held : constant Ty.Type_Kind :=
+              (if Written = Syn.No_Node then Settled_Type (Means)
+               else Type_At (Their_Tree.all, Written));
+         begin
+            if Held = Ty.Ill_Typed and then Written = Syn.No_Node then
                Outcome := Count_Faulty;
+            elsif Held not in Ty.Integer_Name then
+               Outcome := Count_Outside;
+            else
+               --  Keep the 64-bit intermediate limit for narrow
+               --  initializers even if a later operation shrinks the result.
+               Outcome := Module_Count
+                 (Their_Tree.all, Image, Ty.Is_Wide (Held), Value);
+               --  A valid wide integer can still exceed the count range.
+               --  Leave an invalid initializer to its own type check.
+               if Outcome = Count_Admitted
+                 and then Value.Absolute > Ty.Pattern (Ty.Magnitude'Last)
+                 and then not Holds_Integer (Value, Held)
+               then
+                  Outcome := Count_Faulty;
+               end if;
             end if;
-         end if;
+         end;
          Counting.Delete (Means);
          return Outcome;
       end Module_Binding_Count;
@@ -5329,8 +5332,17 @@ package body Landin.Stages.Checking is
                then
                   return Count_Outside;
                end if;
-               return Module_Binding_Count
-                 (Res.Bound_To (Meanings.all, Of_Tree, Node), Value);
+               declare
+                  Outcome : constant Count_Outcome := Module_Binding_Count
+                    (Res.Bound_To (Meanings.all, Of_Tree, Node), Value);
+               begin
+                  if Outcome = Count_Admitted and then not Wide
+                    and then Value.Absolute > Ty.Pattern (Ty.Magnitude'Last)
+                  then
+                     return Count_Faulty;
+                  end if;
+                  return Outcome;
+               end;
             when Syn.Negation =>
                declare
                   Outcome : constant Count_Outcome := Module_Count

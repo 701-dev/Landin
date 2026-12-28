@@ -85,6 +85,17 @@ def cases(host):
             source = f"s: type = struct {fields} end s\n" + source
         yield "module-" + name, host(source + "\n")
 
+    for name, image in (("copy", "k"), ("sum", "k + 1"), ("right", "1 + k"),
+                        ("small", "k - k"), ("divide", "k / 2")):
+        yield "inferred-bound-" + name, host(f"""k: u128 = 18446744073709551619
+m := {image}
+q: type = struct
+    f: [m]u8
+    g: u8
+end q
+n: usize = offsetof q.g
+""")
+
     for name, body in (
         ("shadow", "x := 1 y := x + 2"), ("mut", "mut x := 1 x = 2 inc x dec x"),
         ("immutable", "x := 1 x = 2"), ("immutable-inc", "x := 1 inc x"),
