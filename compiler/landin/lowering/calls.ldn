@@ -202,8 +202,16 @@ end invoke
 
 --  A discarded result still owns the hidden destination of the call.
 drop_value: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
-    kind: usize = type_at(b.w, key)
-    if sh_wide(kind) then
+    mut operand: usize = key
+    if b.w.store.items[key - 1].kind == syntax.k_try_expression then
+        operand = checking.child(b.w, key, 1)
+    end if
+    kind: usize = type_at(b.w, operand)
+    if operand <> key and sh_stored(kind) then
+        shape: usize = try sh_id(b, operand)
+        temp: sh_place = try sh_temp(b, operand, shape)
+        try sh_into(b, key, scope, shape, temp)
+    elsif sh_wide(kind) then
         try wide_discard(b, key, scope)
     elsif sh_stored(kind) then
         _ = try sh_reach(b, key, scope)

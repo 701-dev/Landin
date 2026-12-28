@@ -202,10 +202,30 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
         end if
         inc i
     end while
+    --  Inferred bindings are typed before discovery walks routine bodies.
     i = 1
-    while i <= w.count[checking.jobs] do
-        if w.work[i].arity == 0 then
-            try instance_calls(w, t, i)
+    while i <= t.used[entries] do
+        job: usize = t.items[i - 1].job
+        if job <> 0 and w.work[job].arity == 0 then
+            try instance_initializers(w, t, job)
+        end if
+        inc i
+    end while
+    try instance_calls(w, t, 0, 0, false)
+    i = 1
+    while i <= t.used[entries] do
+        job: usize = t.items[i - 1].job
+        if job <> 0 and w.work[job].arity == 0 then
+            try instance_calls(w, t, job, 0, false)
+        end if
+        inc i
+    end while
+    --  Recoveries requiring an inferred error type resume in instance order.
+    i = 1
+    while i <= t.used[entries] do
+        job: usize = t.items[i - 1].job
+        if job <> 0 then
+            try instance_calls(w, t, job, 0, true)
         end if
         inc i
     end while
@@ -270,59 +290,97 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
     end while
 end build
 
---  The checker queues work breadth first. The reference checks an
---  instance immediately, including its own calls. Mark it on entry so
---  recursion shares the number already assigned to the caller.
+--  Constraints materialize their providers before the constrained
+--  instance is entered. Body discovery then follows the instance view.
 instance_tree: (w: checking.table, t: table, job: usize) -> none ! syntax.no_room | unsupported =
-    return when t.live_jobs[job] == 3 or t.live_jobs[job] == 0 or w.work[job].arity == 0
+    return when t.live_jobs[job] >= 3 or t.live_jobs[job] == 0 or w.work[job].arity == 0
     t.live_jobs[job] = 3
-    key: usize = w.work[job].routine
+    task: checking.instance = w.work[job]
+    mut i: usize = 0
+    while i < task.hidden do
+        try instance_providers(w, t, w.cells[task.evidence + i].id, 0)
+        inc i
+    end while
+    key: usize = task.routine
     try enter(w, t, w.meanings[key - 1].declared, key, job)
-    try instance_calls(w, t, job)
-    --  Generic conformance providers have no direct call edge.
-    mut i: usize = job + 1
-    while i <= w.count[checking.jobs] do
-        if w.work[i].parent == job then
-            try instance_tree(w, t, i)
+    try instance_initializers(w, t, job)
+    try instance_calls(w, t, job, 0, false)
+end instance_tree
+
+instance_providers: (w: checking.table, t: table, source: usize, which: usize) -> none ! syntax.no_room | unsupported =
+    c: checking.conformance = w.evidence[source]
+    mut i: usize = 1
+    while i <= c.entries do
+        if which == 0 or which == i then
+            p: checking.cell = w.cells[c.providers + i - 1]
+            if p.target <> 0 then
+                try instance_tree(w, t, p.target)
+            elsif p.site <> 0 then
+                try instance_providers(w, t, p.formal, i)
+            end if
         end if
         inc i
     end while
-end instance_tree
+end instance_providers
 
-instance_region: (w: checking.table, t: table, job: usize, region: usize) -> none ! syntax.no_room | unsupported =
+instance_recovery: (w: checking.table, job: usize, key: usize) -> (yes: bool) =
+    yes = false
+    site: syntax.node = w.store.items[key - 1]
     mut i: usize = 1
     while i <= w.count[checking.calls] do
         edge: checking.selection = w.selections[i]
-        if edge.caller == job and edge.target <> 0 and w.work[edge.target].arity <> 0 then
-            if region == 0 or (w.store.items[edge.site - 1].first >= w.store.items[region - 1].first and w.store.items[edge.site - 1].limit <= w.store.items[region - 1].limit) then
-                try instance_tree(w, t, edge.target)
+        if edge.caller == job and edge.target <> 0 and w.work[edge.target].inferred <> 0 then
+            call: syntax.node = w.store.items[edge.site - 1]
+            if call.recovery <> 0 then
+                arm: usize = w.store.trees[w.rows[edge.site].source - 1].start + call.recovery
+                span: syntax.node = w.store.items[arm - 1]
+                if w.rows[arm].source == w.rows[key].source and site.first >= span.first and site.limit <= span.limit then
+                    yes = true
+                    return
+                end if
             end if
         end if
         inc i
     end while
-end instance_region
+end instance_recovery
 
---  Inferred bindings need their type before the statement walk. A
---  value-returning routine also checks its tail for an implicit result
---  before the preceding statements, even when that tail yields none.
-instance_calls: (w: checking.table, t: table, job: usize) -> none ! syntax.no_room | unsupported =
-    key: usize = w.work[job].routine
-    return when key == 0 or w.store.items[key - 1].kind <> syntax.k_function_declaration
-    body: usize = checking.child(w, key, 3)
-    return when body == 0
-    if w.store.items[body - 1].kind == syntax.k_block then
-        mut i: usize = 2
-        while i <= w.store.items[body - 1].slots do
-            part: usize = checking.child(w, body, i)
-            if w.store.items[part - 1].kind == syntax.k_binding and checking.child(w, part, 1) == 0 then
-                try instance_region(w, t, job, part)
+instance_calls: (w: checking.table, t: table, job: usize, region: usize, recovered: bool) -> none ! syntax.no_room | unsupported =
+    mut i: usize = 1
+    while i <= w.count[checking.calls] do
+        edge: checking.selection = w.selections[i]
+        direct: bool = edge.target <> 0 and w.work[edge.target].arity <> 0
+        evidence: bool = edge.evidence <> 0 and edge.dynamic == 0
+        if edge.caller == job and (direct or evidence) then
+            site: syntax.node = w.store.items[edge.site - 1]
+            if region == 0 or (w.rows[edge.site].source == w.rows[region].source and site.first >= w.store.items[region - 1].first and site.limit <= w.store.items[region - 1].limit) then
+                if instance_recovery(w, job, edge.site) == recovered then
+                    if direct then
+                        try instance_tree(w, t, edge.target)
+                    end if
+                    if evidence then
+                        try instance_providers(w, t, edge.evidence, edge.entry)
+                    end if
+                end if
             end if
-            inc i
-        end while
-        tail: usize = checking.child(w, body, 1)
-        if tail <> 0 and checking.child(w, key, 1) <> 0 then
-            try instance_region(w, t, job, tail)
         end if
-    end if
-    try instance_region(w, t, job, 0)
+        inc i
+    end while
 end instance_calls
+
+instance_initializers: (w: checking.table, t: table, job: usize) -> none ! syntax.no_room | unsupported =
+    key: usize = w.work[job].routine
+    body: usize = checking.child(w, key, 3)
+    return when body == 0 or w.store.items[body - 1].kind <> syntax.k_block
+    mut i: usize = 2
+    while i <= w.store.items[body - 1].slots do
+        part: usize = checking.child(w, body, i)
+        if w.store.items[part - 1].kind == syntax.k_binding and checking.child(w, part, 1) == 0 then
+            try instance_calls(w, t, job, part, false)
+        end if
+        inc i
+    end while
+    tail: usize = checking.child(w, body, 1)
+    if w.work[job].arity <> 0 and tail <> 0 and checking.child(w, key, 1) <> 0 then
+        try instance_calls(w, t, job, tail, false)
+    end if
+end instance_initializers

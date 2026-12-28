@@ -204,7 +204,11 @@ condition: (w: table, key: usize, owner: usize) -> none ! syntax.no_room | unsup
     if w.store.items[key - 1].kind == syntax.k_binding then
         try check_binding(w, key)
     else
-        id: usize = try expression(w, key, 0, owner)
+        mut want: usize = 0
+        if w.store.items[key - 1].kind == syntax.k_bare_block then
+            want = scalar_type(w, owner, 20)
+        end if
+        id: usize = try expression(w, key, want, owner)
         if id <> 0 and w.rows[id].kind <> 20 then
             try report_types(w, 301, key, owner, false, false, id, 0)
         end if
@@ -510,14 +514,14 @@ scalar_image: (w: table, key: usize) -> (ok: bool) ! syntax.no_room =
     end if
     kind: usize = base_kind(w, w.rows[key].typed)
     return when kind < 6 or kind > 20
-    ok = kind <> 18 and kind <> 19
+    ok = true
     return when k == syntax.k_size_of or k == syntax.k_align_of or k == syntax.k_offset_of or k == syntax.k_name_reference
     if k == syntax.k_len_of then
         ok = w.rows[w.rows[child(w, key, 1)].typed].kind == fixed_array
         return
     end if
     if k == syntax.k_member_selection or k == syntax.k_zeroed_literal then
-        ok = false
+        ok = float_special(w, key) <> 0 or (k == syntax.k_zeroed_literal and (kind == 18 or kind == 19))
         return
     end if
     mut i: usize = 1

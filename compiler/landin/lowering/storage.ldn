@@ -803,8 +803,13 @@ sh_struct: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> 
         first = 3
         fill = checking.child(w, key, 1)
     end if
+    mut last: usize = n.slots
+    if n.kind == syntax.k_labeled_application and last >= first and w.store.items[checking.child(w, key, last) - 1].fill <> 0 then
+        fill = checking.child(w, checking.child(w, key, last), 1)
+        dec last
+    end if
     mut i: usize = first
-    while i <= n.slots do
+    while i <= last do
         label: usize = checking.child(w, key, i)
         pos: usize = try sh_position(b, id, label)
         field: usize = try sh_field(b, id, pos)
@@ -818,10 +823,10 @@ sh_struct: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> 
     while j <= count do
         name: usize = w.store.items[checking.child(w, body, j) - 1].name
         i = first
-        while i <= n.slots and w.store.items[checking.child(w, key, i) - 1].name <> name do
+        while i <= last and w.store.items[checking.child(w, key, i) - 1].name <> name do
             inc i
         end while
-        if i > n.slots then
+        if i > last then
             field: usize = try sh_field(b, id, j)
             kind: usize = w.rows[field].kind
             part: sh_place = try sh_child(b, into, j, false)
@@ -839,7 +844,7 @@ sh_struct: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> 
                     zero: usize = try put(b, key, op, kind, 0, [])
                     try sh_store(b, key, part, zero, 0)
                 end if
-            elsif n.slots + 2 == count + first and kind == checking.fixed_array and w.store.items[fill - 1].kind == syntax.k_array_repetition then
+            elsif last + 2 == count + first and kind == checking.fixed_array and w.store.items[fill - 1].kind == syntax.k_array_repetition then
                 try sh_write(b, fill, scope, field, part)
                 return
             else
@@ -888,8 +893,8 @@ sh_unconverted: (b: builder, key: usize, scope: usize, id: usize, into: sh_place
     elsif k == syntax.k_call and ops_builtin(b.w, key) == 68 then
         fail unsupported when into.mode <> sh_frame or not sh_whole(into)
         _ = try assembly_call(b, key, scope, into.root)
-    elsif k == syntax.k_call and b.w.rows[id].kind == checking.slice and b.w.store.items[checking.child(b.w, key, 1) - 1].kind == syntax.k_slice_type then
-        try text_projection(b, key, scope, id, into)
+    elsif text_cast(b.w, key) then
+        try text_conversion_into(b, key, scope, id, into)
     elsif (k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression) and not sh_constructor(b.w, key) then
         mut call_key: usize = key
         if k == syntax.k_try_expression then

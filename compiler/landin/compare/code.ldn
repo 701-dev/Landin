@@ -215,10 +215,12 @@ show_code: (w: checking.table, data: resolution.table) -> none ! bad_input =
     mut descriptors: [4096]lowering.image_part = zeroed
     mut images: [4096]checking.value = zeroed
     mut items: [512]lowering.item = zeroed
-    mut slots: [2048]lowering.slot = zeroed
-    mut blocks: [2048]lowering.block = zeroed
-    mut values: [8192]lowering.instruction = zeroed
-    mut operands: [8192]usize = zeroed
+    --  Cleanup arguments that transfer control can duplicate the
+    --  remaining pending actions across many edges.
+    mut slots: [8192]lowering.slot = zeroed
+    mut blocks: [32768]lowering.block = zeroed
+    mut values: [49152]lowering.instruction = zeroed
+    mut operands: [32768]usize = zeroed
     mut symbols: [4096]usize = zeroed
     mut variants: [4096]lowering.variant_alias = zeroed
     mut aliases: [4096]usize = zeroed
@@ -231,7 +233,7 @@ show_code: (w: checking.table, data: resolution.table) -> none ! bad_input =
     mut providers: [4097]usize = zeroed
     mut assembly: [1024]lowering.ops_operand = zeroed
     mut used: [32]usize = zeroed
-    t: lowering.table = (text_work: text_work[0..<65536], images: images[0..<4096], descriptors: descriptors[0..<4096], items: items[0..<512], slots: slots[0..<2048], blocks: blocks[0..<2048], values: values[0..<8192], operands: operands[0..<8192], symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<8192], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
+    t: lowering.table = (text_work: text_work[0..<65536], images: images[0..<4096], descriptors: descriptors[0..<4096], items: items[0..<512], slots: slots[0..<8192], blocks: blocks[0..<32768], values: values[0..<49152], operands: operands[0..<32768], symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<8192], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
     ok: usize = attempt_code(w, t) else 0
     number(w.count[0])
     _ = putchar(10)

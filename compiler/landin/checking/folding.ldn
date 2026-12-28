@@ -287,7 +287,10 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> 
         maximum = widest
     end if
     bits: usize = usize(scalar_bytes(kind, w.target.bits)) * 8
-    if k == syntax.k_character_literal then
+    if kind == 18 or kind == 19 then
+        v = float_image(w, key, kind)
+        return
+    elsif k == syntax.k_character_literal then
         v = positive(integer, u128(try text_character(w, key)))
     elsif k == syntax.k_integer_literal then
         --  Keep a representable magnitude for subsequent reads even
@@ -344,6 +347,18 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> 
         target: usize = base_kind(w, id)
         fail unsupported when target < 6 or (target > 17 and target <> 20)
         operand: usize = child(w, key, 2)
+        float_kind: usize = w.rows[w.rows[operand].typed].kind
+        if float_kind == 18 or float_kind == 19 then
+            f: rounded = float_value(w, operand, true)
+            v = zeroed
+            return when f.precision == 0 or f.overflow <> 0
+            if target == 20 then
+                v = boolean(f.fraction <> 0)
+            else
+                v = truncated(f, f.negative <> 0)
+            end if
+            return
+        end if
         mut carrier_kind: usize = try explicit_kind(w, operand)
         if carrier_kind == 0 then
             carrier_kind = target
@@ -446,6 +461,11 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> 
         end if
         left: usize = child(w, key, 1)
         right: usize = child(w, key, 2)
+        left_kind: usize = w.rows[w.rows[left].typed].kind
+        if k >= syntax.k_equal_to and k < syntax.k_logical_and and (left_kind == 18 or left_kind == 19) then
+            v = float_comparison(w, k, left, right, left_kind)
+            return
+        end if
         mut context: usize = kind
         if k >= syntax.k_equal_to and k < syntax.k_logical_and then
             context = try explicit_kind(w, left)

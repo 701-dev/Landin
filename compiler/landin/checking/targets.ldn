@@ -289,6 +289,7 @@ end target_region
 target_text: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room | unsupported =
     id = 0
     part: usize = child(w, key, 2)
+    mut element: usize = 0
     mut encoding: usize = 1
     if modules.among(op, "name summary") then
         k: usize = w.store.items[part - 1].kind
@@ -326,6 +327,7 @@ target_text: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room | 
         got: usize = try expression(w, part, 0, 0)
         return when got == 0
         ref: row = w.rows[got]
+        element = ref.element
         if ref.kind <> slice or ref.view <> 0 or w.rows[ref.element].kind <> encoding + 5 then
             try report(w, 301, part, child(w, key, 1), false, false)
             return
@@ -334,6 +336,7 @@ target_text: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room | 
     mut r: row = w.rows[key]
     r.kind = slice
     r.view = encoding
+    r.element = element
     r.alignment = u64(w.target.bits / 8)
     r.size = r.alignment * 2
     w.rows[key] = r

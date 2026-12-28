@@ -234,25 +234,3 @@ text_images: (w: checking.table, t: table) -> none ! syntax.no_room | unsupporte
         inc i
     end while
 end text_images
-
---  Only the read-only projection of validated text to its code units
---  bypasses a validator. Preserve the two staging slots and reload order.
-text_projection: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> none ! syntax.no_room | unsupported =
-    w: checking.table = b.w
-    arg: usize = checking.child(w, key, 2)
-    src: usize = try sh_id(b, arg)
-    fail unsupported when not checking.text_valid(w, src) or w.rows[src].kind <> checking.slice or w.rows[src].view == 0
-    fail unsupported when w.rows[id].view <> 0 or w.rows[id].writable <> 0
-    element: usize = try sh_element(b, id)
-    fail unsupported when w.rows[element].kind <> 5 + w.rows[src].view
-    base: usize = try allocate(b, key, 0, 16)
-    total: usize = try allocate(b, key, 0, 16)
-    parts: sh_pair = try sh_slice(b, arg, scope)
-    return when current(b) == 0
-    _ = try put(b, key, store, no_type, base, [parts.lo])
-    _ = try put(b, key, store, no_type, total, [parts.hi])
-    first: usize = try reload(b, key, base)
-    try sh_store(b, key, try sh_child(b, into, 1, false), first, 0)
-    second: usize = try reload(b, key, total)
-    try sh_store(b, key, try sh_child(b, into, 2, false), second, 0)
-end text_projection

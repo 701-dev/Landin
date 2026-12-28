@@ -143,7 +143,7 @@ float_operator: (k: usize) -> (allowed: bool) =
 end float_operator
 
 storage_field: (w: table, key: usize) -> (yes: bool) =
-    yes = w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0
+    yes = w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0 and float_special(w, key) == 0
 end storage_field
 
 --  [0590] An array supplies both the shape of the result and the
@@ -382,6 +382,16 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             context = want
             site = owner
         end if
+        if context == 0 and literal_family(w, left) == 0 then
+            --  The right literal can supply a carrier even when the
+            --  left operand transfers before producing a value.
+            family: usize = literal_family(w, right)
+            if family == 4 then
+                context = scalar_type(w, key, 13)
+            elsif family == 5 then
+                context = scalar_type(w, key, 18)
+            end if
+        end if
         if site == key and not comparison and (w.rows[context].kind == 18 or w.rows[context].kind == 19) and not float_operator(k) then
             try report_types(w, 301, key, key, true, false, context, 0)
             return
@@ -475,6 +485,11 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             try report(w, 305, key, 0, false, false)
             return
         end if
+    end if
+    if id == 0 and want <> 0 and k == syntax.k_bare_block then
+        id = want
+        r.typed = id
+        w.rows[key] = r
     end if
     return when r.invalid <> 0 and id == 0
     if id == 0 and owner <> 0 and owner <> key and (k == syntax.k_if_statement or k == syntax.k_match_statement) and w.store.items[owner - 1].kind == syntax.k_negation then
@@ -679,7 +694,12 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     elsif k == syntax.k_member_selection or k == syntax.k_element_index or k == syntax.k_len_of then
         root_index: usize = w.meanings[child(w, key, 1) - 1].bound
         if k == syntax.k_member_selection and w.store.items[child(w, key, 1) - 1].kind == syntax.k_type_name then
-            try report(w, 301, key, child(w, key, 1), true, false)
+            special: usize = float_special(w, key)
+            if special <> 0 then
+                id = scalar_type(w, key, special)
+            else
+                try report(w, 301, key, child(w, key, 1), true, false)
+            end if
             return
         end if
         if k == syntax.k_member_selection and root_index <> 0 and w.declarations[root_index - 1].sort == 2 then

@@ -68,7 +68,7 @@ statement: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
     elsif k == syntax.k_if_statement or k == syntax.k_bare_block then
         try conditional(b, key, scope, 0)
     elsif k == syntax.k_try_expression or k == syntax.k_call or k == syntax.k_labeled_application then
-        _ = try expression(b, key, scope)
+        try drop_value(b, key, scope)
     else
         fail unsupported
     end if

@@ -477,6 +477,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
                 fail unsupported when r.kind == pointer or item.slots <> 2
                 r.kind = pointer
                 r.writable = member.writable
+                r.view = member.view
                 r.element = member.element
             else
                 fail unsupported when member.kind <> atoms or member.owner == 0

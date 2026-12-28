@@ -29,7 +29,15 @@ construction: (w: table, key: usize, target: usize, first: usize, parameter: boo
     body: usize = w.rows[target].element
     mut i: usize = first
     mut valid: bool = true
-    while i <= w.store.items[key - 1].slots do
+    mut last: usize = w.store.items[key - 1].slots
+    mut fill: usize = 0
+    if first == 3 then
+        fill = child(w, key, 1)
+    elsif last >= first and w.store.items[child(w, key, last) - 1].fill <> 0 then
+        fill = child(w, child(w, key, last), 1)
+        dec last
+    end if
+    while i <= last do
         arg: usize = child(w, key, i)
         name: usize = w.store.items[arg - 1].name
         field: usize = field_named(w, target, name)
@@ -60,9 +68,8 @@ construction: (w: table, key: usize, target: usize, first: usize, parameter: boo
         end if
         inc i
     end while
-    if first == 3 and child(w, key, 1) <> 0 then
-        --  The fill expression is stored ahead of the explicit fields.
-        --  It must fit every field not already supplied.
+    if fill <> 0 then
+        --  The fill must fit every field not already supplied.
         mut j: usize = 1
         while j <= w.store.items[body - 1].slots do
             field: usize = child(w, body, j)
@@ -71,7 +78,6 @@ construction: (w: table, key: usize, target: usize, first: usize, parameter: boo
                 inc k
             end while
             if k == i then
-                fill: usize = child(w, key, 1)
                 expected: usize = field_type(w, target, field)
                 _ = try expression(w, fill, expected, field)
                 if w.rows[target].policy == 2 then

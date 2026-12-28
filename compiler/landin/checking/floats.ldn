@@ -2,6 +2,7 @@
 --  range and an immediate conversion. Keep the point and the binary
 --  exponent biased so that host address arithmetic stays unsigned.
 import compiler/landin/syntax
+import compiler/landin/modules
 
 float_bias: usize = 4096
 
@@ -220,6 +221,9 @@ end shift_sticky
 round_result: (n: u128, power: usize, bits: usize, negative: bool) -> (f: rounded) =
     f = zeroed
     f.precision = bits
+    if negative then
+        f.negative = 1
+    end if
     return when n == 0
     mut low: usize = float_bias - 126
     mut high: usize = float_bias + 127
@@ -251,33 +255,141 @@ round_result: (n: u128, power: usize, bits: usize, negative: bool) -> (f: rounde
     end if
     f.fraction = u64(v / 8)
     f.power = p
-    if negative then
-        f.negative = 1
-    end if
     if p > high then
         f.overflow = 2
+        f.fraction = 0
     end if
 end round_result
+
+float_nonfinite: (k: usize, a: rounded, b: rounded) -> (f: rounded) =
+    f = zeroed
+    f.precision = a.precision
+    f.overflow = 2
+    ai: bool = a.overflow == 2
+    bi: bool = b.overflow == 2
+    different: bool = a.negative <> b.negative
+    if (ai and a.fraction <> 0) or (bi and b.fraction <> 0) then
+        f.fraction = 1
+    elsif k == syntax.k_multiply or k == syntax.k_divide then
+        if (k == syntax.k_multiply and ((not ai and a.fraction == 0) or (not bi and b.fraction == 0))) or (k == syntax.k_divide and ai and bi) then
+            f.fraction = 1
+        else
+            if k == syntax.k_divide and bi then
+                f.overflow = 0
+            end if
+            if different then
+                f.negative = 1
+            end if
+        end if
+    elsif ai and bi and different <> (k == syntax.k_subtract) then
+        f.fraction = 1
+    elsif ai then
+        f.negative = a.negative
+    elsif k == syntax.k_subtract then
+        f.negative = 1 - b.negative
+    else
+        f.negative = b.negative
+    end if
+end float_nonfinite
+
+float_from_bits: (bits: u128, precision: usize) -> (f: rounded) =
+    f = zeroed
+    f.precision = precision
+    mut bias: usize = 127
+    mut width: usize = 32
+    if precision == 53 then
+        bias = 1023
+        width = 64
+    end if
+    unit: u128 = u128(1) << u128(precision - 1)
+    exponent: usize = usize((bits / unit) & u128(2 * bias + 1))
+    f.negative = usize(bits >> u128(width - 1))
+    f.fraction = u64(bits & (unit - 1))
+    if exponent == 2 * bias + 1 then
+        f.overflow = 2
+    elsif exponent == 0 then
+        f.power = float_bias + 1 - bias
+    else
+        f.power = float_bias + exponent - bias
+        f.fraction = f.fraction + u64(unit)
+    end if
+end float_from_bits
 
 --  A conversion can require the value of a literal expression.
 --  Precision zero leaves a runtime operand alone. Overflow one
 --  denotes an already diagnosed literal, two a nonfinite result.
-float_value: (w: table, key: usize) -> (f: rounded) =
+--  A nonzero result identifies a named IEEE constant.
+public float_special: (w: table, key: usize) -> (kind: usize) =
+    kind = 0
+    return when w.store.items[key - 1].kind <> syntax.k_member_selection
+    base: usize = child(w, key, 1)
+    return when w.store.items[base - 1].kind <> syntax.k_type_name
+    held: usize = scalar_kind(word(w, base))
+    special: bool = modules.among(word(w, key), "infinity nan")
+    if (held == 18 or held == 19) and special then
+        kind = held
+    end if
+end float_special
+
+float_value: (w: table, key: usize, static: bool) -> (f: rounded) =
     f = zeroed
     kind: usize = w.rows[w.rows[key].typed].kind
     return when kind <> 18 and kind <> 19
     k: usize = w.store.items[key - 1].kind
-    if k == syntax.k_float_literal then
+    mut precision: usize = 24
+    if kind == 19 then
+        precision = 53
+    end if
+    if k == syntax.k_zeroed_literal then
+        f.precision = precision
+        return
+    elsif static and (k == syntax.k_name_reference or k == syntax.k_member_selection) and w.meanings[key - 1].bound <> 0 then
+        index: usize = w.meanings[key - 1].bound
+        if w.declarations[index - 1].sort == 4 then
+            binding: usize = declared(w, index)
+            if child(w, binding, 2) == 0 then
+                f.precision = precision
+            else
+                empty: value = zeroed
+                v: value = constant_value(w, binding) else empty
+                if v.kind == kind then
+                    f = float_from_bits(v.magnitude, precision)
+                end if
+            end if
+        end if
+        return
+    elsif float_special(w, key) <> 0 then
+        f.precision = precision
+        f.overflow = 2
+        if modules.same(word(w, key), "nan") then
+            f.fraction = 1
+        end if
+        return
+    elsif k == syntax.k_float_literal then
         f = decode_float(w, key, kind)
         return
     elsif k == syntax.k_negation then
-        f = float_value(w, child(w, key, 1))
+        f = float_value(w, child(w, key, 1), static)
         f.negative = 1 - f.negative
         return
-    elsif k == syntax.k_call and w.rows[key].destination == 0 then
-        a: rounded = float_value(w, child(w, key, 2))
-        return when a.precision == 0
+    elsif (k == syntax.k_call or k == syntax.k_labeled_application) and w.store.items[key - 1].slots == 2 then
+        decl: usize = w.rows[key].destination
+        return when decl <> 0 and w.declarations[decl - 1].sort <> 2
+        operand: usize = child(w, key, 2)
+        a: rounded = float_value(w, operand, static)
+        if a.precision == 0 then
+            return when not static
+            carrier: usize = w.rows[w.rows[operand].typed].kind
+            return when carrier < 6 or carrier > 20 or carrier == 18 or carrier == 19
+            v: value = image_value(w, operand, carrier)
+            if v.kind == integer or v.kind == truth then
+                --  round_result expects three bits below its significand.
+                f = round_result(v.magnitude, float_bias + precision + 2, precision, v.negative <> 0)
+            end if
+            return
+        end if
         f = a
+        f.precision = precision
         return when a.overflow <> 0 or a.fraction == 0
         if kind == 18 and a.precision == 53 then
             f = round_result(shift_sticky(u128(a.fraction), 26), a.power, 24, a.negative <> 0)
@@ -287,32 +399,43 @@ float_value: (w: table, key: usize) -> (f: rounded) =
         return
     end if
     return when not float_operator(k)
-    a: rounded = float_value(w, child(w, key, 1))
-    b: rounded = float_value(w, child(w, key, 2))
+    a: rounded = float_value(w, child(w, key, 1), static)
+    b: rounded = float_value(w, child(w, key, 2), static)
     bits: usize = a.precision
     return when bits == 0 or bits <> b.precision
-    if a.overflow <> 0 or b.overflow <> 0 then
-        f = a
-        if a.overflow == 0 or b.overflow == 1 then
-            f = b
-        end if
+    if a.overflow == 1 or b.overflow == 1 then
+        f.precision = bits
+        f.overflow = 1
+        return
+    end if
+    if a.overflow == 2 or b.overflow == 2 then
+        f = float_nonfinite(k, a, b)
         return
     end if
     mut left: u128 = u128(a.fraction)
     mut right: u128 = u128(b.fraction)
     different: bool = a.negative <> b.negative
     if k == syntax.k_multiply then
-        f.precision = bits
-        return when left == 0 or right == 0
+        if left == 0 or right == 0 then
+            f = round_result(0, 0, bits, different)
+            return
+        end if
         f = round_result(left * right, a.power + b.power - float_bias - (bits - 4), bits, different)
     elsif k == syntax.k_divide then
         if right == 0 then
             f.precision = bits
             f.overflow = 2
+            if left == 0 then
+                f.fraction = 1
+            elsif different then
+                f.negative = 1
+            end if
             return
         end if
-        f.precision = bits
-        return when left == 0
+        if left == 0 then
+            f = round_result(0, 0, bits, different)
+            return
+        end if
         mut p: usize = float_bias + a.power - b.power
         while left < right do
             left = left * 2
@@ -337,7 +460,9 @@ float_value: (w: table, key: usize) -> (f: rounded) =
         right = shift_sticky(right * 8, p - b.power)
         if different == (k == syntax.k_subtract) then
             f = round_result(left + right, p, bits, a.negative <> 0)
-        elsif left >= right then
+        elsif left == right then
+            f.precision = bits
+        elsif left > right then
             f = round_result(left - right, p, bits, a.negative <> 0)
         else
             f = round_result(right - left, p, bits, a.negative == 0)
@@ -381,7 +506,7 @@ convert_literal: (w: table, call: usize, arg: usize, target: usize) -> none ! sy
         end if
     end if
     return when target == 18 or target == 19
-    f: rounded = float_value(w, arg)
+    f: rounded = float_value(w, arg, false)
     return when f.precision == 0 or f.overflow == 1
     if f.overflow == 2 then
         try report(w, 300, call, 0, false, false)
@@ -407,6 +532,39 @@ convert_literal: (w: table, call: usize, arg: usize, target: usize) -> none ! sy
     end if
 end convert_literal
 
+--  Encode the rounded significand, including the implicit leading bit
+--  of a normal value and the sign of a rounded zero.
+float_bits: (f: rounded, kind: usize) -> (bits: u128) =
+    mut bias: usize = 127
+    mut width: usize = 32
+    mut fraction: usize = 23
+    if kind == 19 then
+        bias = 1023
+        width = 64
+        fraction = 52
+    end if
+    bits = 0
+    if f.overflow == 2 then
+        bits = u128(bias * 2 + 1) << u128(fraction)
+        if f.fraction <> 0 then
+            bits = bits | (u128(1) << u128(fraction - 1))
+        end if
+    elsif f.fraction <> 0 then
+        bits = u128(f.fraction) + (u128(f.power + bias - float_bias - 1) << u128(fraction))
+    end if
+    if f.negative <> 0 then
+        bits = bits | (u128(1) << u128(width - 1))
+    end if
+end float_bits
+
+public float_image: (w: table, key: usize, kind: usize) -> (v: value) =
+    f: rounded = float_value(w, key, true)
+    v = zeroed
+    if f.precision <> 0 and f.overflow <> 1 then
+        v = positive(kind, float_bits(f, kind))
+    end if
+end float_image
+
 --  Lowering uses the same rounding as the range check. The leading
 --  bit of a normal significand contributes one to the biased exponent.
 public literal_bits: (w: table, key: usize, kind: usize) -> (bits: u128) =
@@ -415,12 +573,25 @@ public literal_bits: (w: table, key: usize, kind: usize) -> (bits: u128) =
         bits = v.magnitude
         return
     end if
-    f: rounded = decode_float(w, key, kind)
-    bits = u128(f.fraction)
-    return when bits == 0
-    mut bias: usize = 127
-    if kind == 19 then
-        bias = 1023
-    end if
-    bits = bits + (u128(f.power + bias - float_bias - 1) << u128(f.precision - 1))
+    bits = float_bits(decode_float(w, key, kind), kind)
 end literal_bits
+
+float_comparison: (w: table, op: usize, left: usize, right: usize, kind: usize) -> (v: value) =
+    a: rounded = float_value(w, left, true)
+    b: rounded = float_value(w, right, true)
+    v = zeroed
+    return when a.precision == 0 or b.precision == 0 or a.overflow == 1 or b.overflow == 1
+    if (a.overflow == 2 and a.fraction <> 0) or (b.overflow == 2 and b.fraction <> 0) then
+        v = boolean(op == syntax.k_not_equal_to)
+        return
+    end if
+    mut x: rounded = a
+    mut y: rounded = b
+    x.negative = 0
+    y.negative = 0
+    ax: u128 = float_bits(x, kind)
+    by: u128 = float_bits(y, kind)
+    equal: bool = (ax == 0 and by == 0) or (a.negative == b.negative and ax == by)
+    less: bool = not equal and ((a.negative > b.negative) or (a.negative == b.negative and ((a.negative == 0 and ax < by) or (a.negative <> 0 and ax > by))))
+    v = boolean((op == syntax.k_equal_to and equal) or (op == syntax.k_not_equal_to and not equal) or (op == syntax.k_less_than and less) or (op == syntax.k_less_or_equal and (less or equal)) or (op == syntax.k_greater_than and not (less or equal)) or (op == syntax.k_greater_or_equal and not less))
+end float_comparison

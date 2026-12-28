@@ -42,6 +42,56 @@ def cases():
         runtime/in-place-parameters
         runtime/zeroed-aggregate-carrier-order
         runtime/distinct-ordering
+        runtime/bool-to-float-conversions
+        runtime/choices-over-nan-comparisons
+        runtime/cstring-conversion-truncated-traps
+        runtime/float-comparisons-branch-on-nan
+        runtime/float-decimal-rounding
+        runtime/float-decimal-runtime
+        runtime/float-hexadecimal-runtime
+        runtime/float-named-specials
+        runtime/float-operations-by-arguments
+        runtime/float-to-bool-conversions
+        runtime/float-to-bool-invalid-traps
+        runtime/float-to-integer-conversions
+        runtime/float-to-integer-nan-traps
+        runtime/float-to-integer-out-of-range-traps
+        runtime/float-width-conversion-overflow-traps
+        runtime/float-width-conversions
+        runtime/integer-to-float-conversions
+        runtime/module-float-arithmetic
+        runtime/module-float-declared-below-is-known
+        runtime/r450-array-float-order
+        runtime/text-conversion-invalid-traps
+        runtime/text-conversion-operand-exit
+        runtime/text-conversion-out-of-range-traps
+        runtime/text-conversion-overlong-traps
+        runtime/text-conversion-truncated-traps
+        runtime/text-ordinary-conversions
+        runtime/text-range-slicing
+        runtime/utf16-conversion-invalid-traps
+        runtime/utf16-conversion-unpaired-high-traps
+        runtime/utf16-conversions
+        runtime/utf16-slice-not-boundary-traps
+        runtime/utf8-slice-lower-not-boundary-traps
+        runtime/utf8-slice-upper-not-boundary-traps
+        runtime/utf8-unvalidated-does-not-scan
+        runtime/written-type-text-conversions
+        runtime/written-type-text-invalid-traps
+        runtime/written-type-unchecked-text-traps
+        runtime/generic-parameterized-evidence
+        runtime/generic-reference-carriers
+        runtime/generic-routine-inferred-errors
+        runtime/r480-generic-provider-entry
+        runtime/r490-generic-erased-recovery-views
+        runtime/any-compiler-constraint
+        runtime/control-expression-edges-keep-source-order
+        runtime/r490-generic-fill-recovery
+        runtime/r491-cleanup-verifier-storage
+        runtime/standalone-try-discards-a-stored-result
+        runtime/r450-contextual-nested-returns
+        runtime/r450-review-frontend-scalar-return
+        runtime/r491-callee-errors
         runtime/wide-integers
         runtime/wide-integer-fixed-updates
         runtime/wide-integer-products
