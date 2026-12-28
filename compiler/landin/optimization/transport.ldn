@@ -249,7 +249,8 @@ make_frame: (w: checking.table, b: builder, notes: []mut transport_note) -> none
             end if
         end if
         if lenof notes <> 0 then
-            notes[r.slot_base + i] = (reason: reason, scalar: kind, piece: 0)
+            note: transport_note = (reason: reason, scalar: kind, piece: 0)
+            notes[r.slot_base + i] = note
         end if
         inc i
     end while
