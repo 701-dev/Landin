@@ -106,7 +106,7 @@ inst_fixed: (b: builder, key: usize, formal: usize) -> (value: usize) ! syntax.n
     fail unsupported
 end inst_fixed
 
-inst_need: (w: checking.table, job: usize, pos: usize) -> (yes: bool) =
+public inst_need: (w: checking.table, job: usize, pos: usize) -> (yes: bool) =
     yes = false
     mut i: usize = 1
     while i <= w.count[checking.calls] do
@@ -148,7 +148,8 @@ inst_parameters: (b: builder, key: usize) -> none ! syntax.no_room | unsupported
         if inst_need(b.w, row.job, i) then
             source: usize = b.w.cells[task.evidence + i - 1].id
             fail unsupported when b.code.witnesses[source].plain_id == 0
-            _ = try allocate(b, key, 0, 16)
+            id: usize = try allocate(b, key, 0, 16)
+            b.code.slots[row.slot_base + id - 1].evidence = source
         end if
         inc i
     end while

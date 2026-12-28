@@ -155,6 +155,8 @@ repeat: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupp
     body: usize = checking.child(b.w, key, n.slots)
     top: usize = try fresh(b, key, scope)
     _ = try put(b, key, jump, no_type, top, [])
+    inc b.code.used[source_depth]
+    defer leave_loop(b.code)
     open(b, top)
     mut stop: usize = 0
     if n.kind == syntax.k_while_statement then

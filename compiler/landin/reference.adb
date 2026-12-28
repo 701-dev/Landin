@@ -11,6 +11,11 @@ with Landin.IR;
 with Landin.IR.Control_Flow;
 with Landin.IR.Liveness;
 with Landin.IR.Layout;
+with Landin.IR.Dominance;
+with Landin.IR.Effects;
+with Landin.IR.Shape_Measurement;
+with Landin.IR.Specialization;
+with Landin.Build_Reports;
 with Landin.IR.Distinct_Scalars;
 with Landin.IR.Verifier;
 with Landin.Optimization;
@@ -445,7 +450,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_507 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_489 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    procedure Show_Types
@@ -583,6 +588,95 @@ procedure Reference is
          package I renames Landin.IR;
          U : I.Unit renames P.Code (Work).all;
          Lower : P.Lowering.Instance;
+         procedure Specialize;
+         procedure Specialize is
+            package D renames I.Dominance;
+            package R renames Landin.Build_Reports;
+            package O renames Landin.Optimization;
+            Profile : constant Natural := (65_506 - Header) / 2;
+            Report : R.Report;
+            Cache : I.Shape_Measurement.Layout_Cache;
+         begin
+            I.Verifier.Verify_Pass (U, P.Target (Work));
+            for Op in I.Opcode loop
+               declare
+                  E : constant I.Effects.Effect_Set := I.Effects.Of_Code (Op);
+               begin
+                  Number (6);
+                  Number (I.Opcode'Pos (Op));
+                  Number (Boolean'Pos (E.Reads) + 2 * Boolean'Pos (E.Writes)
+                    + 4 * Boolean'Pos (E.Calls) + 8 * Boolean'Pos (E.Traps)
+                    + 16 * Boolean'Pos (E.Control)
+                    + 32 * Boolean'Pos (E.Adjacency));
+                  Number (I.Effects.Weight (Op));
+                  Put (ASCII.LF);
+               end;
+            end loop;
+            for J in 1 .. U.Item_Count loop
+               declare
+                  Id : constant I.Item_Id := I.Item_Id (J);
+                  Tree : D.Tree;
+               begin
+                  D.Build (Tree, I.Control_Flow.Make (U, Id));
+                  Number (7);
+                  Number (J);
+                  Number (D.Reached (Tree));
+                  Number (D.Evaluation_Steps (Tree));
+                  for K in 1 .. U.Block_Count (Id) loop
+                     Number (Natural (D.Immediate (Tree, I.Block_Id (K))));
+                     Number (D.Position (Tree, I.Block_Id (K)));
+                     Number (D.Last_Below (Tree, I.Block_Id (K)));
+                     Number (Natural (D.Block_At (Tree, K)));
+                  end loop;
+                  Put (ASCII.LF);
+                  for K in 1 .. U.Evidence_Binding_Count (Id) loop
+                     declare
+                        B : constant I.Evidence_Binding :=
+                          U.Nth_Evidence_Binding (Id, K);
+                        E : constant Landin.Targets.Layouts.Field_Extent :=
+                          I.Shape_Measurement.Cached_Field_Extent
+                            (Cache, U, U.Evidence_Represented (B.Evidence),
+                             P.Target (Work), Landin.Targets.Byte_Count'Last);
+                     begin
+                        Number (8);
+                        Number (J);
+                        Number (B.Parameter);
+                        Number (Natural (B.Evidence));
+                        Wide (E.Size);
+                        Number (Natural (E.Alignment));
+                        Put (ASCII.LF);
+                     end;
+                  end loop;
+               end;
+            end loop;
+            I.Specialization.Run_On_Verified
+              (U, P.Target (Work),
+               (O.Objective'Val (Profile / 3),
+                O.Specialization_Mode'Val (Profile mod 3)), Report);
+            I.Verifier.Verify_Pass (U, P.Target (Work));
+            for K in 1 .. Report.Specialization_Count loop
+               declare
+                  A : constant R.Specialization_Decision :=
+                    Report.Nth_Specialization (K);
+               begin
+                  Number (10);
+                  Number (Natural (A.Item));
+                  Number (Natural (A.Template));
+                  Number (R.Specialization_Action'Pos (A.Action));
+                  Number (R.Decision_Reason'Pos (A.Reason));
+                  Number (A.Entry_Calls);
+                  Number (A.Loop_Depth);
+                  Wide (A.Represented_Bytes);
+                  Number (A.Benefit);
+                  Number (A.Estimated_Growth);
+                  Number (A.Direct_Calls_Made);
+                  Number (Boolean'Pos (A.Retains_Evidence_ABI));
+                  Number (Boolean'Pos (A.Retains_Fallback));
+                  Put (ASCII.LF);
+               end;
+            end loop;
+         end Specialize;
+
          procedure Analysis;
          procedure Analysis is
             package Flow renames I.Control_Flow;
@@ -694,7 +788,9 @@ procedure Reference is
             Show_Issues (P.Report (Work), False);
             return;
          end if;
-         if Header in 65_507 .. 65_512 then
+         if Header <= 65_506 then
+            Specialize;
+         elsif Header in 65_507 .. 65_512 then
             I.Verifier.Verify_Pass (U, P.Target (Work));
             I.Distinct_Scalars.Run_On_Verified
               (U, P.Target (Work),
@@ -763,7 +859,7 @@ procedure Reference is
                   Number (Natural (U.Generic_Template_Of (Id)));
                end if;
                Site (U.Origin_Of (Id));
-               if Header in 65_507 .. 65_512 then
+               if Header in 65_489 .. 65_512 then
                   Number (9);
                   for K in 1 .. U.Parameter_Count (Id) loop
                      Number (Natural (U.Nth_Parameter (Id, K)));
@@ -858,7 +954,7 @@ procedure Reference is
                      if U.Is_Vector_Slot (Id, S) then
                         Number (1);
                      end if;
-                     if Header in 65_507 .. 65_512 then
+                     if Header in 65_489 .. 65_512 then
                         Number (Natural (U.First_Piece (Id, S)));
                      end if;
                      Site (U.Origin_Of (Id, S));
@@ -1434,7 +1530,7 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
-      if Header in 65_507 .. 65_520 and then not P.Failed (Work) then
+      if Header in 65_489 .. 65_520 and then not P.Failed (Work) then
          Lowered_Code;
          return;
       end if;
@@ -1928,8 +2024,8 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_507 .. 65_524 then
-      Project ((if Header in 65_508 .. 65_524 and then Header mod 2 = 0
+   if Header in 65_489 .. 65_524 then
+      Project ((if Header in 65_490 .. 65_524 and then Header mod 2 = 0
                 then Landin.Targets.Linux_X86_64
                 else Landin.Targets.RV32), True);
       return;

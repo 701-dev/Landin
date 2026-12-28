@@ -654,7 +654,7 @@ frame: (w: checking.table, t: lowering.table, r: lowering.item, key: usize) -> (
     return when n.kind <> syntax.k_function_declaration
     if r.bound_to == 0 and r.via == 0 then
         return when r.c_abi <> n.c_abi or r.foreign <> n.external
-        return when r.hidden <> lowering.inst_hidden(w, r.job)
+        return when r.hidden + r.removed <> lowering.inst_hidden(w, r.job)
         decl: usize = w.meanings[key - 1].declared
         if w.work[r.job].arity == 0 then
             return when r.declaration <> decl or r.template <> 0
@@ -678,17 +678,38 @@ frame: (w: checking.table, t: lowering.table, r: lowering.item, key: usize) -> (
         ok = r.parameters == 0 and r.result == 0
         return
     end if
-    mut count: usize = r.hidden
-    return when count > r.parameters
+    mut count: usize = r.hidden + r.removed
+    return when count > r.parameters + r.removed
     if r.kind == checking.nominal or r.kind == checking.fixed_array then
         inc count
     end if
-    return when count > r.parameters
+    return when count > r.parameters + r.removed
     mut skip: usize = 0
     if r.result_home <> 0 then
         skip = 1
         return when t.slots[r.slot_base].declaration <> 0 or t.slots[r.slot_base].kind <> 16
     end if
+    --  Hidden tables follow the result address. Their physical slots
+    --  stay in place even after an argument leaves the signature.
+    start: usize = skip + count - r.hidden - r.removed
+    mut removed: usize = 0
+    mut rank: usize = 0
+    task: checking.instance = w.work[r.job]
+    mut pos: usize = 1
+    while rank < r.hidden + r.removed do
+        return when pos > task.hidden
+        if lowering.inst_need(w, r.job, pos) then
+            s: lowering.slot = t.slots[r.slot_base + start + rank]
+            if s.omitted <> 0 then
+                inc removed
+            else
+                return when s.evidence <> w.cells[task.evidence + pos - 1].id
+            end if
+            inc rank
+        end if
+        inc pos
+    end while
+    return when removed <> r.removed
     mut i: usize = 0
     while i < count do
         s: lowering.slot = t.slots[r.slot_base + skip + i]
@@ -700,7 +721,7 @@ frame: (w: checking.table, t: lowering.table, r: lowering.item, key: usize) -> (
         part: usize = checking.child(w, key, i)
         p: syntax.node = checking.node(w, part)
         if p.kind == syntax.k_parameter then
-            return when count >= r.parameters
+            return when count >= r.parameters + r.removed
             if r.via == 0 then
                 s: lowering.slot = t.slots[r.slot_base + skip + count]
                 return when s.convention <> p.convention
@@ -711,7 +732,7 @@ frame: (w: checking.table, t: lowering.table, r: lowering.item, key: usize) -> (
         end if
         inc i
     end while
-    ok = count == r.parameters
+    ok = count == r.parameters + r.removed
 end frame
 
 --  The caller proves the outer runs and selects the owner's checker
@@ -758,7 +779,7 @@ metadata: (w: checking.table, t: lowering.table, r: lowering.item, id: usize) ->
             return
         end if
     end if
-    mut last: usize = r.parameters
+    mut last: usize = r.parameters + r.removed
     if r.result_home <> 0 then
         inc last
     end if
@@ -769,6 +790,13 @@ metadata: (w: checking.table, t: lowering.table, r: lowering.item, id: usize) ->
     mut i: usize = 0
     while i < r.slots do
         s: lowering.slot = t.slots[r.slot_base + i]
+        mut first: usize = 0
+        if r.result_home <> 0 or r.kind == checking.nominal or r.kind == checking.fixed_array then
+            first = 1
+        end if
+        if i < first or i >= first + r.hidden + r.removed then
+            return when s.evidence <> 0 or s.omitted <> 0
+        end if
         result_bundle: bool = bundle and i + 1 == r.result
         return when result_bundle and s.shape <> r.shape
         return when not images_slot(w, s, result_bundle)

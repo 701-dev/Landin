@@ -81,6 +81,15 @@ public parameter: (t: table, r: item, position: usize) -> (id: usize) =
     if r.result_home <> 0 then
         inc id
     end if
+    if r.removed <> 0 then
+        mut i: usize = 1
+        while i <= id do
+            if t.slots[r.slot_base + i - 1].omitted <> 0 then
+                inc id
+            end if
+            inc i
+        end while
+    end if
     s: slot = t.slots[r.slot_base + id - 1]
     if s.carrier <> 0 then
         id = s.carrier

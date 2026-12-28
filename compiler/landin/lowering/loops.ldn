@@ -4,6 +4,12 @@ import compiler/landin/syntax
 --  As in the parser, one frame per enclosing loop. Break may be
 --  the first edge to give an unconditional loop an exit block.
 loop_depth: usize = 9
+--  Labels also use loop frames. Only actual loops contribute to cost.
+source_depth: usize = 6
+
+leave_loop: (t: table) -> none =
+    dec t.used[source_depth]
+end leave_loop
 
 loop_frame: type = struct
     key: usize
@@ -201,6 +207,8 @@ traverse: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsu
     --  Keep the step reachable even if the body always transfers.
     never: usize = try put(b, key, truth, 20, 0, [])
     try choose(b, key, never, step, top)
+    inc b.code.used[source_depth]
+    defer leave_loop(b.code)
     open(b, top)
     if state.view <> 0 then
         try text_loop_test(b, key, state, stop, run)

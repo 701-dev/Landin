@@ -1,0 +1,178 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+--  Queries use normalized descriptor ids from the checked table underlying
+--  verified IR. The table already belongs to one target. Sizes and offsets
+--  count target bytes, and only descriptor and field indices use host words.
+--  An unavailable layout or an extent beyond u64 fails with no_room.
+public byte_extent: type = struct
+    size: u64
+    alignment: usize
+end byte_extent
+
+field_plan: type = struct
+    size: u64
+    alignment: usize
+    offset: u64
+end field_plan
+
+byte_limit: u64 = 18446744073709551615
+
+shape_row: (w: checking.table, shape: usize) -> (r: checking.row) ! syntax.no_room =
+    fail syntax.no_room when shape == 0 or shape >= lenof w.rows
+    r = w.rows[shape]
+    fail syntax.no_room when r.progress == 3
+end shape_row
+
+aligned: (at: u64, alignment: usize) -> (offset: u64) ! syntax.no_room =
+    step: u64 = u64(alignment)
+    rest: u64 = at - at / step * step
+    offset = at
+    if rest <> 0 then
+        extra: u64 = step - rest
+        fail syntax.no_room when extra > byte_limit - at
+        offset = at + extra
+    end if
+end aligned
+
+--  Replay ordinary placement for an instance whose rows haven't been
+--  placed, or for a plain case without a separate payload descriptor.
+--  Keep the instance's positional cells when there is a substitution.
+field_run: (w: checking.table, owner: checking.row, body: usize, selected: usize) -> (plan: field_plan) ! syntax.no_room =
+    plan = zeroed
+    plan.alignment = 1
+    item: syntax.node = checking.node(w, body)
+    count: usize = item.slots
+    mut i: usize = 1
+    while i <= count do
+        field: usize = checking.child(w, body, i)
+        mut id: usize = w.rows[field].identity
+        if owner.fields <> 0 then
+            id = w.cells[owner.fields + i - 1].id
+        end if
+        bytes: byte_extent = try extent(w, id)
+        mut alignment: usize = bytes.alignment
+        if owner.policy == 3 then
+            alignment = 1
+        elsif owner.policy == 1 and i == count then
+            held: checking.row = w.rows[id]
+            if held.kind == checking.fixed_array and held.length == 0 then
+                --  D413 gives a C flexible member its element alignment.
+                element: byte_extent = try extent(w, held.element)
+                alignment = element.alignment
+            end if
+        end if
+        offset: u64 = try aligned(plan.size, alignment)
+        fail syntax.no_room when bytes.size > byte_limit - offset
+        if i == selected then
+            plan.offset = offset
+        end if
+        plan.size = offset + bytes.size
+        if alignment > plan.alignment then
+            plan.alignment = alignment
+        end if
+        inc i
+    end while
+    plan.size = try aligned(plan.size, plan.alignment)
+end field_run
+
+public extent: (w: checking.table, shape: usize) -> (bytes: byte_extent) ! syntax.no_room =
+    r: checking.row = try shape_row(w, shape)
+    if r.kind == checking.fixed_array and r.progress <> 2 then
+        element: byte_extent = try extent(w, r.element)
+        fail syntax.no_room when element.size <> 0 and r.length > byte_limit / element.size
+        bytes = (size: r.length * element.size, alignment: element.alignment)
+        if r.length == 0 then
+            bytes.alignment = 1
+        end if
+    elsif r.kind == checking.nominal and r.progress <> 2 then
+        --  Checking eagerly places packed images and variant instances.
+        fail syntax.no_room when r.policy == 2 or r.element == 0
+        plan: field_plan = try field_run(w, r, r.element, 0)
+        bytes = (size: plan.size, alignment: plan.alignment)
+    else
+        --  Completed layouts are indexed by descriptor. Leaf rows already
+        --  carry their storage facts, even before a layout marks them ready.
+        fail syntax.no_room when r.alignment == 0
+        bytes = (size: r.size, alignment: usize(r.alignment))
+    end if
+end extent
+
+--  Array strides include element tail padding. The index is zero-based.
+public array_stride: (w: checking.table, shape: usize) -> (stride: u64) ! syntax.no_room =
+    r: checking.row = try shape_row(w, shape)
+    fail syntax.no_room when r.kind <> checking.fixed_array
+    bytes: byte_extent = try extent(w, r.element)
+    stride = bytes.size
+end array_stride
+
+public array_element_offset: (w: checking.table, shape: usize, index: u64) -> (offset: u64) ! syntax.no_room =
+    r: checking.row = try shape_row(w, shape)
+    fail syntax.no_room when r.kind <> checking.fixed_array or index >= r.length
+    stride: u64 = try array_stride(w, shape)
+    fail syntax.no_room when stride <> 0 and index > byte_limit / stride
+    offset = index * stride
+end array_element_offset
+
+--  Field and case positions are one-based. Fields of a bit-packed
+--  image share its byte offset. Their bit coordinates live in checking.
+public aggregate_field_offset: (w: checking.table, shape: usize, field: usize) -> (offset: u64) ! syntax.no_room =
+    r: checking.row = try shape_row(w, shape)
+    fail syntax.no_room when r.kind <> checking.nominal or r.element == 0
+    item: syntax.node = checking.node(w, r.element)
+    fail syntax.no_room when field == 0 or field > item.slots
+    if r.progress == 2 then
+        offset = 0
+        if r.policy <> 2 then
+            offset = checking.field_offset(w, r, field)
+        end if
+    else
+        fail syntax.no_room when r.policy == 2
+        plan: field_plan = try field_run(w, r, r.element, field)
+        offset = plan.offset
+    end if
+end aggregate_field_offset
+
+public variant_payload_offset: (w: checking.table, shape: usize) -> (offset: u64) ! syntax.no_room =
+    r: checking.row = try shape_row(w, shape)
+    fail syntax.no_room when r.kind <> checking.variant_kind or r.progress <> 2
+    --  The tag starts at zero and its size equals its alignment.
+    --  Rounding that size to the payload alignment gives r.alignment.
+    offset = r.alignment
+end variant_payload_offset
+
+case_body: (w: checking.table, shape: usize, which: usize) -> (body: usize) ! syntax.no_room =
+    r: checking.row = try shape_row(w, shape)
+    fail syntax.no_room when r.kind <> checking.variant_kind or r.progress <> 2 or which == 0 or which > r.members
+    body = checking.variant_case_node(w, shape, which)
+end case_body
+
+public variant_case_extent: (w: checking.table, shape: usize, which: usize) -> (bytes: byte_extent) ! syntax.no_room =
+    body: usize = try case_body(w, shape, which)
+    id: usize = checking.variant_payload(w, shape, which)
+    if id <> 0 then
+        payload: checking.row = w.rows[id]
+        bytes = (size: payload.size, alignment: usize(payload.alignment))
+    else
+        plain: checking.row = zeroed
+        plan: field_plan = try field_run(w, plain, body, 0)
+        bytes = (size: plan.size, alignment: plan.alignment)
+    end if
+end variant_case_extent
+
+--  Return the field's byte offset from the variant tag.
+public variant_payload_field_offset: (w: checking.table, shape: usize, which: usize, field: usize) -> (offset: u64) ! syntax.no_room =
+    body: usize = try case_body(w, shape, which)
+    item: syntax.node = checking.node(w, body)
+    fail syntax.no_room when field == 0 or field > item.slots
+    id: usize = checking.variant_payload(w, shape, which)
+    mut inside: u64 = 0
+    if id <> 0 then
+        inside = checking.field_offset(w, w.rows[id], field)
+    else
+        inside = w.rows[checking.child(w, body, field)].offset
+    end if
+    start: u64 = try variant_payload_offset(w, shape)
+    fail syntax.no_room when inside > byte_limit - start
+    offset = start + inside
+end variant_payload_field_offset

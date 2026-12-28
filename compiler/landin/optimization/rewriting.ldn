@@ -22,6 +22,8 @@ end mapped
 --  Leave the source untouched on short scratch. Opening a gap at the
 --  front lets the writer catch up to the reader but never pass it.
 --  Without additions no gap or extra code storage is needed.
+--  An invalid_rewrite is a defective plan. Discard the work buffer
+--  even if the failure was detected before the first edit.
 public rewrite: (t: lowering.table, keep: []usize, additions: []addition, nodes: []mut node, ids: []mut usize) -> none ! syntax.no_room | invalid_rewrite =
     fail invalid_rewrite when lenof keep <> t.used[3]
     gap: usize = lenof additions

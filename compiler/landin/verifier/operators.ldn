@@ -281,7 +281,7 @@ operation_assembly: (w: checking.table, t: lowering.table, r: lowering.item, v: 
             end if
         end if
         if part.direction == 1 or part.direction == 2 then
-            return when part.output == 0 or part.output > r.slots or part.output <= r.parameters
+            return when part.output == 0 or part.output > r.slots or part.output <= r.parameters + r.removed
             cell: lowering.slot = t.slots[r.slot_base + part.output - 1]
             return when cell.kind <> part.kind or cell.address <> 0 or cell.signature <> 0 or cell.vector <> 0
         else
