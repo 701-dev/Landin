@@ -1368,6 +1368,9 @@ module, and no `core` module is in an import cycle or reaches half of
   [`core/glyphs`](library.md#coreglyphs) looks up Unicode scalars in a
   precomputed table and draws scaled masks into RGBA8, RGB565 or one-bit
   images and strips. `runtime/library-shared-glyphs` checks all three.
+  Its bundled 5 by 7 bitmap alphabet covers printable ASCII and a replacement
+  diamond. `runtime/library-shared-glyphs-bitmap` checks that all 96 cells
+  render differently.
 - **Compression.** [`core/compress`](library.md#corecompress) streams raw
   DEFLATE, zlib and gzip through `core/io`. The encoder emits fixed
   Huffman blocks. The decoder accepts stored, fixed and dynamic blocks,
