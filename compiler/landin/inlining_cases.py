@@ -87,14 +87,14 @@ end third
 end one
 two: () -> (n: u32) = n = half(7) else (p) 1 end end two
 """ + main
-    through = """via: (t: type, x: t) -> (r: u32) =
+    via = """via: (t: type, x: t) -> (r: u32) =
     _ = x
     r = half(7) else (problem)
         keep(show(problem))
     end
 end via
-one: () -> (n: u32) = n = via(7) end one
 """
+    through = via + "one: () -> (n: u32) = n = via(7) end one\n"
     direct = """two: () -> (n: u32) =
     n = third(7) else (problem)
         keep(show(problem))
@@ -103,6 +103,14 @@ end two
 """
     yield "via-first", paired + through + direct + main
     yield "via-last", paired + direct + through + main
+    yield "via-sibling", paired + via + """public main: () -> (code: i32) =
+    a: u32 = third(7) else (problem)
+        keep(show(problem))
+    end
+    b: u32 = via(7)
+    code = i32(a + b)
+end main
+"""
     yield "forward", """inner: (x: u32, y: u32) -> (z: u32) = z = x + y end inner
 outer: (a: u32, b: u32) -> (c: u32) = c = inner(b, a) end outer
 around: (a: u32) -> (c: u32) = c = outer(a, a) end around
@@ -303,6 +311,10 @@ def coverage(key, expected, name, width, profile, negative):
             }
             if [(r[1], r[2], r[7]) for r in aliases if r[1] >= 4] != expected_sites[name]:
                 raise ValueError(f"{key}: wrong nested recovery or instance order")
+        if name == "via-sibling":
+            targets = [d[2] for d in decisions if d[1] == 4 and d[6] == 0]
+            if targets != [3, 5, 6, 7]:
+                raise ValueError(f"{key}: later sibling claimed a recovery symbol")
         if name == "weight" and [d[3:5] for d in decisions] != [[0, 64], [4, 65]]:
             raise ValueError(f"{key}: callee weight boundary")
         if name == "budget" and (counts["reason 9"] != 57 or len(sites) != 44

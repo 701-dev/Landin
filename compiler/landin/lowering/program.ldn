@@ -445,6 +445,17 @@ instance_calls: (w: checking.table, t: table, job: usize, region: usize, recover
                 end if
             end if
         end if
+        --  Checking appends selections from recovery arms after the
+        --  rest of the body. A concrete arm discovers its instances
+        --  at the call itself, before the next sibling can claim a
+        --  symbol. Repeated visits find the instance already entered.
+        if region == 0 and not recovered and edge.caller == job and edge.target <> 0 and w.work[edge.target].inferred == 0 then
+            local_arm: usize = w.store.items[edge.site - 1].recovery
+            if local_arm <> 0 then
+                arm: usize = w.store.trees[w.rows[edge.site].source - 1].start + local_arm
+                try instance_calls(w, t, job, arm, false)
+            end if
+        end if
         inc i
     end while
 end instance_calls
