@@ -679,10 +679,19 @@ when an arm supplies a value. Otherwise each surviving path must
 have assigned the named result. A control used as the entire
 expression body owes a value on each fallthrough. Reports about
 the same missing value fold together after source ordering.
+For an empty arm the report stands on the control and names the
+gap between the delimiters. A missing `else` can still give a
+separate report. A failing call that leaves its `else` to the
+enclosing `if` names that token in the unhandled failure report.
+A `noreturn` body gets one report however many normal exits it has.
 
-The two readers use the instance records above. The effective error
-sets include inferred errors from direct failure, propagation and
-recovery. Refusals compare codes and both spans in order. Neither
+The two readers use the instance records above. A probe must
+parse and resolve before it reaches checking. If either step
+fails, the Ada reader raises `Program_Error` with the earlier
+diagnostic. Such a probe gives no checker result.
+
+The effective error sets include inferred errors from direct
+failure, propagation and recovery. Refusals compare codes and both spans in order. Neither
 reader publishes its private origin tables. Instead, for each of
 the seven nonempty sets of three pointer parameters, a program
 assigns exactly those possible sources to its result. The driver
@@ -698,10 +707,10 @@ a reference across `compiler.stack_switch`. The switch cases check
 the save and resume operands and the continuation. They do not
 switch a running stack.
 
-At `ae92cb225` the 519 groups gave 216 acceptances and 822 refusals
-with 1,020 reports across both widths. The flow answers agreed across
+At `f44fac158` the 528 groups gave 216 acceptances and 840 refusals
+with 1,044 reports across both widths. The flow answers agreed across
 widths. Their digest in driver order was
-`69b675eb77d6f3ee272176ba6548ca09afeede79b0cf938388de153f672aa81c`.
+`b47178aa3380b3ac60b01a7645c21d2f127e15209a4d82d15da0e660aa21756d`.
 The groups include 261 negative and 54 runtime fixture sources.
 A runtime source here exercises checking only.
 
