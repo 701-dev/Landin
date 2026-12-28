@@ -12,6 +12,7 @@ public witness: type = struct
     erased: usize
     plain_id: usize
     pair_id: usize
+    converted: usize
 end witness
 
 inst_template: (w: checking.table, key: usize) -> (yes: bool) =
@@ -329,6 +330,7 @@ inst_prepare: (w: checking.table, t: table, rooted: bool) -> none ! syntax.no_ro
             end while
         end if
     end while
+    try inst_parents(w, t)
     mut count: usize = 0
     i = 1
     while i <= w.count[checking.tables] do
@@ -783,3 +785,104 @@ public item_view: (w: checking.table, t: table, job: usize) -> (ok: usize) ! uns
     try inst_begin(w, t, job)
     ok = 1
 end item_view
+
+--  Erased parent cells follow the first visit in the concept graph.
+--  A diamond has one cell for the common ancestor.
+ancestors: (w: checking.table, index: usize, names: []mut usize, start: usize) -> (count: usize) ! syntax.no_room | unsupported =
+    count = start
+    fail unsupported when index == 0 or index > lenof w.declarations
+    body: usize = checking.child(w, checking.declared(w, index), 1)
+    mut j: usize = 1
+    while j <= w.store.items[body - 1].slots do
+        mut part: usize = checking.child(w, body, j)
+        if w.store.items[part - 1].kind == syntax.k_type_formal then
+            part = checking.child(w, part, 1)
+        end if
+        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference then
+            parent: usize = w.meanings[part - 1].bound
+            mut i: usize = 0
+            while i < count and names[i] <> parent do
+                inc i
+            end while
+            if i == count then
+                fail syntax.no_room when count >= lenof names
+                names[count] = parent
+                count = try ancestors(w, parent, names, count + 1)
+            end if
+        end if
+        inc j
+    end while
+end ancestors
+
+inst_parents: (w: checking.table, t: table) -> none ! syntax.no_room | unsupported =
+    mut job: usize = 0
+    while job <= w.count[checking.jobs] do
+        if job == 0 or (w.work[job].arity <> 0 and t.live_jobs[job] <> 0) then
+            mut k: usize = 1
+            mut last: usize = checking.text_nodes(w)
+            if job <> 0 then
+                k = w.work[job].first
+                last = w.work[job].routine
+            end if
+            while k <= last do
+                r: checking.row = w.rows[inst_view_key(w, t, job, k)]
+                if r.reached <> 0 and r.parent_concept <> 0 then
+                    mut i: usize = 1
+                    while i <= w.count[checking.tables] do
+                        if w.evidence[i].concept_id == w.rows[r.typed].owner then
+                            mut mark: witness = t.witnesses[i]
+                            mark.converted = 1
+                            t.witnesses[i] = mark
+                        end if
+                        inc i
+                    end while
+                end if
+                inc k
+            end while
+        end if
+        inc job
+    end while
+    mut names: [256]usize = zeroed
+    mut i: usize = 1
+    while i <= w.count[checking.tables] do
+        if t.witnesses[i].converted <> 0 and t.witnesses[i].built <> 0 then
+            c: checking.conformance = w.evidence[i]
+            n: usize = try ancestors(w, c.concept_id, names[0..<256], 0)
+            mut j: usize = 0
+            while j < n do
+                parent: usize = checking.find_table(w, names[j], c.represented)
+                fail unsupported when parent == 0 or t.witnesses[parent].kept == 0
+                mut mark: witness = t.witnesses[parent]
+                mark.built = 1
+                t.witnesses[parent] = mark
+                inc j
+            end while
+        end if
+        inc i
+    end while
+end inst_parents
+
+parent_into: (b: builder, key: usize, scope: usize, dest: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    r: checking.row = w.rows[key]
+    temp: sh_place = try sh_temp(b, key, r.typed)
+    try sh_unconverted(b, key, scope, r.typed, temp)
+    return when current(b) == 0
+    concept_id: usize = w.rows[r.typed].owner
+    mut names: [256]usize = zeroed
+    count: usize = try ancestors(w, concept_id, names[0..<256], 0)
+    mut i: usize = 0
+    while i < count and names[i] <> r.parent_concept do
+        inc i
+    end while
+    fail unsupported when i == count
+    mut j: usize = 1
+    mut id: usize = 0
+    while j <= w.count[checking.tables] and id == 0 do
+        if w.evidence[j].concept_id == concept_id then
+            id = b.code.witnesses[j].pair_id
+        end if
+        inc j
+    end while
+    try inst_parent(b, key, temp.root, dest, id, i + 1)
+end parent_into

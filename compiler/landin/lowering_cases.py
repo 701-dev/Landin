@@ -6,6 +6,7 @@ from pathlib import Path
 
 def cases():
     for name in """
+        runtime/any-converts-to-parents
         runtime/array-arguments-cross-calls
         runtime/array-field-passed-inout
         runtime/array-lent-to-slice

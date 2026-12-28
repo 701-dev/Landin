@@ -796,6 +796,15 @@ end sh_struct
 sh_into: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> none ! syntax.no_room | unsupported =
     try sh_guard(b, id)
     fail unsupported when id == 0 or id >= lenof b.w.rows
+    if b.w.rows[key].parent_concept <> 0 then
+        fail unsupported when into.mode <> sh_frame or not sh_whole(into)
+        try parent_into(b, key, scope, into.root)
+    else
+        try sh_unconverted(b, key, scope, id, into)
+    end if
+end sh_into
+
+sh_unconverted: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> none ! syntax.no_room | unsupported =
     k: usize = b.w.store.items[key - 1].kind
     if wide_computes(b.w, key) then
         _ = try wide_compute(b, key, scope, into)
@@ -821,7 +830,7 @@ sh_into: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> no
     else
         try sh_write(b, key, scope, id, into)
     end if
-end sh_into
+end sh_unconverted
 
 sh_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> none ! syntax.no_room | unsupported =
     try sh_guard(b, id)
@@ -847,11 +856,11 @@ sh_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> n
         try sh_struct(b, key, scope, id, into)
     elsif kind == checking.fixed_array and k >= syntax.k_array_literal and k <= syntax.k_mixed_array_repetition then
         try sh_array(b, key, scope, id, into)
-    elsif k >= syntax.k_name_reference and k <= syntax.k_element_index then
+    elsif k >= syntax.k_name_reference and k <= syntax.k_element_index and not (kind == checking.erased_type and (into.base <> 0 or into.path <> 0)) then
         source: sh_place = try sh_reach(b, key, scope)
         return when current(b) == 0
         try sh_copy(b, key, source, into, id)
-    elsif kind == checking.slice or k == syntax.k_any_construction or k == syntax.k_if_statement or k == syntax.k_bare_block or k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression then
+    elsif kind == checking.erased_type or kind == checking.slice or k == syntax.k_any_construction or k == syntax.k_if_statement or k == syntax.k_bare_block or k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression then
         temp: sh_place = try sh_temp(b, key, id)
         try sh_into(b, key, scope, id, temp)
         return when current(b) == 0
@@ -1023,7 +1032,7 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
     k: usize = w.store.items[rhs - 1].kind
     mut into: sh_place = try sh_reach(b, left, scope)
     return when current(b) == 0
-    if kind == checking.slice then
+    if kind == checking.slice or kind == checking.erased_type then
         if into.mode == sh_frame and sh_whole(into) then
             try sh_into(b, rhs, scope, id, into)
         else

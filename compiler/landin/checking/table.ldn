@@ -29,6 +29,7 @@ public row: type = struct
     reached: usize
     initializer: usize
     target_fault: usize
+    parent_concept: usize
     failed_operand: usize
     inferring: usize
     destination: usize

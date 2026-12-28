@@ -462,6 +462,10 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         end if
         return
     elsif w.rows[id].kind == erased_type and w.rows[want].kind == erased_type and inherits(w, w.rows[id].owner, w.rows[want].owner, 0) then
+        if w.rows[id].owner <> w.rows[want].owner then
+            r.parent_concept = w.rows[want].owner
+            w.rows[key] = r
+        end if
         return
     elsif w.rows[want].kind == pointer and w.rows[want].empty <> 0 and w.rows[id].kind == atoms and w.rows[id].owner == w.rows[want].empty and (not parameter or w.store.items[owner - 1].convention <> 1) then
         return
