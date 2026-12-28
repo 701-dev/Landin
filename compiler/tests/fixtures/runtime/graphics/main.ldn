@@ -119,5 +119,78 @@ public main: () -> (code: i32) =
     code = 6
     graphics.replay(list[2..<7], data, strips, 5, 4, 24, 0) else begin return end
     return when not matches(polygon, strips)
+    code = 7
+    return when not rectangles()
     code = 42
 end main
+
+point: (x: i32, y: i32) -> (c: graphics.command) =
+    c = zeroed
+    c.op = graphics.vertex
+    c.x = x * 4
+    c.y = y * 4
+end point
+
+-- Join the outer and inner contours with a retraced edge. Even-odd
+-- replay then leaves the hole untouched, including under a partial clip.
+compare: (area: graphics.box, cut: graphics.box, w: i32, colour: u32) -> (ok: bool) =
+    ok = false
+    mut path: [12]graphics.command = zeroed
+    path[0].op = graphics.clip
+    path[0].x = cut.x * 4
+    path[0].y = cut.y * 4
+    path[0].right = cut.right * 4
+    path[0].bottom = cut.bottom * 4
+    path[1] = point(area.x, area.y)
+    path[2] = point(area.right, area.y)
+    path[3] = point(area.right, area.bottom)
+    path[4] = point(area.x, area.bottom)
+    mut n: usize = 5
+    if w >= 0 and area.right - area.x > 2 * w and area.bottom - area.y > 2 * w then
+        path[5] = path[1]
+        path[6] = point(area.x + w, area.y + w)
+        path[7] = point(area.right - w, area.y + w)
+        path[8] = point(area.right - w, area.bottom - w)
+        path[9] = point(area.x + w, area.bottom - w)
+        path[10] = path[6]
+        n = 11
+    end if
+    path[n].op = graphics.fill
+    path[n].colour = colour
+    mut fast: [96]u8 = zeroed
+    for i in usize(0)..<96 do
+        fast[i] = u8((i * 73 + 37) % 256)
+    end for
+    mut slow := fast
+    graphics.replay(path[0..<n + 1], "", slow, 5, 4, 24, 0) else begin return end
+    if w < 0 then
+        graphics.fill_rect(fast, 5, 4, 24, area, cut, colour) else begin return end
+    else
+        graphics.stroke_rect(fast, 5, 4, 24, area, cut, u32(w), colour) else begin return end
+    end if
+    for i in usize(0)..<96 do
+        return when fast[i] <> slow[i]
+    end for
+    ok = true
+end compare
+
+rectangles: () -> (ok: bool) =
+    ok = false
+    full: graphics.box = (x: 0, y: 0, right: 5, bottom: 4)
+    partial: graphics.box = (x: 1, y: -1, right: 4, bottom: 3)
+    outside: graphics.box = (x: -1, y: 1, right: 6, bottom: 5)
+    empty: graphics.box = (x: 3, y: 2, right: 2, bottom: 4)
+    for w in -1..<4 do
+        return when not compare(full, full, w, 0x2060aa81)
+        return when not compare(full, partial, w, 0x3010ffff)
+        return when not compare(outside, partial, w, 0x12345601)
+        return when not compare(outside, full, w, 0x12345600)
+        return when not compare(full, empty, w, 0x123456ff)
+    end for
+    mut bytes: [92]u8 = zeroed
+    mut refused: bool = false
+    graphics.fill_rect(bytes[0..<91], 5, 4, 24, full, full, 255) else begin refused = true end
+    return when not refused or bytes[3] <> 0
+    graphics.stroke_rect(bytes, 5, 4, 24, full, full, 0xffffffff, 255) else begin return end
+    ok = bytes[91] == 255 and bytes[55] == 255
+end rectangles
