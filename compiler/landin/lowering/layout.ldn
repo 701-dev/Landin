@@ -61,16 +61,23 @@ end measurement
 
 --  One entry per explicit leaf. A suffix pattern precedes its prefix
 --  so the storage cost never depends on a target-sized repeat count.
-image_leaf: (b: builder, key: usize, id: usize) -> none ! syntax.no_room | unsupported =
-    n: usize = b.code.used[image_end]
-    fail syntax.no_room when n >= lenof b.code.images
-    mut v: checking.value = zeroed
+image_fold: (b: builder, key: usize, id: usize) -> (v: checking.value) ! unsupported =
+    v = zeroed
     if key <> 0 and b.w.store.items[key - 1].kind <> syntax.k_zeroed_literal then
         v = checking.image_value(b.w, key, b.w.rows[id].kind)
         fail unsupported when v.kind == 0
     end if
+end image_fold
+
+image_append: (b: builder, v: checking.value) -> none ! syntax.no_room =
+    n: usize = b.code.used[image_end]
+    fail syntax.no_room when n >= lenof b.code.images
     b.code.images[n] = v
     b.code.used[image_end] = n + 1
+end image_append
+
+image_leaf: (b: builder, key: usize, id: usize) -> none ! syntax.no_room | unsupported =
+    try image_append(b, try image_fold(b, key, id))
 end image_leaf
 
 image_member: (w: checking.table, source: usize, name: usize) -> (part: usize) =
@@ -278,7 +285,11 @@ static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
     elsif row.kind == checking.fixed_array then
         mut i: usize = 1
         if n.kind == syntax.k_array_repetition then
-            try image_leaf(b, checking.child(w, source, 2), body)
+            --  A repeated zero needs no cell, even transiently. A
+            --  retry with the final image length must fit exactly.
+            fold: checking.value = try image_fold(b, checking.child(w, source, 2), body)
+            return when fold.magnitude == 0
+            try image_append(b, fold)
             row.repeated = 1
             i = 3
         elsif n.kind == syntax.k_mixed_array_repetition then
@@ -303,10 +314,5 @@ static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
     end if
     row.descriptor_count = b.code.used[image_next] - row.descriptors
     row.image_count = b.code.used[image_end] - row.image
-    if row.repeated <> 0 and row.image_count == 1 and b.code.images[row.image].magnitude == 0 then
-        row.image_count = 0
-        row.repeated = 0
-        b.code.used[image_end] = row.image
-    end if
     b.code.items[b.id - 1] = row
 end static_image

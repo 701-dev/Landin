@@ -847,21 +847,49 @@ HOST_ONLY = {"targets-registers", "targets-atomic", "targets-float", "ops-sqrt",
              "lift-fma-vector", "lift-fma-loop"}
 
 
+def projects(host):
+    yield "import-record", host("""import pair
+public main: () -> (code: i32) =
+    a: pair.box = (x: 42, y: 1)
+    code = pair.read(a)
+end main
+""", {"root/pair/lib.ldn": """public box: type = struct x: i32 y: usize end box
+public read: (a: box) -> (n: i32) = a.x end read
+"""}), False
+    yield "import-instance", host("""import pair
+public main: () -> (code: i32) =
+    x: usize = 1
+    code = i32(pair.same(x))
+end main
+""", {"root/pair/lib.ldn": """public same: (t: type, x: t) -> (r: t) = x end same
+"""}), False
+    yield "import-refusal", host("""import pair
+public main: () -> (code: i32) =
+    code = pair.read()
+end main
+""", {"root/pair/lib.ldn": """public bad: atom
+public read: () -> (r: i32) ! bad = fail bad end read
+"""}), True
+
+
 def compare(reference, programs, output, host, frame, run):
-    groups = list(cases())
+    groups = [(name, host(source), negative) for name, source, negative in cases()]
+    groups.extend(projects(host))
     if len({name for name, *_ in groups}) != len(groups):
         raise ValueError("duplicate lowering case")
 
     def check(request):
         name, source, negative, width, tag = request
         key = f"lowering-{name}-{width}"
-        data = tag.to_bytes(2, "big") + frame(host(source))
+        data = tag.to_bytes(2, "big") + frame(source)
         (output / f"{key}.in").write_bytes(data)
         ada = run([reference], output / f"{key}.ada", data)
         status, records = ada.split(b"\n", 1)
         refused = int(status) != 0
         if not records or refused != (negative or (width == 32 and name in HOST_ONLY)):
             raise ValueError(f"{key}: unexpected Ada response")
+        if refused and len(records.splitlines()) != int(status):
+            raise ValueError(f"{key}: incomplete Ada refusal")
         expected = ada if refused else ada + records
         for label, command in programs.items():
             path = output / f"{key}.{label}"
