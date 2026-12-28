@@ -49,6 +49,7 @@ def cases(host):
         immutable-struct-array-field-whole-copy immutable-struct-array-field-zeroed
         immutable-struct-construction-assignment immutable-struct-field
         immutable-struct-literal-assignment immutable-struct-zeroed-assignment
+        immutable-variant-case-assignment immutable-variant-runtime-array-payload
         increment-unassigned-local-array-element inferred-array-repetition-reads-incoming-state
         inout-field-beside-a-view-of-its-binding inout-mut-slice-parameter-drops-inout
         inout-pointer-field-is-exact inout-pointer-forwarded-is-exact inout-pointer-is-exact
@@ -77,7 +78,8 @@ def cases(host):
         r440-origin-guarded-fail-value r440-origin-guarded-return-cleanup
         r440-origin-if-false-mutation r440-origin-pointer-conversion-escaping-call
         r440-origin-short-circuit-empty-proof r440-origin-while-complete-mutation
-        r440-origin-while-false-mutation r450-expression-body-unassigned-result
+        r440-origin-while-false-mutation r450-contextual-boundary-returned-assignment
+        r450-expression-body-unassigned-result
         r450-review-frontend-uninitialized-arithmetic r470-scalar-reference-controls
         r480-callback-frame-escape r480-helper-frame-retention r480-recovery-assignment
         r480-recovery-exposed-storage r480-recovery-retains-borrow r490-distinct-origin

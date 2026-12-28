@@ -450,7 +450,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     elsif k == syntax.k_any_construction then
         id = try erase(w, key, want)
     elsif k == syntax.k_if_statement or k == syntax.k_bare_block or k == syntax.k_match_statement then
-        id = try control(w, key, want, owner)
+        id = try control(w, key, want, owner, false)
     elsif k == syntax.k_struct_literal then
         id = try construction(w, key, want, 3)
     elsif k == syntax.k_array_literal or k == syntax.k_array_repetition or k == syntax.k_mixed_array_repetition then
