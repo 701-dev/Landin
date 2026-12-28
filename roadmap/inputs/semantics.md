@@ -273,11 +273,13 @@ below follow the dependencies between operations in that body.
   [folding package](../../compiler/landin/landin-stages-show_constants.adb)
   to read back integer and Boolean values.
 
-This comparison starts after name resolution in one module, with
-explicit types. It covers declaration signatures, including return
-sources and concrete errors, and written local types. Use the rooted
-comparison below for inferred locals, their initializers and routine
-statements. Generic instances, evidence and flow have separate scopes.
+This comparison starts after name resolution in one module. It prints
+declarations, including signatures with return sources and concrete
+errors. It uses the same checker as the rooted comparison below. In a
+standalone module every routine is a root, so a failed local initializer
+also appears in the diagnostics. The rooted comparison additionally
+prints inferred locals, expression types and calls on success.
+
 Both comparisons check the initializer's type before folding it.
 For example, the value of `k` in `k: u32 = 1` fits in a `u64`, but
 `j: u64 = k` still gets L0301. A failure in a measurement can leave
@@ -296,7 +298,7 @@ with the following command. `--semantics-only` includes them too.
 python3 compiler/landin/compare.py --types-only "$refine" "$out/ada/reference" "$out/types"
 ```
 
-Each of 486 groups runs with Linux x86-64 and RV32 target facts.
+Each of 499 groups runs with Linux x86-64 and RV32 target facts.
 The host addresses the tables. Target byte counts, array lengths and
 alignment use `u64`. Placement checks a product before multiplying
 and checks padding against the remaining space before adding it.
@@ -401,8 +403,11 @@ L0300 at its own span.
 
 An array name cannot supply a count. In `count-cycle-named`, reading
 `x` in `j := x` must not demand the layout of `x: [j]u8` again. Both
-declaration orders give L0305 at the use of `j`. The two comparisons
-also check counts on local arrays. A literal zero divisor there gets
+declaration orders give L0305 at the use of `j`. A named alias or
+record can have its own cycle diagnostic as well. In the
+`count-storage` groups, `j := 2` at module scope supplies a count.
+Inside a routine the same binding denotes runtime storage and gets
+L0305 at its use in `[j + 1]u8`. A literal zero divisor in a local count gets
 L0306 during layout and again when the routine checks operands. Only
 layout evaluates the divisor in `1 / (2 - 2)`.
 
@@ -482,14 +487,14 @@ leave the type table visible.
   and reports L0301. Calling the routine through a second imported
   routine brings the body into the check.
 
-At `3e8bed2dd` the x86-64 host translation agreed with Ada on 281
-rooted groups at both widths. The 202 successful requests compared
-181 bindings, 575 typed expressions and 87 applications. The 360
-refusals compared 394 reports. Four groups changed with target width.
-The 486 declaration groups at both widths gave 219 successes, 753
-refusals and 1,140 reports. The SHA-256 digests in driver order were
-`30843b458c01b12fd1c6f61081bdf05fa3c67d0298db5915a52537c5fc5f0cda`
-and `3d25a1541535b64565e0ada62c255f779c341590babf86d1c8385b2901a6b66d`,
+At `b17efe7b9` the x86-64 host translation agreed with Ada on 291
+rooted groups at both widths. The 204 successful requests compared
+185 bindings, 577 typed expressions and 87 applications. The 378
+refusals compared 422 reports. Four groups changed with target width.
+The 499 declaration groups at both widths gave 221 successes, 777
+refusals and 1,176 reports. The SHA-256 digests in driver order were
+`7c355c0a0b743f1c1a3eb5280f92eb9f45091c4d8212e5c00e2f54d9ade9cbd4`
+and `ec012d41b9fa1afe6df2191ae0ab89cf3176cd49688f12d1fb868bc238ec99a5`,
 respectively.
 
 This is a comparison over concrete programs. It does not establish
