@@ -2988,6 +2988,31 @@ class Review(Clone):
         self.assertEqual(status, 2, out)
         self.assertIn("add its predecessor", out)
 
+    def test_promotion_accepts_member_started_on_integrator_commit(self):
+        status, out = self.item("batch", "form", "chain", "--integrator", "tester")
+        self.assertEqual(status, 0, out)
+        wt = Path(item.load("chain")["worktree"])
+        for name in ("first-member", "second-member"):
+            base = git(wt, "rev-parse", "HEAD")
+            status, out = self.item("start", name, "--work", name, "--base", base)
+            self.assertEqual(status, 0, out)
+            member = Path(item.load(name)["worktree"])
+            (member / name).write_text(name)
+            git(member, "add", name)
+            git(member, "commit", "-qm", name)
+            status, out = self.item("batch", "add", "chain", name)
+            self.assertEqual(status, 0, out)
+            if name == "first-member":
+                git(wt, "commit", "--allow-empty", "-qm", "Integrator commit")
+        git(wt, "push", "-q", "origin", "HEAD:refs/heads/chain")
+        with mock.patch.object(item, "gh", return_value=[]), \
+                mock.patch.object(item, "record_gates"):
+            status, out = self.item("promote", "chain", "--dry-run")
+        # No gate in this fixture, but the review check has run.
+        self.assertEqual(status, 2, out)
+        self.assertIn("gate", out)
+        self.assertNotIn("review excludes", out)
+
     def test_chained_review_survives_base_landing_and_main_merge(self):
         # The predecessor touches review.always, but has yet to land.
         (self.clone / "spec.md").write_text("predecessor")

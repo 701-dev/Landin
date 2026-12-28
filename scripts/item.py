@@ -2520,7 +2520,7 @@ def merge_member(batch, name, branch, head, worktree, member=None):
     MEMBER is NAME's state when it is an item."""
     before = git("rev-parse", "HEAD", cwd=worktree)
     if member:
-        problem = missing_review_base(member, head, [before])
+        problem = missing_review_base(member, head, before)
         if problem:
             return problem
     gate_inputs = gate_module("gate_inputs")
@@ -3871,11 +3871,13 @@ def promote(arguments):
     if is_batch(state):
         problems += batch_landing_problems(state, commit, items,
                                            arguments.partial)
-        predecessors = [state["batch"]["before"]]
         for member in state["batch"]["members"]:
             if member["kind"] == "item" and alive(member["name"]):
                 mstate = load(member["name"])
-                problem = missing_review_base(mstate, member["head"], predecessors)
+                # The batch tip at add time includes any commits the
+                # integrator made between members.
+                problem = missing_review_base(mstate, member["head"],
+                                              member["merge"] + "^1")
                 if problem:
                     problems.append(problem)
                 mhead = git("rev-parse", "HEAD", cwd=mstate["worktree"],
@@ -3885,9 +3887,8 @@ def promote(arguments):
                     problems.append(
                         "%s needs a review (%s): `item.py review %s`"
                         % (member["name"], why_review, member["name"]))
-            predecessors.append(member["merge"])
     else:
-        problem = missing_review_base(state, commit, [])
+        problem = missing_review_base(state, commit)
         if problem:
             problems.append(problem)
         why_review = review_reason(state, commit)
@@ -4485,14 +4486,16 @@ def review_base(state, head):
     return member_base(worktree, state["base"], landing, head) or state["base"]
 
 
-def missing_review_base(state, head, predecessors):
+def missing_review_base(state, head, before=None):
     """A member review excludes its base. Do not let the member bring
     that base into a batch or onto its target without separate scrutiny."""
     worktree = state["worktree"]
     base = review_base(state, head)
     landing = landing_base(target_of(state), worktree)
-    if any(git("merge-base", "--is-ancestor", base, tip, cwd=worktree,
-               check=False) is not None for tip in [landing, *predecessors]):
+    if git("merge-base", "--is-ancestor", base, landing, cwd=worktree,
+           check=False) is not None or (before and git(
+               "merge-base", "--is-ancestor", base, before, cwd=worktree,
+               check=False) is not None):
         return None
     return ("%s's review excludes %s: add its predecessor to the batch"
             " first or wait for it to land" % (state["item"], base[:12]))
