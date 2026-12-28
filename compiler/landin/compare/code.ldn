@@ -223,7 +223,7 @@ end lower_program
 
 --  Reuse dirty storage after a failed fill and an exact fit. The
 --  driver compares each successful projection to the same Ada result.
-show_code: (w: checking.table, data: resolution.table) -> none ! bad_input | syntax.no_room =
+show_code: (w: checking.table, data: resolution.table, analysis: bool) -> none ! bad_input | syntax.no_room =
     mut text_work: [65536]u8 = zeroed
     mut descriptors: [4096]lowering.image_part = zeroed
     mut images: [4096]checking.value = zeroed
@@ -263,7 +263,11 @@ show_code: (w: checking.table, data: resolution.table) -> none ! bad_input | syn
     fail bad_input when ok == 0 or used[3] == 0
     sound: bool = try verifier.check(w, t, seen, queue)
     fail bad_input when not sound
-    try show_unit(w, t)
+    if analysis then
+        try show_analysis(t)
+    else
+        try show_unit(w, t)
+    end if
     a: usize = used[0]
     s: usize = used[1]
     p: usize = used[2]
@@ -281,7 +285,11 @@ show_code: (w: checking.table, data: resolution.table) -> none ! bad_input | syn
         if built == 1 then
             again: bool = try verifier.check(w, exact, seen[0..<p], queue[0..<p])
             fail bad_input when not again
-            try show_unit(w, exact)
+            if analysis then
+                try show_analysis(exact)
+            else
+                try show_unit(w, exact)
+            end if
         end if
         inc stop
     end while

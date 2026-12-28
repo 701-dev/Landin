@@ -48,6 +48,13 @@ def u64(value):
 def u128(value):
     return bounded(value, 0, (1 << 128) - 1)
 
+def set_field(records, index, field, value):
+    # An indexed assignment can alias another view of the same array.
+    # Evaluate its index once and replace just this element.
+    current = records[index]
+    convert = current._conversions[field]
+    records[index] = current._replace(**{field: convert(value)})
+
 class RecordView:
     # memoryview cannot borrow an array of Python records. Keep writes
     # through a slice visible to its caller, including a slice of a slice.
@@ -197,7 +204,7 @@ def translate(root, arch):
                     record = s.split(':')[0]
                     fields = {}
                 elif record and s == f'end {record}':
-                    if all(t in ('usize', 'u64', 'u128') for t in fields.values()):
+                    if all(t in ('usize', 'u64', 'u128', 'bool') for t in fields.values()):
                         numeric_records[f'{path.name}.{record}'] = fields
                     record = None
                 elif record:
@@ -280,6 +287,9 @@ def translate(root, arch):
                     if s[4:] in structs:
                         name = s[4:]
                         emit(f'{name} = namedtuple({name!r}, {structs[name]!r})')
+                        if fields := word_record(name, file):
+                            converters = ', '.join(f'{k!r}: {v}' for k, v in fields.items())
+                            emit(f'{name}._conversions = {{{converters}}}')
                     if not blocks and result:
                         emit('    return ' + result)
                         result = None
@@ -357,7 +367,10 @@ def translate(root, arch):
                     if kind:
                         types[lhs] = kind
                     kind = types.get(lhs)
-                    if match := re.fullmatch(r'(\w+)\.(\w+)', lhs):
+                    if match := re.fullmatch(r'(\w+(?:\.\w+)*)\[(.+)\]\.(\w+)', lhs):
+                        base, index, field = match.groups()
+                        emit(f'set_field({base}, {expression(index)}, {field!r}, {expression(rhs)})')
+                    elif match := re.fullmatch(r'(\w+)\.(\w+)', lhs):
                         record, field = match.groups()
                         fields = word_record(types.get(record), file)
                         if not fields or field not in fields:
@@ -375,7 +388,7 @@ def translate(root, arch):
                           and array[2] not in ('u8', 'usize')):
                         count, element = array.groups()
                         if not word_record(element, file):
-                            raise ValueError('only records of unsigned integer fields')
+                            raise ValueError('only records of unsigned integer and boolean fields')
                         # Records are immutable and assignments replace a whole slot.
                         emit(f'{lhs} = [{element}(*([0] * len({element}._fields)))] * {count}')
                     elif rhs == 'zeroed':

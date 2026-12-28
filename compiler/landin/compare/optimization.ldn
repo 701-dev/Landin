@@ -1,0 +1,54 @@
+import compiler/landin/optimization
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Compare the graph in both directions. The incoming order affects
+--  the cutoff of the bounded liveness search.
+show_analysis: (t: lowering.table) -> none ! syntax.no_room | bad_input =
+    mut nodes: [32768]optimization.node = zeroed
+    mut spans: [8192]optimization.interval = zeroed
+    mut uses: [107520]optimization.mention = zeroed
+    mut i: usize = 0
+    while i < t.used[lowering.entries] do
+        r: lowering.item = t.items[i]
+        w: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: uses[0..<107520])
+        n: usize = try optimization.analyze(t, r, w)
+        if n <> 0 then
+            last: usize = n - 1
+            short: optimization.workspace = (nodes: w.nodes, spans: w.spans, uses: uses[0..<last])
+            fits: usize = optimization.analyze(t, r, short) else 0
+            fail bad_input when fits <> 0
+        end if
+        exact: optimization.workspace = (nodes: w.nodes, spans: w.spans, uses: uses[0..<n])
+        again: usize = try optimization.analyze(t, r, exact)
+        fail bad_input when again <> n
+        inc i
+        number(1)
+        number(i)
+        number(r.blocks)
+        number(r.slots)
+        _ = putchar(10)
+        mut j: usize = 0
+        while j < r.blocks do
+            number(2)
+            number(nodes[j].first)
+            number(nodes[j].second)
+            number(nodes[j].depth)
+            mut edge: usize = nodes[j].incoming
+            while edge <> 0 do
+                number(optimization.source(edge))
+                edge = optimization.previous(w.nodes, edge)
+            end while
+            _ = putchar(10)
+            inc j
+        end while
+        j = 0
+        while j < r.slots do
+            number(3)
+            number(spans[j].first)
+            number(spans[j].last)
+            _ = putchar(10)
+            inc j
+        end while
+    end while
+end show_analysis

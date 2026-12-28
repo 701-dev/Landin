@@ -172,7 +172,7 @@ project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, name
     fs: modules.host = (slots: slots[0..<used], lines: lines, entries: entries[0..<count], roots: roots[0..<paths], library: library, main: entry_id)
     g: modules.graph = (units: units[0..<257], files: files[0..<257], nodes: nodes[0..<4096], reports: reports[0..<4096], used: progress[0..<1])
     mut target: modules.target = try modules.linux_x86_64(names)
-    if header == 65527 or header == 65523 or header == 65521 or header == 65519 then
+    if header == 65527 or header == 65523 or header == 65521 or header == 65519 or header == 65517 then
         target = try modules.rv32(names)
     end if
     r: modules.request = (g: g, store: store, names: names, facts: target, bytes: data, overrides: overrides[0..<settings], options: options[0..<4096])

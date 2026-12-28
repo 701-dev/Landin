@@ -1,0 +1,114 @@
+--  Control flow of one verified item. Block ids start at one. The
+--  two outgoing edges of block b have ids 2*b-1 and 2*b. Prepend
+--  them in block and successor order, as in the reference graph.
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+public node: type = struct
+    first: usize
+    second: usize
+    incoming: usize
+    next_first: usize
+    next_second: usize
+    order: usize
+    depth: usize
+    closing: usize
+    tried: usize
+    stamp: usize
+    walk: usize
+    pending: usize
+    mentions: usize
+    entered: usize
+end node
+
+public source: (edge: usize) -> (id: usize) =
+    id = (edge - 1) / 2 + 1
+end source
+
+public previous: (nodes: []node, edge: usize) -> (other: usize) =
+    i: usize = source(edge) - 1
+    other = nodes[i].next_first
+    if edge % 2 == 0 then
+        other = nodes[i].next_second
+    end if
+end previous
+
+--  As the depth-first walk leaves a header, its descendants are
+--  precisely the visits numbered after it so far. Walk incoming edges
+--  within that set to count its loop once, even with several latches.
+body_depth: (nodes: []mut node, header: usize) -> none =
+    mut pending: usize = 0
+    mut b: usize = header
+    while b <> 0 do
+        mut edge: usize = nodes[b - 1].incoming
+        while edge <> 0 do
+            p: usize = source(edge)
+            if nodes[p - 1].order >= nodes[header - 1].order and nodes[p - 1].stamp <> header then
+                nodes[p - 1].stamp = header
+                nodes[p - 1].depth = nodes[p - 1].depth + 1
+                nodes[pending].pending = p
+                inc pending
+            end if
+            edge = previous(nodes, edge)
+        end while
+        b = 0
+        if pending <> 0 then
+            dec pending
+            b = nodes[pending].pending
+        end if
+    end while
+end body_depth
+
+public graph: (t: lowering.table, r: lowering.item, nodes: []mut node) -> none ! syntax.no_room =
+    fail syntax.no_room when r.blocks > lenof nodes
+    return when r.blocks == 0
+    blank: node = zeroed
+    mut i: usize = 0
+    while i < r.blocks do
+        nodes[i] = blank
+        inc i
+    end while
+    i = 0
+    mut pos: usize = 0
+    while i < r.blocks do
+        part: lowering.block = t.blocks[r.block_base + i]
+        pos = pos + part.count
+        nodes[i].closing = pos
+        last: lowering.instruction = t.values[r.value_base + part.start + part.count - 2]
+        if last.op == lowering.jump or last.op == lowering.branch then
+            dest: usize = usize(last.payload)
+            nodes[i].first = dest
+            nodes[i].next_first = nodes[dest - 1].incoming
+            nodes[dest - 1].incoming = i * 2 + 1
+            if last.op == lowering.branch then
+                nodes[i].second = last.extra
+                nodes[i].next_second = nodes[last.extra - 1].incoming
+                nodes[last.extra - 1].incoming = i * 2 + 2
+            end if
+        end if
+        inc i
+    end while
+    mut height: usize = 1
+    mut visits: usize = 1
+    nodes[0].walk = 1
+    nodes[0].order = 1
+    while height <> 0 do
+        b: usize = nodes[height - 1].walk
+        if nodes[b - 1].tried == 2 then
+            dec height
+            body_depth(nodes, b)
+        else
+            mut dest: usize = nodes[b - 1].first
+            if nodes[b - 1].tried == 1 then
+                dest = nodes[b - 1].second
+            end if
+            nodes[b - 1].tried = nodes[b - 1].tried + 1
+            if dest <> 0 and nodes[dest - 1].order == 0 then
+                inc visits
+                nodes[dest - 1].order = visits
+                nodes[height].walk = dest
+                inc height
+            end if
+        end if
+    end while
+end graph

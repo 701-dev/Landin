@@ -1332,7 +1332,7 @@ def compare_instances(reference, programs, output, *, flow=False):
           flush=True)
 
 
-def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False, scalar_only=False, lowering_only=False):
+def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False, scalar_only=False, lowering_only=False, liveness_only=False):
     if vocabulary.REMOVED.read_text() != vocabulary.members():
         raise ValueError("stale removed members, run python3 compiler/landin/vocabulary.py")
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
@@ -1368,6 +1368,11 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
     if soft != resource.RLIM_INFINITY and soft < 32 << 20:
         resource.setrlimit(resource.RLIMIT_STACK, (32 << 20, hard))
     try:
+        if liveness_only or not (resolution_only or projects_only or types_only or
+                                 expressions_only or instances_only or flow_only or scalar_only or lowering_only):
+            lowering_cases.compare(reference, semantic, output, host, frame, run, analysis=True)
+        if liveness_only:
+            return
         if lowering_only or not (resolution_only or projects_only or types_only or
                                  expressions_only or instances_only or flow_only or scalar_only):
             lowering_cases.compare(reference, semantic, output, host, frame, run)
@@ -1505,9 +1510,10 @@ if __name__ == "__main__":
     mode.add_argument("--semantics-only", action="store_true")
     mode.add_argument("--types-only", action="store_true")
     mode.add_argument("--scalar-only", action="store_true")
+    mode.add_argument("--liveness-only", action="store_true")
     mode.add_argument("--lowering-only", action="store_true")
     mode.add_argument("--flow-only", action="store_true")
     mode.add_argument("--instances-only", action="store_true")
     mode.add_argument("--expressions-only", action="store_true")
     args = parser.parse_args()
-    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only, args.flow_only, args.scalar_only, args.lowering_only)
+    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only, args.flow_only, args.scalar_only, args.lowering_only, args.liveness_only)
