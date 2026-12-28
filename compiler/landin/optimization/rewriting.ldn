@@ -35,7 +35,7 @@ public rewrite: (t: lowering.table, keep: []usize, additions: []addition, nodes:
         while cursor < gap and additions[cursor].before <= r.value_base + r.values do
             a: addition = additions[cursor]
             fail invalid_rewrite when a.before <= r.value_base or (cursor <> 0 and a.before < additions[cursor - 1].before)
-            fail invalid_rewrite when a.code.count > 2 or a.code.op >= lowering.jump or a.code.op == 68
+            fail invalid_rewrite when a.code.count > 2 or a.code.op >= lowering.jump or a.code.op == 68 or a.code.assembly_count <> 0
             fail syntax.no_room when a.code.count > lenof t.operands - t.used[4] - args
             args = args + a.code.count
             inc cursor
@@ -83,10 +83,11 @@ public rewrite: (t: lowering.table, keep: []usize, additions: []addition, nodes:
             inc j
         end while
         start: usize = cursor
-        mut limit: usize = r.values
-        while start + (limit - r.values) < gap and additions[start + (limit - r.values)].before <= r.value_base - gap + r.values do
-            inc limit
+        mut past: usize = start
+        while past < gap and additions[past].before <= r.value_base - gap + r.values do
+            inc past
         end while
+        limit: usize = r.values + (past - start)
         j = 0
         while j < limit do
             ids[j] = 0

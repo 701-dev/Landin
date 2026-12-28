@@ -27,7 +27,7 @@ references_to: (t: lowering.table, r: lowering.item, work: transport_work, foldi
     mut i: usize = 0
     while i < r.slots do
         work.homes[i].refs = 0
-        work.homes[i].barred = 0
+        work.homes[i].barred = t.slots[r.slot_base + i].has_alias
         inc i
     end while
     i = 0
@@ -38,17 +38,17 @@ references_to: (t: lowering.table, r: lowering.item, work: transport_work, foldi
             mut slot: usize = 0
             if v.op == lowering.load or (folding and v.op == lowering.store) then
                 slot = usize(v.payload)
-            elsif v.mode <> 0 and not (folding and (v.op == 18 or v.op == 19) and v.base == 1 and v.path == 0) then
+            elsif (v.op == 5 or v.op == 6 or (v.op >= 18 and v.op <= 29)) and v.mode <> 0 and not (folding and (v.op == 18 or v.op == 19) and v.base == 1 and v.path == 0) then
                 slot = v.root
             end if
             if slot <> 0 then
                 work.homes[slot - 1].refs = work.homes[slot - 1].refs + 1
             end if
-            if v.from_mode <> 0 then
+            if (v.op == 22 or v.op == 23) and v.from_mode <> 0 then
                 work.homes[v.from_root - 1].refs = work.homes[v.from_root - 1].refs + 1
             end if
             mut j: usize = 0
-            while j < v.assembly_count do
+            while v.op == 68 and j < v.assembly_count do
                 out: usize = t.assembly_parts[v.extra + j].output
                 if out <> 0 then
                     work.homes[out - 1].barred = 1

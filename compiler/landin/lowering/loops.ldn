@@ -170,6 +170,7 @@ loop_start: (b: builder, key: usize, scope: usize) -> (state: traversal) ! synta
     --  The address slot has no declaration. Only name lookup associates
     --  it with the alias, whose lifetime is the body of this loop.
     b.code.locals[decl - 1] = state.address
+    b.code.slots[b.code.items[b.id - 1].slot_base + state.address - 1].has_alias = 1
 end loop_start
 
 loop_advance: (b: builder, key: usize, local: usize, kind: usize) -> none ! syntax.no_room | unsupported =

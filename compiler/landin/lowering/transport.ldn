@@ -57,7 +57,7 @@ public transport_barrier: (w: checking.table, t: table, shape: usize) -> (reason
             key: usize = w.work[r.job].routine
             if key <> 0 and key <= lenof w.store.items then
                 n: syntax.node = checking.node(w, key)
-                if n.c_abi == 0 and (n.external <> 0 or n.symbol <> 0 or n.machine <> 0 or n.variadic <> 0) then
+                if n.kind == syntax.k_function_declaration and n.c_abi == 0 and (n.external <> 0 or n.symbol <> 0 or n.machine <> 0 or n.variadic <> 0) then
                     return when names_type(w, t, r.job, key, shape)
                 end if
             end if

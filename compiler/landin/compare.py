@@ -14,6 +14,7 @@ import scalar_cases
 import lowering_cases
 import liveness_cases
 import layout_cases
+import transport_cases
 import type_cases
 import vocabulary
 
@@ -1373,6 +1374,8 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
         if transport_only or not (resolution_only or projects_only or types_only or
                                   expressions_only or instances_only or flow_only or
                                   scalar_only or lowering_only or liveness_only or layout_only):
+            for arch in ("x86_64", "arm64"):
+                transport_cases.controls(output / f"{arch}.py", host, frame)
             # Two independent units keep the original available on a short fill.
             transport = dict(semantic)
             transport["arm64"] = ["qemu-aarch64", "-s", str(64 << 20), output / "arm64"]

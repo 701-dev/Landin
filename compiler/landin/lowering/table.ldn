@@ -69,6 +69,7 @@ public slot: type = struct
     carrier: usize
     convention: usize
     piece: usize
+    has_alias: usize
 end slot
 
 public block: type = struct

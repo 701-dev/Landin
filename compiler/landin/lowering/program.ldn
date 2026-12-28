@@ -34,6 +34,7 @@ routine: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
             index: usize = b.code.used[slots] - 1
             mut bundle: slot = b.code.slots[index]
             bundle.shape = results
+            bundle.has_alias = 1
             b.code.slots[index] = bundle
             mut j: usize = 1
             while j <= w.store.items[results - 1].slots do

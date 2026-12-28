@@ -217,7 +217,7 @@ make_frame: (w: checking.table, b: builder, notes: []mut transport_note) -> none
         s: lowering.slot = t.slots[base + i]
         mut kind: usize = moves(t, r, s)
         mut reason: usize = 0
-        if lowering.scalar_base(w, s.shape) <> 0 then
+        if lenof notes <> 0 and lowering.scalar_base(w, s.shape) <> 0 then
             reason = lowering.transport_barrier(w, b.old, s.shape)
             if r.c_abi <> 0 then
                 reason = 3
