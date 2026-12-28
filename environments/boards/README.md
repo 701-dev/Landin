@@ -276,6 +276,15 @@ DMA and UART remain in reset until startup. This contract covers the
 port's TIMER0; future TIMER1 or SIO MTIME users must establish their own
 core 1 debug-pause policy. The watchdog is disabled during cleanup.
 
+Before cleanup or loading on an ESP, the helper checks that the halted
+PC and trap base point into instruction SRAM and that the vector mode
+or alignment matches startup. A previous warm image also satisfies this
+check, so timing runs can repeat. The check cannot identify an image by
+its contents. If it reports possible ROM download mode, run the board's
+boot check to restore the fixed image. Timing reads the trap count only
+after the core reaches the expected stop. A timeout can leave old data
+at the counter's address.
+
 The ESP scenario's interrupt snapshots are named by the register they
 read. On the C3 and C5 they are `receive_mcause` and `timer_mcause`. On the
 ESP32 and ESP32-S3 they are `receive_pending` and `timer_pending`, the
