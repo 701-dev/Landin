@@ -407,9 +407,18 @@ calls_direct: (w: checking.table, t: lowering.table, r: lowering.item, v: loweri
     while hidden < callee.hidden do
         return when next >= end_params
         evidence: lowering.instruction = operand(t, r, v, next)
-        return when evidence.op <> 62 or evidence.kind <> 16
-        source: usize = calls_witness(w, t, evidence.payload)
-        return when source == 0 or u128(t.witnesses[source].plain_id) <> evidence.payload
+        return when evidence.kind <> 16
+        if evidence.op == 62 then
+            source: usize = calls_witness(w, t, evidence.payload)
+            return when source == 0 or u128(t.witnesses[source].plain_id) <> evidence.payload
+        elsif evidence.op == lowering.load then
+            --  A forwarded table must itself come from the evidence
+            --  prefix. Specialization separately proves its identity.
+            return when evidence.payload == 0 or evidence.payload > u128(r.slots)
+            return when t.slots[r.slot_base + usize(evidence.payload) - 1].evidence == 0
+        else
+            return
+        end if
         inc hidden
         inc next
     end while

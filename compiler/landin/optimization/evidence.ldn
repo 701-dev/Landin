@@ -105,7 +105,7 @@ exposures: (w: checking.table, t: lowering.table, s: specialization_work) -> non
     while i <= w.count[checking.tables] do
         c: checking.conformance = w.evidence[i]
         mut j: usize = 0
-        while j < c.entries do
+        while j < c.entries and c.providers + j < lenof t.providers do
             target: usize = t.providers[c.providers + j]
             if target <> 0 and target <= t.used[0] then
                 s.items[target - 1].exposed = 1

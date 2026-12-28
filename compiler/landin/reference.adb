@@ -662,6 +662,7 @@ procedure Reference is
                   Number (10);
                   Number (Natural (A.Item));
                   Number (Natural (A.Template));
+                  Number (Natural (U.Item_For_Instance (A.Instance_Position)));
                   Number (R.Specialization_Action'Pos (A.Action));
                   Number (R.Decision_Reason'Pos (A.Reason));
                   Number (A.Entry_Calls);

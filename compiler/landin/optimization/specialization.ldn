@@ -6,6 +6,7 @@ import compiler/landin/syntax
 --  Reasons follow Build_Reports.Decision_Reason. Index by item, so
 --  ordinary items and wrappers can stand between template instances.
 public specialization: type = struct
+    instance: usize
     selected: usize
     reason: usize
     entries: usize
@@ -34,6 +35,7 @@ end direct_target
 estimate: (w: checking.table, t: lowering.table, s: specialization_work, i: usize, speed: bool, mode: usize) -> (d: specialization) ! syntax.no_room =
     r: lowering.item = t.items[i]
     d = zeroed
+    d.instance = r.job
     d.retained = 1
     mut dispatch: bool = false
     mut j: usize = r.value_base

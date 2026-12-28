@@ -13,6 +13,26 @@ def extra():
                  "r450-specialization-threshold"):
         source, = (Path("compiler/tests/fixtures/runtime") / name).glob("*.ldn")
         yield name, source.read_text()
+    yield "caps", ("""box: type = struct
+    a: [160]u8
+    part: variant
+        empty |
+        held: (tag: u8, value: usize)
+    end part
+end box
+reader: type = concept (t: type)
+    read: (p: ptr t) -> (v: i32)
+end reader
+take: (p: ptr box) -> (v: i32) = 42 end take
+box is reader (read: take)
+use: (t: type is reader, p: ptr t) -> (v: i32) =
+    v = 0
+""" + "    loop do\n" * 5 + "        v = t.read(p)\n" * 33 + "    break end loop\n" * 5 + """end use
+public main: () -> (code: i32) =
+    b: box = zeroed
+    code = use(addr b)
+end main
+""")
     yield "across-try", """bad: atom
 reader: type = concept (t: type)
     read: (x: t, n: i32) -> (v: i32)
@@ -94,10 +114,15 @@ def compare(reference, programs, output, host, frame, run):
                 elif row[0] == 8:
                     counts["extents"] += 1
                 elif row[0] == 10:
-                    counts[f"reason {row[4]}"] += 1
-                    counts["direct"] += row[10]
-                    counts["reduced"] += 1 - row[11]
-                    counts["fallback"] += row[12]
+                    if row[1] != row[3]:
+                        raise ValueError(f"{key}: wrong checker instance")
+                    counts[f"reason {row[5]}"] += 1
+                    counts["direct"] += row[11]
+                    counts["reduced"] += 1 - row[12]
+                    counts["fallback"] += row[13]
+                    if name == "caps" and (row[6:8] != [32, 4] or row[9] != 1296
+                                           or row[11] != (33 if profile % 3 else 0)):
+                        raise ValueError(f"{key}: policy caps changed")
             if effects != list(range(81)):
                 raise ValueError(f"{key}: incomplete effect table")
             if name in ("across-try", "two-tables", "r450-specialization-recursive-errors"):
@@ -150,11 +175,53 @@ def controls(reader, host, frame):
         raise ValueError("policy caps or inclusive threshold")
     tested = set()
 
+    def exhausted(function, *args):
+        try:
+            function(*args)
+        except ns["Failure"] as reason:
+            if reason.args != (ns["syntax"].no_room,):
+                raise
+        else:
+            raise ValueError(f"{function.__name__}: missed extent limit")
+
     def inspect(w, t, speed, mode, work, decisions):
         def snapshot():
             return (tuple(t.used), *(tuple(pool[i] for i in range(t.used[k]))
                     for k, pool in enumerate((t.items, t.slots, t.blocks, t.values, t.operands))))
 
+        marks, queue = [0] * t.used[2], [0] * t.used[2]
+        items = [i for i in range(t.used[0]) if t.items[i].template]
+        i, = items
+        r = t.items[i]
+        if name == "r450-specialization-recursive-errors":
+            # Forward the incoming parameter around the recursive edge.
+            # The proof can survive the cycle. The forwarding load
+            # still reads the table, so its parameter has to stay.
+            site, = (j for j in range(r.value_base, r.value_base + r.values)
+                     if t.values[j].op == 62)
+            t.values[site] = t.values[site]._replace(op=3, payload=1)
+            if not check(w, t, marks, queue):
+                raise ValueError("forwarding evidence rejected")
+            result = original(w, t, speed, mode, work, decisions)
+            if decisions[i].direct != 1 or t.items[i].removed != 0:
+                raise ValueError("incorrect recursive evidence proof")
+            return result
+        shape = w.evidence[t.slots[r.slot_base].evidence].represented
+        word = w.target.bits // 8
+        if name == "caps":
+            variant = w.rows[ns["checking"].child(w, w.rows[shape].element, 2)].identity
+            if (opt.aggregate_field_offset(w, shape, 2) != 160
+                    or opt.variant_payload_field_offset(w, variant, 2, 2) != word * 2
+                    or opt.variant_case_extent(w, variant, 2).size != word * 2):
+                raise ValueError("variant placement")
+            return original(w, t, speed, mode, work, decisions)
+        size = opt.extent(w, shape).size
+        exhausted(opt.bounded_extent, w, shape, size - 1)
+        exhausted(opt.repeated, opt.byte_extent(8, 8), 1 << 61, (1 << 64) - 1)
+        if (opt.repeated(opt.byte_extent(8, 8), 0, 0) != opt.byte_extent(0, 1)
+                or opt.bounded_extent(w, shape, size).alignment != word
+                or opt.aggregate_field_offset(w, shape, 3) != 2 * word):
+            raise ValueError("target placement")
         before = snapshot()
         for key in (*work._fields, "decisions"):
             try:
@@ -168,10 +235,6 @@ def controls(reader, host, frame):
                 raise ValueError(f"{key}: accepted short scratch")
             if snapshot() != before:
                 raise ValueError(f"{key}: failed preflight damaged IR")
-        items = [i for i in range(t.used[0]) if t.items[i].template]
-        i, = items
-        r = t.items[i]
-        marks, queue = [0] * t.used[2], [0] * t.used[2]
         # An exposure or a mismatched literal invalidates the proof,
         # even with all-eligible selected. Keep both working tables.
         literal = next(j for j in range(t.used[3]) if t.values[j].op == 62)
@@ -206,12 +269,14 @@ def controls(reader, host, frame):
         return result
 
     opt.specialize = inspect
-    for tag in (65502, 65501):
-        data = tag.to_bytes(2, "big") + frame(host(dict(extra())["two-tables"]))
-        stream = io.BytesIO(data)
-        ns.update(getchar=lambda: next(iter(stream.read(1)), -1), putchar=lambda n: n)
-        if ns["batch"]():
-            raise ValueError("specialization control failed")
+    sources = dict(extra())
+    for name in ("two-tables", "caps", "r450-specialization-recursive-errors"):
+        for tag in (65502, 65501):
+            data = tag.to_bytes(2, "big") + frame(host(sources[name]))
+            stream = io.BytesIO(data)
+            ns.update(getchar=lambda: next(iter(stream.read(1)), -1), putchar=lambda n: n)
+            if ns["batch"]():
+                raise ValueError(f"{name}: specialization control failed")
     if tested != {32, 64}:
         raise ValueError("missing width")
     print(reader.name, "both widths: nine short buffers, two proof refusals, "

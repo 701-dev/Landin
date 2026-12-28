@@ -80,7 +80,7 @@ inst_edge: (w: checking.table, job: usize, key: usize) -> (s: checking.selection
     s = zeroed
 end inst_edge
 
-inst_target: (t: table, job: usize) -> (id: usize) ! unsupported =
+public inst_target: (t: table, job: usize) -> (id: usize) ! unsupported =
     fail unsupported when job == 0
     id = 1
     while id <= t.used[entries] do

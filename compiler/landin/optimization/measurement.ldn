@@ -76,15 +76,26 @@ field_run: (w: checking.table, owner: checking.row, body: usize, selected: usize
     plan.size = try aligned(plan.size, plan.alignment)
 end field_run
 
+--  Placement callers can impose a smaller object limit. Specialization
+--  uses all representable target bytes, on either pointer width.
+public repeated: (element: byte_extent, length: u64, maximum: u64) -> (bytes: byte_extent) ! syntax.no_room =
+    fail syntax.no_room when element.size <> 0 and length > maximum / element.size
+    bytes = (size: length * element.size, alignment: element.alignment)
+    if length == 0 then
+        bytes.alignment = 1
+    end if
+end repeated
+
+public bounded_extent: (w: checking.table, shape: usize, maximum: u64) -> (bytes: byte_extent) ! syntax.no_room =
+    bytes = try extent(w, shape)
+    fail syntax.no_room when bytes.size > maximum
+end bounded_extent
+
 public extent: (w: checking.table, shape: usize) -> (bytes: byte_extent) ! syntax.no_room =
     r: checking.row = try shape_row(w, shape)
     if r.kind == checking.fixed_array and r.progress <> 2 then
         element: byte_extent = try extent(w, r.element)
-        fail syntax.no_room when element.size <> 0 and r.length > byte_limit / element.size
-        bytes = (size: r.length * element.size, alignment: element.alignment)
-        if r.length == 0 then
-            bytes.alignment = 1
-        end if
+        bytes = try repeated(element, r.length, byte_limit)
     elsif r.kind == checking.nominal and r.progress <> 2 then
         --  Checking eagerly places packed images and variant instances.
         fail syntax.no_room when r.policy == 2 or r.element == 0

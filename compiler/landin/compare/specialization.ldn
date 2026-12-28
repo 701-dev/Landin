@@ -73,6 +73,9 @@ show_specialization: (w: checking.table, t: lowering.table, seen: []mut usize, q
             number(10)
             number(i + 1)
             number(r.template)
+            --  Normalize the opaque checker handle by looking up its item.
+            position: usize = lowering.inst_target(t, d.instance) else 0
+            number(position)
             number(d.selected)
             number(d.reason)
             number(d.entries)
