@@ -1,3 +1,4 @@
+import compiler/landin/modules
 import compiler/landin/verifier
 import compiler/landin/resolution
 import core/text/scanning
@@ -223,7 +224,7 @@ end lower_program
 
 --  Reuse dirty storage after a failed fill and an exact fit. The
 --  driver compares each successful projection to the same Ada result.
-show_code: (w: checking.table, data: resolution.table, header: usize) -> none ! bad_input | syntax.no_room =
+show_code: (w: checking.table, data: resolution.table, header: usize, units: []modules.unit) -> none ! bad_input | syntax.no_room =
     mut text_work: [65536]u8 = zeroed
     mut descriptors: [4096]lowering.image_part = zeroed
     mut images: [4096]checking.value = zeroed
@@ -264,7 +265,7 @@ show_code: (w: checking.table, data: resolution.table, header: usize) -> none ! 
     sound: bool = try verifier.check(w, t, seen, queue)
     fail bad_input when not sound
     if header <= 65516 then
-        try show_block_layout(w, t, header == 65516, seen, queue)
+        try show_block_layout(w, t, units, header == 65516, seen, queue)
         return
     end if
     if header <= 65518 then

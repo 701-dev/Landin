@@ -697,6 +697,30 @@ procedure Reference is
               (U, P.Target (Work),
                (if Header <= 65_514 then Landin.Optimization.Speed
                 else Landin.Optimization.Size));
+            for J in 1 .. U.Item_Count loop
+               declare
+                  D : constant I.Declaration_Id :=
+                    Landin.Backend.Symbol_Declaration (U, I.Item_Id (J));
+               begin
+                  Number (9);
+                  if Natural (D) = 0 then
+                     Number (0);
+                  else
+                     declare
+                        Name : constant String :=
+                          Landin.Backend.Qualified_Symbol
+                            (Data, D, P.Identities (Work).Spelling
+                               (Data.Name_Of (D)));
+                     begin
+                        Number (Name'Length);
+                        for Ch of Name loop
+                           Number (Character'Pos (Ch));
+                        end loop;
+                     end;
+                  end if;
+                  Put (ASCII.LF);
+               end;
+            end loop;
          elsif Header <= 65_518 then
             Analysis;
             return;
@@ -1885,7 +1909,7 @@ begin
       end;
    end loop;
    if Header in 65_513 .. 65_524 then
-      Project ((if Header in 65_514 | 65_516 | 65_518 | 65_520 | 65_522 | 65_524
+      Project ((if Header in 65_514 .. 65_524 and then Header mod 2 = 0
                 then Landin.Targets.Linux_X86_64
                 else Landin.Targets.RV32), True);
       return;

@@ -186,7 +186,7 @@ show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes:
     end
     fail bad_input when ok == 0
     if header <= 65520 and count[0] == 0 then
-        try show_code(w, data, header)
+        try show_code(w, data, header, configuration.g.units)
         return
     end if
     number(count[0])
