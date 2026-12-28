@@ -445,10 +445,8 @@ flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_ro
         part: usize = child(w, key, 1)
         rhs: usize = child(w, key, 2)
         e = try locate(w, e, part)
-        if w.rows[key].refused_write <> 0 then
-            e.state = try write_place(w, e.state, part, 0, rhs, false)
-            return
-        end if
+        --  A refused assignment cannot restore a consumed place.
+        return when w.rows[key].refused_write <> 0
         dest: usize = e.value
         if item.assignment <> 0 then
             try read_place(w, e, part)

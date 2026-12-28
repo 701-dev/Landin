@@ -143,7 +143,11 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             root: usize = place_root(w, f.place)
             subject: usize = w.rows[root].sink_subject
             if root == 0 then
-                e.state = try push_fact(w, e.state, spent, f.place, 0, key)
+                --  A rejected index still identifies an element by its
+                --  literal position. A rejected field has no field index.
+                if w.store.items[f.place - 1].kind == syntax.k_element_index then
+                    e.state = try push_fact(w, e.state, spent, f.place, 0, key)
+                end if
             elsif subject <> 0 then
                 e.state = try invalidate_payloads(w, e, subject, 0, true)
                 e.state = try lock_place(w, e, subject, key, true)

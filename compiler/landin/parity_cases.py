@@ -417,6 +417,25 @@ end cell
 """
 FIELD_INIT = "    mut a: [2]cell = [(pair: [1, 2]), (pair: [3, 4])]\n"
 
+CELLS = CONSUME + """cell: type = struct
+    n: i32
+    m: i32
+end cell
+eat: (sink x: cell) -> none = end eat
+read: (x: cell) -> (r: i32) = r = x.n end read
+index: () -> (r: usize) = r = 0 end index
+"""
+
+
+def cells(body):
+    return CELLS + "f: (s: []mut cell) -> (r: i32) =\n    " + body + "\nend f\n"
+
+
+def slice_array(read):
+    return (CELLS + "f: (s: []mut [2]i32) -> (r: i32) =\n"
+            "    consume(s[0][1])\n    r = " + read + "\nend f\n")
+
+
 SINKS = {
     "slice-enclosing-record": CONSUME + """holder: type = struct
     s: []mut i32
@@ -432,6 +451,28 @@ end f
     "slice-length": CONSUME + "f: (s: []mut i32) -> (r: usize) = consume(s[0]) r = lenof s end f\n",
     "slice-restored": CONSUME + "f: (s: []mut i32) -> (r: i32) = consume(s[0]) s[0] = 3 r = s[0] end f\n",
     "slice-other": CONSUME + "f: (s: []mut i32) -> (r: i32) = consume(s[0]) r = s[1] end f\n",
+    "slice-field": cells("consume(s[0].n) r = s[0].n"),
+    "slice-field-twice": cells("consume(s[0].n) consume(s[0].n) r = 0"),
+    "slice-field-parent": cells("consume(s[0].n) r = read(s[0])"),
+    "slice-field-computed": cells("consume(s[0].n) r = read(s[index()])"),
+    "slice-cell": cells("eat(s[0]) r = s[0].n"),
+    "slice-cell-effect": cells("eat(s[0]) r = s[index()].n"),
+    "slice-array": slice_array("s[0][1]"),
+    "slice-array-other": slice_array("s[0][0]"),
+    "slice-array-effect": slice_array("s[index()][1]"),
+    "slice-array-effect-other": slice_array("s[index()][0]"),
+    "slice-descriptor-dead": (
+        "eat: (sink s: []mut i32) -> none = end eat\n"
+        "f: (s: []mut i32) -> (r: i32) = eat(s) r = s[0] end f\n"
+    ),
+    "immutable-local": CONSUME + "f: () -> (r: i32) = x: i32 = 1 consume(x) x = 2 r = x end f\n",
+    "immutable-field": CELLS + "f: (x: cell) -> (r: i32) = consume(x.n) x.n = 2 r = x.n end f\n",
+    "immutable-row": matrix("    a[0] = [9, 8]\n    r = a[0][0]\n").replace("mut a:", "a:"),
+    "immutable-slice": CONSUME + "f: (s: []i32) -> (r: i32) = consume(s[0]) s[0] = 3 r = s[0] end f\n",
+    "immutable-descriptor": (
+        CONSUME + "f: (s: []mut i32, t: []mut i32) -> (r: i32) =\n"
+        "    consume(s[0]) s = t r = s[0]\nend f\n"
+    ),
     "element-dead": matrix("    r = a[0][0]\n"),
     "row-dead": matrix("    row: [2]i32 = a[0]\n    r = row[0]\n"),
     "whole-dead": matrix("    copy: [2][2]i32 = a\n    r = copy[0][0]\n"),
@@ -515,6 +556,21 @@ REFUSED = {
     "inout-fallthrough-dead", "inout-return-dead", "inout-failure-dead",
     "inout-sibling-write-stays-dead", "inout-entry-overlaps-row",
 }
+
+
+SINK_CODES = {name: [302] for name in REFUSED}
+for name in ("slice-same", "slice-cell", "slice-cell-effect", "slice-array", "slice-array-effect"):
+    SINK_CODES[name] = [337, 302]
+for name in ("slice-length", "slice-restored", "slice-other", "slice-enclosing-record",
+             "slice-field", "slice-field-parent", "slice-field-computed",
+             "slice-array-other", "slice-array-effect-other"):
+    SINK_CODES[name] = [337]
+SINK_CODES["slice-field-twice"] = [337, 337]
+SINK_CODES["slice-descriptor-dead"] = [302]
+for name in ("immutable-local", "immutable-field", "immutable-row"):
+    SINK_CODES[name] = [303, 302]
+for name in ("immutable-slice", "immutable-descriptor"):
+    SINK_CODES[name] = [337, 303, 302]
 
 
 def routine(body):

@@ -3011,8 +3011,13 @@ package body Landin.Stages.Checking.Flow is
                        (Of_Tree, Chain_Above (Of_Tree, Node), Id, Path);
                   end if;
                   if Indexed /= Syn.No_Node
-                    and then Nested_Array_Selection (Of_Tree, Indexed)
+                    and then
+                      (Nested_Array_Selection (Of_Tree, Indexed)
+                       or else Landin.Checking.Type_Of
+                         (Types.all, Of_Tree, Syn.Target_Of (Of_Tree, Indexed))
+                         = Ty.Slice_Value)
                   then
+                     --  Read the selected field only after the index runs.
                      Flow_Expression
                        (Of_Tree, Indexed, Result, State, Edges, Whole_As,
                         Check_Live => False);
@@ -3080,7 +3085,10 @@ package body Landin.Stages.Checking.Flow is
                            Edges.Falls_Through := Part.Falls_Through;
                            --  The descriptor read already diagnoses a dead
                            --  base.  Do not repeat that report at the index.
-                           if Edges.Falls_Through and Descriptor_Was_Live then
+                           --  An enclosing selection checks its full path.
+                           if Check_Live and then Edges.Falls_Through
+                             and then Descriptor_Was_Live
+                           then
                               if not Require_Live (Of_Tree, Node, State) then
                                  return;
                               end if;
