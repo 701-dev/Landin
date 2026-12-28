@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.26 — Flow, origins and escape checks (planned).**
+**Current roadmap work: R37.26 — Flow, origins and escape checks.**
 
 ## Questions, bugs and ideas
 

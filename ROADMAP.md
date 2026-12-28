@@ -5451,7 +5451,7 @@ checks outside the comparison groups.
 
 ### R37.26 — Flow, origins and escape checks
 
-Status: planned
+Status: active
 Depends on: R37.25
 
 Complete definite assignment, failure and cleanup flow, origin tracking,
