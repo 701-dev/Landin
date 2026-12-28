@@ -5340,7 +5340,8 @@ and suppresses the extra report in `SR-4950`. A struct's bare `end`
 leaves the next declaration intact. Calls leave stray suffixes for
 recovery. Damaged link annotations preserve following atoms and routines.
 The translator keeps quoted `else` in messages. SR-4960 tracks differences
-on damaged input and SR-4961 an Ada failure on a misplaced import.
+on damaged input. A late import after a quoted path now produces both
+diagnostics and moves only when the prelude ends on a separate line.
 Ada still runs every stage. Batch 90's push gate passed in run
 `52149227502`.
 
