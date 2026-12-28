@@ -29,7 +29,7 @@ calls_result: (kind: usize) -> (carrier: usize) =
     end if
 end calls_result
 
-calls_witness: (w: checking.table, t: lowering.table, key: u128) -> (source: usize) =
+public calls_witness: (w: checking.table, t: lowering.table, key: u128) -> (source: usize) =
     source = 0
     return when key == 0
     mut i: usize = 1
@@ -83,7 +83,7 @@ calls_provider: (w: checking.table, t: lowering.table, source: usize, which: usi
     end if
 end calls_provider
 
-calls_entry: (w: checking.table, t: lowering.table, v: lowering.instruction, source: usize) -> (target: usize) =
+public calls_entry: (w: checking.table, t: lowering.table, v: lowering.instruction, source: usize) -> (target: usize) =
     target = 0
     return when source == 0 or v.extra == 0
     c: checking.conformance = w.evidence[source]
@@ -326,7 +326,10 @@ calls_prototype: (w: checking.table, t: lowering.table, r: lowering.item, v: low
         if p.kind == syntax.k_parameter then
             return when next >= v.count
             shape: usize = calls_parameter(w, t, job, sig, part)
-            carrier: usize = lowering.sh_carrier(w.rows[shape].kind)
+            mut carrier: usize = lowering.sh_carrier(w.rows[shape].kind)
+            if header.c_abi == 0 and p.convention == 0 and lowering.transported(t, shape) <> 0 then
+                carrier = lowering.transported(t, shape)
+            end if
             arg: lowering.instruction = operand(t, r, v, next)
             if erased <> 0 and next == first then
                 return when p.convention <> 0 or not calls_self(w, t, r, v, arg, job, shape, carrier, erased)
@@ -412,7 +415,7 @@ calls_direct: (w: checking.table, t: lowering.table, r: lowering.item, v: loweri
     end while
     mut projected: bool = false
     while next < end_params do
-        formal: lowering.slot = t.slots[callee.slot_base + next - offset]
+        formal: lowering.slot = t.slots[callee.slot_base + lowering.parameter(t, callee, next - offset + 1) - 1]
         arg: lowering.instruction = operand(t, r, v, next)
         shape: usize = lowering.inst_view_key(w, t, callee.job, formal.shape)
         if erased <> 0 and arg.op == 64 then
@@ -486,6 +489,10 @@ calls_indirect: (w: checking.table, t: lowering.table, r: lowering.item, v: lowe
             kind = checking.nominal
         end if
     end if
+    fails: bool = checking.signature_part(w, sig, checking.child(w, key, 2)) <> 0
+    if not fails and w.store.items[key - 1].c_abi == 0 and lowering.transported(t, shape) <> 0 then
+        kind = lowering.transported(t, shape)
+    end if
     return when v.kind <> calls_result(kind)
     mut first: usize = 1
     if calls_stored(kind) then
@@ -499,7 +506,6 @@ calls_indirect: (w: checking.table, t: lowering.table, r: lowering.item, v: lowe
         end if
         inc first
     end if
-    fails: bool = checking.signature_part(w, sig, checking.child(w, key, 2)) <> 0
     ok = calls_prototype(w, t, r, v, key, sig, 0, first, 0) and calls_join(t, r, v, id, fails, diverges)
 end calls_indirect
 
@@ -542,7 +548,7 @@ calls_invocation: (w: checking.table, t: lowering.table, r: lowering.item, v: lo
         else
             return when input.op <> lowering.load or input.payload == 0 or input.payload > u128(r.slots)
             mut first: usize = 1
-            if calls_stored(r.kind) then
+            if calls_stored(r.kind) or r.result_home <> 0 then
                 inc first
             end if
             local: usize = usize(input.payload)

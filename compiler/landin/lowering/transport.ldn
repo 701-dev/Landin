@@ -1,0 +1,100 @@
+--  The checker keeps nominal types. The IR overlay is indexed by
+--  checked type, so equivalent direct and stored signatures agree.
+--  An empty overlay denotes the original aggregate convention.
+import compiler/landin/checking
+import compiler/landin/syntax
+
+public scalar_base: (w: checking.table, shape: usize) -> (kind: usize) =
+    kind = 0
+    field: usize = checking.distinct_part(w, shape)
+    return when field == 0
+    k: usize = w.rows[field].kind
+    if k >= 6 and k <= 20 and k <> 10 and k <> 15 and w.rows[field].bits == 0 then
+        kind = k
+    end if
+end scalar_base
+
+--  Reference parameters name a pointee, not a value part.
+names_type: (w: checking.table, t: table, job: usize, key: usize, shape: usize) -> (yes: bool) =
+    yes = false
+    mut i: usize = 4
+    while i <= w.store.items[key - 1].slots do
+        part: usize = checking.child(w, key, i)
+        p: syntax.node = checking.node(w, part)
+        if p.kind == syntax.k_parameter and p.convention <> 1 and w.rows[inst_view_key(w, t, job, part)].identity == shape then
+            yes = true
+            return
+        end if
+        inc i
+    end while
+    results: usize = checking.child(w, key, 1)
+    return when results == 0
+    i = 1
+    while i <= w.store.items[results - 1].slots do
+        part: usize = checking.child(w, results, i)
+        if w.rows[inst_view_key(w, t, job, part)].identity == shape then
+            yes = true
+            return
+        end if
+        inc i
+    end while
+end names_type
+
+--  A refusal applies to the whole nominal, including other routines
+--  that never take its address themselves.
+public transport_barrier: (w: checking.table, t: table, shape: usize) -> (reason: usize) =
+    reason = 1
+    mut i: usize = 1
+    while i <= w.count[checking.tables] and i < lenof t.witnesses do
+        return when t.witnesses[i].built <> 0 and w.evidence[i].represented == shape
+        inc i
+    end while
+    reason = 2
+    i = 0
+    while i < t.used[entries] do
+        r: item = t.items[i]
+        if r.datum == 0 and r.job <> 0 and r.job <= w.count[checking.jobs] then
+            key: usize = w.work[r.job].routine
+            if key <> 0 and key <= lenof w.store.items then
+                n: syntax.node = checking.node(w, key)
+                if n.c_abi == 0 and (n.external <> 0 or n.symbol <> 0 or n.machine <> 0 or n.variadic <> 0) then
+                    return when names_type(w, t, r.job, key, shape)
+                end if
+            end if
+        end if
+        inc i
+    end while
+    reason = 0
+end transport_barrier
+
+public transported: (t: table, shape: usize) -> (kind: usize) =
+    kind = 0
+    if shape < lenof t.carriers then
+        kind = t.carriers[shape]
+    end if
+end transported
+
+--  Removing the leading hidden destination shifts the parameter
+--  positions, never the existing slot identities.
+public parameter: (t: table, r: item, position: usize) -> (id: usize) =
+    id = position
+    if r.result_home <> 0 then
+        inc id
+    end if
+    s: slot = t.slots[r.slot_base + id - 1]
+    if s.carrier <> 0 then
+        id = s.carrier
+    end if
+end parameter
+
+public is_parameter: (t: table, r: item, id: usize) -> (yes: bool) =
+    yes = false
+    mut i: usize = 1
+    while i <= r.parameters do
+        if parameter(t, r, i) == id then
+            yes = true
+            return
+        end if
+        inc i
+    end while
+end is_parameter

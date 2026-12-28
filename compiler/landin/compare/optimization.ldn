@@ -136,3 +136,53 @@ show_block_layout: (w: checking.table, t: lowering.table, units: []modules.unit,
         inc run
     end while
 end show_block_layout
+
+show_transport: (w: checking.table, old: lowering.table, seen: []mut usize, queue: []mut usize) -> none ! syntax.no_room | bad_input =
+    mut items: [512]lowering.item = zeroed
+    mut slots: [8192]lowering.slot = zeroed
+    mut blocks: [32768]lowering.block = zeroed
+    mut values: [49152]lowering.instruction = zeroed
+    mut operands: [32768]usize = zeroed
+    mut assembly: [1024]lowering.ops_operand = zeroed
+    mut used: [32]usize = zeroed
+    mut carriers: [6145]usize = zeroed
+    t: lowering.table = (carriers: carriers[0..<6145], items: items[0..<512], slots: slots[0..<8192], blocks: blocks[0..<32768], values: values[0..<49152], operands: operands[0..<32768], assembly_parts: assembly[0..<1024], used: used[0..<32], text_work: old.text_work, images: old.images, descriptors: old.descriptors, symbols: old.symbols, variant_aliases: old.variant_aliases, aliases: old.aliases, locals: old.locals, rests: old.rests, paths: old.paths, cleanups: old.cleanups, witnesses: old.witnesses, live_jobs: old.live_jobs, providers: old.providers)
+    mut nodes: [32768]optimization.node = zeroed
+    mut homes: [8192]optimization.home = zeroed
+    mut ids: [49152]usize = zeroed
+    mut keep: [49152]usize = zeroed
+    mut notes: [8192]optimization.transport_note = zeroed
+    work: optimization.transport_work = (nodes: nodes[0..<32768], homes: homes[0..<8192], ids: ids[0..<49152], keep: keep[0..<49152])
+    mut run: usize = 0
+    while run < 6 do
+        mut stop: usize = 0
+        if run % 2 == 0 then
+            stop = old.used[1]
+        end if
+        done := optimization.distinct_scalars(w, old, t, run >= 4, work, notes[0..<stop]) else (reason)
+            fail syntax.no_room when reason == syntax.no_room
+            fail bad_input
+        end
+        fail bad_input when done == 0
+        sound: bool = try verifier.check(w, t, seen, queue)
+        fail bad_input when not sound
+        number(6)
+        number(run)
+        _ = putchar(10)
+        mut i: usize = 0
+        while i < stop do
+            d: optimization.transport_note = notes[i]
+            if d.reason <> 0 or d.scalar <> 0 then
+                number(8)
+                number(i + 1)
+                number(d.reason)
+                number(d.scalar)
+                number(d.piece)
+                _ = putchar(10)
+            end if
+            inc i
+        end while
+        try show_unit(w, t)
+        inc run
+    end while
+end show_transport

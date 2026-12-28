@@ -1,0 +1,433 @@
+--  The original stays readable until every caller has seen the old
+--  signature. Only the six rebuilt runs and cursor array need fresh
+--  backing. A failed fill leaves the original unit available for retry.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/verifier
+import compiler/landin/syntax
+
+public home: type = struct
+    target: usize
+    mixed: usize
+    refs: usize
+    barred: usize
+end home
+
+public transport_work: type = struct
+    nodes: []mut node
+    ids: []mut usize
+    homes: []mut home
+    keep: []mut usize
+end transport_work
+
+--  Optional per original slot. A reason names the first barrier.
+public transport_note: type = struct
+    reason: usize
+    scalar: usize
+    piece: usize
+end transport_note
+
+builder: type = struct
+    old: lowering.table
+    dest: lowering.table
+    index: usize
+    homes: []mut home
+    ids: []mut usize
+end builder
+
+new_slot: (b: builder, s: lowering.slot) -> (id: usize) ! syntax.no_room =
+    t: lowering.table = b.dest
+    n: usize = t.used[1]
+    fail syntax.no_room when n >= lenof t.slots
+    t.slots[n] = s
+    t.used[1] = n + 1
+    id = n + 1 - t.items[b.index].slot_base
+    t.items[b.index].slots = id
+end new_slot
+
+fresh_code: (like: lowering.instruction, op: usize, kind: usize) -> (v: lowering.instruction) =
+    v = zeroed
+    v.inside = like.inside
+    v.op = op
+    v.kind = kind
+    v.source = like.source
+    v.first = like.first
+    v.limit = like.limit
+end fresh_code
+
+--  Operands already occupy the tail of the destination pool.
+append_code: (b: builder, code: lowering.instruction, first: usize) -> (id: usize) ! syntax.no_room =
+    t: lowering.table = b.dest
+    r: lowering.item = t.items[b.index]
+    n: usize = t.used[3]
+    fail syntax.no_room when n >= lenof t.values
+    mut v: lowering.instruction = code
+    v.start = first
+    v.count = t.used[4] - first
+    t.values[n] = v
+    t.used[3] = n + 1
+    id = n + 1 - r.value_base
+    t.items[b.index].values = id
+    at: usize = r.block_base + v.inside - 1
+    if t.blocks[at].count == 0 then
+        t.blocks[at].start = id
+    end if
+    t.blocks[at].count = t.blocks[at].count + 1
+end append_code
+
+push_arg: (t: lowering.table, arg: usize) -> none ! syntax.no_room =
+    n: usize = t.used[4]
+    fail syntax.no_room when n >= lenof t.operands
+    t.operands[n] = arg
+    t.used[4] = n + 1
+end push_arg
+
+glue: (b: builder, like: lowering.instruction, op: usize, kind: usize, slot: usize, arg: usize) -> (id: usize) ! syntax.no_room =
+    mut v: lowering.instruction = fresh_code(like, op, kind)
+    if op == 18 or op == 19 then
+        v.mode = 1
+        if b.dest.slots[b.dest.items[b.index].slot_base + slot - 1].address <> 0 then
+            v.mode = 2
+        end if
+        v.base = 1
+        v.root = slot
+    else
+        v.payload = u128(slot)
+    end if
+    first: usize = b.dest.used[4]
+    if arg <> 0 then
+        try push_arg(b.dest, arg)
+    end if
+    id = try append_code(b, v, first)
+end glue
+
+zero_value: (b: builder, like: lowering.instruction, kind: usize) -> (id: usize) ! syntax.no_room =
+    mut op: usize = lowering.number
+    if kind == 20 then
+        op = lowering.truth
+    end if
+    id = try glue(b, like, op, kind, 0, 0)
+end zero_value
+
+--  A frame address escapes the shortcut on a second distinct target,
+--  any unknown store, or an assembly output.
+frame_address: (b: builder, v: lowering.instruction) -> (id: usize) =
+    id = 0
+    return when v.op <> 5 or v.mode <> 1 or v.base <> 0 or v.path <> 0 or v.count <> 0
+    s: lowering.slot = b.old.slots[b.old.items[b.index].slot_base + v.root - 1]
+    if lowering.transported(b.dest, s.shape) <> 0 then
+        id = v.root
+    end if
+end frame_address
+
+find_homes: (b: builder) -> none =
+    t: lowering.table = b.old
+    r: lowering.item = t.items[b.index]
+    mut i: usize = 0
+    while i < r.slots do
+        blank: home = zeroed
+        b.homes[i] = blank
+        if i < r.parameters then
+            b.homes[i].mixed = 1
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.values do
+        v: lowering.instruction = t.values[r.value_base + i]
+        if v.op == lowering.store then
+            pos: usize = usize(v.payload) - 1
+            s: lowering.slot = t.slots[r.slot_base + pos]
+            if s.address <> 0 and lowering.transported(b.dest, s.shape) <> 0 then
+                arg: lowering.instruction = t.values[r.value_base + t.operands[v.start] - 1]
+                target: usize = frame_address(b, arg)
+                if target == 0 or t.slots[r.slot_base + target - 1].shape <> s.shape or (b.homes[pos].target <> 0 and b.homes[pos].target <> target) then
+                    b.homes[pos].mixed = 1
+                else
+                    b.homes[pos].target = target
+                end if
+            end if
+        elsif v.op == 68 then
+            mut j: usize = 0
+            while j < v.assembly_count do
+                out: usize = t.assembly_parts[v.extra + j].output
+                if out <> 0 then
+                    b.homes[out - 1].mixed = 1
+                end if
+                inc j
+            end while
+        end if
+        inc i
+    end while
+end find_homes
+
+field_slot: (b: builder, id: usize) -> (slot: usize) =
+    h: home = b.homes[id - 1]
+    slot = id
+    if h.mixed == 0 and h.target <> 0 then
+        slot = h.target
+    end if
+end field_slot
+
+through: (b: builder, like: lowering.instruction, arg: usize, shape: usize) -> (id: usize) ! syntax.no_room =
+    v: lowering.instruction = b.dest.values[b.dest.items[b.index].value_base + arg - 1]
+    id = frame_address(b, v)
+    return when id <> 0
+    if v.op == lowering.load and v.payload <= u128(b.old.items[b.index].slots) then
+        h: home = b.homes[usize(v.payload) - 1]
+        if h.mixed == 0 and h.target <> 0 then
+            id = h.target
+            return
+        end if
+    end if
+    mut s: lowering.slot = zeroed
+    s.source = like.source
+    s.first = like.first
+    s.limit = like.limit
+    s.kind = 16
+    s.address = 1
+    s.shape = shape
+    id = try new_slot(b, s)
+    _ = try glue(b, like, lowering.store, 1, id, arg)
+end through
+
+moves: (t: lowering.table, r: lowering.item, s: lowering.slot) -> (kind: usize) =
+    kind = 0
+    return when r.c_abi <> 0 or s.address <> 0 or s.kind <> checking.nominal or s.convention <> 0
+    kind = lowering.transported(t, s.shape)
+end moves
+
+make_frame: (w: checking.table, b: builder, notes: []mut transport_note) -> none ! syntax.no_room =
+    r: lowering.item = b.old.items[b.index]
+    t: lowering.table = b.dest
+    base: usize = t.used[1]
+    mut made: lowering.item = r
+    made.slot_base = base
+    made.slots = 0
+    made.value_base = t.used[3]
+    made.values = 0
+    t.items[b.index] = made
+    mut i: usize = 0
+    while i < r.slots do
+        _ = try new_slot(b, b.old.slots[r.slot_base + i])
+        inc i
+    end while
+    i = 0
+    while i < r.slots do
+        s: lowering.slot = t.slots[base + i]
+        mut kind: usize = moves(t, r, s)
+        mut reason: usize = 0
+        if lowering.scalar_base(w, s.shape) <> 0 then
+            reason = lowering.transport_barrier(w, b.old, s.shape)
+            if r.c_abi <> 0 then
+                reason = 3
+            elsif s.address <> 0 or s.convention <> 0 then
+                reason = 4
+            elsif i + 1 == r.result and r.faults <> 0 then
+                reason = 5
+            elsif i >= r.parameters and i + 1 <> r.result then
+                reason = 6
+            end if
+        end if
+        if i >= r.parameters and (i + 1 <> r.result or r.faults <> 0) then
+            kind = 0
+        end if
+        if kind <> 0 then
+            mut fresh: lowering.slot = zeroed
+            fresh.source = s.source
+            fresh.first = s.first
+            fresh.limit = s.limit
+            fresh.kind = kind
+            id: usize = try new_slot(b, fresh)
+            t.slots[base + i].carrier = id
+            if i + 1 == r.result then
+                t.slots[base].declaration = 0
+                t.items[b.index].result = id
+                t.items[b.index].kind = kind
+                t.items[b.index].result_home = r.result
+                t.items[b.index].parameters = r.parameters - 1
+            end if
+        end if
+        if lenof notes <> 0 then
+            notes[r.slot_base + i] = (reason: reason, scalar: kind, piece: 0)
+        end if
+        inc i
+    end while
+end make_frame
+
+--  Evidence calls and captured providers use the selected entry's
+--  signature. Ordinary indirect calls carry a checked prototype.
+provider: (w: checking.table, b: builder, v: lowering.instruction) -> (target: usize) =
+    t: lowering.table = b.old
+    r: lowering.item = t.items[b.index]
+    mut pos: usize = t.operands[v.start] - 1
+    mut fn: lowering.instruction = t.values[r.value_base + pos]
+    if fn.op == lowering.load then
+        while pos <> 0 do
+            dec pos
+            put: lowering.instruction = t.values[r.value_base + pos]
+            if put.op == lowering.store and put.payload == fn.payload then
+                fn = t.values[r.value_base + t.operands[put.start] - 1]
+                break
+            end if
+        end while
+    end if
+    target = usize(fn.payload)
+    if fn.op == 63 then
+        target = verifier.calls_entry(w, t, fn, verifier.calls_witness(w, t, fn.payload))
+    end if
+end provider
+
+--  Turn each moved address into a load before appending the call's
+--  operand run. Use the old argument positions even for a moved result.
+invoke: (w: checking.table, b: builder, v: lowering.instruction, passed: []mut usize) -> (id: usize) ! syntax.no_room =
+    t: lowering.table = b.dest
+    fail syntax.no_room when v.count > lenof passed
+    mut target: usize = usize(v.payload)
+    mut offset: usize = 0
+    mut key: usize = 0
+    mut sig: usize = 0
+    mut result: usize = 0
+    mut first: usize = 0
+    mut part: usize = 0
+    mut callee: lowering.item = zeroed
+    if v.op == 67 then
+        offset = 1
+        if target == 0 then
+            target = provider(w, b, v)
+        else
+            sig = target
+            target = 0
+            key = checking.signature_node(w, sig)
+            part = checking.first_parameter(checking.node(w, key))
+            first = offset
+            results: usize = checking.child(w, key, 1)
+            if results <> 0 and w.store.items[results - 1].slots <> 0 then
+                if w.store.items[results - 1].slots > 1 then
+                    inc first
+                else
+                    shape: usize = checking.signature_part(w, sig, checking.child(w, results, 1))
+                    if lowering.sh_carrier(w.rows[shape].kind) >= checking.nominal then
+                        inc first
+                    end if
+                    if w.store.items[key - 1].c_abi == 0 and checking.signature_part(w, sig, checking.child(w, key, 2)) == 0 and lowering.transported(t, shape) <> 0 then
+                        result = shape
+                    end if
+                end if
+            end if
+        end if
+    end if
+    if target <> 0 then
+        callee = b.old.items[target - 1]
+        if callee.result <> 0 and callee.c_abi == 0 and callee.faults == 0 and lowering.transported(t, callee.shape) <> 0 then
+            result = callee.shape
+        end if
+    end if
+    mut dest: usize = 0
+    mut count: usize = 0
+    mut i: usize = 0
+    while i < v.count do
+        mut arg: usize = b.ids[b.old.operands[v.start + i] - 1]
+        mut shape: usize = 0
+        if target <> 0 and i >= offset and i - offset < callee.parameters then
+            s: lowering.slot = b.old.slots[callee.slot_base + i - offset]
+            if moves(t, callee, s) <> 0 then
+                shape = s.shape
+            end if
+        elsif sig <> 0 and i >= first and w.store.items[key - 1].c_abi == 0 then
+            while part <= w.store.items[key - 1].slots do
+                param: usize = checking.child(w, key, part)
+                inc part
+                if w.store.items[param - 1].kind == syntax.k_parameter then
+                    if w.store.items[param - 1].convention == 0 then
+                        shape = checking.signature_part(w, sig, param)
+                    end if
+                    break
+                end if
+            end while
+        end if
+        kind: usize = lowering.transported(t, shape)
+        if result <> 0 and i == offset then
+            dest = arg
+        else
+            if kind <> 0 then
+                if t.values[t.items[b.index].value_base + arg - 1].op == lowering.number then
+                    arg = try zero_value(b, v, kind)
+                else
+                    slot: usize = try through(b, v, arg, shape)
+                    arg = try glue(b, v, 18, kind, slot, 0)
+                end if
+            end if
+            passed[count] = arg
+            inc count
+        end if
+        inc i
+    end while
+    mut now: lowering.instruction = v
+    if result <> 0 then
+        now.kind = lowering.transported(t, result)
+    end if
+    start: usize = t.used[4]
+    i = 0
+    while i < count do
+        try push_arg(t, passed[i])
+        inc i
+    end while
+    id = try append_code(b, now, start)
+    if dest <> 0 and t.values[t.items[b.index].value_base + dest - 1].op <> lowering.number then
+        slot: usize = try through(b, v, dest, result)
+        _ = try glue(b, v, 19, 1, slot, id)
+    end if
+end invoke
+
+rebuild: (w: checking.table, b: builder, speed: bool, passed: []mut usize) -> none ! syntax.no_room =
+    r: lowering.item = b.old.items[b.index]
+    t: lowering.table = b.dest
+    made: lowering.item = t.items[b.index]
+    mut i: usize = 0
+    while i < r.values do
+        v: lowering.instruction = b.old.values[r.value_base + i]
+        if i + 1 == b.old.blocks[r.block_base].start then
+            mut j: usize = 0
+            while j < r.parameters do
+                s: lowering.slot = t.slots[made.slot_base + j]
+                if s.carrier <> 0 then
+                    value: usize = try glue(b, v, lowering.load, lowering.transported(t, s.shape), s.carrier, 0)
+                    _ = try glue(b, v, 19, 1, j + 1, value)
+                end if
+                inc j
+            end while
+        end if
+        mut kind: usize = 0
+        if (v.op == 22 or v.op == 24) and v.mode <> 0 and v.base == 0 and v.path == 0 and v.from_base == 0 and v.from_path == 0 and v.count == 0 then
+            dest: lowering.slot = t.slots[made.slot_base + v.root - 1]
+            if v.op == 24 or (v.from_mode <> 0 and t.slots[made.slot_base + v.from_root - 1].shape == dest.shape and (not speed or v.from_mode == 1 or field_slot(b, v.from_root) <> v.from_root)) then
+                kind = lowering.transported(t, dest.shape)
+            end if
+        end if
+        if v.op == lowering.call or v.op == 67 then
+            b.ids[i] = try invoke(w, b, v, passed)
+        elsif kind <> 0 then
+            mut value: usize = 0
+            if v.op == 24 then
+                value = try zero_value(b, v, kind)
+            else
+                value = try glue(b, v, 18, kind, field_slot(b, v.from_root), 0)
+            end if
+            b.ids[i] = try glue(b, v, 19, 1, field_slot(b, v.root), value)
+        elsif v.op == 78 and made.result_home <> 0 then
+            value: usize = try glue(b, v, 18, made.kind, made.result_home, 0)
+            _ = try glue(b, v, lowering.store, 1, made.result, value)
+            b.ids[i] = try glue(b, v, 78, 1, 0, value)
+        else
+            first: usize = t.used[4]
+            mut j: usize = 0
+            while j < v.count do
+                try push_arg(t, b.ids[b.old.operands[v.start + j] - 1])
+                inc j
+            end while
+            b.ids[i] = try append_code(b, v, first)
+        end if
+        inc i
+    end while
+end rebuild

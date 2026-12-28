@@ -1,0 +1,165 @@
+--  Rebuild the runs of a verified unit after editing its edges and
+--  operands. Additions name an absolute, one-based insertion point.
+--  Within an item they have ids following its original values, in
+--  insertion order. Only earlier definitions may be used.
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+public addition: type = struct
+    before: usize
+    code: lowering.instruction
+    left: usize
+    right: usize
+end addition
+
+public invalid_rewrite: atom
+
+mapped: (ids: []usize, old: usize) -> (now: usize) ! invalid_rewrite =
+    fail invalid_rewrite when old == 0 or old > lenof ids or ids[old - 1] == 0
+    now = ids[old - 1]
+end mapped
+
+--  Leave the source untouched on short scratch. Opening a gap at the
+--  front lets the writer catch up to the reader but never pass it.
+--  Without additions no gap or extra code storage is needed.
+public rewrite: (t: lowering.table, keep: []usize, additions: []addition, nodes: []mut node, ids: []mut usize) -> none ! syntax.no_room | invalid_rewrite =
+    fail invalid_rewrite when lenof keep <> t.used[3]
+    gap: usize = lenof additions
+    fail syntax.no_room when gap > lenof t.values - t.used[3]
+    mut args: usize = 0
+    mut i: usize = 0
+    mut cursor: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        start: usize = cursor
+        while cursor < gap and additions[cursor].before <= r.value_base + r.values do
+            a: addition = additions[cursor]
+            fail invalid_rewrite when a.before <= r.value_base or (cursor <> 0 and a.before < additions[cursor - 1].before)
+            fail invalid_rewrite when a.code.count > 2 or a.code.op >= lowering.jump or a.code.op == 68
+            fail syntax.no_room when a.code.count > lenof t.operands - t.used[4] - args
+            args = args + a.code.count
+            inc cursor
+        end while
+        fail syntax.no_room when r.blocks > lenof nodes or r.values + (cursor - start) > lenof ids
+        inc i
+    end while
+    fail invalid_rewrite when cursor <> gap
+    if gap <> 0 then
+        i = t.used[3]
+        while i <> 0 do
+            dec i
+            t.values[i + gap] = t.values[i]
+        end while
+        i = t.used[4]
+        while i <> 0 do
+            dec i
+            t.operands[i + args] = t.operands[i]
+        end while
+    end if
+    mut blocks: usize = 0
+    mut values: usize = 0
+    mut operands: usize = 0
+    mut assembly: usize = 0
+    cursor = 0
+    i = 0
+    while i < t.used[0] do
+        mut r: lowering.item = t.items[i]
+        mut made: lowering.item = r
+        made.block_base = blocks
+        made.value_base = values
+        made.blocks = 0
+        made.values = 0
+        r.value_base = r.value_base + gap
+        try traverse(t, r, nodes, false)
+        mut j: usize = 0
+        while j < r.blocks do
+            if nodes[j].order <> 0 then
+                inc made.blocks
+                nodes[j].order = made.blocks
+                t.blocks[blocks] = t.blocks[r.block_base + j]
+                t.blocks[blocks].count = 0
+                inc blocks
+            end if
+            inc j
+        end while
+        start: usize = cursor
+        mut limit: usize = r.values
+        while start + (limit - r.values) < gap and additions[start + (limit - r.values)].before <= r.value_base - gap + r.values do
+            inc limit
+        end while
+        j = 0
+        while j < limit do
+            ids[j] = 0
+            inc j
+        end while
+        local: []mut usize = ids[0..<limit]
+        j = 0
+        while j < r.values do
+            pos: usize = r.value_base + j
+            old: lowering.instruction = t.values[pos]
+            b: usize = nodes[old.inside - 1].order
+            insert: bool = cursor < gap and additions[cursor].before == pos - gap + 1
+            if b == 0 or keep[pos - gap] == 0 then
+                fail invalid_rewrite when insert
+                inc j
+            else
+                mut v: lowering.instruction = old
+                mut id: usize = j
+                if insert then
+                    v = additions[cursor].code
+                    id = r.values + (cursor - start)
+                end if
+                v.start = operands
+                v.inside = b
+                mut k: usize = 0
+                while k < v.count do
+                    mut arg: usize = 0
+                    if not insert then
+                        arg = t.operands[old.start + args + k]
+                    elsif k == 0 then
+                        arg = additions[cursor].left
+                    else
+                        arg = additions[cursor].right
+                    end if
+                    t.operands[operands] = try mapped(local, arg)
+                    inc operands
+                    inc k
+                end while
+                if v.op == 68 then
+                    v.extra = assembly
+                    k = 0
+                    while k < v.assembly_count do
+                        t.assembly_parts[assembly] = t.assembly_parts[old.extra + k]
+                        inc assembly
+                        inc k
+                    end while
+                elsif v.op == lowering.jump or v.op == lowering.branch then
+                    v.payload = u128(nodes[usize(v.payload) - 1].order)
+                    if v.op == lowering.branch then
+                        v.extra = nodes[v.extra - 1].order
+                    end if
+                end if
+                inc made.values
+                local[id] = made.values
+                part: usize = made.block_base + b - 1
+                if t.blocks[part].count == 0 then
+                    t.blocks[part].start = made.values
+                end if
+                t.blocks[part].count = t.blocks[part].count + 1
+                t.values[values] = v
+                inc values
+                if insert then
+                    inc cursor
+                else
+                    inc j
+                end if
+            end if
+        end while
+        t.items[i] = made
+        inc i
+    end while
+    t.used[2] = blocks
+    t.used[3] = values
+    t.used[4] = operands
+    t.used[25] = assembly
+end rewrite

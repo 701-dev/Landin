@@ -50,7 +50,7 @@ references: (t: lowering.table, r: lowering.item, w: workspace) -> (used: usize)
     mut i: usize = 0
     while i < r.parameters do
         inc i
-        used = try note(w, used, i, 1, 0, false)
+        used = try note(w, used, lowering.parameter(t, r, i), 1, 0, false)
     end while
     mut pos: usize = 0
     mut b: usize = 0

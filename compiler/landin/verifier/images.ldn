@@ -684,9 +684,14 @@ frame: (w: checking.table, t: lowering.table, r: lowering.item, key: usize) -> (
         inc count
     end if
     return when count > r.parameters
+    mut skip: usize = 0
+    if r.result_home <> 0 then
+        skip = 1
+        return when t.slots[r.slot_base].declaration <> 0 or t.slots[r.slot_base].kind <> 16
+    end if
     mut i: usize = 0
     while i < count do
-        s: lowering.slot = t.slots[r.slot_base + i]
+        s: lowering.slot = t.slots[r.slot_base + skip + i]
         return when s.kind <> 16 or s.shape <> 0 or s.address <> 0
         inc i
     end while
@@ -697,7 +702,8 @@ frame: (w: checking.table, t: lowering.table, r: lowering.item, key: usize) -> (
         if p.kind == syntax.k_parameter then
             return when count >= r.parameters
             if r.via == 0 then
-                s: lowering.slot = t.slots[r.slot_base + count]
+                s: lowering.slot = t.slots[r.slot_base + skip + count]
+                return when s.convention <> p.convention
                 return when s.shape <> w.rows[part].identity or s.declaration <> w.meanings[part - 1].declared
                 return when (s.address <> 0) <> (p.convention == 1)
             end if
@@ -744,9 +750,21 @@ metadata: (w: checking.table, t: lowering.table, r: lowering.item, id: usize) ->
             return when r.kind <> 3
         elsif bundle then
             return when r.kind <> checking.nominal
+        elsif r.result_home <> 0 then
+            return when not images_shape(w, r.shape) or r.kind <> lowering.transported(t, r.shape)
+            home: lowering.slot = t.slots[r.slot_base + r.result_home - 1]
+            return when home.shape <> r.shape or home.carrier <> r.result
         elsif not images_shape(w, r.shape) or r.kind <> lowering.sh_carrier(w.rows[r.shape].kind) then
             return
         end if
+    end if
+    mut last: usize = r.parameters
+    if r.result_home <> 0 then
+        inc last
+    end if
+    mut previous: usize = last
+    if r.result <> 0 then
+        inc previous
     end if
     mut i: usize = 0
     while i < r.slots do
@@ -754,6 +772,18 @@ metadata: (w: checking.table, t: lowering.table, r: lowering.item, id: usize) ->
         result_bundle: bool = bundle and i + 1 == r.result
         return when result_bundle and s.shape <> r.shape
         return when not images_slot(w, s, result_bundle)
+        mut kind: usize = 0
+        if r.datum == 0 and r.c_abi == 0 and s.kind == checking.nominal and s.convention == 0 and (i < last or (i == last and r.result <> 0 and r.faults == 0)) then
+            kind = lowering.transported(t, s.shape)
+        end if
+        return when (kind == 0) <> (s.carrier == 0)
+        if s.carrier <> 0 then
+            return when s.carrier <= previous or (i == last and r.result_home == 0)
+            previous = s.carrier
+            scalar: lowering.slot = t.slots[r.slot_base + s.carrier - 1]
+            return when scalar.kind <> kind or scalar.shape <> 0 or scalar.declaration <> 0 or scalar.address <> 0 or scalar.signature <> 0
+            return when scalar.source <> s.source or scalar.first <> s.first or scalar.limit <> s.limit
+        end if
         inc i
     end while
     ok = true

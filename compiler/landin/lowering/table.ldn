@@ -23,6 +23,7 @@ public item: type = struct
     repeated: usize
     kind: usize
     parameters: usize
+    result_home: usize
     result: usize
     diverges: usize
     slot_base: usize
@@ -65,6 +66,9 @@ public slot: type = struct
     signature: usize
     vector: usize
     packed_field: usize
+    carrier: usize
+    convention: usize
+    piece: usize
 end slot
 
 public block: type = struct
@@ -107,6 +111,7 @@ end instruction
 
 public table: type = struct
     items: []mut item
+    carriers: []mut usize
     text_work: []mut u8
     images: []mut checking.value
     descriptors: []mut image_part
