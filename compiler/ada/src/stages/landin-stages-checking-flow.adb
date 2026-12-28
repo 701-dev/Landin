@@ -97,21 +97,6 @@ package body Landin.Stages.Checking.Flow is
       return Natural (Left.Length) < Natural (Right.Length);
    end "<";
 
-   function Prefix (Parent, Child : Field_Path) return Boolean;
-
-   function Prefix (Parent, Child : Field_Path) return Boolean is
-   begin
-      if Parent.Length > Child.Length then
-         return False;
-      end if;
-      for Step in 1 .. Natural (Parent.Length) loop
-         if Parent (Step) /= Child (Step) then
-            return False;
-         end if;
-      end loop;
-      return True;
-   end Prefix;
-
    function Last (Path : Field_Path) return Field_Number
    is (Path (Positive (Path.Length)));
 
