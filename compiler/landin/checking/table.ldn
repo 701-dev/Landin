@@ -49,6 +49,8 @@ public row: type = struct
     skip_right: usize
     recursive: usize
     counting: usize
+    count_kind: usize
+    past_narrow: usize
     active: usize
     visited: usize
     invalid: usize

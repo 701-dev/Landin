@@ -104,10 +104,31 @@ end q
 n: usize = offsetof q.g
 """)
 
+    for name, expr in (("wide", "k + 1"), ("small", "k - k + 1"),
+                       ("right", "(18446744073709551615 + 1) - k")):
+        yield "forward-count-" + name, host(f"""q: type = struct
+    f: [j]u8
+    g: u8
+end q
+j := {expr}
+k: u128 = 18446744073709551616
+n: usize = offsetof q.g
+""")
+    for name, value in (("length", "lenof x"), ("index", "x[0]"),
+                        ("sum", "lenof x + 1"), ("chain", "y\ny := lenof x")):
+        binding = "j := " + value
+        array = "x: [j]u8 = zeroed"
+        yield "count-cycle-" + name, host(f"{binding}\n{array}\n")
+        yield "count-back-" + name, host(f"{array}\n{binding}\n")
+
     for name, expr in (("named", "k"), ("quotient", "k / 2")):
         yield "narrow-bound-" + name, host(
             f"k: u128 = 18446744073709551616\nj: u64 = {expr}\nq: type = [j]u8\n")
     yield "measured-count", host("j := sizeof i32\nq: type = [j]u8\n")
+    yield "invalid-count-type", host("k: u128 = 4\nj := sizeof k\nq: type = [j]u8\n")
+    yield "failed-count-size", host("j := sizeof [1 / 0]u8\nx: [j]u8 = zeroed\n")
+    yield "negative-wide-count", host("k: u128 = 18446744073709551616\nj := 2 - k\nq: type = [j]u8\n")
+    yield "both-count-operands", host("k: u128 = 18446744073709551616\nj := k + 1\nq: type = [j - k]u8\n")
     yield "literal-count", host("j := 4\nq: type = [j]u8\n")
 
     for name, body in (

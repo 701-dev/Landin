@@ -345,6 +345,11 @@ module_images: (w: table, rooted: bool) -> none ! syntax.no_room | unsupported =
                 end if
             end if
             if not foldable then
+                if r.identity == 0 and init <> 0 and w.rows[init].failed_operand <> 0 and (w.store.items[init - 1].kind == syntax.k_size_of or w.store.items[init - 1].kind == syntax.k_align_of) then
+                    --  An inferred binding with no type never enters
+                    --  the fold that normally checks these operands.
+                    try measured_operands(w, child(w, init, 1))
+                end if
                 r.folded = skipped
                 --  A rejected binary can still contain a scalar read.
                 --  Its operand failure and a dependency cycle have

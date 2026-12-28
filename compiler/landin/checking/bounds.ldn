@@ -7,16 +7,32 @@ not_fixed: usize = 8
 --  when the latter has already been folded. Keep its walk independent.
 --  A disallowed initializer makes the name at the use site non-fixed.
 fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> (v: value) ! syntax.no_room | unsupported =
+    v = try count_part(w, key, via, written, body)
+    return when via == 0 or v.kind <> integer
+    --  General inference here could read the very type whose
+    --  declaration needs this count. Record each initializer's
+    --  peak separately, even before a right operand gives its width.
+    mut context: row = w.rows[via]
+    if v.magnitude > narrow then
+        context.past_narrow = 1
+    end if
+    if context.count_kind == 0 then
+        context.count_kind = w.rows[key].count_kind
+        k: usize = w.store.items[key - 1].kind
+        if k == syntax.k_size_of or k == syntax.k_align_of then
+            context.count_kind = 16
+        end if
+    end if
+    w.rows[via] = context
+end fixed_bound
+
+count_part: (w: table, key: usize, via: usize, written: usize, body: usize) -> (v: value) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     k: usize = item.kind
     v = zeroed
     mut maximum: u128 = narrow
     if via <> 0 then
-        binding: usize = declared(w, w.meanings[via - 1].bound)
-        kind: usize = w.rows[w.rows[binding].identity].kind
-        if kind == 10 or kind == 15 then
-            maximum = widest
-        end if
+        maximum = widest
     end if
     if k == syntax.k_integer_literal then
         if via == 0 then
@@ -74,15 +90,27 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
                 end if
                 return
             end if
-            id: usize = try binding_type(w, binding)
-            return when id == 0
-            kind: usize = w.rows[id].kind
-            if kind >= 6 and kind <= 17 then
+            mut use_site: row = w.rows[key]
+            use_site.count_kind = 0
+            use_site.past_narrow = 0
+            if child(w, binding, 1) <> 0 then
+                id: usize = try describe(w, binding)
+                return when id == 0
+                use_site.count_kind = w.rows[id].kind
+            end if
+            if use_site.count_kind == 0 or (use_site.count_kind >= 6 and use_site.count_kind <= 17) then
+                w.rows[key] = use_site
                 mut r: row = w.rows[binding]
                 r.counting = 1
                 w.rows[binding] = r
                 v = try fixed_bound(w, child(w, binding, 2), key, written, body)
-                if v.kind == integer and v.magnitude > narrow and (not fits(v, kind, usize(w.rows[id].size) * 8) or (via <> 0 and v.magnitude > maximum)) then
+                use_site = w.rows[key]
+                if use_site.count_kind == 0 then
+                    use_site.count_kind = 13
+                    w.rows[key] = use_site
+                end if
+                kind: usize = use_site.count_kind
+                if v.kind == integer and use_site.past_narrow <> 0 and ((kind <> 10 and kind <> 15) or not fits(v, kind, 128)) then
                     v = zeroed
                 end if
                 --  Fixed expressions have a 64-bit magnitude at each
@@ -94,6 +122,7 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
                     try report(w, 305, key, 0, false, false)
                     v = zeroed
                 end if
+                r = w.rows[binding]
                 r.counting = 0
                 w.rows[binding] = r
                 return
@@ -129,9 +158,17 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
         v = boolean(false)
         return
     end if
+    --  The module checker owns the error for a nonconstant image.
+    if via <> 0 then
+        return when k == syntax.k_if_statement or k == syntax.k_bare_block
+        if k == syntax.k_call or k == syntax.k_labeled_application then
+            index: usize = w.meanings[child(w, key, 1) - 1].bound
+            return when index <> 0 and w.declarations[index - 1].sort <> 2
+        end if
+    end if
     if via == 0 then
         try report(w, 305, key, 0, false, false)
     else
         v.kind = not_fixed
     end if
-end fixed_bound
+end count_part
