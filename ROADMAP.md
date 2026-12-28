@@ -5663,7 +5663,7 @@ Production compilation still uses Ada.
 
 ### R37.312 — Inlining
 
-Status: planned
+Status: active
 Depends on: R37.311
 
 Port call selection, cloning, argument and result transport and inline
