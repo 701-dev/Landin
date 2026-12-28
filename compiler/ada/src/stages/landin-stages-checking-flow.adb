@@ -1599,10 +1599,9 @@ package body Landin.Stages.Checking.Flow is
                   end;
 
                when Syn.Element_Index =>
-                  --  A slice index follows a descriptor into other storage.
-                  exit when Landin.Checking.Type_Of
-                    (Types.all, Of_Tree, Syn.Target_Of (Of_Tree, Part))
-                      /= Ty.Fixed_Array;
+                  --  Sink admissibility is checked separately. Even an
+                  --  invalid slice argument can have an identifiable
+                  --  path for a subsequent read during error recovery.
                   declare
                      Position : Ty.Magnitude;
                   begin

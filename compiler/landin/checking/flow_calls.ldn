@@ -13,7 +13,9 @@ call_signature: (w: table, call: usize) -> (routine: usize) =
     end while
 end call_signature
 
-sink_path: (w: table, part: usize) -> (ok: bool) =
+--  A literal index can name a path for recovery even when the
+--  indexed object is a slice and the sink argument is invalid.
+indexed_path: (w: table, part: usize, owned: bool) -> (ok: bool) =
     ok = false
     root: usize = place_root(w, part)
     return when root == 0
@@ -23,11 +25,16 @@ sink_path: (w: table, part: usize) -> (ok: bool) =
     mut i: usize = part
     while path_parent(w, i) <> 0 do
         if w.store.items[i - 1].kind == syntax.k_element_index then
+            return when owned and w.rows[w.rows[path_parent(w, i)].typed].kind <> fixed_array
             return when w.store.items[child(w, i, 2) - 1].kind <> syntax.k_integer_literal
         end if
         i = path_parent(w, i)
     end while
     ok = true
+end indexed_path
+
+sink_path: (w: table, part: usize) -> (ok: bool) =
+    ok = indexed_path(w, part, true)
 end sink_path
 
 --  Evaluate in written order. Keep the captured origins by formal
@@ -129,7 +136,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     i = ordered
     while i > 1 do
         f: fact = w.facts[i]
-        if w.store.items[f.tag - 1].convention == 2 and sink_path(w, f.place) then
+        if w.store.items[f.tag - 1].convention == 2 and indexed_path(w, f.place, false) then
             try read_place(w, e, f.place)
             subject: usize = w.rows[place_root(w, f.place)].sink_subject
             if subject <> 0 then

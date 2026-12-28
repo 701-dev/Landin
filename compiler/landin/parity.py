@@ -134,6 +134,8 @@ def compare(reference, program, output, survey):
         status, expected = response(ada.stdout, view, True)
         if group == "controls" and name.startswith("sink-"):
             expected_codes = [302] if name[5:] in cases.REFUSED else []
+            if name.startswith("sink-slice-"):
+                expected_codes = [337, 302] if name == "sink-slice-same" else [337]
             codes = [int(line.split()[0]) for line in expected.splitlines()[1:]] if status == "refusal" else []
             if codes != expected_codes:
                 raise ValueError(f"{key}: expected {expected_codes}, got {codes}")
