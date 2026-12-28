@@ -692,12 +692,19 @@ a reference across `compiler.stack_switch`. The switch cases check
 the save and resume operands and the continuation. They do not
 switch a running stack.
 
-At `fd422ea75` the 491 groups gave 188 acceptances and 794 refusals
-with 990 reports across both widths. The flow answers agreed across
+At `0ec25b404` the 505 groups gave 198 acceptances and 812 refusals
+with 1,010 reports across both widths. The flow answers agreed across
 widths. Their digest in driver order was
-`96035fd4af90cbd5841e2f1ab76c88adba584c9518d3c8707ae5428695aac34c`.
+`e299f134d5845e2cd0a0ed58b3d4601795bc3504b5605b06876f9f4a418c5b47`.
 The groups include 261 negative and 54 runtime fixture sources.
 A runtime source here exercises checking only.
+
+Outside these groups there is a [known disagreement](../register/SR-5091.md).
+After a call consumes `a[0][0]`, Ada accepts a read of that element
+or a copy of `a[0]` without an intervening assignment. The Landin
+checker keeps the consumed path and gives L0302 for either read,
+as [1910] requires. The permanent groups cover restoration and a
+consumed row. They do not count the two disagreements as matches.
 
 The wider audit selects fixtures by diagnostic code or runtime
 fixture name. Repeat it after the flow command above. Run from

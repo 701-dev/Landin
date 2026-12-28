@@ -5463,14 +5463,13 @@ held arguments, switch points, recovery and escapes against Ada.
 
 Done: The [flow comparison](roadmap/inputs/semantics.md#flow-origins-and-escape-checks)
 checks assignment, cleanup, effects, reference permissions and
-escapes against Ada in 491 groups at both widths. The Landin checker
-joins labelled breaks, follows failure out of a diverging call and
-tracks each destructured result and lent literal. An arm that
-propagates failure owes no value. A recovered arm can owe one.
-Computed writes and writes below an element cannot initialize
-an entire array. Named results keep their write
-permission through views. A failed instance leaves no body to check.
-SR-5090 records the inputs the reader still declines.
+escapes against Ada in 505 groups at both widths. The Landin checker
+joins labelled breaks, follows nested control and recovery arms,
+and tracks each destructured result and lent literal. A computed
+index cannot establish a whole array. Named results keep their
+write permission through views. A failed instance leaves no body
+to check. SR-5090 records the inputs the reader still declines.
+SR-5091 records Ada accepting a read after a nested element was sunk.
 
 ### R37.27 — IR construction and scalar lowering
 
@@ -5510,6 +5509,7 @@ in the resolution audit so an undeclared conformance family head
 cannot pass silently. Take SR-5021 in the typing audit for tied
 diagnostics and the aggregate and slice cases. Take SR-5090 in the
 origin and escape audit for the inputs the checker could not compare.
+Take SR-5091 in the sink-path comparison for nested array elements.
 
 Exit evidence: compare accepted and rejected programs, diagnostics and
 verified IR behaviour across target widths. Rejected IR stays rejected.
