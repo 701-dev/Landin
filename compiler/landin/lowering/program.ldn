@@ -49,12 +49,17 @@ end routine
 datum: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
     open(b, try fresh(b, key, 1))
     init: usize = checking.child(b.w, key, 2)
-    fail unsupported when init == 0
-    if b.code.items[b.id - 1].kind == 20 then
+    kind: usize = b.code.items[b.id - 1].kind
+    if kind == 20 then
         --  Boolean images are static even for logical operators.
         _ = try put(b, key, leave, no_type, 0, [])
     else
-        value: usize = try expression(b, init, 1)
+        mut value: usize = 0
+        if init == 0 or b.w.store.items[init - 1].kind == syntax.k_zeroed_literal then
+            value = try put(b, key, number, kind, 0, [])
+        else
+            value = try expression(b, init, 1)
+        end if
         _ = try put(b, key, leave, no_type, 0, [value])
     end if
 end datum
@@ -71,10 +76,11 @@ enter: (w: checking.table, t: table, decl: usize, key: usize) -> none ! syntax.n
     row.limit = n.limit
     if n.kind == syntax.k_binding then
         row.datum = 1
-        row.negative = w.rows[key].negative
-        row.image = w.rows[key].magnitude
         row.kind = w.rows[w.rows[key].identity].kind
         try scalar(row.kind)
+        if row.kind == 20 then
+            row.bool_image = usize(w.rows[key].magnitude)
+        end if
     else
         fail unsupported when checking.child(w, key, 2) <> 0
         row.parameters = n.slots - 3

@@ -42,6 +42,7 @@ show_unit: (t: lowering.table) -> none ! bad_input =
         number(r.parameters)
         number(r.result)
         number(r.diverges)
+        number(r.bool_image)
         location(r.source, r.first, r.limit)
         mut j: usize = 0
         while j < r.slots do
@@ -70,17 +71,6 @@ show_unit: (t: lowering.table) -> none ! bad_input =
             show_instruction(t, v)
             inc j
         end while
-        inc i
-    end while
-    i = 0
-    while i < t.used[lowering.entries] do
-        d: lowering.item = t.items[i]
-        if d.datum <> 0 then
-            number(d.declaration)
-            number(d.negative)
-            wide_number(d.image)
-            _ = putchar(10)
-        end if
         inc i
     end while
 end show_unit

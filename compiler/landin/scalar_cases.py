@@ -87,6 +87,13 @@ pair: (a: i32, b: i32) -> (r: i32) = a * 10 + b end pair
 base: i32 = 2 * 7
 public main: () -> (code: i32) = if ready then base else 2 end if end main
 """, 14
+    yield "implicit", """mut n: i32
+mut ready: bool
+public main: () -> (code: i32) = if ready then 5 else n end if end main
+""", 0
+    yield "explicit", """n: i32 = zeroed
+public main: () -> (code: i32) = n + 4 end main
+""", 4
     yield "void", """mut x: i32 = 2
 public main: () -> (code: i32) = bump()
 x end main
@@ -118,6 +125,9 @@ end f
     if x < -1.5 then -x else x * 0.125 + 3.25 end if
 end f
 """)
+    yield "float-data", host("x: f32 = 1.5\nf: () -> (r: f32) = x end f\n")
+    yield "rooted", host("import lib as l\npublic main: () -> (code: i32) = l.read() end main\n", {
+        "root/lib/read.ldn": "unused: i32 = 8\npublic read: () -> (r: i32) = 5 end read\n"})
     yield "cross", host("import lib as l\nf: () -> (r: i32) = l.read() end f\n", {
         "root/lib/read.ldn": "public read: () -> (r: i32) = 5 end read\n"})
     yield "siblings", host("f: () -> (r: usize) = g() end f\n", {
@@ -174,15 +184,13 @@ def execute(records, width, source):
     main = None
     for line in records.splitlines():
         row = list(map(int, line.split()))
-        if len(row) == 3:
-            decl, negative, image = row
-            data[symbols[decl]] = -image if negative else image
-        elif row[0] == 1:
-            _, decl, datum, kind, arity, result, diverges, file, first, limit = row
-            item = len(symbols) + 1
+        if row[0] == 1:
+            _, decl, datum, kind, arity, result, diverges, image, file, first, limit = row
             if decl in symbols or decl <= max(symbols, default=0):
                 raise ValueError("unstable definition order")
             symbols[decl] = item
+            if datum:
+                data[item] = image if kind == 20 else None
             if b"public main:" in source[first:limit]:
                 main = item
             blocks = {}
@@ -232,6 +240,8 @@ def execute(records, width, source):
                 elif op == 1:
                     answer, = args
                 elif op in (3, 16):
+                    if op == 16 and data[args[0]] is None:
+                        data[args[0]] = invoke(args[0], [])
                     answer = (slots if op == 3 else data)[args[0]]
                 elif op == 30:
                     answer = sizes[args[0]] // 8
@@ -300,6 +310,13 @@ def compare(refine, reference, programs, output, host, frame, run):
             result = execute(actual[len(ada):], width, text.encode())
             status = native(refine, path, width)
             signal_or_code = -signal.SIGILL if isinstance(expected, str) else expected
+            if width == 64 and isinstance(expected, str):
+                start = text.index(expected)
+                line = text.count("\n", 0, start) + 1
+                column = start - text.rfind("\n", 0, start)
+                prefix = f"{path.name}:{line}:{column}: trap: "
+                if not path.with_suffix(".stderr").read_text().startswith(prefix):
+                    raise ValueError(f"{key}: expected trap at {prefix}")
             if result != expected or status != signal_or_code:
                 raise ValueError(f"{key}: IR {result!r}, machine {status}, expected {expected!r}")
             executions += 1

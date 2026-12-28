@@ -599,6 +599,8 @@ procedure Reference is
                Number (Boolean'Pos
                  (U.Kind_Of (Id) in I.Routine and then
                   U.Signature_Never_Returns (U.Signature_Of (Id))));
+               Number (if U.Has_Bool_Image (Id)
+                       then Natural (U.Bool_Image (Id)) else 0);
                Site (U.Origin_Of (Id));
                for K in 1 .. U.Slot_Count (Id) loop
                   declare
@@ -660,7 +662,6 @@ procedure Reference is
                end loop;
             end;
          end loop;
-         P.Show_Constants (Work, Put'Access);
       end Scalar_Code;
 
       procedure Wide (N : Landin.Targets.Byte_Count);

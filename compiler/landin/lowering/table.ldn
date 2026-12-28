@@ -15,8 +15,7 @@ end origin
 public item: type = struct
     declaration: usize
     datum: usize
-    negative: usize
-    image: u128
+    bool_image: usize
     kind: usize
     parameters: usize
     result: usize
