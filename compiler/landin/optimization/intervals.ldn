@@ -1,0 +1,168 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Entry is position zero. Instructions are numbered in block order.
+--  An empty interval has first > last. A nonzero exhausted flag marks
+--  the conservative whole-routine interval chosen at the work limit.
+public interval: type = struct
+    first: usize
+    last: usize
+    exhausted: usize
+    head: usize
+end interval
+
+public mention: type = struct
+    block: usize
+    reads: bool
+    link: usize
+end mention
+
+public workspace: type = struct
+    nodes: []mut node
+    spans: []mut interval
+    uses: []mut mention
+end workspace
+
+--  Link only the first mention of a slot in each block. All mentions
+--  still extend its interval, including writes that kill an old value.
+note: (w: workspace, used: usize, slot: usize, b: usize, pos: usize, reads: bool) -> (count: usize) ! syntax.no_room =
+    count = used
+    return when slot == 0
+    i: usize = slot - 1
+    head: usize = w.spans[i].head
+    if head == 0 then
+        w.spans[i].first = pos
+    end if
+    w.spans[i].last = pos
+    if head == 0 or w.uses[head - 1].block <> b then
+        fail syntax.no_room when used >= lenof w.uses
+        w.uses[used].block = b
+        w.uses[used].reads = reads
+        w.uses[used].link = head
+        inc count
+        w.spans[i].head = count
+    end if
+end note
+
+references: (t: lowering.table, r: lowering.item, w: workspace) -> (used: usize) ! syntax.no_room =
+    used = 0
+    mut i: usize = 0
+    while i < r.parameters do
+        inc i
+        used = try note(w, used, i, 1, 0, false)
+    end while
+    mut pos: usize = 0
+    mut b: usize = 0
+    while b < r.blocks do
+        part: lowering.block = t.blocks[r.block_base + b]
+        inc b
+        i = 0
+        while i < part.count do
+            v: lowering.instruction = t.values[r.value_base + part.start - 1 + i]
+            op: usize = v.op
+            inc pos
+            if op == lowering.load or op == lowering.store then
+                used = try note(w, used, usize(v.payload), b, pos, op == lowering.load)
+            elsif op == 5 or op == 6 or (op >= 18 and op <= 29) then
+                --  Module data has no frame slot. A runtime address
+                --  reads the slot carrying it, even on a write.
+                if (op == 22 or op == 23) and v.from_mode <> 0 then
+                    used = try note(w, used, v.from_root, b, pos, true)
+                end if
+                if v.mode <> 0 then
+                    used = try note(w, used, v.root, b, pos, true)
+                end if
+            elsif op == lowering.call or op == 67 then
+                used = try note(w, used, v.extra, b, pos, true)
+            elsif op == 68 then
+                mut j: usize = 0
+                while j < v.assembly_count do
+                    used = try note(w, used, t.assembly_parts[v.extra + j].output, b, pos, false)
+                    inc j
+                end while
+            elsif op == 78 then
+                used = try note(w, used, r.result, b, pos, true)
+                if (r.kind == checking.nominal or r.kind == checking.fixed_array) and r.parameters <> 0 then
+                    used = try note(w, used, 1, b, pos, true)
+                end if
+            end if
+            inc i
+        end while
+    end while
+end references
+
+--  Walk backwards from reads before the first write. Each block that
+--  mentions the slot either kills the incoming value or already starts
+--  its own walk. Charge every predecessor to the same routine budget.
+extend_span: (r: lowering.item, w: workspace, slot: usize, budget: usize) -> (left: usize) =
+    left = budget
+    i: usize = slot - 1
+    mut cursor: usize = w.spans[i].head
+    mut pending: usize = 0
+    while cursor <> 0 do
+        m: mention = w.uses[cursor - 1]
+        w.nodes[m.block - 1].mentions = slot
+        if m.reads then
+            w.nodes[m.block - 1].entered = slot
+            w.nodes[pending].pending = m.block
+            inc pending
+        end if
+        cursor = m.link
+    end while
+    while pending <> 0 do
+        dec pending
+        b: usize = w.nodes[pending].pending
+        if b == 1 then
+            w.spans[i].first = 0
+        elsif w.nodes[b - 2].closing + 1 < w.spans[i].first then
+            w.spans[i].first = w.nodes[b - 2].closing + 1
+        end if
+        mut edge: usize = w.nodes[b - 1].incoming
+        while edge <> 0 do
+            if left == 0 then
+                w.spans[i].first = 0
+                w.spans[i].last = r.values
+                w.spans[i].exhausted = 1
+                return
+            end if
+            dec left
+            p: usize = source(edge)
+            close: usize = w.nodes[p - 1].closing
+            if close < w.spans[i].first then
+                w.spans[i].first = close
+            end if
+            if close > w.spans[i].last then
+                w.spans[i].last = close
+            end if
+            if w.nodes[p - 1].mentions <> slot and w.nodes[p - 1].entered <> slot then
+                w.nodes[p - 1].entered = slot
+                w.nodes[pending].pending = p
+                inc pending
+            end if
+            edge = previous(w.nodes, edge)
+        end while
+    end while
+end extend_span
+
+--  Caller supplies a node per block, a span per slot and a mention
+--  per distinct (block, slot) pair, including parameters at entry.
+public analyze: (t: lowering.table, r: lowering.item, w: workspace) -> (used: usize) ! syntax.no_room =
+    fail syntax.no_room when r.slots > lenof w.spans
+    try graph(t, r, w.nodes)
+    empty: interval = (first: 1, last: 0, exhausted: 0, head: 0)
+    mut i: usize = 0
+    while i < r.slots do
+        w.spans[i] = empty
+        inc i
+    end while
+    used = 0
+    return when r.blocks == 0
+    used = try references(t, r, w)
+    mut budget: usize = 32 * (r.values + r.blocks + 1)
+    i = 0
+    while i < r.slots do
+        inc i
+        budget = extend_span(r, w, i, budget)
+    end while
+end analyze

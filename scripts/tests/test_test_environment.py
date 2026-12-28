@@ -24,7 +24,7 @@ class TestEnvironment(unittest.TestCase):
             scripts.mkdir()
             (root / "compiler/ada").mkdir(parents=True)
             for name in ("env.sh", "build_lock.py", "host_slots.py",
-                         "test.sh", "parallel-equivalence.sh"):
+                         "test.sh", "fixture-compiler.sh", "parallel-equivalence.sh"):
                 shutil.copy2(SCRIPTS / name, scripts / name)
             tools = root / "tools"
             tools.mkdir()
@@ -35,7 +35,10 @@ class TestEnvironment(unittest.TestCase):
             harness = root / "fake-tests"
             harness.write_text(
                 "#!" + sys.executable + "\n"
-                "import json, os, sys\n"
+                "import json, os, subprocess, sys\n"
+                "if os.environ.get('TEST_CANDIDATE'):\n"
+                "    driver = os.environ['LANDIN_REFINE']\n"
+                "    subprocess.run([driver, 'an argument'], check=True)\n"
                 f"with open({str(observations)!r}, 'a') as stream:\n"
                 "    stream.write(json.dumps(dict(kind='test', pid=os.getpid(), "
                 "tunables=os.environ.get('GLIBC_TUNABLES'), "
@@ -64,11 +67,22 @@ class TestEnvironment(unittest.TestCase):
             evidence = root / "evidence"
             if launcher == "parallel-equivalence.sh":
                 arguments = ("--suite=memory", "--output=" + str(evidence))
+            if launcher == "fixture-compiler.sh":
+                if arguments == ("--all",):
+                    (scripts / "assemble_targets.py").write_text(
+                        "def host_target(): return 'darwin-arm64'\n")
+                    (root / "compiler/tests").symlink_to(SCRIPTS.parent / "compiler/tests")
+                    (root / "compiler/ada/src").symlink_to(SCRIPTS.parent / "compiler/ada/src")
+                candidate = tools / "driver with ' quote"
+                candidate.write_text('#!/bin/sh\n[ "$1" = "an argument" ] && [ "$#" = 1 ]\n')
+                candidate.chmod(0o755)
+                env["TEST_CANDIDATE"] = "yes"
+                arguments = (str(candidate), *arguments)
             result = subprocess.run([str(scripts / launcher), *arguments],
                                     capture_output=True, text=True,
                                     timeout=HANG, env=env)
             result.observations = [json.loads(line) for line in
-                                   observations.read_text().splitlines()]
+                                   (observations.read_text().splitlines() if observations.exists() else [])]
             result.commands = ([path.read_text() for path in
                                 (evidence / "one-job.command",
                                  evidence / "many-jobs.command")]
@@ -135,6 +149,30 @@ class TestEnvironment(unittest.TestCase):
         self.assertEqual(second["arguments"], [])
         self.assertEqual(first["tunables"], "glibc.malloc.tcache_count=0")
         self.assertEqual(second["tunables"], first["tunables"])
+
+    def test_fixture_compiler_is_explicit_and_never_records(self):
+        for arguments in [(), ("--record",), ("--all", "--record-and-run"), ("--suite=memory",)]:
+            result = self.launch("fixture-compiler.sh", None, arguments=arguments)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.observations, [])
+        arguments = ("--fixture=runtime/a", "--fixture=abi/b")
+        result = self.launch("fixture-compiler.sh", None, arguments=arguments, status=23)
+        self.assertEqual(result.returncode, 23, result.stderr)
+        self.assertEqual(result.observations[-1]["arguments"], list(arguments))
+        self.assertEqual(result.observations[-1]["tunables"], "glibc.malloc.tcache_count=0")
+
+    def test_all_uses_native_unrecorded_negatives(self):
+        result = self.launch("fixture-compiler.sh", None, arguments=("--all",))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        choices = result.observations[-1]["arguments"]
+        self.assertIn("--fixture=negative/variant-match-duplicate", choices)
+        self.assertIn("--case=fixture execution/runtime fixtures execute", choices)
+        for choice in choices:
+            if choice.startswith("--fixture="):
+                directory = SCRIPTS.parent / "compiler/tests/fixtures" / choice.split("=", 1)[1]
+                meta = (directory / "fixture.meta").read_text()
+                self.assertNotIn("\nexpect:", meta)
+                self.assertRegex(meta, r"(?m)^targets: .*darwin-arm64")
 
     def test_test_launcher_preserves_arguments_and_exit_status(self):
         arguments = ("--case=memory/a gate sees small allocation lifetimes",

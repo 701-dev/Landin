@@ -122,6 +122,26 @@ The scripted source-debugger programs live in `debugging/` and run through
 metadata class has no directory; these sessions use debugger assertions
 rather than the harness's process-output fixture contract.
 
+## Choosing a compiler
+
+To check a separately built driver, give its executable path followed
+by one or more exact fixture names. Use `--all` for the native lane's
+recorded reports, positive emission, negative checks, runtime and ABI
+fixtures.
+
+```sh
+./scripts/fixture-compiler.sh /path/to/refine --fixture=negative/variant-match-duplicate
+./scripts/fixture-compiler.sh /path/to/refine --all
+```
+
+The launcher builds the Ada harness and gives it a private directory
+for temporary outputs. It invokes the selected executable in place
+so the driver can find its installed library. The harness still says
+`FILTERED` with `--all` because internal suites and other lanes run
+separately. The launcher accepts no recording options. Run the same
+selectors with the reference executable to compare verdicts. Ordinary
+`dev-test.sh` runs continue to select the checkout's Ada build.
+
 ## Focused developer runs
 
 The harness can select suites, cases and fixtures by exact name. The developer wrapper combines that with checksum-based minimum

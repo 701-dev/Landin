@@ -1160,7 +1160,9 @@ public read: () -> (r: i32) ! bad = fail bad end read
 """}), True
 
 
-def compare(reference, programs, output, host, frame, run):
+def compare(reference, programs, output, host, frame, run, analysis=False):
+    stage = "liveness" if analysis else "lowering"
+    tag64 = 65518 if analysis else 65520
     groups = [(name, host(source), negative) for name, source, negative in cases()]
     groups.extend(projects(host))
     if len({name for name, *_ in groups}) != len(groups):
@@ -1168,7 +1170,7 @@ def compare(reference, programs, output, host, frame, run):
 
     def check(request):
         name, source, negative, width, tag = request
-        key = f"lowering-{name}-{width}"
+        key = f"{stage}-{name}-{width}"
         data = tag.to_bytes(2, "big") + frame(source)
         (output / f"{key}.in").write_bytes(data)
         ada = run([reference], output / f"{key}.ada", data)
@@ -1192,7 +1194,7 @@ def compare(reference, programs, output, host, frame, run):
     # Every request has its own files. Consume results in source order.
     requests = [(name, source, negative, width, tag)
                 for name, source, negative in groups
-                for width, tag in ((64, 65520), (32, 65519))]
+                for width, tag in ((64, tag64), (32, tag64 - 1))]
     digest = hashlib.sha256()
     refusals = differences = 0
     with ThreadPoolExecutor(max_workers=6) as pool:
@@ -1203,6 +1205,6 @@ def compare(reference, programs, output, host, frame, run):
                 differences += previous != ada
             else:
                 previous = ada
-    print("lowering", len(groups), "groups", len(requests) - refusals, "units",
+    print(stage, len(groups), "groups", len(requests) - refusals, "units",
           refusals, "refusals", differences, "target differences",
           digest.hexdigest(), flush=True)

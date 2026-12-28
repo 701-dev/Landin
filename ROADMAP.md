@@ -77,7 +77,7 @@ completes); each may run beside anything and is never the next
 item.
 
 ```text
-Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.40, R38, R39, R40, R41
+Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.32, R37.33, R37.34, R37.35, R37.36, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
 Continuous: R16.87 onward, R22.110 onward, R29.50 onward, R32.20 onward
 ```
 
@@ -3006,8 +3006,8 @@ provisioned key. Under Q-1510 the RFC 4231 test key was burned into
 `BLOCK_KEY5` of the rig's ESP32-S3, C3 and C5 after a `--virt` dry run.
 Their dedicated HMAC engines matched the RFC tag and software through
 slot 5, and refused slot 0. The run stays outside the board gate,
-because other rigs lack the key. R37.20 settled `SR-4644`. SR-4645 waits
-for R37.30. Candidate gate run 51577887338 passed.
+because other rigs lack the key. R37.20 settled `SR-4644`. R37.30 settled
+`SR-4645`. Candidate gate run 51577887338 passed.
 
 ### R29.160 — Curve25519 in wider limbs
 
@@ -5178,7 +5178,7 @@ alone cannot authorize replacing the compiler.
 
 ## R37 — Self-host the production compiler
 
-Build one complete Landin compiler alongside Ada. R37.10 through R37.30
+Build one complete Landin compiler alongside Ada. R37.10 through R37.39
 are milestones in that separate build. No Landin stage enters the Ada
 driver. Until the maintainer approves R37.40, Ada owns source handling,
 scanning, parsing, syntax and diagnostics, resolution, typing, origins,
@@ -5722,30 +5722,154 @@ gate run `52350616175`.
 
 ### R37.30 — Native backends, tools and test infrastructure
 
-Status: planned
+Status: complete
 Depends on: R37.29
 
-Port optimization, all emitters, linking, the driver, project and editor
-commands. Preserve each supported host and target, including WebAssembly,
-debuggers and board tests. Take SR-4645, an ESP board left in download
-mode that the SRAM helper runs instead of refusing. Make the independent fixture suite runnable
-against either compiler. Account for Ada-only internal tests, fake host
-cases and IR oracles before retiring any tests. Compare process cancellation,
-file publication and child environments. Carry the performance baselines.
-Build opt-in pass-decision and bailout reporting (`--notes` or build-report
-entries naming the routine, site, decision, reason and metric/limit by
-symbol name, together with `SR-3050`'s per-slot/value locations, live
-intervals and placement rules) and keep emitted code independent of
-hash-table order.
+Start the backend port at control flow, loop depth and slot liveness.
+Take `SR-4645`, an ESP in ROM download mode that the SRAM helper tries
+to run. Make the independent fixture suite runnable against either
+driver. Split the remaining port at measured comparison boundaries.
+
+Exit evidence: compare graph edges, loop depths and intervals against
+Ada on both widths. Exercise the work limit and exhausted storage.
+Demonstrate a failing fixture comparison and return to Ada. Check the
+ESP refusal before loading and exclude stale trap counts on timeout.
+
+Done: The [backend comparison](roadmap/inputs/backends.md) matched Ada
+on 604 units and 34 refusals. The translator now handles indexed field
+writes and Boolean fields in record arrays. A private launcher isolates
+fixture outputs from the chosen compiler's installation. It caught an
+injected failure and passed again with Ada. The ESP helper checks the
+halted PC and trap base before cleanup and reads trap counts only at
+the expected stop, settling `SR-4645`. Under Q-1688's default, R37.31
+through R37.39 carry the remaining comparisons. Ada remains in use.
+
+### R37.31 — Optimization and pass decisions
+
+Status: planned
+Depends on: R37.30
+
+Port the remaining analyses, rewrites and optimization pipeline. Keep
+the verifier at the pass boundaries. Add opt-in pass and bailout
+reporting through `--notes` or build reports. Name each routine and
+site, the decision and reason, and the metric and limit by symbol name.
+Split further at measured pass boundaries when needed.
+
+Exit evidence: compare optimized IR and behaviour against Ada across
+profiles, including traps, origins, inlining, specialization, vectors
+and exhausted budgets. Compare decisions, deterministic symbol order
+and output with reporting on and off. Carry the performance baselines.
+
+### R37.32 — Hosted x86-64 and arm64 emission
+
+Status: planned
+Depends on: R37.31
+
+Port both emitters and the shared ABI, placement and debug machinery
+they use. Take SR-3050's allocation reports. Include slot and value
+locations, live intervals and the rule that selected each location.
+
+Exit evidence: compare assembly, relocations, unwind and debug data,
+ABI peers and execution across supported systems and processor levels.
+Exercise placement reports and spills. Vary hash order independently
+of instruction order. Compare size, stack and timing baselines.
+
+### R37.33 — RISC-V and Cortex-M emission
+
+Status: planned
+Depends on: R37.32
+
+Port hosted RV64, RV32 and Cortex-M emission, firmware startup,
+placement and debug support. Preserve the supported processor levels
+and device descriptions.
+
+Exit evidence: compare ABI, traps, linked images, maps, size and stack
+limits with Ada. Run RV64, RV32 and Cortex-M emulator workloads, GDB,
+and the affected boards in boot and SRAM modes.
+
+### R37.34 — Xtensa and ESP images
+
+Status: planned
+Depends on: R37.33
+
+Port Xtensa emission and ESP image construction. Preserve application
+images, startup, interrupt handlers, warm loading and debug information.
+
+Exit evidence: compare Xtensa assembly, image bytes, symbols, stack and
+size limits with Ada. Run both Xtensa emulator lanes and compare boot,
+warm and timing behaviour on the ESP boards, including ROM refusal.
+
+### R37.35 — WebAssembly emission and execution
+
+Status: planned
+Depends on: R37.34
+
+Port WebAssembly emission and the freestanding, WASI and browser host
+contracts. Keep section, import, export and symbol order deterministic.
+
+Exit evidence: compare modules, validation, execution, traps and ABI
+against Ada in the existing engines, including browser Worker tests.
+
+### R37.36 — Host adapters, linking and driver
+
+Status: planned
+Depends on: R37.35
+
+Port the platform interfaces, toolchain selection, assembly and
+linking, driver and build reports. Connect the separate Landin stages
+in their own executable. Preserve host effects behind testable seams.
+
+Exit evidence: compare cancellation, child environments, output streams,
+status, file publication, diagnostics and cleanup under injected failures
+and on native hosts. Compare system and cross linkers, including both
+Windows link paths. Run independent fixtures against both drivers.
+
+### R37.37 — Project, editor and split commands
+
+Status: planned
+Depends on: R37.36
+
+Port the remaining commands including projects, formatting,
+documentation, the language server, bindings, DAP, site and SVD.
+Preserve command discovery, packaging and installed library lookup.
+
+Exit evidence: compare CLI contracts, artifacts, session transcripts,
+cancellation, debugger sessions and failures with the Ada tools.
+Exercise installed and contributed commands.
+
+### R37.38 — Internal test and oracle parity
+
+Status: planned
+Depends on: R37.37
+
+Account for every Ada-only internal test, including fake filesystems,
+target-width layout, invalid IR and pass oracles. Keep the Ada tests
+until equivalent checks run on the Landin implementation.
+
+Exit evidence: map each suite and case to its replacement or retained
+independent oracle. Exercise their failure paths and show that deliberate
+disagreements fail the corresponding checks on both compilers.
+
+### R37.39 — Whole-toolchain comparison and rollback
+
+Status: planned
+Depends on: R37.38
+Review: required
+
+Compare the complete compiler and tools with Ada across the
+[host and target matrix](roadmap/inputs/production-compiler.md#what-all-three-paths-must-preserve).
+Keep paired artifacts and toolchain identities and carry all performance
+baselines. Keep the matching Ada compiler and commands together.
 
 Exit evidence: full matrix, boards, ABI, determinism, debugger and tooling
 comparisons against the reference, with every difference explained and
-reviewed. Demonstrate rollback on a failing comparison.
+reviewed. Check independence from hash-table order. Demonstrate rollback
+on a failing comparison with a clean rebuild, repeat comparison and gate.
 
 ### R37.40 — Rebuild from source and switch the default
 
 Status: planned
-Depends on: R37.30
+Depends on: R37.39
 Promotion: maintainer
 Review: required
 
@@ -5756,7 +5880,7 @@ same settings. Compare the second and third native outputs byte for byte, checki
 reproducibility for that build and removing any hash-order dependence found
 in optimized output. Run the resulting compiler through the normal gates and rehearse a
 clean distribution build. Compare the complete tools against Ada using the
-R37.10 to R37.30 checks and the [host and target matrix](roadmap/inputs/production-compiler.md#what-all-three-paths-must-preserve).
+R37.10 to R37.39 checks and the [host and target matrix](roadmap/inputs/production-compiler.md#what-all-three-paths-must-preserve).
 Require a separate maintainer decision on that evidence before switching.
 If declined, keep Ada and revisit the downstream dependencies.
 

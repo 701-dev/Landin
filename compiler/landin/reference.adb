@@ -8,6 +8,8 @@ with Landin.Testing.Fakes;
 with Landin.Resolution;
 with Landin.Checking;
 with Landin.IR;
+with Landin.IR.Control_Flow;
+with Landin.IR.Liveness;
 with Landin.Memory;
 with Landin.Backend;
 with Landin.Targets.Layouts;
@@ -439,7 +441,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_519 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_517 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    procedure Show_Types
@@ -577,6 +579,51 @@ procedure Reference is
          package I renames Landin.IR;
          U : I.Unit renames P.Code (Work).all;
          Lower : P.Lowering.Instance;
+         procedure Analysis;
+         procedure Analysis is
+            package Flow renames I.Control_Flow;
+            package Live renames I.Liveness;
+         begin
+            for J in 1 .. U.Item_Count loop
+               declare
+                  Id : constant I.Item_Id := I.Item_Id (J);
+                  G : constant Flow.Graph := Flow.Make (U, Id);
+                  Depth : constant Live.Count_Vectors.Vector :=
+                    Live.Loop_Depths (G);
+                  Spans : constant Live.Interval_Vectors.Vector :=
+                    Live.Slot_Intervals (U, Id, G);
+               begin
+                  Number (1);
+                  Number (J);
+                  Number (G.Count);
+                  Number (U.Slot_Count (Id));
+                  Put (ASCII.LF);
+                  for K in 1 .. G.Count loop
+                     declare
+                        B : constant I.Block_Id := I.Block_Id (K);
+                        Edge : Natural := Flow.First_Predecessor (G, B);
+                     begin
+                        Number (2);
+                        Number (Natural (Flow.Successor (G, B, 1)));
+                        Number (Natural (Flow.Successor (G, B, 2)));
+                        Number (Depth (K));
+                        while Edge /= 0 loop
+                           Number (Natural (Flow.Predecessor (G, Edge)));
+                           Edge := Flow.Next_Predecessor (G, Edge);
+                        end loop;
+                        Put (ASCII.LF);
+                     end;
+                  end loop;
+                  for Span of Spans loop
+                     Number (3);
+                     Number (Span.First);
+                     Number (Span.Last);
+                     Put (ASCII.LF);
+                  end loop;
+               end;
+            end loop;
+         end Analysis;
+
          procedure Symbol (Name : Landin.Source.Names.Name_Id);
          procedure Symbol (Name : Landin.Source.Names.Name_Id) is
             use type Landin.Source.Names.Name_Id;
@@ -641,6 +688,10 @@ procedure Reference is
          Put (ASCII.LF);
          if P.Failed (Work) then
             Show_Issues (P.Report (Work), False);
+            return;
+         end if;
+         if Header <= 65_518 then
+            Analysis;
             return;
          end if;
          for J in 1 .. U.Item_Count loop
@@ -1332,7 +1383,7 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
-      if Header in 65_519 .. 65_520 and then not P.Failed (Work) then
+      if Header in 65_517 .. 65_520 and then not P.Failed (Work) then
          Lowered_Code;
          return;
       end if;
@@ -1826,8 +1877,8 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_519 .. 65_524 then
-      Project ((if Header in 65_520 | 65_522 | 65_524
+   if Header in 65_517 .. 65_524 then
+      Project ((if Header in 65_518 | 65_520 | 65_522 | 65_524
                 then Landin.Targets.Linux_X86_64
                 else Landin.Targets.RV32), True);
       return;
