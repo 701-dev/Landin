@@ -7456,6 +7456,9 @@
     "runtime/variant-whole-copy-is-distinct": {
       "mode": "execute"
     },
+    "runtime/variant-wide-payloads": {
+      "mode": "execute"
+    },
     "runtime/variant-zeroed-storage-is-distinct": {
       "mode": "execute"
     },
