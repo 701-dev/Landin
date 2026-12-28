@@ -242,6 +242,8 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
         selector: usize = try expression(w, subject, 0, key)
         if w.rows[selector].kind == variant_kind then
             try variant_arms(w, key, subject, selector)
+        elsif w.rows[selector].kind == pointer and w.rows[selector].empty <> 0 then
+            try pointer_arms(w, key, subject, selector)
         else
             fail unsupported when w.rows[selector].kind <> atoms
         end if

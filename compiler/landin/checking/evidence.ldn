@@ -434,7 +434,15 @@ end type_constraints
 zeroable: (w: table, id: usize) -> (yes: bool) =
     r: row = w.rows[id]
     yes = r.kind >= 6 and r.kind <= 20 or r.kind == slice or (r.kind == pointer and r.empty <> 0)
-    if r.kind == fixed_array then
+    if r.kind == variant_kind then
+        initial: usize = child(w, id, 1)
+        mut i: usize = 1
+        while i <= w.store.items[initial - 1].slots do
+            return when not zeroable(w, w.rows[child(w, initial, i)].identity)
+            inc i
+        end while
+        yes = true
+    elsif r.kind == fixed_array then
         yes = zeroable(w, r.element)
     elsif r.kind == nominal and r.progress <> 3 then
         mut i: usize = 1

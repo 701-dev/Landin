@@ -389,6 +389,11 @@ sh_indexed: (w: checking.table, key: usize, writing: bool) -> (yes: bool) =
     yes = sh_constant(w, key) == 0 or not sh_named(w, parent) or (writing and w.store.items[parent - 1].kind <> syntax.k_name_reference)
 end sh_indexed
 
+payload_reference: (b: builder, key: usize) -> (yes: bool) =
+    decl: usize = sh_decl(b.w, key)
+    yes = decl <> 0 and b.code.variant_aliases[decl - 1].mode == sh_runtime
+end payload_reference
+
 sh_read: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no_room | unsupported =
     w: checking.table = b.w
     id: usize = try sh_id(b, key)
@@ -408,7 +413,7 @@ sh_read: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no_ro
         value = try variant_emit(b, key, 27, held, variant_place(alias), alias.which, alias.field, [])
         return
     end if
-    if sh_indirect(w, key) then
+    if sh_indirect(w, key) or payload_reference(b, key) then
         p = try sh_reach(b, key, scope)
         return when current(b) == 0
         p = try sh_addressed(b, key, p, id)
@@ -441,7 +446,7 @@ sh_update: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
     mut index: usize = 0
     mut saved: usize = 0
     mut answer: usize = 0
-    if (compound and sh_dynamic(w, left, true)) or (not compound and sh_indirect(w, left)) then
+    if payload_reference(b, left) or (compound and sh_dynamic(w, left, true)) or (not compound and sh_indirect(w, left)) then
         p = try sh_reach(b, left, scope)
         return when current(b) == 0
         p = try sh_addressed(b, key, p, id)
@@ -1084,6 +1089,10 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
     id: usize = try sh_id(b, left)
     kind: usize = w.rows[id].kind
     alias: variant_alias = variant_alias_at(b, left)
+    if alias.which <> 0 and alias.mode == sh_runtime and not sh_stored(kind) then
+        try sh_update(b, key, scope)
+        return
+    end if
     if kind == checking.variant_kind or (alias.which <> 0 and not sh_stored(kind)) then
         assignment: syntax.node = checking.node(w, key)
         fail unsupported when assignment.kind <> syntax.k_assignment or assignment.assignment <> 0
@@ -1093,10 +1102,28 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
             return when current(b) == 0
             _ = try variant_emit(b, key, 29, no_type, variant_place(alias), alias.which, alias.field, [held])
         else
-            fail unsupported when sh_dynamic(w, left, true)
-            p: sh_place = try sh_reach(b, left, scope)
-            return when current(b) == 0
-            try variant_write(b, value, scope, id, p, key)
+            holder: usize = checking.child(w, left, 1)
+            if sh_dynamic(w, holder, true) then
+                shape: usize = try sh_id(b, holder)
+                place: sh_place = try sh_reach(b, holder, scope)
+                return when current(b) == 0
+                address: sh_place = try sh_addressed(b, key, place, shape)
+                mut into: sh_place = address
+                borrowed: bool = sh_dynamic(w, holder, false)
+                if not borrowed then
+                    into = try sh_temp(b, key, shape)
+                    try sh_copy(b, key, address, into, shape)
+                end if
+                field: usize = try sh_position(b, shape, left)
+                try variant_write(b, value, scope, id, try sh_child(b, into, field, false), key)
+                if not borrowed and current(b) <> 0 then
+                    try sh_copy(b, key, into, address, shape)
+                end if
+            else
+                p: sh_place = try sh_reach(b, left, scope)
+                return when current(b) == 0
+                try variant_write(b, value, scope, id, p, key)
+            end if
         end if
         return
     end if

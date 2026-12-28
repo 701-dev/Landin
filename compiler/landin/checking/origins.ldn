@@ -43,6 +43,9 @@ backing: (w: table, part: usize, refs: usize) -> (set: usize) ! syntax.no_room =
         end if
         return
     end if
+    --  A payload name is an alias. Its backing was captured on
+    --  entry to this arm, before any subsequent writes.
+    return when w.store.items[root - 1].kind == syntax.k_match_binding and refs <> 0
     mut tag: usize = frame_ref
     if module_place(w, root) and w.store.items[root - 1].thread == 0 then
         tag = external_ref

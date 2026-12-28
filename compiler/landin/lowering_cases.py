@@ -7,6 +7,13 @@ from pathlib import Path
 def cases():
     for name in """
         runtime/generic-error-set-formal
+        runtime/match-arm-names-several-cases
+        runtime/match-sink-binding
+        runtime/static-image-runs
+        runtime/variant-match-array-payload-bindings-update-storage
+        runtime/variant-match-origin-channels
+        runtime/variant-match-referenced-payload-places
+        runtime/variant-match-referenced-payload-storage
         runtime/match-expressions-produce-values
         runtime/r720-labelled-block-transfers
         runtime/for-aggregate-element-traversal

@@ -506,6 +506,12 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         end if
         return
     elsif w.rows[want].kind == pointer and w.rows[want].empty <> 0 and w.rows[id].kind == atoms and w.rows[id].owner == w.rows[want].empty and (not parameter or w.store.items[owner - 1].convention <> 1) then
+        --  A declared atom is represented by zero in this context.
+        if w.meanings[key - 1].bound == w.rows[want].empty then
+            id = want
+            r.typed = want
+            w.rows[key] = r
+        end if
         return
     elsif (w.rows[id].kind == pointer or w.rows[id].kind == slice) and w.rows[want].kind == w.rows[id].kind and (not parameter or w.store.items[owner - 1].convention <> 1) and compatible_view(w, id, want) then
         return
@@ -686,6 +692,10 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             if w.rows[base].kind <> nominal and w.rows[base].kind <> erased_type then
                 if w.rows[base].kind == pointer then
                     if modules.same(word(w, key), "val") then
+                        if w.rows[base].empty <> 0 then
+                            try report(w, 301, key, child(w, key, 1), false, false)
+                            return
+                        end if
                         id = w.rows[base].element
                         return
                     end if

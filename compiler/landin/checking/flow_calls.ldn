@@ -15,7 +15,11 @@ end call_signature
 
 sink_path: (w: table, part: usize) -> (ok: bool) =
     ok = false
-    return when place_root(w, part) == 0
+    root: usize = place_root(w, part)
+    return when root == 0
+    if w.store.items[root - 1].kind == syntax.k_match_binding and w.rows[root].kind == pointer then
+        return when w.rows[root].sink_subject == 0
+    end if
     mut i: usize = part
     while path_parent(w, i) <> 0 do
         if w.store.items[i - 1].kind == syntax.k_element_index then
@@ -114,7 +118,13 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         f: fact = w.facts[i]
         if w.store.items[f.tag - 1].convention == 2 and sink_path(w, f.place) then
             try read_place(w, e, f.place)
-            e.state = try lock_place(w, e, f.place, key, true)
+            subject: usize = w.rows[place_root(w, f.place)].sink_subject
+            if subject <> 0 then
+                try read_place(w, e, subject)
+                e.state = try lock_place(w, e, subject, key, true)
+            else
+                e.state = try lock_place(w, e, f.place, key, true)
+            end if
         end if
         i = f.next
     end while

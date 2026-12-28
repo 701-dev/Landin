@@ -123,80 +123,129 @@ image_fields: (b: builder, source: usize, shape: usize, body: usize, first: usiz
             field = try sh_field(b, shape, j)
         end if
         part: usize = image_member(w, source, name)
-        kind: usize = w.rows[field].kind
-        mut desc: image_part = zeroed
-        if first < roots then
-            desc.offset = b.code.used[image_end] - elements
-        end if
-        if part <> 0 and w.store.items[part - 1].kind <> syntax.k_zeroed_literal then
-            if kind == checking.callable then
-                desc.target = try image_routine(b, part)
-            elsif kind == checking.variant_kind or kind == checking.nominal then
-                mut inner: usize = field
-                mut child: usize = 0
-                if kind == checking.variant_kind then
-                    mut head: usize = part
-                    if not sh_named(w, part) then
-                        head = checking.child(w, part, 1)
-                    end if
-                    which: usize = checking.variant_case(w, field, head)
-                    fail unsupported when which == 0
-                    desc.form = 4
-                    desc.magnitude = u128(which)
-                    child = checking.child(w, field, which)
-                    inner = 0
-                else
-                    desc.form = 5
-                    child = try sh_element(b, field)
-                    fail unsupported when not sh_constructor(w, part)
-                end if
-                desc.count = w.store.items[child - 1].slots
-                at: usize = try image_reserve(b, desc.count)
-                desc.offset = at - roots
-                try image_fields(b, part, inner, child, at, roots, elements)
-            elsif kind == checking.fixed_array then
-                n: syntax.node = checking.node(w, part)
-                scalar_id: usize = try sh_element(b, field)
-                if n.kind == syntax.k_array_repetition then
-                    desc.form = 2
-                    fold: checking.value = checking.image_value(w, checking.child(w, part, 2), w.rows[scalar_id].kind)
-                    fail unsupported when fold.kind == 0
-                    desc.negative = fold.negative
-                    desc.magnitude = fold.magnitude
-                else
-                    fail unsupported when n.kind <> syntax.k_array_literal and n.kind <> syntax.k_mixed_array_repetition
-                    desc.form = 1
-                    desc.offset = b.code.used[image_end] - elements
-                    desc.count = n.slots
-                    if n.kind == syntax.k_mixed_array_repetition then
-                        desc.form = 3
-                        dec desc.count
-                        fold: checking.value = checking.image_value(w, checking.child(w, part, n.slots), w.rows[scalar_id].kind)
-                        fail unsupported when fold.kind == 0
-                        desc.negative = fold.negative
-                        desc.magnitude = fold.magnitude
-                    end if
-                    mut i: usize = 1
-                    while i <= desc.count do
-                        try image_leaf(b, checking.child(w, part, i), scalar_id)
-                        inc i
-                    end while
-                end if
-            else
-                fold: checking.value = checking.image_value(w, part, kind)
-                fail unsupported when fold.kind == 0
-                if first < roots then
-                    b.code.images[elements - w.store.items[body - 1].slots + j - 1] = fold
-                else
-                    desc.negative = fold.negative
-                    desc.magnitude = fold.magnitude
-                end if
-            end if
-        end if
-        b.code.descriptors[first + j - 1] = desc
+        try image_descriptor(b, part, field, first + j - 1, roots, elements)
         inc j
     end while
 end image_fields
+
+image_composite: (w: checking.table, id: usize) -> (yes: bool) =
+    kind: usize = w.rows[id].kind
+    yes = kind == checking.fixed_array or kind == checking.variant_kind or kind == checking.nominal
+end image_composite
+
+--  A sequence uses one descriptor per written prefix element and
+--  one for the repeated suffix, with no expansion by target length.
+image_array: (b: builder, source: usize, shape: usize, roots: usize, elements: usize) -> (desc: image_part) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    n: syntax.node = checking.node(w, source)
+    child: usize = try sh_element(b, shape)
+    mut first: usize = 1
+    mut suffix: usize = 0
+    mut prefix: usize = n.slots
+    if n.kind == syntax.k_array_repetition then
+        suffix = checking.child(w, source, 2)
+        prefix = 0
+    elsif n.kind == syntax.k_mixed_array_repetition then
+        suffix = checking.child(w, source, 1)
+        first = 2
+        dec prefix
+    else
+        fail unsupported when n.kind <> syntax.k_array_literal
+    end if
+    desc = zeroed
+    desc.count = prefix
+    if image_composite(w, child) then
+        desc.form = 6
+        if suffix <> 0 then
+            fail unsupported when u64(prefix) > w.rows[shape].length
+            inc desc.count
+            desc.magnitude = u128(w.rows[shape].length - u64(prefix))
+        elsif prefix <> 0 then
+            desc.magnitude = 1
+        end if
+        at: usize = try image_reserve(b, desc.count)
+        desc.offset = at - roots
+        mut i: usize = 0
+        while i < prefix do
+            try image_descriptor(b, checking.child(w, source, first + i), child, at + i, roots, elements)
+            inc i
+        end while
+        if suffix <> 0 then
+            try image_descriptor(b, suffix, child, at + prefix, roots, elements)
+        end if
+    else
+        desc.offset = b.code.used[image_end] - elements
+        if n.kind <> syntax.k_array_repetition then
+            desc.form = 1
+        end if
+        if suffix <> 0 then
+            mut fold: checking.value = zeroed
+            if w.store.items[suffix - 1].kind <> syntax.k_zeroed_literal then
+                fold = checking.image_value(w, suffix, w.rows[child].kind)
+                fail unsupported when fold.kind == 0
+            end if
+            if n.kind == syntax.k_mixed_array_repetition then
+                desc.form = 3
+            elsif fold.magnitude <> 0 then
+                desc.form = 2
+            end if
+            desc.negative = fold.negative
+            desc.magnitude = fold.magnitude
+        end if
+        mut i: usize = 0
+        while i < prefix do
+            try image_leaf(b, checking.child(w, source, first + i), child)
+            inc i
+        end while
+    end if
+end image_array
+
+image_descriptor: (b: builder, part: usize, field: usize, position: usize, roots: usize, elements: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    kind: usize = w.rows[field].kind
+    mut desc: image_part = zeroed
+    desc.offset = b.code.used[image_end] - elements
+    if part <> 0 and w.store.items[part - 1].kind <> syntax.k_zeroed_literal then
+        if kind == checking.callable then
+            desc.target = try image_routine(b, part)
+        elsif kind == checking.variant_kind or kind == checking.nominal then
+            mut inner: usize = field
+            mut child: usize = 0
+            if kind == checking.variant_kind then
+                mut head: usize = part
+                if not sh_named(w, part) then
+                    head = checking.child(w, part, 1)
+                end if
+                which: usize = checking.variant_case(w, field, head)
+                fail unsupported when which == 0
+                desc.form = 4
+                desc.magnitude = u128(which)
+                child = checking.child(w, field, which)
+                inner = 0
+            else
+                desc.form = 5
+                child = try sh_element(b, field)
+                fail unsupported when not sh_constructor(w, part)
+            end if
+            desc.count = w.store.items[child - 1].slots
+            at: usize = try image_reserve(b, desc.count)
+            desc.offset = at - roots
+            try image_fields(b, part, inner, child, at, roots, elements)
+        elsif kind == checking.fixed_array then
+            desc = try image_array(b, part, field, roots, elements)
+        else
+            fold: checking.value = checking.image_value(w, part, kind)
+            fail unsupported when fold.kind == 0
+            if position < roots then
+                b.code.images[elements - (roots - position)] = fold
+            else
+                desc.negative = fold.negative
+                desc.magnitude = fold.magnitude
+            end if
+        end if
+    end if
+    b.code.descriptors[position] = desc
+end image_descriptor
 
 static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
@@ -223,6 +272,9 @@ static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
         empty: image_part = zeroed
         b.code.descriptors[index] = empty
         try image_leaf(b, checking.child(w, source, 2), try sh_field(b, id, 1))
+    elsif row.kind == checking.fixed_array and image_composite(w, body) then
+        first: usize = try image_reserve(b, 1)
+        try image_descriptor(b, source, id, first, first + 1, row.image)
     elsif row.kind == checking.fixed_array then
         mut i: usize = 1
         if n.kind == syntax.k_array_repetition then
