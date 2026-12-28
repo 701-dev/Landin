@@ -388,6 +388,16 @@ evaluate that sum. In `inferred-bound-sum`, `m := k + 1` inherits
 the wide type. The count in `[m]u8` receives the same diagnostic as
 a direct use of `k`.
 
+An array type can precede both bindings. Each count walk records the
+first typed operand and whether an intermediate exceeded 64 bits.
+It waits for the entire initializer before testing that limit. This
+lets the right operand in `(18446744073709551615 + 1) - k` supply
+the width. Starting general inference during layout instead could
+give `k` a default width or try to settle a declaration twice when
+`j := lenof x` sized `x: [j]u8`. In `both-count-operands` the two
+names in `[j - k]u8` each exceed the count magnitude. Each gets
+L0300 at its own span.
+
 Extra probes on the same base found 22 differences in secondary
 diagnostics on rejected inputs. The declaration cases now include the
 distinct sources. Copying a failed distinct value and reading its
@@ -464,13 +474,13 @@ leave the type table visible.
   and reports L0301. Calling the routine through a second imported
   routine brings the body into the check.
 
-At `1bc0799af` the x86-64 host translation agreed with Ada on 253
-rooted groups at both widths. The 196 successful requests compared
-167 bindings, 547 typed expressions and 87 applications. The 310
-refusals compared 334 reports. Four groups changed with target width.
+At `6eda2c1f4` the x86-64 host translation agreed with Ada on 268
+rooted groups at both widths. The 200 successful requests compared
+179 bindings, 575 typed expressions and 87 applications. The 336
+refusals compared 368 reports. Four groups changed with target width.
 The 473 declaration groups at both widths gave 217 successes, 729
 refusals and 1,114 reports. The SHA-256 digests in driver order were
-`d88dd872a46c7f497188b4c194129665a046794de872e10c7a6bbdbed606e037`
+`700cf3842f6df1679e3f5fa193a2b0be0d711d2ae730e6c9b018ac73acb30d48`
 and `6e732dabbd4a0209a5119e813edb0bd43d20676adff1e131a600bcc5e025ae64`,
 respectively.
 

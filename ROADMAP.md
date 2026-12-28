@@ -5406,8 +5406,9 @@ bodies against Ada on both target widths. The declaration comparison
 now covers the 22 secondary diagnostic differences. For `SR-5001`,
 Ada now reports L0300 at the count name instead of accepting an
 unplaced field and failing on a later offset query. This holds
-through inferred bindings too. A narrow initializer still checks
-the magnitude of each intermediate.
+through forward and inferred bindings too. The count walk avoids
+starting inference on an unfinished array declaration. A narrow
+initializer still checks the magnitude of each intermediate.
 
 ### R37.25 — Generic instances and evidence
 
