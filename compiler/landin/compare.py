@@ -1375,7 +1375,17 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                                scalar_only or lowering_only or liveness_only):
             for arch in ("x86_64", "arm64"):
                 layout_cases.controls(output / f"{arch}.py")
-            lowering_cases.compare(reference, semantic, output, host, frame, run, layout=True)
+            # Layout holds the graph, permutation and decision buffer
+            # alongside the lowered unit. Scope the extra stack to it.
+            layout = dict(semantic)
+            layout["arm64"] = ["qemu-aarch64", "-s", str(48 << 20), output / "arm64"]
+            prior = resource.getrlimit(resource.RLIMIT_STACK)
+            if prior[0] != resource.RLIM_INFINITY and prior[0] < 48 << 20:
+                resource.setrlimit(resource.RLIMIT_STACK, (48 << 20, hard))
+            try:
+                lowering_cases.compare(reference, layout, output, host, frame, run, layout=True)
+            finally:
+                resource.setrlimit(resource.RLIMIT_STACK, prior)
         if layout_only:
             return
         if liveness_only or not (resolution_only or projects_only or types_only or
