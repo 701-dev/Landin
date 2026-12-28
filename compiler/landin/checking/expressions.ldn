@@ -70,7 +70,9 @@ binding_type: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         try report(w, 305, key, 0, true, false)
         return
     end if
-    fail unsupported when w.store.items[key - 1].kind <> syntax.k_binding
+    k: usize = w.store.items[key - 1].kind
+    return when k == syntax.k_match_binding or k == syntax.k_destructured_name
+    fail unsupported when k <> syntax.k_binding
     if child(w, key, 1) <> 0 then
         id = try describe(w, key)
         return
@@ -264,7 +266,7 @@ operand_failed: (w: table, key: usize) -> (failed: bool) ! syntax.no_room | unsu
     failed = try expression(w, key, 0, 0) == 0
 end operand_failed
 
-multiple_results: (w: table, id: usize) -> (yes: bool) =
+public multiple_results: (w: table, id: usize) -> (yes: bool) =
     yes = false
     return when w.rows[id].kind <> nominal
     k: usize = w.store.items[w.rows[id].element - 1].kind
@@ -834,7 +836,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             try report(w, 301, part, site, false, false)
         else
             if address_foldable(w, part) then
-                known: value = evaluate(w, part, held) else positive(0, 0)
+                known: value = try evaluate(w, part, held)
                 mask: u128 = (u128(1) << u128(w.target.bits)) - 1
                 if known.kind == integer and (known.magnitude & mask) == 0 then
                     try report(w, 335, key, site, false, false)

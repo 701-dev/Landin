@@ -27,6 +27,11 @@ end bind_actual
 
 deduce: (w: table, env: instance, pattern: usize, actual: usize, site: usize) -> none ! syntax.no_room | unsupported =
     return when actual == 0
+    --  An anonymous result list is not a type actual for an instance.
+    if multiple_results(w, actual) then
+        try report(w, 340, site, pattern, false, false)
+        return
+    end if
     at: usize = lookup(w, env, pattern)
     if at <> 0 then
         try bind_actual(w, at, site, actual, 0)

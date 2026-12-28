@@ -74,7 +74,11 @@ show_type: (w: checking.table, key: usize) -> none =
     r: checking.row = w.rows[key]
     number(r.kind)
     if r.kind == checking.nominal then
-        number(r.owner)
+        if checking.multiple_results(w, key) then
+            number(0)
+        else
+            number(r.owner)
+        end if
     elsif r.kind == checking.fixed_array then
         wide_number(u128(r.length))
         show_type(w, r.element)

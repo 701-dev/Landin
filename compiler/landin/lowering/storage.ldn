@@ -341,6 +341,9 @@ sh_reach: (b: builder, key: usize, scope: usize) -> (p: sh_place) ! syntax.no_ro
     if alias.which <> 0 then
         p = try variant_step(b, variant_place(alias), alias.which, alias.field)
         return
+    elsif alias.root <> 0 then
+        p = variant_place(alias)
+        return
     end if
     if sh_named(w, key) then
         decl: usize = w.meanings[key - 1].bound
@@ -1014,6 +1017,9 @@ sh_fields: (b: builder, key: usize, id: usize, source: sh_place, into: sh_place)
             try sh_guard(b, child)
             copied: usize = try put(b, key, 23, no_type, 0, [])
             sh_mark(b, copied, try sh_leaf(b, right), try sh_leaf(b, left), 0)
+        elsif checking.multiple_results(b.w, id) and sh_stored(kind) then
+            copied: usize = try put(b, key, 22, no_type, 0, [])
+            sh_mark(b, copied, right, left, 0)
         elsif kind == checking.nominal then
             try sh_fields(b, key, child, left, right)
         elsif sh_stored(kind) then
@@ -1170,13 +1176,13 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
             _ = try variant_emit(b, key, 29, no_type, variant_place(alias), alias.which, alias.field, [held])
         else
             holder: usize = checking.child(w, left, 1)
-            if sh_dynamic(w, holder, true) then
+            borrowed: bool = sh_dynamic(w, holder, false) or payload_reference(b, holder)
+            if borrowed or sh_dynamic(w, holder, true) then
                 shape: usize = try sh_id(b, holder)
                 place: sh_place = try sh_reach(b, holder, scope)
                 return when current(b) == 0
                 address: sh_place = try sh_addressed(b, key, place, shape)
                 mut into: sh_place = address
-                borrowed: bool = sh_dynamic(w, holder, false)
                 mut saved: sh_place = zeroed
                 if not borrowed then
                     into = try sh_temp(b, key, shape)
@@ -1254,7 +1260,7 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
         end if
         return
     end if
-    dynamic: bool = sh_dynamic(w, left, true)
+    dynamic: bool = sh_dynamic(w, left, true) or payload_reference(b, left)
     if dynamic then
         into = try sh_addressed(b, key, into, id)
     end if

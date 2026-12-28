@@ -51,6 +51,22 @@ exit_edge: (w: table, before: edge, site: usize, failure: bool) -> none ! syntax
     end while
 end exit_edge
 
+flow_results: (w: table, e: edge, results: usize, value: usize) -> (state: usize) ! syntax.no_room =
+    state = e.state
+    n: usize = w.store.items[results - 1].slots
+    if n == 1 then
+        state = try write_place(w, state, child(w, results, 1), e.value, value, false)
+    elsif multiple_results(w, w.rows[value].typed) then
+        mut i: usize = 1
+        while i <= n do
+            part: usize = child(w, results, i)
+            refs: usize = try result_origins(w, e.value, w.store.items[part - 1].name)
+            state = try write_place(w, state, part, refs, value, false)
+            inc i
+        end while
+    end if
+end flow_results
+
 flow_block: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     e = before
     e.value = 0
@@ -64,8 +80,8 @@ flow_block: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     e = try flow_node(w, e, tail)
     routine: usize = w.work[w.count[active_view]].routine
     results: usize = child(w, routine, 1)
-    if tail <> 0 and w.rows[tail].typed <> 0 and w.rows[w.rows[tail].typed].kind <> 3 and key == child(w, routine, 3) and results <> 0 and w.store.items[results - 1].slots == 1 then
-        e.state = try write_place(w, e.state, child(w, results, 1), e.value, tail, false)
+    if tail <> 0 and w.rows[tail].typed <> 0 and w.rows[w.rows[tail].typed].kind <> 3 and key == child(w, routine, 3) and results <> 0 then
+        e.state = try flow_results(w, e, results, tail)
     end if
     e = try unwind(w, e, before.cleanup, false)
 end flow_block
@@ -104,6 +120,51 @@ copied_variant: (w: table, subject: usize) -> (copied: bool) =
     end while
 end copied_variant
 
+flow_variant_pattern: (w: table, e: edge, key: usize, subject: usize) -> (state: usize) ! syntax.no_room =
+    state = e.state
+    k: usize = w.store.items[key - 1].kind
+    if k == syntax.k_match_binding then
+        id: usize = w.rows[key].identity
+        return when id == 0
+        mut refs: usize = e.value
+        if w.rows[id].kind == fixed_array or not carries(w, id, false, 0) then
+            if copied_variant(w, subject) then
+                refs = try push_fact(w, 0, frame_ref, 0, key, 0)
+            else
+                refs = try backing(w, subject, refs)
+            end if
+        elsif place_root(w, subject) <> 0 then
+            refs = try origins(w, e.state, place_root(w, subject))
+        end if
+        if carries(w, id, false, 0) then
+            --  A copied reference is still a view into this case.
+            refs = try push_fact(w, refs, loan_ref, 0, subject, 0)
+        end if
+        state = try write_place(w, state, key, refs, key, false)
+    elsif k == syntax.k_match_arm or k == syntax.k_destructuring_binding then
+        mut i: usize = 2
+        if k == syntax.k_match_arm then
+            i = 3
+        end if
+        while i <= w.store.items[key - 1].slots do
+            mut part: usize = child(w, key, i)
+            if k == syntax.k_destructuring_binding then
+                if w.store.items[part - 1].kind == syntax.k_destructured_field then
+                    part = child(w, part, 1)
+                else
+                    part = 0
+                end if
+            end if
+            if part <> 0 then
+                mut entry: edge = e
+                entry.state = state
+                state = try flow_variant_pattern(w, entry, part, subject)
+            end if
+            inc i
+        end while
+    end if
+end flow_variant_pattern
+
 branches: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     mut rest: edge = before
     e = before
@@ -136,32 +197,8 @@ branches: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         if test <> syntax.k_false_literal then
             body: usize = child(w, arm, 2)
             mut entry: edge = rest
-            if variant <> 0 then
-                mut j: usize = 3
-                while j <= w.store.items[arm - 1].slots do
-                    binder: usize = child(w, arm, j)
-                    if w.store.items[binder - 1].kind == syntax.k_match_binding then
-                        id: usize = w.rows[binder].identity
-                        mut refs: usize = rest.value
-                        if w.rows[id].kind == fixed_array or not carries(w, id, false, 0) then
-                            if copied_variant(w, variant) then
-                                refs = try push_fact(w, 0, frame_ref, 0, binder, 0)
-                            else
-                                refs = try backing(w, variant, refs)
-                            end if
-                        elsif place_root(w, variant) <> 0 then
-                            refs = try origins(w, rest.state, place_root(w, variant))
-                        end if
-                        if carries(w, id, false, 0) then
-                            --  A copied reference is still a view into
-                            --  this case. Replacing the variant can
-                            --  invalidate a later use of that view.
-                            refs = try push_fact(w, refs, loan_ref, 0, variant, 0)
-                        end if
-                        entry.state = try write_place(w, entry.state, binder, refs, binder, false)
-                    end if
-                    inc j
-                end while
+            if variant <> 0 and has_pattern(w, arm) then
+                entry.state = try flow_variant_pattern(w, rest, arm, variant)
             end if
             if subject <> 0 and w.rows[w.rows[subject].typed].kind == pointer and w.rows[w.rows[subject].typed].empty <> 0 and w.store.items[arm - 1].slots == 3 then
                 binder: usize = child(w, arm, 3)
@@ -318,6 +355,34 @@ end flow_read
 
 --  D375: a read-only value can accompany a writable view of another
 --  origin. Erasing a view preserves the permissions of its operand.
+flow_destructuring: (w: table, key: usize, state: usize, refs: usize, site: usize, results: bool) -> (set: usize) ! syntax.no_room =
+    set = state
+    return when state == 0
+    mut i: usize = 2
+    while i <= w.store.items[key - 1].slots do
+        part: usize = child(w, key, i)
+        mut local: usize = 0
+        if w.store.items[part - 1].kind == syntax.k_destructured_field then
+            local = child(w, part, 1)
+        end if
+        if local <> 0 then
+            mut selected: usize = refs
+            if results then
+                selected = try result_origins(w, refs, w.store.items[part - 1].name)
+            end if
+            if w.store.items[local - 1].kind == syntax.k_destructuring_binding then
+                set = try flow_destructuring(w, local, set, selected, site, false)
+            else
+                if not carries(w, w.rows[local].identity, false, 0) then
+                    selected = 0
+                end if
+                set = try write_place(w, set, local, selected, site, false)
+            end if
+        end if
+        inc i
+    end while
+end flow_destructuring
+
 flow_node: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     e = try flow_operation(w, before, key)
     return when e.value <= 1
@@ -356,20 +421,9 @@ flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_ro
             e.state = try write_place(w, e.state, key, e.value, init, false)
         end if
     elsif k == syntax.k_destructuring_binding then
-        call: usize = child(w, key, 1)
-        e = try flow_node(w, e, call)
-        mut i: usize = 2
-        while i <= item.slots do
-            field: usize = child(w, key, i)
-            if w.store.items[field - 1].kind == syntax.k_destructured_field then
-                local: usize = child(w, field, 1)
-                if local <> 0 then
-                    refs: usize = try result_origins(w, e.value, w.store.items[field - 1].name)
-                    e.state = try write_place(w, e.state, local, refs, call, false)
-                end if
-            end if
-            inc i
-        end while
+        source: usize = child(w, key, 1)
+        e = try flow_node(w, e, source)
+        e.state = try flow_destructuring(w, key, e.state, e.value, source, multiple_results(w, w.rows[source].typed))
     elsif k == syntax.k_assignment then
         part: usize = child(w, key, 1)
         rhs: usize = child(w, key, 2)

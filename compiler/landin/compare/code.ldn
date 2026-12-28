@@ -1,3 +1,4 @@
+import compiler/landin/verifier
 import compiler/landin/resolution
 import core/text/scanning
 import compiler/landin/checking
@@ -62,7 +63,7 @@ show_instruction: (w: checking.table, t: lowering.table, v: lowering.instruction
             wide_number(u128(r.alignment))
             mut j: usize = 1
             while j <= total do
-                wide_number(u128(w.rows[checking.child(w, r.element, j)].offset))
+                wide_number(u128(checking.field_offset(w, r, j)))
                 inc j
             end while
             if op == 32 then
@@ -210,7 +211,7 @@ end attempt_code
 
 --  Reuse dirty storage after a failed fill and an exact fit. The
 --  driver compares each successful projection to the same Ada result.
-show_code: (w: checking.table, data: resolution.table) -> none ! bad_input =
+show_code: (w: checking.table, data: resolution.table) -> none ! bad_input | syntax.no_room =
     mut text_work: [65536]u8 = zeroed
     mut descriptors: [4096]lowering.image_part = zeroed
     mut images: [4096]checking.value = zeroed
@@ -226,15 +227,20 @@ show_code: (w: checking.table, data: resolution.table) -> none ! bad_input =
     mut aliases: [4096]usize = zeroed
     mut locals: [4096]usize = zeroed
     mut rests: [4096]usize = zeroed
-    mut paths: [8192]lowering.sh_step = zeroed
+    mut paths: [16384]lowering.sh_step = zeroed
     mut cleanups: [4096]lowering.cleanup_entry = zeroed
     mut witnesses: [257]lowering.witness = zeroed
     mut live_jobs: [257]usize = zeroed
     mut providers: [4097]usize = zeroed
     mut assembly: [1024]lowering.ops_operand = zeroed
     mut used: [32]usize = zeroed
-    t: lowering.table = (text_work: text_work[0..<65536], images: images[0..<4096], descriptors: descriptors[0..<4096], items: items[0..<512], slots: slots[0..<8192], blocks: blocks[0..<32768], values: values[0..<49152], operands: operands[0..<32768], symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<8192], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
-    ok: usize = attempt_code(w, t) else 0
+    t: lowering.table = (text_work: text_work[0..<65536], images: images[0..<4096], descriptors: descriptors[0..<4096], items: items[0..<512], slots: slots[0..<8192], blocks: blocks[0..<32768], values: values[0..<49152], operands: operands[0..<32768], symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<16384], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
+    mut seen: [32768]usize = zeroed
+    mut queue: [32768]usize = zeroed
+    ok := attempt_code(w, t) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail bad_input
+    end
     number(w.count[0])
     _ = putchar(10)
     if w.count[0] <> 0 then
@@ -246,6 +252,8 @@ show_code: (w: checking.table, data: resolution.table) -> none ! bad_input =
         return
     end if
     fail bad_input when ok == 0 or used[3] == 0
+    sound: bool = try verifier.check(w, t, seen, queue)
+    fail bad_input when not sound
     try show_unit(w, t)
     a: usize = used[0]
     s: usize = used[1]
@@ -263,6 +271,8 @@ show_code: (w: checking.table, data: resolution.table) -> none ! bad_input =
         fail bad_input when (built == 1) <> (stop == v) or used[3] <> stop
         inc stop
     end while
+    again: bool = try verifier.check(w, t, seen, queue)
+    fail bad_input when not again
     try show_unit(w, t)
 end show_code
 

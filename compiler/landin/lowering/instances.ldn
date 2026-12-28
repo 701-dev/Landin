@@ -941,7 +941,8 @@ inst_through_tail: (b: builder, key: usize, target: usize, dynamic: usize, opera
         source: usize = inst_wanted(b.w, b.code, dynamic)
         id: usize = b.code.witnesses[source].pair_id
         fail unsupported when id == 0 or receiver == 0
-        which: usize = try checking.dispatch_slot(b.w, b.w.evidence[dynamic].concept_id, b.w.store.items[operation - 1].name)
+        which: usize = checking.dispatch_slot(b.w, b.w.evidence[dynamic].concept_id, b.w.store.items[operation - 1].name) else 0
+        fail unsupported when which == 0
         fn: usize = try emit(b, site(b.w, key), 63, 16, u128(id), which, [receiver])
         args[receiver_at] = try put(b, key, 64, 16, 0, [fn])
         mut passed: [257]usize = zeroed

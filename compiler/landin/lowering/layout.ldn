@@ -330,6 +330,8 @@ image_descriptor: (b: builder, input: usize, field: usize, position: usize, root
                 desc.magnitude = fold.magnitude
             end if
         end if
+    elsif kind == checking.nominal or kind == checking.variant_kind then
+        desc.offset = b.code.used[image_next] - roots
     end if
     b.code.descriptors[position] = desc
 end image_descriptor

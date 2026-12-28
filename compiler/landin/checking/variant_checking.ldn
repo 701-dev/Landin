@@ -123,6 +123,251 @@ variant_value: (w: table, key: usize, part: usize) -> (id: usize) ! syntax.no_ro
     id = part
 end variant_value
 
+--  The third slot starts either the case payload or a run of labels.
+public has_pattern: (w: table, arm: usize) -> (yes: bool) =
+    yes = false
+    return when w.store.items[arm - 1].slots <= 2
+    k: usize = w.store.items[child(w, arm, 3) - 1].kind
+    yes = k == syntax.k_match_binding or k == syntax.k_destructuring_binding or k == syntax.k_match_arm
+end has_pattern
+
+--  A temporary test list records case constraints in traversal order.
+--  Each subject path consists of the ordered payload and field positions.
+check_variant_pattern: (w: table, key: usize, id: usize, parent: usize, position: usize, context: usize, subject: usize, tests: usize) -> (head: usize) ! syntax.no_room =
+    head = tests
+    k: usize = w.store.items[key - 1].kind
+    mut r: row = w.rows[key]
+    r.owner = parent
+    r.element = position
+    r.identity = id
+    r.inferring = 2
+    w.rows[key] = r
+    if k == syntax.k_match_binding then
+        if w.store.items[key - 1].convention > 1 then
+            try report(w, 333, key, subject, false, false)
+        elsif w.store.items[key - 1].writable <> 0 and writable_place(w, subject) == 0 then
+            try report(w, 303, key, child(w, subject, 1), false, false)
+        end if
+        if w.rows[id].kind == variant_kind then
+            try report(w, 333, key, context, false, false)
+            r.identity = 0
+        else
+            r.typed = id
+        end if
+        w.rows[key] = r
+    elsif k == syntax.k_destructuring_binding then
+        if w.rows[id].kind <> nominal or w.store.items[w.rows[id].element - 1].kind <> syntax.k_struct_body or w.rows[id].policy == 2 then
+            try report(w, 333, key, context, false, false)
+            return
+        end if
+        mut i: usize = 2
+        while i <= w.store.items[key - 1].slots do
+            part: usize = child(w, key, i)
+            name: usize = w.store.items[part - 1].name
+            wildcard: bool = w.store.items[part - 1].kind == syntax.k_result_wildcard
+            field: usize = field_named(w, id, name)
+            mut j: usize = 2
+            while j < i and w.store.items[child(w, key, j) - 1].name <> name do
+                inc j
+            end while
+            if not wildcard and field == 0 then
+                try report(w, 308, part, 0, true, false)
+            elsif j < i then
+                try report(w, 333, part, key, false, false)
+            elsif not wildcard then
+                local: usize = child(w, part, 1)
+                if local <> 0 then
+                    if w.rows[field].bits <> 0 then
+                        try report(w, 333, local, key, false, false)
+                    else
+                        head = try check_variant_pattern(w, local, field_type(w, id, field), key, field, key, subject, head)
+                    end if
+                end if
+            end if
+            inc i
+        end while
+    elsif k == syntax.k_match_arm then
+        if w.rows[id].kind <> variant_kind then
+            try report(w, 333, key, context, false, false)
+            return
+        end if
+        label: usize = child(w, key, 1)
+        which: usize = variant_case(w, id, label)
+        n: usize = w.store.items[key - 1].slots
+        if which == 0 or (n > 2 and n - 2 <> w.store.items[variant_case_node(w, id, which) - 1].slots) then
+            try report(w, 333, label, key, false, false)
+            return
+        end if
+        head = try push_fact(w, tests, which, key, id, label)
+        head = try check_variant_payload(w, key, variant_case_node(w, id, which), variant_payload(w, id, which), key, subject, head)
+    end if
+end check_variant_pattern
+
+check_variant_payload: (w: table, arm: usize, case_key: usize, shape: usize, context: usize, subject: usize, tests: usize) -> (head: usize) ! syntax.no_room =
+    head = tests
+    mut i: usize = 3
+    while i <= w.store.items[arm - 1].slots do
+        member: usize = child(w, case_key, i - 2)
+        binder: usize = child(w, arm, i)
+        head = try check_variant_pattern(w, binder, field_type(w, shape, member), arm, member, context, subject, head)
+        inc i
+    end while
+end check_variant_payload
+
+same_test_path: (w: table, a: usize, b: usize) -> (yes: bool) =
+    yes = true
+    return when a == b
+    yes = false
+    return when a == 0 or b == 0 or w.rows[a].element <> w.rows[b].element
+    yes = same_test_path(w, w.rows[a].owner, w.rows[b].owner)
+end same_test_path
+
+match_constraint: (w: table, tests: usize, path: usize) -> (which: usize) =
+    which = 0
+    mut j: usize = tests
+    while j > 1 do
+        t: fact = w.facts[j]
+        if same_test_path(w, t.place, path) then
+            which = t.tag
+            return
+        end if
+        j = t.next
+    end while
+end match_constraint
+
+variant_overlap: (w: table, left: usize, right: usize) -> (yes: bool) =
+    yes = false
+    mut i: usize = left
+    while i > 1 do
+        t: fact = w.facts[i]
+        which: usize = match_constraint(w, right, t.place)
+        return when which <> 0 and which <> t.tag
+        i = t.next
+    end while
+    yes = true
+end variant_overlap
+
+--  Partition the compatible rows on their first remaining test. A row
+--  with no remaining tests covers every value in this partition.
+variant_covered: (w: table, rows: usize, outer: usize, chosen: usize) -> (yes: bool) ! syntax.no_room =
+    yes = false
+    mut split: usize = 0
+    mut i: usize = rows
+    while i > 1 do
+        arm: fact = w.facts[i]
+        if arm.tag == outer then
+            mut compatible: bool = true
+            mut j: usize = arm.place
+            mut pending: usize = 0
+            while j > 1 do
+                t: fact = w.facts[j]
+                which: usize = match_constraint(w, chosen, t.place)
+                if which == 0 then
+                    --  Lists are prepended, so the last unseen test is
+                    --  the one that precedes its nested payload tests.
+                    pending = j
+                elsif which <> t.tag then
+                    compatible = false
+                    break
+                end if
+                j = t.next
+            end while
+            if compatible then
+                if pending == 0 then
+                    yes = true
+                    return
+                end if
+                split = pending
+            end if
+        end if
+        i = arm.next
+    end while
+    return when split == 0
+    test: fact = w.facts[split]
+    cursor: fact = w.facts[0]
+    mut which: usize = 1
+    while which <= w.rows[test.source].members do
+        next: usize = try push_fact(w, chosen, which, test.place, test.source, test.site)
+        covered: bool = try variant_covered(w, rows, outer, next)
+        w.facts[0] = cursor
+        return when not covered
+        inc which
+    end while
+    yes = true
+end variant_covered
+
+variant_arms: (w: table, key: usize, subject: usize, part: usize) -> none ! syntax.no_room | unsupported =
+    fail unsupported when w.store.items[subject - 1].kind <> syntax.k_member_selection
+    cursor: fact = w.facts[0]
+    mut start: fact = cursor
+    if start.next < 1 then
+        start.next = 1
+    end if
+    w.facts[0] = start
+    mut matrix: usize = 0
+    mut wildcard: usize = 0
+    mut i: usize = 2
+    while i <= w.store.items[key - 1].slots do
+        arm: usize = child(w, key, i)
+        binds: bool = has_pattern(w, arm)
+        last: usize = w.store.items[arm - 1].slots
+        mut j: usize = 1
+        while j <= last do
+            label: usize = child(w, arm, j)
+            which: usize = variant_case(w, part, label)
+            mut tests: usize = 0
+            if w.store.items[label - 1].kind == syntax.k_name_reference and w.store.items[label - 1].name == 0 then
+                if wildcard == 0 then
+                    wildcard = label
+                end if
+            elsif which == 0 then
+                try report(w, 333, label, subject, false, false)
+            else
+                if binds then
+                    case_key: usize = variant_case_node(w, part, which)
+                    if last - 2 <> w.store.items[case_key - 1].slots then
+                        try report(w, 333, label, subject, false, false)
+                    else
+                        tests = try check_variant_payload(w, arm, case_key, variant_payload(w, part, which), subject, subject, 0)
+                    end if
+                end if
+                mut prior: usize = matrix
+                mut first: usize = 0
+                while prior > 1 do
+                    earlier: fact = w.facts[prior]
+                    if earlier.tag == which and variant_overlap(w, tests, earlier.place) then
+                        first = earlier.site
+                    end if
+                    prior = earlier.next
+                end while
+                if first <> 0 then
+                    try report(w, 311, label, first, false, false)
+                end if
+                matrix = try push_fact(w, matrix, which, tests, arm, label)
+            end if
+            if binds then
+                break
+            elsif j == 1 then
+                j = 3
+            else
+                inc j
+            end if
+        end while
+        inc i
+    end while
+    if wildcard <> 0 then
+        try report(w, 333, wildcard, subject, false, false)
+    else
+        mut which: usize = 1
+        while which <= w.rows[part].members do
+            if not try variant_covered(w, matrix, which, 0) then
+                try report(w, 312, subject, 0, false, false)
+            end if
+            inc which
+        end while
+    end if
+    w.facts[0] = cursor
+end variant_arms
 public variant_omitted: (w: table, key: usize, last: usize, field: usize) -> (omitted: bool) =
     name: usize = w.store.items[field - 1].name
     omitted = false
@@ -133,72 +378,3 @@ public variant_omitted: (w: table, key: usize, last: usize, field: usize) -> (om
     end while
     omitted = true
 end variant_omitted
-
---  Each case belongs to exactly one label, including labels that
---  share an arm. Payload binders occupy the same slots as extra labels.
-prior_variant: (w: table, key: usize, part: usize, arm_index: usize, position: usize, which: usize) -> (found: bool) =
-    found = false
-    mut i: usize = 2
-    while i <= arm_index do
-        arm: usize = child(w, key, i)
-        mut j: usize = 1
-        while j <= w.store.items[arm - 1].slots do
-            return when i == arm_index and j == position
-            label: usize = child(w, arm, j)
-            if w.store.items[label - 1].kind == syntax.k_match_binding then
-                break
-            end if
-            found = variant_case(w, part, label) == which
-            return when found
-            if j == 1 then
-                j = 3
-            else
-                inc j
-            end if
-        end while
-        inc i
-    end while
-end prior_variant
-
-variant_arms: (w: table, key: usize, subject: usize, part: usize) -> none ! unsupported =
-    fail unsupported when w.store.items[subject - 1].kind <> syntax.k_member_selection
-    total: usize = w.store.items[key - 1].slots
-    mut seen: usize = 0
-    mut i: usize = 2
-    while i <= total do
-        arm: usize = child(w, key, i)
-        label: usize = child(w, arm, 1)
-        which: usize = variant_case(w, part, label)
-        fail unsupported when which == 0 or prior_variant(w, key, part, i, 1, which)
-        n: usize = w.store.items[arm - 1].slots
-        case_key: usize = variant_case_node(w, part, which)
-        mut j: usize = 3
-        if n > 2 and w.store.items[child(w, arm, 3) - 1].kind <> syntax.k_match_binding then
-            while j <= n do
-                other: usize = variant_case(w, part, child(w, arm, j))
-                fail unsupported when other == 0 or prior_variant(w, key, part, i, j, other)
-                inc seen
-                inc j
-            end while
-        elsif n > 2 then
-            fail unsupported when n - 2 <> w.store.items[case_key - 1].slots
-            j = 3
-            while j <= n do
-                binder: usize = child(w, arm, j)
-                syntax_row: syntax.node = node(w, binder)
-                fail unsupported when syntax_row.kind <> syntax.k_match_binding or syntax_row.convention > 1
-                fail unsupported when syntax_row.writable <> 0 and writable_place(w, subject) == 0
-                field: usize = child(w, case_key, j - 2)
-                id: usize = field_type(w, variant_payload(w, part, which), field)
-                mut r: row = w.rows[binder]
-                r.identity = id
-                r.typed = id
-                w.rows[binder] = r
-                inc j
-            end while
-        end if
-        inc seen
-        inc i
-    end while
-    fail unsupported when seen <> w.rows[part].members
-end variant_arms
