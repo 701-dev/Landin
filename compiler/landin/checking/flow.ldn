@@ -154,6 +154,10 @@ flow_loop: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             entry = try flow_node(w, entry, child(w, key, 2))
         end if
         entry.state = try write_place(w, entry.state, binder, refs, binder, false)
+        index: usize = child(w, key, 4)
+        if index <> 0 then
+            entry.state = try write_place(w, entry.state, index, 0, index, false)
+        end if
     end if
     mut head: edge = entry
     loop_id: usize = try push_fact(w, entry.loop_id, key, entry.cleanup, 0, 0)

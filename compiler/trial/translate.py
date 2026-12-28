@@ -269,9 +269,9 @@ def translate(root, arch):
                     # at exit, including a failure from the protected body.
                     cleanup = expression(s[6:])
                     emit('try:')
-                    blocks.append('cleanup')
+                    blocks.append(None)
                 elif s.startswith('end '):
-                    if blocks[-1] == 'cleanup' and len(blocks) == 2:
+                    if blocks[-1] is None and len(blocks) == 2:
                         blocks.pop()
                         emit('finally:')
                         emit('    ' + cleanup)

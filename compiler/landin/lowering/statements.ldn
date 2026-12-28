@@ -54,6 +54,8 @@ statement: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
     k: usize = b.w.store.items[key - 1].kind
     if k == syntax.k_binding then
         _ = try binding(b, key, scope)
+    elsif k == syntax.k_destructuring_binding then
+        try unpack(b, key, scope)
     elsif k >= syntax.k_assignment and k <= syntax.k_decrement then
         try assign(b, key, scope)
     elsif k == syntax.k_discard then
@@ -97,3 +99,28 @@ statement_list: (b: builder, body: usize, destination: usize) -> none ! syntax.n
         _ = try put(b, tail, store, no_type, destination, [value])
     end if
 end statement_list
+
+--  All bindings refer to the same snapshot. A later assignment to
+--  the original place cannot change a destructured local.
+unpack: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    source: usize = checking.child(w, key, 1)
+    shape: usize = try sh_id(b, source)
+    temp: sh_place = try sh_temp(b, source, shape)
+    try sh_into(b, source, scope, shape, temp)
+    return when current(b) == 0
+    mut i: usize = 2
+    while i <= w.store.items[key - 1].slots do
+        part: usize = checking.child(w, key, i)
+        if w.store.items[part - 1].kind == syntax.k_destructured_field then
+            local: usize = checking.child(w, part, 1)
+            if local <> 0 then
+                decl: usize = w.meanings[local - 1].declared
+                fail unsupported when decl == 0
+                b.code.locals[decl - 1] = temp.root
+                b.code.aliases[decl - 1] = try sh_position(b, shape, part)
+            end if
+        end if
+        inc i
+    end while
+end unpack

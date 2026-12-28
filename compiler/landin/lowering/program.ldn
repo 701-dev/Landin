@@ -34,6 +34,15 @@ routine: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
             mut bundle: slot = b.code.slots[index]
             bundle.shape = results
             b.code.slots[index] = bundle
+            mut j: usize = 1
+            while j <= w.store.items[results - 1].slots do
+                part: usize = checking.child(w, results, j)
+                decl: usize = w.meanings[part - 1].declared
+                fail unsupported when decl == 0
+                b.code.locals[decl - 1] = owner.result
+                b.code.aliases[decl - 1] = j
+                inc j
+            end while
         else
             _ = try named(b, checking.child(w, results, 1))
         end if
@@ -75,6 +84,9 @@ datum: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
     if b.w.rows[b.code.items[b.id - 1].shape].kind == checking.callable then
         fn: usize = try ops_image(b, key)
         _ = try put(b, key, leave, no_type, 0, [fn])
+    elsif inst_stored(kind) then
+        try static_image(b, init)
+        _ = try put(b, key, leave, no_type, 0, [])
     elsif kind == 20 then
         --  Boolean images are static even for logical operators.
         _ = try put(b, key, leave, no_type, 0, [])
@@ -161,7 +173,7 @@ end enter
 --  cursor and declaration map, including after a partial fill.
 public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupported =
     fail unsupported when w.count[0] <> 0
-    fail syntax.no_room when lenof t.used < cursors or lenof t.symbols < lenof w.declarations or lenof t.locals < lenof w.declarations or lenof t.rests < lenof w.store.items
+    fail syntax.no_room when lenof t.used < cursors or lenof t.symbols < lenof w.declarations or lenof t.aliases < lenof w.declarations or lenof t.locals < lenof w.declarations or lenof t.rests < lenof w.store.items
     mut i: usize = 0
     while i < cursors do
         t.used[i] = 0
@@ -192,9 +204,10 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
         inc i
     end while
     try inst_tables(w, t)
+    mut loops: [128]loop_frame = zeroed
     i = 1
     while i <= t.used[entries] do
-        b: builder = (w: w, code: t, id: i)
+        b: builder = (w: w, code: t, id: i, loops: loops[0..<128])
         mut row: item = t.items[i - 1]
         row.slot_base = t.used[slots]
         row.block_base = t.used[blocks]
@@ -209,6 +222,7 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
             mut j: usize = 0
             while j < lenof w.declarations do
                 t.locals[j] = 0
+                t.aliases[j] = 0
                 inc j
             end while
             mut key: usize = w.work[row.job].routine
@@ -218,6 +232,7 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
             try routine(b, key)
             inst_end(w, t)
         end if
+        row = t.items[i - 1]
         row.slots = t.used[slots] - row.slot_base
         row.blocks = t.used[blocks] - row.block_base
         row.values = t.used[values] - row.value_base

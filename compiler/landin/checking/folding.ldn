@@ -514,3 +514,9 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> 
         try report(w, 300, key, 0, kind == 0, false)
     end if
 end evaluate_part
+
+--  Only the checker knows the signed magnitude of a static expression.
+--  A missing fold cannot stand for an all-zero image.
+public image_value: (w: table, key: usize, kind: usize) -> (v: value) =
+    v = evaluate(w, key, kind) else zeroed
+end image_value

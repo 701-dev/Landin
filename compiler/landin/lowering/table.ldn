@@ -16,6 +16,9 @@ public item: type = struct
     declaration: usize
     datum: usize
     bool_image: usize
+    image: usize
+    image_count: usize
+    repeated: usize
     kind: usize
     parameters: usize
     result: usize
@@ -90,11 +93,13 @@ end instruction
 
 public table: type = struct
     items: []mut item
+    images: []mut checking.value
     slots: []mut slot
     blocks: []mut block
     values: []mut instruction
     operands: []mut usize
     symbols: []mut usize
+    aliases: []mut usize
     locals: []mut usize
     rests: []mut usize
     used: []mut usize
@@ -111,6 +116,7 @@ builder: type = struct
     w: checking.table
     code: table
     id: usize
+    loops: []mut loop_frame
 end builder
 
 public entries: usize = 0
@@ -120,8 +126,6 @@ values: usize = 3
 operands: usize = 4
 active: usize = 5
 region: usize = 8
-loop_node: usize = 9
-loop_scope: usize = 10
 public cursors: usize = 32
 
 --  Positions in Landin.IR.Opcode, including the gaps for operations

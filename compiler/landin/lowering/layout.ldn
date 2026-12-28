@@ -1,0 +1,125 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+--  Preserve the type question. A target lays out the fields in the
+--  recorded order. Only the array multiplicity is an integer constant.
+measure_type: (b: builder, key: usize, op: usize, id: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    fail unsupported when id == 0 or id >= lenof b.w.rows
+    r: checking.row = b.w.rows[id]
+    if r.kind == checking.fixed_array or r.kind == checking.slice or r.kind == checking.erased_type then
+        mut length: u64 = 2
+        if r.kind == checking.fixed_array then
+            value = try measure_type(b, key, op, r.element)
+            length = r.length
+        else
+            value = try put(b, key, op, 16, 16, [])
+        end if
+        if op == size then
+            times: usize = try emit(b, site(b.w, key), number, 16, u128(length), 0, [])
+            value = try put(b, key, multiply, 16, 0, [times, value])
+        end if
+    else
+        mut held: usize = sh_carrier(r.kind)
+        if sh_wide(r.kind) then
+            held = r.kind
+        end if
+        value = try sh_emit(b, key, op, 16, sh_root(0, 0), held, id, [])
+    end if
+end measure_type
+
+measurement: (b: builder, key: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    op: usize = size + w.store.items[key - 1].kind - syntax.k_size_of
+    mut root: usize = checking.child(w, key, 1)
+    if op <> 32 then
+        value = try measure_type(b, key, op, w.rows[root].identity)
+        return
+    end if
+    mut depth: usize = 0
+    while w.meanings[root - 1].bound == 0 do
+        fail unsupported when w.store.items[root - 1].kind <> syntax.k_member_selection
+        root = checking.child(w, root, 1)
+        inc depth
+    end while
+    id: usize = w.rows[checking.declared(w, w.meanings[root - 1].bound)].identity
+    mut shape: usize = id
+    mut p: sh_place = zeroed
+    while depth <> 0 do
+        mut node: usize = checking.child(w, key, 1)
+        mut i: usize = 1
+        while i < depth do
+            node = checking.child(w, node, 1)
+            inc i
+        end while
+        position: usize = try sh_position(b, shape, node)
+        p = try sh_child(b, p, position, true)
+        shape = try sh_field(b, shape, position)
+        dec depth
+    end while
+    value = try sh_emit(b, key, op, 16, p, checking.nominal, id, [])
+end measurement
+
+--  One entry per explicit leaf. A suffix pattern precedes its prefix
+--  so the storage cost never depends on a target-sized repeat count.
+image_leaf: (b: builder, key: usize, id: usize) -> none ! syntax.no_room | unsupported =
+    n: usize = b.code.used[17]
+    fail syntax.no_room when n >= lenof b.code.images
+    mut v: checking.value = zeroed
+    if key <> 0 and b.w.store.items[key - 1].kind <> syntax.k_zeroed_literal then
+        v = checking.image_value(b.w, key, b.w.rows[id].kind)
+        fail unsupported when v.kind == 0
+    end if
+    b.code.images[n] = v
+    b.code.used[17] = n + 1
+end image_leaf
+
+static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    return when init == 0
+    n: syntax.node = checking.node(w, init)
+    return when n.kind == syntax.k_zeroed_literal or n.kind == syntax.k_uninit_literal
+    mut row: item = b.code.items[b.id - 1]
+    row.image = b.code.used[17]
+    id: usize = row.shape
+    body: usize = try sh_element(b, id)
+    if row.kind == checking.fixed_array then
+        mut i: usize = 1
+        if n.kind == syntax.k_array_repetition then
+            try image_leaf(b, checking.child(w, init, 2), body)
+            row.repeated = 1
+            i = 3
+        elsif n.kind == syntax.k_mixed_array_repetition then
+            row.repeated = 1
+        else
+            fail unsupported when n.kind <> syntax.k_array_literal
+        end if
+        while i <= n.slots do
+            try image_leaf(b, checking.child(w, init, i), body)
+            inc i
+        end while
+    else
+        fail unsupported when not sh_constructor(w, init)
+        mut j: usize = 1
+        while j <= w.store.items[body - 1].slots do
+            name: usize = w.store.items[checking.child(w, body, j) - 1].name
+            mut i: usize = 2
+            mut part: usize = 0
+            if n.kind == syntax.k_struct_literal then
+                i = 3
+                part = checking.child(w, init, 1)
+            end if
+            while i <= n.slots do
+                label: usize = checking.child(w, init, i)
+                if w.store.items[label - 1].name == name then
+                    part = checking.child(w, label, 1)
+                    break
+                end if
+                inc i
+            end while
+            try image_leaf(b, part, try sh_field(b, id, j))
+            inc j
+        end while
+    end if
+    row.image_count = b.code.used[17] - row.image
+    b.code.items[b.id - 1] = row
+end static_image

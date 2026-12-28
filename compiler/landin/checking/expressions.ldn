@@ -743,7 +743,9 @@ writable_place: (w: table, key: usize) -> (permission: usize) =
     index: usize = w.meanings[key - 1].bound
     if index <> 0 then
         binding: syntax.node = node(w, declared(w, index))
-        if binding.kind == syntax.k_named_return or binding.writable <> 0 or binding.convention <> 0 then
+        if w.declarations[index - 1].traversal <> 0 then
+            permission = w.rows[declared(w, index)].writable
+        elsif binding.kind == syntax.k_named_return or binding.writable <> 0 or (binding.kind == syntax.k_parameter and binding.convention == 1) then
             permission = 1
         end if
     elsif w.store.items[key - 1].kind == syntax.k_member_selection or w.store.items[key - 1].kind == syntax.k_element_index then

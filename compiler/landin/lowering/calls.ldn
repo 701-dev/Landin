@@ -116,7 +116,11 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
             if formal <> 0 and w.store.items[formal - 1].convention == 1 then
                 p: sh_place = try sh_reach(b, arg, scope)
                 return when current(b) == 0
-                args[index] = try sh_emit(b, arg, 6, 16, p, 0, shape, [])
+                if p.mode == sh_runtime and sh_whole(p) then
+                    args[index] = try reload(b, arg, p.root)
+                else
+                    args[index] = try sh_emit(b, arg, 6, 16, p, 0, shape, [])
+                end if
             elsif sh_stored(held) then
                 p: sh_place = try sh_reach(b, arg, scope)
                 return when current(b) == 0
@@ -130,7 +134,12 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
             end if
             if written < count then
                 carrier: usize = b.code.values[b.code.items[b.id - 1].value_base + args[index] - 1].kind
-                args[index] = try save(b, arg, carrier, args[index])
+                if sh_stored(held) or (formal <> 0 and w.store.items[formal - 1].convention == 1) then
+                    saved_place: sh_place = try sh_capture(b, arg, shape, args[index])
+                    args[index] = saved_place.root
+                else
+                    args[index] = try save(b, arg, carrier, args[index])
+                end if
                 modes[index] = 1
             end if
         end if

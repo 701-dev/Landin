@@ -188,8 +188,7 @@ place: (w: table, key: usize, statement: usize) -> (id: usize) ! syntax.no_room 
     end while
     index: usize = w.meanings[root - 1].bound
     binding: usize = declared(w, index)
-    item: syntax.node = node(w, binding)
-    if item.kind <> syntax.k_named_return and item.writable == 0 and item.convention == 0 then
+    if writable_place(w, root) == 0 then
         mut r: row = w.rows[binding]
         if r.refused_write <> w.count[active_view] then
             try report(w, 303, key, binding, false, true)
@@ -370,12 +369,22 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     elsif k == syntax.k_for_statement then
         low: usize = child(w, key, 1)
         high: usize = child(w, key, 2)
-        fail unsupported when child(w, key, 4) <> 0
+        index: usize = child(w, key, 4)
+        mut permission: usize = 0
         mut id: usize = 0
         if high == 0 then
             sequence: usize = try expression(w, low, 0, key)
-            fail unsupported when w.rows[sequence].kind <> fixed_array and w.rows[sequence].kind <> slice
-            id = w.rows[sequence].element
+            fail unsupported when sequence == 0 or sequence >= lenof w.rows
+            source: row = w.rows[sequence]
+            if source.kind == fixed_array then
+                permission = writable_place(w, low)
+            elsif source.kind == slice and source.view == 0 then
+                permission = source.writable
+            else
+                fail unsupported
+            end if
+            id = source.element
+            fail unsupported when id == 0 or id >= lenof w.rows
         else
             mut context: usize = try hint(w, low)
             if context == 0 then
@@ -391,7 +400,16 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         mut r: row = w.rows[binder]
         r.identity = id
         r.inferring = 2
+        r.writable = permission
         w.rows[binder] = r
+        if index <> 0 then
+            ordinal: usize = scalar_type(w, index, 16)
+            mut counter: row = w.rows[index]
+            counter.identity = ordinal
+            counter.inferring = 2
+            counter.writable = 0
+            w.rows[index] = counter
+        end if
         try statements(w, child(w, key, 5))
     elsif k == syntax.k_loop_statement or k == syntax.k_while_statement then
         if k == syntax.k_while_statement then
@@ -548,7 +566,7 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
         sort: usize = w.declarations[i - 1].sort
         if sort == 4 or sort == 10 then
             key: usize = declared(w, i)
-            if w.store.items[key - 1].kind == syntax.k_binding and (sort == 4 or w.rows[key].reached == 0) then
+            if w.declarations[i - 1].traversal == 0 and w.store.items[key - 1].kind == syntax.k_binding and (sort == 4 or w.rows[key].reached == 0) then
                 _ = try binding_type(w, key)
             end if
         end if

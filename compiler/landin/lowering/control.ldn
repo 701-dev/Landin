@@ -134,9 +134,6 @@ conditional: (b: builder, key: usize, scope: usize, destination: usize) -> none 
     open(b, join)
 end conditional
 
-head: usize = 6
-exit_block: usize = 7
-
 repeat: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
     n: syntax.node = checking.node(b.w, key)
     body: usize = checking.child(b.w, key, n.slots)
@@ -152,26 +149,7 @@ repeat: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupp
         _ = try put(b, key, jump, no_type, start, [])
         open(b, start)
     end if
-    parent: usize = b.code.used[loop_node]
-    outside: usize = b.code.used[loop_scope]
-    b.code.used[loop_node] = key
-    b.code.used[loop_scope] = scope
-    outer: usize = b.code.used[head]
-    after: usize = b.code.used[exit_block]
-    b.code.used[head] = top
-    b.code.used[exit_block] = stop
-    prior_base: usize = b.code.used[loop_base]
-    b.code.used[loop_base] = b.code.used[cleanup_count]
-    try statements(b, body, 0)
-    b.code.used[loop_base] = prior_base
-    stop = b.code.used[exit_block]
-    b.code.used[loop_node] = parent
-    b.code.used[loop_scope] = outside
-    b.code.used[head] = outer
-    b.code.used[exit_block] = after
-    if current(b) <> 0 then
-        _ = try put(b, key, jump, no_type, top, [])
-    end if
+    stop = try loop_body(b, key, scope, body, top, stop)
     open(b, stop)
 end repeat
 
@@ -180,70 +158,3 @@ range_test: (b: builder, key: usize, element: usize, bound: usize, op: usize) ->
     right: usize = try reload(b, key, bound)
     test = try put(b, key, op, 20, 0, [left, right])
 end range_test
-
---  Evaluate the endpoints once. An inclusive range must stop before
---  adding one to its greatest element, even on a continue edge.
-traverse: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
-    w: checking.table = b.w
-    low: usize = checking.child(w, key, 1)
-    high: usize = checking.child(w, key, 2)
-    fail unsupported when high == 0 or checking.child(w, key, 4) <> 0
-    element: usize = try named(b, checking.child(w, key, 3))
-    kind: usize = type_at(w, low)
-    start: usize = try expression(b, low, scope)
-    return when current(b) == 0
-    _ = try put(b, key, store, no_type, element, [start])
-    last: usize = try expression(b, high, scope)
-    return when current(b) == 0
-    bound: usize = try save(b, key, kind, last)
-    body: usize = checking.child(w, key, 5)
-    inside: usize = w.meanings[body - 1].opened
-    top: usize = try fresh(b, key, scope)
-    run: usize = try fresh(b, body, inside)
-    stop: usize = try fresh(b, key, scope)
-    step: usize = try fresh(b, key, inside)
-    entry: usize = try fresh(b, key, scope)
-    inclusive: usize = w.store.items[key - 1].fill
-    mut advance: usize = step
-    if inclusive <> 0 then
-        advance = try fresh(b, key, inside)
-    end if
-    _ = try put(b, key, jump, no_type, entry, [])
-    open(b, entry)
-    --  Keep the step reachable even if the body always transfers.
-    never: usize = try put(b, key, truth, 20, 0, [])
-    try choose(b, key, never, step, top)
-    open(b, top)
-    try choose(b, key, try range_test(b, key, element, bound, 55 + inclusive), run, stop)
-    open(b, run)
-    parent: usize = b.code.used[loop_node]
-    outside: usize = b.code.used[loop_scope]
-    outer: usize = b.code.used[head]
-    after: usize = b.code.used[exit_block]
-    b.code.used[loop_node] = key
-    b.code.used[loop_scope] = scope
-    b.code.used[head] = step
-    b.code.used[exit_block] = stop
-    prior_base: usize = b.code.used[loop_base]
-    b.code.used[loop_base] = b.code.used[cleanup_count]
-    try statements(b, body, 0)
-    b.code.used[loop_base] = prior_base
-    b.code.used[loop_node] = parent
-    b.code.used[loop_scope] = outside
-    b.code.used[head] = outer
-    b.code.used[exit_block] = after
-    if current(b) <> 0 then
-        _ = try put(b, key, jump, no_type, step, [])
-    end if
-    open(b, step)
-    if inclusive <> 0 then
-        try choose(b, key, try range_test(b, key, element, bound, equal), stop, advance)
-        open(b, advance)
-    end if
-    prior: usize = try reload(b, key, element)
-    one: usize = try put(b, key, number, kind, 1, [])
-    next: usize = try put(b, key, add, kind, 0, [prior, one])
-    _ = try put(b, key, store, no_type, element, [next])
-    _ = try put(b, key, jump, no_type, top, [])
-    open(b, stop)
-end traverse

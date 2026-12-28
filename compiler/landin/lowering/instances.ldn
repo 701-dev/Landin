@@ -12,7 +12,6 @@ public witness: type = struct
     erased: usize
     plain_id: usize
     pair_id: usize
-    seen: usize
 end witness
 
 inst_template: (w: checking.table, key: usize) -> (yes: bool) =
@@ -435,8 +434,8 @@ inst_direct: (w: checking.table, t: table, source: usize, which: usize) -> (targ
     fail unsupported when target == 0
 end inst_direct
 
---  Reconstruct the operation for named actuals. Dynamic ordinals
---  traverse the child's own entries, then parents once per diamond.
+--  Find the operation for named actuals by its checked unique name.
+--  The checker already flattened the ordinal for dispatch.
 inst_visit: (w: checking.table, t: table, index: usize, name: usize, depth: usize) -> (operation: usize) ! unsupported =
     operation = 0
     return when index == 0
@@ -560,39 +559,17 @@ inst_parent: (b: builder, key: usize, temp: usize, dest: usize, id: usize, which
 end inst_parent
 
 inst_storage: (b: builder, key: usize, op: usize, kind: usize, mode: usize, root: usize, field: usize, args: []usize) -> (value: usize) ! syntax.no_room | unsupported =
-    value = try put(b, key, op, kind, 0, args)
-    index: usize = b.code.items[b.id - 1].value_base + value - 1
-    mut made: instruction = b.code.values[index]
-    made.mode = mode
-    made.root = root
-    made.base = field
-    b.code.values[index] = made
+    mut p: sh_place = sh_root(mode, root)
+    p.base = field
+    value = try sh_emit(b, key, op, kind, p, 0, 0, args)
 end inst_storage
 
 inst_kind: (w: checking.table, shape: usize) -> (kind: usize) =
-    kind = w.rows[shape].kind
-    if kind == checking.pointer or kind == checking.callable then
-        kind = 16
-    elsif kind == checking.atoms then
-        kind = 8
-    elsif kind == checking.slice or kind == checking.erased_type or kind == 10 or kind == 15 then
-        kind = checking.fixed_array
-    end if
+    kind = sh_carrier(w.rows[shape].kind)
 end inst_kind
 
 inst_slot: (b: builder, key: usize, shape: usize, address: bool) -> (id: usize) ! syntax.no_room | unsupported =
-    mut kind: usize = inst_kind(b.w, shape)
-    if address then
-        kind = 16
-    end if
-    id = try allocate(b, key, 0, kind)
-    index: usize = b.code.items[b.id - 1].slot_base + id - 1
-    mut made: slot = b.code.slots[index]
-    made.shape = shape
-    if address then
-        made.address = 1
-    end if
-    b.code.slots[index] = made
+    id = try sh_slot(b, key, 0, shape, address)
 end inst_slot
 
 inst_pass: (b: builder, key: usize, id: usize) -> (value: usize) ! syntax.no_room | unsupported =
@@ -688,6 +665,10 @@ end inst_project
 inst_through: (b: builder) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
     row: item = b.code.items[b.id - 1]
+    activate: bool = b.code.used[inst_active] == 0 and w.work[row.job].arity <> 0
+    if activate then
+        try inst_begin(w, b.code, row.job)
+    end if
     c: checking.conformance = w.evidence[row.via]
     key: usize = c.site
     mut which: usize = 1
@@ -701,7 +682,7 @@ inst_through: (b: builder) -> none ! syntax.no_room | unsupported =
     field_shape: usize = w.evidence[p.formal].represented
     fail unsupported when field == 0 or w.rows[field_shape].kind == checking.erased_type
     body: usize = checking.child(w, checking.declared(w, c.concept_id), 1)
-    formal: usize = w.meanings[checking.child(w, body, 1) - 1].declared
+    formal: usize = w.meanings[w.cells[c.inputs].formal - 1].declared
     mut operation: usize = 0
     mut j: usize = 1
     mut count: usize = 0
@@ -755,7 +736,14 @@ inst_through: (b: builder) -> none ! syntax.no_room | unsupported =
     end while
     if row.result <> 0 then
         fail unsupported when row.result <> row.parameters + 1
-        if inst_stored(row.kind) then
+        results: usize = checking.child(w, routine_key, 1)
+        if results <> 0 and w.store.items[results - 1].slots > 1 then
+            _ = try allocate(b, key, 0, checking.nominal)
+            at: usize = b.code.used[slots] - 1
+            mut bundle: slot = b.code.slots[at]
+            bundle.shape = results
+            b.code.slots[at] = bundle
+        elsif inst_stored(row.kind) then
             _ = try inst_slot(b, key, row.shape, false)
         else
             _ = try allocate(b, key, 0, row.kind)
@@ -775,4 +763,17 @@ inst_through: (b: builder) -> none ! syntax.no_room | unsupported =
         args[0] = try inst_storage(b, key, 5, 16, 1, row.result, 0, [])
     end if
     try inst_tail(b, key, key, 1, target, args[0..<i])
+    if activate then
+        inst_end(w, b.code)
+    end if
 end inst_through
+
+--  Read a view-local descriptor after restoring the checker. A
+--  nested reference needs the same translation at each lookup.
+public inst_view_key: (w: checking.table, t: table, job: usize, key: usize) -> (pos: usize) =
+    pos = key
+    task: checking.instance = w.work[job]
+    if task.arity <> 0 and t.used[inst_active] <> job and key >= task.first and key <= task.routine then
+        pos = task.saved + key - task.first
+    end if
+end inst_view_key

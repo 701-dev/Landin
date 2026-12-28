@@ -5,7 +5,6 @@ public atom_op: usize = 2
 failure_test: usize = 59
 fail_op: usize = 79
 cleanup_count: usize = 11
-loop_base: usize = 12
 
 public cleanup_entry: type = struct
     key: usize
@@ -82,17 +81,7 @@ depart: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupp
             try finish(b, site(b.w, key))
         end if
     else
-        fail unsupported when n.name <> 0 or b.code.used[head] == 0
-        try unwind(b, b.code.used[loop_base], false)
-        return when current(b) == 0
-        mut target: usize = b.code.used[exit_block]
-        if n.kind == syntax.k_continue_statement then
-            target = b.code.used[head]
-        elsif target == 0 then
-            target = try fresh(b, b.code.used[loop_node], b.code.used[loop_scope])
-            b.code.used[exit_block] = target
-        end if
-        _ = try put(b, key, jump, no_type, target, [])
+        try loop_transfer(b, key)
     end if
 end depart
 

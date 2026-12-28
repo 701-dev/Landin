@@ -128,6 +128,7 @@ public sh_carrier: (kind: usize) -> (held: usize) =
 end sh_carrier
 
 sh_slot: (b: builder, key: usize, decl: usize, id: usize, address: bool) -> (local: usize) ! syntax.no_room | unsupported =
+    try sh_guard(b, id)
     fail unsupported when id == 0 or id >= lenof b.w.rows
     kind: usize = b.w.rows[id].kind
     fail unsupported when kind < 6 or kind > 27
@@ -182,6 +183,7 @@ sh_capture: (b: builder, key: usize, id: usize, value: usize) -> (p: sh_place) !
 end sh_capture
 
 sh_addressed: (b: builder, key: usize, p: sh_place, id: usize) -> (a: sh_place) ! syntax.no_room | unsupported =
+    try sh_guard(b, id)
     a = p
     return when p.mode == sh_runtime and sh_whole(p)
     fail unsupported when id == 0 or id >= lenof b.w.rows
@@ -224,6 +226,7 @@ sh_store: (b: builder, key: usize, p: sh_place, value: usize, index: usize) -> n
 end sh_store
 
 sh_copy: (b: builder, key: usize, source: sh_place, into: sh_place, id: usize) -> none ! syntax.no_room | unsupported =
+    try sh_guard(b, id)
     mut left: sh_place = source
     mut right: sh_place = into
     if b.w.rows[id].kind == checking.nominal then
@@ -253,8 +256,16 @@ end sh_named
 sh_inout: (w: checking.table, decl: usize) -> (yes: bool) =
     yes = false
     return when decl == 0
-    n: syntax.node = checking.node(w, checking.declared(w, decl))
+    binding: usize = checking.declared(w, decl)
+    n: syntax.node = checking.node(w, binding)
     yes = n.kind == syntax.k_parameter and n.convention == 1
+    --  Only the element of a storage traversal aliases a place.
+    --  The resolver records the local loop id on both declarations.
+    local: usize = w.declarations[decl - 1].traversal
+    if local <> 0 then
+        key: usize = w.store.trees[w.declarations[decl - 1].source - 1].start + local
+        yes = checking.child(w, key, 2) == 0 and checking.child(w, key, 3) == binding
+    end if
 end sh_inout
 
 sh_dynamic: (w: checking.table, key: usize, computed: bool) -> (yes: bool) =
@@ -299,6 +310,7 @@ sh_reach: (b: builder, key: usize, scope: usize) -> (p: sh_place) ! syntax.no_ro
             local: usize = b.code.locals[decl - 1]
             fail unsupported when local == 0
             p = sh_root(sh_frame, local)
+            p.base = b.code.aliases[decl - 1]
             if sh_inout(w, decl) then
                 p.mode = sh_runtime
             end if
@@ -761,6 +773,7 @@ end sh_struct
 --  Lower_Stored_Expression. Route stored calls and control results
 --  here before the ordinary writer so they can use the given slot.
 sh_into: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> none ! syntax.no_room | unsupported =
+    try sh_guard(b, id)
     fail unsupported when id == 0 or id >= lenof b.w.rows
     k: usize = b.w.store.items[key - 1].kind
     if k == syntax.k_if_statement or k == syntax.k_bare_block then
@@ -773,6 +786,7 @@ sh_into: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> no
         end if
         _ = try invoke(b, call_key, scope, into)
     elsif k == syntax.k_any_construction then
+        fail unsupported when into.mode <> sh_frame or not sh_whole(into)
         try inst_any(b, key, scope, into.root)
     elsif b.w.rows[id].kind == checking.slice then
         try sh_slice_into(b, key, scope, id, into)
@@ -782,6 +796,7 @@ sh_into: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> no
 end sh_into
 
 sh_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> none ! syntax.no_room | unsupported =
+    try sh_guard(b, id)
     w: checking.table = b.w
     fail unsupported when id == 0 or id >= lenof w.rows or key == 0
     k: usize = w.store.items[key - 1].kind
@@ -1012,3 +1027,38 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
         try sh_write(b, rhs, scope, id, into)
     end if
 end sh_assign
+
+--  Check before shortcutting a whole address, copying, clearing or
+--  skipping an empty suffix. Reference targets can be recursive. Only
+--  validate immediate children here. Recursing through all children
+--  would expand a shared descriptor graph once for every value path.
+sh_guard: (b: builder, id: usize) -> none ! unsupported =
+    w: checking.table = b.w
+    fail unsupported when id == 0 or id >= lenof w.rows
+    r: checking.row = w.rows[id]
+    fail unsupported when r.kind < 6 or r.kind > 27
+    if r.kind == checking.fixed_array then
+        child: usize = try sh_element(b, id)
+        fail unsupported when child == id
+        fail unsupported when w.rows[child].kind < 6 or w.rows[child].kind > 27
+    elsif (r.kind == checking.slice or r.kind == checking.pointer) and r.view == 0 then
+        target: usize = try sh_element(b, id)
+        fail unsupported when w.rows[target].kind < 6 or w.rows[target].kind > 27
+    elsif r.kind == checking.nominal then
+        body: usize = try sh_element(b, id)
+        fail unsupported when body > lenof w.store.items
+        n: syntax.node = checking.node(w, body)
+        return when n.kind <> syntax.k_struct_body and n.kind <> syntax.k_return_list
+        mut i: usize = 1
+        while i <= n.slots do
+            field: usize = checking.child(w, body, i)
+            fail unsupported when field == 0 or field > lenof w.store.items
+            if w.store.items[field - 1].kind <> syntax.k_variant_part then
+                part: usize = try sh_field(b, id, i)
+                fail unsupported when part == id
+                fail unsupported when w.rows[part].kind < 6 or w.rows[part].kind > 27
+            end if
+            inc i
+        end while
+    end if
+end sh_guard

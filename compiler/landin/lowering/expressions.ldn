@@ -115,10 +115,8 @@ expression: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no
         value = try put(b, key, truth, kind, 1, [])
     elsif k == syntax.k_false_literal or k == syntax.k_zeroed_literal then
         value = try put(b, key, truth, kind, 0, [])
-    elsif k == syntax.k_size_of or k == syntax.k_align_of then
-        measured: usize = w.rows[w.rows[checking.child(w, key, 1)].identity].kind
-        try scalar(measured)
-        value = try put(b, key, size + k - syntax.k_size_of, kind, measured, [])
+    elsif k >= syntax.k_size_of and k <= syntax.k_offset_of then
+        value = try measurement(b, key)
     elsif k >= syntax.k_negation and k <= syntax.k_logical_not then
         operand: usize = try expression(b, checking.child(w, key, 1), scope)
         return when current(b) == 0
