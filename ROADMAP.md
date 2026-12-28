@@ -5565,7 +5565,8 @@ width. Both readers agree on all 654 and 652 runtime replies and
 The audit fixed missing family and aggregate diagnostics, tied
 report order, named results, nested patterns and sink paths,
 diverging traversals, distinct conversions, target checks and
-the lost limbs of wide variant payloads. The reader now distinguishes
+the lost limbs of wide variant payloads. A refused slice sink no
+longer marks its enclosing record dead. The reader now distinguishes
 exhausted tables from unsupported lowering.
 
 ### R37.30 — Native backends, tools and test infrastructure

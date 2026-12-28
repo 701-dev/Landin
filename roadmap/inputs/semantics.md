@@ -639,7 +639,8 @@ digest in driver order was
 
 The [additional controls](#verification-and-semantic-parity) check
 the undeclared head of an unused conformance family. Both readers
-now give L0341 where the head is written. They also check aggregate
+now give L0341 where the head is written. A predeclared scalar also fails this check
+because it cannot name a type family. The controls check aggregate
 conditions, array updates, slice expressions and reports tied at one
 primary span. The checker breaks ties by severity, code and diagnostic
 text. Swapping the order of instantiation tests the tie break. The
@@ -735,7 +736,7 @@ a reference across `compiler.stack_switch`. The switch cases check
 the save and resume operands and the continuation. They do not
 switch a running stack.
 
-At `66b2c40ae` the 657 groups gave 262 acceptances and 1,052 refusals
+At `424373b9d` the 657 groups gave 262 acceptances and 1,052 refusals
 with 1,286 reports across both widths. The flow answers agreed across
 widths. Their digest in driver order was
 `ef1b33ced11e648f4eb4ebe83b743a6bdc374a40f2f3da589c328ff3c39088dd`.
@@ -749,7 +750,8 @@ path. A sibling remains live. The [additional cases](#verification-and-semantic-
 also check computed indices, restoration and the obligations of
 `inout` at entry, return and failure. A slice element is inadmissible
 as a sink argument. After L0337, reading that element gives L0302.
-Reading a sibling or the descriptor for `lenof` adds no report.
+Reading a sibling, the descriptor for `lenof` or a record containing
+the descriptor adds no report.
 Assigning the element restores it even in this recovery path.
 
 The wider flow audit selects single-file inputs by diagnostic code
@@ -898,7 +900,7 @@ The following observations distinguish programs with similar results.
   for the count times the element size. The operand order is visible
   even where multiplication would give the same answer.
 
-At `66b2c40ae`, the 319 groups gave 604 units and 34 refusals.
+At `424373b9d`, the 319 groups gave 604 units and 34 refusals.
 Forty-one groups gave different records at the two widths. The SHA-256
 of the ordered Ada replies, one per group and target, was
 `3fb4863be65d55009b160b1f37ce128c17c4d2499ece746f27f3655051883123`.
@@ -950,8 +952,8 @@ status records completion. Read the counts to judge agreement.
 |---|---:|---:|---:|---:|---:|---:|
 | `8d31b7c7f0ee` | 64 | 1,586 | 933 | 608 | 16 | 29 |
 | `8d31b7c7f0ee` | 32 | 1,586 | 935 | 606 | 16 | 29 |
-| `66b2c40ae` | 64 | 1,587 | 933 | 654 | 0 | 0 |
-| `66b2c40ae` | 32 | 1,587 | 935 | 652 | 0 | 0 |
+| `424373b9d` | 64 | 1,587 | 933 | 654 | 0 | 0 |
+| `424373b9d` | 32 | 1,587 | 935 | 652 | 0 | 0 |
 
 All 45 differences at each width preceded the unit comparison.
 The corrections cover contextual literals and control joins, named
@@ -974,8 +976,8 @@ appropriate. The [driver](../../compiler/landin/parity.py) compares
 diagnostic codes and both source ranges in order. Only successful
 instance records are sorted. It also checks the expected code lists
 for consumption and restoration independently of the Ada reader.
-At 64 bits, 103 requests succeeded and 165 were refused. At 32 bits,
-101 succeeded and 167 were refused.
+At 64 bits, 103 requests succeeded and 169 were refused. At 32 bits,
+101 succeeded and 171 were refused.
 
 For the substitutions, take the 608 agreeing 64-bit inputs on the
 starting tree. On all lines except those starting with `public main`,
@@ -996,7 +998,7 @@ The two surveys log those exclusions separately from agreements.
 The SHA-256 of the comparable answers to the controls, flow selection
 and substitutions in driver order, including both copies of each
 successful unit, was
-`3737185cec9813c06d6a8fc3a6d06506f03d3940b7a9c9886528fe321246c1da`.
+`25dd3a814c9c6ff72108bea1c597eca0a695e00ba9924feaa4c8d28ebb593dff`.
 
 The projection leaves out private table identities and some signature
 and type metadata. These comparisons establish agreement on the
