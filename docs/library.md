@@ -3425,7 +3425,22 @@ continues to read the keyword syntax of `landin.package`.
 
 ## core/glyphs
 
-A baked set consists of two arrays the caller keeps alive. Store one
+For a small panel, call `g := glyphs.lookup5x7(scalar)` and then
+`glyphs.draw(g.entry, g.mask, pixels, dest, x, y, scale, colour)`.
+The pen marks the top left. At scale 1, advance six pixels per character
+and eight per line for 21 columns and eight lines on a 128 by 64 panel.
+The extra column and row stay untouched. Clear the cell before replacing
+text on an opaque background.
+
+The bundled alphabet covers printable ASCII (32 through 126). All other
+inputs, including invalid scalars, select the U+FFFD diamond. Read
+`g.entry.scalar` to see which character you got. The 480-byte table
+stores five one-bit columns per character. Lookup expands one character
+into 35 coverage bytes in the returned value without allocating.
+[The panel fixture](../compiler/tests/fixtures/runtime/library-shared-glyphs-bitmap/main.ldn)
+draws every character into a monochrome cell.
+
+For a custom set, keep two arrays alive. Store one
 `glyphs.glyph` per Unicode scalar in strictly increasing scalar order.
 Each `offset` indexes the second array, a pool of coverage bytes. Starting
 there, store `height` rows of `width` bytes from top left, without padding.
