@@ -5573,7 +5573,7 @@ distinguishes exhausted tables from unsupported lowering.
 
 ### R37.30 — Native backends, tools and test infrastructure
 
-Status: planned
+Status: active
 Depends on: R37.29
 
 Port optimization, all emitters, linking, the driver, project and editor
