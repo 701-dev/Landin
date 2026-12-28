@@ -2950,6 +2950,51 @@ class Review(Clone):
         git(self.clone, "commit", "-q", "-m", "Add process.toml")
         git(self.clone, "push", "-q", "origin", "main")
 
+    def test_chained_review_survives_base_landing_and_main_merge(self):
+        # The predecessor touches review.always, but has yet to land.
+        (self.clone / "spec.md").write_text("predecessor")
+        git(self.clone, "add", "spec.md")
+        git(self.clone, "commit", "-qm", "Predecessor")
+        base = git(self.clone, "rev-parse", "HEAD")
+        status, out = self.item("start", "chained", "--work", "tools",
+                                "--base", base, "--no-fetch")
+        self.assertEqual(status, 0, out)
+        state = item.load("chained")
+        wt = Path(state["worktree"])
+        self.assertFalse(item.review_reason(state, base))
+        (wt / "scripts").mkdir(exist_ok=True)
+        helper = wt / "scripts/helper.py"
+        helper.write_text("before")
+        git(wt, "add", "scripts/helper.py")
+        git(wt, "commit", "-qm", "Member")
+        head = git(wt, "rev-parse", "HEAD")
+        self.assertTrue(item.review_reason(state, head))
+        brief = item.review_brief(state, head)
+        self.assertIn("git diff %s...%s" % (base, head), brief)
+        self.assertNotIn("spec.md |", brief)
+        status, out = self.item("review", "chained", "--commit", head,
+                                "--by", "second-model", "--pass")
+        self.assertEqual(status, 0, out)
+        state = item.load("chained")
+        self.assertEqual(item.passing_review(state, head)["change"],
+                         item.review_change_id(wt, base, head))
+        git(self.clone, "push", "-q", "origin", "main")
+        self.assertIsNotNone(item.passing_review(state, head))
+        status, out = self.item("batch", "form", "batch-chain", "--integrator", "tester")
+        self.assertEqual(status, 0, out)
+        status, out = self.item("batch", "add", "batch-chain", "chained")
+        self.assertEqual(status, 0, out)
+
+        (self.clone / "other").write_text("unrelated")
+        git(self.clone, "add", "other")
+        git(self.clone, "commit", "-qm", "Unrelated")
+        git(self.clone, "push", "-q", "origin", "main")
+        git(wt, "merge", "-q", "--no-edit", "origin/main")
+        self.assertIsNotNone(item.passing_review(state, "HEAD"))
+        helper.write_text("after")
+        git(wt, "commit", "-qam", "Changed member")
+        self.assertIsNone(item.passing_review(state, "HEAD"))
+
     def test_review_brief_verdict_and_patch_id_stability(self):
         self.assertEqual(self.item("start", FIRST, "--no-fetch")[0], 0)
         state = item.load(FIRST)

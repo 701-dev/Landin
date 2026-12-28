@@ -652,8 +652,8 @@ def start(arguments):
     if arguments.adopt:
         worktree = Path(arguments.adopt).resolve()
         branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=worktree)
-        base = arguments.base or git("merge-base", "HEAD", landing,
-                                     cwd=worktree)
+        base = (git("rev-parse", arguments.base, cwd=worktree) if arguments.base
+                else git("merge-base", "HEAD", landing, cwd=worktree))
     else:
         base = git("rev-parse", arguments.base or landing, cwd=cwd)
         branch = arguments.branch or slug(item)
@@ -4465,6 +4465,14 @@ def process_config(worktree):
     return lib.load_config(root, local=True)
 
 
+def review_base(state, head):
+    """Exclude the item's starting chain even before it lands. Advance
+    past that base only for landing changes also merged into the item."""
+    worktree = state["worktree"]
+    landing = landing_base(target_of(state), worktree)
+    return member_base(worktree, state["base"], landing, head) or state["base"]
+
+
 def review_change_id(worktree, base_ref, head):
     """What the candidate changes against BASE_REF, as one patch-id that a
     merge of main leaves alone and any edit of the change moves."""
@@ -4509,7 +4517,7 @@ def review_reason(state, head):
                 return "the item says `Review: required`"
     always = tuple(config.get("review", {}).get("always") or ())
     if always:
-        landing = landing_base(target_of(state), worktree)
+        landing = review_base(state, head)
         touched = [path for path in change_of(worktree, landing, head)
                    if path.startswith(always)]
         if touched:
@@ -4522,7 +4530,7 @@ def passing_review(state, head):
     worktree = state["worktree"]
     if not Path(worktree).exists():
         return None
-    landing = landing_base(target_of(state), worktree)
+    landing = review_base(state, head)
     wanted = review_change_id(worktree, landing, head)
     for entry in reversed(state.get("reviews", [])):
         if entry.get("change") == wanted:
@@ -4534,7 +4542,7 @@ def review_brief(state, head):
     """Diff-fitted cross-provider review brief for STATE at HEAD."""
     name = state["item"]
     worktree = state["worktree"]
-    landing = landing_base(target_of(state), worktree)
+    landing = review_base(state, head)
     text = ""
     if not state.get("work"):
         roadmap_text = git("show", head + ":ROADMAP.md", cwd=worktree,
@@ -4670,7 +4678,7 @@ def review(arguments):
         shutil.copyfile(src, findings)
     elif not arguments.passed:
         raise Refused("a failed review comes with its findings: --findings FILE")
-    landing = landing_base(target_of(state), worktree)
+    landing = review_base(state, head)
     state.setdefault("reviews", []).append({
         "commit": head,
         "change": review_change_id(worktree, landing, head),
