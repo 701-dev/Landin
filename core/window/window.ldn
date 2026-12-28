@@ -50,14 +50,20 @@ end pixel
 
 --- Bits in key.c and button.c.
 public shift: i32 = 1
+--- Control modifier.
 public ctrl: i32 = 2
+--- Alt modifier.
 public alt: i32 = 4
+--- Meta modifier.
 public meta: i32 = 8
 
 --- Button identity, down flag and modifiers. Follows the pointer sample.
 public button: i32 = 8
+--- The button tracked in pointer.c.
 public primary: i32 = 1
+--- Middle button.
 public middle: i32 = 2
+--- Secondary button.
 public secondary: i32 = 3
 --- Provider message without a portable translation, including IME traffic.
 public message: i32 = 9

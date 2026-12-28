@@ -3638,7 +3638,7 @@ window or canvas, wake its loop and compare captures without a display.
 
 The fixture replays input at two densities and checks a fake platform loop.
 
-### hosted/x11
+## hosted/x11
 
 On Linux with libc, call `x11.run(receiver, width, height, pixels)`.
 Build the [Xlib adapter](../runtime/window/x11.c) with X11 development
@@ -3674,6 +3674,11 @@ and reads a presented pixel back. Run it from the checkout root with
 Only Linux X11 implements this hosted loop. The separate AppKit and
 browser examples retain their own bridges. AppKit still needs an external
 framework link. Core has no X11, libc or display dependency.
+
+[Executable example](../compiler/tests/fixtures/end-to-end/window-x11/main.ldn)
+
+The red tile requests frames on a timer. The fixture checks the link
+command without opening a display.
 
 ## core/graphics
 

@@ -1,0 +1,40 @@
+import core/window
+import hosted/x11
+
+tile: type = struct
+    red: u8
+end tile
+
+frame: (self: tile, host: window.native, input: window.event, now: u64,
+        inout alarm: window.timer, pixels: []mut u8) -> (paint: bool, stop: bool) =
+    stop = input.kind == window.close or host.handle == 0
+    paint = false
+    return when stop
+    if input.kind == window.resize then
+        alarm = zeroed
+        view := (window.fit(input, lenof pixels) else begin return end)
+        for i in usize(0)..<view.width * view.height do
+            pixels[4 * i] = self.red
+            pixels[4 * i + 3] = 255
+        end for
+        paint = true
+    end if
+    if input.kind == window.wake then
+        pixels[0] = 255 - pixels[0]
+        paint = true
+    elsif input.kind == window.redraw then
+        paint = alarm.armed
+    end if
+    if paint and not alarm.armed then window.wake_at(alarm, now + 16) end if
+end frame
+
+tile is window.client (frame: frame)
+
+mut buffer: [1048576]u8 = zeroed
+
+public main: () -> (code: i32) =
+    scene: tile = (red: 192)
+    code = 1
+    x11.run(scene, 320, 240, buffer) else begin return end
+    code = 0
+end main
