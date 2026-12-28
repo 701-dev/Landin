@@ -44,6 +44,10 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
     mut start: usize = 1
     mut i: usize = 1
     if at <> 0 then
+        if child(w, w.cells[at].formal, 1) == 0 then
+            try report(w, 338, base, w.cells[at].formal, false, false)
+            return
+        end if
         while i <= task.hidden do
             h: cell = w.cells[task.evidence + i - 1]
             if h.formal == at - task.actuals + 1 then
@@ -146,6 +150,13 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
     end if
     operation: usize = entry_at(w, c.concept_id, entry)
     env: instance = entry_env(w, c, operation)
+    mut blame: usize = operation
+    if dynamic <> 0 and c.providers <> 0 and c.origin == 0 then
+        provider: cell = w.cells[c.providers + entry - 1]
+        if provider.id <> 0 then
+            blame = declared(w, provider.id)
+        end if
+    end if
     if dynamic == 0 then
         mut provider: cell = w.cells[c.providers + entry - 1]
         mut depth: usize = 0
@@ -179,7 +190,7 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         end if
         p: usize = runtime_part(w, operation, pos)
         if p == 0 then
-            try report(w, 327, key, operation, false, false)
+            try report(w, 327, key, blame, false, false)
             return
         end if
         if forward == 0 or i > 2 then
@@ -190,7 +201,7 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         inc i
     end while
     if runtime_part(w, operation, i - 2 + start) <> 0 then
-        try report(w, 327, key, operation, false, false)
+        try report(w, 327, key, blame, false, false)
         return
     end if
     id = try result_type(w, key, env)

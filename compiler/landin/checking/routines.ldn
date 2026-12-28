@@ -452,9 +452,11 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
     end while
     if w.count[0] == 0 then
         try complete_fields(w)
-        try validate_parents(w)
     end if
     return when w.count[0] <> 0 and w.count[tables] <> 0
+    --  A missing parent leaves the direct entries available. Check
+    --  the parent requirement again at each constrained use.
+    try validate_parents(w)
     mut i: usize = 1
     before_templates: usize = w.count[0]
     --  A template has no local bindings outside an instance view.

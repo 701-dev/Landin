@@ -52,29 +52,44 @@ deduce: (w: table, env: instance, pattern: usize, actual: usize, site: usize) ->
             try bind_actual(w, n, site, 0, a.length)
         end if
         try deduce(w, env, child(w, pattern, 2), a.element, site)
-    elsif (k == syntax.k_pointer_type and a.kind == pointer) or (k == syntax.k_slice_type and a.kind == slice) then
+    elsif (k == syntax.k_pointer_type and a.kind == pointer) or (k == syntax.k_slice_type and (a.kind == slice or a.kind == fixed_array)) then
         try deduce(w, env, child(w, pattern, 1), a.element, site)
     elsif k == syntax.k_function_type and a.kind == callable then
+        signature: usize = signature_node(w, actual)
+        returns: usize = child(w, signature, 1)
+        results: usize = child(w, pattern, 1)
+        if (returns == 0) <> (results == 0) or (results <> 0 and w.store.items[results - 1].slots <> w.store.items[returns - 1].slots) or runtime_part(w, signature, w.store.items[pattern - 1].slots - 1) <> 0 then
+            try report(w, 340, site, pattern, false, false)
+            return
+        end if
         mut i: usize = 3
         while i <= w.store.items[pattern - 1].slots do
-            p: usize = runtime_part(w, signature_node(w, actual), i - 2)
-            fail unsupported when p == 0
+            p: usize = runtime_part(w, signature, i - 2)
+            if p == 0 then
+                try report(w, 340, site, pattern, false, false)
+                return
+            end if
             try deduce(w, env, child(w, child(w, pattern, i), 1), signature_part(w, actual, p), site)
             inc i
         end while
         faults: usize = child(w, pattern, 2)
         if faults <> 0 and w.store.items[faults - 1].slots == 1 then
-            try deduce(w, env, child(w, faults, 1), signature_part(w, actual, child(w, signature_node(w, actual), 2)), site)
+            if child(w, signature, 2) == 0 then
+                try report(w, 340, site, faults, false, false)
+                return
+            end if
+            try deduce(w, env, child(w, faults, 1), signature_part(w, actual, child(w, signature, 2)), site)
         end if
-        results: usize = child(w, pattern, 1)
         if results <> 0 then
             i = 1
             while i <= w.store.items[results - 1].slots do
-                p: usize = child(w, child(w, signature_node(w, actual), 1), i)
+                p: usize = child(w, returns, i)
                 try deduce(w, env, child(w, child(w, results, i), 1), signature_part(w, actual, p), site)
                 inc i
             end while
         end if
+    elsif k == syntax.k_array_type or k == syntax.k_pointer_type or k == syntax.k_slice_type or k == syntax.k_function_type then
+        try report(w, 340, site, pattern, false, false)
     end if
 end deduce
 
@@ -158,11 +173,21 @@ enqueue: (w: table, env: instance, site: usize) -> (job: usize) ! syntax.no_room
     end if
     w.work[job] = task
     w.count[jobs] = job
+    before: usize = w.count[0]
     i = 0
     while i < env.arity do
         try require_constraint(w, w.cells[env.actuals + i], site, job, i + 1)
         inc i
     end while
+    if w.count[0] <> before then
+        --  A failed constraint is a refusal at each use. Never
+        --  publish a partial hidden run as an available instance.
+        task = w.work[job]
+        task.done = 1
+        task.routine = 0
+        w.work[job] = task
+        job = 0
+    end if
 end enqueue
 
 record_call: (w: table, key: usize, target: usize, evidence: usize, entry: usize, position: usize, erased: usize) -> none ! syntax.no_room =

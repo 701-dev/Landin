@@ -238,3 +238,100 @@ i32 is one (u: bool)
 use: (t: type is one, x: t) -> none = end use
 run: () -> none = use(1) end run
 """)
+    # A family covers its head even when the conflicting application
+    # never occurs in a call. Exercise both declaration orders.
+    box = """
+box: type (t: type) = struct
+    value: t
+end box
+reader: type = concept (t: type)
+    read: (self: t) -> (v: i32)
+end reader
+plain: (x: box(i32)) -> (v: i32) = v = x.value end plain
+general: (u: type, x: box(u)) -> (v: i32) = v = 2 end general
+"""
+    family = "(t: type) box(t) is reader (read: general)\n"
+    concrete = "box(i32) is reader (read: plain)\n"
+    yield "overlap-unused", host(box + family + concrete)
+    yield "overlap-reversed", host(box + concrete + family + """
+use: (t: type is reader, x: t) -> (v: i32) = v = t.read(x) end use
+run: (x: box(i32)) -> none = _ = use(x) end run
+""")
+    yield "missing-parent-twice", host("""
+ordered: type = concept (t: type)
+    less: (left: t, right: t) -> (yes: bool)
+end ordered
+sortable: type = concept (t: type) is ordered
+end sortable
+i32 is sortable ()
+use: (t: type is sortable, x: t) -> none = end use
+run: () -> none =
+    use(1)
+    use(2)
+end run
+""")
+    yield "erased-arity", host(erased + """
+run: (r: any reader) -> (v: i32) = v = r.read(1) end run
+""")
+    for name, pattern, argument in (
+        ("wrong-pointer", "ptr t", "i32"),
+        ("wrong-array", "[2]t", "i32"),
+        ("wrong-slice", "[]t", "i32"),
+        ("slice-from-array", "[]t", "[3]i32"),
+    ):
+        yield name, host(f"""
+use: (t: type, x: {pattern}) -> none = end use
+run: (v: {argument}) -> none = use(v) end run
+""")
+    for name, pattern in (
+        ("callback-arity", "(y: t) -> none"),
+        ("callback-results", "() -> (y: t)"),
+        ("callback-errors", "() -> none ! t"),
+    ):
+        yield name, host(f"""
+use: (t: type, x: {pattern}) -> none = end use
+job: () -> none = end job
+run: () -> none = use(job) end run
+""")
+    yield "extra-recovery", host(identity + """
+run: () -> none = _ = id(1) else 0 end run
+""")
+    yield "unconstrained", host(concept + provider + """
+use: (t: type, x: t) -> none = _ = t.read(x) end use
+run: () -> none = use(1) end run
+""")
+    for name, faults in (("absent", ""), ("wrong", " ! other"), ("both", " ! bad | other")):
+        yield "try-" + name, host(f"""
+bad: atom
+other: atom
+f: (t: type, x: t) -> none ! bad = fail bad end f
+run: () -> none{faults} = try f(1) end run
+""")
+    # Keep a real assigned result. An inferred local can force the
+    # selection early, hiding a missing edge in error discovery.
+    fallible = """
+oops: atom
+reader: type = concept (t: type)
+    read: (self: ptr t) -> (v: i32) ! oops
+end reader
+a: (self: ptr i32) -> (v: i32) ! oops =
+    fail oops when true
+    v = 1
+end a
+i32 is reader (read: a)
+"""
+    yield "direct-unhandled", host(fallible + """
+run: (x: i32) -> (v: i32) = v = i32.read(addr x) end run
+""")
+    yield "direct-try", host(fallible + """
+run: (x: i32) -> (v: i32) ! ... = v = try i32.read(addr x) end run
+""")
+    yield "direct-recovery", host(fallible + """
+relay: (t: type, x: t) -> none ! ... = fail x end relay
+run: (x: i32) -> (v: i32) ! ... =
+    v = i32.read(addr x) else (err)
+        try relay(err)
+        0
+    end
+end run
+""")

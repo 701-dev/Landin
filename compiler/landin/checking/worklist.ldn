@@ -340,8 +340,27 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
         end if
         if s.target <> 0 and s.propagate <> 0 and w.work[s.target].errors == 0 then
             try report(w, 329, s.propagate, w.work[s.target].routine, false, false)
-        elsif s.target <> 0 and s.propagate == 0 and w.store.items[s.site - 1].recovery == 0 and w.work[s.target].errors <> 0 then
-            try report(w, 329, s.site, w.work[s.target].routine, false, false)
+        elsif s.target <> 0 and s.propagate <> 0 and s.caller <> 0 and w.work[s.caller].inferred == 0 then
+            --  A concrete signature is an upper bound. Never widen
+            --  it to accommodate a try propagated by the body.
+            mut at: usize = w.work[s.target].errors
+            while at <> 0 do
+                mut allowed: usize = w.work[s.caller].errors
+                while allowed <> 0 and w.cells[allowed].id <> w.cells[at].id do
+                    allowed = w.cells[allowed].target
+                end while
+                if allowed == 0 then
+                    try report(w, 329, w.work[s.caller].routine, s.propagate, false, false)
+                    break
+                end if
+                at = w.cells[at].target
+            end while
+        elsif s.target <> 0 and s.propagate == 0 and (w.store.items[s.site - 1].recovery == 0) <> (w.work[s.target].errors == 0) then
+            mut blame: usize = s.site
+            if w.store.items[s.site - 1].recovery <> 0 then
+                blame = w.store.trees[w.rows[s.site].source - 1].start + w.store.items[s.site - 1].recovery
+            end if
+            try report(w, 329, blame, w.work[s.target].routine, false, false)
         end if
         inc i
     end while
