@@ -347,7 +347,7 @@ python3 compiler/landin/compare.py --inlining-only "$refine" "$out/ada/reference
 The [comparison](../../compiler/landin/inlining_cases.py) starts each
 request with fresh lowering and verifies the unit before and after the
 pass. Tags 65,488 through 65,483 pair Linux x86-64 and RV32 for each of
-`none`, `size` and `speed`. Every lowering input runs at speed. Ten
+`none`, `size` and `speed`. Every lowering input runs at speed. Eighteen
 additional groups run all three ways. RV32 keeps every call. On Linux,
 size and speed both redirect calls through simple forwarding routines.
 Only speed copies bodies.
@@ -372,9 +372,18 @@ existing inline sites under the new site.
 The [rewrite](../../compiler/landin/optimization/cloning.ldn) preserves
 the callee's frame and redirects reads to the caller's storage when the
 argument stays unchanged. A copied generic slot uses its original type
-bindings. A sealed failure status and the ordinary atom bound by a recovery
-arm occupy different slots. A fresh assembly output can be reloaded after
-a copy. The cleanup stress case grows past 65,536 instructions. The driver
+bindings. A routine with several named results stays a call because
+the result bundle has no nominal type. An `escaping into` parameter
+can retain an argument, so the copy must respect that escape.
+
+A sealed failure status and the ordinary atom bound by a recovery arm
+occupy different slots. Two atom sets can have the same members and
+still need separate storage. Ordinary routines visit ready recovery
+arms in discovery order, so the first call supplies the same set as
+in Ada when several calls share a generic instance.
+
+A fresh assembly output can be reloaded after a copy. The cleanup
+stress case grows past 65,536 instructions. The driver
 allows 96 MiB of stack for the two units and scratch during this comparison.
 Discard both units on workspace exhaustion or an invalid rewrite.
 
@@ -391,12 +400,24 @@ because the address cannot cross a copy. Both translations also exercise
 short workspaces and corrupt site, slot, block and alias origins. Ada
 does not see those mutations.
 
-At `215d6a741`, both Python translations, the Linux x86-64 binary
+At `08374b472`, both Python translations, the Linux x86-64 binary
 and the Linux arm64 binary under QEMU matched Ada byte for byte
-on 698 requests in 329 groups. The reference returned 661 verified units
-and 37 expected refusals. It reported 5,236
-decisions to copy and 350 to keep a call. One copy imported an existing
-site, giving 5,237 sites in all, 140 of them nested. The comparison covers
-14,097 copied slots, 7,278 copied blocks and 4,800 inline aliases.
-The SHA-256 over Ada responses in request order was
-`abedbff4b58e12825c461dadce921778fa22c001cba4d786fc51fbf6143bbc14`.
+on 746 requests in 337 groups. The reference returned 709 verified
+units and 37 expected refusals. It reported 5,355 decisions to copy
+and 428 to keep a call. Four existing sites came along with their
+enclosing bodies, giving 5,359 sites in all, 175 of them nested.
+The comparison covers 14,469 copied slots, 7,570 copied blocks and
+4,831 inline aliases. The SHA-256 over Ada responses in request
+order was
+`269dfb42921a76f0ac5e79f0e4a363bd6f617eb5ed7c1eb7f30f63a8d89cf553`.
+
+A separate Linux x86-64 survey compared 750 single-file runtime
+and positive fixtures and 15 probes at each objective. It found
+eight differences at speed involving anonymous results, retention
+and recovered atoms. All eight inputs now run in the comparison above.
+After the fixes, 728 of 765 requests matched per objective. Three
+gave different verified IR even with plain lowering on the starting
+tree. The Ada reference did not finish seven requests. The Landin
+reader exited with status 2 on 23, rejected three inputs Ada accepted
+and gave a different refusal on one probe. SR-5170 records the
+lowering differences and reader limits outside the comparison.

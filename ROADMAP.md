@@ -5673,11 +5673,14 @@ Exit evidence: compare retained and inlined calls, reasons, growth
 limits, verified IR, traps and inline origins against Ada across profiles.
 
 Done: The [inlining comparison](roadmap/inputs/backends.md#inlining)
-matched Ada on 661 verified units and 37 refusals. It checks 5,586
-decisions, growth limits, the trapping addition and 5,237 inline sites.
+matched Ada on 709 verified units and 37 refusals. It checks 5,783
+decisions, growth limits, the trapping addition and 5,359 inline sites.
+Anonymous result bundles stay calls. Copies respect `escaping into`
+and preserve atom set identity across generic recovery arms.
 Copied generic slots now use their original instance. Scalar forwarding
 distinguishes sealed failure codes and reloads fresh assembly outputs.
 The comparison reserves space for the expanded cleanup stress case.
+SR-5170 records differences that also occur before optimization.
 Production compilation still uses Ada.
 
 ### R37.313 — Vector slots and scalar replacement
