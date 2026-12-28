@@ -15,7 +15,7 @@ public main: () -> (code: i32) =
     match e.kind
         idle: score = 1
         big(value, low): if value == 18446744073709551619
-                            and low == -36893488147419103237 then
+          and low == -36893488147419103237 then
                              score = 20
                          end if
     end match
