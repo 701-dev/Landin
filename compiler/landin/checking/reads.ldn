@@ -61,7 +61,7 @@ consumed: (w: table, state: usize, part: usize) -> (site: usize) =
     --  steps, including known indices after it, still constrain overlap.
     while i > 1 do
         f: fact = w.facts[i]
-        if f.tag == spent and (covers_matching_path(w, f.place, path, true) or covers_matching_path(w, path, f.place, true)) then
+        if f.tag == spent and (covers_matching_path(w, f.place, path, true) or (w.rows[w.rows[path].typed].kind <> slice and covers_matching_path(w, path, f.place, true))) then
             site = f.site
             return
         end if

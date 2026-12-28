@@ -1715,8 +1715,12 @@ package body Landin.Stages.Checking.Flow is
                begin
                   exit when Fact.Declaration /= Place.Declaration;
                   if Prefix (Fact.Path, Place.Path, Match_Computed => True)
-                    or else Prefix
-                      (Place.Path, Fact.Path, Match_Computed => True)
+                    --  An element is outside its slice descriptor.
+                    or else
+                      (Landin.Checking.Type_Of (Types.all, Of_Tree, Node)
+                         /= Ty.Slice_Value
+                       and then Prefix
+                         (Place.Path, Fact.Path, Match_Computed => True))
                   then
                      Consumed_At := Dead_Place_Maps.Element (At_Fact);
                      exit;
