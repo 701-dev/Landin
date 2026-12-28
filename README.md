@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.27 — IR construction and scalar lowering.**
+**Next roadmap item: R37.28 — Complete lowering (planned).**
 
 ## Questions, bugs and ideas
 

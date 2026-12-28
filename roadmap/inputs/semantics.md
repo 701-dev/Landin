@@ -4,8 +4,9 @@ Ada still compiles every program. The separate Landin path selects
 modules, evaluates fixed conditions, resolves names, matches
 applications and checks declarations, expressions, reached routines,
 generic instances, evidence and flow over the published syntax trees.
-Both selection and lookup use
-the scanner's shared spelling table.
+Both selection and lookup use the scanner's shared spelling table.
+The Landin path also builds the [scalar subset of the IR](#ir-construction-and-scalar-lowering)
+for comparison before optimization.
 
 ## Comparison boundaries
 
@@ -813,6 +814,87 @@ print(counts)
 PY
 )
 ```
+
+## IR construction and scalar lowering
+
+Run the [frontend recipe](frontend.md#repeat-from-the-repository-root)
+through the Ada reference build, then use a fresh output directory.
+
+```sh
+python3 compiler/landin/compare.py --scalar-only "$refine" "$out/ada/reference" "$out/scalars"
+```
+
+The [Landin builder](../../compiler/landin/lowering/program.ldn) walks
+the resolver's dense declaration numbers in definition order. It assigns
+each reached routine or datum its item number and internal symbol before
+filling any body. Forward calls and recursion can therefore use the
+same map. The builder gives each item separate runs of slots, blocks and
+instructions. Values name instructions within the item. Operands must
+come from earlier instructions in the same block. When the right operand
+might change blocks the left travels through a slot, even in a simple
+sum. A call saves earlier arguments in written order and reloads them
+in formal order. A logical value uses a temporary at the join. A logical
+condition can branch straight to either destination.
+
+The [comparison](../../compiler/landin/scalar_cases.py) sends the same
+fake project to Ada and Landin for Linux x86-64 (65,520) and RV32
+(65,519). The Ada reader projects the tables immediately after lowering.
+It includes declaration numbers, parameters, named results, Boolean
+images, scope numbers, instruction order, block membership, operands,
+destinations, removable checks and source file and byte spans. This is
+private test output. Neither compiler reads it. Each Landin run fills
+roomy arrays, fails with space for one instruction too few and retries
+in the same storage with exactly enough items, slots, blocks, instructions
+and operands. Both successful projections must equal Ada byte for byte.
+The driver repeats this on the two Python translations and on binaries
+compiled for Linux x86-64 and arm64, the latter under QEMU.
+
+For programs with a hosted entry the test evaluates the matching integer
+and Boolean instructions and compares the answer to an expected value
+and a separate build by Ada with optimization off. On x86-64 this runs
+the executable linked with libc. On RV32 it assembles the compiler's
+output with a short entry that calls `main` and exits with its return
+register. The pinned RISC-V assembler and linker select ILP32 and
+`qemu-riscv32` runs the result. This checks routine execution only.
+It exercises no firmware startup, peripherals or board. A trap must
+stop at the expected expression in the evaluator and give SIGILL on
+both machines. The hosted report must also identify its line and column.
+The tests distinguish a checked `usize` addition from wrapping, a
+short-circuited divisor from a reached one, and overflow in an unchecked
+block from a division that still traps.
+
+At `83fecb681` the 62 groups yielded 124 matching units. The 45
+executable programs gave 90 results, including 19 traps. Three programs
+gave different results at the two widths. The SHA-256 of one Ada reply
+per target per group in driver order was
+`2e6c1984c4ceede0930c6ad782c44da480868ec46b45f0d982e96aeacde3d0fb`.
+
+The scope is ordinary scalar slots and module data, by-value direct
+calls, conversions, arithmetic, comparisons, conditions, blocks, returns,
+`while` and unconditional loops with unlabelled transfers. Floating-point
+examples compare IR only. The reader has room for 512 items, 2,048
+slots and blocks each, 8,192 instructions and operands each, and 256
+arguments per call. This is a subset comparison. In particular Ada
+lowers 128-bit integer values through array slots. They belong with
+aggregate storage. References, generic instances, evidence, erased and
+indirect calls, errors, cleanup and foreign or target operations also
+need further lowering work.
+
+At `736490732047`, `wc -l` on the two Ada IR files and the four
+lowering files listed [above](#comparison-boundaries) gave 10,834
+and 25,172 lines respectively. Counting from each body header through
+its named end in `landin-stages-lowering.adb` gives the following
+boundaries for extending the comparison. The counts include comments
+and nested routines.
+
+| Body | Lines | What to compare separately |
+|---|---:|---|
+| `Write_Shaped_Value` | 649 | Storage transfers and overlapping places |
+| `Lower_Call` | 1,377 | Address arguments, evidence and indirect calls |
+| `Lower_Slice_Into` | 1,335 | Slice storage and text conversions |
+| `Lower_Loop` | 1,649 | Traversal, iteration state and exits |
+| `Lower_Statements` | 2,990 | Assignments, result storage and cleanup edges |
+| `Lower_Through` | 519 | Forwarding through evidence |
 
 ## Bootstrapping the comparison
 
