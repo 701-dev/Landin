@@ -5535,7 +5535,7 @@ operand.
 
 ### R37.29 — IR verification and semantic parity
 
-Status: planned
+Status: active
 Depends on: R37.28
 
 Port the verifier. Exercise the entire semantic path from the source
