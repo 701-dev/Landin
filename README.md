@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.312 — Inlining.**
+**Next roadmap item: R37.313 — Vector slots and scalar replacement (planned).**
 
 ## Questions, bugs and ideas
 

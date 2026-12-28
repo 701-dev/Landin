@@ -2,7 +2,8 @@
 
 Ada still builds every shipped command. The separate Landin reader
 computes control flow, slot intervals and dominance. It can run
-block layout, distinct scalar transport and specialization separately.
+block layout, distinct scalar transport, specialization and inlining
+separately.
 The production optimizer and all emitters are still in Ada.
 
 ## Comparison boundaries
@@ -334,3 +335,68 @@ refusals. At each width the comparison covered 25,672 reached blocks,
 changed 91 signatures and left indirect calls in 103 instances per width.
 The SHA-256 over Ada responses in request order was
 `5c152020fba609719ef1a7aa22918c9a20c4465f27ac27e0a1f89ac7127e5b3c`.
+
+## Inlining
+
+Build `refine` and the Ada reference as in [Slot intervals](#slot-intervals), then run
+
+```sh
+python3 compiler/landin/compare.py --inlining-only "$refine" "$out/ada/reference" "$out/inline"
+```
+
+The [comparison](../../compiler/landin/inlining_cases.py) starts each
+request with fresh lowering and verifies the unit before and after the
+pass. Tags 65,488 through 65,483 pair Linux x86-64 and RV32 for each of
+`none`, `size` and `speed`. Every lowering input runs at speed. Ten
+additional groups run all three ways. RV32 keeps every call. On Linux,
+size and speed both redirect calls through simple forwarding routines.
+Only speed copies bodies.
+
+Row 10 gives the caller, callee, decision reason, weight, loop depth,
+enclosing callee and call location. Row 11 records the inline site,
+its parent and the scope at the call. Row 12 describes a source alias,
+including its original alias or parameter, storage path and location.
+Rows 13 and 14 map slots and blocks to sites. Each copied slot names its
+original slot. The verified IR projection follows, including live parameter
+numbers, operands, branch destinations and source spans.
+
+The [planner](../../compiler/landin/optimization/planning.ldn) prefers
+calls deeper in loops, then lighter bodies, then earlier calls. A body
+of weight 64 fits and one of weight 65 stays a call. The budget for each caller
+is the larger of 512 and its starting weight, shared across at most
+three rounds.
+A test with 100 straight-line calls followed by one in a loop copies 44,
+including the last, and keeps 57. Copying an expanded callee imports its
+existing inline sites under the new site.
+
+The [rewrite](../../compiler/landin/optimization/cloning.ldn) preserves
+the callee's frame and redirects reads to the caller's storage when the
+argument stays unchanged. A copied generic slot uses its original type
+bindings. A sealed failure status and the ordinary atom bound by a recovery
+arm occupy different slots. A fresh assembly output can be reloaded after
+a copy. The cleanup stress case grows past 65,536 instructions. The driver
+allows 96 MiB of stack for the two units and scratch during this comparison.
+Discard both units on workspace exhaustion or an invalid rewrite.
+
+The trap witness compares the checked byte addition and its span in the
+original and both copies. Following the projected instructions in `main`
+gives 250 at the first site and an overflow at the second, where the sum
+would be 450. This checks IR. The separate runtime fixture executes code
+from the Ada compiler.
+
+Nine decision reasons occur in the source comparison. For the remaining
+reason, a translated control moves an address definition ahead of an
+intervening call and verifies the input. The call must stay in place
+because the address cannot cross a copy. Both translations also exercise
+short workspaces and corrupt site, slot, block and alias origins. Ada
+does not see those mutations.
+
+At `215d6a741`, both Python translations, the Linux x86-64 binary
+and the Linux arm64 binary under QEMU matched Ada byte for byte
+on 698 requests in 329 groups. The reference returned 661 verified units
+and 37 expected refusals. It reported 5,236
+decisions to copy and 350 to keep a call. One copy imported an existing
+site, giving 5,237 sites in all, 140 of them nested. The comparison covers
+14,097 copied slots, 7,278 copied blocks and 4,800 inline aliases.
+The SHA-256 over Ada responses in request order was
+`abedbff4b58e12825c461dadce921778fa22c001cba4d786fc51fbf6143bbc14`.

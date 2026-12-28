@@ -5663,7 +5663,7 @@ Production compilation still uses Ada.
 
 ### R37.312 — Inlining
 
-Status: active
+Status: complete
 Depends on: R37.311
 
 Port call selection, cloning, argument and result transport and inline
@@ -5671,6 +5671,14 @@ site provenance.
 
 Exit evidence: compare retained and inlined calls, reasons, growth
 limits, verified IR, traps and inline origins against Ada across profiles.
+
+Done: The [inlining comparison](roadmap/inputs/backends.md#inlining)
+matched Ada on 661 verified units and 37 refusals. It checks 5,586
+decisions, growth limits, the trapping addition and 5,237 inline sites.
+Copied generic slots now use their original instance. Scalar forwarding
+distinguishes sealed failure codes and reloads fresh assembly outputs.
+The comparison reserves space for the expanded cleanup stress case.
+Production compilation still uses Ada.
 
 ### R37.313 — Vector slots and scalar replacement
 
