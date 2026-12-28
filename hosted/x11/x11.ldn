@@ -11,7 +11,7 @@ fixed if compiler.os == linux then
                         raw: ptr mut usize) -> (status: i32)
     extern(c) lw_present: (session: usize, pixels: ptr u8) -> (ok: i32)
 
-    --- Display unavailable, unsupported visual or failed transfer.
+    --- display unavailable, unsupported visual or failed transfer
     public unavailable: atom
 
     --- Own the loop until the client stops. The display and window are

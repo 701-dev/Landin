@@ -22,6 +22,10 @@ frame: (self: tile, host: window.native, input: window.event, now: u64,
     if input.kind == window.wake then
         pixels[0] = 255 - pixels[0]
         paint = true
+    elsif input.kind == window.button and input.b == 1 and alarm.armed then
+        if input.a == window.primary then pixels[1] = 255 end if
+        if input.a == window.middle then pixels[1] = 0 end if
+        paint = true
     elsif input.kind == window.redraw then
         paint = alarm.armed
     end if
