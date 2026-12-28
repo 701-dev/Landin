@@ -5419,7 +5419,7 @@ length inside arithmetic too.
 
 ### R37.25 — Generic instances and evidence
 
-Status: planned
+Status: active
 Depends on: R37.24
 
 Port deduction, constraints, conformance registration, provider selection,
