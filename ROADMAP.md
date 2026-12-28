@@ -5508,7 +5508,7 @@ with aggregate lowering.
 
 ### R37.28 — Complete lowering
 
-Status: active
+Status: complete
 Depends on: R37.27
 
 Lower aggregates, references, instances, evidence, erased calls, errors,
@@ -5518,6 +5518,17 @@ Keep layout target-specific and definition order stable.
 Exit evidence: compare lowered programs and diagnostic sites against
 Ada across target widths. Audit overlapping places, recovery and cleanup
 edges, indirect calls and target-specific layouts.
+
+Done: The [two-width comparison](roadmap/inputs/semantics.md#lowering-across-target-widths)
+checks the private Landin lowerer against Ada on 190 groups. It
+compares 346 ordered units and 34 refusals, including related spans
+across modules. The audit covers overlapping writes, live variant
+views, error and cleanup edges, indirect calls, evidence, generic
+definition order, foreign symbols and target layouts. Wide integers
+use pairs of limbs. An exact-size retry exposed a temporary allocation
+for a repeated zero, now folded before reserving storage. The origin
+cases named in SR-5090 reach their diagnostics. SR-5110 records the
+Ada failure on a diverging collection operand.
 
 ### R37.29 — IR verification and semantic parity
 
@@ -5533,6 +5544,8 @@ diagnostics and the aggregate and slice cases. Take SR-5090 in the
 origin and escape audit for unsupported inputs, nested patterns
 and the sources of destructuring bindings.
 Take SR-5091 in the sink-path comparison for nested array elements.
+Take SR-5110 in the lowering audit so both readers handle a
+diverging collection operand before requesting its storage.
 
 Exit evidence: compare accepted and rejected programs, diagnostics and
 verified IR behaviour across target widths. Rejected IR stays rejected.
