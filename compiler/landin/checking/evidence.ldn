@@ -1,0 +1,310 @@
+import compiler/landin/syntax
+import compiler/landin/modules
+
+concept_body: (w: table, index: usize) -> (body: usize) =
+    body = child(w, declared(w, index), 1)
+end concept_body
+
+entry_at: (w: table, index: usize, position: usize) -> (entry: usize) =
+    entry = 0
+    return when index == 0
+    body: usize = concept_body(w, index)
+    mut i: usize = 1
+    mut count: usize = 0
+    while i <= w.store.items[body - 1].slots do
+        part: usize = child(w, body, i)
+        if w.store.items[part - 1].kind == syntax.k_concept_entry then
+            inc count
+            if count == position then
+                entry = part
+                return
+            end if
+        end if
+        inc i
+    end while
+end entry_at
+
+entry_named: (w: table, index: usize, name: usize) -> (pos: usize) =
+    pos = 1
+    mut entry: usize = entry_at(w, index, pos)
+    while entry <> 0 do
+        return when w.store.items[entry - 1].name == name
+        inc pos
+        entry = entry_at(w, index, pos)
+    end while
+    pos = 0
+end entry_named
+
+associated: (w: table, site: usize, name: usize) -> (part: usize) =
+    mut i: usize = 3
+    while i <= w.store.items[site - 1].slots do
+        part = child(w, site, i)
+        return when w.store.items[part - 1].kind == syntax.k_conformance_entry and w.store.items[part - 1].name == name
+        inc i
+    end while
+    part = 0
+end associated
+
+entry_env: (w: table, c: conformance, entry: usize) -> (env: instance) =
+    env = zeroed
+    env.routine = entry
+    env.actuals = c.inputs
+    env.arity = c.arity + 1
+end entry_env
+
+compatible: (w: table, required: instance, supplied: instance) -> (ok: bool) ! syntax.no_room | unsupported =
+    ok = false
+    mut i: usize = 1
+    mut a: usize = runtime_part(w, required.routine, i)
+    mut b: usize = runtime_part(w, supplied.routine, i)
+    while a <> 0 and b <> 0 do
+        return when w.store.items[a - 1].convention <> w.store.items[b - 1].convention
+        return when not agrees(w, try substitute(w, required, child(w, a, 1)), try substitute(w, supplied, child(w, b, 1)))
+        inc i
+        a = runtime_part(w, required.routine, i)
+        b = runtime_part(w, supplied.routine, i)
+    end while
+    return when a <> b
+    a = child(w, required.routine, 1)
+    b = child(w, supplied.routine, 1)
+    if a <> 0 and b <> 0 then
+        return when w.store.items[a - 1].slots <> w.store.items[b - 1].slots
+        i = 1
+        while i <= w.store.items[a - 1].slots do
+            x: usize = child(w, child(w, a, i), 1)
+            y: usize = child(w, child(w, b, i), 1)
+            return when not agrees(w, try substitute(w, required, x), try substitute(w, supplied, y))
+            inc i
+        end while
+    elsif a <> b then
+        return
+    end if
+    a = child(w, required.routine, 2)
+    b = child(w, supplied.routine, 2)
+    ok = a == b
+    if a <> 0 and b <> 0 then
+        ok = agrees(w, try describe(w, a), try describe(w, b))
+    end if
+end compatible
+
+--  Concept inputs and entry providers are indexed in declaration
+--  order even when their labels were written in another order.
+register: (w: table, site: usize, index: usize, represented: usize, family: instance, origin: usize) -> (number: usize) ! syntax.no_room | unsupported =
+    number = 0
+    mut c: conformance = zeroed
+    c.site = site
+    c.origin = origin
+    c.concept_id = index
+    c.represented = try stable(w, represented)
+    if index <> 0 then
+        env: instance = try parameters(w, concept_body(w, index), 1)
+        fail unsupported when env.arity == 0
+        c.inputs = env.actuals
+        c.arity = env.arity - 1
+        mut i: usize = 0
+        while i < env.arity do
+            mut input: cell = w.cells[env.actuals + i]
+            input.id = c.represented
+            if i > 0 then
+                label: usize = associated(w, site, w.store.items[input.formal - 1].name)
+                if label == 0 then
+                    try report(w, 341, site, input.formal, false, false)
+                    return
+                end if
+                input.id = try substitute(w, family, child(w, label, 1))
+            end if
+            w.cells[env.actuals + i] = input
+            inc i
+        end while
+    end if
+    mut j: usize = 1
+    while j <= w.count[tables] do
+        prior: conformance = w.evidence[j]
+        if index == prior.concept_id and agrees(w, represented, prior.represented) and same_tuple(w, prior.inputs + 1, c.inputs + 1, c.arity) then
+            if prior.site <> site then
+                try report(w, 317, site, prior.site, false, false)
+            end if
+            number = j
+            return
+        end if
+        inc j
+    end while
+    while entry_at(w, index, c.entries + 1) <> 0 do
+        c.entries = c.entries + 1
+    end while
+    c.providers = try reserve(w, c.entries)
+    number = w.count[tables] + 1
+    fail syntax.no_room when number >= lenof w.evidence
+    w.evidence[number] = c
+    w.count[tables] = number
+    return when origin <> 0
+    j = 1
+    while j <= c.entries do
+        entry: usize = entry_at(w, index, j)
+        label: usize = associated(w, site, w.store.items[entry - 1].name)
+        if label == 0 then
+            try report(w, 341, site, entry, false, false)
+        else
+            mut provider: cell = zeroed
+            provider.id = w.meanings[child(w, label, 1) - 1].bound
+            fail unsupported when provider.id == 0
+            routine: usize = declared(w, provider.id)
+            supplied: instance = try parameters(w, routine, 4)
+            if supplied.arity <> 0 then
+                fail unsupported when supplied.arity <> family.arity
+                mut k: usize = 0
+                while k < supplied.arity do
+                    mut arg: cell = w.cells[family.actuals + k]
+                    arg.formal = w.cells[supplied.actuals + k].formal
+                    w.cells[supplied.actuals + k] = arg
+                    inc k
+                end while
+                provider.target = try enqueue(w, supplied, site)
+            end if
+            if not try compatible(w, entry_env(w, c, entry), supplied) then
+                if family.arity > 0 then
+                    try report(w, 341, site, entry, false, false)
+                else
+                    try report(w, 341, site, routine, false, false)
+                end if
+            end if
+            w.cells[c.providers + j - 1] = provider
+        end if
+        inc j
+    end while
+end register
+
+collect: (w: table, actual: usize) -> none ! syntax.no_room | unsupported =
+    mut i: usize = 1
+    while i <= w.count[nodes] do
+        if w.store.items[i - 1].kind == syntax.k_conformance_declaration then
+            target: usize = child(w, i, 1)
+            index: usize = w.meanings[child(w, i, 2) - 1].bound
+            n: usize = formals(w, i, 3)
+            if actual == 0 and n > 0 and w.store.items[target - 1].kind == syntax.k_type_application and formals(w, concept_body(w, index), 1) == 1 then
+                --  Two whole families with no concept inputs overlap
+                --  even before the first concrete use.
+                head: usize = w.meanings[child(w, target, 1) - 1].bound
+                mut j: usize = 1
+                while j < i do
+                    if w.store.items[j - 1].kind == syntax.k_conformance_declaration and w.meanings[child(w, j, 2) - 1].bound == index and formals(w, j, 3) <> 0 then
+                        prior: usize = child(w, j, 1)
+                        if w.store.items[prior - 1].kind == syntax.k_type_application and w.meanings[child(w, prior, 1) - 1].bound == head then
+                            try report(w, 317, i, j, false, false)
+                            return
+                        end if
+                    end if
+                    inc j
+                end while
+            elsif actual == 0 and n == 0 then
+                env: instance = zeroed
+                _ = try register(w, i, index, try describe(w, target), env, 0)
+            elsif n <> 0 and actual <> 0 and w.rows[actual].kind == nominal and w.store.items[target - 1].kind == syntax.k_type_application and w.meanings[child(w, target, 1) - 1].bound == w.rows[actual].owner then
+                family: instance = try parameters(w, i, 3)
+                try deduce(w, family, target, actual, i)
+                _ = try register(w, i, index, actual, family, 0)
+            end if
+        end if
+        inc i
+    end while
+end collect
+
+find_table: (w: table, index: usize, id: usize) -> (found: usize) =
+    found = 0
+    mut i: usize = 1
+    while i <= w.count[tables] do
+        c: conformance = w.evidence[i]
+        if c.concept_id == index and agrees(w, c.represented, id) then
+            found = i
+            return
+        end if
+        inc i
+    end while
+end find_table
+
+--  A hidden run belongs to one formal. Two distinct formals can
+--  legitimately carry the same table.
+require_table: (w: table, id: usize, constraint: usize, site: usize, job: usize, formal: usize, depth: usize) -> none ! syntax.no_room | unsupported =
+    fail unsupported when depth > lenof w.declarations
+    index: usize = w.meanings[constraint - 1].bound
+    mut found: usize = find_table(w, index, id)
+    if found == 0 then
+        empty: instance = zeroed
+        if index == 0 and w.rows[id].kind <> pointer then
+            found = try register(w, 0, index, id, empty, 1)
+        elsif w.rows[id].kind == erased_type and w.rows[id].owner == index then
+            found = try register(w, 0, index, id, empty, 2)
+        elsif w.rows[id].arity > 0 then
+            try collect(w, id)
+            found = find_table(w, index, id)
+        end if
+    end if
+    if found == 0 then
+        try report(w, 318, site, constraint, false, false)
+        return
+    end if
+    return when job == 0
+    mut task: instance = w.work[job]
+    mut i: usize = 0
+    while i < task.hidden do
+        prior: cell = w.cells[task.evidence + i]
+        return when prior.formal == formal and prior.id == found
+        inc i
+    end while
+    --  Resolving another constraint may itself create a provider.
+    at: usize = try reserve(w, 1)
+    if task.hidden == 0 then
+        task.evidence = at
+    elsif at <> task.evidence + task.hidden then
+        base: usize = try reserve(w, task.hidden + 1)
+        i = 0
+        while i < task.hidden do
+            w.cells[base + i] = w.cells[task.evidence + i]
+            inc i
+        end while
+        task.evidence = base
+    end if
+    mut arg: cell = zeroed
+    arg.formal = formal
+    arg.id = found
+    w.cells[task.evidence + task.hidden] = arg
+    task.hidden = task.hidden + 1
+    w.work[job] = task
+    return when index == 0
+    body: usize = concept_body(w, index)
+    i = 1
+    while i <= w.store.items[body - 1].slots do
+        part: usize = child(w, body, i)
+        if w.store.items[part - 1].kind == syntax.k_concept_reference then
+            try require_table(w, id, part, site, job, formal, depth + 1)
+        end if
+        inc i
+    end while
+end require_table
+
+require_constraint: (w: table, c: cell, site: usize, job: usize, formal: usize) -> none ! syntax.no_room | unsupported =
+    return when w.store.items[c.formal - 1].kind <> syntax.k_type_formal
+    constraint: usize = child(w, c.formal, 1)
+    if constraint <> 0 then
+        try require_table(w, c.id, constraint, site, job, formal, 0)
+    end if
+end require_constraint
+
+validate_parents: (w: table) -> none ! syntax.no_room | unsupported =
+    mut i: usize = 1
+    while i <= w.count[tables] do
+        c: conformance = w.evidence[i]
+        if c.concept_id <> 0 and c.origin == 0 then
+            body: usize = concept_body(w, c.concept_id)
+            mut j: usize = 1
+            while j <= w.store.items[body - 1].slots do
+                part: usize = child(w, body, j)
+                if w.store.items[part - 1].kind == syntax.k_concept_reference then
+                    try require_table(w, c.represented, part, c.site, 0, 0, 0)
+                end if
+                inc j
+            end while
+        end if
+        inc i
+    end while
+end validate_parents

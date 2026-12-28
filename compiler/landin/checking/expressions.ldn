@@ -2,6 +2,7 @@
 --  for the type of the expression without imposing one. An inferred
 --  scalar can use the expression's own row as its descriptor.
 import compiler/landin/syntax
+import compiler/landin/modules
 
 scalar_type: (w: table, key: usize, kind: usize) -> (id: usize) =
     mut r: row = w.rows[key]
@@ -22,7 +23,11 @@ agrees: (w: table, left: usize, right: usize) -> (ok: bool) =
     b: row = w.rows[right]
     ok = false
     return when a.kind <> b.kind or a.kind == nominal
-    if a.kind == fixed_array then
+    if a.kind == erased_type then
+        ok = a.owner == b.owner
+    elsif a.kind == atoms then
+        ok = a.owner == b.owner and a.members == b.members and a.fields == b.fields
+    elsif a.kind == fixed_array then
         ok = a.length == b.length and agrees(w, a.element, b.element)
     elsif a.kind == pointer or a.kind == slice then
         ok = a.writable == b.writable and a.view == b.view and agrees(w, a.element, b.element)
@@ -358,6 +363,35 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         id = try binary(w, key, want, owner)
     elsif k == syntax.k_call or k == syntax.k_labeled_application then
         id = try application(w, key)
+    elsif k == syntax.k_try_expression then
+        call: usize = child(w, key, 1)
+        id = try expression(w, call, want, 0)
+        mut i: usize = w.count[calls]
+        while i > 0 do
+            mut s: selection = w.selections[i]
+            if s.caller == w.count[active_view] and s.site == call then
+                s.propagate = key
+                w.selections[i] = s
+                break
+            end if
+            dec i
+        end while
+    elsif k == syntax.k_address_of then
+        part: usize = child(w, key, 1)
+        mut r: row = w.rows[key]
+        r.kind = pointer
+        r.element = try expression(w, part, 0, key)
+        index: usize = w.meanings[part - 1].bound
+        if index <> 0 then
+            binding: syntax.node = node(w, declared(w, index))
+            if binding.writable <> 0 or binding.convention <> 0 then
+                r.writable = 1
+            end if
+        end if
+        w.rows[key] = r
+        id = key
+    elsif k == syntax.k_any_construction then
+        id = try erase(w, key, want)
     elsif k == syntax.k_if_statement or k == syntax.k_bare_block then
         id = try control(w, key, want, owner)
     elsif k == syntax.k_struct_literal then
@@ -369,6 +403,10 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         return when base == 0
         if k == syntax.k_member_selection then
             if w.rows[base].kind == pointer then
+                if modules.same(word(w, key), "val") then
+                    id = w.rows[base].element
+                    return
+                end if
                 part: usize = child(w, key, 1)
                 bound: usize = w.meanings[part - 1].bound
                 if kind == nominal and w.rows[key].initializer <> 0 then
@@ -384,7 +422,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
             if field == 0 then
                 try report(w, 308, key, 0, true, false)
             else
-                id = w.rows[field].identity
+                id = field_type(w, base, field)
                 --  A static array image can copy a field of a named
                 --  module value. It cannot evaluate a chain of reads.
                 if w.rows[key].initializer <> 0 then

@@ -1,0 +1,277 @@
+import compiler/landin/syntax
+
+--  Rows of one routine are contiguous in postorder. Exchange just
+--  that interval on entry and exit, including locals in recovery arms.
+first_node: (w: table, key: usize) -> (first: usize) =
+    first = key
+    mut i: usize = 1
+    while i <= w.store.items[key - 1].slots do
+        part: usize = child(w, key, i)
+        if part <> 0 then
+            start: usize = first_node(w, part)
+            if start < first then
+                first = start
+            end if
+        end if
+        inc i
+    end while
+end first_node
+
+exchange: (w: table, job: usize) -> none ! syntax.no_room =
+    mut task: instance = w.work[job]
+    return when task.arity == 0
+    if task.saved == 0 then
+        task.first = first_node(w, task.routine)
+        task.saved = w.count[high] + 1
+        mut i: usize = task.first
+        while i <= task.routine do
+            mut blank: row = zeroed
+            blank.source = w.rows[i].source
+            blank.reached = 1
+            _ = try persist(w, blank)
+            inc i
+        end while
+        w.work[job] = task
+    end if
+    mut i: usize = task.first
+    while i <= task.routine do
+        at: usize = task.saved + i - task.first
+        old: row = w.rows[i]
+        w.rows[i] = w.rows[at]
+        w.rows[at] = old
+        inc i
+    end while
+end exchange
+
+activate: (w: table, job: usize) -> none ! syntax.no_room | unsupported =
+    w.count[active_view] = job
+    try exchange(w, job)
+    task: instance = w.work[job]
+    return when task.arity == 0 or task.done <> 0
+    mut i: usize = 0
+    while i < task.arity do
+        c: cell = w.cells[task.actuals + i]
+        mut r: row = w.rows[c.formal]
+        r.identity = c.id
+        if c.id == 0 then
+            r.identity = try describe(w, child(w, c.formal, 1))
+            r.magnitude = u128(c.amount)
+        end if
+        w.rows[c.formal] = r
+        inc i
+    end while
+    i = 4
+    while i <= w.store.items[task.routine - 1].slots do
+        part: usize = child(w, task.routine, i)
+        if w.store.items[part - 1].kind == syntax.k_parameter then
+            _ = try describe(w, part)
+        end if
+        inc i
+    end while
+    results: usize = child(w, task.routine, 1)
+    if results <> 0 then
+        i = 1
+        while i <= w.store.items[results - 1].slots do
+            _ = try describe(w, child(w, results, i))
+            inc i
+        end while
+    end if
+end activate
+
+--  A sorted set of atom declarations. Every insertion advances
+--  cells_used, which is also the fixed point's progress measure.
+add_error: (w: table, job: usize, index: usize) -> none ! syntax.no_room =
+    mut task: instance = w.work[job]
+    mut at: usize = task.errors
+    mut prior: usize = 0
+    while at <> 0 and w.cells[at].id < index do
+        prior = at
+        at = w.cells[at].target
+    end while
+    return when at <> 0 and w.cells[at].id == index
+    next: usize = try reserve(w, 1)
+    mut c: cell = zeroed
+    c.id = index
+    c.target = at
+    w.cells[next] = c
+    if prior == 0 then
+        task.errors = next
+        w.work[job] = task
+    else
+        c = w.cells[prior]
+        c.target = next
+        w.cells[prior] = c
+    end if
+end add_error
+
+include_errors: (w: table, job: usize, id: usize) -> none ! syntax.no_room | unsupported =
+    r: row = w.rows[id]
+    fail unsupported when r.kind <> atoms
+    if r.owner <> 0 then
+        try add_error(w, job, r.owner)
+    elsif r.fields <> 0 then
+        mut at: usize = r.fields
+        while at <> 0 do
+            try add_error(w, job, w.cells[at].id)
+            at = w.cells[at].target
+        end while
+    else
+        mut i: usize = 1
+        while i <= r.members do
+            part: usize = child(w, id, i)
+            try add_error(w, job, w.rows[try describe(w, part)].owner)
+            inc i
+        end while
+    end if
+end include_errors
+
+--  An inferred signature cannot be published while a recovery
+--  in its propagation graph can still introduce an unknown callee.
+propagate: (w: table) -> none ! syntax.no_room =
+    mut i: usize = 1
+    while i <= w.count[jobs] do
+        mut task: instance = w.work[i]
+        task.blocked = 0
+        w.work[i] = task
+        inc i
+    end while
+    mut changed: bool = true
+    while changed do
+        changed = false
+        i = 1
+        while i <= w.count[calls] do
+            s: selection = w.selections[i]
+            mut task: instance = w.work[s.caller]
+            if task.inferred <> 0 then
+                if task.blocked == 0 and (s.pending <> 0 or (s.propagate <> 0 and w.work[s.target].blocked <> 0)) then
+                    task.blocked = 1
+                    w.work[s.caller] = task
+                    changed = true
+                end if
+                if s.propagate <> 0 then
+                    prior: usize = w.count[cells_used]
+                    mut at: usize = w.work[s.target].errors
+                    while at <> 0 do
+                        try add_error(w, s.caller, w.cells[at].id)
+                        at = w.cells[at].target
+                    end while
+                    if prior <> w.count[cells_used] then
+                        changed = true
+                    end if
+                end if
+            end if
+            inc i
+        end while
+    end while
+end propagate
+
+resume_arm: (w: table, s: selection) -> none ! syntax.no_room | unsupported =
+    try activate(w, s.caller)
+    mut r: row = w.rows[s.pending]
+    r.kind = atoms
+    r.fields = w.work[s.target].errors
+    mut at: usize = r.fields
+    while at <> 0 do
+        r.members = r.members + 1
+        at = w.cells[at].target
+    end while
+    r.identity = try persist(w, r)
+    w.rows[s.pending] = r
+    body: usize = child(w, s.pending, 1)
+    try statements(w, body)
+    tail: usize = child(w, body, 1)
+    if tail <> 0 then
+        if w.rows[w.rows[s.site].typed].kind == 3 then
+            try statement(w, tail)
+        else
+            _ = try expression(w, tail, w.rows[s.site].typed, s.site)
+        end if
+    end if
+    try exchange(w, s.caller)
+    w.count[active_view] = 0
+end resume_arm
+
+blocked_call: (w: table, key: usize) -> (site: usize) =
+    site = 0
+    return when key == 0
+    item: syntax.node = node(w, key)
+    if item.kind == syntax.k_call or item.kind == syntax.k_labeled_application then
+        index: usize = w.meanings[child(w, key, 1) - 1].bound
+        if index <> 0 and template(w, declared(w, index)) then
+            site = key
+            return
+        end if
+    end if
+    mut i: usize = 1
+    while i <= item.slots and site == 0 do
+        site = blocked_call(w, child(w, key, i))
+        inc i
+    end while
+end blocked_call
+
+close: (w: table) -> none ! syntax.no_room | unsupported =
+    mut next: usize = 1
+    while true do
+        while next <= w.count[jobs] do
+            try activate(w, next)
+            routine: usize = w.work[next].routine
+            faults: usize = child(w, routine, 2)
+            if faults <> 0 and w.work[next].inferred == 0 then
+                try include_errors(w, next, try describe(w, faults))
+            end if
+            try routine_body(w, routine)
+            mut task: instance = w.work[next]
+            task.done = 1
+            w.work[next] = task
+            try exchange(w, next)
+            w.count[active_view] = 0
+            inc next
+        end while
+        try propagate(w)
+        mut i: usize = 1
+        mut pending: usize = 0
+        mut progress: bool = false
+        while i <= w.count[calls] do
+            mut s: selection = w.selections[i]
+            if s.pending <> 0 then
+                if w.work[s.target].blocked == 0 then
+                    try resume_arm(w, s)
+                    s.pending = 0
+                    w.selections[i] = s
+                    progress = true
+                    break
+                end if
+                if blocked_call(w, s.pending) <> 0 then
+                    pending = s.pending
+                end if
+            end if
+            inc i
+        end while
+        if not progress then
+            if pending <> 0 then
+                site: usize = blocked_call(w, pending)
+                fail unsupported when site == 0
+                try report(w, 340, site, declared(w, w.meanings[child(w, site, 1) - 1].bound), false, false)
+            end if
+            break
+        end if
+    end while
+    mut i: usize = 1
+    while i <= w.count[calls] do
+        s: selection = w.selections[i]
+        if s.target <> 0 and s.propagate <> 0 and w.work[s.target].errors == 0 then
+            try report(w, 329, s.propagate, w.work[s.target].routine, false, false)
+        elsif s.target <> 0 and s.propagate == 0 and w.store.items[s.site - 1].recovery == 0 and w.work[s.target].errors <> 0 then
+            try report(w, 329, s.site, w.work[s.target].routine, false, false)
+        end if
+        inc i
+    end while
+end close
+
+schedule: (w: table, routine: usize) -> none ! syntax.no_room | unsupported =
+    return when template(w, routine)
+    reach(w, routine)
+    mut env: instance = zeroed
+    env.routine = routine
+    _ = try enqueue(w, env, routine)
+end schedule

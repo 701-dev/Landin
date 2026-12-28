@@ -9,6 +9,9 @@ reach: (w: table, key: usize) -> none =
     mut r: row = w.rows[key]
     r.reached = 1
     w.rows[key] = r
+    if w.store.items[key - 1].recovery <> 0 then
+        reach(w, w.store.trees[r.source - 1].start + w.store.items[key - 1].recovery)
+    end if
     index: usize = w.meanings[key - 1].bound
     if index <> 0 and w.declarations[index - 1].sort <= 4 then
         target: usize = declared(w, index)
@@ -166,6 +169,9 @@ place: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     id = try expression(w, key, 0, 0)
     mut root: usize = key
     while w.meanings[root - 1].bound == 0 do
+        if w.store.items[root - 1].kind == syntax.k_member_selection and w.rows[w.rows[child(w, root, 1)].typed].kind == pointer and w.rows[w.rows[child(w, root, 1)].typed].writable <> 0 then
+            return
+        end if
         fail unsupported when w.store.items[root - 1].slots == 0
         root = child(w, root, 1)
     end while
@@ -249,6 +255,12 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         elsif w.rows[id].kind >= 18 then
             try report(w, 301, left, key, false, false)
         end if
+    elsif k == syntax.k_fail_statement then
+        id: usize = try expression(w, child(w, key, 1), 0, key)
+        try include_errors(w, w.count[active_view], id)
+        try condition(w, child(w, key, 2), key)
+    elsif k == syntax.k_try_expression then
+        _ = try expression(w, key, 0, 0)
     elsif k == syntax.k_discard then
         _ = try expression(w, child(w, key, 1), 0, key)
     elsif k == syntax.k_call or k == syntax.k_labeled_application then
@@ -328,7 +340,13 @@ end owes
 routine_body: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     body: usize = child(w, key, 3)
     return when body == 0
-    fail unsupported when w.store.items[body - 1].kind <> syntax.k_block
+    if w.store.items[body - 1].kind <> syntax.k_block then
+        returns: usize = child(w, key, 1)
+        fail unsupported when returns == 0 or w.store.items[returns - 1].slots <> 1
+        part: usize = child(w, returns, 1)
+        _ = try expression(w, body, w.rows[part].identity, part)
+        return
+    end if
     try statements(w, body)
     tail: usize = child(w, body, 1)
     if tail <> 0 then
@@ -395,7 +413,27 @@ end scalar_image
 public program: (w: table, files: usize, owners: []modules.file) -> none ! syntax.no_room | unsupported =
     try declarations(w, files)
     roots(w, owners)
+    try collect(w, 0)
+    try validate_parents(w)
+    return when w.count[0] <> 0 and w.count[tables] <> 0
     mut i: usize = 1
+    --  A template has no local bindings outside an instance view.
+    while i <= lenof w.declarations do
+        if w.declarations[i - 1].sort == 0 then
+            routine: usize = declared(w, i)
+            if template(w, routine) then
+                mut j: usize = first_node(w, routine)
+                while j < routine do
+                    mut r: row = w.rows[j]
+                    r.reached = 1
+                    w.rows[j] = r
+                    inc j
+                end while
+            end if
+        end if
+        inc i
+    end while
+    i = 1
     --  A declaration still needs a type inside an unchecked body.
     --  Only inference demands its initializer at this point.
     while i <= lenof w.declarations do
@@ -417,10 +455,11 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
         if sort == 4 then
             try check_binding(w, key)
         elsif sort == 0 and w.rows[key].reached <> 0 then
-            try routine_body(w, key)
+            try schedule(w, key)
         end if
         inc i
     end while
+    try close(w)
     try module_images(w)
 end program
 

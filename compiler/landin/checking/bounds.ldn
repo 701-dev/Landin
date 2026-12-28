@@ -112,6 +112,10 @@ count_part: (w: table, key: usize, via: usize, written: usize, body: usize) -> (
         end if
         fail unsupported when index == 0
         binding: usize = declared(w, index)
+        if w.declarations[index - 1].sort == 7 then
+            v = positive(integer, w.rows[binding].magnitude)
+            return
+        end if
         part: syntax.node = node(w, binding)
         --  Even an immutable local denotes runtime storage.
         if w.declarations[index - 1].sort == 4 and part.writable == 0 and child(w, binding, 2) <> 0 then

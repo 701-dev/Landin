@@ -132,6 +132,10 @@ resolve: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! syntax.no
     if k == syntax.k_member_selection then
         prefix: usize = try syntax.slot(w.store, t, id, 1)
         if not try qualified(w, t, id, inside, prefix) then
+            base: syntax.node = try syntax.element(w.store, t, prefix)
+            if base.kind == syntax.k_name_reference and visible(w.data, w.used[0], t.source, inside, base.name) == 0 and scalar(spelled(w, base.name)) then
+                return
+            end if
             try resolve(w, t, prefix, inside)
         end if
         return

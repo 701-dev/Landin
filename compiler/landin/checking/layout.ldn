@@ -207,7 +207,11 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
                 fail unsupported when w.store.items[field - 1].kind <> syntax.k_field
                 written = child(w, field, 1)
             end if
-            id = try describe_part(w, field, written, enclosing, false)
+            if r.fields <> 0 then
+                id = w.cells[r.fields + i - 1].id
+            else
+                id = try describe_part(w, field, written, enclosing, false)
+            end if
         end if
         if id == 0 then
             r.progress = 3
@@ -247,7 +251,10 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
     i = 1
     while i <= item.slots do
         field: usize = child(w, body, i)
-        id: usize = w.rows[field].identity
+        mut id: usize = w.rows[field].identity
+        if r.fields <> 0 then
+            id = w.cells[r.fields + i - 1].id
+        end if
         t: row = w.rows[id]
         mut align: u64 = t.alignment
         if item.kind == syntax.k_distinct_body then

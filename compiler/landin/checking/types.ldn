@@ -277,6 +277,16 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
                 id = 0
             end if
         end if
+    elsif k == syntax.k_type_application then
+        outer: instance = zeroed
+        id = try applied_type(w, outer, key)
+    elsif k == syntax.k_any_type then
+        r.kind = erased_type
+        r.owner = w.meanings[child(w, key, 1) - 1].bound
+        r.alignment = u64(w.target.bits / 8)
+        r.size = r.alignment * 2
+    elsif k == syntax.k_inferred_error_set then
+        r.kind = atoms
     elsif k == syntax.k_named_return or k == syntax.k_parameter then
         id = try describe_part(w, child(w, key, 1), written, enclosing, true)
     elsif k == syntax.k_binding or k == syntax.k_field then

@@ -43,7 +43,7 @@ construction: (w: table, key: usize, target: usize, first: usize) -> (id: usize)
                 end if
                 inc j
             end while
-            _ = try expression(w, child(w, arg, 1), w.rows[field].identity, arg)
+            _ = try expression(w, child(w, arg, 1), field_type(w, target, field), arg)
         end if
         inc i
     end while
@@ -187,7 +187,13 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     w.rows[key] = r
     id = 0
     mut target: usize = 0
-    if index == 0 then
+    if index == 0 and w.store.items[callee - 1].kind == syntax.k_member_selection then
+        id = try select_entry(w, key)
+        return
+    elsif index <> 0 and w.declarations[index - 1].sort == 0 and template(w, declared(w, index)) then
+        id = try generic_call(w, key, declared(w, index))
+        return
+    elsif index == 0 then
         target = try describe(w, callee)
     else
         target = try binding_type(w, declared(w, index))
@@ -200,6 +206,12 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     end if
     if kind == callable then
         try arguments(w, key, target)
+        if index <> 0 and w.declarations[index - 1].sort == 0 then
+            mut env: instance = zeroed
+            env.routine = target
+            job: usize = try enqueue(w, env, key)
+            try record_call(w, key, job, 0, 0, 0, 0)
+        end if
         results: usize = child(w, target, 1)
         if results == 0 then
             id = scalar_type(w, key, 3)

@@ -1,0 +1,151 @@
+import compiler/landin/checking
+
+actual: (w: checking.table, c: checking.cell) -> none =
+    if c.id == 0 then
+        number(0)
+        wide_number(u128(c.amount))
+    else
+        descriptor(w, c.id)
+    end if
+end actual
+
+descriptor: (w: checking.table, id: usize) -> none =
+    r: checking.row = w.rows[id]
+    if r.kind == checking.nominal then
+        number(r.kind)
+        number(r.owner)
+        number(r.arity)
+        mut i: usize = 0
+        while i < r.arity do
+            actual(w, w.cells[r.actuals + i])
+            inc i
+        end while
+    elsif r.kind == checking.erased_type then
+        number(r.kind)
+        number(r.owner)
+    elsif r.kind == checking.atoms and r.fields <> 0 then
+        number(r.kind)
+        number(0)
+        errors(w, r.fields)
+    else
+        show_type(w, id)
+    end if
+end descriptor
+
+routine_key: (w: checking.table, job: usize) -> none =
+    task: checking.instance = w.work[job]
+    if task.arity == 0 then
+        number(0)
+        return
+    end if
+    number(w.meanings[task.routine - 1].declared)
+    number(task.arity)
+    mut i: usize = 0
+    while i < task.arity do
+        actual(w, w.cells[task.actuals + i])
+        inc i
+    end while
+end routine_key
+
+table_key: (w: checking.table, id: usize) -> none =
+    c: checking.conformance = w.evidence[id]
+    number(c.origin)
+    number(c.concept_id)
+    descriptor(w, c.represented)
+    number(c.arity)
+    mut i: usize = 1
+    while i <= c.arity do
+        actual(w, w.cells[c.inputs + i])
+        inc i
+    end while
+end table_key
+
+errors: (w: checking.table, first: usize) -> none =
+    mut i: usize = first
+    mut count: usize = 0
+    while i <> 0 do
+        inc count
+        i = w.cells[i].target
+    end while
+    number(count)
+    i = first
+    while i <> 0 do
+        number(w.cells[i].id)
+        i = w.cells[i].target
+    end while
+end errors
+
+show_instances: (w: checking.table) -> none =
+    mut i: usize = 1
+    while i <= w.count[checking.jobs] do
+        task: checking.instance = w.work[i]
+        if task.arity <> 0 or task.errors <> 0 then
+            if task.arity == 0 then
+                number(5)
+                number(w.meanings[task.routine - 1].declared)
+            else
+                number(1)
+                routine_key(w, i)
+                number(task.hidden)
+                mut j: usize = 0
+                while j < task.hidden do
+                    h: checking.cell = w.cells[task.evidence + j]
+                    number(h.formal)
+                    table_key(w, h.id)
+                    inc j
+                end while
+            end if
+            if task.errors == 0 then
+                number(0)
+            else
+                number(1)
+                errors(w, task.errors)
+            end if
+            _ = putchar(10)
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= w.count[checking.tables] do
+        c: checking.conformance = w.evidence[i]
+        number(2)
+        table_key(w, i)
+        number(c.entries)
+        mut j: usize = 0
+        while j < c.entries do
+            p: checking.cell = w.cells[c.providers + j]
+            number(p.id)
+            routine_key(w, p.target)
+            inc j
+        end while
+        _ = putchar(10)
+        inc i
+    end while
+    i = 1
+    while i <= w.count[checking.calls] do
+        s: checking.selection = w.selections[i]
+        if w.work[s.target].arity <> 0 or s.evidence <> 0 or s.erased <> 0 then
+            if s.target <> 0 then
+                number(3)
+            else
+                number(4)
+            end if
+            routine_key(w, s.caller)
+            source: usize = w.rows[s.site].source
+            number(source)
+            number(s.site - w.store.trees[source - 1].start)
+            if s.target <> 0 then
+                routine_key(w, s.target)
+            else
+                number(s.entry)
+                number(s.position)
+                number(s.erased)
+                if s.evidence <> 0 then
+                    table_key(w, s.evidence)
+                end if
+            end if
+            _ = putchar(10)
+        end if
+        inc i
+    end while
+end show_instances

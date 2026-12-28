@@ -1,0 +1,244 @@
+import compiler/landin/syntax
+
+--  Repeated occurrences of a formal must agree. Keep the first use
+--  as the related location even when both occur inside one pattern.
+bind_actual: (w: table, at: usize, site: usize, id: usize, amount: u64) -> none ! syntax.no_room =
+    mut c: cell = w.cells[at]
+    if c.site <> 0 then
+        if not agrees(w, c.id, id) or c.amount <> amount then
+            try report(w, 340, site, c.site, false, false)
+        end if
+        return
+    end if
+    c.site = site
+    c.id = try stable(w, id)
+    c.amount = amount
+    w.cells[at] = c
+end bind_actual
+
+deduce: (w: table, env: instance, pattern: usize, actual: usize, site: usize) -> none ! syntax.no_room | unsupported =
+    return when actual == 0
+    at: usize = lookup(w, env, pattern)
+    if at <> 0 then
+        try bind_actual(w, at, site, actual, 0)
+        return
+    end if
+    k: usize = w.store.items[pattern - 1].kind
+    a: row = w.rows[actual]
+    if k == syntax.k_type_application then
+        index: usize = w.meanings[child(w, pattern, 1) - 1].bound
+        fail unsupported when index == 0
+        decl: usize = declared(w, index)
+        body: usize = child(w, decl, 1)
+        if w.store.items[body - 1].kind <> syntax.k_struct_body then
+            --  Match the expansion first, then project its bindings
+            --  back through the written arguments of the alias.
+            alias: instance = try parameters(w, decl, 2)
+            try deduce(w, alias, body, actual, site)
+            try project_tuple(w, env, pattern, alias.actuals, alias.arity, site)
+        elsif a.kind == nominal and a.owner == index then
+            try project_tuple(w, env, pattern, a.actuals, a.arity, site)
+        else
+            try report(w, 340, site, pattern, false, false)
+        end if
+    elsif k == syntax.k_array_type and a.kind == fixed_array then
+        n: usize = lookup(w, env, child(w, pattern, 1))
+        if n <> 0 then
+            try bind_actual(w, n, site, 0, a.length)
+        end if
+        try deduce(w, env, child(w, pattern, 2), a.element, site)
+    elsif (k == syntax.k_pointer_type and a.kind == pointer) or (k == syntax.k_slice_type and a.kind == slice) then
+        try deduce(w, env, child(w, pattern, 1), a.element, site)
+    elsif k == syntax.k_function_type and a.kind == callable then
+        mut i: usize = 3
+        while i <= w.store.items[pattern - 1].slots do
+            p: usize = runtime_part(w, actual, i - 2)
+            fail unsupported when p == 0
+            try deduce(w, env, child(w, child(w, pattern, i), 1), w.rows[p].identity, site)
+            inc i
+        end while
+        results: usize = child(w, pattern, 1)
+        if results <> 0 then
+            i = 1
+            while i <= w.store.items[results - 1].slots do
+                p: usize = child(w, child(w, actual, 1), i)
+                try deduce(w, env, child(w, child(w, results, i), 1), w.rows[p].identity, site)
+                inc i
+            end while
+        end if
+    end if
+end deduce
+
+project_tuple: (w: table, env: instance, pattern: usize, base: usize, n: usize, site: usize) -> none ! syntax.no_room | unsupported =
+    before: usize = w.count[0]
+    fail unsupported when n + 1 <> w.store.items[pattern - 1].slots
+    mut i: usize = 0
+    while i < n and w.count[0] == before do
+        part: usize = child(w, pattern, i + 2)
+        c: cell = w.cells[base + i]
+        if c.id <> 0 then
+            try deduce(w, env, part, c.id, site)
+        else
+            at: usize = lookup(w, env, part)
+            if at <> 0 then
+                try bind_actual(w, at, site, 0, c.amount)
+            end if
+        end if
+        inc i
+    end while
+end project_tuple
+
+runtime_part: (w: table, routine: usize, position: usize) -> (p: usize) =
+    mut i: usize = first_parameter(node(w, routine))
+    mut n: usize = 0
+    while i <= w.store.items[routine - 1].slots do
+        p = child(w, routine, i)
+        if w.store.items[p - 1].kind == syntax.k_parameter then
+            inc n
+            return when n == position
+        end if
+        inc i
+    end while
+    p = 0
+end runtime_part
+
+enqueue: (w: table, env: instance, site: usize) -> (job: usize) ! syntax.no_room | unsupported =
+    job = 0
+    mut i: usize = 0
+    while i < env.arity do
+        c: cell = w.cells[env.actuals + i]
+        if c.site == 0 then
+            try report(w, 340, site, c.formal, false, false)
+            return
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= w.count[jobs] do
+        prior: instance = w.work[i]
+        if prior.routine == env.routine and same_tuple(w, prior.actuals, env.actuals, env.arity) then
+            job = i
+            return
+        end if
+        inc i
+    end while
+    i = w.count[active_view]
+    while i <> 0 do
+        if w.work[i].routine == env.routine then
+            try report(w, 340, site, env.routine, false, false)
+            return
+        end if
+        i = w.work[i].parent
+    end while
+    job = w.count[jobs] + 1
+    fail syntax.no_room when job >= lenof w.work
+    mut task: instance = env
+    task.parent = w.count[active_view]
+    faults: usize = child(w, env.routine, 2)
+    if faults <> 0 and w.store.items[faults - 1].kind == syntax.k_inferred_error_set then
+        task.inferred = 1
+    end if
+    w.work[job] = task
+    w.count[jobs] = job
+    i = 0
+    while i < env.arity do
+        try require_constraint(w, w.cells[env.actuals + i], site, job, i + 1)
+        inc i
+    end while
+end enqueue
+
+record_call: (w: table, key: usize, target: usize, evidence: usize, entry: usize, position: usize, erased: usize) -> none ! syntax.no_room =
+    n: usize = w.count[calls] + 1
+    fail syntax.no_room when n >= lenof w.selections
+    mut s: selection = zeroed
+    s.caller = w.count[active_view]
+    s.site = key
+    s.target = target
+    s.evidence = evidence
+    s.entry = entry
+    s.position = position
+    s.erased = erased
+    if w.store.items[key - 1].recovery <> 0 then
+        s.pending = w.store.trees[w.rows[key].source - 1].start + w.store.items[key - 1].recovery
+    end if
+    w.selections[n] = s
+    w.count[calls] = n
+end record_call
+
+result_type: (w: table, key: usize, env: instance) -> (id: usize) ! syntax.no_room | unsupported =
+    results: usize = child(w, env.routine, 1)
+    if results == 0 then
+        id = scalar_type(w, key, 3)
+    else
+        fail unsupported when w.store.items[results - 1].slots <> 1
+        id = try substitute(w, env, child(w, child(w, results, 1), 1))
+    end if
+end result_type
+
+generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    id = 0
+    env: instance = try parameters(w, routine, 4)
+    labeled: bool = w.store.items[key - 1].kind == syntax.k_labeled_application
+    before: usize = w.count[0]
+    mut i: usize = 2
+    mut explicit: bool = false
+    while labeled and i <= w.store.items[key - 1].slots do
+        arg: usize = child(w, key, i)
+        role: usize = w.meanings[arg - 1].role
+        if role == 2 or role == 3 then
+            explicit = true
+            at: usize = env.actuals + w.meanings[arg - 1].position - 1
+            value_node: usize = child(w, arg, 1)
+            if role == 2 then
+                try bind_actual(w, at, arg, try describe(w, value_node), 0)
+            else
+                try bind_actual(w, at, arg, 0, try fixed_input(w, w.work[w.count[active_view]], value_node))
+            end if
+        end if
+        inc i
+    end while
+    mut phase: usize = 0
+    while phase < 2 do
+        i = 2
+        mut n: usize = 0
+        while i <= w.store.items[key - 1].slots do
+            arg: usize = child(w, key, i)
+            mut part: usize = arg
+            mut pos: usize = i - 1
+            if labeled then
+                pos = w.meanings[arg - 1].position
+                part = child(w, arg, 1)
+            end if
+            if not labeled or w.meanings[arg - 1].role == 1 then
+                p: usize = runtime_part(w, routine, pos)
+                if p == 0 then
+                    try report(w, 327, key, routine, false, false)
+                    return
+                end if
+                inc n
+                pattern: usize = child(w, p, 1)
+                if phase == 0 and not explicit then
+                    actual: usize = try expression(w, part, 0, 0)
+                    return when actual == 0
+                    try deduce(w, env, pattern, actual, part)
+                elsif phase == 1 and w.store.items[pattern - 1].kind <> syntax.k_function_type then
+                    want: usize = try substitute(w, env, pattern)
+                    _ = try expression(w, part, want, p)
+                end if
+            end if
+            inc i
+        end while
+        return when w.count[0] <> before
+        if runtime_part(w, routine, n + 1) <> 0 then
+            try report(w, 327, key, routine, false, false)
+            return
+        end if
+        if phase == 0 then
+            target: usize = try enqueue(w, env, key)
+            return when target == 0 or w.count[0] <> before
+            try record_call(w, key, target, 0, 0, 0, 0)
+        end if
+        inc phase
+    end while
+    id = try result_type(w, key, env)
+end generic_call

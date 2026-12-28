@@ -17,6 +17,9 @@ public fixed_array: usize = 25
 public callable: usize = 27
 
 public row: type = struct
+    actuals: usize
+    arity: usize
+    fields: usize
     source: usize
     typed: usize
     reached: usize
@@ -67,6 +70,10 @@ public table: type = struct
     names: scanning.table
     declarations: []resolution.declaration
     meanings: []resolution.meaning
+    work: []mut instance
+    evidence: []mut conformance
+    selections: []mut selection
+    cells: []mut cell
     rows: []mut row
     issues: []mut modules.issue
     count: []mut usize
@@ -262,13 +269,15 @@ declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
         end while
         inc source
     end while
+    w.count[nodes] = w.store.trees[files - 1].start + w.store.trees[files - 1].nodes
+    w.count[high] = w.count[nodes]
     --  Resolve names through placeholders before demanding storage.
     --  A reference can name an incomplete body, a value cannot.
     mut index: usize = 1
     --  A top-level signature sees complete records, but a callback in
     --  a field can see only the identities of unfinished records.
     while index <= lenof w.declarations do
-        if w.declarations[index - 1].sort <= 4 then
+        if w.declarations[index - 1].sort <= 4 and not template(w, declared(w, index)) then
             try start_layout(w, declared(w, index))
         end if
         inc index
@@ -276,7 +285,7 @@ declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
     index = 1
     while index <= lenof w.declarations do
         d: resolution.declaration = w.declarations[index - 1]
-        if d.sort <= 4 then
+        if d.sort <= 4 and not template(w, declared(w, index)) then
             key: usize = declared(w, index)
             if d.sort == 4 then
                 init: usize = child(w, key, 2)

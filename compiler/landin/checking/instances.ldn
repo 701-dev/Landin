@@ -1,0 +1,278 @@
+--  Actual tuples and evidence runs occupy consecutive cells. Keys are
+--  descriptors (or fixed magnitudes), never the argument's spelling.
+import compiler/landin/syntax
+
+public cell: type = struct
+    formal: usize
+    id: usize
+    amount: u64
+    site: usize
+    target: usize
+end cell
+
+public instance: type = struct
+    routine: usize
+    parent: usize
+    actuals: usize
+    arity: usize
+    evidence: usize
+    hidden: usize
+    first: usize
+    saved: usize
+    errors: usize
+    inferred: usize
+    blocked: usize
+    done: usize
+end instance
+
+public conformance: type = struct
+    site: usize
+    concept_id: usize
+    represented: usize
+    inputs: usize
+    arity: usize
+    origin: usize
+    entries: usize
+    providers: usize
+end conformance
+
+public selection: type = struct
+    caller: usize
+    site: usize
+    target: usize
+    evidence: usize
+    entry: usize
+    position: usize
+    erased: usize
+    propagate: usize
+    pending: usize
+end selection
+
+public erased_type: usize = 26
+
+--  The issue count occupies slot zero. Slot one separates syntax rows
+--  from persistent descriptors and the saved instance views.
+public high: usize = 1
+public jobs: usize = 2
+public tables: usize = 3
+public calls: usize = 4
+active_view: usize = 5
+cells_used: usize = 6
+nodes: usize = 7
+
+reserve: (w: table, n: usize) -> (base: usize) ! syntax.no_room =
+    base = w.count[cells_used] + 1
+    fail syntax.no_room when n + base > lenof w.cells
+    w.count[cells_used] = base + n - 1
+end reserve
+
+persist: (w: table, r: row) -> (id: usize) ! syntax.no_room =
+    id = w.count[high] + 1
+    fail syntax.no_room when id >= lenof w.rows
+    w.count[high] = id
+    w.rows[id] = r
+end persist
+
+--  A formal's binding can outlive the caller's active fact layer.
+stable: (w: table, key: usize) -> (id: usize) ! syntax.no_room =
+    id = key
+    return when key == 0 or key > w.count[nodes]
+    mut r: row = w.rows[key]
+    return when r.kind == nominal or r.kind == callable or r.kind == atoms
+    if r.kind == fixed_array or r.kind == pointer or r.kind == slice then
+        r.element = try stable(w, r.element)
+    end if
+    id = try persist(w, r)
+end stable
+
+static_part: (k: usize) -> (yes: bool) =
+    yes = k == syntax.k_type_formal or k == syntax.k_fixed_formal
+end static_part
+
+formals: (w: table, key: usize, first: usize) -> (n: usize) =
+    n = 0
+    mut i: usize = first
+    while i <= w.store.items[key - 1].slots do
+        part: usize = child(w, key, i)
+        if static_part(w.store.items[part - 1].kind) then
+            inc n
+        end if
+        inc i
+    end while
+end formals
+
+template: (w: table, key: usize) -> (yes: bool) =
+    k: usize = w.store.items[key - 1].kind
+    yes = k == syntax.k_concept_declaration or (k == syntax.k_type_declaration and w.store.items[key - 1].slots > 1) or (k == syntax.k_function_declaration and formals(w, key, 4) <> 0)
+end template
+
+parameters: (w: table, key: usize, first: usize) -> (env: instance) ! syntax.no_room =
+    env = zeroed
+    env.routine = key
+    env.arity = formals(w, key, first)
+    env.actuals = try reserve(w, env.arity)
+    mut next: usize = env.actuals
+    mut i: usize = first
+    while i <= w.store.items[key - 1].slots do
+        part: usize = child(w, key, i)
+        if static_part(w.store.items[part - 1].kind) then
+            mut c: cell = zeroed
+            c.formal = part
+            w.cells[next] = c
+            inc next
+        end if
+        inc i
+    end while
+end parameters
+
+same_tuple: (w: table, a: usize, b: usize, n: usize) -> (same: bool) =
+    same = false
+    mut i: usize = 0
+    while i < n do
+        x: cell = w.cells[a + i]
+        y: cell = w.cells[b + i]
+        return when x.amount <> y.amount or (x.id == 0) <> (y.id == 0) or not agrees(w, x.id, y.id)
+        inc i
+    end while
+    same = true
+end same_tuple
+
+lookup: (w: table, env: instance, key: usize) -> (at: usize) =
+    at = 0
+    index: usize = w.meanings[key - 1].bound
+    return when index == 0
+    part: usize = declared(w, index)
+    mut i: usize = 0
+    while i < env.arity do
+        if w.cells[env.actuals + i].formal == part then
+            at = env.actuals + i
+            return
+        end if
+        inc i
+    end while
+end lookup
+
+--  Substitute without activating a callee. Recursive calls can ask
+--  about their own signature while checking a different caller.
+substitute: (w: table, env: instance, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    at: usize = lookup(w, env, key)
+    if at <> 0 then
+        id = w.cells[at].id
+        return
+    end if
+    k: usize = w.store.items[key - 1].kind
+    if k == syntax.k_type_application or k == syntax.k_call then
+        id = try applied_type(w, env, key)
+    elsif k == syntax.k_array_type or k == syntax.k_pointer_type or k == syntax.k_slice_type then
+        mut r: row = zeroed
+        r.source = w.rows[key].source
+        r.element = try substitute(w, env, child(w, key, w.store.items[key - 1].slots))
+        r.kind = pointer
+        r.writable = w.store.items[key - 1].writable
+        r.alignment = u64(w.target.bits / 8)
+        r.size = r.alignment
+        if k == syntax.k_array_type then
+            r.kind = fixed_array
+            r.length = try fixed_input(w, env, child(w, key, 1))
+        elsif k == syntax.k_slice_type then
+            r.kind = slice
+            r.size = r.size * 2
+        end if
+        id = try persist(w, r)
+    else
+        id = try describe(w, key)
+    end if
+end substitute
+
+fixed_input: (w: table, env: instance, key: usize) -> (amount: u64) ! syntax.no_room | unsupported =
+    at: usize = lookup(w, env, key)
+    if at <> 0 then
+        amount = w.cells[at].amount
+    else
+        index: usize = w.meanings[key - 1].bound
+        if index <> 0 and w.declarations[index - 1].sort == 7 then
+            amount = u64(w.rows[declared(w, index)].magnitude)
+            return
+        end if
+        v: value = try fixed_bound(w, key, 0, 0, 0)
+        fail unsupported when v.kind <> integer or v.magnitude > narrow
+        amount = u64(v.magnitude)
+    end if
+end fixed_input
+
+applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    head: usize = child(w, key, 1)
+    index: usize = w.meanings[head - 1].bound
+    fail unsupported when index == 0
+    decl: usize = declared(w, index)
+    env: instance = try parameters(w, decl, 2)
+    id = 0
+    if env.arity + 1 <> w.store.items[key - 1].slots then
+        try report(w, 340, key, decl, false, false)
+        return
+    end if
+    mut i: usize = 0
+    while i < env.arity do
+        mut c: cell = w.cells[env.actuals + i]
+        c.site = child(w, key, i + 2)
+        if w.store.items[c.formal - 1].kind == syntax.k_type_formal then
+            c.id = try stable(w, try substitute(w, outer, c.site))
+        else
+            c.amount = try fixed_input(w, outer, c.site)
+        end if
+        w.cells[env.actuals + i] = c
+        inc i
+    end while
+    body: usize = child(w, decl, 1)
+    if w.store.items[body - 1].kind <> syntax.k_struct_body then
+        id = try substitute(w, env, body)
+        return
+    end if
+    i = w.count[nodes] + 1
+    while i <= w.count[high] do
+        prior: row = w.rows[i]
+        if prior.kind == nominal and prior.owner == index and same_tuple(w, prior.actuals, env.actuals, env.arity) then
+            id = i
+            return
+        end if
+        inc i
+    end while
+    mut r: row = zeroed
+    r.kind = nominal
+    r.owner = index
+    r.element = body
+    r.policy = w.store.items[body - 1].policy
+    r.actuals = env.actuals
+    r.arity = env.arity
+    r.fields = try reserve(w, w.store.items[body - 1].slots)
+    id = try persist(w, r)
+    i = 0
+    while i < env.arity do
+        try require_constraint(w, w.cells[env.actuals + i], key, 0, i + 1)
+        inc i
+    end while
+    i = 1
+    while i <= w.store.items[body - 1].slots do
+        field: usize = child(w, body, i)
+        mut c: cell = zeroed
+        c.formal = field
+        c.id = try stable(w, try substitute(w, env, child(w, field, 1)))
+        w.cells[r.fields + i - 1] = c
+        inc i
+    end while
+end applied_type
+
+field_type: (w: table, base: usize, field: usize) -> (id: usize) =
+    id = w.rows[field].identity
+    r: row = w.rows[base]
+    return when r.fields == 0 or field == 0
+    mut i: usize = 0
+    while i < w.store.items[r.element - 1].slots do
+        c: cell = w.cells[r.fields + i]
+        if c.formal == field then
+            id = c.id
+            return
+        end if
+        inc i
+    end while
+end field_type
