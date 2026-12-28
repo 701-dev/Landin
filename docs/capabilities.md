@@ -1342,7 +1342,10 @@ module, and no `core` module is in an import cycle or reaches half of
   `runtime/library-shared-display` checks both paths and early
   reuse. It compares the updated panel with a full redraw.
   [`core/window`](library.md#corewindow) describes software surfaces and
-  input events. Optional AppKit and Canvas 2D adapters present caller-owned
+  input events, modifier bits, buttons, one-shot wakes and a frame callback
+  with borrowed native handles and messages. [Linux X11](library.md#hostedx11)
+  runs that loop with libc and the optional Xlib adapter. The GUI owns
+  input methods. Separate AppKit and Canvas 2D adapters present caller-owned
   pixels. `runtime/library-shared-window` checks clipping and short storage.
   [The window example](../examples/window/README.md) compares both loop
   modes with headless output. Its [Worker adapter](../examples/window/README.md#worker-graphics)

@@ -28,7 +28,7 @@ module's own section follows them, grouped by namespace.
 | Draw precomputed glyphs | [core/glyphs](../core/glyphs) |
 | Exchange Classical CAN frames | [core/can](../core/can) |
 | Update a small display in strips | [core/display](../core/display) |
-| Present pixels and process input | [core/window](../core/window) |
+| Present pixels and process input | [core/window](../core/window), [hosted/x11](../hosted/x11) |
 | Draw paths, masks and images | [core/graphics](../core/graphics) |
 | Read or write images | [core/png](../core/png), [core/bmp](../core/bmp), [core/jpeg](../core/jpeg), [core/qoi](../core/qoi) |
 | Crop, resize or convert pixels | [core/pixels](../core/pixels) |
@@ -3600,18 +3600,43 @@ Unused words are zero.
 | --- | --- |
 | `resize` | backing width, height, scale |
 | `pointer` | x and y from top left in 1/256 points, primary button down (1 or 0) |
-| `key` | provider key code, down (1 or 0) |
+| `key` | provider key code, down (1 or 0), modifiers |
 | `text` | one committed Unicode scalar |
 | `focus` | gained (1) or lost (0) |
 | `scroll` | horizontal and vertical deltas in 1/256 points, positive right and down |
 | `redraw` | none |
+| `button` | button identity, down (1 or 0), modifiers |
+| `message` | none, inspect the native message |
+| `wake` | none, the requested time has arrived |
+| `close` | none, the user asked to close the window |
+
+Combine `window.shift`, `ctrl`, `alt` and `meta` as bits 1, 2, 4 and 8.
+A button transition follows a pointer sample. Read `button.a` for
+`primary` (1), `middle` (2), `secondary` (3) or a provider-specific number.
+The pointer's third word still describes only the primary button.
+Older adapters can leave modifiers zero and send just the pointer sample.
+
+Implement `window.client` to let a platform loop call your `frame` once
+per event. The callback receives your state, a `window.native` value,
+the event, monotonic milliseconds, an inout timer and your pixel slice.
+Return `paint` to present the pixels and `stop` to leave the loop after
+any requested presentation. You can decline a close request.
+Call `window.wake_at(alarm, now + 16)` to request a frame in 16 ms.
+It replaces the previous request. Assign `zeroed` to cancel.
+A loop uses `timeout` for a signed millisecond wait and `due` to consume
+the request before delivering `wake`, so the callback can rearm it.
+
+The display, window handle and view are borrowed for the run. Zero means
+absent. Inspect `host.raw` synchronously, including on translated events.
+This gives a platform service access to the original message for input
+methods and other native processing. Never retain the pointer.
 
 [The clipped tile](../examples/window/README.md) shows how to adopt a
 window or canvas, wake its loop and compare captures without a display.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-window/main.ldn)
 
-The fixture replays a pointer, a text scalar and fractional scroll deltas at two densities.
+The fixture replays input at two densities and checks a fake platform loop.
 
 ## core/graphics
 
@@ -7849,6 +7874,50 @@ count on success and discard any partial output on failure.
 ## The hosted modules
 
 The two providers a hosted program starts from, the system's own provider, the process heap, HTTP, SQL and threads.
+
+## hosted/x11
+
+On Linux with libc, call `x11.run(receiver, width, height, pixels)`.
+Build the [Xlib adapter](../runtime/window/x11.c) with X11 development
+headers and link its archive from your project directory.
+
+```sh
+cc -std=c11 -c runtime/window/x11.c -o x11.o
+ar rcs liblandin_x11.a x11.o
+refine compile --library=. --root=. --link=libc -L. main.ldn -o demo
+```
+
+The first event is a resize at one pixel per point. Configuration
+changes can repeat the same size. Check each resize
+with `fit` and skip painting when the surface no longer fits. Invalid
+initial storage or a paint request beyond capacity fails with
+`window.invalid`. The adapter requires a 24-bit TrueColor default visual
+with RGB masks 0xff0000, 0xff00 and 0xff. It ignores alpha. Dimensions
+up to 32767 per side are supported. Opening an unavailable display, using
+an unsupported visual, a failed connection wait, or presenting an
+oversized image or one the adapter cannot allocate fails with
+`x11.unavailable`. Xlib retains its default protocol and I/O error handlers.
+
+On the loop thread, `host.display` is the Display pointer, `host.handle`
+the Window ID and `host.view` zero. Leave their lifetime and event queue
+to the loop. Each XEvent reaches the callback once as `host.raw`.
+Additional button events and timer wakes have no raw message.
+Untranslated packets arrive as `window.message`. Key codes are X keycodes,
+with the state before the transition. Mod1 and Mod4 stand for Alt and
+Meta. Buttons 4 through 7 scroll. The GUI supplies its own XIM filtering
+and text commits using the raw events. This provider emits no `text`.
+The [Xvfb test](../examples/window/x11/test.sh) exercises the real loop
+and reads a presented pixel back. Run it from the checkout root with
+`refine`, Xvfb and Xlib development files installed.
+
+Only Linux X11 implements this hosted loop. The separate AppKit and
+browser examples retain their own bridges. AppKit still needs an external
+framework link. Core has no X11, libc or display dependency.
+
+[Executable example](../compiler/tests/fixtures/end-to-end/window-x11/main.ldn)
+
+The red tile requests frames on a timer. The fixture checks the link
+command without opening a display.
 
 ## hosted/frames
 
