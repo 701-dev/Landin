@@ -1,0 +1,760 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+images_shape_key: (w: checking.table, key: usize) -> (ok: bool) =
+    ok = key <> 0 and key < lenof w.rows
+end images_shape_key
+
+images_scalar: (kind: usize) -> (ok: bool) =
+    ok = kind >= 6 and kind <= 20 and kind <> 10 and kind <> 15
+end images_scalar
+
+images_bits: (w: checking.table, kind: usize) -> (bits: usize) =
+    bits = 1
+    if kind >= 6 and kind <= 15 then
+        bits = 8 << ((kind - 6) % 5)
+    elsif kind == 16 or kind == 17 or kind == checking.pointer then
+        bits = w.target.bits
+    elsif kind == 18 then
+        bits = 32
+    elsif kind == 19 then
+        bits = 64
+    end if
+end images_bits
+
+images_fits: (w: checking.table, kind: usize, bits: usize, magnitude: u128, negative: usize) -> (ok: bool) =
+    ok = false
+    return when negative > 1 or (negative <> 0 and magnitude == 0)
+    mut width: usize = bits
+    if width == 0 then
+        width = images_bits(w, kind)
+    end if
+    if kind == 20 then
+        width = 1
+    end if
+    return when width == 0 or width >= 128
+    signed: bool = (kind >= 11 and kind <= 14) or kind == 17
+    if signed then
+        edge: u128 = u128(1) << u128(width - 1)
+        ok = magnitude < edge or (negative == 1 and magnitude == edge)
+    else
+        ok = negative == 0 and magnitude < (u128(1) << u128(width))
+    end if
+end images_fits
+
+--  Images store declaration numbers, including for encoded atom sets.
+--  The packed encoding comes from the checker descriptor.
+images_atom: (w: checking.table, key: usize, position: usize) -> (member: usize) =
+    n: syntax.node = checking.node(w, key)
+    mut index: usize = position
+    if n.encoded <> 0 then
+        index = 2 * position - 1
+    end if
+    part: usize = checking.child(w, key, index)
+    member = w.rows[w.rows[part].identity].owner
+end images_atom
+
+images_member: (w: checking.table, key: usize, magnitude: u128) -> (ok: bool) =
+    ok = false
+    return when magnitude == 0
+    set: checking.row = w.rows[key]
+    if set.owner <> 0 then
+        ok = magnitude == u128(set.owner)
+        return
+    end if
+    mut entry: usize = set.fields
+    mut i: usize = 1
+    while i <= set.members do
+        mut member: usize = 0
+        if entry <> 0 then
+            member = w.cells[entry].id
+            entry = w.cells[entry].target
+        else
+            member = images_atom(w, key, i)
+        end if
+        if member <> 0 and magnitude == u128(member) then
+            ok = true
+            return
+        end if
+        inc i
+    end while
+end images_member
+
+images_fold: (w: checking.table, shape: usize, bits: usize, fold: checking.value) -> (ok: bool) =
+    kind: usize = w.rows[shape].kind
+    ok = kind <> checking.atoms and fold.magnitude == 0 and fold.negative == 0
+    return when fold.kind == 0
+    if kind == checking.atoms then
+        ok = fold.kind == checking.atoms and fold.negative == 0 and images_member(w, shape, fold.magnitude)
+    else
+        mut folded_kind: usize = 2
+        if kind == 20 then
+            folded_kind = 1
+        elsif kind == 18 or kind == 19 then
+            folded_kind = kind
+        end if
+        ok = (images_scalar(kind) or kind == checking.pointer) and fold.kind == folded_kind and images_fits(w, kind, bits, fold.magnitude, fold.negative)
+    end if
+end images_fold
+
+images_zero: (fold: checking.value) -> (ok: bool) =
+    ok = fold.kind == 0 and fold.negative == 0 and fold.magnitude == 0
+end images_zero
+
+images_limbs: (t: lowering.table, first: usize) -> (ok: bool) =
+    lo: checking.value = t.images[first]
+    hi: checking.value = t.images[first + 1]
+    ok = lo.kind == 9 and hi.kind == 9 and lo.negative == 0 and hi.negative == 0 and lo.magnitude <= 18446744073709551615 and hi.magnitude <= 18446744073709551615
+end images_limbs
+
+images_field_type: (w: checking.table, shape: usize, position: usize, field: usize) -> (part: usize) =
+    first: usize = w.rows[shape].fields
+    part = w.rows[field].identity
+    if first <> 0 then
+        part = w.cells[first + position - 1].id
+    end if
+end images_field_type
+
+--  An absent array or record image cannot supply code relocations.
+images_has_callable: (w: checking.table, id: usize) -> (yes: bool) =
+    shape: checking.row = w.rows[id]
+    yes = shape.kind == checking.callable
+    if shape.kind == checking.fixed_array then
+        yes = shape.length <> 0 and images_has_callable(w, shape.element)
+    elsif shape.kind == checking.nominal then
+        count: usize = checking.target_result_count(w, shape)
+        mut i: usize = 1
+        while i <= count do
+            field: usize = checking.target_result_part(w, shape, i)
+            yes = images_has_callable(w, images_field_type(w, id, i, field))
+            return when yes
+            inc i
+        end while
+    elsif shape.kind == checking.variant_kind then
+        mut i: usize = 1
+        while i <= shape.members do
+            case_key: usize = checking.variant_case_node(w, id, i)
+            payload: usize = checking.variant_payload(w, id, i)
+            case_node: syntax.node = checking.node(w, case_key)
+            mut j: usize = 1
+            while j <= case_node.slots do
+                field: usize = checking.child(w, case_key, j)
+                yes = images_has_callable(w, images_field_type(w, payload, j, field))
+                return when yes
+                inc j
+            end while
+            inc i
+        end while
+    end if
+end images_has_callable
+
+images_shape: (w: checking.table, key: usize) -> (ok: bool) =
+    ok = false
+    return when not images_shape_key(w, key)
+    r: checking.row = w.rows[key]
+    return when r.kind < 6 or r.kind > checking.callable
+    if r.kind == checking.nominal then
+        return when r.element == 0 or r.element > lenof w.store.items
+        n: syntax.node = checking.node(w, r.element)
+        return when n.kind <> syntax.k_struct_body and n.kind <> syntax.k_distinct_body and n.kind <> syntax.k_return_list and n.kind <> syntax.k_call
+    elsif r.kind == checking.fixed_array or r.kind == checking.slice or r.kind == checking.pointer then
+        return when not images_shape_key(w, r.element) or r.element == key
+        return when w.rows[r.element].kind < 6 or w.rows[r.element].kind > checking.callable
+    elsif r.kind == checking.callable then
+        signature: usize = checking.signature_node(w, key)
+        return when signature == 0 or signature > lenof w.store.items
+        n: syntax.node = checking.node(w, signature)
+        return when n.kind <> syntax.k_function_type and n.kind <> syntax.k_function_declaration
+    end if
+    ok = true
+end images_shape
+
+--  Return bundles in the frame can carry the syntax list directly.
+--  A checker row for that list is only filled when the checker needs it.
+images_return_list: (w: checking.table, key: usize) -> (ok: bool) =
+    ok = false
+    return when key == 0 or key > lenof w.store.items
+    n: syntax.node = checking.node(w, key)
+    ok = n.kind == syntax.k_return_list and n.slots > 1
+end images_return_list
+
+images_slot: (w: checking.table, s: lowering.slot, result_bundle: bool) -> (ok: bool) =
+    ok = false
+    return when s.address > 1 or s.vector > 1 or s.declaration > lenof w.declarations
+    if s.signature <> 0 then
+        return when not images_shape(w, s.signature)
+        return when s.kind <> 16 or w.rows[s.signature].kind <> checking.callable
+    end if
+    if s.shape == 0 then
+        return when result_bundle
+        --  Scratch scalars and the raw address of a wide limb have no
+        --  checker descriptor. A captured function can have a signature.
+        ok = images_scalar(s.kind) and s.vector == 0 and s.packed_field == 0 and (s.address == 0 or s.kind == 16)
+        return
+    end if
+    if result_bundle then
+        ok = s.kind == checking.nominal and s.address == 0 and s.vector == 0 and s.signature == 0 and s.packed_field == 0 and s.declaration == 0
+        return
+    end if
+    return when not images_shape(w, s.shape)
+    shape: checking.row = w.rows[s.shape]
+    if s.declaration <> 0 then
+        decl: usize = checking.declared(w, s.declaration)
+        return when s.shape <> w.rows[decl].identity
+    end if
+    if s.address <> 0 then
+        return when s.kind <> 16 or s.vector <> 0
+    else
+        return when s.kind <> lowering.sh_carrier(shape.kind)
+    end if
+    if shape.kind == checking.callable then
+        return when s.signature <> s.shape
+    else
+        return when s.signature <> 0
+    end if
+    if s.packed_field <> 0 then
+        return when s.address == 0 or shape.kind <> checking.fixed_array or s.packed_field > lenof w.store.items
+        field: checking.row = w.rows[s.packed_field]
+        written: syntax.node = checking.node(w, s.packed_field)
+        return when written.kind <> syntax.k_field or field.bits == 0 or field.storage == 0
+        return when field.past <= field.low or field.past > field.storage
+        return when u128(shape.length) * u128(field.bits) <> u128(field.past - field.low)
+    end if
+    if s.vector <> 0 then
+        return when w.target.riscv <> 0 or shape.kind <> checking.fixed_array or shape.length < 2 or shape.length > 32
+        lane: usize = w.rows[shape.element].kind
+        return when not images_scalar(lane) or lane == 16 or lane == 17 or lane == 20
+        total: usize = usize(shape.length) * images_bits(w, lane)
+        return when total <> 128 and total <> 256
+    end if
+    ok = true
+end images_slot
+
+--  Recursive signature and pointer comparisons may revisit equivalent
+--  but distinct checker descriptors. Refuse an unbounded comparison.
+images_type_depth: usize = 256
+
+--  For image relocations, preserve the declared representation as well
+--  as the machine carrier. Named records share their descriptor identity.
+images_types_match: (w: checking.table, expected: usize, actual: usize, remaining: usize) -> (ok: bool) =
+    ok = expected == actual
+    return when ok
+    ok = false
+    return when remaining == 0 or not images_shape_key(w, expected) or not images_shape_key(w, actual)
+    a: checking.row = w.rows[expected]
+    b: checking.row = w.rows[actual]
+    return when a.kind <> b.kind
+    if a.kind == checking.fixed_array then
+        ok = a.length == b.length and images_types_match(w, a.element, b.element, remaining - 1)
+    elsif a.kind == checking.pointer or a.kind == checking.slice then
+        ok = a.view == b.view and a.writable == b.writable and a.empty == b.empty and images_types_match(w, a.element, b.element, remaining - 1)
+    elsif a.kind == checking.atoms then
+        return when a.members <> b.members or a.bits <> b.bits
+        mut left: usize = a.fields
+        mut right: usize = b.fields
+        mut i: usize = 1
+        while i <= a.members do
+            mut x: usize = a.owner
+            mut y: usize = b.owner
+            if left <> 0 then
+                x = w.cells[left].id
+                left = w.cells[left].target
+            elsif x == 0 then
+                x = images_atom(w, expected, i)
+            end if
+            if right <> 0 then
+                y = w.cells[right].id
+                right = w.cells[right].target
+            elsif y == 0 then
+                y = images_atom(w, actual, i)
+            end if
+            return when x <> y
+            inc i
+        end while
+        ok = true
+    elsif a.kind == checking.callable then
+        ok = images_signatures(w, expected, actual, remaining - 1)
+    elsif a.kind == checking.erased_type then
+        ok = a.owner == b.owner
+    elsif a.kind >= 6 and a.kind <= 20 then
+        ok = a.bits == b.bits
+    end if
+end images_types_match
+
+images_signatures: (w: checking.table, expected: usize, actual: usize, remaining: usize) -> (ok: bool) =
+    ok = false
+    return when not images_shape(w, expected) or not images_shape(w, actual)
+    a: usize = checking.signature_node(w, expected)
+    b: usize = checking.signature_node(w, actual)
+    left: syntax.node = checking.node(w, a)
+    right: syntax.node = checking.node(w, b)
+    return when left.c_abi <> right.c_abi or left.variadic <> right.variadic or left.machine <> right.machine
+    mut i: usize = 1
+    mut p: usize = checking.runtime_part(w, a, i)
+    mut q: usize = checking.runtime_part(w, b, i)
+    while p <> 0 and q <> 0 do
+        x: syntax.node = checking.node(w, p)
+        y: syntax.node = checking.node(w, q)
+        return when x.convention <> y.convention or x.escapes <> y.escapes or x.slots <> y.slots
+        if x.slots > 1 then
+            u: usize = checking.child(w, p, 2)
+            v: usize = checking.child(w, q, 2)
+            return when w.meanings[u - 1].parameter <> w.meanings[v - 1].parameter
+        end if
+        return when not images_types_match(w, checking.signature_part(w, expected, p), checking.signature_part(w, actual, q), remaining)
+        inc i
+        p = checking.runtime_part(w, a, i)
+        q = checking.runtime_part(w, b, i)
+    end while
+    return when p <> q
+    p = checking.child(w, a, 1)
+    q = checking.child(w, b, 1)
+    if p <> 0 and q <> 0 then
+        left_results: syntax.node = checking.node(w, p)
+        right_results: syntax.node = checking.node(w, q)
+        count: usize = left_results.slots
+        return when count <> right_results.slots
+        i = 1
+        while i <= count do
+            x: usize = checking.child(w, p, i)
+            y: usize = checking.child(w, q, i)
+            return when not images_types_match(w, checking.signature_part(w, expected, x), checking.signature_part(w, actual, y), remaining)
+            left_result: syntax.node = checking.node(w, x)
+            right_result: syntax.node = checking.node(w, y)
+            origins: usize = left_result.slots
+            return when origins <> right_result.slots
+            mut j: usize = 2
+            while j <= origins do
+                u: usize = checking.child(w, x, j)
+                v: usize = checking.child(w, y, j)
+                left_origin: syntax.node = checking.node(w, u)
+                right_origin: syntax.node = checking.node(w, v)
+                return when w.meanings[u - 1].parameter <> w.meanings[v - 1].parameter or left_origin.held <> right_origin.held
+                inc j
+            end while
+            inc i
+        end while
+    elsif p <> q then
+        return
+    end if
+    p = checking.child(w, a, 2)
+    q = checking.child(w, b, 2)
+    ok = (p == 0 and q == 0) or (p <> 0 and q <> 0 and images_types_match(w, checking.signature_part(w, expected, p), checking.signature_part(w, actual, q), remaining))
+end images_signatures
+
+images_routine_target: (w: checking.table, t: lowering.table, expected: usize, id: usize) -> (ok: bool) =
+    ok = false
+    return when id == 0 or id > t.used[lowering.entries]
+    target: lowering.item = t.items[id - 1]
+    return when target.datum <> 0 or target.declaration == 0 or target.declaration > lenof w.declarations
+    return when w.declarations[target.declaration - 1].sort <> 0
+    key: usize = checking.declared(w, target.declaration)
+    return when not images_shape(w, key) or w.rows[key].kind <> checking.callable
+    ok = images_types_match(w, expected, key, images_type_depth)
+end images_routine_target
+
+images_text_target: (t: lowering.table, target: usize, width: usize) -> (ok: bool) =
+    ok = false
+    return when target == 0 or target > t.used[lowering.entries]
+    backing: lowering.item = t.items[target - 1]
+    ok = backing.datum == 1 and backing.kind == checking.fixed_array and backing.text_width == width and backing.image_count > 0
+end images_text_target
+
+images_text_width: (w: checking.table, shape: checking.row) -> (width: usize) =
+    width = 0
+    lane: usize = w.rows[shape.element].kind
+    if shape.view <= 1 and lane == 6 then
+        width = 1
+    elsif shape.view == 2 and lane == 7 then
+        width = 2
+    end if
+end images_text_width
+
+images_window: (w: checking.table, t: lowering.table, shape: checking.row, target: usize, first: u128, count: u128) -> (ok: bool) =
+    ok = first == 0 and count == 0
+    return when target == 0
+    ok = false
+    return when target > t.used[lowering.entries]
+    backing: lowering.item = t.items[target - 1]
+    return when backing.datum <> 1 or backing.kind <> checking.fixed_array
+    if backing.text_width <> 0 then
+        width: usize = images_text_width(w, shape)
+        ok = width <> 0 and images_text_target(t, target, width) and first == 0 and count == u128(backing.image_count - 1)
+        return
+    end if
+    --  Authenticate the referenced item's shape before following any
+    --  checker descriptor. This item may precede the backing in the walk.
+    return when backing.declaration == 0 or backing.declaration > lenof w.declarations
+    return when w.declarations[backing.declaration - 1].sort <> 4
+    decl: usize = checking.declared(w, backing.declaration)
+    return when backing.shape <> w.rows[decl].identity or not images_shape(w, backing.shape)
+    array_shape: checking.row = w.rows[backing.shape]
+    return when array_shape.kind <> checking.fixed_array
+    return when not images_types_match(w, shape.element, array_shape.element, images_type_depth)
+    length: u128 = u128(array_shape.length)
+    ok = first <= length and count <= length - first
+end images_window
+
+--  Cursors count the actual written leaves and reserved descendants.
+--  Each group is reserved before its children's images are filled.
+images_run: type = struct
+    leaf_base: usize
+    leaf_count: usize
+    child_base: usize
+    child_count: usize
+end images_run
+
+images_cursor: type = struct
+    leaf: usize
+    child: usize
+    valid: usize
+end images_cursor
+
+images_descriptor: (w: checking.table, t: lowering.table, run: images_run, at: usize, id: usize, flat: usize, bits: usize, cursor: images_cursor) -> (next: images_cursor) =
+    next = cursor
+    next.valid = 0
+    shape: checking.row = w.rows[id]
+    d: lowering.image_part = t.descriptors[at]
+    return when d.form > 6 or d.negative > 1 or d.view > 1
+    if flat <> 0 then
+        top: checking.value = t.images[flat - 1]
+        if images_scalar(shape.kind) or shape.kind == checking.atoms or shape.kind == checking.pointer then
+            return when not images_fold(w, id, bits, top)
+            return when d.negative <> 0 or d.magnitude <> 0
+        else
+            return when not images_zero(top)
+        end if
+    end if
+
+    if shape.kind == checking.slice then
+        return when d.form <> 0 or d.offset <> cursor.leaf or d.count <> 0 or d.negative <> 0
+        return when d.view == 0 and (d.target <> 0 or d.first <> 0 or d.magnitude <> 0)
+        return when d.view == 1 and not images_window(w, t, shape, d.target, d.first, d.magnitude)
+        next.valid = 1
+        return
+    end if
+    return when d.view <> 0 or d.first <> 0
+    if d.target <> 0 then
+        return when d.form <> 0 or d.offset <> cursor.leaf or d.count <> 0 or d.negative <> 0 or d.magnitude <> 0
+        return when flat <> 0 and not images_zero(t.images[flat - 1])
+        if shape.kind == checking.pointer and shape.view == 3 then
+            return when not images_text_target(t, d.target, 1)
+        elsif shape.kind == checking.callable then
+            return when not images_routine_target(w, t, id, d.target)
+        else
+            return
+        end if
+        --  C-string and callable relocations have no scalar leaf.
+        next.valid = 1
+        return
+    end if
+
+    if d.form == 0 then
+        return when d.count <> 0
+        --  Omitted record and variant images use the descendant cursor.
+        if shape.kind == checking.nominal or shape.kind == checking.variant_kind then
+            return when d.offset <> cursor.child
+        else
+            return when d.offset <> cursor.leaf
+        end if
+        if shape.kind == checking.atoms then
+            return when d.negative <> 0 or (flat == 0 and not images_member(w, id, d.magnitude))
+        elsif images_scalar(shape.kind) or shape.kind == checking.pointer then
+            return when not images_fits(w, shape.kind, bits, d.magnitude, d.negative)
+        else
+            return when d.magnitude <> 0 or d.negative <> 0
+            return when shape.kind <> checking.variant_kind and images_has_callable(w, id)
+        end if
+    elsif d.form <= 3 then
+        return when d.offset <> cursor.leaf or d.count > run.leaf_count - cursor.leaf
+        if shape.kind == 10 or shape.kind == 15 then
+            return when d.form <> 1 or d.count <> 2 or d.magnitude <> 0 or d.negative <> 0
+            return when not images_limbs(t, run.leaf_base + cursor.leaf)
+        else
+            return when shape.kind <> checking.fixed_array
+            child_shape: usize = shape.element
+            kind: usize = w.rows[child_shape].kind
+            return when not images_scalar(kind) and kind <> checking.pointer
+            if d.form == 1 then
+                return when u128(d.count) <> u128(shape.length) or d.magnitude <> 0 or d.negative <> 0
+            else
+                return when d.form == 2 and (d.count <> 0 or d.magnitude == 0)
+                return when d.form == 3 and (d.count == 0 or u128(d.count) >= u128(shape.length))
+                return when not images_fits(w, kind, bits, d.magnitude, d.negative)
+            end if
+            mut i: usize = 0
+            while i < d.count do
+                return when not images_fold(w, child_shape, bits, t.images[run.leaf_base + cursor.leaf + i])
+                inc i
+            end while
+        end if
+        next.leaf = cursor.leaf + d.count
+    else
+        return when d.offset <> cursor.child or d.count > run.child_count - cursor.child or d.negative <> 0
+        mut body: usize = 0
+        mut payload: usize = 0
+        if d.form == 4 then
+            return when shape.kind <> checking.variant_kind or d.magnitude == 0 or d.magnitude > u128(shape.members)
+            which: usize = usize(d.magnitude)
+            body = checking.variant_case_node(w, id, which)
+            payload = checking.variant_payload(w, id, which)
+            case_node: syntax.node = checking.node(w, body)
+            return when d.count <> case_node.slots
+        elsif d.form == 5 then
+            return when shape.kind <> checking.nominal or d.magnitude <> 0
+            return when d.count <> checking.target_result_count(w, shape)
+        else
+            return when shape.kind <> checking.fixed_array
+            kind: usize = w.rows[shape.element].kind
+            return when images_scalar(kind) or kind == checking.pointer
+            if d.count == 0 then
+                return when shape.length <> 0 or d.magnitude <> 0
+            else
+                return when u128(d.count - 1) > u128(shape.length)
+                return when d.magnitude <> u128(shape.length) - u128(d.count - 1)
+            end if
+        end if
+        next.child = cursor.child + d.count
+        next.valid = 1
+        mut i: usize = 0
+        while i < d.count do
+            mut child_shape: usize = shape.element
+            mut child_bits: usize = bits
+            if d.form == 4 then
+                field: usize = checking.child(w, body, i + 1)
+                child_shape = images_field_type(w, payload, i + 1, field)
+                child_bits = 0
+            elsif d.form == 5 then
+                field: usize = checking.target_result_part(w, shape, i + 1)
+                child_shape = images_field_type(w, id, i + 1, field)
+                child_bits = w.rows[field].bits
+            end if
+            next = images_descriptor(w, t, run, run.child_base + cursor.child + i, child_shape, 0, child_bits, next)
+            return when next.valid == 0
+            inc i
+        end while
+    end if
+    next.valid = 1
+end images_descriptor
+
+images_datum: (w: checking.table, t: lowering.table, r: lowering.item) -> (ok: bool) =
+    ok = false
+    return when r.repeated > 1 or r.view_present > 1 or r.bool_image > 1
+    if r.text_width <> 0 then
+        return when (r.text_width <> 1 and r.text_width <> 2) or r.kind <> checking.fixed_array or r.shape <> 0 or r.declaration <> 0
+        return when r.text_key == 0 or r.text_key > lenof w.store.items
+        text: syntax.node = checking.node(w, r.text_key)
+        return when text.kind <> syntax.k_text_literal and text.kind <> syntax.k_raw_literal
+        return when r.image_count == 0 or r.descriptor_count <> 0 or r.repeated <> 0 or r.view_present <> 0 or r.bool_image <> 0 or r.text_target <> 0
+        mut kind: usize = 6
+        if r.text_width == 2 then
+            kind = 7
+        end if
+        mut i: usize = 0
+        while i < r.image_count do
+            fold: checking.value = t.images[r.image + i]
+            return when fold.kind <> 2 or not images_fits(w, kind, 0, fold.magnitude, fold.negative)
+            inc i
+        end while
+        ok = t.images[r.image + r.image_count - 1].magnitude == 0
+        return
+    end if
+
+    return when r.text_key <> 0 or r.declaration == 0 or r.declaration > lenof w.declarations
+    return when w.declarations[r.declaration - 1].sort <> 4
+    decl: usize = checking.declared(w, r.declaration)
+    return when r.shape <> w.rows[decl].identity or not images_shape(w, r.shape)
+    shape: checking.row = w.rows[r.shape]
+    return when r.kind <> lowering.sh_carrier(shape.kind) or (r.kind <> 20 and r.bool_image <> 0)
+    return when r.view_present == 0 and (r.view_start <> 0 or r.view_count <> 0)
+    if shape.kind == checking.slice then
+        return when r.image_count <> 0 or r.descriptor_count <> 0 or r.repeated <> 0
+        if r.view_present <> 0 then
+            ok = images_window(w, t, shape, r.text_target, r.view_start, r.view_count)
+        elsif r.text_target <> 0 then
+            --  A direct module text literal uses the backing's implicit
+            --  lower bound and length rather than an explicit window.
+            width: usize = images_text_width(w, shape)
+            ok = width <> 0 and images_text_target(t, r.text_target, width)
+        else
+            ok = true
+        end if
+        return
+    end if
+    return when r.view_present <> 0
+    if r.text_target <> 0 then
+        ok = shape.kind == checking.pointer and shape.view == 3 and images_text_target(t, r.text_target, 1) and r.image_count == 0 and r.descriptor_count == 0 and r.repeated == 0
+        return
+    end if
+    if r.image_count == 0 and r.descriptor_count == 0 then
+        ok = r.repeated == 0
+        return
+    end if
+    if shape.kind == 10 or shape.kind == 15 then
+        ok = r.image_count == 2 and r.descriptor_count == 0 and r.repeated == 0 and images_limbs(t, r.image)
+        return
+    end if
+    if r.descriptor_count == 0 then
+        return when shape.kind <> checking.fixed_array
+        element: usize = w.rows[shape.element].kind
+        return when not images_scalar(element) and element <> checking.pointer
+        if r.repeated == 0 then
+            return when u128(r.image_count) <> u128(shape.length)
+        else
+            return when r.image_count > 1 and u128(r.image_count - 1) >= u128(shape.length)
+        end if
+        mut i: usize = 0
+        while i < r.image_count do
+            return when not images_fold(w, shape.element, 0, t.images[r.image + i])
+            inc i
+        end while
+        ok = true
+        return
+    end if
+
+    return when r.repeated <> 0
+    mut roots: usize = 1
+    mut flat: usize = 0
+    if shape.kind == checking.nominal then
+        roots = checking.target_result_count(w, shape)
+        flat = roots
+    else
+        return when shape.kind <> checking.fixed_array
+    end if
+    return when roots == 0 or roots > r.descriptor_count or flat > r.image_count
+    return when flat == 0 and t.descriptors[r.descriptors].form == 0
+    run: images_run = (leaf_base: r.image + flat, leaf_count: r.image_count - flat, child_base: r.descriptors + roots, child_count: r.descriptor_count - roots)
+    mut cursor: images_cursor = zeroed
+    mut i: usize = 0
+    while i < roots do
+        mut id: usize = r.shape
+        mut leaf: usize = 0
+        mut bits: usize = 0
+        if flat <> 0 then
+            field: usize = checking.target_result_part(w, shape, i + 1)
+            id = images_field_type(w, r.shape, i + 1, field)
+            leaf = r.image + i + 1
+            bits = w.rows[field].bits
+        end if
+        cursor = images_descriptor(w, t, run, r.descriptors + i, id, leaf, bits, cursor)
+        return when cursor.valid == 0
+        inc i
+    end while
+    ok = cursor.leaf == run.leaf_count and cursor.child == run.child_count
+end images_datum
+
+--  Check the frame against the checked declaration, even for an
+--  uncalled routine. A forwarding body supplies its own receiver
+--  representation. Its arity still comes from the provider.
+frame: (w: checking.table, t: lowering.table, r: lowering.item, key: usize) -> (ok: bool) =
+    ok = false
+    return when key == 0 or key > lenof w.store.items
+    n: syntax.node = checking.node(w, key)
+    return when n.kind <> syntax.k_function_declaration
+    if r.bound_to == 0 and r.via == 0 then
+        return when r.c_abi <> n.c_abi or r.foreign <> n.external
+        return when r.hidden <> lowering.inst_hidden(w, r.job)
+        decl: usize = w.meanings[key - 1].declared
+        if w.work[r.job].arity == 0 then
+            return when r.declaration <> decl or r.template <> 0
+        else
+            return when r.template <> decl or r.declaration <> 0
+        end if
+    else
+        return when r.hidden <> 0 or r.foreign <> 0 or r.c_abi <> 0 or r.declaration <> 0 or r.template <> 0
+        if r.bound_to <> 0 then
+            return when r.via <> 0 or r.bound_to > t.used[0]
+            target: lowering.item = t.items[r.bound_to - 1]
+            return when target.job <> r.job or target.bound_to <> 0 or target.via <> 0
+        else
+            return when r.via >= lenof w.evidence
+        end if
+    end if
+    returns: usize = checking.child(w, key, 1)
+    diverges: bool = returns <> 0 and w.store.items[returns - 1].slots == 0
+    return when diverges <> (r.diverges <> 0) or (r.shape == 0) <> (returns == 0 or diverges)
+    if r.foreign <> 0 then
+        ok = r.parameters == 0 and r.result == 0
+        return
+    end if
+    mut count: usize = r.hidden
+    return when count > r.parameters
+    if r.kind == checking.nominal or r.kind == checking.fixed_array then
+        inc count
+    end if
+    return when count > r.parameters
+    mut i: usize = 0
+    while i < count do
+        s: lowering.slot = t.slots[r.slot_base + i]
+        return when s.kind <> 16 or s.shape <> 0 or s.address <> 0
+        inc i
+    end while
+    i = 4
+    while i <= n.slots do
+        part: usize = checking.child(w, key, i)
+        p: syntax.node = checking.node(w, part)
+        if p.kind == syntax.k_parameter then
+            return when count >= r.parameters
+            if r.via == 0 then
+                s: lowering.slot = t.slots[r.slot_base + count]
+                return when s.shape <> w.rows[part].identity or s.declaration <> w.meanings[part - 1].declared
+                return when (s.address <> 0) <> (p.convention == 1)
+            end if
+            inc count
+        end if
+        inc i
+    end while
+    ok = count == r.parameters
+end frame
+
+--  The caller proves the outer runs and selects the owner's checker
+--  instance before reading metadata. This check never changes that view.
+metadata: (w: checking.table, t: lowering.table, r: lowering.item, id: usize) -> (ok: bool) =
+    ok = false
+    mut bundle: bool = false
+    if r.datum <> 0 then
+        return when r.datum <> 1 or r.faults <> 0 or not images_datum(w, t, r)
+    else
+        return when r.image_count <> 0 or r.descriptor_count <> 0 or r.view_present <> 0 or r.text_target <> 0 or r.text_width <> 0 or r.repeated <> 0 or r.bool_image <> 0 or r.view_start <> 0 or r.view_count <> 0
+        --  A routine's error set is a checker cell cursor. Slot and
+        --  image atom sets instead refer to checker rows.
+        return when r.job > w.count[checking.jobs] or r.faults <> w.work[r.job].errors
+        mut key: usize = w.work[r.job].routine
+        if key == 0 and r.declaration <> 0 then
+            return when r.declaration > lenof w.declarations
+            key = checking.declared(w, r.declaration)
+        end if
+        if key == 0 then
+            words: usize = lowering.wide_result_words(t, id)
+            return when words == 0 or r.kind <> checking.fixed_array or r.hidden <> 0 or r.foreign <> 0
+            return when (words == 3 and r.parameters <> 6) or (words == 6 and r.parameters <> 5)
+        else
+            return when not frame(w, t, r, key)
+            returns: usize = checking.child(w, key, 1)
+            bundle = images_return_list(w, returns)
+            if bundle then
+                return when r.shape <> returns
+            elsif returns <> 0 and w.store.items[returns - 1].slots == 1 then
+                part: usize = checking.child(w, returns, 1)
+                return when r.shape <> w.rows[part].identity
+            end if
+        end if
+        if r.shape == 0 then
+            return when r.kind <> 3
+        elsif bundle then
+            return when r.kind <> checking.nominal
+        elsif not images_shape(w, r.shape) or r.kind <> lowering.sh_carrier(w.rows[r.shape].kind) then
+            return
+        end if
+    end if
+    mut i: usize = 0
+    while i < r.slots do
+        s: lowering.slot = t.slots[r.slot_base + i]
+        result_bundle: bool = bundle and i + 1 == r.result
+        return when result_bundle and s.shape <> r.shape
+        return when not images_slot(w, s, result_bundle)
+        inc i
+    end while
+    ok = true
+end metadata

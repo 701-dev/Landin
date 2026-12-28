@@ -1,4 +1,5 @@
 import compiler/landin/syntax
+import compiler/landin/modules
 
 not_fixed: usize = 8
 
@@ -61,7 +62,10 @@ count_part: (w: table, key: usize, via: usize, written: usize, body: usize) -> (
     if via <> 0 then
         maximum = widest
     end if
-    if k == syntax.k_integer_literal then
+    if key <= lenof w.configuration and w.configuration[key - 1].fact == modules.integer then
+        v = positive(integer, u128(w.configuration[key - 1].value))
+        return
+    elsif k == syntax.k_integer_literal then
         if via == 0 then
             v = try evaluate(w, key, 0)
         else

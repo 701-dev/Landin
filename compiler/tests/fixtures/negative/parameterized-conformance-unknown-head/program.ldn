@@ -1,0 +1,3 @@
+marker: type = concept (t: type)
+end marker
+(t: type) nope(t) is marker ()

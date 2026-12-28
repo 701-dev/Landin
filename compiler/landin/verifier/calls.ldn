@@ -1,0 +1,598 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+calls_target: (t: lowering.table, target: u128) -> (ok: bool) =
+    ok = false
+    return when target == 0 or target > u128(t.used[lowering.entries])
+    r: lowering.item = t.items[usize(target) - 1]
+    ok = r.datum == 0
+end calls_target
+
+calls_signature: (w: checking.table, key: u128) -> (ok: bool) =
+    ok = false
+    return when key == 0 or key >= u128(lenof w.rows) or w.rows[usize(key)].kind <> checking.callable
+    proto: usize = checking.signature_node(w, usize(key))
+    return when proto == 0 or proto > checking.text_nodes(w)
+    kind: usize = w.store.items[proto - 1].kind
+    ok = kind == syntax.k_function_type or kind == syntax.k_function_declaration
+end calls_signature
+
+calls_stored: (kind: usize) -> (yes: bool) =
+    yes = kind == checking.nominal or kind == checking.fixed_array
+end calls_stored
+
+calls_result: (kind: usize) -> (carrier: usize) =
+    carrier = kind
+    if calls_stored(kind) then
+        carrier = 3
+    end if
+end calls_result
+
+calls_witness: (w: checking.table, t: lowering.table, key: u128) -> (source: usize) =
+    source = 0
+    return when key == 0
+    mut i: usize = 1
+    while i <= w.count[checking.tables] and i < lenof t.witnesses do
+        mark: lowering.witness = t.witnesses[i]
+        if mark.kept == 1 and (u128(mark.plain_id) == key or (mark.built == 1 and u128(mark.pair_id) == key)) then
+            source = i
+            return
+        end if
+        inc i
+    end while
+end calls_witness
+
+--  Both the erased entry vector and its parent vector use first-visit
+--  order. The receiver's own concept leads the entry vector only.
+calls_ancestors: (w: checking.table, concept_id: usize, seen: []mut usize, start: usize) -> (past: usize) =
+    past = start
+    return when concept_id == 0 or start >= lenof seen
+    body: usize = checking.child(w, checking.declared(w, concept_id), 1)
+    mut i: usize = 1
+    while i <= w.store.items[body - 1].slots do
+        mut part: usize = checking.child(w, body, i)
+        if w.store.items[part - 1].kind == syntax.k_type_formal then
+            part = checking.child(w, part, 1)
+        end if
+        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference then
+            parent: usize = w.meanings[part - 1].bound
+            if parent <> 0 then
+                mut j: usize = 0
+                while j < past and seen[j] <> parent do
+                    inc j
+                end while
+                if j == past and past < lenof seen then
+                    seen[past] = parent
+                    past = calls_ancestors(w, parent, seen, past + 1)
+                end if
+            end if
+        end if
+        inc i
+    end while
+end calls_ancestors
+
+calls_provider: (w: checking.table, t: lowering.table, source: usize, which: usize) -> (target: usize) =
+    target = 0
+    return when source == 0 or which == 0
+    c: checking.conformance = w.evidence[source]
+    return when which > c.entries or c.providers >= lenof t.providers or which > lenof t.providers - c.providers
+    made: usize = t.providers[c.providers + which - 1]
+    if calls_target(t, u128(made)) then
+        target = made
+    end if
+end calls_provider
+
+calls_entry: (w: checking.table, t: lowering.table, v: lowering.instruction, source: usize) -> (target: usize) =
+    target = 0
+    return when source == 0 or v.extra == 0
+    c: checking.conformance = w.evidence[source]
+    if u128(t.witnesses[source].plain_id) == v.payload or v.extra <= c.entries then
+        target = calls_provider(w, t, source, v.extra)
+        return
+    end if
+    mut seen: [256]usize = zeroed
+    past: usize = calls_ancestors(w, c.concept_id, seen[0..<256], 0)
+    mut remaining: usize = v.extra - c.entries
+    mut i: usize = 0
+    while i < past do
+        parent: usize = checking.find_table(w, seen[i], c.represented)
+        return when parent == 0
+        count: usize = w.evidence[parent].entries
+        if remaining <= count then
+            target = calls_provider(w, t, parent, remaining)
+            return
+        end if
+        remaining = remaining - count
+        inc i
+    end while
+end calls_entry
+
+calls_parent: (w: checking.table, t: lowering.table, v: lowering.instruction, source: usize) -> (ok: bool) =
+    ok = false
+    return when source == 0 or v.extra == 0 or u128(t.witnesses[source].pair_id) <> v.payload or t.witnesses[source].converted <> 1
+    c: checking.conformance = w.evidence[source]
+    mut seen: [256]usize = zeroed
+    past: usize = calls_ancestors(w, c.concept_id, seen[0..<256], 0)
+    return when v.extra > past
+    parent: usize = checking.find_table(w, seen[v.extra - 1], c.represented)
+    return when parent == 0 or parent >= lenof t.witnesses
+    mark: lowering.witness = t.witnesses[parent]
+    ok = mark.kept == 1 and mark.built == 1 and mark.pair_id <> 0
+end calls_parent
+
+calls_erased: (w: checking.table, t: lowering.table, fn: lowering.instruction) -> (ok: bool) =
+    ok = false
+    return when fn.op <> 63
+    source: usize = calls_witness(w, t, fn.payload)
+    ok = source <> 0 and u128(t.witnesses[source].pair_id) == fn.payload
+end calls_erased
+
+--  The failure channel is a dedicated anonymous U32 slot. Its test
+--  has no atom descriptor of its own.
+calls_failure_slot: (t: lowering.table, r: lowering.item, local: u128) -> (ok: bool) =
+    ok = false
+    return when local <= u128(r.parameters) or local > u128(r.slots) or local == u128(r.result)
+    s: lowering.slot = t.slots[r.slot_base + usize(local) - 1]
+    ok = s.kind == 8 and s.address == 0 and s.shape == 0 and s.signature == 0 and s.declaration == 0
+end calls_failure_slot
+
+calls_failure_test: (t: lowering.table, r: lowering.item, v: lowering.instruction, id: usize) -> (ok: bool) =
+    ok = false
+    return when v.count <> 1 or v.kind <> 20 or v.payload <> 0 or v.extra <> 0 or id < 3
+    code: lowering.instruction = operand(t, r, v, 0)
+    return when code.op <> lowering.load or code.kind <> 8 or not calls_failure_slot(t, r, code.payload)
+    return when t.operands[v.start] <> id - 1
+    mut producer: lowering.instruction = t.values[r.value_base + id - 3]
+    if producer.op == lowering.store and id >= 4 then
+        producer = t.values[r.value_base + id - 4]
+    end if
+    ok = producer.inside == v.inside and (producer.op == 66 or producer.op == 67) and u128(producer.extra) == code.payload
+end calls_failure_test
+
+calls_join: (t: lowering.table, r: lowering.item, v: lowering.instruction, id: usize, fails: bool, diverges: bool) -> (ok: bool) =
+    ok = false
+    part: lowering.block = t.blocks[r.block_base + v.inside - 1]
+    left: usize = part.count - (id - part.start) - 1
+    if not fails then
+        ok = v.extra == 0
+        if ok and diverges then
+            ok = left == 1 and t.values[r.value_base + id].op == 80
+        end if
+        return
+    end if
+    return when not calls_failure_slot(t, r, u128(v.extra)) or left < 3 or left > 4
+    mut next: usize = id
+    saved: lowering.instruction = t.values[r.value_base + next]
+    if saved.op == lowering.store then
+        return when saved.count <> 1 or t.operands[saved.start] <> id or saved.payload == u128(v.extra)
+        inc next
+    end if
+    return when left - (next - id) <> 3
+    code: lowering.instruction = t.values[r.value_base + next]
+    test: lowering.instruction = t.values[r.value_base + next + 1]
+    branch: lowering.instruction = t.values[r.value_base + next + 2]
+    return when code.op <> lowering.load or code.kind <> 8 or code.payload <> u128(v.extra)
+    return when test.op <> 59 or test.count <> 1 or t.operands[test.start] <> next + 1
+    return when branch.op <> lowering.branch or branch.count <> 1 or t.operands[branch.start] <> next + 2
+    return when branch.payload == u128(branch.extra)
+    if diverges then
+        return when branch.extra == 0 or branch.extra > r.blocks
+        passed: lowering.block = t.blocks[r.block_base + branch.extra - 1]
+        return when passed.count <> 1 or t.values[r.value_base + passed.start - 1].op <> 80
+    end if
+    ok = true
+end calls_join
+
+--  A spill of an address uses an address slot with the pointee's
+--  descriptor. A load of an ordinary USize slot has no such proof.
+calls_address: (w: checking.table, t: lowering.table, r: lowering.item, arg: lowering.instruction) -> (place: storage_shape) =
+    place = zeroed
+    if arg.op == 5 or arg.op == 6 then
+        place = storage_place(w, t, r, arg.mode, arg.root, arg.base, arg.path)
+        if arg.op == 5 and arg.count == 1 then
+            place = storage_element(w, place)
+        end if
+    elsif arg.op == lowering.load and arg.payload <> 0 and arg.payload <= u128(r.slots) then
+        cell: lowering.slot = t.slots[r.slot_base + usize(arg.payload) - 1]
+        if cell.address <> 0 then
+            place = storage_typed(w, cell.shape)
+        end if
+    end if
+end calls_address
+
+calls_storage: (w: checking.table, actual: storage_shape, expected: storage_shape) -> (ok: bool) =
+    ok = false
+    return when expected.kind == 0 or actual.kind <> expected.kind
+    if expected.kind == checking.fixed_array then
+        --  Slices, wide integers and erased pairs all use two words.
+        --  Their descriptor distinguishes them from ordinary arrays.
+        if actual.descriptor <> 0 and expected.descriptor <> 0 then
+            a: checking.row = w.rows[actual.descriptor]
+            b: checking.row = w.rows[expected.descriptor]
+            return when a.kind <> b.kind or a.bits <> b.bits
+        end if
+        ok = storage_copy_agrees(w, actual, expected)
+    elsif expected.kind == checking.nominal then
+        --  Result lists can be represented by either their syntax node
+        --  or a constructed record descriptor over that same list.
+        if actual.descriptor == expected.descriptor then
+            ok = actual.descriptor <> 0
+        elsif actual.descriptor <> 0 and expected.descriptor <> 0 then
+            a: usize = calls_result_list(w, actual.descriptor)
+            b: usize = calls_result_list(w, expected.descriptor)
+            ok = a <> 0 and a == b
+        end if
+    elsif expected.kind == checking.variant_kind then
+        ok = storage_copy_agrees(w, actual, expected)
+    else
+        ok = true
+    end if
+end calls_storage
+
+calls_result_list: (w: checking.table, shape: usize) -> (key: usize) =
+    key = 0
+    return when shape == 0 or shape >= lenof w.rows
+    if shape <= checking.text_nodes(w) and w.store.items[shape - 1].kind == syntax.k_return_list then
+        key = shape
+    else
+        body: usize = w.rows[shape].element
+        if body <> 0 and body <= checking.text_nodes(w) and checking.multiple_results(w, shape) then
+            key = body
+        end if
+    end if
+end calls_result_list
+
+calls_argument: (w: checking.table, t: lowering.table, r: lowering.item, arg: lowering.instruction, kind: usize, shape: usize, address: bool, zero: bool) -> (ok: bool) =
+    ok = false
+    if not address and not calls_stored(kind) then
+        ok = arg.kind == kind
+        return
+    end if
+    return when arg.kind <> 16
+    if not address and zero and arg.op == lowering.number then
+        ok = arg.payload == 0 and arg.extra == 0
+        return
+    end if
+    return when arg.op <> 5 and arg.op <> lowering.load and (not address or arg.op <> 6)
+    actual: storage_shape = calls_address(w, t, r, arg)
+    ok = calls_storage(w, actual, storage_typed(w, shape))
+end calls_argument
+
+calls_tail: (t: lowering.table, r: lowering.item, v: lowering.instruction, first: usize) -> (ok: bool) =
+    ok = false
+    mut i: usize = first
+    while i < v.count do
+        arg: lowering.instruction = operand(t, r, v, i)
+        return when arg.kind <> 8 and arg.kind <> 9 and arg.kind <> 13 and arg.kind <> 14 and arg.kind <> 16 and arg.kind <> 17 and arg.kind <> 19
+        return when arg.op == 5 or arg.op == 2
+        if arg.op == lowering.load then
+            return when arg.payload == 0 or arg.payload > u128(r.slots)
+            cell: lowering.slot = t.slots[r.slot_base + usize(arg.payload) - 1]
+            return when cell.address <> 0
+        end if
+        inc i
+    end while
+    ok = true
+end calls_tail
+
+calls_parameter: (w: checking.table, t: lowering.table, job: usize, sig: usize, part: usize) -> (shape: usize) =
+    if sig == 0 then
+        shape = w.rows[lowering.inst_view_key(w, t, job, part)].identity
+    else
+        shape = checking.signature_part(w, sig, part)
+    end if
+    shape = lowering.inst_view_key(w, t, job, shape)
+end calls_parameter
+
+calls_bundle: (w: checking.table, t: lowering.table, actual: storage_shape, results: usize, job: usize, sig: usize) -> (ok: bool) =
+    ok = false
+    actual_list: usize = calls_result_list(w, actual.descriptor)
+    total: usize = w.store.items[results - 1].slots
+    return when actual.kind <> checking.nominal or actual_list == 0 or w.store.items[actual_list - 1].slots <> total
+    mut i: usize = 1
+    while i <= total do
+        field: usize = checking.child(w, results, i)
+        held: storage_shape = storage_child(w, actual, i, 0)
+        expected: storage_shape = storage_typed(w, calls_parameter(w, t, job, sig, field))
+        return when not calls_storage(w, held, expected)
+        inc i
+    end while
+    ok = true
+end calls_bundle
+
+calls_self: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction, arg: lowering.instruction, job: usize, shape: usize, kind: usize, source: usize) -> (ok: bool) =
+    ok = false
+    return when arg.op <> 64 or arg.kind <> 16 or arg.count <> 1 or t.operands[arg.start] <> t.operands[v.start]
+    return when shape == 0 or shape >= lenof w.rows
+    represented: usize = w.evidence[source].represented
+    return when represented == 0 or represented >= lenof w.rows
+    if kind == 16 and w.rows[shape].kind == checking.pointer then
+        element: usize = lowering.inst_view_key(w, t, job, w.rows[shape].element)
+        ok = element < lenof w.rows and images_types_match(w, represented, element, images_type_depth)
+    elsif calls_stored(kind) then
+        ok = images_types_match(w, represented, shape, images_type_depth)
+    end if
+end calls_self
+
+calls_prototype: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction, key: usize, sig: usize, job: usize, first: usize, erased: usize) -> (ok: bool) =
+    ok = false
+    header: syntax.node = checking.node(w, key)
+    mut i: usize = checking.first_parameter(header)
+    mut next: usize = first
+    while i <= header.slots do
+        part: usize = checking.child(w, key, i)
+        p: syntax.node = checking.node(w, part)
+        if p.kind == syntax.k_parameter then
+            return when next >= v.count
+            shape: usize = calls_parameter(w, t, job, sig, part)
+            carrier: usize = lowering.sh_carrier(w.rows[shape].kind)
+            arg: lowering.instruction = operand(t, r, v, next)
+            if erased <> 0 and next == first then
+                return when p.convention <> 0 or not calls_self(w, t, r, v, arg, job, shape, carrier, erased)
+            else
+                return when not calls_argument(w, t, r, arg, carrier, shape, p.convention == 1, header.c_abi == 0)
+            end if
+            inc next
+        end if
+        inc i
+    end while
+    ok = (erased == 0 or next > first) and (next == v.count or (header.variadic <> 0 and calls_tail(t, r, v, next)))
+end calls_prototype
+
+--  These private helpers have no checker job. Their hidden result
+--  is an array of U64 words, followed by the four limbs and, for
+--  multiplication, a sign flag.
+calls_wide: (w: checking.table, t: lowering.table, r: lowering.item, callee: lowering.item, v: lowering.instruction) -> (ok: bool) =
+    ok = false
+    words: usize = lowering.wide_result_words(t, usize(v.payload))
+    return when words == 0 or callee.kind <> checking.fixed_array or v.kind <> 3 or v.extra <> 0
+    mut count: usize = 5
+    if words == 3 then
+        count = 6
+    end if
+    return when v.count <> count or callee.parameters <> count or callee.hidden <> 0 or callee.faults <> 0 or callee.diverges <> 0
+    return when callee.foreign <> 0 or callee.result <> count + 1 or callee.shape == 0 or callee.shape >= lenof w.rows
+    dest: lowering.instruction = operand(t, r, v, 0)
+    return when dest.op <> 5 or dest.kind <> 16 or dest.count <> 0
+    place: storage_shape = storage_place(w, t, r, dest.mode, dest.root, dest.base, dest.path)
+    return when place.descriptor <> callee.shape or place.kind <> checking.fixed_array or place.length <> u64(words)
+    limb: storage_shape = storage_element(w, place)
+    return when limb.kind <> 9
+    mut i: usize = 1
+    while i < count do
+        return when operand_kind(t, r, v, i) <> 9
+        inc i
+    end while
+    ok = true
+end calls_wide
+
+calls_direct: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction, id: usize, target: u128, offset: usize, erased: usize) -> (ok: bool) =
+    ok = false
+    return when not calls_target(t, target)
+    callee: lowering.item = t.items[usize(target) - 1]
+    if callee.job == 0 then
+        ok = offset == 0 and erased == 0 and calls_wide(w, t, r, callee, v)
+        return
+    end if
+    return when callee.job > w.count[checking.jobs] or v.kind <> calls_result(callee.kind)
+    task: checking.instance = w.work[callee.job]
+    return when task.routine == 0 or w.store.items[task.routine - 1].kind <> syntax.k_function_declaration
+    return when w.store.items[task.routine - 1].machine <> 0
+    return when callee.faults <> task.errors or not calls_join(t, r, v, id, task.errors <> 0, callee.diverges <> 0)
+    mut next: usize = offset
+    if calls_stored(callee.kind) then
+        return when next >= v.count
+        dest: lowering.instruction = operand(t, r, v, next)
+        return when dest.op <> 5 or dest.kind <> 16
+        results: usize = checking.child(w, task.routine, 1)
+        if results <> 0 and w.store.items[results - 1].slots > 1 then
+            return when not calls_bundle(w, t, calls_address(w, t, r, dest), results, callee.job, 0)
+        else
+            shape: usize = lowering.inst_view_key(w, t, callee.job, callee.shape)
+            return when not calls_argument(w, t, r, dest, callee.kind, shape, false, false)
+        end if
+        inc next
+    end if
+    if callee.foreign <> 0 then
+        ok = calls_prototype(w, t, r, v, task.routine, 0, callee.job, next, erased)
+        return
+    end if
+    return when callee.parameters > v.count - offset or callee.parameters > callee.slots
+    end_params: usize = offset + callee.parameters
+    mut hidden: usize = 0
+    while hidden < callee.hidden do
+        return when next >= end_params
+        evidence: lowering.instruction = operand(t, r, v, next)
+        return when evidence.op <> 62 or evidence.kind <> 16
+        source: usize = calls_witness(w, t, evidence.payload)
+        return when source == 0 or u128(t.witnesses[source].plain_id) <> evidence.payload
+        inc hidden
+        inc next
+    end while
+    mut projected: bool = false
+    while next < end_params do
+        formal: lowering.slot = t.slots[callee.slot_base + next - offset]
+        arg: lowering.instruction = operand(t, r, v, next)
+        shape: usize = lowering.inst_view_key(w, t, callee.job, formal.shape)
+        if erased <> 0 and arg.op == 64 then
+            return when projected or formal.address <> 0 or not calls_self(w, t, r, v, arg, callee.job, shape, formal.kind, erased)
+            projected = true
+        else
+            return when erased <> 0 and not projected and r.via == 0
+            return when not calls_argument(w, t, r, arg, formal.kind, shape, formal.address <> 0, callee.c_abi == 0)
+        end if
+        inc next
+    end while
+    ok = (erased == 0 or projected) and (next == v.count or (w.store.items[task.routine - 1].variadic <> 0 and calls_tail(t, r, v, next)))
+end calls_direct
+
+--  An ordinary indirect call names the signature of its capture
+--  slot. Evidence calls have no signature ID and use the selected entry.
+calls_indirect: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction, id: usize) -> (ok: bool) =
+    ok = false
+    return when v.count == 0
+    fn: lowering.instruction = operand(t, r, v, 0)
+    return when fn.kind <> 16
+    if v.payload == 0 then
+        if fn.op == 63 then
+            source: usize = calls_witness(w, t, fn.payload)
+            return when source == 0
+            mut erased: usize = 0
+            if u128(t.witnesses[source].pair_id) == fn.payload then
+                erased = source
+            end if
+            ok = calls_direct(w, t, r, v, id, u128(calls_entry(w, t, fn, source)), 1, erased)
+        elsif fn.op == lowering.load and fn.payload <> 0 and fn.payload <= u128(r.slots) then
+            capture: lowering.slot = t.slots[r.slot_base + usize(fn.payload) - 1]
+            return when capture.signature <> 0 or capture.declaration <> 0 or capture.address <> 0
+            mut prior: usize = t.operands[v.start] - 1
+            while prior > 0 do
+                put: lowering.instruction = t.values[r.value_base + prior - 1]
+                if put.op == lowering.store and put.payload == fn.payload then
+                    return when put.count <> 1
+                    address: lowering.instruction = operand(t, r, put, 0)
+                    if address.op == 60 then
+                        ok = calls_direct(w, t, r, v, id, address.payload, 1, 0)
+                    elsif address.op == 63 then
+                        source: usize = calls_witness(w, t, address.payload)
+                        return when source == 0 or u128(t.witnesses[source].plain_id) <> address.payload
+                        ok = calls_direct(w, t, r, v, id, u128(calls_entry(w, t, address, source)), 1, 0)
+                    end if
+                    return
+                end if
+                dec prior
+            end while
+        end if
+        return
+    end if
+    return when not calls_signature(w, v.payload) or fn.op <> lowering.load or fn.payload == 0 or fn.payload > u128(r.slots)
+    capture: lowering.slot = t.slots[r.slot_base + usize(fn.payload) - 1]
+    sig: usize = usize(v.payload)
+    return when capture.signature <> sig or capture.address <> 0 or capture.kind <> 16
+    key: usize = checking.signature_node(w, sig)
+    return when w.store.items[key - 1].machine <> 0
+    results: usize = checking.child(w, key, 1)
+    mut kind: usize = 3
+    mut shape: usize = 0
+    mut diverges: bool = false
+    if results <> 0 then
+        count: usize = w.store.items[results - 1].slots
+        diverges = count == 0
+        if count == 1 then
+            shape = calls_parameter(w, t, 0, sig, checking.child(w, results, 1))
+            kind = lowering.sh_carrier(w.rows[shape].kind)
+        elsif count > 1 then
+            kind = checking.nominal
+        end if
+    end if
+    return when v.kind <> calls_result(kind)
+    mut first: usize = 1
+    if calls_stored(kind) then
+        return when first >= v.count
+        dest: lowering.instruction = operand(t, r, v, first)
+        return when dest.op <> 5 or dest.kind <> 16
+        if shape <> 0 then
+            return when not calls_argument(w, t, r, dest, kind, shape, false, false)
+        else
+            return when not calls_bundle(w, t, calls_address(w, t, r, dest), results, 0, sig)
+        end if
+        inc first
+    end if
+    fails: bool = checking.signature_part(w, sig, checking.child(w, key, 2)) <> 0
+    ok = calls_prototype(w, t, r, v, key, sig, 0, first, 0) and calls_join(t, r, v, id, fails, diverges)
+end calls_indirect
+
+calls_pair: (w: checking.table, shape: usize, concept_id: usize) -> (ok: bool) =
+    ok = shape <> 0 and shape < lenof w.rows and w.rows[shape].kind == checking.erased_type and w.rows[shape].owner == concept_id
+end calls_pair
+
+calls_invocation: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction, id: usize) -> (ok: bool) =
+    ok = false
+    if v.op == 59 then
+        ok = calls_failure_test(t, r, v, id)
+    elsif v.op == 60 then
+        ok = v.kind == 16 and v.count == 0 and v.extra == 0 and calls_target(t, v.payload)
+    elsif v.op == 61 then
+        return when v.kind <> 16 or v.count <> 1 or v.extra <> 0 or not calls_signature(w, v.payload)
+        key: usize = checking.signature_node(w, usize(v.payload))
+        guard: lowering.instruction = operand(t, r, v, 0)
+        return when w.store.items[key - 1].c_abi == 0 or guard.kind <> 16 or guard.op <> 11 or guard.count <> 1
+        raw: lowering.instruction = operand(t, r, guard, 0)
+        ok = raw.kind == 16 and guard.payload == 1 and guard.extra == 1 and guard.upper == (u128(1) << u128(w.target.bits)) - 1
+    elsif v.op == 62 then
+        ok = v.kind == 16 and v.count == 0 and v.extra == 0 and calls_witness(w, t, v.payload) <> 0
+    elsif v.op == 63 then
+        return when v.kind <> 16 or v.count <> 1
+        source: usize = calls_witness(w, t, v.payload)
+        return when source == 0 or calls_entry(w, t, v, source) == 0
+        input: lowering.instruction = operand(t, r, v, 0)
+        return when input.kind <> 16
+        if u128(t.witnesses[source].pair_id) == v.payload then
+            concept_id: usize = w.evidence[source].concept_id
+            if input.op == 12 then
+                return when input.count <> 1 or input.shape == 0 or input.shape >= lenof w.rows
+                pointer: checking.row = w.rows[input.shape]
+                return when pointer.kind <> checking.pointer or not calls_pair(w, pointer.element, concept_id)
+            else
+                return when input.op <> 5 and input.op <> lowering.load
+                place: storage_shape = calls_address(w, t, r, input)
+                return when not calls_pair(w, place.descriptor, concept_id)
+            end if
+        else
+            return when input.op <> lowering.load or input.payload == 0 or input.payload > u128(r.slots)
+            mut first: usize = 1
+            if calls_stored(r.kind) then
+                inc first
+            end if
+            local: usize = usize(input.payload)
+            return when local < first or local - first >= r.hidden
+        end if
+        ok = true
+    elsif v.op == 64 then
+        return when v.kind <> 16 or v.count <> 1 or v.payload <> 0 or v.extra <> 0 or id < 2
+        ok = t.operands[v.start] == id - 1 and calls_erased(w, t, operand(t, r, v, 0))
+    elsif v.op == 65 then
+        return when v.kind <> 16 or v.count <> 1
+        input: lowering.instruction = operand(t, r, v, 0)
+        return when input.op <> 18 or input.kind <> 16 or input.mode <> 1 or input.base <> 2 or input.path <> 0
+        source: usize = calls_witness(w, t, v.payload)
+        return when not calls_parent(w, t, v, source)
+        place: storage_shape = storage_root(w, t, r, input.mode, input.root)
+        ok = calls_pair(w, place.descriptor, w.evidence[source].concept_id)
+    elsif v.op == 66 then
+        ok = r.datum == 0 and calls_direct(w, t, r, v, id, v.payload, 0, 0)
+    elsif v.op == 67 then
+        ok = r.datum == 0 and calls_indirect(w, t, r, v, id)
+    end if
+end calls_invocation
+
+fail_exit: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction, id: usize) -> (ok: bool) =
+    ok = false
+    return when v.op <> 79 or v.kind <> 1 or v.count <> 1 or v.payload <> 0 or v.extra <> 0
+    return when r.datum <> 0 or r.job == 0 or r.job > w.count[checking.jobs]
+    return when r.faults == 0 or r.faults <> w.work[r.job].errors
+    mut code: lowering.instruction = operand(t, r, v, 0)
+    return when code.kind <> 8
+    if code.op == lowering.load and calls_failure_slot(t, r, code.payload) then
+        --  propagate copies the atom to a fresh slot before unwinding.
+        mut prior: usize = t.operands[v.start] - 1
+        while prior > 0 do
+            saved: lowering.instruction = t.values[r.value_base + prior - 1]
+            if saved.op == lowering.store and saved.payload == code.payload then
+                return when saved.count <> 1
+                code = operand(t, r, saved, 0)
+                break
+            end if
+            dec prior
+        end while
+    end if
+    if code.op == 2 then
+        mut at: usize = r.faults
+        while at <> 0 and u128(w.cells[at].id) < code.payload do
+            at = w.cells[at].target
+        end while
+        return when at == 0 or u128(w.cells[at].id) <> code.payload
+    end if
+    ok = true
+end fail_exit

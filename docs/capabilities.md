@@ -2477,9 +2477,10 @@ Add `--target=darwin-arm64` for native macOS output, then open
 
 The [experimental Landin checker](../compiler/landin/checking/flow.ldn)
 also checks assignment, cleanup and reference lifetimes on a subset
-of the language. The [comparison driver](../compiler/landin/compare.py)
-runs it alongside an Ada reader on in-memory projects. Ada still
-checks every program built by `refine`.
+of the language. Its [IR verifier](../compiler/landin/verifier/graph.ldn)
+checks lowered units before the [comparison driver](../compiler/landin/compare.py)
+compares them with Ada on in-memory projects at two target widths.
+Ada still checks, lowers and verifies every program built by `refine`.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
 programs in accelerated VMs, where it also builds and tests `refine` on

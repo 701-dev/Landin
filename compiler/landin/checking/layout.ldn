@@ -38,7 +38,7 @@ by_value: (w: table, id: usize) -> (ok: bool) =
         mut i: usize = 1
         while i <= w.store.items[r.element - 1].slots do
             field: usize = child(w, r.element, i)
-            return when not by_value(w, w.rows[field].identity)
+            return when not by_value(w, field_type(w, id, field))
             inc i
         end while
     end if
@@ -137,10 +137,11 @@ end finish_image
 
 --  Lay out each payload as an ordinary sequence. The shared area
 --  needs the greatest size and alignment, possibly from different cases.
-variant: (w: table, body: usize, field: usize) -> (r: row) ! syntax.no_room | unsupported =
-    r = w.rows[field]
-    r.identity = field
-    r.kind = 28
+variant: (w: table, body: usize, field: usize, id: usize) -> (r: row) ! syntax.no_room | unsupported =
+    r = w.rows[id]
+    r.identity = id
+    r.kind = variant_kind
+    r.destination = field
     r.members = w.store.items[field - 1].slots
     r.element = 6
     if r.members > 256 then
@@ -154,7 +155,15 @@ variant: (w: table, body: usize, field: usize) -> (r: row) ! syntax.no_room | un
         mut payload: row = zeroed
         payload.element = part
         payload.owner = body
+        mut descriptor: usize = 0
+        if r.fields <> 0 then
+            descriptor = w.cells[r.fields + i - 1].id
+            payload = w.rows[descriptor]
+        end if
         payload = try layout(w, payload, 0, 0)
+        if descriptor <> 0 then
+            w.rows[descriptor] = payload
+        end if
         if payload.oversized <> 0 then
             r.oversized = 1
         elsif payload.progress == 3 then
@@ -201,7 +210,12 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
             enclosing = outer
         end if
         if w.store.items[field - 1].kind == syntax.k_variant_part then
-            w.rows[field] = try variant(w, body, field)
+            if r.fields <> 0 then
+                id = w.cells[r.fields + i - 1].id
+            end if
+            if w.rows[id].progress < 2 then
+                w.rows[id] = try variant(w, body, field, id)
+            end if
         else
             if item.kind <> syntax.k_distinct_body then
                 fail unsupported when w.store.items[field - 1].kind <> syntax.k_field
@@ -272,6 +286,7 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
             end if
             if not valid then
                 try report(w, 346, field, body, false, false)
+                r.c_layout_fault = field
                 r.progress = 3
                 return
             end if
@@ -302,10 +317,18 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
                 r.progress = 3
                 return
             end if
-            mut f: row = w.rows[field]
-            f.offset = r.extent + extra
-            w.rows[field] = f
-            r.extent = f.offset + t.size
+            offset: u64 = r.extent + extra
+            if r.fields == 0 then
+                mut f: row = w.rows[field]
+                f.offset = offset
+                w.rows[field] = f
+            else
+                at: usize = r.fields + i - 1
+                mut c: cell = w.cells[at]
+                c.amount = offset
+                w.cells[at] = c
+            end if
+            r.extent = offset + t.size
             if align > r.alignment then
                 r.alignment = align
             end if

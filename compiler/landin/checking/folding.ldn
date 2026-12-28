@@ -17,11 +17,11 @@ arithmetic_overflow: usize = 7
 base_kind: (w: table, id: usize) -> (kind: usize) =
     mut key: usize = id
     while w.rows[key].kind == nominal and w.rows[key].progress == 2 do
-        body: usize = w.rows[key].element
-        if w.store.items[body - 1].kind <> syntax.k_distinct_body then
+        part: usize = distinct_part(w, key)
+        if part == 0 then
             break
         end if
-        key = w.rows[child(w, body, 1)].identity
+        key = part
     end while
     kind = w.rows[key].kind
 end base_kind
@@ -106,14 +106,15 @@ path: (w: table, key: usize, selection: usize) -> (r: row) ! syntax.no_room | un
             return
         end if
         id: usize = try describe(w, key)
-        fail unsupported when id == 0
+        return when id == 0
         try measure(w, id, key, 0)
         r = w.rows[id]
         return
     end if
     fail unsupported when item.kind <> syntax.k_member_selection
     base: row = try path(w, child(w, key, 1), selection)
-    return when base.kind == 0
+    r.progress = base.progress
+    return when base.kind == 0 or base.progress == 3
     if base.kind <> nominal or base.policy == 2 or w.store.items[base.element - 1].kind <> syntax.k_struct_body then
         try report(w, 304, selection, 0, false, false)
         return
@@ -123,9 +124,12 @@ path: (w: table, key: usize, selection: usize) -> (r: row) ! syntax.no_room | un
     while i <= body.slots do
         field: usize = child(w, base.element, i)
         if w.store.items[field - 1].name == item.name then
-            f: row = w.rows[field]
-            r = w.rows[f.identity]
-            r.offset = base.offset + f.offset
+            mut id: usize = w.rows[field].identity
+            if base.fields <> 0 then
+                id = w.cells[base.fields + i - 1].id
+            end if
+            r = w.rows[id]
+            r.offset = base.offset + field_offset(w, base, i)
             return
         end if
         inc i
@@ -280,6 +284,11 @@ end measured_operands
 --  division by zero. Reading another Boolean there would create a
 --  dependency that the short-circuit fold never enters.
 evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> (v: value) ! syntax.no_room | unsupported =
+    fixed_kind: usize = configured_kind(w, key)
+    if fixed_kind == truth or fixed_kind == integer then
+        v = positive(fixed_kind, u128(w.configuration[key - 1].value))
+        return
+    end if
     item: syntax.node = node(w, key)
     k: usize = item.kind
     mut maximum: u128 = narrow
@@ -340,7 +349,10 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> 
     elsif k == syntax.k_offset_of then
         selection: usize = child(w, key, 1)
         reached: row = try path(w, selection, selection)
-        v = positive(integer, u128(reached.offset))
+        v = zeroed
+        if reached.kind <> 0 then
+            v = positive(integer, u128(reached.offset))
+        end if
     elsif k == syntax.k_call then
         fail unsupported when item.slots <> 2
         id: usize = try conversion(w, key)

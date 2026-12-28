@@ -23,6 +23,11 @@ absent_ref: usize = 9
 raw_ref: usize = 10
 exposed_ref: usize = 11
 invalid_ref: usize = 12
+readonly_external_ref: usize = 13
+payload_ref: usize = 14
+payload_read: usize = 15
+alias_storage: usize = 16
+payload_invalidated: usize = 17
 
 edge: type = struct
     state: usize
@@ -86,7 +91,7 @@ path_parent: (w: table, key: usize) -> (p: usize) =
     end if
 end path_parent
 
-same_path: (w: table, a: usize, b: usize) -> (yes: bool) =
+matching_path: (w: table, a: usize, b: usize, computed: bool) -> (yes: bool) =
     yes = a == b
     return when yes or a == 0 or b == 0
     x: usize = path_parent(w, a)
@@ -99,24 +104,40 @@ same_path: (w: table, a: usize, b: usize) -> (yes: bool) =
     if w.store.items[a - 1].kind == syntax.k_element_index then
         i: usize = child(w, a, 2)
         j: usize = child(w, b, 2)
-        return when w.store.items[i - 1].kind <> syntax.k_integer_literal or w.store.items[j - 1].kind <> syntax.k_integer_literal
-        left: value = read_digits(w, i, widest)
-        right: value = read_digits(w, j, widest)
-        return when left.magnitude <> right.magnitude
+        if w.store.items[i - 1].kind == syntax.k_integer_literal and w.store.items[j - 1].kind == syntax.k_integer_literal then
+            left: value = read_digits(w, i, widest)
+            right: value = read_digits(w, j, widest)
+            return when left.magnitude <> right.magnitude
+        else
+            return when not computed
+        end if
     else
         return when w.store.items[a - 1].name <> w.store.items[b - 1].name
     end if
-    yes = same_path(w, x, y)
+    yes = matching_path(w, x, y, computed)
+end matching_path
+
+same_path: (w: table, a: usize, b: usize) -> (yes: bool) =
+    yes = matching_path(w, a, b, false)
 end same_path
 
-covers_path: (w: table, a: usize, b: usize) -> (yes: bool) =
+covers_matching_path: (w: table, a: usize, b: usize, computed: bool) -> (yes: bool) =
     mut p: usize = b
     yes = true
     while p <> 0 do
-        return when same_path(w, a, p)
+        return when matching_path(w, a, p, computed)
+        --  A read cannot include elements behind a slice descriptor.
+        --  A write can still replace the descriptor during recovery.
+        if computed and through_view(w, p) then
+            break
+        end if
         p = path_parent(w, p)
     end while
     yes = false
+end covers_matching_path
+
+covers_path: (w: table, a: usize, b: usize) -> (yes: bool) =
+    yes = covers_matching_path(w, a, b, false)
 end covers_path
 
 overlaps: (w: table, a: usize, b: usize) -> (yes: bool) =

@@ -13,7 +13,7 @@ end variant_alias
 variant_alias_at: (b: builder, key: usize) -> (a: variant_alias) =
     a = zeroed
     decl: usize = b.w.meanings[key - 1].bound
-    if decl <> 0 and b.w.declarations[decl - 1].sort == 11 then
+    if decl <> 0 then
         a = b.code.variant_aliases[decl - 1]
     end if
 end variant_alias_at
@@ -59,14 +59,19 @@ variant_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place,
     end if
     p: sh_place = try sh_leaf(b, into)
     _ = try variant_emit(b, at, 28, no_type, p, which, 0, [])
-    case_key: usize = checking.child(w, id, which)
+    case_key: usize = checking.variant_case_node(w, id, which)
+    shape: usize = checking.variant_payload(w, id, which)
+    mut fill: usize = 0
+    if last > 1 and w.store.items[checking.child(w, key, last) - 1].fill <> 0 then
+        fill = checking.child(w, checking.child(w, key, last), 1)
+        dec last
+    end if
     mut i: usize = 2
     while i <= last do
         label: usize = checking.child(w, key, i)
-        return when w.store.items[label - 1].fill <> 0
         field: usize = checking.variant_field(w, case_key, w.store.items[label - 1].name)
         fail unsupported when field == 0
-        descriptor: usize = w.rows[checking.child(w, case_key, field)].identity
+        descriptor: usize = checking.field_type(w, shape, checking.child(w, case_key, field))
         value: usize = checking.child(w, label, 1)
         if assignment == 0 or sh_stored(w.rows[descriptor].kind) then
             --  Selection already cleared the aggregate payload.
@@ -82,22 +87,93 @@ variant_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place,
         return when current(b) == 0
         inc i
     end while
-end variant_write
-
-variant_bind: (b: builder, arm: usize, p: sh_place, which: usize) -> none ! syntax.no_room | unsupported =
-    w: checking.table = b.w
-    mut i: usize = 3
-    while i <= w.store.items[arm - 1].slots do
-        key: usize = checking.child(w, arm, i)
-        fail unsupported when w.store.items[key - 1].kind <> syntax.k_match_binding
-        decl: usize = w.meanings[key - 1].declared
-        fail unsupported when decl == 0
-        fail syntax.no_room when decl > lenof b.code.variant_aliases
-        a: variant_alias = (mode: p.mode, root: p.root, base: p.base, path: p.path, which: which, field: i - 2)
-        b.code.variant_aliases[decl - 1] = a
+    return when fill == 0 or w.store.items[fill - 1].kind == syntax.k_zeroed_literal
+    mut saved: sh_place = zeroed
+    i = 1
+    while i <= w.store.items[case_key - 1].slots do
+        field: usize = checking.child(w, case_key, i)
+        if checking.variant_omitted(w, key, last, field) then
+            descriptor: usize = checking.field_type(w, shape, field)
+            if saved.root == 0 then
+                saved = try sh_temp(b, fill, descriptor)
+                try sh_write(b, fill, scope, descriptor, saved)
+                return when current(b) == 0
+            end if
+            if sh_stored(w.rows[descriptor].kind) then
+                try sh_copy(b, key, saved, try variant_step(b, p, which, i), descriptor)
+            else
+                held: usize = try reload(b, key, saved.root)
+                if assignment == 0 then
+                    try sh_store_scalar(b, key, try variant_step(b, p, which, i), descriptor, held)
+                else
+                    _ = try variant_emit(b, at, 29, no_type, p, which, i, [held])
+                end if
+            end if
+        end if
         inc i
     end while
-end variant_bind
+end variant_write
+
+--  A pending outer comparison guards the first nested tag load.
+--  The second walk binds storage only after the whole test succeeds.
+variant_pattern: (b: builder, key: usize, p: sh_place, which: usize, field: usize, scope: usize, otherwise: usize, pending: usize) -> (test: usize) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    test = pending
+    k: usize = w.store.items[key - 1].kind
+    mut place: sh_place = p
+    if which <> 0 and k <> syntax.k_match_binding then
+        place = try variant_step(b, p, which, field)
+    end if
+    if k == syntax.k_match_binding then
+        if otherwise == 0 then
+            decl: usize = w.meanings[key - 1].declared
+            fail unsupported when decl == 0
+            a: variant_alias = (mode: p.mode, root: p.root, base: p.base, path: p.path, which: which, field: field)
+            b.code.variant_aliases[decl - 1] = a
+        end if
+    elsif k == syntax.k_destructuring_binding then
+        shape: usize = w.rows[key].identity
+        mut i: usize = 2
+        while i <= w.store.items[key - 1].slots do
+            part: usize = checking.child(w, key, i)
+            if w.store.items[part - 1].kind == syntax.k_destructured_field then
+                local: usize = checking.child(w, part, 1)
+                if local <> 0 then
+                    selected: sh_place = try sh_child(b, place, try sh_position(b, shape, part), false)
+                    test = try variant_pattern(b, local, selected, 0, 0, scope, otherwise, test)
+                end if
+            end if
+            inc i
+        end while
+    elsif k == syntax.k_match_arm then
+        id: usize = w.rows[key].identity
+        label: usize = checking.child(w, key, 1)
+        inner: usize = checking.variant_case(w, id, label)
+        fail unsupported when inner == 0
+        if otherwise <> 0 then
+            tag: usize = w.rows[id].element
+            success: usize = try fresh(b, key, scope)
+            try choose(b, key, test, success, otherwise)
+            open(b, success)
+            got: usize = try variant_emit(b, key, 26, tag, place, 0, 0, [])
+            wanted: usize = try put(b, key, number, tag, inner - 1, [])
+            test = try put(b, key, equal, 20, 0, [got, wanted])
+        end if
+        test = try variant_pattern_payload(b, key, place, inner, scope, otherwise, test)
+    else
+        fail unsupported
+    end if
+end variant_pattern
+
+variant_pattern_payload: (b: builder, arm: usize, p: sh_place, which: usize, scope: usize, otherwise: usize, pending: usize) -> (test: usize) ! syntax.no_room | unsupported =
+    test = pending
+    mut i: usize = 3
+    while i <= b.w.store.items[arm - 1].slots do
+        key: usize = checking.child(b.w, arm, i)
+        test = try variant_pattern(b, key, p, which, i - 2, scope, otherwise, test)
+        inc i
+    end while
+end variant_pattern_payload
 
 variant_match: (b: builder, key: usize, scope: usize, destination: usize) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
@@ -108,12 +184,13 @@ variant_match: (b: builder, key: usize, scope: usize, destination: usize) -> non
     saved: usize = try allocate(b, subject, 0, tag)
     holder: usize = checking.child(w, subject, 1)
     mut p: sh_place = zeroed
-    if sh_dynamic(w, holder, true) then
+    referenced: bool = sh_dynamic(w, holder, false) or payload_reference(b, holder)
+    if referenced or sh_dynamic(w, holder, true) then
         shape: usize = try sh_id(b, holder)
         place: sh_place = try sh_reach(b, holder, scope)
         return when current(b) == 0
         p = try sh_addressed(b, key, place, shape)
-        if not sh_dynamic(w, holder, false) then
+        if not referenced then
             --  An indexed value has snapshot semantics. A reference
             --  instead retains the caller's original backing.
             temp: sh_place = try sh_temp(b, key, shape)
@@ -137,7 +214,7 @@ variant_match: (b: builder, key: usize, scope: usize, destination: usize) -> non
         taken: usize = try fresh(b, body, w.meanings[body - 1].opened)
         mut next: usize = 0
         mut last: usize = w.store.items[arm - 1].slots
-        binds: bool = last > 2 and w.store.items[checking.child(w, arm, 3) - 1].kind == syntax.k_match_binding
+        binds: bool = checking.has_pattern(w, arm)
         if binds or last == 2 then
             last = 1
         end if
@@ -150,7 +227,10 @@ variant_match: (b: builder, key: usize, scope: usize, destination: usize) -> non
                 next = try fresh(b, key, scope)
                 got: usize = try reload(b, key, saved)
                 wanted: usize = try put(b, key, number, tag, which - 1, [])
-                test: usize = try put(b, key, equal, 20, 0, [got, wanted])
+                mut test: usize = try put(b, key, equal, 20, 0, [got, wanted])
+                if binds then
+                    test = try variant_pattern_payload(b, arm, p, which, scope, next, test)
+                end if
                 try choose(b, key, test, taken, next)
                 if j < last then
                     open(b, next)
@@ -160,7 +240,7 @@ variant_match: (b: builder, key: usize, scope: usize, destination: usize) -> non
                 next = 0
             end if
             if binds then
-                try variant_bind(b, arm, p, which)
+                _ = try variant_pattern_payload(b, arm, p, which, scope, 0, 0)
             end if
             if j == 1 then
                 j = 3
@@ -181,19 +261,19 @@ end variant_match
 --  cleared by zero-initialization without a payload write.
 variant_guard: (b: builder, id: usize) -> none ! unsupported =
     w: checking.table = b.w
-    fail unsupported when id == 0 or id > lenof w.store.items
+    fail unsupported when id == 0 or id >= lenof w.rows
     r: checking.row = w.rows[id]
     fail unsupported when r.kind <> checking.variant_kind or r.progress <> 2
     fail unsupported when r.members == 0 or (r.element <> 6 and r.element <> 7)
     mut i: usize = 1
     while i <= r.members do
-        part: usize = checking.child(w, id, i)
+        part: usize = checking.variant_case_node(w, id, i)
         fail unsupported when part == 0 or w.store.items[part - 1].kind <> syntax.k_variant_case
         mut j: usize = 1
         while j <= w.store.items[part - 1].slots do
             field: usize = checking.child(w, part, j)
             fail unsupported when field == 0
-            held: usize = w.rows[field].identity
+            held: usize = checking.field_type(w, checking.variant_payload(w, id, i), field)
             fail unsupported when held == 0 or held >= lenof w.rows
             kind: usize = w.rows[held].kind
             if sh_stored(kind) then

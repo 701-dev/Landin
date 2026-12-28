@@ -79,7 +79,13 @@ construction: (w: table, key: usize, target: usize, first: usize, parameter: boo
             end while
             if k == i then
                 expected: usize = field_type(w, target, field)
-                _ = try expression(w, fill, expected, field)
+                if w.store.items[fill - 1].kind == syntax.k_zeroed_literal then
+                    --  This one node supplies independently typed defaults.
+                    --  Lowering uses the type of each destination field.
+                    _ = try synthesise(w, fill, expected, field, false)
+                else
+                    _ = try expression(w, fill, expected, field)
+                end if
                 if w.rows[target].policy == 2 then
                     try packed_fit(w, fill, expected, w.rows[field].bits, lenof w.declarations)
                 end if
@@ -179,47 +185,163 @@ array_value: (w: table, key: usize, want: usize, owner: usize, parameter: bool) 
     id = key
 end array_value
 
+--  Runtime positions include caller parameters. The positional
+--  sequence skips those parameters, but a label can supply one.
+public written_position: (w: table, routine: usize, ordinal: usize, start: usize) -> (position: usize) =
+    mut i: usize = first_parameter(node(w, routine))
+    mut runtime: usize = 0
+    mut seen: usize = 0
+    position = 0
+    while i <= w.store.items[routine - 1].slots do
+        part: usize = child(w, routine, i)
+        p: syntax.node = node(w, part)
+        if p.kind == syntax.k_parameter then
+            inc runtime
+            if runtime >= start and p.site == 0 then
+                inc seen
+                if seen == ordinal then
+                    position = runtime
+                    return
+                end if
+            end if
+        end if
+        inc i
+    end while
+end written_position
+
+public argument_position: (w: table, routine: usize, raw: usize, ordinal: usize, start: usize) -> (position: usize) =
+    if w.store.items[raw - 1].kind <> syntax.k_call_argument or w.store.items[raw - 1].name == 0 then
+        position = written_position(w, routine, ordinal, start)
+        return
+    end if
+    label: usize = w.store.items[raw - 1].name
+    mut i: usize = first_parameter(node(w, routine))
+    position = 0
+    while i <= w.store.items[routine - 1].slots do
+        part: usize = child(w, routine, i)
+        p: syntax.node = node(w, part)
+        if p.kind == syntax.k_parameter then
+            inc position
+            return when position >= start and p.name == label
+        end if
+        inc i
+    end while
+    position = 0
+end argument_position
+
+--  A caller record copied into an ordinary binding loses its status
+--  as a forwarding operand, even though its nominal type is unchanged.
+caller_parameter: (w: table, key: usize) -> (param: usize) =
+    param = 0
+    return when key == 0 or w.store.items[key - 1].kind <> syntax.k_name_reference
+    index: usize = w.meanings[key - 1].bound
+    return when index == 0 or w.declarations[index - 1].sort <> 8
+    p: usize = declared(w, index)
+    if w.store.items[p - 1].site <> 0 then
+        param = p
+    end if
+end caller_parameter
+
+--  Keep implicit fills across routine views. Traps use the original
+--  call anchor to recover a provenance span from the coordinate record.
+note_caller_fill: (w: table, key: usize, param: usize, shape: usize) -> none ! syntax.no_room =
+    return when shape == 0
+    source: usize = w.rows[key].source
+    anchor: usize = w.store.items[key - 1].anchor
+    job: u64 = u64(w.count[active_view])
+    mut previous: usize = 0
+    mut at: usize = w.caller_fills[0]
+    while at <> 0 do
+        prior: cell = w.cells[at]
+        file: usize = w.rows[prior.site].source
+        offset: usize = w.store.items[prior.site - 1].anchor
+        if file > source or (file == source and offset > anchor) then
+            break
+        end if
+        return when prior.site == key and prior.formal == param and prior.amount == job and prior.id == shape
+        previous = at
+        at = prior.target
+    end while
+    added: usize = try reserve(w, 1)
+    mut fill: cell = zeroed
+    fill.formal = param
+    fill.amount = job
+    fill.site = key
+    fill.id = shape
+    fill.target = at
+    w.cells[added] = fill
+    if previous == 0 then
+        w.caller_fills[0] = added
+    else
+        mut prior: cell = w.cells[previous]
+        prior.target = added
+        w.cells[previous] = prior
+    end if
+end note_caller_fill
+
+public first_caller_fill: (w: table) -> (at: usize) =
+    at = w.caller_fills[0]
+end first_caller_fill
+
+public caller_shape: (w: table, key: usize, param: usize, job: usize) -> (shape: usize) =
+    shape = 0
+    mut at: usize = first_caller_fill(w)
+    while at <> 0 do
+        fill: cell = w.cells[at]
+        if fill.site == key and fill.formal == param and fill.amount == u64(job) then
+            shape = fill.id
+            return
+        end if
+        at = fill.target
+    end while
+end caller_shape
+
 arguments: (w: table, key: usize, target: usize) -> (matched: bool) ! syntax.no_room | unsupported =
     --  Without a parameter for each argument the call cannot
     --  supply its result type to a surrounding expression.
     matched = false
     routine: usize = signature_node(w, target)
-    signature: syntax.node = node(w, routine)
-    first: usize = first_parameter(signature)
     item: syntax.node = node(w, key)
     labeled: bool = item.kind == syntax.k_labeled_application
-    if not labeled and item.slots - 1 <> signature.slots + 1 - first then
-        try report(w, 327, key, routine, false, false)
-        return
+    if not labeled then
+        count: usize = item.slots - 1
+        next: usize = written_position(w, routine, count + 1, 1)
+        if runtime_part(w, routine, next) <> 0 or (count <> 0 and written_position(w, routine, count, 1) == 0) then
+            try report(w, 327, key, routine, false, false)
+            return
+        end if
     end if
     mut unknown: bool = false
     mut i: usize = 2
     while i <= item.slots do
         arg: usize = child(w, key, i)
         mut part: usize = arg
-        mut position: usize = i - 1
+        position: usize = argument_position(w, routine, arg, i - 1, 1)
         if labeled then
-            position = w.meanings[arg - 1].position
             part = child(w, arg, 1)
         end if
-        if position == 0 or first + position - 1 > signature.slots then
+        param: usize = runtime_part(w, routine, position)
+        if position == 0 or (param == 0 and labeled) then
             try report(w, 327, arg, routine, true, false)
             unknown = true
+        elsif param <> 0 and w.store.items[param - 1].site <> 0 and caller_parameter(w, part) == 0 then
+            try report(w, 327, arg, param, false, false)
+            unknown = true
         else
-            param: usize = child(w, routine, first + position - 1)
             _ = try contextual(w, part, signature_part(w, target, param), param, true)
         end if
         inc i
     end while
     matched = not unknown
-    return when not labeled or unknown
-    i = first
-    while i <= signature.slots do
+    return when unknown
+    mut pos: usize = 1
+    mut param: usize = runtime_part(w, routine, pos)
+    while param <> 0 do
         mut seen: usize = 0
         mut j: usize = 2
-        while j <= item.slots do
+        while labeled and j <= item.slots do
             arg: usize = child(w, key, j)
-            if w.meanings[arg - 1].position == i + 1 - first then
+            if argument_position(w, routine, arg, j - 1, 1) == pos then
                 if seen <> 0 then
                     matched = false
                     try report(w, 327, arg, seen, true, false)
@@ -230,12 +352,57 @@ arguments: (w: table, key: usize, target: usize) -> (matched: bool) ! syntax.no_
             inc j
         end while
         if seen == 0 then
-            matched = false
-            try report(w, 327, key, child(w, routine, i), false, false)
+            if w.store.items[param - 1].site <> 0 then
+                try note_caller_fill(w, key, param, signature_part(w, target, param))
+            elsif labeled then
+                matched = false
+                try report(w, 327, key, param, false, false)
+            end if
         end if
-        inc i
+        inc pos
+        param = runtime_part(w, routine, pos)
     end while
 end arguments
+
+--  Labelled calls of functions may produce structs, but only a
+--  labelled application of a struct type constructs one here.
+refuse_struct_construction: (w: table, key: usize) -> (refused: bool) ! syntax.no_room | unsupported =
+    refused = false
+    return when w.store.items[key - 1].kind <> syntax.k_labeled_application or w.meanings[key - 1].application <> 2
+    callee: usize = child(w, key, 1)
+    target: usize = try binding_type(w, declared(w, w.meanings[callee - 1].bound))
+    return when w.rows[target].kind <> nominal or w.store.items[w.rows[target].element - 1].kind <> syntax.k_struct_body
+    try report(w, 334, key, callee, false, false)
+    refused = true
+end refuse_struct_construction
+
+--  Text conversions preserve the exact, read-only backing storage.
+text_conversion_head: (w: table, target: usize, callee: usize) -> (yes: bool) =
+    t: row = w.rows[target]
+    k: usize = w.store.items[callee - 1].kind
+    yes = t.view <> 0 or k == syntax.k_slice_type or k == syntax.k_pointer_type
+    if t.kind == slice and w.rows[t.element].kind == 6 then
+        yes = true
+    end if
+end text_conversion_head
+
+text_conversion_ok: (w: table, target: usize, actual: usize) -> (yes: bool) =
+    t: row = w.rows[target]
+    a: row = w.rows[actual]
+    unit: usize = w.rows[t.element].kind
+    yes = false
+    return when t.kind <> slice or t.writable <> 0 or a.writable <> 0
+    return when unit <> w.rows[a.element].kind
+    if a.kind == pointer then
+        yes = a.view == 3 and a.empty == 0 and unit == 6 and t.view <= 1
+    elsif a.kind == slice then
+        if unit == 6 then
+            yes = (t.view == 1 and a.view == 0) or (t.view == 0 and a.view == 1)
+        elsif unit == 7 then
+            yes = (t.view == 2 and a.view == 0) or (t.view == 0 and a.view == 2)
+        end if
+    end if
+end text_conversion_ok
 
 application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     callee: usize = child(w, key, 1)
@@ -255,6 +422,11 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         binding: usize = w.meanings[base - 1].bound
         if ((binding == 0 and w.store.items[base - 1].kind <> syntax.k_name_reference and w.store.items[base - 1].kind <> syntax.k_type_name) or (binding <> 0 and w.declarations[binding - 1].sort <> 2)) and lookup(w, w.work[w.count[active_view]], base) == 0 then
             receiver: usize = try expression(w, base, 0, key)
+            if receiver == 0 then
+                r.invalid = 1
+                w.rows[key] = r
+                return
+            end if
             if w.rows[receiver].kind == nominal or w.rows[receiver].kind == pointer then
                 target = try expression(w, callee, 0, key)
             end if
@@ -275,12 +447,45 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     end if
     return when target == 0
     kind: usize = w.rows[target].kind
-    if kind <> callable and index <> 0 and w.declarations[index - 1].sort <> 2 then
+    type_head: bool = index <> 0 and (w.declarations[index - 1].sort == 2 or w.declarations[index - 1].sort == 6)
+    form: usize = w.store.items[callee - 1].kind
+    written: bool = type_head or (index == 0 and form >= syntax.k_type_name and form <= syntax.k_function_type)
+    if kind <> callable and index <> 0 and not type_head then
         try report(w, 301, callee, key, false, false)
         return
     end if
+    if written and w.store.items[key - 1].kind == syntax.k_call and w.store.items[key - 1].slots == 2 then
+        arg: usize = child(w, key, 2)
+        form_arg: usize = w.store.items[arg - 1].kind
+        --  Find a wrapper before its operand is checked in the destination
+        --  context. The destination itself can be another distinct type.
+        reference: bool = form_arg >= syntax.k_name_reference and form_arg <= syntax.k_element_index
+        called: bool = form_arg == syntax.k_call or form_arg == syntax.k_labeled_application or form_arg == syntax.k_try_expression
+        control_value: bool = form_arg == syntax.k_if_statement or form_arg == syntax.k_match_statement or form_arg == syntax.k_bare_block
+        if reference or called or (control_value and literal_family(w, arg) == 0) then
+            source: usize = try expression(w, arg, 0, 0)
+            rep: usize = distinct_part(w, source)
+            if rep <> 0 and agrees(w, rep, target) then
+                r = w.rows[key]
+                r.distinct_cast = source
+                w.rows[key] = r
+                id = target
+                return
+            end if
+        end if
+    end if
     if kind == callable then
-        if (index <> 0 and w.declarations[index - 1].sort == 2) or w.store.items[callee - 1].kind == syntax.k_function_type then
+        if type_head or w.store.items[callee - 1].kind == syntax.k_function_type then
+            if w.store.items[key - 1].slots == 2 then
+                source: usize = try hint(w, child(w, key, 2))
+                if distinct_part(w, source) <> 0 and agrees(w, target, distinct_part(w, source)) then
+                    mut checked: row = w.rows[key]
+                    checked.distinct_cast = source
+                    w.rows[key] = checked
+                    id = target
+                    return
+                end if
+            end if
             id = try code_address(w, key, target)
             return
         end if
@@ -331,6 +536,7 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         return
     end if
     arg: usize = child(w, key, 2)
+    return when try refuse_struct_construction(w, arg)
     before: usize = w.count[0]
     mut context: usize = 0
     base: usize = distinct_part(w, target)
@@ -352,21 +558,21 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     end if
     actual: usize = try expression(w, arg, context, callee)
     return when actual == 0 or (w.count[0] > before and (literal(w, arg) or w.store.items[arg - 1].kind == syntax.k_float_literal))
-    if kind == slice and w.rows[target].view == 0 and w.rows[actual].kind == slice and w.rows[actual].view <> 0 then
-        if w.rows[target].writable <> 0 or w.rows[w.rows[target].element].kind <> 5 + w.rows[actual].view then
-            try report(w, 301, arg, callee, false, false)
-            return
-        end if
-    end if
     source_base: usize = distinct_part(w, actual)
     if base <> 0 or source_base <> 0 then
         mut checked: row = w.rows[key]
-        if base <> 0 and agrees(w, base, actual) then
+        if base <> 0 then
+            --  Contextual checking already admits reference weakening
+            --  and a member of the representation's atom set.
             checked.distinct_cast = target
-        elsif source_base <> 0 and agrees(w, source_base, target) then
+        elsif agrees(w, source_base, target) then
             checked.distinct_cast = actual
         else
-            try report(w, 301, arg, callee, false, false)
+            mut blame: usize = arg
+            if form == syntax.k_array_type then
+                blame = key
+            end if
+            try report(w, 301, blame, callee, false, false)
             return
         end if
         w.rows[key] = checked
@@ -376,6 +582,17 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     if w.rows[actual].kind == fixed_array then
         if w.store.items[arg - 1].kind == syntax.k_name_reference then
             try report(w, 334, arg, declared(w, w.meanings[arg - 1].bound), false, false)
+        else
+            try report(w, 301, arg, callee, false, false)
+        end if
+        return
+    end if
+    if kind == slice and not text_conversion_head(w, target, callee) then
+        try report(w, 301, callee, key, false, false)
+        return
+    elsif (kind == slice or kind == pointer) and text_conversion_head(w, target, callee) then
+        if text_conversion_ok(w, target, actual) then
+            id = target
         else
             try report(w, 301, arg, callee, false, false)
         end if
@@ -392,11 +609,15 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         return
     end if
     from_kind: usize = w.rows[actual].kind
-    if ((kind == 10 or kind == 15) and (from_kind == 18 or from_kind == 19)) or ((from_kind == 10 or from_kind == 15) and (kind == 18 or kind == 19)) then
+    if ((kind == 10 or kind == 15) and (from_kind == 18 or from_kind == 19 or from_kind == pointer)) or ((from_kind == 10 or from_kind == 15) and (kind == 18 or kind == 19)) then
         try report(w, 301, key, arg, false, false)
         return
     end if
     if kind >= 6 and kind <= 20 then
+        if from_kind == slice or (from_kind == pointer and kind >= 18) then
+            try report(w, 301, arg, callee, false, false)
+            return
+        end if
         try convert_literal(w, key, arg, kind)
     end if
     id = target

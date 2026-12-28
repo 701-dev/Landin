@@ -14345,6 +14345,15 @@ package body Landin.Stages.Checking is
                   end if;
                   if Got = Ty.Ill_Typed then
                      Good := False;
+                  elsif Got = Ty.Aggregate
+                    and then Landin.Checking.Result_Shape_Of
+                      (Types.all, Caller_Tree, Argument)
+                      /= Landin.Checking.No_Signature
+                  then
+                     Report_Pattern_Failure
+                       (Argument, Index, Template_Tree.all, Pattern,
+                        "an anonymous result aggregate cannot supply a"
+                        & " generic type argument");
                   elsif Got = Ty.Atom_Value
                     and then Widens_Into_Written_Set
                       (Pattern, Descriptor_At (Caller_Tree, Argument, Got))
@@ -22184,6 +22193,19 @@ package body Landin.Stages.Checking is
                         if Res.Verdict_Of
                           (Meanings.all, Of_Tree, Applied) /= Res.Bound
                         then
+                           Bad.Report
+                             (Item    => Bad.Conformance_Form,
+                              Source  => Syn.Source_Of (Of_Tree),
+                              Where   => Syn.Where (Of_Tree, Target_Node),
+                              Message => "this parameterized conformance"
+                                         & " target must name a declared"
+                                         & " type family",
+                              Note    => "[1250]: name a declared"
+                                         & " parameterized struct and"
+                                         & " apply the complete binder",
+                              Related => Syn.Origin (Of_Tree, Node),
+                              Because => "the conformance declared here",
+                              Into    => Found);
                            Valid := False;
                            return Res.No_Declaration;
                         end if;
@@ -36467,6 +36489,10 @@ package body Landin.Stages.Checking is
                        (Types.all, Of_Tree, Node, Selected);
                   end if;
                end;
+            elsif Held = Ty.No_Value then
+               Refuse_No_Value
+                 (Of_Tree, Source, Syn.Origin (Of_Tree, Node),
+                  "this for loop needs a collection");
             elsif Decidable (Held) then
                Bad.Report
                  (Item    => Bad.Traversal_Source,

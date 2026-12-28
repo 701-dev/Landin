@@ -69,6 +69,26 @@ condition: (r: request, t: syntax.tree, id: usize, context: syntax.node) -> (yes
     end if
 end condition
 
+--  Configuration can measure scalar spellings itself. Record layout and
+--  field offsets only become available after names and types are checked.
+requires_layout: (r: request, t: syntax.tree, id: usize) -> (yes: bool) ! syntax.invalid_tree | scanning.absent | scanning.full =
+    yes = false
+    return when id == 0
+    item: syntax.node = try syntax.element(r.store, t, id)
+    if item.kind == syntax.k_offset_of then
+        yes = true
+    elsif item.kind == syntax.k_size_of or item.kind == syntax.k_align_of then
+        v: value = try scalar_measurement(r, t, id, item.kind)
+        yes = v.kind == 0
+    else
+        mut i: usize = 1
+        while i <= item.slots and not yes do
+            yes = try requires_layout(r, t, try syntax.slot(r.store, t, id, i))
+            inc i
+        end while
+    end if
+end requires_layout
+
 directive: (r: request, t: syntax.tree, id: usize) -> none ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
     item: syntax.node = try syntax.element(r.store, t, id)
     call: usize = try syntax.slot(r.store, t, id, 1)
@@ -90,12 +110,20 @@ directive: (r: request, t: syntax.tree, id: usize) -> none ! syntax.no_room | sy
         arg: usize = try syntax.slot(r.store, t, call, 2)
         operand: syntax.node = try syntax.element(r.store, t, arg)
         if compiler_base then
-            v: value = try evaluate(r, t, arg)
-            if v.kind > truth then
-                try report(r.g, 301, t.source, operand, t.source, member)
-            elsif v.kind == truth and v.magnitude == 0 then
-                try complain(r.g, 324, t.source, operand)
+            if try requires_layout(r, t, arg) then
+                v: value = try expression(r, t, arg, false, true)
+                if v.kind <> 0 then
+                    mut s: state = r.g.nodes[t.start + id - 1]
+                    s.assertion = arg
+                    r.g.nodes[t.start + id - 1] = s
+                    mut n: counts = r.g.used[0]
+                    inc n.assertions
+                    r.g.used[0] = n
+                end if
+                try hide(r, t, id)
+                return
             end if
+            try check_assertion(r, t, arg, member, false)
         elsif operand.kind <> syntax.k_text_literal then
             try complain(r.g, 391, t.source, operand)
         else
@@ -114,6 +142,37 @@ directive: (r: request, t: syntax.tree, id: usize) -> none ! syntax.no_room | sy
     end if
     try hide(r, t, id)
 end directive
+
+check_assertion: (r: request, t: syntax.tree, arg: usize, member: syntax.node, late: bool) -> none ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
+    operand: syntax.node = try syntax.element(r.store, t, arg)
+    v: value = try evaluate_condition(r, t, arg, late)
+    if v.kind > truth then
+        try report(r.g, 301, t.source, operand, t.source, member)
+    elsif v.kind == truth and v.magnitude == 0 then
+        try complain(r.g, 324, t.source, operand)
+    end if
+end check_assertion
+
+public layout_assertions: (r: request) -> (reports: usize) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
+    reports = 0
+    return when lenof r.g.used == 0 or r.g.used[0].assertions == 0
+    mut source: usize = 1
+    while source <= r.g.used[0].files do
+        t: syntax.tree = try syntax.tree_of(r.store, r.g.used[0].files, source)
+        mut i: usize = 1
+        while i <= t.nodes do
+            arg: usize = r.g.nodes[t.start + i - 1].assertion
+            if arg <> 0 then
+                call: usize = try syntax.slot(r.store, t, i, 1)
+                callee: usize = try syntax.slot(r.store, t, call, 1)
+                try check_assertion(r, t, arg, try syntax.element(r.store, t, callee), true)
+            end if
+            inc i
+        end while
+        inc source
+    end while
+    reports = r.g.used[0].reports
+end layout_assertions
 
 activate: (r: request, t: syntax.tree, id: usize) -> none ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
     item: syntax.node = try syntax.element(r.store, t, id)

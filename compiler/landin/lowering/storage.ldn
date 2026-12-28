@@ -301,7 +301,8 @@ sh_inout: (w: checking.table, decl: usize) -> (yes: bool) =
     local: usize = w.declarations[decl - 1].traversal
     if local <> 0 then
         key: usize = w.store.trees[w.declarations[decl - 1].source - 1].start + local
-        yes = checking.child(w, key, 2) == 0 and checking.child(w, key, 3) == binding
+        source: usize = checking.child(w, key, 1)
+        yes = checking.child(w, key, 2) == 0 and checking.child(w, key, 3) == binding and w.rows[w.rows[source].typed].view == 0
     end if
 end sh_inout
 
@@ -339,6 +340,9 @@ sh_reach: (b: builder, key: usize, scope: usize) -> (p: sh_place) ! syntax.no_ro
     alias: variant_alias = variant_alias_at(b, key)
     if alias.which <> 0 then
         p = try variant_step(b, variant_place(alias), alias.which, alias.field)
+        return
+    elsif alias.root <> 0 then
+        p = variant_place(alias)
         return
     end if
     if sh_named(w, key) then
@@ -627,16 +631,8 @@ sh_slice_into: (b: builder, key: usize, scope: usize, id: usize, into: sh_place)
     elsif k >= syntax.k_name_reference and k <= syntax.k_element_index then
         source: sh_place = try sh_reach(b, key, scope)
         return when current(b) == 0
-        if source.base == 0 and source.path <> 0 and source.mode <> sh_runtime then
-            --  A statically indexed element is a path within an
-            --  array. Capture its address before reading both words.
-            p: sh_place = try sh_addressed(b, key, source, id)
-            start = try sh_component(b, key, p, 1)
-            count = try sh_component(b, key, p, 2)
-        else
-            try sh_copy(b, key, source, into, id)
-            return
-        end if
+        try sh_copy(b, key, source, into, id)
+        return
     else
         fail unsupported
     end if
@@ -894,14 +890,15 @@ end sh_into
 
 sh_unconverted: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> none ! syntax.no_room | unsupported =
     k: usize = b.w.store.items[key - 1].kind
-    if b.w.rows[id].kind == checking.fixed_array and lift_node(b.w, key) then
+    if b.w.rows[key].distinct_cast <> 0 then
+        try sh_write(b, key, scope, id, into)
+    elsif b.w.rows[id].kind == checking.fixed_array and lift_node(b.w, key) then
         try lift_write(b, key, scope, id, into)
     elsif k == syntax.k_match_statement then
         fail unsupported when into.mode <> sh_frame or not sh_whole(into)
         try atom_match(b, key, scope, into.root)
     elsif k == syntax.k_if_statement or k == syntax.k_bare_block then
-        fail unsupported when into.mode <> sh_frame or not sh_whole(into)
-        try conditional(b, key, scope, into.root)
+        try conditional_into(b, key, scope, into)
     elsif k == syntax.k_call and ops_builtin(b.w, key) == 68 then
         fail unsupported when into.mode <> sh_frame or not sh_whole(into)
         _ = try assembly_call(b, key, scope, into.root)
@@ -1013,6 +1010,9 @@ sh_fields: (b: builder, key: usize, id: usize, source: sh_place, into: sh_place)
             try sh_guard(b, child)
             copied: usize = try put(b, key, 23, no_type, 0, [])
             sh_mark(b, copied, try sh_leaf(b, right), try sh_leaf(b, left), 0)
+        elsif checking.multiple_results(b.w, id) and sh_stored(kind) then
+            copied: usize = try put(b, key, 22, no_type, 0, [])
+            sh_mark(b, copied, right, left, 0)
         elsif kind == checking.nominal then
             try sh_fields(b, key, child, left, right)
         elsif sh_stored(kind) then
@@ -1046,10 +1046,7 @@ sh_binding: (b: builder, key: usize, scope: usize, local: usize) -> none ! synta
     k: usize = b.w.store.items[rhs - 1].kind
     if b.w.rows[id].kind == checking.nominal and k >= syntax.k_name_reference and k <= syntax.k_element_index then
         try sh_aggregate(b, key, rhs, scope, id, into)
-    elsif b.w.rows[id].kind == checking.slice and k == syntax.k_element_index then
-        source: sh_place = try sh_reach(b, rhs, scope)
-        return when current(b) == 0
-        try sh_copy(b, rhs, source, into, id)
+
     else
         try sh_into(b, rhs, scope, id, into)
     end if
@@ -1082,11 +1079,12 @@ sh_exposed: (w: checking.table, decl: usize) -> (yes: bool) =
         elsif n.kind == syntax.k_call or n.kind == syntax.k_labeled_application then
             mut j: usize = 2
             while j <= n.slots do
-                mut arg: usize = checking.child(w, i, j)
-                if w.store.items[arg - 1].kind == syntax.k_call_argument then
-                    arg = checking.child(w, arg, 1)
+                raw: usize = checking.child(w, i, j)
+                mut arg: usize = raw
+                if w.store.items[raw - 1].kind == syntax.k_call_argument then
+                    arg = checking.child(w, raw, 1)
                 end if
-                if arg <> 0 and sh_decl(w, arg) == decl and keeps_view(w, i, arg, j - 1) then
+                if arg <> 0 and sh_decl(w, arg) == decl and keeps_view(w, i, raw, arg, j - 1) then
                     return
                 end if
                 inc j
@@ -1099,7 +1097,8 @@ end sh_exposed
 
 --  A constructor may observe the old destination. Taking the address
 --  of a named field alone observes no value. A computed index can.
-sh_conflict: (w: checking.table, key: usize, decl: usize, shared: bool, unknown: bool) -> (yes: bool) =
+sh_conflict: (b: builder, key: usize, decl: usize, shared: bool, unknown: bool) -> (yes: bool) =
+    w: checking.table = b.w
     yes = false
     return when key == 0
     n: syntax.node = checking.node(w, key)
@@ -1113,6 +1112,11 @@ sh_conflict: (w: checking.table, key: usize, decl: usize, shared: bool, unknown:
             other: usize = w.meanings[key - 1].bound
             yes = decl == 0 or other == decl
             return when yes
+            --  The names in a multiple return share the bundle slot.
+            if other <> 0 and b.code.aliases[other - 1] <> 0 and b.code.locals[other - 1] == b.code.locals[decl - 1] then
+                yes = true
+                return
+            end if
             kind: usize = type_at(w, key)
             if unknown and other <> 0 and (kind == checking.nominal or kind == checking.fixed_array) then
                 root: usize = w.store.items[checking.declared(w, other) - 1].kind
@@ -1124,7 +1128,9 @@ sh_conflict: (w: checking.table, key: usize, decl: usize, shared: bool, unknown:
         return when yes
     elsif k == syntax.k_call or k == syntax.k_labeled_application then
         target: usize = w.rows[key].destination
-        yes = shared and not sh_constructor(w, key) and (target == 0 or w.declarations[target - 1].sort <> 2)
+        --  A recovery arm is attached to the call outside its child
+        --  slots and can read the old destination.
+        yes = n.recovery <> 0 or (shared and not sh_constructor(w, key) and (target == 0 or w.declarations[target - 1].sort <> 2))
         return when yes
     elsif k == syntax.k_try_expression or k == syntax.k_recovery_clause or (k >= syntax.k_return_statement and k <= syntax.k_continue_statement) then
         yes = true
@@ -1132,19 +1138,20 @@ sh_conflict: (w: checking.table, key: usize, decl: usize, shared: bool, unknown:
     end if
     mut i: usize = 1
     while i <= n.slots do
-        yes = sh_conflict(w, checking.child(w, key, i), decl, shared, unknown)
+        yes = sh_conflict(b, checking.child(w, key, i), decl, shared, unknown)
         return when yes
         inc i
     end while
 end sh_conflict
 
-sh_snapshot: (w: checking.table, left: usize, rhs: usize) -> (yes: bool) =
+sh_snapshot: (b: builder, left: usize, rhs: usize) -> (yes: bool) =
+    w: checking.table = b.w
     k: usize = w.store.items[rhs - 1].kind
     yes = false
     return when k <> syntax.k_array_literal and k <> syntax.k_mixed_array_repetition and not sh_constructor(w, rhs)
     decl: usize = sh_decl(w, left)
     unknown: bool = decl == 0 or sh_dynamic(w, left, false)
-    yes = sh_conflict(w, rhs, decl, unknown or sh_exposed(w, decl), unknown)
+    yes = sh_conflict(b, rhs, decl, unknown or sh_exposed(w, decl), unknown)
 end sh_snapshot
 
 sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
@@ -1167,13 +1174,13 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
             _ = try variant_emit(b, key, 29, no_type, variant_place(alias), alias.which, alias.field, [held])
         else
             holder: usize = checking.child(w, left, 1)
-            if sh_dynamic(w, holder, true) then
+            borrowed: bool = sh_dynamic(w, holder, false) or payload_reference(b, holder)
+            if borrowed or sh_dynamic(w, holder, true) then
                 shape: usize = try sh_id(b, holder)
                 place: sh_place = try sh_reach(b, holder, scope)
                 return when current(b) == 0
                 address: sh_place = try sh_addressed(b, key, place, shape)
                 mut into: sh_place = address
-                borrowed: bool = sh_dynamic(w, holder, false)
                 mut saved: sh_place = zeroed
                 if not borrowed then
                     into = try sh_temp(b, key, shape)
@@ -1251,7 +1258,7 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
         end if
         return
     end if
-    dynamic: bool = sh_dynamic(w, left, true)
+    dynamic: bool = sh_dynamic(w, left, true) or payload_reference(b, left)
     if dynamic then
         into = try sh_addressed(b, key, into, id)
     end if
@@ -1287,7 +1294,7 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
         else
             try sh_copy(b, key, temp, into, id)
         end if
-    elsif sh_snapshot(w, left, rhs) then
+    elsif sh_snapshot(b, left, rhs) then
         temp: sh_place = try sh_temp(b, key, id)
         try sh_write(b, rhs, scope, id, temp)
         return when current(b) == 0
@@ -1353,13 +1360,14 @@ sh_alias: (b: builder, key: usize) -> (yes: bool) =
     yes = decl <> 0 and (b.code.aliases[decl - 1] <> 0 or b.code.variant_aliases[decl - 1].which <> 0)
 end sh_alias
 
-keeps_view: (w: checking.table, key: usize, arg: usize, position: usize) -> (yes: bool) =
+keeps_view: (w: checking.table, key: usize, raw: usize, arg: usize, ordinal: usize) -> (yes: bool) =
     target: usize = w.rows[key].destination
     yes = target == 0
     return when yes
     yes = false
     return when w.declarations[target - 1].sort == 2
     routine_key: usize = checking.declared(w, target)
+    position: usize = checking.argument_position(w, routine_key, raw, ordinal, 1)
     formal: usize = checking.runtime_part(w, routine_key, position)
     if formal == 0 then
         yes = true

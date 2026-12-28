@@ -11,6 +11,16 @@ wide_first_unsigned: usize = 29
 wide_first_signed: usize = 30
 wide_first_multiply: usize = 31
 
+public wide_result_words: (t: table, target: usize) -> (words: usize) =
+    words = 0
+    return when target == 0
+    if target == t.used[wide_multiply] then
+        words = 3
+    elsif target == t.used[wide_unsigned] or target == t.used[wide_signed] then
+        words = 6
+    end if
+end wide_result_words
+
 wide_high: (w: checking.table) -> (yes: bool) =
     arch: []u8 = scanning.spelling(w.names, w.target.arch) else []
     yes = modules.among(arch, "x86_64 arm64 rv64")
@@ -365,7 +375,7 @@ wide_conversion: (w: checking.table, key: usize) -> (yes: bool) =
     decl: usize = w.rows[key].destination
     head: usize = checking.child(w, key, 1)
     if decl <> 0 then
-        yes = w.declarations[decl - 1].sort == 2
+        yes = w.declarations[decl - 1].sort == 2 or w.declarations[decl - 1].sort == 6
     else
         yes = w.store.items[head - 1].kind <> syntax.k_member_selection and w.rows[head].typed == 0 and ops_builtin(w, key) == 0
     end if
@@ -517,6 +527,11 @@ wide_bounds: (b: builder, key: usize, scope: usize, element: usize, low: usize, 
     id: usize = try sh_id(b, low)
     try sh_into(b, low, scope, id, sh_root(sh_frame, element))
     return when current(b) == 0
+    if b.w.rows[high].typed == 0 then
+        _ = try expression(b, high, scope)
+        fail unsupported when current(b) <> 0
+        return
+    end if
     bound = try wide_snapshot(b, key, high, scope)
 end wide_bounds
 

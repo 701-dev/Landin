@@ -1,0 +1,6 @@
+class: negative
+summary: a noreturn call cannot supply the value a collection traversal needs
+program: program.ldn
+codes: L0331
+constructs: 0890, 1150, 1560
+targets: linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64

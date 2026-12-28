@@ -97,21 +97,6 @@ package body Landin.Stages.Checking.Flow is
       return Natural (Left.Length) < Natural (Right.Length);
    end "<";
 
-   function Prefix (Parent, Child : Field_Path) return Boolean;
-
-   function Prefix (Parent, Child : Field_Path) return Boolean is
-   begin
-      if Parent.Length > Child.Length then
-         return False;
-      end if;
-      for Step in 1 .. Natural (Parent.Length) loop
-         if Parent (Step) /= Child (Step) then
-            return False;
-         end if;
-      end loop;
-      return True;
-   end Prefix;
-
    function Last (Path : Field_Path) return Field_Number
    is (Path (Positive (Path.Length)));
 
@@ -203,16 +188,88 @@ package body Landin.Stages.Checking.Flow is
    package Nested_Sets is new Ada.Containers.Ordered_Sets
      (Element_Type => Nested_Fact);
 
-   --  Keep a consuming call with each exact dead-place fact. At a join,
-   --  choose the smaller syntax identity when both paths killed that place:
-   --  it names a contributing call, and the finite ordering lets loop facts
-   --  converge without retaining a growing history of executions.
-   package Dead_Field_Maps is new Ada.Containers.Ordered_Maps
-     (Key_Type => Field_Fact, Element_Type => Syn.Node_Id);
-   package Dead_Element_Maps is new Ada.Containers.Ordered_Maps
-     (Key_Type => Element_Fact, Element_Type => Syn.Node_Id);
-   package Dead_Nested_Maps is new Ada.Containers.Ordered_Maps
-     (Key_Type => Nested_Fact, Element_Type => Syn.Node_Id);
+   --  Consumption names the complete path, independently of the sparse
+   --  assignment facts above. Only a read may have a computed step.
+   type Place_Step_Kind is
+     (Field_Step, Index_Step, Slice_Step, Computed_Step, Computed_Slice);
+
+   type Place_Step is record
+      Kind  : Place_Step_Kind;
+      Value : Ty.Magnitude;
+   end record;
+
+   package Place_Paths is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Place_Step);
+   subtype Place_Path is Place_Paths.Vector;
+   Empty_Place : constant Place_Path := Place_Paths.Empty_Vector;
+
+   function "<" (Left, Right : Place_Path) return Boolean;
+   function "<" (Left, Right : Place_Path) return Boolean is
+      Shorter : constant Natural :=
+        Natural'Min (Natural (Left.Length), Natural (Right.Length));
+   begin
+      for Step in 1 .. Shorter loop
+         if Left (Step) /= Right (Step) then
+            return Left (Step).Kind < Right (Step).Kind
+              or else (Left (Step).Kind = Right (Step).Kind
+                       and then Left (Step).Value < Right (Step).Value);
+         end if;
+      end loop;
+      return Left.Length < Right.Length;
+   end "<";
+
+   function Prefix
+     (Parent, Child : Place_Path; For_Read : Boolean := False)
+      return Boolean;
+   function Prefix
+     (Parent, Child : Place_Path; For_Read : Boolean := False)
+      return Boolean
+   is
+   begin
+      if Parent.Length > Child.Length then
+         return False;
+      end if;
+      for Step in 1 .. Natural (Parent.Length) loop
+         if Parent (Step) /= Child (Step)
+           and then not
+             (For_Read
+              and then
+                ((Parent (Step).Kind = Computed_Step
+                  and then Child (Step).Kind = Index_Step)
+                 or else (Parent (Step).Kind = Index_Step
+                          and then Child (Step).Kind = Computed_Step)
+                 or else (Parent (Step).Kind = Computed_Slice
+                          and then Child (Step).Kind = Slice_Step)
+                 or else (Parent (Step).Kind = Slice_Step
+                          and then Child (Step).Kind = Computed_Slice)))
+         then
+            return False;
+         end if;
+      end loop;
+      --  An index reads its descriptor separately. Neither that
+      --  descriptor nor its enclosing aggregate contains the backing
+      --  element. A write can still replace the descriptor.
+      return not For_Read
+        or else
+          (for all Step in Parent.Last_Index + 1 .. Child.Last_Index =>
+             Child (Step).Kind not in Slice_Step | Computed_Slice);
+   end Prefix;
+
+   type Place_Fact is record
+      Declaration : Res.Declaration_Id;
+      Path        : Place_Path;
+   end record;
+
+   function "<" (Left, Right : Place_Fact) return Boolean
+   is (Left.Declaration < Right.Declaration
+       or else
+         (Left.Declaration = Right.Declaration
+          and then Left.Path < Right.Path));
+
+   --  At a join retain the smaller consuming syntax identity for a fact
+   --  present on both paths, so loop facts can converge.
+   package Dead_Place_Maps is new Ada.Containers.Ordered_Maps
+     (Key_Type => Place_Fact, Element_Type => Syn.Node_Id);
 
    type Assigned_Set is record
       Fields       : Field_Sets.Set;
@@ -223,9 +280,7 @@ package body Landin.Stages.Checking.Flow is
       --  definite assignment: initialized locals and parameters are live
       --  without appearing in Fields, but a sink makes one exact place
       --  dead until a later assignment revives it.
-      Dead_Fields   : Dead_Field_Maps.Map;
-      Dead_Elements : Dead_Element_Maps.Map;
-      Dead_Nested   : Dead_Nested_Maps.Map;
+      Dead_Places   : Dead_Place_Maps.Map;
    end record;
 
    --  What a loop's head facts converged to, and the entry facts they
@@ -244,9 +299,7 @@ package body Landin.Stages.Checking.Flow is
       Elements      => Element_Sets.Empty_Set,
       Whole_Arrays  => Array_Sets.Empty_Set,
       Nested        => Nested_Sets.Empty_Set,
-      Dead_Fields   => Dead_Field_Maps.Empty_Map,
-      Dead_Elements => Dead_Element_Maps.Empty_Map,
-      Dead_Nested   => Dead_Nested_Maps.Empty_Map);
+      Dead_Places   => Dead_Place_Maps.Empty_Map);
 
    --  D124 replaces the old Boolean "this block exits" summary.  A
    --  guarded return has both edges, an unconditional return only the
@@ -546,20 +599,16 @@ package body Landin.Stages.Checking.Flow is
       --  binding initializer.  Only Require_Array threads through, since
       --  every other whole-name read (a discard, an `inc`) is neither.
       type Whole_Array_Read is (Assignment_Source, Initializer_Source);
+
+      --  A nested fixed-array selection checks assignment at its receiver
+      --  and liveness at the selected place. Evaluating the receiver as
+      --  storage must not read its consumed siblings.
       procedure Read_Names
         (Of_Tree  : Syn.Tree;
          Node     : Syn.Node_Id;
          State    : Assigned_Set;
-         Whole_As : Whole_Array_Read := Assignment_Source);
-      procedure Place_Identity
-        (Of_Tree : Syn.Tree;
-         Node    : Syn.Node_Id;
-         Id      : out Res.Declaration_Id;
-         Path    : out Field_Path;
-         Below   : out Field_Path;
-         Position : out Ty.Magnitude;
-         Is_Element : out Boolean;
-         Valid   : out Boolean);
+         Whole_As : Whole_Array_Read := Assignment_Source;
+         Check_Live : Boolean := True);
       procedure Consume_Place
         (Of_Tree : Syn.Tree; Node, At_Call : Syn.Node_Id;
          State : in out Assigned_Set);
@@ -581,7 +630,8 @@ package body Landin.Stages.Checking.Flow is
          Edges   : out Edge_Facts;
          Whole_As : Whole_Array_Read := Assignment_Source;
          Discarded : Boolean := False;
-         Propagating : Boolean := False);
+         Propagating : Boolean := False;
+         Check_Live : Boolean := True);
       function Contains_Flow_Effects
         (Of_Tree : Syn.Tree; Root : Syn.Node_Id) return Boolean;
       procedure Flow_Block
@@ -685,9 +735,7 @@ package body Landin.Stages.Checking.Flow is
          procedure Forget (Facts : in out Nested_Sets.Set);
          procedure Forget (Facts : in out Array_Sets.Set);
          procedure Forget (Facts : in out Field_Sets.Set);
-         procedure Forget (Facts : in out Dead_Field_Maps.Map);
-         procedure Forget (Facts : in out Dead_Element_Maps.Map);
-         procedure Forget (Facts : in out Dead_Nested_Maps.Map);
+         procedure Forget (Facts : in out Dead_Place_Maps.Map);
 
          procedure Forget (Facts : in out Element_Sets.Set) is
             Position : Element_Sets.Cursor :=
@@ -738,40 +786,15 @@ package body Landin.Stages.Checking.Flow is
             end loop;
          end Forget;
 
-         procedure Forget (Facts : in out Dead_Field_Maps.Map) is
-            Position : Dead_Field_Maps.Cursor := Facts.Ceiling ((Id, 0));
-            Previous : Dead_Field_Maps.Cursor;
+         procedure Forget (Facts : in out Dead_Place_Maps.Map) is
+            Position : Dead_Place_Maps.Cursor :=
+              Facts.Ceiling ((Id, Empty_Place));
+            Previous : Dead_Place_Maps.Cursor;
          begin
-            while Dead_Field_Maps.Has_Element (Position) loop
-               exit when Dead_Field_Maps.Key (Position).Declaration /= Id;
+            while Dead_Place_Maps.Has_Element (Position) loop
+               exit when Dead_Place_Maps.Key (Position).Declaration /= Id;
                Previous := Position;
-               Dead_Field_Maps.Next (Position);
-               Facts.Delete (Previous);
-            end loop;
-         end Forget;
-
-         procedure Forget (Facts : in out Dead_Element_Maps.Map) is
-            Position : Dead_Element_Maps.Cursor :=
-              Facts.Ceiling ((Id, No_Path, 0, No_Path));
-            Previous : Dead_Element_Maps.Cursor;
-         begin
-            while Dead_Element_Maps.Has_Element (Position) loop
-               exit when Dead_Element_Maps.Key (Position).Declaration /= Id;
-               Previous := Position;
-               Dead_Element_Maps.Next (Position);
-               Facts.Delete (Previous);
-            end loop;
-         end Forget;
-
-         procedure Forget (Facts : in out Dead_Nested_Maps.Map) is
-            Position : Dead_Nested_Maps.Cursor :=
-              Facts.Ceiling ((Id, No_Path));
-            Previous : Dead_Nested_Maps.Cursor;
-         begin
-            while Dead_Nested_Maps.Has_Element (Position) loop
-               exit when Dead_Nested_Maps.Key (Position).Declaration /= Id;
-               Previous := Position;
-               Dead_Nested_Maps.Next (Position);
+               Dead_Place_Maps.Next (Position);
                Facts.Delete (Previous);
             end loop;
          end Forget;
@@ -785,12 +808,10 @@ package body Landin.Stages.Checking.Flow is
          --  loop head may retain facts about its previous instance, but
          --  neither an assignment nor a consumption belongs to this one.
          Forget (State.Fields);
-         Forget (State.Dead_Fields);
          Forget (State.Elements);
          Forget (State.Whole_Arrays);
          Forget (State.Nested);
-         Forget (State.Dead_Elements);
-         Forget (State.Dead_Nested);
+         Forget (State.Dead_Places);
       end Reset_Binding;
 
       function Is_Tracked (Id : Res.Declaration_Id) return Boolean is
@@ -894,6 +915,18 @@ package body Landin.Stages.Checking.Flow is
          end if;
          return Syn.No_Node;
       end Chain_Index;
+
+      function Nested_Array_Selection
+        (Of_Tree : Syn.Tree; Indexed : Syn.Node_Id) return Boolean;
+      function Nested_Array_Selection
+        (Of_Tree : Syn.Tree; Indexed : Syn.Node_Id) return Boolean
+      is
+         From : constant Syn.Node_Id := Syn.Target_Of (Of_Tree, Indexed);
+      begin
+         return Landin.Checking.Type_Of (Types.all, Of_Tree, From)
+             = Ty.Fixed_Array
+           and then Chain_Index (Of_Tree, From) /= Syn.No_Node;
+      end Nested_Array_Selection;
 
       function Chain_Above
         (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Syn.Node_Id
@@ -1076,35 +1109,14 @@ package body Landin.Stages.Checking.Flow is
       end Require_Assigned;
 
       function Has_Consumed_Part
-        (Id : Res.Declaration_Id; State : Assigned_Set) return Boolean is
+        (Id : Res.Declaration_Id; State : Assigned_Set) return Boolean
+      is
+         First : constant Dead_Place_Maps.Cursor :=
+           State.Dead_Places.Ceiling ((Id, Empty_Place));
       begin
-         if Id = Res.No_Declaration then
-            return False;
-         end if;
-         declare
-            First : constant Dead_Field_Maps.Cursor :=
-              State.Dead_Fields.Ceiling ((Id, 0));
-         begin
-            if Dead_Field_Maps.Has_Element (First)
-              and then Dead_Field_Maps.Key (First).Declaration = Id
-            then
-               return True;
-            end if;
-         end;
-         for Cursor in State.Dead_Nested.Iterate loop
-            if Dead_Nested_Maps.Key (Cursor).Declaration = Id then
-               return True;
-            end if;
-         end loop;
-         --  Reading a slice descriptor does not read its referenced
-         --  elements.  An indexed read still checks the selected element;
-         --  an inline aggregate read still includes its consumed parts.
-         for Cursor in State.Dead_Elements.Iterate loop
-            if Dead_Element_Maps.Key (Cursor).Declaration = Id then
-               return True;
-            end if;
-         end loop;
-         return False;
+         return Id /= Res.No_Declaration
+           and then Dead_Place_Maps.Has_Element (First)
+           and then Dead_Place_Maps.Key (First).Declaration = Id;
       end Has_Consumed_Part;
 
       --  Whether a return is assigned as a whole on this path, the
@@ -1563,104 +1575,102 @@ package body Landin.Stages.Checking.Flow is
          end;
       end Require_Element;
 
-      procedure Place_Identity
-        (Of_Tree : Syn.Tree;
-         Node    : Syn.Node_Id;
-         Id      : out Res.Declaration_Id;
-         Path    : out Field_Path;
-         Below   : out Field_Path;
-         Position : out Ty.Magnitude;
-         Is_Element : out Boolean;
-         Valid   : out Boolean)
+      function Place_Identity
+        (Of_Tree : Syn.Tree; Node : Syn.Node_Id;
+         Allow_Computed : Boolean := False) return Place_Fact;
+
+      function Place_Identity
+        (Of_Tree : Syn.Tree; Node : Syn.Node_Id;
+         Allow_Computed : Boolean := False) return Place_Fact
       is
-         Indexed : constant Syn.Node_Id := Chain_Index (Of_Tree, Node);
+         Path : Place_Path;
+         Part : Syn.Node_Id := Node;
       begin
-         Id := Res.No_Declaration;
-         Path := No_Path;
-         Below := No_Path;
-         Position := 0;
-         Is_Element := False;
-         Valid := False;
+         while Part /= Syn.No_Node loop
+            case Syn.Kind (Of_Tree, Part) is
+               when Syn.Named_Return =>
+                  return (Declaration_At (Syn.Source_Of (Of_Tree), Part),
+                          Path);
 
-         if Node /= Syn.No_Node
-           and then Syn.Kind (Of_Tree, Node) = Syn.Named_Return
-         then
-            Id := Declaration_At (Syn.Source_Of (Of_Tree), Node);
-            Valid := Id /= Res.No_Declaration;
-            return;
-         end if;
+               when Syn.Name_Reference | Syn.Member_Selection =>
+                  if Res.Verdict_Of (Meanings.all, Of_Tree, Part)
+                    = Res.Bound
+                  then
+                     return (Res.Bound_To (Meanings.all, Of_Tree, Part), Path);
+                  end if;
+                  exit when Syn.Kind (Of_Tree, Part) = Syn.Name_Reference;
+                  declare
+                     Field : constant Natural :=
+                       Landin.Checking.Field_Index (Types.all, Of_Tree, Part);
+                  begin
+                     exit when Field not in 1 .. Tracked_Field'Last;
+                     Path.Prepend
+                       (Place_Step'(Field_Step, Ty.Magnitude (Field)));
+                  end;
 
-         if Indexed /= Syn.No_Node then
-            declare
-               Where : constant Syn.Node_Id :=
-                 Syn.Index_Of (Of_Tree, Indexed);
-            begin
-               Array_Base
-                 (Of_Tree, Chain_Above (Of_Tree, Node), Id, Path);
-               if Id /= Res.No_Declaration
-                 and then Known_Index_Value (Of_Tree, Where, Position)
-               then
-                  Is_Element := True;
-                  Below := Chain_Below (Of_Tree, Node);
-                  Valid := True;
-               end if;
-               return;
-            end;
-         end if;
+               when Syn.Element_Index =>
+                  --  Sink admissibility is checked separately. Even an
+                  --  invalid slice argument can have an identifiable
+                  --  path for a subsequent read during error recovery.
+                  declare
+                     Position : Ty.Magnitude;
+                     Kind : constant Place_Step_Kind :=
+                       (if Landin.Checking.Type_Of
+                          (Types.all, Of_Tree, Syn.Target_Of (Of_Tree, Part))
+                          = Ty.Slice_Value
+                        then Slice_Step else Index_Step);
+                  begin
+                     if Known_Index_Value
+                       (Of_Tree, Syn.Index_Of (Of_Tree, Part), Position)
+                     then
+                        Path.Prepend (Place_Step'(Kind, Position));
+                     elsif Allow_Computed then
+                        Path.Prepend
+                          (Place_Step'
+                             ((if Kind = Slice_Step then Computed_Slice
+                               else Computed_Step), 0));
+                     else
+                        exit;
+                     end if;
+                  end;
 
-         Chain_Base (Of_Tree, Node, Id, Path);
-         Valid := Id /= Res.No_Declaration;
+               when others =>
+                  exit;
+            end case;
+            Part := Syn.Target_Of (Of_Tree, Part);
+         end loop;
+         return (Res.No_Declaration, Empty_Place);
       end Place_Identity;
 
       procedure Consume_Place
         (Of_Tree : Syn.Tree; Node, At_Call : Syn.Node_Id;
          State : in out Assigned_Set)
       is
-         Id : Res.Declaration_Id;
-         Path : Field_Path;
-         Below : Field_Path;
-         Position : Ty.Magnitude;
-         Is_Element : Boolean;
-         Valid : Boolean;
+         Place : constant Place_Fact := Place_Identity (Of_Tree, Node);
       begin
-         Place_Identity
-           (Of_Tree, Node, Id, Path, Below, Position, Is_Element, Valid);
-         if not Valid then
+         if Place.Declaration = Res.No_Declaration then
             return;
-         elsif Is_Element then
-            State.Dead_Elements.Include ((Id, Path, Position, Below), At_Call);
-         elsif Path.Is_Empty then
-            State.Dead_Fields.Include ((Id, 0), At_Call);
-         elsif Path.Length = 1 then
-            State.Dead_Fields.Include ((Id, Last (Path)), At_Call);
-         else
-            State.Dead_Nested.Include ((Id, Path), At_Call);
          end if;
+         State.Dead_Places.Include (Place, At_Call);
+
          --  D433: a `sink` binding and the place it was matched from are
          --  one resource, so consuming either consumes the other.
-         if Sink_Subjects.Contains (Id) then
+         if Sink_Subjects.Contains (Place.Declaration) then
             Consume_Place
-              (Of_Tree, Sink_Subjects.Element (Id), At_Call, State);
+              (Of_Tree, Sink_Subjects.Element (Place.Declaration),
+               At_Call, State);
          else
             for Cursor in Sink_Subjects.Iterate loop
                declare
-                  Subject_Id : Res.Declaration_Id;
-                  Subject_Path : Field_Path;
-                  Subject_Below : Field_Path;
-                  Subject_Position : Ty.Magnitude;
-                  Subject_Element : Boolean;
-                  Subject_Valid : Boolean;
+                  Subject : constant Place_Fact := Place_Identity
+                    (Of_Tree, Sink_Subject_Maps.Element (Cursor));
                begin
-                  Place_Identity
-                    (Of_Tree, Sink_Subject_Maps.Element (Cursor),
-                     Subject_Id, Subject_Path, Subject_Below,
-                     Subject_Position, Subject_Element, Subject_Valid);
-                  if Subject_Valid and then Subject_Id = Id
-                    and then not Is_Element
-                    and then Prefix (Path, Subject_Path)
+                  if Subject.Declaration = Place.Declaration
+                    and then Prefix (Place.Path, Subject.Path)
                   then
-                     State.Dead_Fields.Include
-                       ((Sink_Subject_Maps.Key (Cursor), 0), At_Call);
+                     State.Dead_Places.Include
+                       ((Sink_Subject_Maps.Key (Cursor), Empty_Place),
+                        At_Call);
                   end if;
                end;
             end loop;
@@ -1670,76 +1680,27 @@ package body Landin.Stages.Checking.Flow is
       procedure Revive_Place
         (Of_Tree : Syn.Tree; Node : Syn.Node_Id; State : in out Assigned_Set)
       is
-         Id : Res.Declaration_Id;
-         Path : Field_Path;
-         Below : Field_Path;
-         Position : Ty.Magnitude;
-         Is_Element : Boolean;
-         Valid : Boolean;
       begin
-         Place_Identity
-           (Of_Tree, Node, Id, Path, Below, Position, Is_Element, Valid);
-         if not Valid then
+         if State.Dead_Places.Is_Empty then
             return;
          end if;
 
-         --  Assigning a container restores every consumed part it holds.
-         --  Assigning a child cannot restore a consumed ancestor.
-         if not Is_Element then
-            --  A field is revived when the path assigned is a prefix of it:
-            --  the empty path revives the name and every field, a one-step
-            --  path the one field it names.
-            if Path.Is_Empty then
-               declare
-                  Position : Dead_Field_Maps.Cursor :=
-                    State.Dead_Fields.Ceiling ((Id, 0));
-                  Previous : Dead_Field_Maps.Cursor;
-               begin
-                  while Dead_Field_Maps.Has_Element (Position)
-                    and then Dead_Field_Maps.Key (Position).Declaration = Id
-                  loop
-                     Previous := Position;
-                     Dead_Field_Maps.Next (Position);
-                     State.Dead_Fields.Delete (Previous);
-                  end loop;
-               end;
-            elsif Path.Length = 1 and then Path (1) >= 1 then
-               State.Dead_Fields.Exclude ((Id, Path (1)));
-            end if;
-            declare
-               Previous : constant Dead_Nested_Maps.Map := State.Dead_Nested;
-            begin
-               for Cursor in Previous.Iterate loop
-                  declare
-                     Fact : constant Nested_Fact :=
-                       Dead_Nested_Maps.Key (Cursor);
-                  begin
-                     if Fact.Declaration = Id
-                       and then Prefix (Path, Fact.Path)
-                     then
-                        State.Dead_Nested.Exclude (Fact);
-                     end if;
-                  end;
-               end loop;
-            end;
-         end if;
          declare
-            Previous : constant Dead_Element_Maps.Map := State.Dead_Elements;
+            Place : constant Place_Fact := Place_Identity (Of_Tree, Node);
+            At_Fact : Dead_Place_Maps.Cursor :=
+              State.Dead_Places.Ceiling (Place);
          begin
-            for Cursor in Previous.Iterate loop
+            --  In path order, the written place and its descendants form
+            --  one range. A write to a child cannot revive its ancestor.
+            while Dead_Place_Maps.Has_Element (At_Fact) loop
                declare
-                  Fact : constant Element_Fact :=
-                    Dead_Element_Maps.Key (Cursor);
+                  Fact : constant Place_Fact := Dead_Place_Maps.Key (At_Fact);
+                  Previous : Dead_Place_Maps.Cursor := At_Fact;
                begin
-                  if Fact.Declaration = Id
-                    and then
-                      (if Is_Element then
-                          Fact.Path = Path and then Fact.Position = Position
-                          and then Prefix (Below, Fact.Below)
-                       else Prefix (Path, Fact.Path))
-                  then
-                     State.Dead_Elements.Exclude (Fact);
-                  end if;
+                  exit when Fact.Declaration /= Place.Declaration
+                    or else not Prefix (Place.Path, Fact.Path);
+                  Dead_Place_Maps.Next (At_Fact);
+                  State.Dead_Places.Delete (Previous);
                end;
             end loop;
          end;
@@ -1750,115 +1711,39 @@ package body Landin.Stages.Checking.Flow is
          Report_Error : Boolean := True)
          return Boolean
       is
-         Id : Res.Declaration_Id;
-         Path : Field_Path;
-         Below : Field_Path;
-         Position : Ty.Magnitude;
-         Is_Element : Boolean;
-         Valid : Boolean;
-         Dead : Boolean := False;
          Consumed_At : Syn.Node_Id := Syn.No_Node;
-         Known_Position : Boolean := True;
       begin
-         if Syn.Kind (Of_Tree, Node)
-           not in Syn.Name_Reference | Syn.Member_Selection
-              | Syn.Element_Index
+         if State.Dead_Places.Is_Empty
+           or else Syn.Kind (Of_Tree, Node)
+             not in Syn.Name_Reference | Syn.Member_Selection
+               | Syn.Element_Index
          then
             return True;
          end if;
-         Place_Identity
-           (Of_Tree, Node, Id, Path, Below, Position, Is_Element, Valid);
-         if not Valid and then Chain_Index (Of_Tree, Node) /= Syn.No_Node then
-            --  A computed read may select any consumed element, even though
-            --  [0910] permits only known indices as sink arguments.
-            Array_Base (Of_Tree, Chain_Above (Of_Tree, Node), Id, Path);
-            Below := Chain_Below (Of_Tree, Node);
-            Is_Element := True;
-            Known_Position := False;
-            Valid := Id /= Res.No_Declaration;
-         end if;
-         if not Valid then
-            return True;
-         end if;
 
-         Dead := State.Dead_Fields.Contains ((Id, 0));
-         if Dead then
-            Consumed_At := State.Dead_Fields.Element ((Id, 0));
-         end if;
          declare
-            Position : Dead_Field_Maps.Cursor :=
-              State.Dead_Fields.Ceiling ((Id, 0));
+            Place : constant Place_Fact :=
+              Place_Identity (Of_Tree, Node, Allow_Computed => True);
+            At_Fact : Dead_Place_Maps.Cursor :=
+              State.Dead_Places.Ceiling ((Place.Declaration, Empty_Place));
          begin
-            while not Dead and then Dead_Field_Maps.Has_Element (Position)
-              and then Dead_Field_Maps.Key (Position).Declaration = Id
-            loop
+            while Dead_Place_Maps.Has_Element (At_Fact) loop
                declare
-                  Field : constant Tracked_Field :=
-                    Dead_Field_Maps.Key (Position).Field;
+                  Fact : constant Place_Fact := Dead_Place_Maps.Key (At_Fact);
                begin
-                  Dead := Dead or else
-                    (Field >= 1
-                     and then (Prefix (One (Field), Path)
-                               or else (not Is_Element
-                                        and then Prefix
-                                          (Path, One (Field)))));
-                  if Dead then
-                     Consumed_At := Dead_Field_Maps.Element (Position);
+                  exit when Fact.Declaration /= Place.Declaration;
+                  if Prefix (Fact.Path, Place.Path, For_Read => True)
+                    or else Prefix (Place.Path, Fact.Path, For_Read => True)
+                  then
+                     Consumed_At := Dead_Place_Maps.Element (At_Fact);
+                     exit;
                   end if;
                end;
-               Dead_Field_Maps.Next (Position);
+               Dead_Place_Maps.Next (At_Fact);
             end loop;
          end;
-         declare
-            At_Fact : Dead_Nested_Maps.Cursor :=
-              State.Dead_Nested.Ceiling ((Id, No_Path));
-         begin
-            while not Dead and then Dead_Nested_Maps.Has_Element (At_Fact)
-              and then Dead_Nested_Maps.Key (At_Fact).Declaration = Id
-            loop
-               declare
-                  Fact : constant Nested_Fact :=
-                    Dead_Nested_Maps.Key (At_Fact);
-               begin
-                  Dead := Prefix (Fact.Path, Path)
-                    or else (not Is_Element
-                             and then Prefix (Path, Fact.Path));
-                  if Dead then
-                     Consumed_At := Dead_Nested_Maps.Element (At_Fact);
-                  end if;
-               end;
-               Dead_Nested_Maps.Next (At_Fact);
-            end loop;
-         end;
-         declare
-            At_Fact : Dead_Element_Maps.Cursor :=
-              State.Dead_Elements.Ceiling ((Id, No_Path, 0, No_Path));
-         begin
-            while not Dead and then Dead_Element_Maps.Has_Element (At_Fact)
-              and then Dead_Element_Maps.Key (At_Fact).Declaration = Id
-            loop
-               declare
-                  Fact : constant Element_Fact :=
-                    Dead_Element_Maps.Key (At_Fact);
-               begin
-                  Dead :=
-                    (if Is_Element then
-                        Fact.Path = Path
-                        and then (not Known_Position
-                                  or else Fact.Position = Position)
-                        and then (Prefix (Below, Fact.Below)
-                                  or else Prefix (Fact.Below, Below))
-                     else Landin.Checking.Type_Of (Types.all, Of_Tree, Node)
-                            /= Ty.Slice_Value
-                       and then Prefix (Path, Fact.Path));
-                  if Dead then
-                     Consumed_At := Dead_Element_Maps.Element (At_Fact);
-                  end if;
-               end;
-               Dead_Element_Maps.Next (At_Fact);
-            end loop;
-         end;
-         if not Dead then
+
+         if Consumed_At = Syn.No_Node then
             return True;
          end if;
          if not Report_Error then
@@ -1905,47 +1790,18 @@ package body Landin.Stages.Checking.Flow is
                                   Branch.Whole_Arrays),
                Nested       => Nested_Sets.Intersection
                                  (Left.Nested, Branch.Nested),
-               Dead_Fields   => Left.Dead_Fields,
-               Dead_Elements => Left.Dead_Elements,
-               Dead_Nested   => Left.Dead_Nested);
+               Dead_Places  => Left.Dead_Places);
          begin
-            for Cursor in Branch.Dead_Fields.Iterate loop
+            for Cursor in Branch.Dead_Places.Iterate loop
                declare
-                  Fact : constant Field_Fact := Dead_Field_Maps.Key (Cursor);
+                  Fact : constant Place_Fact := Dead_Place_Maps.Key (Cursor);
                   Site : constant Syn.Node_Id :=
-                    Dead_Field_Maps.Element (Cursor);
+                    Dead_Place_Maps.Element (Cursor);
                begin
-                  if not Merged.Dead_Fields.Contains (Fact)
-                    or else Site < Merged.Dead_Fields.Element (Fact)
+                  if not Merged.Dead_Places.Contains (Fact)
+                    or else Site < Merged.Dead_Places.Element (Fact)
                   then
-                     Merged.Dead_Fields.Include (Fact, Site);
-                  end if;
-               end;
-            end loop;
-            for Cursor in Branch.Dead_Elements.Iterate loop
-               declare
-                  Fact : constant Element_Fact :=
-                    Dead_Element_Maps.Key (Cursor);
-                  Site : constant Syn.Node_Id :=
-                    Dead_Element_Maps.Element (Cursor);
-               begin
-                  if not Merged.Dead_Elements.Contains (Fact)
-                    or else Site < Merged.Dead_Elements.Element (Fact)
-                  then
-                     Merged.Dead_Elements.Include (Fact, Site);
-                  end if;
-               end;
-            end loop;
-            for Cursor in Branch.Dead_Nested.Iterate loop
-               declare
-                  Fact : constant Nested_Fact := Dead_Nested_Maps.Key (Cursor);
-                  Site : constant Syn.Node_Id :=
-                    Dead_Nested_Maps.Element (Cursor);
-               begin
-                  if not Merged.Dead_Nested.Contains (Fact)
-                    or else Site < Merged.Dead_Nested.Element (Fact)
-                  then
-                     Merged.Dead_Nested.Include (Fact, Site);
+                     Merged.Dead_Places.Include (Fact, Site);
                   end if;
                end;
             end loop;
@@ -2001,13 +1857,14 @@ package body Landin.Stages.Checking.Flow is
         (Of_Tree  : Syn.Tree;
          Node     : Syn.Node_Id;
          State    : Assigned_Set;
-         Whole_As : Whole_Array_Read := Assignment_Source) is
+         Whole_As : Whole_Array_Read := Assignment_Source;
+         Check_Live : Boolean := True) is
       begin
          if Node = Syn.No_Node then
             return;
          end if;
 
-         if not Require_Live (Of_Tree, Node, State) then
+         if Check_Live and then not Require_Live (Of_Tree, Node, State) then
             return;
          end if;
 
@@ -2050,7 +1907,9 @@ package body Landin.Stages.Checking.Flow is
                        /= Ty.Ill_Typed
                  and then Syn.Kind (Of_Tree, From) /= Syn.Name_Reference
                then
-                  Read_Names (Of_Tree, From, State);
+                  Read_Names
+                    (Of_Tree, From, State,
+                     Check_Live => not Nested_Array_Selection (Of_Tree, Node));
                end if;
             end;
 
@@ -2120,10 +1979,24 @@ package body Landin.Stages.Checking.Flow is
                   Id : Res.Declaration_Id;
                   Path : Field_Path;
                begin
-                  Read_Names (Of_Tree, Where, State);
+                  if Landin.Checking.Type_Of
+                    (Types.all, Of_Tree, Syn.Target_Of (Of_Tree, Indexed))
+                    = Ty.Slice_Value
+                  then
+                     Read_Names (Of_Tree, Indexed, State, Check_Live => False);
+                     return;
+                  end if;
                   Array_Base
                     (Of_Tree, Chain_Above (Of_Tree, Node), Id, Path);
-                  if Id /= Res.No_Declaration then
+                  if Id = Res.No_Declaration then
+                     if Nested_Array_Selection (Of_Tree, Indexed) then
+                        Read_Names
+                          (Of_Tree, Indexed, State, Check_Live => False);
+                     else
+                        Read_Names (Of_Tree, Where, State);
+                     end if;
+                  else
+                     Read_Names (Of_Tree, Where, State);
                      if Known_Index_Value (Of_Tree, Where, Position) then
                         Require_Element
                           (Of_Tree, Node, Id, Path, Position, State,
@@ -2286,7 +2159,8 @@ package body Landin.Stages.Checking.Flow is
          Edges   : out Edge_Facts;
          Whole_As : Whole_Array_Read := Assignment_Source;
          Discarded : Boolean := False;
-         Propagating : Boolean := False)
+         Propagating : Boolean := False;
+         Check_Live : Boolean := True)
       is
          No_Success : Boolean := False;
          Needs_Value : constant Boolean :=
@@ -3125,7 +2999,7 @@ package body Landin.Stages.Checking.Flow is
 
             when Syn.Member_Selection =>
                if not Contains_Flow_Effects (Of_Tree, Node) then
-                  Read_Names (Of_Tree, Node, State, Whole_As);
+                  Read_Names (Of_Tree, Node, State, Whole_As, Check_Live);
                   Edges := Fallthrough_Edge;
                   return;
                end if;
@@ -3148,7 +3022,23 @@ package body Landin.Stages.Checking.Flow is
                      Array_Base
                        (Of_Tree, Chain_Above (Of_Tree, Node), Id, Path);
                   end if;
-                  if Id = Res.No_Declaration then
+                  if Indexed /= Syn.No_Node
+                    and then
+                      (Nested_Array_Selection (Of_Tree, Indexed)
+                       or else Landin.Checking.Type_Of
+                         (Types.all, Of_Tree, Syn.Target_Of (Of_Tree, Indexed))
+                         = Ty.Slice_Value)
+                  then
+                     --  Read the selected field only after the index runs.
+                     Flow_Expression
+                       (Of_Tree, Indexed, Result, State, Edges, Whole_As,
+                        Check_Live => False);
+                     if Edges.Falls_Through and then Check_Live
+                       and then not Require_Live (Of_Tree, Node, State)
+                     then
+                        return;
+                     end if;
+                  elsif Id = Res.No_Declaration then
                      Flow_Expression
                        (Of_Tree, Syn.Target_Of (Of_Tree, Node), Result,
                         State, Edges, Whole_As);
@@ -3157,7 +3047,8 @@ package body Landin.Stages.Checking.Flow is
                        (Of_Tree, Syn.Index_Of (Of_Tree, Indexed), Result,
                         State, Edges, Whole_As);
                      if Edges.Falls_Through
-                       and then Require_Live (Of_Tree, Node, State)
+                       and then (not Check_Live
+                                 or else Require_Live (Of_Tree, Node, State))
                      then
                         if Known_Index_Value
                           (Of_Tree, Syn.Index_Of (Of_Tree, Indexed), Position)
@@ -3206,7 +3097,10 @@ package body Landin.Stages.Checking.Flow is
                            Edges.Falls_Through := Part.Falls_Through;
                            --  The descriptor read already diagnoses a dead
                            --  base.  Do not repeat that report at the index.
-                           if Edges.Falls_Through and Descriptor_Was_Live then
+                           --  An enclosing selection checks its full path.
+                           if Check_Live and then Edges.Falls_Through
+                             and then Descriptor_Was_Live
+                           then
                               if not Require_Live (Of_Tree, Node, State) then
                                  return;
                               end if;
@@ -3220,7 +3114,9 @@ package body Landin.Stages.Checking.Flow is
                   Edges := Fallthrough_Edge;
                   if Id = Res.No_Declaration then
                      Flow_Expression
-                       (Of_Tree, From, Result, State, Edges, Whole_As);
+                       (Of_Tree, From, Result, State, Edges, Whole_As,
+                        Check_Live =>
+                          not Nested_Array_Selection (Of_Tree, Node));
                   end if;
                   if Edges.Falls_Through then
                      declare
@@ -3236,7 +3132,9 @@ package body Landin.Stages.Checking.Flow is
                      return;
                   end if;
 
-                  if not Require_Live (Of_Tree, Node, State) then
+                  if Check_Live
+                    and then not Require_Live (Of_Tree, Node, State)
+                  then
                      return;
                   end if;
 

@@ -1,0 +1,183 @@
+--  The checker and its type descriptors are trusted. Nothing in the
+--  lowered unit, including a cursor or a local id, is trusted. Prove
+--  the runs first, before following any cross-item reference.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+fits: (base: usize, count: usize, stop: usize) -> (ok: bool) =
+    ok = base <= stop and count <= stop - base
+end fits
+
+prepared: (t: lowering.table) -> (ok: bool) =
+    ok = false
+    return when lenof t.used < lowering.cursors or t.used[20] <> 0 or t.used[5] <> 0
+    return when t.used[0] > lenof t.items or t.used[1] > lenof t.slots or t.used[2] > lenof t.blocks
+    return when t.used[3] > lenof t.values or t.used[4] > lenof t.operands or t.used[16] > lenof t.paths
+    return when t.used[17] > lenof t.images or t.used[18] > lenof t.descriptors or t.used[25] > lenof t.assembly_parts
+    mut i: usize = 0
+    while i < t.used[16] do
+        step: lowering.sh_step = t.paths[i]
+        return when step.previous > i or step.field == 0
+        inc i
+    end while
+    mut slots: usize = 0
+    mut blocks: usize = 0
+    mut values: usize = 0
+    mut args: usize = 0
+    mut assembly: usize = 0
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        return when r.slot_base <> slots or r.block_base <> blocks or r.value_base <> values
+        return when not fits(slots, r.slots, t.used[1]) or not fits(blocks, r.blocks, t.used[2]) or not fits(values, r.values, t.used[3])
+        return when not fits(r.image, r.image_count, t.used[17]) or not fits(r.descriptors, r.descriptor_count, t.used[18])
+        return when r.foreign > 1 or r.datum > 1 or r.diverges > 1
+        return when (r.blocks == 0) <> (r.foreign == 1) or r.parameters > r.slots or r.result > r.slots
+        if r.foreign == 1 then
+            return when r.datum <> 0 or r.slots <> 0 or r.values <> 0
+        elsif r.datum <> 0 then
+            return when r.parameters <> 0 or r.result <> 0 or r.diverges <> 0
+        elsif r.result <> 0 then
+            return when r.result <> r.parameters + 1 or r.kind <> t.slots[slots + r.result - 1].kind or r.diverges <> 0
+        else
+            return when r.kind <> 3
+        end if
+        mut n: usize = 0
+        while n < r.blocks do
+            p: lowering.block = t.blocks[blocks + n]
+            return when p.count == 0 or p.start == 0 or not fits(p.start - 1, p.count, r.values)
+            inc n
+        end while
+        n = 0
+        while n < r.values do
+            v: lowering.instruction = t.values[values + n]
+            return when v.inside == 0 or v.inside > r.blocks or v.op > 80
+            part: lowering.block = t.blocks[blocks + v.inside - 1]
+            return when n + 1 < part.start or n + 1 - part.start >= part.count
+            return when (v.op >= lowering.jump) <> (n + 1 - part.start == part.count - 1)
+            return when v.start <> args or not fits(args, v.count, t.used[4])
+            return when v.path > t.used[16] or v.from_path > t.used[16] or v.below > t.used[16]
+            if v.op == 68 then
+                return when v.extra <> assembly or not fits(assembly, v.assembly_count, t.used[25])
+                assembly = assembly + v.assembly_count
+            end if
+            mut j: usize = 0
+            while j < v.count do
+                source: usize = t.operands[args + j]
+                return when source < part.start or source > n
+                producer: lowering.instruction = t.values[values + source - 1]
+                return when producer.inside <> v.inside or producer.kind == 1 or producer.kind == 3
+                inc j
+            end while
+            args = args + v.count
+            inc n
+        end while
+        --  Also prove the converse. An unused or overlapping block
+        --  run must not survive merely because no value names it.
+        n = 0
+        mut covered: usize = 0
+        while n < r.blocks do
+            p: lowering.block = t.blocks[blocks + n]
+            return when p.count > r.values - covered
+            mut j: usize = 0
+            while j < p.count do
+                return when t.values[values + p.start - 1 + j].inside <> n + 1
+                inc j
+            end while
+            covered = covered + p.count
+            inc n
+        end while
+        return when covered <> r.values
+        slots = slots + r.slots
+        blocks = blocks + r.blocks
+        values = values + r.values
+        inc i
+    end while
+    ok = slots == t.used[1] and blocks == t.used[2] and values == t.used[3] and args == t.used[4] and assembly == t.used[25]
+end prepared
+
+operand: (t: lowering.table, r: lowering.item, v: lowering.instruction, index: usize) -> (value: lowering.instruction) =
+    value = t.values[r.value_base + t.operands[v.start + index] - 1]
+end operand
+
+transfer: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction) -> (ok: bool) =
+    ok = false
+    mut kind: usize = 0
+    if v.op == 3 or v.op == 4 then
+        return when v.payload == 0 or v.payload > u128(r.slots)
+        s: lowering.slot = t.slots[r.slot_base + usize(v.payload) - 1]
+        return when v.op == 4 and v.payload <= u128(r.parameters)
+        kind = s.kind
+        if v.op == 4 and s.address <> 0 and s.shape == 0 then
+            return when v.count <> 1
+            address: lowering.instruction = operand(t, r, v, 0)
+            return when address.op <> 6
+            part: storage_shape = storage_place(w, t, r, address.mode, address.root, address.base, address.path)
+            return when part.kind <> 9
+        end if
+        return when (v.lanes <> 0) <> (s.vector <> 0)
+        if s.vector <> 0 then
+            shape: checking.row = w.rows[s.shape]
+            return when shape.length <> u64(v.lanes) or w.rows[shape.element].kind <> v.lane_type
+            if v.op == 4 then
+                return when v.count <> 1
+                source: lowering.instruction = operand(t, r, v, 0)
+                return when not operation_same_vector(v, source)
+            end if
+        end if
+    else
+        return when v.payload == 0 or v.payload > u128(t.used[0])
+        target: lowering.item = t.items[usize(v.payload) - 1]
+        return when target.datum == 0 or target.kind >= 24
+        kind = target.kind
+    end if
+    if v.op == 3 or v.op == 16 then
+        ok = v.count == 0 and v.kind == kind
+    else
+        ok = v.kind == 1 and v.count == 1 and operand_kind(t, r, v, 0) == kind
+    end if
+end transfer
+
+instruction: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction, id: usize) -> (ok: bool) =
+    ok = false
+    op: usize = v.op
+    return when v.lanes == 0 and (v.lane_type <> 0 or v.lane_op <> 0)
+    return when v.lanes <> 0 and op <> 3 and op <> 4 and op <> 14 and op <> 15 and (op < 69 or op > 73)
+    return when v.lane_op <> 0 and op <> 70
+    return when v.loose > 1 or (v.loose <> 0 and op <> 5 and op <> 7 and op <> 9 and op <> 20 and op <> 21 and op <> 33 and op <> 38 and op <> 42 and op <> 43)
+    if op == 3 or op == 4 or op == 16 or op == 17 then
+        ok = transfer(w, t, r, v)
+    elsif op == 5 or op == 6 or (op >= 18 and op <= 29) then
+        ok = storage(w, t, r, v, id)
+    elsif op >= 59 and op <= 67 then
+        ok = calls_invocation(w, t, r, v, id)
+    elsif op < 76 then
+        ok = operation(w, t, r, v, id)
+    elsif v.kind == 1 then
+        if op == 76 or op == 77 then
+            return when v.payload == 0 or v.payload > u128(r.blocks)
+            if op == 76 then
+                ok = v.count == 0
+            else
+                ok = v.extra <> 0 and v.extra <= r.blocks and v.count == 1 and operand_kind(t, r, v, 0) == 20
+            end if
+        elsif op == 78 then
+            return when r.diverges <> 0
+            if r.kind == 3 or r.kind >= 24 or (r.datum == 1 and r.kind == 20) then
+                ok = v.count == 0
+            else
+                ok = v.count == 1 and operand_kind(t, r, v, 0) == r.kind
+            end if
+        elsif op == 79 then
+            ok = fail_exit(w, t, r, v, id)
+        else
+            ok = v.count == 0
+        end if
+    end if
+end instruction
+
+operand_kind: (t: lowering.table, r: lowering.item, v: lowering.instruction, index: usize) -> (kind: usize) =
+    source: lowering.instruction = operand(t, r, v, index)
+    kind = source.kind
+end operand_kind

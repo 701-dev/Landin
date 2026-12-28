@@ -53,7 +53,7 @@ application: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.n
     value = 0
     op: usize = ops_builtin(w, key)
     if op == halt then
-        _ = try put(b, key, halt, no_type, 0, [])
+        try caller_trap(b, key, scope)
     elsif op == 68 then
         value = try assembly_call(b, key, scope, 0)
     elsif op == 12 then
@@ -66,7 +66,7 @@ application: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.n
         value = try ops_memory(b, key, scope, op, 0, 0)
     elsif ops_code_head(w, key) then
         value = try ops_code_address(b, key, scope)
-    elsif (decl == 0 and w.store.items[checking.child(w, key, 1) - 1].kind <> syntax.k_member_selection and w.rows[checking.child(w, key, 1)].typed == 0) or (decl <> 0 and w.declarations[decl - 1].sort == 2) then
+    elsif (decl == 0 and w.store.items[checking.child(w, key, 1) - 1].kind <> syntax.k_member_selection and w.rows[checking.child(w, key, 1)].typed == 0) or (decl <> 0 and (w.declarations[decl - 1].sort == 2 or w.declarations[decl - 1].sort == 6)) then
         fail unsupported when n.slots <> 2
         kind: usize = sh_carrier(type_at(w, key))
         try scalar(kind)

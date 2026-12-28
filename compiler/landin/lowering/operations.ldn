@@ -54,23 +54,12 @@ end ops_function
 
 --  Static function images name the final routine even through an alias.
 image_routine: (b: builder, source: usize) -> (value: usize) ! syntax.no_room | unsupported =
-    mut init: usize = source
-    mut remaining: usize = b.code.used[entries]
-    value = 0
-    while remaining > 0 do
-        fail unsupported when init == 0
-        decl: usize = b.w.meanings[init - 1].bound
-        fail unsupported when decl == 0
-        target: usize = b.code.symbols[decl - 1]
-        fail unsupported when target == 0
-        if b.code.items[target - 1].datum == 0 then
-            value = target
-            return
-        end if
-        init = checking.child(b.w, checking.declared(b.w, decl), 2)
-        dec remaining
-    end while
-    fail unsupported
+    init: usize = try image_source(b.w, source, 0)
+    fail unsupported when init == 0
+    decl: usize = b.w.meanings[init - 1].bound
+    fail unsupported when decl == 0 or b.w.declarations[decl - 1].sort <> 0
+    value = b.code.symbols[decl - 1]
+    fail unsupported when value == 0 or b.code.items[value - 1].datum <> 0
 end image_routine
 
 ops_guard: (b: builder, key: usize, arg: usize, kind: usize, low: u128, high: u128) -> (value: usize) ! syntax.no_room | unsupported =

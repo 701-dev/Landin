@@ -16444,10 +16444,10 @@ package body Landin.Stages.Lowering is
                         --  operation evaluates its payload in source order.
                         Reached : constant Natural :=
                           (if Computed then 0
-                           else Chain_Base (Of_Tree, Place));
+                           else Rooted_Base (Of_Tree, Place));
                         Walked : constant IR.Path_Step_Array :=
                           (if Computed then IR.No_Path_Steps
-                           else Chain_Steps (Of_Tree, Place));
+                           else Rooted_Steps (Of_Tree, Place));
                         Base : constant Positive :=
                           (if Computed then Field
                            else Positive (Leaf_Base (Reached, Walked)));
@@ -20813,6 +20813,16 @@ package body Landin.Stages.Lowering is
             "="          => Ty."=");
 
 
+         --  A flags operator produces the wrapper's scalar representation.
+         --  A conversion that selects a stored wrapper still owns its shape.
+         function Is_Distinct_Flag_Image
+           (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Boolean
+         is (Node /= Syn.No_Node
+             and then Syn.Kind (Of_Tree, Node)
+               in Syn.Bitwise_And | Syn.Bitwise_Xor | Syn.Bitwise_Or
+                | Syn.Complement
+             and then Distinct_Scalar_Base (Of_Tree, Node) in Ty.Scalar_Name);
+
          procedure Fold_Constant
            (Of_Tree : Syn.Tree;
             Node    : Syn.Node_Id;
@@ -22109,6 +22119,15 @@ package body Landin.Stages.Lowering is
                        (IR.Nth_Aggregate_Field (Unit.all, Shape, 1),
                         Syn.Nth_Argument (Of_Tree, Given, 1), First);
                   end;
+               elsif Is_Distinct_Flag_Image (Of_Tree, Given) then
+                  declare
+                     First : constant Positive :=
+                       Reserve_Children (Position, IR.Nested, 1);
+                  begin
+                     Build_Field
+                       (IR.Nth_Aggregate_Field (Unit.all, Shape, 1),
+                        Given, First);
+                  end;
                elsif Is_Struct_Construction (Of_Tree, Given) then
                   declare
                      Count : constant Natural :=
@@ -22330,10 +22349,7 @@ package body Landin.Stages.Lowering is
                Build_Field
                  (IR.Nth_Field_Shape (Unit.all, Item, 1),
                   Syn.Nth_Argument (Of_Tree, Literal, 1), 1, Top_Field => 1);
-            elsif Distinct_Scalar_Base (Of_Tree, Literal) in Ty.Scalar_Name
-              and then Syn.Kind (Of_Tree, Literal)
-                not in Syn.Name_Reference | Syn.Member_Selection
-                     | Syn.Element_Index
+            elsif Is_Distinct_Flag_Image (Of_Tree, Literal)
             then
                --  D302's combined flags are the representation's value,
                --  folded at the base's width.
@@ -23576,13 +23592,7 @@ package body Landin.Stages.Lowering is
             --  writable`, fold through the representation into its one
             --  field, as a conversion's argument does; a copy of another
             --  image, named or qualified, keeps the copy path below.
-            if Value /= Syn.No_Node
-              and then Landin.Checking.Type_Of (Types.all, Id) = Ty.Aggregate
-              and then Distinct_Scalar_Base (Their_Tree.all, Value)
-                in Ty.Scalar_Name
-              and then Syn.Kind (Their_Tree.all, Value)
-                not in Syn.Name_Reference | Syn.Member_Selection
-                     | Syn.Element_Index
+            if Is_Distinct_Flag_Image (Their_Tree.all, Value)
             then
                Set_Recursive_Image (Id, Their_Tree.all, Value);
                Where (Id) := Resolved;

@@ -172,6 +172,11 @@ conformance_entries: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none
             else
                 try resolve(w, t, rhs, inside)
             end if
+        elsif part.kind == syntax.k_conformance_field then
+            --  Checking gives a field of the represented type precedence.
+            mut candidate: meaning = zeroed
+            candidate.parameter = visible(w.data, w.used[0], t.source, inside, part.name)
+            w.data.nodes[t.start + entry - 1] = candidate
         end if
         inc i
     end while

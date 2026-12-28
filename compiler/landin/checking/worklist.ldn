@@ -209,7 +209,14 @@ resume_arm: (w: table, s: selection) -> none ! syntax.no_room | unsupported =
             if w.rows[s.site].recovery_type <> 0 then
                 expected = w.rows[s.site].recovery_type
             end if
-            _ = try expression(w, tail, expected, s.site)
+            if w.store.items[tail - 1].kind == syntax.k_try_expression then
+                actual: usize = try expression(w, tail, 0, 0)
+                if w.rows[actual].kind <> 3 and w.rows[tail].diverges == 0 then
+                    _ = try expression(w, tail, expected, s.site)
+                end if
+            else
+                _ = try expression(w, tail, expected, s.site)
+            end if
         end if
     end if
     try exchange(w, s.caller)

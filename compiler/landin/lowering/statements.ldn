@@ -74,7 +74,7 @@ statement: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
     end if
 end statement
 
-statement_list: (b: builder, body: usize, destination: usize) -> none ! syntax.no_room | unsupported =
+statement_list: (b: builder, body: usize, destination: sh_place) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
     scope: usize = w.meanings[body - 1].opened
     mut i: usize = 2
@@ -84,21 +84,26 @@ statement_list: (b: builder, body: usize, destination: usize) -> none ! syntax.n
     end while
     tail: usize = checking.child(w, body, 1)
     return when tail == 0 or current(b) == 0
-    if destination == 0 or type_at(w, tail) < 6 then
+    if destination.root == 0 or type_at(w, tail) < 6 then
         try statement(b, tail, scope)
     elsif sh_stored(type_at(w, tail)) then
         shape: usize = w.rows[tail].typed
-        into: sh_place = sh_root(sh_frame, destination)
         kind: usize = w.store.items[tail - 1].kind
         if w.rows[shape].kind == checking.nominal and kind >= syntax.k_name_reference and kind <= syntax.k_element_index and w.rows[tail].parent_concept == 0 then
-            try sh_aggregate(b, tail, tail, scope, shape, into)
+            try sh_aggregate(b, tail, tail, scope, shape, destination)
+        elsif w.rows[shape].kind == checking.slice and kind == syntax.k_element_index and destination.mode == sh_frame and sh_whole(destination) then
+            --  Reach the indexed descriptor once before loading either cell.
+            parts: sh_pair = try sh_slice(b, tail, scope)
+            return when current(b) == 0
+            try sh_store(b, tail, try sh_child(b, destination, 1, false), parts.lo, 0)
+            try sh_store(b, tail, try sh_child(b, destination, 2, false), parts.hi, 0)
         else
-            try sh_into(b, tail, scope, shape, into)
+            try sh_into(b, tail, scope, shape, destination)
         end if
     else
         value: usize = try expression(b, tail, scope)
         return when current(b) == 0
-        _ = try put(b, tail, store, no_type, destination, [value])
+        try sh_store(b, tail, destination, value, 0)
     end if
 end statement_list
 
@@ -108,21 +113,45 @@ unpack: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupp
     w: checking.table = b.w
     source: usize = checking.child(w, key, 1)
     shape: usize = try sh_id(b, source)
-    temp: sh_place = try sh_temp(b, source, shape)
-    try sh_into(b, source, scope, shape, temp)
+    decl: usize = w.meanings[source - 1].bound
+    mut from_place: sh_place = zeroed
+    if checking.multiple_results(w, shape) and sh_named(w, source) and decl <> 0 and w.declarations[decl - 1].sort == 10 and w.store.items[checking.declared(w, decl) - 1].kind == syntax.k_binding and w.store.items[checking.declared(w, decl) - 1].writable == 0 then
+        from_place = try sh_reach(b, source, scope)
+    else
+        from_place = try sh_temp(b, source, shape)
+        if sh_named(w, source) and checking.multiple_results(w, shape) then
+            try sh_fields(b, key, shape, try sh_reach(b, source, scope), from_place)
+        else
+            try sh_into(b, source, scope, shape, from_place)
+        end if
+    end if
     return when current(b) == 0
+    try unpack_fields(b, key, shape, from_place)
+end unpack
+
+unpack_fields: (b: builder, key: usize, shape: usize, place: sh_place) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
     mut i: usize = 2
     while i <= w.store.items[key - 1].slots do
         part: usize = checking.child(w, key, i)
+        mut local: usize = 0
         if w.store.items[part - 1].kind == syntax.k_destructured_field then
-            local: usize = checking.child(w, part, 1)
-            if local <> 0 then
+            local = checking.child(w, part, 1)
+        end if
+        if local <> 0 then
+            pos: usize = try sh_position(b, shape, part)
+            selected: sh_place = try sh_child(b, place, pos, false)
+            if w.store.items[local - 1].kind == syntax.k_destructuring_binding then
+                try unpack_fields(b, local, try sh_field(b, shape, pos), selected)
+            else
                 decl: usize = w.meanings[local - 1].declared
                 fail unsupported when decl == 0
-                b.code.locals[decl - 1] = temp.root
-                b.code.aliases[decl - 1] = try sh_position(b, shape, part)
+                b.code.locals[decl - 1] = selected.root
+                b.code.aliases[decl - 1] = selected.base
+                a: variant_alias = (mode: selected.mode, root: selected.root, base: selected.base, path: selected.path, which: 0, field: 0)
+                b.code.variant_aliases[decl - 1] = a
             end if
         end if
         inc i
     end while
-end unpack
+end unpack_fields

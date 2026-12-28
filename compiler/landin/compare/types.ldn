@@ -74,7 +74,11 @@ show_type: (w: checking.table, key: usize) -> none =
     r: checking.row = w.rows[key]
     number(r.kind)
     if r.kind == checking.nominal then
-        number(r.owner)
+        if checking.multiple_results(w, key) then
+            number(0)
+        else
+            number(r.owner)
+        end if
     elsif r.kind == checking.fixed_array then
         wide_number(u128(r.length))
         show_type(w, r.element)
@@ -148,12 +152,17 @@ show_layout: (w: checking.table, r: checking.row) -> none =
     end while
 end show_layout
 
-checked: (w: checking.table, files: usize, owners: []modules.file) -> (ok: usize) ! syntax.no_room | checking.unsupported =
-    try checking.program(w, files, owners)
+checked: (w: checking.table, files: usize, owners: []modules.file, configuration: modules.request) -> (ok: usize) ! syntax.no_room | checking.unsupported | syntax.invalid_tree | scanning.absent | scanning.full =
+    layout_assertions: bool = lenof configuration.g.used <> 0 and configuration.g.used[0].assertions <> 0
+    try checking.program(w, files, owners, layout_assertions)
+    if w.count[0] == 0 and layout_assertions then
+        reported: usize = try modules.layout_assertions(configuration)
+        w.count[0] = reported
+    end if
     ok = 1
 end checked
 
-show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes: []u8, names: scanning.table, header: usize, data: resolution.table, n: resolution.counts, owners: []modules.file) -> none ! bad_input | scanning.full =
+show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes: []u8, lines: []usize, names: scanning.table, header: usize, data: resolution.table, n: resolution.counts, owners: []modules.file, configuration: modules.request) -> none ! bad_input | scanning.full | syntax.no_room =
     fail bad_input when n.reports <> 0
     mut target: modules.target = try modules.linux_x86_64(names)
     if header == 65525 or header == 65523 or header == 65521 or header == 65519 then
@@ -166,11 +175,15 @@ show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes:
     mut selections: [1025]checking.selection = zeroed
     mut cells: [4097]checking.cell = zeroed
     mut contexts: [4096]checking.issue_context = zeroed
-    mut count: [9]usize = zeroed
+    mut count: [11]usize = zeroed
+    mut fills: [1]usize = zeroed
     stop: usize = n.declarations
     imported_count: usize = n.imports
-    w: checking.table = (imports: data.imports[0..<imported_count], facts: facts[0..<16385], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<257], evidence: tables[0..<257], selections: selections[0..<1025], cells: cells[0..<4097], rows: rows[0..<6145], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<9], target: target)
-    ok: usize = checked(w, files, owners) else 0
+    w: checking.table = (owners: owners, lines: lines, caller_fills: fills[0..<1], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: facts[0..<16385], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<257], evidence: tables[0..<257], selections: selections[0..<1025], cells: cells[0..<4097], rows: rows[0..<6145], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: target)
+    ok := checked(w, files, owners, configuration) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail bad_input
+    end
     fail bad_input when ok == 0
     if header <= 65520 and count[0] == 0 then
         try show_code(w, data)

@@ -65,6 +65,9 @@ active_view: usize = 5
 cells_used: usize = 6
 nodes: usize = 7
 registered: usize = 8
+inferring_binding: usize = 9
+held_reports: usize = 10
+public count_slots: usize = 11
 
 reserve: (w: table, n: usize) -> (base: usize) ! syntax.no_room =
     base = w.count[cells_used] + 1
@@ -137,13 +140,46 @@ parameters: (w: table, key: usize, first: usize) -> (env: instance) ! syntax.no_
     end while
 end parameters
 
+--  Type actuals and evidence preserve the representation of an
+--  encoded atom union, including inside references and arrays.
+same_actual_type: (w: table, left: usize, right: usize) -> (same: bool) =
+    same = left == right or left == 0 or right == 0
+    return when same
+    a: row = w.rows[left]
+    b: row = w.rows[right]
+    return when a.kind <> b.kind
+    if a.kind == pointer or a.kind == slice then
+        same = a.empty == b.empty and a.writable == b.writable and a.view == b.view and same_actual_type(w, a.element, b.element)
+    elsif a.kind == fixed_array then
+        same = a.length == b.length and same_actual_type(w, a.element, b.element)
+    elsif a.kind == atoms and (a.bits <> 0 or b.bits <> 0) then
+        return when a.bits <> b.bits or a.members <> b.members
+        mut i: usize = 1
+        while i <= a.members do
+            member: usize = atom_at(w, left, i)
+            mut j: usize = 1
+            while j <= b.members and atom_at(w, right, j) <> member do
+                inc j
+            end while
+            return when j > b.members
+            x: usize = child(w, left, 2 * i)
+            y: usize = child(w, right, 2 * j)
+            return when w.rows[x].magnitude <> w.rows[y].magnitude
+            inc i
+        end while
+        same = true
+    else
+        same = agrees(w, left, right)
+    end if
+end same_actual_type
+
 same_tuple: (w: table, a: usize, b: usize, n: usize) -> (same: bool) =
     same = false
     mut i: usize = 0
     while i < n do
         x: cell = w.cells[a + i]
         y: cell = w.cells[b + i]
-        return when x.amount <> y.amount or (x.id == 0) <> (y.id == 0) or not agrees(w, x.id, y.id)
+        return when x.amount <> y.amount or (x.id == 0) <> (y.id == 0) or not same_actual_type(w, x.id, y.id)
         inc i
     end while
     same = true
@@ -266,8 +302,14 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
         inc i
     end while
     body: usize = child(w, decl, 1)
-    if w.store.items[body - 1].kind <> syntax.k_struct_body then
+    shape: usize = w.store.items[body - 1].kind
+    if shape <> syntax.k_struct_body and shape <> syntax.k_distinct_body then
         id = try substitute(w, env, body)
+        kind: usize = w.rows[id].kind
+        if kind == callable or kind == slice or kind == erased_type then
+            try report(w, 304, key, 0, false, false)
+            id = 0
+        end if
         return
     end if
     i = w.count[nodes] + 1
@@ -292,19 +334,60 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
     if w.count[registered] <> 0 then
         try type_constraints(w, r, key)
     end if
+    try substitute_fields(w, env, body, r.fields)
+    --  A variant has no shared layout on the generic declaration.
+    --  Compute the tag and payload area in this application.
     i = 1
+    while i <= w.store.items[body - 1].slots and w.store.items[child(w, body, i) - 1].kind <> syntax.k_variant_part do
+        inc i
+    end while
+    if r.policy == 2 or i <= w.store.items[body - 1].slots then
+        try measure(w, id, key, 0)
+    end if
+end applied_type
+
+substitute_fields: (w: table, env: instance, body: usize, fields: usize) -> none ! syntax.no_room | unsupported =
+    mut i: usize = 1
     while i <= w.store.items[body - 1].slots do
         field: usize = child(w, body, i)
         mut c: cell = zeroed
         c.formal = field
-        c.id = try stable(w, try substitute(w, env, child(w, field, 1)))
+        if w.store.items[field - 1].kind == syntax.k_variant_part then
+            c.id = try substitute_variant(w, env, body, field)
+        elsif w.store.items[body - 1].kind == syntax.k_distinct_body then
+            c.id = try stable(w, try substitute(w, env, field))
+        else
+            c.id = try stable(w, try substitute(w, env, child(w, field, 1)))
+        end if
+        w.cells[fields + i - 1] = c
+        inc i
+    end while
+end substitute_fields
+
+--  Each application owns its payload types. Case labels still refer
+--  to the declarations in the shared syntax tree.
+substitute_variant: (w: table, env: instance, body: usize, field: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    mut r: row = zeroed
+    r.kind = variant_kind
+    r.destination = field
+    r.members = w.store.items[field - 1].slots
+    r.fields = try reserve(w, r.members)
+    mut i: usize = 1
+    while i <= r.members do
+        part: usize = child(w, field, i)
+        mut payload: row = zeroed
+        payload.element = part
+        payload.owner = body
+        payload.fields = try reserve(w, w.store.items[part - 1].slots)
+        try substitute_fields(w, env, part, payload.fields)
+        mut c: cell = zeroed
+        c.formal = part
+        c.id = try persist(w, payload)
         w.cells[r.fields + i - 1] = c
         inc i
     end while
-    if r.policy == 2 then
-        try measure(w, id, key, 0)
-    end if
-end applied_type
+    id = try persist(w, r)
+end substitute_variant
 
 public field_type: (w: table, base: usize, field: usize) -> (id: usize) =
     id = w.rows[field].identity
@@ -320,6 +403,14 @@ public field_type: (w: table, base: usize, field: usize) -> (id: usize) =
         inc i
     end while
 end field_type
+
+public field_offset: (w: table, shape: row, position: usize) -> (offset: u64) =
+    if shape.fields == 0 then
+        offset = w.rows[child(w, shape.element, position)].offset
+    else
+        offset = w.cells[shape.fields + position - 1].amount
+    end if
+end field_offset
 
 atom_at: (w: table, id: usize, n: usize) -> (index: usize) =
     r: row = w.rows[id]
@@ -423,7 +514,7 @@ same_signature: (w: table, left: usize, right: usize) -> (ok: bool) =
     mut p: usize = runtime_part(w, a, i)
     mut q: usize = runtime_part(w, b, i)
     while p <> 0 and q <> 0 do
-        return when w.store.items[p - 1].convention <> w.store.items[q - 1].convention or w.store.items[p - 1].escapes <> w.store.items[q - 1].escapes or not agrees(w, signature_part(w, left, p), signature_part(w, right, q))
+        return when w.store.items[p - 1].site <> w.store.items[q - 1].site or w.store.items[p - 1].convention <> w.store.items[q - 1].convention or w.store.items[p - 1].escapes <> w.store.items[q - 1].escapes or not agrees(w, signature_part(w, left, p), signature_part(w, right, q))
         return when w.store.items[p - 1].slots <> w.store.items[q - 1].slots
         if w.store.items[p - 1].slots > 1 then
             return when w.meanings[child(w, p, 2) - 1].parameter <> w.meanings[child(w, q, 2) - 1].parameter

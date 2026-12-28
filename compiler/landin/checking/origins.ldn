@@ -10,8 +10,25 @@ carries: (w: table, id: usize, writable: bool, depth: usize) -> (yes: bool) =
         yes = not writable or r.writable <> 0 or carries(w, r.element, true, depth + 1)
     elsif r.kind == fixed_array then
         yes = carries(w, r.element, writable, depth + 1)
+    elsif r.kind == variant_kind then
+        yes = false
+        mut i: usize = 1
+        while i <= r.members do
+            case_key: usize = variant_case_node(w, id, i)
+            shape: usize = variant_payload(w, id, i)
+            mut j: usize = 1
+            while j <= w.store.items[case_key - 1].slots do
+                field: usize = child(w, case_key, j)
+                if carries(w, field_type(w, shape, field), writable, depth + 1) then
+                    yes = true
+                    return
+                end if
+                inc j
+            end while
+            inc i
+        end while
     elsif r.kind == nominal and w.store.items[r.element - 1].kind == syntax.k_distinct_body then
-        yes = carries(w, w.rows[child(w, r.element, 1)].identity, writable, depth + 1)
+        yes = carries(w, distinct_part(w, id), writable, depth + 1)
     elsif r.kind == nominal and (w.store.items[r.element - 1].kind == syntax.k_struct_body or multiple_results(w, id)) then
         mut i: usize = 1
         while i <= target_result_count(w, r) do
@@ -43,9 +60,11 @@ backing: (w: table, part: usize, refs: usize) -> (set: usize) ! syntax.no_room =
         end if
         return
     end if
-    --  A payload name is an alias. Its backing was captured on
-    --  entry to this arm, before any subsequent writes.
-    return when w.store.items[root - 1].kind == syntax.k_match_binding and refs <> 0
+    --  Alias backing is captured at entry, separately from any
+    --  reference value subsequently read from the same storage.
+    if refs <> 0 and (w.store.items[root - 1].kind == syntax.k_match_binding or traversal_alias(w, root)) then
+        return
+    end if
     mut tag: usize = frame_ref
     if module_place(w, root) and w.store.items[root - 1].thread == 0 then
         tag = external_ref
@@ -56,13 +75,22 @@ backing: (w: table, part: usize, refs: usize) -> (set: usize) ! syntax.no_room =
     set = try push_fact(w, set, loan_ref, 0, part, 0)
 end backing
 
+--  Payload loans keep a known backing root in the slot normally
+--  used for the write site of an ordinary origin fact.
+reference_site: (f: fact) -> (site: usize) =
+    site = 0
+    if f.tag == payload_ref or f.tag == payload_read or f.tag == alias_storage then
+        site = f.site
+    end if
+end reference_site
+
 origins: (w: table, state: usize, root: usize) -> (set: usize) ! syntax.no_room =
     set = 0
     mut i: usize = state
     while i > 1 do
         f: fact = w.facts[i]
-        if f.tag >= frame_ref and f.place == root then
-            set = try push_field(w, set, f.tag, 0, f.source, 0, f.field)
+        if f.tag >= frame_ref and f.tag <= payload_read and f.place == root then
+            set = try push_field(w, set, f.tag, 0, f.source, reference_site(f), f.field)
         end if
         i = f.next
     end while
@@ -77,7 +105,7 @@ result_origins: (w: table, refs: usize, name: usize) -> (set: usize) ! syntax.no
     while i > 1 do
         f: fact = w.facts[i]
         if f.field == 0 or f.field == name then
-            set = try push_fact(w, set, f.tag, 0, f.source, 0)
+            set = try push_fact(w, set, f.tag, 0, f.source, reference_site(f))
         end if
         i = f.next
     end while
@@ -90,8 +118,8 @@ held_origins: (w: table, refs: usize, state: usize) -> (set: usize) ! syntax.no_
         f: fact = w.facts[i]
         if f.tag == formal_ref or f.tag == held_ref then
             set = try push_fact(w, set, held_ref, 0, f.source, 0)
-        elsif f.tag == external_ref then
-            set = try push_fact(w, set, external_ref, 0, f.source, 0)
+        elsif f.tag == external_ref or f.tag == readonly_external_ref then
+            set = try push_fact(w, set, f.tag, 0, f.source, 0)
         elsif f.tag == frame_ref then
             set = try merge_facts(w, set, try origins(w, state, f.source))
         end if
@@ -99,12 +127,61 @@ held_origins: (w: table, refs: usize, state: usize) -> (set: usize) ! syntax.no_
     end while
 end held_origins
 
+traversal_alias: (w: table, root: usize) -> (yes: bool) =
+    yes = false
+    d: usize = w.meanings[root - 1].declared
+    return when d == 0
+    loop_key: usize = w.declarations[d - 1].traversal
+    return when loop_key == 0 or root <> child(w, loop_key, 3) or child(w, loop_key, 2) <> 0
+    source: row = w.rows[w.rows[child(w, loop_key, 1)].typed]
+    yes = source.kind == fixed_array or (source.kind == slice and source.view == 0)
+end traversal_alias
+
+alias_backing: (w: table, state: usize, root: usize) -> (refs: usize) ! syntax.no_room =
+    refs = 0
+    mut i: usize = state
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag == alias_storage and f.place == root then
+            refs = try push_fact(w, refs, f.field, 0, f.source, reference_site(f))
+        end if
+        i = f.next
+    end while
+end alias_backing
+
+bind_alias: (w: table, state: usize, root: usize, refs: usize, storage: usize) -> (set: usize) ! syntax.no_room =
+    set = try write_place(w, state, root, refs, root, false)
+    mut i: usize = storage
+    while i > 1 do
+        f: fact = w.facts[i]
+        set = try push_field(w, set, alias_storage, root, f.source, reference_site(f), f.tag)
+        i = f.next
+    end while
+end bind_alias
+
+note_assignment: (w: table, state: usize, part: usize) -> (set: usize) ! syntax.no_room =
+    set = state
+    return when state == 0 or place_root(w, part) == 0
+    --  Only a known path can discharge an assignment obligation.
+    --  Promote an array whose every element was written. Nested
+    --  records still need an explicit assignment of the child.
+    parent_path: usize = path_parent(w, part)
+    if assignment_subject(w, part) == part and sink_path(w, part) then
+        set = try push_fact(w, set, assigned_path, part, 0, 0)
+        mut parent: usize = parent_path
+        while parent <> 0 and w.rows[w.rows[parent].typed].kind == fixed_array and initialized(w, set, parent, w.rows[parent].typed) do
+            set = try push_fact(w, set, assigned_path, parent, 0, 0)
+            parent = path_parent(w, parent)
+        end while
+    end if
+end note_assignment
+
 --  Overwriting the whole descriptor ends its old loans. Field
 --  writes and stores through an alias can only add possible origins.
 write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, alias: bool) -> (set: usize) ! syntax.no_room =
     root: usize = place_root(w, part)
     set = state
-    return when state == 0 or root == 0
+    return when state == 0 or (root == 0 and alias)
     whole: bool = not alias and path_parent(w, part) == 0
     mut i: usize = state
     set = 1
@@ -119,24 +196,16 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
         if keep then
             --  A partial write loses the original split into results.
             mut field: usize = f.field
-            if f.place == root then
+            if root <> 0 and f.place == root and f.tag <> alias_storage then
                 field = 0
             end if
             set = try push_field(w, set, f.tag, f.place, f.source, f.site, field)
         end if
         i = f.next
     end while
-    --  Only a known path can discharge an assignment obligation.
-    --  Promote an array whose every element was written. Nested
-    --  records still need an explicit assignment of the child.
-    parent_path: usize = path_parent(w, part)
-    if not alias and assignment_subject(w, part) == part and sink_path(w, part) then
-        set = try push_fact(w, set, assigned_path, part, 0, 0)
-        mut parent: usize = parent_path
-        while parent <> 0 and w.rows[w.rows[parent].typed].kind == fixed_array and initialized(w, set, parent, w.rows[parent].typed) do
-            set = try push_fact(w, set, assigned_path, parent, 0, 0)
-            parent = path_parent(w, parent)
-        end while
+    return when root == 0
+    if not alias then
+        set = try note_assignment(w, set, part)
     end if
     i = refs
     while i > 1 do
@@ -145,7 +214,11 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
         if whole and multiple_results(w, w.rows[root].identity) then
             field = f.field
         end if
-        set = try push_field(w, set, f.tag, root, f.source, site, field)
+        mut written: usize = site
+        if f.tag == payload_ref or f.tag == payload_read then
+            written = f.site
+        end if
+        set = try push_field(w, set, f.tag, root, f.source, written, field)
         i = f.next
     end while
 end write_place
@@ -186,27 +259,130 @@ retention: (w: table, e: edge, refs: usize, dest: usize, site: usize, formal: us
     end while
 end retention
 
+--  A frame source must be in the holder's scope or an enclosing
+--  scope, and must already exist when the holder is declared.
+frame_outlives: (w: table, source: usize, holder: usize) -> (yes: bool) =
+    yes = false
+    a: usize = w.meanings[source - 1].declared
+    b: usize = w.meanings[holder - 1].declared
+    return when a == 0 or b == 0 or a > b
+    return when w.store.items[source - 1].kind == syntax.k_match_binding
+    scope: usize = w.declarations[a - 1].inside
+    yes = scope == w.declarations[b - 1].inside
+    return when yes
+    t: syntax.tree = w.store.trees[w.rows[holder].source - 1]
+    mut parent: usize = holder - t.start
+    while parent <> 0 do
+        parent = syntax.enclosing(w.store, t, parent) else 0
+        if parent <> 0 and w.meanings[t.start + parent - 1].opened == scope then
+            yes = true
+            return
+        end if
+    end while
+end frame_outlives
+
+--  Process each possible holder. Writing into one local does not
+--  discharge a retention obligation for another possible destination.
+retain_into: (w: table, e: edge, arg: fact, holders: usize) -> (state: usize) ! syntax.no_room =
+    state = e.state
+    mut i: usize = holders
+    mut known: bool = false
+    while i > 1 do
+        holder: fact = w.facts[i]
+        if holder.tag == frame_ref then
+            known = true
+            mut j: usize = arg.source
+            while j > 1 do
+                source: fact = w.facts[j]
+                if source.tag == frame_ref and e.quiet == 0 and not frame_outlives(w, source.source, holder.source) then
+                    cause: usize = escape_cause(w, source.source, arg.tag, holder.source)
+                    try flow_report(w, 314, arg.place, cause, false)
+                end if
+                j = source.next
+            end while
+            state = try write_place(w, state, holder.source, arg.source, arg.place, true)
+        elsif holder.tag == formal_ref or holder.tag == held_ref then
+            known = true
+            try retention(w, e, arg.source, holder.source, arg.place, arg.tag)
+        elsif holder.tag == external_ref or holder.tag == readonly_external_ref or holder.tag == raw_ref then
+            known = true
+            try retention(w, e, arg.source, 0, arg.place, arg.tag)
+        elsif holder.tag == absent_ref or holder.tag == invalid_ref then
+            known = true
+        end if
+        i = holder.next
+    end while
+    if not known then
+        try retention(w, e, arg.source, 0, arg.place, arg.tag)
+    end if
+end retain_into
+
 store_value: (w: table, e: edge, part: usize, site: usize, dest: usize) -> (state: usize) ! syntax.no_room =
     root: usize = place_root(w, part)
     state = e.state
     if root <> 0 then
+        if traversal_alias(w, root) or w.store.items[root - 1].kind == syntax.k_match_binding then
+            mut i: usize = dest
+            while i > 1 do
+                f: fact = w.facts[i]
+                if f.tag == formal_ref or f.tag == external_ref or f.tag == held_ref then
+                    try retention(w, e, e.value, f.source, site, 0)
+                end if
+                i = f.next
+            end while
+            state = try write_place(w, state, part, e.value, site, true)
+            if w.rows[root].owner <> 0 and e.value > 1 then
+                state = try update_payload_origins(w, state, part, root, e.value, site, dest)
+            end if
+            return
+        end if
         if module_place(w, root) or (w.store.items[root - 1].kind == syntax.k_parameter and w.store.items[root - 1].convention == 1) then
             try retention(w, e, e.value, root, site, 0)
         end if
         state = try write_place(w, state, part, e.value, site, false)
         return
     end if
+    --  Restore a literal slice element tracked during sink recovery.
+    --  Its effect on the backing storage still follows the references.
+    if indexed_path(w, part, false) and consumed(w, state, part) <> 0 then
+        state = try write_place(w, state, part, 0, site, false)
+    end if
     mut i: usize = dest
     while i > 1 do
         f: fact = w.facts[i]
         if f.tag == frame_ref then
             state = try write_place(w, state, f.source, e.value, site, true)
-        elsif f.tag <> loan_ref then
+        elsif f.tag <> loan_ref and f.tag <> payload_ref and f.tag <> payload_read then
             try retention(w, e, e.value, f.source, site, 0)
         end if
         i = f.next
     end while
 end store_value
+
+--  Another binding of the same storage observes this store. Add the
+--  possible origins only to bindings whose selected paths overlap.
+update_payload_origins: (w: table, before: usize, part: usize, root: usize, refs: usize, site: usize, dest: usize) -> (state: usize) ! syntax.no_room =
+    state = before
+    anchor: usize = frame_backing(w, dest)
+    --  A later match reads the enclosing value's origin summary.
+    --  Preserve the fields that were not overwritten.
+    if anchor <> 0 and anchor <> root then
+        state = try write_place(w, state, anchor, refs, site, true)
+    end if
+    mut i: usize = before
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag == alias_storage and f.field == payload_ref and f.place <> root and (anchor == 0 or f.site == 0 or anchor == f.site) then
+            binding: row = w.rows[f.place]
+            if w.store.items[f.place - 1].kind == syntax.k_match_binding and binding.owner <> 0 and f.source == payload_variant(w, f.place) and carries(w, binding.identity, false, 0) then
+                if covers_payload(w, part, f.place, dest) or covers_payload(w, f.place, part, 0) then
+                    state = try write_place(w, state, f.place, refs, site, true)
+                end if
+            end if
+        end if
+        i = f.next
+    end while
+end update_payload_origins
 
 source_clause: (w: table, result: usize, param: usize) -> (source: usize) =
     mut i: usize = 2
@@ -226,39 +402,50 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
     return when e.quiet <> 0 or not carries(w, id, false, 0)
     mut i: usize = e.state
     mut independent: bool = false
+    mut writable_independent: bool = false
     mut known: bool = false
     mut absent: bool = false
     mut raw: bool = false
-    mut invalid: bool = false
+    mut frame_site: usize = 0
+    mut frame_source: usize = 0
     while i > 1 do
         f: fact = w.facts[i]
         if f.place == result then
+            --  A failed lookup can join an otherwise known origin.
+            --  The result has no sound origin to diagnose on this exit.
+            return when f.tag == invalid_ref
             known = known or (f.tag >= frame_ref and f.tag <= external_ref)
-            known = known or f.tag == exposed_ref
+            known = known or f.tag == exposed_ref or f.tag == readonly_external_ref
             absent = absent or f.tag == absent_ref
             raw = raw or f.tag == raw_ref
-            invalid = invalid or f.tag == invalid_ref
             if f.tag == frame_ref then
-                mut at: usize = f.site
-                mut cause: usize = f.source
-                if w.store.items[cause - 1].kind == syntax.k_array_literal then
-                    cause = result
+                if frame_site == 0 or f.site < frame_site then
+                    frame_site = f.site
                 end if
-                body: usize = child(w, routine, 3)
-                if w.store.items[body - 1].kind == syntax.k_block and child(w, body, 1) == at then
-                    at = routine
+                if frame_source == 0 or f.source < frame_source then
+                    frame_source = f.source
                 end if
-                try report(w, 314, at, cause, false, false)
-                return
-            elsif f.tag == external_ref then
+            elsif f.tag == external_ref or f.tag == readonly_external_ref then
                 independent = true
+                writable_independent = writable_independent or f.tag == external_ref
             end if
         end if
         i = f.next
     end while
-    return when not known and (invalid or raw or (absent and w.rows[id].empty <> 0))
+    if frame_source <> 0 then
+        if w.store.items[frame_source - 1].kind == syntax.k_array_literal then
+            frame_source = result
+        end if
+        body: usize = child(w, routine, 3)
+        if w.store.items[body - 1].kind == syntax.k_block and child(w, body, 1) == frame_site then
+            frame_site = routine
+        end if
+        try report(w, 314, frame_site, frame_source, false, false)
+        return
+    end if
+    return when not known and (raw or (absent and w.rows[id].empty <> 0))
     mutable: bool = carries(w, id, true, 0)
-    mut bad: bool = independent and mutable and w.store.items[result - 1].slots > 1
+    mut bad: bool = writable_independent and mutable and w.store.items[result - 1].slots > 1
     mut pos: usize = 1
     mut param: usize = runtime_part(w, routine, pos)
     while param <> 0 and not bad do
@@ -295,7 +482,7 @@ projected: (w: table, refs: usize) -> (set: usize) ! syntax.no_room =
     while i > 1 do
         f: fact = w.facts[i]
         if f.tag <> formal_ref then
-            set = try push_fact(w, set, f.tag, 0, f.source, 0)
+            set = try push_fact(w, set, f.tag, 0, f.source, reference_site(f))
         end if
         i = f.next
     end while

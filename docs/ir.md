@@ -625,6 +625,16 @@ runtime traps such as a failed arithmetic check.
 
 ## Verification and optimization
 
+The experimental [Landin verifier](../compiler/landin/verifier/graph.ldn)
+checks the separate comparison reader's unit before it prints the
+unoptimized IR. It uses the checked program for types, signatures
+and instance substitutions. It validates the table ranges before
+following local references, checks operations and static images,
+and walks each routine from its entry to check reachability and
+initialization of local address slots. Its caller supplies two
+scratch arrays, each with one word per block in the largest routine.
+The following pipeline describes the Ada compiler used by `refine`.
+
 Verification runs in release builds as well as debug builds. It checks the
 unit lowering completes and the unit the optimization passes leave, before
 backend use. Where in between it runs depends on how `refine` was built

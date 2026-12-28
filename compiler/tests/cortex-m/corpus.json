@@ -7604,6 +7604,9 @@
     "runtime/wide-shifts-by-constants": {
       "mode": "execute"
     },
+    "runtime/wide-variant-payloads": {
+      "mode": "execute"
+    },
     "runtime/widened-operands-keep-their-homes": {
       "mode": "execute"
     },

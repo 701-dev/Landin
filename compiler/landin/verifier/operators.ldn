@@ -1,0 +1,451 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import core/text/scanning
+
+operation_integer: (kind: usize) -> (ok: bool) =
+    ok = (kind >= 6 and kind <= 9) or (kind >= 11 and kind <= 14) or kind == 16 or kind == 17
+end operation_integer
+
+operation_signed: (kind: usize) -> (ok: bool) =
+    ok = (kind >= 11 and kind <= 14) or kind == 17
+end operation_signed
+
+operation_float: (kind: usize) -> (ok: bool) =
+    ok = kind == 18 or kind == 19
+end operation_float
+
+operation_numeric: (kind: usize) -> (ok: bool) =
+    ok = operation_integer(kind) or operation_float(kind)
+end operation_numeric
+
+operation_width: (kind: usize, bits: usize) -> (width: usize) =
+    width = 0
+    if kind >= 6 and kind <= 9 then
+        width = usize(8) << (kind - 6)
+    elsif kind >= 11 and kind <= 14 then
+        width = usize(8) << (kind - 11)
+    elsif kind == 16 or kind == 17 then
+        width = bits
+    elsif kind == 18 then
+        width = 32
+    elsif kind == 19 then
+        width = 64
+    end if
+end operation_width
+
+operation_literal: (w: checking.table, v: lowering.instruction) -> (ok: bool) =
+    ok = false
+    return when v.count <> 0
+    if v.op == 0 then
+        width: usize = operation_width(v.kind, w.target.bits)
+        return when width == 0 or v.extra > 1
+        if operation_signed(v.kind) then
+            edge: u128 = u128(1) << u128(width - 1)
+            ok = v.payload < edge or (v.extra == 1 and v.payload == edge)
+        else
+            ok = v.extra == 0 and v.payload < (u128(1) << u128(width))
+        end if
+    elsif v.op == 1 then
+        ok = v.kind == 20 and v.payload <= 1 and v.extra == 0
+    else
+        return when v.kind <> 8 or v.payload == 0 or v.payload > u128(lenof w.declarations) or v.extra <> 0
+        --  Atom sets are erased to u32 in this representation.
+        ok = w.declarations[usize(v.payload) - 1].sort == 1
+    end if
+end operation_literal
+
+operation_shape: (w: checking.table, shape: usize) -> (ok: bool) =
+    ok = false
+    return when shape == 0 or shape >= lenof w.rows
+    kind: usize = w.rows[shape].kind
+    ok = operation_numeric(kind) or kind == 10 or kind == 15 or (kind >= 20 and kind <= checking.variant_kind)
+end operation_shape
+
+operation_words: (t: lowering.table, r: lowering.item, v: lowering.instruction) -> (ok: bool) =
+    ok = false
+    mut index: usize = 0
+    while index < v.count do
+        return when operand_kind(t, r, v, index) <> 16
+        inc index
+    end while
+    ok = true
+end operation_words
+
+operation_address: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction) -> (ok: bool) =
+    ok = false
+    return when v.kind <> 16 or not operation_shape(w, v.shape)
+    if v.op == 7 then
+        ok = v.count == 4 and v.payload <= 1 and operation_words(t, r, v)
+    elsif v.op == 8 then
+        ok = v.count == 0 and v.payload == 0
+    else
+        ok = v.count == 1 and w.rows[v.shape].kind == checking.pointer and operation_words(t, r, v)
+    end if
+end operation_address
+
+operation_convert: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction) -> (ok: bool) =
+    ok = false
+    return when v.count <> 1
+    input: usize = operand_kind(t, r, v, 0)
+    if v.op == 9 then
+        if v.loose <> 0 then
+            return when not operation_integer(input) or not operation_integer(v.kind)
+        end if
+        ok = (operation_numeric(v.kind) and (operation_numeric(input) or input == 20)) or (v.kind == 20 and operation_numeric(input))
+    elsif v.op == 10 then
+        ok = (input == 8 and v.kind == 18) or (input == 18 and v.kind == 8)
+        ok = ok or (input == 9 and v.kind == 19) or (input == 19 and v.kind == 9)
+    else
+        return when not operation_integer(input) or input <> v.kind or v.payload > v.upper
+        return when v.shape <> 0 and not operation_shape(w, v.shape)
+        if v.shape <> 0 then
+            return when w.rows[v.shape].kind <> checking.pointer or input <> 16
+        end if
+        mut width: usize = operation_width(input, w.target.bits)
+        if operation_signed(input) then
+            dec width
+        end if
+        --  Bounds are unsigned magnitudes in the port's instruction.
+        ok = v.upper < (u128(1) << u128(width))
+    end if
+end operation_convert
+
+operation_order: (op: usize, success: usize, failure: usize) -> (ok: bool) =
+    ok = false
+    return when success > 5 or failure > 5
+    if op == 5 then
+        return when success == 0
+        ok = failure == 1 or (failure == 2 and (success == 2 or success >= 4)) or (failure == 5 and success == 5)
+    elsif failure <> 0 then
+        return
+    elsif op == 1 then
+        ok = success == 1 or success == 2 or success == 5
+    elsif op == 2 then
+        ok = success == 1 or success == 3 or success == 5
+    elsif op == 3 or op == 4 then
+        ok = success <> 0
+    elsif op == 9 then
+        ok = success >= 2
+    else
+        ok = success == 0
+    end if
+end operation_order
+
+operation_memory: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction) -> (ok: bool) =
+    ok = false
+    return when v.payload == 0 or v.payload > 13
+    op: usize = usize(v.payload)
+    counts: [13]usize = [1, 2, 2, 2, 3, 1, 2, 0, 0, 0, 0, 4, 2]
+    count: usize = counts[op - 1]
+    return when v.count <> count
+    scalar: usize = v.extra % 256
+    success: usize = (v.extra / 256) % 256
+    failure: usize = v.extra / 65536
+    return when not operation_order(op, success, failure)
+    if op >= 12 then
+        return when scalar <> 16
+    elsif count == 0 then
+        return when scalar <> 6
+    else
+        return when scalar < 6 or scalar > 9
+        return when w.target.riscv <> 0 and (scalar == 9 or (op >= 3 and op <= 5))
+    end if
+    mut result: usize = 1
+    if op == 1 or (op >= 3 and op <= 6) or op == 12 then
+        result = scalar
+    end if
+    return when v.kind <> result
+    mut index: usize = 0
+    while index < count do
+        mut held: usize = scalar
+        if index == 0 then
+            held = 16
+        end if
+        return when operand_kind(t, r, v, index) <> held
+        inc index
+    end while
+    ok = true
+end operation_memory
+
+operation_measure: (w: checking.table, t: lowering.table, v: lowering.instruction) -> (ok: bool) =
+    ok = false
+    return when v.count <> 0 or v.kind <> 16
+    if v.shape == 0 then
+        --  A slice or erased pair measures its usize components.
+        ok = v.op <> 32 and v.payload == 16 and v.path == 0
+        return
+    end if
+    return when not operation_shape(w, v.shape)
+    kind: usize = w.rows[v.shape].kind
+    mut carrier: usize = lowering.sh_carrier(kind)
+    if kind == 10 or kind == 15 then
+        carrier = 9
+    end if
+    return when v.payload <> u128(carrier)
+    if v.op <> 32 then
+        ok = v.path == 0
+        return
+    end if
+    return when kind <> checking.nominal or v.path == 0
+    --  The unit walker has already checked that path links decrease.
+    --  Walk the persisted path from its root, following checked fields.
+    mut root: usize = 0
+    mut shape: usize = v.shape
+    while root <> v.path do
+        mut next_step: usize = v.path
+        while t.paths[next_step - 1].previous <> root do
+            next_step = t.paths[next_step - 1].previous
+        end while
+        step: lowering.sh_step = t.paths[next_step - 1]
+        holder: checking.row = w.rows[shape]
+        return when step.variant <> 0 or holder.kind <> checking.nominal
+        return when holder.element == 0 or holder.element > lenof w.store.items
+        return when step.field == 0 or step.field > checking.target_result_count(w, holder)
+        field: usize = checking.target_result_part(w, holder, step.field)
+        return when field == 0 or field >= lenof w.rows
+        shape = w.rows[field].identity
+        if holder.fields <> 0 then
+            return when holder.fields >= lenof w.cells or step.field > lenof w.cells - holder.fields
+            cell: checking.cell = w.cells[holder.fields + step.field - 1]
+            return when cell.formal <> field
+            shape = cell.id
+        end if
+        return when not operation_shape(w, shape)
+        root = next_step
+    end while
+    ok = true
+end operation_measure
+
+operation_unary: (t: lowering.table, r: lowering.item, v: lowering.instruction) -> (ok: bool) =
+    ok = false
+    return when v.count <> 1
+    input: usize = operand_kind(t, r, v, 0)
+    if v.op == 37 then
+        ok = (input == 7 and v.kind == 18) or (operation_float(input) and v.kind == 7)
+        return
+    end if
+    return when input <> v.kind
+    if v.op == 33 then
+        ok = operation_numeric(input)
+    elsif v.op == 34 then
+        ok = operation_integer(input)
+    elsif v.op == 35 then
+        ok = input == 20
+    else
+        ok = operation_float(input)
+    end if
+end operation_unary
+
+operation_binary: (t: lowering.table, r: lowering.item, v: lowering.instruction) -> (ok: bool) =
+    ok = false
+    return when v.count <> 2
+    left: lowering.instruction = operand(t, r, v, 0)
+    right: lowering.instruction = operand(t, r, v, 1)
+    return when left.kind <> right.kind
+    op: usize = v.op
+    kind: usize = left.kind
+    if op >= 53 then
+        ok = v.kind == 20 and (operation_numeric(kind) or kind == 20)
+        return
+    end if
+    return when v.kind <> kind
+    if op == 38 or op == 39 or op == 42 or op == 43 then
+        ok = operation_numeric(kind)
+    elsif op == 51 then
+        ok = operation_integer(kind) and not operation_signed(kind) and right.op == 0 and right.extra == 0
+    elsif op == 52 then
+        ok = kind == 8 or kind == 9
+    else
+        ok = operation_integer(kind)
+    end if
+end operation_binary
+
+operation_assembly: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction) -> (ok: bool) =
+    ok = false
+    names: usize = scanning.count(w.names)
+    return when v.kind <> 1 or v.payload == 0 or v.payload > u128(names)
+    stop: usize = t.used[25]
+    return when stop > lenof t.assembly_parts or v.extra > stop
+    return when v.assembly_count > stop - v.extra or v.assembly_count > 256
+    mut index: usize = 0
+    mut input: usize = 0
+    while index < v.assembly_count do
+        part: lowering.ops_operand = t.assembly_parts[v.extra + index]
+        return when part.direction > 3 or part.name > names or part.register > names
+        if part.direction == 3 then
+            return when part.name <> 0 or part.kind <> 1 or part.register == 0
+        else
+            return when part.name == 0 or not operation_numeric(part.kind)
+            if operation_integer(part.kind) then
+                return when operation_width(part.kind, w.target.bits) > w.target.bits
+            end if
+        end if
+        if part.direction == 1 or part.direction == 2 then
+            return when part.output == 0 or part.output > r.slots or part.output <= r.parameters
+            cell: lowering.slot = t.slots[r.slot_base + part.output - 1]
+            return when cell.kind <> part.kind or cell.address <> 0 or cell.signature <> 0 or cell.vector <> 0
+        else
+            return when part.output <> 0
+        end if
+        if part.direction == 0 or part.direction == 2 then
+            return when input >= v.count
+            return when operand_kind(t, r, v, input) <> part.kind
+            inc input
+        end if
+        mut earlier: usize = 0
+        while earlier < index do
+            other: lowering.ops_operand = t.assembly_parts[v.extra + earlier]
+            return when part.name <> 0 and part.name == other.name
+            return when part.register <> 0 and part.register == other.register
+            return when part.output <> 0 and part.output == other.output
+            inc earlier
+        end while
+        inc index
+    end while
+    ok = input == v.count
+end operation_assembly
+
+operation_same_vector: (v: lowering.instruction, other: lowering.instruction) -> (ok: bool) =
+    ok = other.kind == checking.fixed_array and other.lanes == v.lanes and other.lane_type == v.lane_type
+end operation_same_vector
+
+operation_vector: (t: lowering.table, r: lowering.item, v: lowering.instruction) -> (ok: bool) =
+    ok = false
+    lane: usize = v.lane_type
+    return when lane == 16 or lane == 17 or v.lanes < 2 or v.lanes > 32
+    width: usize = operation_width(lane, 0) / 8
+    return when v.lanes * width <> 16 and v.lanes * width <> 32
+    op: usize = v.op
+    defines: bool = op == 14 or op == 69 or op == 70 or op == 72
+    return when defines <> (v.kind == checking.fixed_array)
+    if op == 14 or op == 15 then
+        if op == 14 then
+            ok = v.count == 1 and operand_kind(t, r, v, 0) == 16
+        else
+            ok = v.count == 2 and v.kind == 1 and operand_kind(t, r, v, 0) == 16 and operation_same_vector(v, operand(t, r, v, 1))
+        end if
+    elsif op == 69 then
+        ok = v.count == 1 and operand_kind(t, r, v, 0) == lane
+    elsif op == 70 then
+        inner: usize = v.lane_op
+        mut arity: usize = 2
+        if inner == 33 or inner == 34 then
+            arity = 1
+        elsif inner == 74 then
+            arity = 3
+        end if
+        return when v.count <> arity or not operation_same_vector(v, operand(t, r, v, 0))
+        if inner == 46 or inner == 47 then
+            ok = operation_integer(lane) and not operation_signed(lane) and operand_kind(t, r, v, 1) == lane
+            return
+        end if
+        if operation_float(lane) then
+            return when inner <> 33 and inner <> 38 and inner <> 39 and inner <> 42 and inner <> 43 and inner <> 74
+        else
+            return when inner <> 34 and inner <> 41 and inner <> 44 and inner <> 45 and inner <> 48 and inner <> 49 and inner <> 50 and inner <> 53
+        end if
+        mut index: usize = 1
+        while index < arity do
+            return when not operation_same_vector(v, operand(t, r, v, index))
+            inc index
+        end while
+        ok = true
+    elsif op == 71 then
+        ok = v.count == 1 and v.kind == lane and v.payload < u128(v.lanes) and operation_same_vector(v, operand(t, r, v, 0))
+    elsif op == 72 then
+        ok = v.count == 2 and v.payload < u128(v.lanes) and operation_same_vector(v, operand(t, r, v, 0)) and operand_kind(t, r, v, 1) == lane
+    elsif op == 73 then
+        ok = v.count == 1 and v.kind == 20 and operation_integer(lane) and operation_same_vector(v, operand(t, r, v, 0))
+    end if
+end operation_vector
+
+operation_indirect: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction) -> (ok: bool) =
+    ok = false
+    mut kind: usize = v.kind
+    if v.op == 14 then
+        return when v.count <> 1
+    else
+        return when v.count <> 2 or v.kind <> 1
+        kind = operand_kind(t, r, v, 1)
+    end if
+    address: lowering.instruction = operand(t, r, v, 0)
+    return when address.kind <> 16
+    if v.lanes <> 0 then
+        return when not operation_vector(t, r, v)
+    else
+        return when not operation_numeric(kind) and kind <> 20
+    end if
+    if v.payload <> 0 then
+        --  A nonzero payload witnesses the address slot that was loaded.
+        return when v.payload > u128(r.slots) or address.op <> lowering.load or address.payload <> v.payload
+        cell: lowering.slot = t.slots[r.slot_base + usize(v.payload) - 1]
+        return when cell.address == 0
+        --  The only descriptor-free address is a saved u64 limb.
+        --  Its defining store checks the projected storage part.
+        if cell.shape == 0 then
+            ok = v.op == 15 and kind == 9 and v.lanes == 0
+            return
+        end if
+        return when not operation_shape(w, cell.shape)
+        sh: checking.row = w.rows[cell.shape]
+        if v.lanes == 0 then
+            return when lowering.sh_carrier(sh.kind) <> kind
+        else
+            return when sh.kind <> checking.fixed_array or sh.bits <> 0 or sh.length <> u64(v.lanes)
+            return when not operation_shape(w, sh.element) or w.rows[sh.element].kind <> v.lane_type
+        end if
+    end if
+    ok = true
+end operation_indirect
+
+operation_ternary: (t: lowering.table, r: lowering.item, v: lowering.instruction) -> (ok: bool) =
+    ok = false
+    return when v.count <> 3
+    if v.op == 74 then
+        ok = operation_float(v.kind) and operand_kind(t, r, v, 0) == v.kind
+    else
+        return when r.datum <> 0
+        ok = (operation_numeric(v.kind) or v.kind == 20) and operand_kind(t, r, v, 0) == 20
+    end if
+    ok = ok and operand_kind(t, r, v, 1) == v.kind and operand_kind(t, r, v, 2) == v.kind
+end operation_ternary
+
+--  Only the listed opcodes are dispatched here. id is local and one-based.
+operation: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction, id: usize) -> (ok: bool) =
+    ok = false
+    return when id == 0 or id > r.values
+    op: usize = v.op
+    return when v.loose > 1 or (v.loose <> 0 and r.datum <> 0)
+    if v.loose <> 0 and op <> 7 and op <> 9 then
+        return when not operation_integer(v.kind) or (op <> 33 and op <> 38 and op <> 42 and op <> 43)
+    end if
+    if v.lanes == 0 then
+        return when v.lane_type <> 0 or v.lane_op <> 0
+    else
+        return when op <> 14 and op <> 15 and (op < 69 or op > 73)
+        return when op <> 70 and v.lane_op <> 0
+    end if
+    if op <= 2 then
+        ok = operation_literal(w, v)
+    elsif op == 7 or op == 8 or op == 12 then
+        ok = operation_address(w, t, r, v)
+    elsif op >= 9 and op <= 11 then
+        ok = operation_convert(w, t, r, v)
+    elsif op == 13 then
+        ok = operation_memory(w, t, r, v)
+    elsif op == 14 or op == 15 then
+        ok = operation_indirect(w, t, r, v)
+    elsif op >= 30 and op <= 32 then
+        ok = operation_measure(w, t, v)
+    elsif op >= 33 and op <= 37 then
+        ok = operation_unary(t, r, v)
+    elsif op >= 38 and op <= 58 then
+        ok = operation_binary(t, r, v)
+    elsif op == 68 then
+        ok = operation_assembly(w, t, r, v)
+    elsif op >= 69 and op <= 73 then
+        ok = operation_vector(t, r, v)
+    elsif op == 74 or op == 75 then
+        ok = operation_ternary(t, r, v)
+    end if
+end operation

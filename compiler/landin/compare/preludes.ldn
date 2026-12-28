@@ -181,7 +181,7 @@ parse_batch: (slots: []sources.record, data: []u8, lines: []usize, used: usize, 
             fail bad_input when parsed == 0
             inc files
         end while
-        try show_names(store, used, names, slots, data, header)
+        try show_names(store, used, names, slots, data, lines, header)
         return
     end if
     number(parser.nesting_limit)

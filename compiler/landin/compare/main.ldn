@@ -212,5 +212,12 @@ public main: () -> (code: i32) =
     return when ok <> 1
     scanned: i32 = retry() else 0
     return when scanned <> 1
-    code = batch() else 2
+    answer := batch() else (reason)
+        code = 2
+        if reason == syntax.no_room then
+            code = 4
+        end if
+        return
+    end
+    code = answer
 end main

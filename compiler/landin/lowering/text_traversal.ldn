@@ -1,0 +1,219 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+--  Retain the source once. The cursor counts code units and the index
+--  counts scalars. Only the copied scalar is visible as an item.
+text_loop_start: (b: builder, key: usize, scope: usize, low: usize, prior: traversal) -> (state: traversal) ! syntax.no_room | unsupported =
+    state = prior
+    mut parts: sh_pair = zeroed
+    if state.view == 3 then
+        parts.lo = try expression(b, low, scope)
+    else
+        parts = try sh_slice(b, low, scope)
+    end if
+    return when current(b) == 0
+    state.base = try allocate(b, key, 0, 16)
+    _ = try put(b, key, store, no_type, state.base, [parts.lo])
+    if state.view <> 3 then
+        state.bound = try allocate(b, key, 0, 16)
+        _ = try put(b, key, store, no_type, state.bound, [parts.hi])
+    end if
+    state.cursor = try allocate(b, key, 0, 16)
+    state.width = try allocate(b, key, 0, 16)
+    state.counter = state.index
+    state.index = 0
+    if state.counter == 0 then
+        state.counter = try allocate(b, key, 0, 16)
+    end if
+    try loop_zero(b, key, state.cursor)
+    try loop_zero(b, key, state.counter)
+end text_loop_start
+
+text_loop_unit: (b: builder, key: usize, state: traversal, relative: usize) -> (unit: usize) ! syntax.no_room | unsupported =
+    unit = try text_at(b, key, state.shape, state.base, state.bound, state.cursor, relative)
+end text_loop_unit
+
+text_loop_test: (b: builder, key: usize, state: traversal, stop: usize, run: usize) -> none ! syntax.no_room | unsupported =
+    if state.view == 3 then
+        byte: usize = try text_loop_unit(b, key, state, 0)
+        zero: usize = try put(b, key, number, 6, 0, [])
+        try choose(b, key, try put(b, key, equal, 20, 0, [byte, zero]), stop, run)
+    else
+        try text_done(b, key, state.cursor, state.bound, stop, run)
+    end if
+end text_loop_test
+
+text_loop_next: (b: builder, key: usize, state: traversal) -> none ! syntax.no_room | unsupported =
+    cursor: usize = try reload(b, key, state.cursor)
+    width: usize = try reload(b, key, state.width)
+    index: usize = try reload(b, key, state.counter)
+    after: usize = try put(b, key, add, 16, 0, [cursor, width])
+    _ = try put(b, key, store, no_type, state.cursor, [after])
+    one: usize = try put(b, key, number, 16, 1, [])
+    next: usize = try put(b, key, add, 16, 0, [index, one])
+    _ = try put(b, key, store, no_type, state.counter, [next])
+end text_loop_next
+
+--  Foreign text may be malformed. Test each continuation before fetching
+--  the next, so a truncated scalar never reads past the first NUL.
+text_loop_validate_c: (b: builder, key: usize, scope: usize, state: traversal) -> none ! syntax.no_room | unsupported =
+    byte: usize = try text_loop_unit(b, key, state, 0)
+    lead: usize = try allocate(b, key, 0, 6)
+    one: usize = try fresh(b, key, scope)
+    non_ascii: usize = try fresh(b, key, scope)
+    class_two: usize = try fresh(b, key, scope)
+    two: usize = try fresh(b, key, scope)
+    three: usize = try fresh(b, key, scope)
+    three_e0: usize = try fresh(b, key, scope)
+    three_not_e0: usize = try fresh(b, key, scope)
+    three_ed: usize = try fresh(b, key, scope)
+    three_normal: usize = try fresh(b, key, scope)
+    three_tail: usize = try fresh(b, key, scope)
+    three_third: usize = try fresh(b, key, scope)
+    four: usize = try fresh(b, key, scope)
+    four_f0: usize = try fresh(b, key, scope)
+    four_not_f0: usize = try fresh(b, key, scope)
+    four_f4: usize = try fresh(b, key, scope)
+    four_normal: usize = try fresh(b, key, scope)
+    four_tail: usize = try fresh(b, key, scope)
+    four_third: usize = try fresh(b, key, scope)
+    four_fourth: usize = try fresh(b, key, scope)
+    invalid: usize = try fresh(b, key, scope)
+    done: usize = try fresh(b, key, scope)
+    _ = try put(b, key, store, no_type, lead, [byte])
+    try text_test(b, key, lead, 6, 55, 128, one, non_ascii)
+    open(b, one)
+    _ = try put(b, key, jump, no_type, done, [])
+    open(b, non_ascii)
+    try text_test(b, key, lead, 6, 55, 194, invalid, class_two)
+    open(b, class_two)
+    try text_test(b, key, lead, 6, 55, 224, two, three)
+    open(b, two)
+    try text_continuation(b, key, scope, try text_loop_unit(b, key, state, 1), 128, 191, done, invalid)
+    open(b, three)
+    try text_test(b, key, lead, 6, 55, 240, three_not_e0, four)
+    open(b, three_not_e0)
+    try text_test(b, key, lead, 6, equal, 224, three_e0, three_tail)
+    open(b, three_e0)
+    try text_continuation(b, key, scope, try text_loop_unit(b, key, state, 1), 160, 191, three_third, invalid)
+    open(b, three_tail)
+    try text_test(b, key, lead, 6, equal, 237, three_ed, three_normal)
+    open(b, three_ed)
+    try text_continuation(b, key, scope, try text_loop_unit(b, key, state, 1), 128, 159, three_third, invalid)
+    open(b, three_normal)
+    try text_continuation(b, key, scope, try text_loop_unit(b, key, state, 1), 128, 191, three_third, invalid)
+    open(b, three_third)
+    try text_continuation(b, key, scope, try text_loop_unit(b, key, state, 2), 128, 191, done, invalid)
+    open(b, four)
+    try text_test(b, key, lead, 6, 56, 244, four_not_f0, invalid)
+    open(b, four_not_f0)
+    try text_test(b, key, lead, 6, equal, 240, four_f0, four_tail)
+    open(b, four_tail)
+    try text_test(b, key, lead, 6, equal, 244, four_f4, four_normal)
+    open(b, four_f0)
+    try text_continuation(b, key, scope, try text_loop_unit(b, key, state, 1), 144, 191, four_third, invalid)
+    open(b, four_f4)
+    try text_continuation(b, key, scope, try text_loop_unit(b, key, state, 1), 128, 143, four_third, invalid)
+    open(b, four_normal)
+    try text_continuation(b, key, scope, try text_loop_unit(b, key, state, 1), 128, 191, four_third, invalid)
+    open(b, four_third)
+    try text_continuation(b, key, scope, try text_loop_unit(b, key, state, 2), 128, 191, four_fourth, invalid)
+    open(b, four_fourth)
+    try text_continuation(b, key, scope, try text_loop_unit(b, key, state, 3), 128, 191, done, invalid)
+    open(b, invalid)
+    try text_invalid(b, key, done)
+    open(b, done)
+end text_loop_validate_c
+
+text_loop_part: (b: builder, key: usize, raw: usize, bias: usize, factor: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    value = try put(b, key, conversion, 8, 0, [raw])
+    if bias <> 0 then
+        delta: usize = try put(b, key, number, 8, bias, [])
+        value = try put(b, key, subtract, 8, 0, [value, delta])
+    end if
+    if factor <> 1 then
+        scale: usize = try put(b, key, number, 8, factor, [])
+        value = try put(b, key, multiply, 8, 0, [value, scale])
+    end if
+end text_loop_part
+
+text_loop_add: (b: builder, key: usize, a: usize, c: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    value = try put(b, key, add, 8, 0, [a, c])
+end text_loop_add
+
+text_loop_keep: (b: builder, key: usize, state: traversal, scalar: usize, width: usize, join: usize) -> none ! syntax.no_room | unsupported =
+    _ = try put(b, key, store, no_type, state.item, [scalar])
+    try text_store_width(b, key, state.width, width, join)
+end text_loop_keep
+
+text_loop_item16: (b: builder, key: usize, scope: usize, state: traversal) -> none ! syntax.no_room | unsupported =
+    lead: usize = try allocate(b, key, 0, 7)
+    high: usize = try fresh(b, key, scope)
+    pair: usize = try fresh(b, key, scope)
+    single: usize = try fresh(b, key, scope)
+    join: usize = try fresh(b, key, scope)
+    first: usize = try text_loop_unit(b, key, state, 0)
+    _ = try put(b, key, store, no_type, lead, [first])
+    try text_test(b, key, lead, 7, 55, 55296, single, high)
+    open(b, high)
+    try text_test(b, key, lead, 7, 55, 56320, pair, single)
+    open(b, single)
+    try text_loop_keep(b, key, state, try text_loop_part(b, key, try reload(b, key, lead), 0, 1), 1, join)
+    open(b, pair)
+    upper: usize = try text_loop_part(b, key, try reload(b, key, lead), 55296, 1)
+    lower: usize = try text_loop_part(b, key, try text_loop_unit(b, key, state, 1), 56320, 1)
+    offset: usize = try put(b, key, number, 8, 65536, [])
+    factor: usize = try put(b, key, number, 8, 1024, [])
+    scaled: usize = try put(b, key, multiply, 8, 0, [upper, factor])
+    combined: usize = try text_loop_add(b, key, scaled, lower)
+    try text_loop_keep(b, key, state, try text_loop_add(b, key, offset, combined), 2, join)
+    open(b, join)
+end text_loop_item16
+
+text_loop_item: (b: builder, key: usize, scope: usize, state: traversal) -> none ! syntax.no_room | unsupported =
+    if state.view == 2 then
+        try text_loop_item16(b, key, scope, state)
+        return
+    elsif state.view == 3 then
+        try text_loop_validate_c(b, key, scope, state)
+    end if
+    lead: usize = try allocate(b, key, 0, 6)
+    non_ascii: usize = try fresh(b, key, scope)
+    test_three: usize = try fresh(b, key, scope)
+    test_four: usize = try fresh(b, key, scope)
+    one: usize = try fresh(b, key, scope)
+    two: usize = try fresh(b, key, scope)
+    three: usize = try fresh(b, key, scope)
+    four: usize = try fresh(b, key, scope)
+    join: usize = try fresh(b, key, scope)
+    first: usize = try text_loop_unit(b, key, state, 0)
+    _ = try put(b, key, store, no_type, lead, [first])
+    try text_test(b, key, lead, 6, 55, 128, one, non_ascii)
+    open(b, non_ascii)
+    try text_test(b, key, lead, 6, 55, 224, two, test_three)
+    open(b, test_three)
+    try text_test(b, key, lead, 6, 55, 240, three, test_four)
+    open(b, test_four)
+    _ = try put(b, key, jump, no_type, four, [])
+    open(b, one)
+    try text_loop_keep(b, key, state, try text_loop_part(b, key, try reload(b, key, lead), 0, 1), 1, join)
+    open(b, two)
+    start_two: usize = try text_loop_part(b, key, try reload(b, key, lead), 192, 64)
+    tail_two: usize = try text_loop_part(b, key, try text_loop_unit(b, key, state, 1), 128, 1)
+    try text_loop_keep(b, key, state, try text_loop_add(b, key, start_two, tail_two), 2, join)
+    open(b, three)
+    start_three: usize = try text_loop_part(b, key, try reload(b, key, lead), 224, 4096)
+    second_three: usize = try text_loop_part(b, key, try text_loop_unit(b, key, state, 1), 128, 64)
+    third_three: usize = try text_loop_part(b, key, try text_loop_unit(b, key, state, 2), 128, 1)
+    tail_three: usize = try text_loop_add(b, key, second_three, third_three)
+    try text_loop_keep(b, key, state, try text_loop_add(b, key, start_three, tail_three), 3, join)
+    open(b, four)
+    start_four: usize = try text_loop_part(b, key, try reload(b, key, lead), 240, 262144)
+    second_four: usize = try text_loop_part(b, key, try text_loop_unit(b, key, state, 1), 128, 4096)
+    third_four: usize = try text_loop_part(b, key, try text_loop_unit(b, key, state, 2), 128, 64)
+    fourth_four: usize = try text_loop_part(b, key, try text_loop_unit(b, key, state, 3), 128, 1)
+    end_four: usize = try text_loop_add(b, key, third_four, fourth_four)
+    tail_four: usize = try text_loop_add(b, key, second_four, end_four)
+    try text_loop_keep(b, key, state, try text_loop_add(b, key, start_four, tail_four), 4, join)
+    open(b, join)
+end text_loop_item

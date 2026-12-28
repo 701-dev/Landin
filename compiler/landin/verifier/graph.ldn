@@ -1,0 +1,93 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  First visit every successor. Then repeat for each local address
+--  slot, stopping a path at its first store. A read reached on this
+--  second walk is precisely a read with an uninitialized incoming path.
+walk: (t: lowering.table, r: lowering.item, slot: usize, seen: []mut usize, queue: []mut usize) -> (ok: bool) =
+    ok = false
+    mut i: usize = 0
+    while i < r.blocks do
+        seen[i] = 0
+        inc i
+    end while
+    queue[0] = 1
+    seen[0] = 1
+    mut pending: usize = 1
+    mut head: usize = 0
+    while head < pending do
+        b: lowering.block = t.blocks[r.block_base + queue[head] - 1]
+        inc head
+        first: usize = r.value_base + b.start - 1
+        mut stored: bool = false
+        if slot <> 0 then
+            i = 0
+            while i < b.count and not stored do
+                v: lowering.instruction = t.values[first + i]
+                return when (v.op == 3 or v.op == 14 or v.op == 15) and v.payload == u128(slot)
+                return when (v.mode == 2 and v.root == slot) or (v.from_mode == 2 and v.from_root == slot)
+                stored = v.op == 4 and v.payload == u128(slot)
+                inc i
+            end while
+        end if
+        edge: lowering.instruction = t.values[first + b.count - 1]
+        if not stored and (edge.op == 76 or edge.op == 77) then
+            next: usize = usize(edge.payload)
+            if seen[next - 1] == 0 then
+                seen[next - 1] = 1
+                queue[pending] = next
+                inc pending
+            end if
+            if edge.op == 77 and seen[edge.extra - 1] == 0 then
+                seen[edge.extra - 1] = 1
+                queue[pending] = edge.extra
+                inc pending
+            end if
+        end if
+    end while
+    ok = slot <> 0 or pending == r.blocks
+end walk
+
+verify_item: (w: checking.table, t: lowering.table, r: lowering.item, id: usize, seen: []mut usize, queue: []mut usize) -> (ok: bool) ! syntax.no_room =
+    ok = false
+    active: usize = lowering.item_view(w, t, r.job) else 0
+    return when active == 0
+    defer lowering.inst_end(w, t)
+    return when not metadata(w, t, r, id)
+    mut i: usize = 0
+    while i < r.values do
+        return when not instruction(w, t, r, t.values[r.value_base + i], i + 1)
+        inc i
+    end while
+    if r.foreign == 0 then
+        fail syntax.no_room when r.blocks > lenof seen or r.blocks > lenof queue
+        return when not walk(t, r, 0, seen, queue)
+        i = r.parameters
+        while i < r.slots do
+            if t.slots[r.slot_base + i].address <> 0 then
+                return when not walk(t, r, i + 1, seen, queue)
+            end if
+            inc i
+        end while
+    end if
+    ok = true
+end verify_item
+
+--  Scratch slices are independent and each needs one word per block
+--  of the largest routine. Neither carries state between calls.
+public check: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut usize) -> (ok: bool) ! syntax.no_room =
+    ok = false
+    return when not prepared(t)
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        if r.declaration <> 0 then
+            return when r.declaration > lenof t.symbols or t.symbols[r.declaration - 1] <> i + 1
+        end if
+        sound: bool = try verify_item(w, t, r, i + 1, seen, queue)
+        return when not sound
+        inc i
+    end while
+    ok = true
+end check
