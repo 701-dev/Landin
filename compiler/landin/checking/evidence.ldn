@@ -234,8 +234,12 @@ find_table: (w: table, index: usize, id: usize) -> (found: usize) =
     while i <= w.count[tables] do
         c: conformance = w.evidence[i]
         if c.concept_id == index and agrees(w, c.represented, id) then
+            --  A constraint without inputs needs a unique answer.
+            if found <> 0 then
+                found = 0
+                return
+            end if
             found = i
-            return
         end if
         inc i
     end while
@@ -399,6 +403,16 @@ complete_fields: (w: table) -> none ! syntax.no_room | unsupported =
             if p.site <> 0 and p.formal == 0 then
                 field: usize = field_named(w, c.represented, w.store.items[p.site - 1].name)
                 fail unsupported when field == 0
+                operation: usize = entry_at(w, c.concept_id, j + 1)
+                self: usize = runtime_part(w, operation, 1)
+                if self == 0 or not dependent(w, entry_env(w, c, operation), child(w, self, 1)) then
+                    mut blame: usize = operation
+                    if child(w, operation, 1) <> 0 then
+                        blame = child(w, child(w, operation, 1), 1)
+                    end if
+                    try report(w, 341, p.site, blame, true, false)
+                    return
+                end if
                 body: usize = w.rows[c.represented].element
                 mut pos: usize = 1
                 while child(w, body, pos) <> field do
@@ -407,7 +421,7 @@ complete_fields: (w: table) -> none ! syntax.no_room | unsupported =
                 p.amount = u64(pos)
                 p.formal = find_table(w, c.concept_id, field_type(w, c.represented, field))
                 if p.formal == 0 then
-                    try report(w, 318, p.site, child(w, c.site, 2), false, false)
+                    try report(w, 318, p.site, field, true, false)
                 end if
                 w.cells[c.providers + j] = p
             end if

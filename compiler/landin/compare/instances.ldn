@@ -79,7 +79,7 @@ show_instances: (w: checking.table) -> none =
     mut i: usize = 1
     while i <= w.count[checking.jobs] do
         task: checking.instance = w.work[i]
-        if task.arity <> 0 or task.errors <> 0 then
+        if task.arity <> 0 or (task.errors <> 0 and w.meanings[task.routine - 1].declared <> 0) then
             if task.arity == 0 then
                 number(5)
                 number(w.meanings[task.routine - 1].declared)

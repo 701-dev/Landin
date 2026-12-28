@@ -14,7 +14,8 @@ wide_number: (n: u128) -> none =
     _ = putchar(i32(48 + (n - n / 10 * 10)))
 end wide_number
 
-show_signature: (w: checking.table, key: usize) -> none =
+show_signature: (w: checking.table, id: usize) -> none =
+    key: usize = checking.signature_node(w, id)
     item: syntax.node = checking.node(w, key)
     number(item.c_abi)
     number(item.variadic)
@@ -41,14 +42,14 @@ show_signature: (w: checking.table, key: usize) -> none =
         else
             number(0)
         end if
-        show_type(w, w.rows[p].identity)
+        show_type(w, checking.signature_part(w, id, p))
         inc i
     end while
     number(count)
     i = 1
     while i <= count do
         ret: usize = checking.child(w, results, i)
-        show_type(w, w.rows[ret].identity)
+        show_type(w, checking.signature_part(w, id, ret))
         slots: usize = w.store.items[ret - 1].slots
         number(slots - 1)
         mut j: usize = 2
@@ -65,7 +66,7 @@ show_signature: (w: checking.table, key: usize) -> none =
         number(0)
     else
         number(1)
-        show_type(w, w.rows[faults].identity)
+        show_type(w, checking.signature_part(w, id, faults))
     end if
 end show_signature
 

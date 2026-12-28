@@ -6,57 +6,95 @@ FIXTURES = Path("compiler/tests/fixtures")
 
 def cases(host):
     for group in (
-        "runtime/generic-explicit-parameterized-actuals",
-        "runtime/generic-direct-descriptor-deduction",
-        "runtime/generic-structural-deduction",
-        "runtime/r490-generic-recovery-alias-chains",
+        "negative/a-missing-conformance-entry-is-one-report",
+        "negative/any-entry-not-bound-value",
+        "negative/any-entry-not-object-safe",
+        "negative/any-provider-erased-again",
+        "negative/any-readonly-source-for-mutable-entry",
+        "negative/compiler-conformance-reserved",
+        "negative/composed-conformance-missing-parent",
+        "negative/conformance-collision",
+        "negative/conformance-duplicate-label",
+        "negative/conformance-entry-signature-mismatch",
+        "negative/conformance-label-of-a-parent-concept",
+        "negative/conformance-label-typo",
+        "negative/constraint-not-satisfied",
+        "negative/erased-typed-call-unhandled",
+        "negative/field-conformance-entry-a-field-cannot-supply",
+        "negative/field-conformance-field-lacks-an-entry",
+        "negative/generic-any-nominal-deduction-conflict",
+        "negative/generic-atom-outside-set",
+        "negative/generic-computed-pattern-undeduced",
+        "negative/generic-deduction-conflict-in-one-argument",
+        "negative/generic-error-set-not-atoms",
+        "negative/generic-explicit-computed-pattern-mismatch",
+        "negative/generic-function-type-names-nothing",
+        "negative/generic-inferred-error-unhandled",
+        "negative/generic-literal-is-checked-against-its-parameter",
+        "negative/generic-reference-array-extent",
+        "negative/generic-reference-nested-permission",
+        "negative/generic-reference-pattern-permission",
+        "negative/generic-reference-referent-identity",
+        "negative/generic-routine-inferred-module-conflict",
+        "negative/generic-routine-infinite-expansion",
+        "negative/generic-routine-repeated-deduction-conflict",
+        "negative/generic-routine-repeated-fixed-deduction-conflict",
+        "negative/generic-routine-undeduced-formal",
+        "negative/generic-routine-unused-unconditional-defect",
+        "negative/generic-signature-applies-a-parameter",
+        "negative/generic-signature-names-nothing",
+        "negative/generic-structural-repeated-conflict",
+        "negative/generic-try-infallible-instance",
         "negative/generic-wrong-nominal-template",
+        "negative/nonzeroable-constraint",
+        "negative/nonzeroable-zero-length-constraint",
+        "negative/parameterized-conformance-collision",
+        "negative/parameterized-conformance-entry-signature-mismatch",
+        "negative/r490-conformance-input-alias-collision",
+        "negative/r490-generic-error-key-cycle",
         "negative/r490-generic-error-key-cycle-nested",
         "negative/r490-generic-error-key-cycle-reordered",
         "negative/r490-generic-recovery-conflict",
-        "negative/r490-conformance-input-alias-collision",
-        "negative/conformance-duplicate-label",
-        "negative/conformance-label-typo",
-        "negative/nonzeroable-constraint",
-        "negative/nonzeroable-zero-length-constraint",
-        "negative/type-name-entry-is-not-a-value",
-        "negative/generic-explicit-computed-pattern-mismatch",
-        "negative/conformance-label-of-a-parent-concept",
-        "negative/compiler-conformance-reserved",
-        "negative/generic-deduction-conflict-in-one-argument",
-        "runtime/generic-composed-evidence",
-        "runtime/generic-fixed-array-deduction",
-        "runtime/generic-identity-deduction",
-        "runtime/generic-explicit-static",
-        "runtime/generic-parameterized-evidence",
-        "runtime/r490-generic-alias-rethrow",
-        "negative/generic-computed-pattern-undeduced",
-        "negative/generic-structural-repeated-conflict",
-        "negative/generic-any-nominal-deduction-conflict",
-        "negative/parameterized-conformance-collision",
-        "negative/parameterized-conformance-entry-signature-mismatch",
-        "runtime/generic-same-key-recursion",
-        "runtime/r490-generic-inferred-recovery",
-        "negative/r490-generic-error-key-cycle",
-        "negative/generic-try-infallible-instance",
-        "negative/generic-inferred-error-unhandled",
         "negative/r490-recovery-expanding-generic",
-        "negative/generic-routine-undeduced-formal",
-        "negative/generic-routine-repeated-deduction-conflict",
-        "negative/generic-routine-repeated-fixed-deduction-conflict",
-        "negative/generic-routine-infinite-expansion",
-        "negative/conformance-entry-signature-mismatch",
-        "negative/conformance-collision",
-        "negative/constraint-not-satisfied",
         "negative/type-name-entry-has-no-conformance",
+        "negative/type-name-entry-is-not-a-value",
         "negative/type-name-entry-no-conformance-declares",
         "negative/type-name-entry-two-conformances",
-        "negative/composed-conformance-missing-parent",
-        "negative/a-missing-conformance-entry-is-one-report",
-        "runtime/an-unreached-routine-is-checked-with-its-module-only",
-        "runtime/generic-any-construction-evidence",
         "positive/generic-structural-deduction",
         "positive/parameterized-conformance-lookup",
+        "runtime/an-unreached-routine-is-checked-with-its-module-only",
+        "runtime/any-composed-dispatch",
+        "runtime/any-converts-to-parents",
+        "runtime/any-inferred-entry-staging",
+        "runtime/any-parameterized-provider-erased-entry-argument",
+        "runtime/any-parameterized-provider-static-entry-argument",
+        "runtime/erased-named-recovery",
+        "runtime/erased-parameterized-recovery",
+        "runtime/generic-any-construction-evidence",
+        "runtime/generic-bound-folds-a-module-integer",
+        "runtime/generic-composed-evidence",
+        "runtime/generic-declared-errors",
+        "runtime/generic-direct-descriptor-deduction",
+        "runtime/generic-entry-recovery-refails",
+        "runtime/generic-erased-aggregate-try",
+        "runtime/generic-error-set-formal",
+        "runtime/generic-evidence-in-recovery",
+        "runtime/generic-explicit-parameterized-actuals",
+        "runtime/generic-explicit-static",
+        "runtime/generic-fixed-array-deduction",
+        "runtime/generic-identity-deduction",
+        "runtime/generic-parameterized-evidence",
+        "runtime/generic-routine-inferred-errors",
+        "runtime/generic-same-key-recursion",
+        "runtime/generic-structural-deduction",
+        "runtime/generic-try-effective-signature",
+        "runtime/r480-generic-provider-entry",
+        "runtime/r490-generic-alias-rethrow",
+        "runtime/r490-generic-atom-identity",
+        "runtime/r490-generic-erased-recovery",
+        "runtime/r490-generic-erased-recovery-views",
+        "runtime/r490-generic-inferred-recovery",
+        "runtime/r490-generic-recovery-alias-chains",
     ):
         directory = FIXTURES / group
         main = next(directory.glob("*.ldn"))
@@ -159,4 +197,44 @@ self: (stop: bool) -> none ! ... =
     fail bad when stop
     self(true) else (error) observe(error) end
 end self
+""")
+    for name, call in (
+        ("duplicate-type", "id(t: i32, t: u8, x: 1)"),
+        ("duplicate-value", "id(x: 2, x: 1)"),
+        ("unknown", "id(x: 2, z: 1)"),
+        ("missing-x", "id(t: i32)"),
+        ("mismatch", "id(t: bool, x: 3)"),
+        ("extra", "id(1,2)"),
+        ("empty", "id()"),
+    ):
+        yield name, host(identity + "run: () -> none = _ = " + call + " end run\n")
+    for name, text in (
+        ("closed-context", "f: (t: type, x: u8, a: t) -> none = end f\nrun: () -> none = f(1,true) end run"),
+        ("partial-static", "f: (t: type, fixed n: usize, x: t) -> none = end f\nrun: () -> none = f(n: 2,x: true) end run"),
+        ("undeclared-error", "f: (t: type, x: t) -> none = fail x end f\nbad: atom\nrun: () -> none = f(bad) end run"),
+        ("instance-return", "f: (t: type, x: t) -> (v: t) = v = true end f\nrun: () -> none = _ = f(1) end run"),
+        ("empty-table", "reader: type = concept (t: type) read: (self: ptr t) -> (v: i32) end reader\nrun: (x: any reader) -> (v: i32) = v = x.read() end run"),
+    ):
+        yield name, host(text + "\n")
+    yield "cycle-unrelated", host("""
+bad: atom
+relay: (t: type, x: t) -> none ! ... = fail bad end relay
+self: (stop: bool) -> none ! ... =
+    fail bad when stop
+    self(true) else (error) try relay(1) end
+end self
+""")
+    yield "bad-effect", host("""
+bad: atom
+other: atom
+claim: (t: type, x: t) -> none ! bad = fail other end claim
+run: () -> none ! ... = try claim(1) end run
+""")
+    yield "scalar-value", host(concept + provider + "run: () -> none = f := i32.read end run\n")
+    yield "ambiguous", host("""
+one: type = concept (t: type, u: type) end one
+i32 is one (u: i32)
+i32 is one (u: bool)
+use: (t: type is one, x: t) -> none = end use
+run: () -> none = use(1) end run
 """)

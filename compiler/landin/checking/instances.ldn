@@ -43,6 +43,7 @@ public selection: type = struct
     evidence: usize
     entry: usize
     position: usize
+    dynamic: usize
     erased: usize
     propagate: usize
     pending: usize
@@ -64,6 +65,12 @@ registered: usize = 8
 reserve: (w: table, n: usize) -> (base: usize) ! syntax.no_room =
     base = w.count[cells_used] + 1
     fail syntax.no_room when n + base > lenof w.cells
+    blank: cell = zeroed
+    mut i: usize = 0
+    while i < n do
+        w.cells[base + i] = blank
+        inc i
+    end while
     w.count[cells_used] = base + n - 1
 end reserve
 
@@ -164,6 +171,10 @@ substitute: (w: table, env: instance, key: usize) -> (id: usize) ! syntax.no_roo
     k: usize = w.store.items[key - 1].kind
     if k == syntax.k_type_application or k == syntax.k_call then
         id = try applied_type(w, env, key)
+    elsif k == syntax.k_function_type and dependent(w, env, key) then
+        id = try callback(w, env, key)
+    elsif k == syntax.k_atom_union_type and w.store.items[key - 1].slots == 1 then
+        id = try substitute(w, env, child(w, key, 1))
     elsif k == syntax.k_array_type or k == syntax.k_pointer_type or k == syntax.k_slice_type then
         mut r: row = zeroed
         r.source = w.rows[key].source
@@ -334,14 +345,74 @@ subset: (w: table, a: usize, b: usize) -> (ok: bool) =
     ok = true
 end subset
 
-same_signature: (w: table, a: usize, b: usize) -> (ok: bool) =
+--  A callback stored in a generic record shares its written signature
+--  across applications. Keep the substituted types beside the descriptor.
+callback: (w: table, env: instance, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    mut r: row = zeroed
+    r.kind = callable
+    r.element = key
+    r.alignment = u64(w.target.bits / 8)
+    r.size = r.alignment
+    results: usize = child(w, key, 1)
+    mut count: usize = 0
+    if results <> 0 then
+        count = w.store.items[results - 1].slots
+    end if
+    r.members = count + w.store.items[key - 1].slots - 1
+    r.fields = try reserve(w, r.members)
+    mut i: usize = 0
+    while i < r.members do
+        mut c: cell = zeroed
+        if i < count then
+            c.formal = child(w, results, i + 1)
+        else
+            c.formal = child(w, key, i - count + 2)
+        end if
+        if c.formal <> 0 then
+            mut pattern: usize = c.formal
+            if i <> count then
+                pattern = child(w, pattern, 1)
+            end if
+            c.id = try stable(w, try substitute(w, env, pattern))
+        end if
+        w.cells[r.fields + i] = c
+        inc i
+    end while
+    id = try persist(w, r)
+end callback
+
+public signature_node: (w: table, id: usize) -> (key: usize) =
+    key = id
+    if w.rows[id].fields <> 0 then
+        key = w.rows[id].element
+    end if
+end signature_node
+
+public signature_part: (w: table, id: usize, part: usize) -> (value_id: usize) =
+    r: row = w.rows[id]
+    value_id = w.rows[part].identity
+    return when part == 0 or r.fields == 0
+    mut i: usize = 0
+    while i < r.members do
+        c: cell = w.cells[r.fields + i]
+        if c.formal == part then
+            value_id = c.id
+            return
+        end if
+        inc i
+    end while
+end signature_part
+
+same_signature: (w: table, left: usize, right: usize) -> (ok: bool) =
+    a: usize = signature_node(w, left)
+    b: usize = signature_node(w, right)
     ok = false
     return when w.store.items[a - 1].c_abi <> w.store.items[b - 1].c_abi or w.store.items[a - 1].variadic <> w.store.items[b - 1].variadic
     mut i: usize = 1
     mut p: usize = runtime_part(w, a, i)
     mut q: usize = runtime_part(w, b, i)
     while p <> 0 and q <> 0 do
-        return when w.store.items[p - 1].convention <> w.store.items[q - 1].convention or not agrees(w, w.rows[p].identity, w.rows[q].identity)
+        return when w.store.items[p - 1].convention <> w.store.items[q - 1].convention or w.store.items[p - 1].escapes <> w.store.items[q - 1].escapes or not agrees(w, signature_part(w, left, p), signature_part(w, right, q))
         inc i
         p = runtime_part(w, a, i)
         q = runtime_part(w, b, i)
@@ -353,7 +424,7 @@ same_signature: (w: table, a: usize, b: usize) -> (ok: bool) =
         return when w.store.items[p - 1].slots <> w.store.items[q - 1].slots
         i = 1
         while i <= w.store.items[p - 1].slots do
-            return when not agrees(w, w.rows[child(w, p, i)].identity, w.rows[child(w, q, i)].identity)
+            return when not agrees(w, signature_part(w, left, child(w, p, i)), signature_part(w, right, child(w, q, i)))
             inc i
         end while
     elsif p <> q then
@@ -361,5 +432,5 @@ same_signature: (w: table, a: usize, b: usize) -> (ok: bool) =
     end if
     p = child(w, a, 2)
     q = child(w, b, 2)
-    ok = p == q or (p <> 0 and q <> 0 and agrees(w, w.rows[p].identity, w.rows[q].identity))
+    ok = (p == 0 and q == 0) or (p <> 0 and q <> 0 and agrees(w, signature_part(w, left, p), signature_part(w, right, q)))
 end same_signature

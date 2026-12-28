@@ -185,6 +185,10 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
         prior: usize = w.count[0]
         first: usize = try hint(w, left)
         second: usize = try hint(w, right)
+        if (k == syntax.k_equal_to or k == syntax.k_not_equal_to) and w.rows[first].kind == atoms and w.rows[second].kind == atoms then
+            id = scalar_type(w, key, 20)
+            return
+        end if
         if comparison and (aggregate(w, first) or aggregate(w, second)) then
             mut blame: usize = left
             if not aggregate(w, first) then
@@ -292,6 +296,8 @@ expression: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         id = 0
     elsif w.rows[id].kind == atoms and w.rows[want].kind == atoms and subset(w, id, want) then
         return
+    elsif w.rows[id].kind == erased_type and w.rows[want].kind == erased_type and inherits(w, w.rows[id].owner, w.rows[want].owner, 0) then
+        return
     elsif not agrees(w, id, want) then
         if w.rows[id].kind == fixed_array and w.rows[want].kind <> fixed_array and w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0 then
             try report(w, 334, key, child(w, key, 1), false, false)
@@ -390,18 +396,12 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         mut r: row = w.rows[key]
         r.kind = pointer
         r.element = try expression(w, part, 0, key)
-        index: usize = w.meanings[part - 1].bound
-        if index <> 0 then
-            binding: syntax.node = node(w, declared(w, index))
-            if binding.writable <> 0 or binding.convention <> 0 then
-                r.writable = 1
-            end if
-        end if
+        r.writable = writable_place(w, part)
         w.rows[key] = r
         id = key
     elsif k == syntax.k_any_construction then
         id = try erase(w, key, want)
-    elsif k == syntax.k_if_statement or k == syntax.k_bare_block then
+    elsif k == syntax.k_if_statement or k == syntax.k_bare_block or k == syntax.k_match_statement then
         id = try control(w, key, want, owner)
     elsif k == syntax.k_struct_literal then
         id = try construction(w, key, want, 3)
@@ -409,6 +409,10 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         id = try array_value(w, key, want, owner)
     elsif k == syntax.k_member_selection or k == syntax.k_element_index or k == syntax.k_len_of then
         root_index: usize = w.meanings[child(w, key, 1) - 1].bound
+        if k == syntax.k_member_selection and w.store.items[child(w, key, 1) - 1].kind == syntax.k_type_name then
+            try report(w, 301, key, child(w, key, 1), true, false)
+            return
+        end if
         if k == syntax.k_member_selection and root_index <> 0 and w.declarations[root_index - 1].sort == 2 then
             try report(w, 338, child(w, key, 1), declared(w, root_index), false, false)
             return
@@ -430,6 +434,10 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
                 else
                     try report(w, 301, part, key, false, false)
                 end if
+                return
+            end if
+            if w.rows[base].kind == erased_type then
+                try report(w, 342, key, child(w, key, 1), false, false)
                 return
             end if
             field: usize = field_named(w, base, item.name)
@@ -522,3 +530,22 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         fail unsupported
     end if
 end synthesise
+
+writable_place: (w: table, key: usize) -> (permission: usize) =
+    permission = 0
+    index: usize = w.meanings[key - 1].bound
+    if index <> 0 then
+        binding: syntax.node = node(w, declared(w, index))
+        if binding.writable <> 0 or binding.convention <> 0 then
+            permission = 1
+        end if
+    elsif w.store.items[key - 1].kind == syntax.k_member_selection or w.store.items[key - 1].kind == syntax.k_element_index then
+        base: usize = child(w, key, 1)
+        r: row = w.rows[w.rows[base].typed]
+        if r.kind == pointer or r.kind == slice then
+            permission = r.writable
+        else
+            permission = writable_place(w, base)
+        end if
+    end if
+end writable_place

@@ -364,7 +364,10 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         while i <= item.slots do
             part: usize = try describe(w, child(w, key, i))
             member: row = w.rows[part]
-            if member.kind == pointer then
+            if item.slots == 1 and member.kind == atoms and member.owner == 0 then
+                --  A single error-set name can stand for a whole set.
+                id = part
+            elsif member.kind == pointer then
                 fail unsupported when r.kind == pointer or item.slots <> 2
                 r.kind = pointer
                 r.writable = member.writable

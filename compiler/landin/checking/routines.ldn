@@ -210,12 +210,24 @@ end statements
 --  the first arm supplies the requirement for subsequent arms.
 control: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
     id = want
+    matching: bool = w.store.items[key - 1].kind == syntax.k_match_statement
+    mut last: usize = w.store.items[key - 1].slots
+    if matching then
+        --  Atom matches in a recovery take their type from the
+        --  closed set, and have no separate else block.
+        selector: usize = try expression(w, child(w, key, 1), 0, key)
+        fail unsupported when w.rows[selector].kind <> atoms
+    else
+        inc last
+    end if
     mut i: usize = 2
-    while i <= w.store.items[key - 1].slots + 1 do
+    while i <= last do
         mut body: usize = 0
         if i <= w.store.items[key - 1].slots then
             arm: usize = child(w, key, i)
-            try condition(w, child(w, arm, 1), arm)
+            if not matching then
+                try condition(w, child(w, arm, 1), arm)
+            end if
             body = child(w, arm, 2)
         else
             body = child(w, key, 1)
@@ -255,9 +267,17 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         elsif w.rows[id].kind >= 18 then
             try report(w, 301, left, key, false, false)
         end if
+    elsif k == syntax.k_undo_statement or k == syntax.k_defer_statement then
+        try statement(w, child(w, key, 1))
     elsif k == syntax.k_fail_statement then
         id: usize = try expression(w, child(w, key, 1), 0, key)
-        try include_errors(w, w.count[active_view], id)
+        task: instance = w.work[w.count[active_view]]
+        faults: usize = child(w, task.routine, 2)
+        if task.inferred <> 0 and w.rows[id].kind == atoms then
+            try include_errors(w, w.count[active_view], id)
+        elsif faults == 0 or w.rows[id].kind <> atoms or not subset(w, id, try describe(w, faults)) then
+            try report(w, 329, task.routine, key, false, false)
+        end if
         try condition(w, child(w, key, 2), key)
     elsif k == syntax.k_try_expression then
         _ = try expression(w, key, 0, 0)
@@ -268,20 +288,27 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         if id <> 0 and w.rows[id].kind <> 3 then
             try report(w, 331, child(w, key, 1), key, false, false)
         end if
-    elsif k == syntax.k_if_statement or k == syntax.k_bare_block then
+    elsif k == syntax.k_if_statement or k == syntax.k_bare_block or k == syntax.k_match_statement then
         _ = try control(w, key, 0, 0)
     elsif k == syntax.k_for_statement then
         low: usize = child(w, key, 1)
         high: usize = child(w, key, 2)
-        fail unsupported when high == 0 or child(w, key, 4) <> 0
-        mut context: usize = try hint(w, low)
-        if context == 0 then
-            context = try hint(w, high)
-        end if
-        id: usize = try expression(w, low, context, key)
-        _ = try expression(w, high, id, low)
-        if w.rows[id].kind > 17 then
-            try report(w, 348, low, key, false, false)
+        fail unsupported when child(w, key, 4) <> 0
+        mut id: usize = 0
+        if high == 0 then
+            sequence: usize = try expression(w, low, 0, key)
+            fail unsupported when w.rows[sequence].kind <> fixed_array and w.rows[sequence].kind <> slice
+            id = w.rows[sequence].element
+        else
+            mut context: usize = try hint(w, low)
+            if context == 0 then
+                context = try hint(w, high)
+            end if
+            id = try expression(w, low, context, key)
+            _ = try expression(w, high, id, low)
+            if w.rows[id].kind > 17 then
+                try report(w, 348, low, key, false, false)
+            end if
         end if
         binder: usize = child(w, key, 3)
         mut r: row = w.rows[binder]
@@ -429,13 +456,22 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
     end if
     return when w.count[0] <> 0 and w.count[tables] <> 0
     mut i: usize = 1
+    before_templates: usize = w.count[0]
     --  A template has no local bindings outside an instance view.
     while i <= lenof w.declarations do
         if w.declarations[i - 1].sort == 0 then
             routine: usize = declared(w, i)
             if template(w, routine) then
-                mut j: usize = first_node(w, routine)
+                mut j: usize = 1
+                while j <= w.store.items[routine - 1].slots do
+                    if j <> 3 then
+                        try check_pattern(w, child(w, routine, j), false)
+                    end if
+                    inc j
+                end while
+                j = first_node(w, routine)
                 while j < routine do
+                    try literal_operand(w, j)
                     mut r: row = w.rows[j]
                     r.reached = 1
                     w.rows[j] = r
@@ -446,6 +482,7 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
         inc i
     end while
     i = 1
+    return when w.count[0] <> before_templates
     --  A declaration still needs a type inside an unchecked body.
     --  Only inference demands its initializer at this point.
     while i <= lenof w.declarations do
