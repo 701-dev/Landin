@@ -5228,6 +5228,10 @@ package body Landin.Stages.Checking is
 
       procedure Observe
         (Walk : in out Count_Context; Value : Ty.Integer_Value;
+         Carrier : Ty.Type_Kind := Ty.Not_Typed);
+
+      procedure Observe
+        (Walk : in out Count_Context; Value : Ty.Integer_Value;
          Carrier : Ty.Type_Kind := Ty.Not_Typed) is
       begin
          if Walk.Carrier = Ty.Not_Typed then
