@@ -145,6 +145,18 @@ report_values: (w: table, code: usize, key: usize, other: usize, short: bool, br
         issue.related = w.rows[other].source
         issue.start = item.first
         issue.stop = item.limit
+        --  A call at an arm boundary may leave its else to the
+        --  enclosing control. Point at that token when it owes a value.
+        if code == 332 then
+            mut tail: usize = key
+            if w.store.items[tail - 1].kind == syntax.k_try_expression then
+                tail = child(w, tail, 1)
+            end if
+            if w.store.items[tail - 1].left_else <> 0 then
+                issue.start = w.store.items[tail - 1].left_else
+                issue.stop = w.store.items[tail - 1].else_end
+            end if
+        end if
     end if
     mut context: issue_context = zeroed
     job: usize = w.count[active_view]

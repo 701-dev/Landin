@@ -17,7 +17,7 @@ field_named: (w: table, id: usize, name: usize) -> (field: usize) =
     end while
 end field_named
 
-construction: (w: table, key: usize, target: usize, first: usize) -> (id: usize) ! syntax.no_room | unsupported =
+construction: (w: table, key: usize, target: usize, first: usize, parameter: bool) -> (id: usize) ! syntax.no_room | unsupported =
     id = 0
     if w.rows[target].kind <> nominal then
         try report(w, 304, key, 0, false, false)
@@ -47,7 +47,7 @@ construction: (w: table, key: usize, target: usize, first: usize) -> (id: usize)
             part: usize = child(w, arg, 1)
             expected: usize = field_type(w, target, field)
             mut owner: usize = arg
-            if first == 3 and w.store.items[part - 1].kind == syntax.k_array_literal and w.rows[expected].kind == slice then
+            if parameter and w.store.items[part - 1].kind == syntax.k_array_literal and w.rows[expected].kind == slice then
                 owner = key
             end if
             _ = try expression(w, part, expected, owner)
@@ -296,7 +296,7 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
             try report(w, 301, callee, key, false, false)
             return
         end if
-        id = try construction(w, key, target, 2)
+        id = try construction(w, key, target, 2, false)
         return
     end if
     if w.store.items[key - 1].slots <> 2 then

@@ -110,8 +110,7 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
     --  Promote an array whose every element was written. Nested
     --  records still need an explicit assignment of the child.
     parent_path: usize = path_parent(w, part)
-    nested_index: bool = parent_path <> 0 and w.store.items[part - 1].kind == syntax.k_element_index and w.store.items[parent_path - 1].kind == syntax.k_element_index
-    if not alias and not nested_index and sink_path(w, part) then
+    if not alias and assignment_subject(w, part) == part and sink_path(w, part) then
         set = try push_fact(w, set, assigned_path, part, 0, 0)
         mut parent: usize = parent_path
         while parent <> 0 and w.rows[w.rows[parent].typed].kind == fixed_array and initialized(w, set, parent, w.rows[parent].typed) do
@@ -126,6 +125,17 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
         i = f.next
     end while
 end write_place
+
+--  A lent literal has no declaration. Relate its escape to the
+--  parameter that retains it, including retention into a local.
+escape_cause: (w: table, source: usize, formal: usize, dest: usize) -> (cause: usize) =
+    cause = source
+    if formal <> 0 and w.store.items[source - 1].kind == syntax.k_array_literal then
+        cause = formal
+    elsif module_place(w, source) then
+        cause = dest
+    end if
+end escape_cause
 
 --  A parameter may store its own origins, or those explicitly
 --  declared escaping into it. Zero destination means indefinite retention.
@@ -144,12 +154,7 @@ retention: (w: table, e: edge, refs: usize, dest: usize, site: usize, formal: us
             end if
         end if
         if bad then
-            mut cause: usize = f.source
-            if formal <> 0 and w.store.items[cause - 1].kind == syntax.k_array_literal then
-                cause = formal
-            elsif module_place(w, cause) then
-                cause = dest
-            end if
+            cause: usize = escape_cause(w, f.source, formal, dest)
             try report(w, 314, site, cause, false, false)
             return
         end if

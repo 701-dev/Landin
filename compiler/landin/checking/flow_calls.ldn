@@ -144,7 +144,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
                         while k > 1 do
                             origin: fact = w.facts[k]
                             if origin.tag == frame_ref and origin.source >= holder and e.quiet == 0 then
-                                try flow_report(w, 314, f.place, origin.source, false)
+                                try flow_report(w, 314, f.place, escape_cause(w, origin.source, f.tag, holder), false)
                             end if
                             k = origin.next
                         end while

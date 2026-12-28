@@ -261,7 +261,7 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
                 else
                     mut actual: usize = 0
                     kind: usize = w.store.items[tail - 1].kind
-                    if kind == syntax.k_call or kind == syntax.k_labeled_application then
+                    if kind == syntax.k_call or kind == syntax.k_labeled_application or kind == syntax.k_try_expression then
                         actual = try expression(w, tail, 0, 0)
                     end if
                     if w.rows[actual].kind == 3 then
@@ -400,6 +400,10 @@ routine_body: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     return when body == 0
     if w.store.items[body - 1].kind <> syntax.k_block then
         returns: usize = child(w, key, 1)
+        if returns <> 0 and w.store.items[returns - 1].slots == 0 then
+            try statement(w, body)
+            return
+        end if
         fail unsupported when returns == 0 or w.store.items[returns - 1].slots <> 1
         part: usize = child(w, returns, 1)
         if terminal_control(w, body, true) then
@@ -645,29 +649,38 @@ terminal_control: (w: table, key: usize, expression_body: bool) -> (yes: bool) =
         if body <> 0 then
             tail: usize = child(w, body, 1)
             if tail <> 0 then
-                mut call: usize = tail
-                if w.store.items[tail - 1].kind == syntax.k_try_expression then
-                    call = child(w, tail, 1)
-                end if
-                --  A recovered call can reach the end of the arm.
-                --  In an expression body it owes a value there.
-                yes = false
-                k: usize = w.store.items[call - 1].kind
-                return when k <> syntax.k_call and k <> syntax.k_labeled_application
-                return when expression_body and w.store.items[call - 1].recovery <> 0
-                callee: usize = child(w, call, 1)
-                index: usize = w.meanings[callee - 1].bound
-                if index <> 0 and w.declarations[index - 1].sort == 0 then
-                    results: usize = child(w, declared(w, index), 1)
-                    yes = results <> 0 and w.store.items[results - 1].slots == 0
-                elsif index == 0 and w.store.items[callee - 1].kind == syntax.k_member_selection then
-                    tool: bool = modules.same(word(w, child(w, callee, 1)), "compiler")
-                    trap: bool = modules.same(word(w, callee), "unreachable")
-                    yes = tool and trap
-                end if
+                yes = terminal_tail(w, tail, expression_body)
                 return when not yes
             end if
         end if
         inc i
     end while
 end terminal_control
+
+terminal_tail: (w: table, tail: usize, expression_body: bool) -> (yes: bool) =
+    kind: usize = w.store.items[tail - 1].kind
+    if kind == syntax.k_if_statement or kind == syntax.k_match_statement then
+        yes = terminal_control(w, tail, expression_body)
+        return
+    end if
+    mut call: usize = tail
+    if w.store.items[tail - 1].kind == syntax.k_try_expression then
+        call = child(w, tail, 1)
+    end if
+    --  A recovered call can reach the end of the arm.
+    --  In an expression body it owes a value there.
+    yes = false
+    k: usize = w.store.items[call - 1].kind
+    return when k <> syntax.k_call and k <> syntax.k_labeled_application
+    return when expression_body and w.store.items[call - 1].recovery <> 0
+    callee: usize = child(w, call, 1)
+    index: usize = w.meanings[callee - 1].bound
+    if index <> 0 and w.declarations[index - 1].sort == 0 then
+        results: usize = child(w, declared(w, index), 1)
+        yes = results <> 0 and w.store.items[results - 1].slots == 0
+    elsif index == 0 and w.store.items[callee - 1].kind == syntax.k_member_selection then
+        tool: bool = modules.same(word(w, child(w, callee, 1)), "compiler")
+        trap: bool = modules.same(word(w, callee), "unreachable")
+        yes = tool and trap
+    end if
+end terminal_tail

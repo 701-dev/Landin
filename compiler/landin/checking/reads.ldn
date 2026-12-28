@@ -1,5 +1,23 @@
 import compiler/landin/syntax
 
+--  Assignment facts name a path of fields with at most one array
+--  selection. For a further selection the array operand must itself
+--  be assigned. Keep the complete path separately for consumption.
+assignment_subject: (w: table, part: usize) -> (subject: usize) =
+    subject = part
+    mut p: usize = part
+    mut index: usize = 0
+    while path_parent(w, p) <> 0 do
+        if w.store.items[p - 1].kind == syntax.k_element_index then
+            if index <> 0 then
+                subject = path_parent(w, index)
+            end if
+            index = p
+        end if
+        p = path_parent(w, p)
+    end while
+end assignment_subject
+
 --  A write covering the entire path suffices. Otherwise count
 --  separately written children, never expanding an array extent.
 initialized: (w: table, state: usize, part: usize, id: usize) -> (yes: bool) =
@@ -27,7 +45,7 @@ initialized: (w: table, state: usize, part: usize, id: usize) -> (yes: bool) =
     t: row = w.rows[id]
     yes = t.kind == fixed_array and count == t.length
     if t.kind == nominal and w.store.items[t.element - 1].kind == syntax.k_struct_body then
-        yes = count == u64(w.store.items[t.element - 1].slots)
+        yes = path_parent(w, part) == 0 and count == u64(w.store.items[t.element - 1].slots)
     end if
 end initialized
 
@@ -69,15 +87,12 @@ end flow_report
 read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
     root: usize = place_root(w, part)
     return when root == 0 or e.quiet <> 0 or e.state == 0
+    subject: usize = assignment_subject(w, part)
     site: usize = consumed(w, e.state, part)
     if site <> 0 then
-        try flow_report(w, 302, part, site, false)
-    elsif not initialized(w, e.state, part, w.rows[part].typed) then
-        mut at: usize = part
-        while w.store.items[at - 1].kind == syntax.k_element_index and path_parent(w, at) <> 0 and w.store.items[path_parent(w, at) - 1].kind == syntax.k_element_index do
-            at = path_parent(w, at)
-        end while
-        try flow_report(w, 302, at, root, true)
+        try flow_report(w, 302, subject, site, false)
+    elsif not initialized(w, e.state, subject, w.rows[subject].typed) then
+        try flow_report(w, 302, subject, root, true)
     end if
     mut i: usize = e.state
     while i > 1 do

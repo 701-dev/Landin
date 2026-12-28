@@ -350,6 +350,128 @@ f: () -> (r: i32) = die() else begin 7 end end f""",
 bad: atom
 die: () -> noreturn ! bad = fail bad end die
 f: () -> (r: i32) = x: i32 = 1 die() else begin r = x end end f""",
+        "try-none-arm": """
+bad: atom
+step: () -> none ! bad = end step
+f: (c: bool) -> (r: i32) ! bad =
+    if c then
+        try step()
+    else
+        r = 1
+    end if
+end f""",
+        "try-nested-arm": """
+bad: atom
+die: () -> noreturn ! bad = fail bad end die
+f: (c: bool, d: bool) -> (r: i32) ! bad =
+    if c then
+        if d then
+            try die()
+        else
+            r = 2
+        end if
+    else
+        r = 1
+    end if
+end f""",
+        "noreturn-call-body": """
+stop: () -> noreturn = compiler.unreachable() end stop
+f: (c: bool) -> (r: i32) =
+    stop()
+end f""",
+        "array-struct-array-copy": """
+box: type = struct v: [2]i32 end box
+f: () -> (r: i32) =
+    mut a: [2]box
+    a[0].v[0] = 1
+    r = a[0].v[0]
+end f""",
+        "nested-fields-read": """
+pair: type = struct x: i32 y: i32 end pair
+two: type = struct a: pair b: pair end two
+f: () -> (r: i32) =
+    mut t: two
+    t.a.x = 1
+    t.a.y = 2
+    q: pair = t.a
+    r = t.a.x + q.y
+end f""",
+        "matrix-sink-restored": """
+consume: (sink v: i32) -> none = end consume
+f: () -> (r: i32) =
+    mut a: [2][2]i32 = [[1, 2], [3, 4]]
+    consume(a[0][0])
+    a[0][0] = 1
+    r = a[0][0]
+end f""",
+        "matrix-consumed-row": """
+consume: (sink v: [2]i32) -> none = end consume
+f: () -> (r: i32) =
+    mut a: [2][2]i32 = [[1, 2], [3, 4]]
+    consume(a[0])
+    a[0][0] = 1
+    a[0][1] = 1
+    r = a[0][0]
+end f""",
+        "literal-escaping-local": """
+keep: (inout d: []u32, escaping into d values: []u32) -> none = d = values end keep
+f: () -> (r: u32) =
+    a: [1]u32 = [1]
+    mut d: []u32 = a[0..<1]
+    keep(d, [1, 2, 3])
+    r = d[0]
+end f""",
+        "literal-nested-field": """
+box: type = struct v: []u32 end box
+outer: type = struct b: box n: i32 end outer
+keep: (b: outer) -> none = end keep
+f: () -> none = keep((b: (v: [1, 2, 3]), n: 1)) end f""",
+        "literal-field-local": """
+box: type = struct v: []u32 n: i32 end box
+f: () -> (r: i32) =
+    b: box = (v: [1, 2, 3], n: 1)
+    r = b.n
+end f""",
+        "literal-field-result": """
+box: type = struct v: []u32 end box
+f: () -> (r: box) =
+    r = (v: [1, 2, 3])
+end f""",
+        "try-nested-block": """
+bad: atom
+die: () -> noreturn ! bad = fail bad end die
+f: (c: bool, d: bool) -> (r: i32) ! bad =
+    if c then
+        r = 1
+    else
+        if d then
+            r = 2
+        else
+            try die()
+        end if
+    end if
+end f""",
+        "trap-nested-block": """
+f: (c: bool, d: bool) -> (r: i32) =
+    if c then
+        r = 1
+    else
+        if d then
+            r = 2
+        else
+            compiler.unreachable()
+        end if
+    end if
+end f""",
+        "array-struct-array-element": """
+box: type = struct v: [2]i32 end box
+f: () -> (r: i32) =
+    mut a: [2]box
+    a[0].v[0] = 1
+    a[0].v[1] = 1
+    b: [2]i32 = a[0].v
+    r = b[0]
+end f""",
         "true": "f: () -> (r: i32) = if true then r = 1 end if end f",
         "false": "f: () -> (r: i32) = if false then r = 1 end if end f",
         "loop-break": "f: () -> (r: i32) = loop do r = 1 break end loop end f",
