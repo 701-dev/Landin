@@ -4004,6 +4004,57 @@ class LocalApi(unittest.TestCase):
         return {"workflow_runs": [{"head_sha": sha} for sha in
                                   (self.shas[0], self.side, "f" * 40)]}
 
+    def test_predict_lean_explanatory_push_and_complete_escalation(self):
+        cwd = os.getcwd()
+        os.chdir(self.root)
+        self.addCleanup(os.chdir, cwd)
+        workflow = Path(".github/workflows/gate.yml")
+        workflow.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / workflow, workflow)
+        git(self.root, "update-ref", "refs/remotes/origin/main", self.shas[0])
+        Path("README.md").write_text("Recorded pass")
+        git(self.root, "commit", "-qam", "Record\n\nGate: explanatory")
+        run = {"id": 1, "head_sha": self.shas[-1], "event": "push",
+               "head_branch": "batch", "conclusion": "success",
+               "html_url": "https://example/run/1", "run_started_at": NOW.isoformat()}
+        required = gate_inputs.reuse_jobs(workflow.read_text())
+        table = gate_inputs.units(json.loads(gate_inputs.LANES.read_text()))
+        lean = gate_inputs.lean_required_jobs(required, gate_inputs.TIER2_CORE, table)
+        jobs = [{"name": name, "conclusion": "success"} for name in lean]
+
+        def api(path):
+            if path.startswith("actions/workflows/"):
+                return {"workflow_runs": [run]}
+            self.assertTrue(path.startswith("actions/runs/1/jobs?"), path)
+            return {"total_count": len(jobs), "jobs": jobs}
+
+        def predictions():
+            with mock.patch.object(gate_inputs, "decide_boards", return_value=(False, "", {})):
+                rows = gate_inputs.would_reuse("batch", api=api, now=NOW)
+            return [reuse for _, reuse, _ in rows[:2]]
+
+        self.assertEqual(predictions(), [True, True])
+        # A target change on main alone affects the promotion diff, but
+        # the branch push still compares against the common ancestor.
+        git(self.root, "checkout", "-q", "side")
+        target = Path("compiler/tests/server/example")
+        target.parent.mkdir(parents=True)
+        target.write_text("changed")
+        git(self.root, "add", str(target))
+        git(self.root, "commit", "-qm", "Server change on main")
+        git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.root, "checkout", "-q", "-")
+        self.assertEqual(predictions(), [True, False])
+        git(self.root, "update-ref", "refs/remotes/origin/main", self.shas[0])
+        jobs[0]["conclusion"] = "skipped"
+        self.assertEqual(predictions(), [False, False])
+        jobs[0]["conclusion"] = "success"
+        git(self.root, "commit", "--allow-empty", "-qm",
+            "Escalate\n\nGate: explanatory\nGate: complete")
+        self.assertEqual(predictions(), [False, False])
+        jobs[:] = [{"name": name, "conclusion": "success"} for name in required]
+        self.assertEqual(predictions(), [True, True])
+
     def test_comparisons_and_files_are_the_clone_s(self):
         cwd = os.getcwd()
         os.chdir(self.root)

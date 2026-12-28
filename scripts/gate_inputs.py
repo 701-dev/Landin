@@ -2143,12 +2143,24 @@ def would_reuse(branch, workflow="gate.yml", api=github_cli, now=None):
     head = subprocess.run(["git", "rev-parse", "HEAD"], check=True,
                           capture_output=True, text=True).stdout.strip()
     checked_out = (head, checkout()[1])
-    required = reuse_jobs(Path(".github/workflows", workflow).read_text(encoding="utf-8"))
+    all_required = reuse_jobs(Path(".github/workflows", workflow).read_text(encoding="utf-8"))
+    message = subprocess.run(["git", "log", "-1", "--format=%B"], check=True,
+                             capture_output=True, text=True).stdout
+    before = subprocess.run(["git", "rev-parse", "--verify", "-q", "origin/main^{commit}"],
+                            capture_output=True, text=True).stdout.strip()
     asked = local_api(api)
     moves_of = lambda run, listing: reported_moves(asked, listing)  # noqa: E731
     out = []
     for ref in dict.fromkeys((branch, "main")):
-        event = {"ref": "refs/heads/" + ref, "after": head}
+        event = {"ref": "refs/heads/" + ref, "after": head, "before": before}
+        required = all_required
+        if scope("push", event["ref"], "", event, message)["tier"] == "lean":
+            table_units = units(json.loads(LANES.read_text(encoding="utf-8")))
+            # Without main's previous tip, HEAD~1 could omit target changes
+            # from earlier commits in the batch.
+            selected = (lean_selection("push", event["ref"], event, table_units)
+                        if before else every_software_job(table_units))
+            required = lean_required_jobs(all_required, selected, table_units)
         try:
             reuse, why, _ = decide_candidate("push", event, asked, fetched_candidate_key,
                                              checked_out, workflow, required, now,
