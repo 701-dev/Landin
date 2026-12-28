@@ -128,6 +128,10 @@ copy_shape_ok: (w: checking.table, t: lowering.table, r: lowering.item) -> (yes:
     return when n.kind <> syntax.k_function_declaration
     return when n.machine <> 0 or n.variadic <> 0 or n.section <> 0 or n.alignment <> 0 or n.vector <> 0 or n.region <> 0 or n.keep <> 0 or n.boot <> 0
     return when r.kind <> 3 and r.kind <> checking.nominal and r.kind <> checking.fixed_array and not copy_scalar_kind(r.kind)
+    --  D128. The return list itself is the descriptor of an anonymous
+    --  bundle, even when checking a call also filled its type row.
+    results: usize = checking.child(w, key, 1)
+    return when results <> 0 and w.store.items[results - 1].slots > 1
     mut i: usize = 4
     while i <= n.slots do
         part: syntax.node = checking.node(w, checking.child(w, key, i))
@@ -137,7 +141,8 @@ copy_shape_ok: (w: checking.table, t: lowering.table, r: lowering.item) -> (yes:
     i = 0
     while i < r.slots do
         slot: lowering.slot = t.slots[r.slot_base + i]
-        return when slot.piece <> 0
+        --  A scalar piece is copied with its owner. Fresh lowering
+        --  never supplies a rehomed address parameter (D94, D95).
         if slot.kind == checking.nominal and (i + 1 == r.result or lowering.is_parameter(t, r, i + 1)) then
             return when slot.shape == 0 or w.rows[lowering.inst_view_key(w, t, r.job, slot.shape)].kind <> checking.nominal
         end if

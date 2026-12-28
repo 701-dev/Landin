@@ -114,7 +114,9 @@ read_place_call_spread: (w: checking.table, t: lowering.table, r: lowering.item,
             param: usize = checking.child(w, key, part)
             p: syntax.node = checking.node(w, param)
             if p.kind == syntax.k_parameter then
-                if p.escapes <> 0 then
+                --  D445. The second child names the retention target
+                --  of an escaping into parameter.
+                if p.escapes <> 0 or p.slots > 1 then
                     spread[t.operands[v.start + arg] - 1] = 1
                 end if
                 inc arg
@@ -246,6 +248,11 @@ read_place_same_scalar: (w: checking.table, t: lowering.table, r: lowering.item,
     right: usize = lowering.inst_view_key(w, t, y, b.shape)
     if left == right or a.signature <> 0 then
         yes = true
+    elsif w.rows[left].kind == checking.atoms or w.rows[right].kind == checking.atoms then
+        --  Equality of members permits assignment, but forwarding
+        --  needs the very same atom set. Each recovery of a given
+        --  signature shares its finalized error list.
+        yes = w.rows[left].fields <> 0 and w.rows[left].fields == w.rows[right].fields and w.rows[left].kind == w.rows[right].kind
     elsif left == 0 or right == 0 then
         yes = (left == 0 or w.rows[left].kind == a.kind) and (right == 0 or w.rows[right].kind == b.kind)
     elsif w.rows[left].kind == checking.pointer and w.rows[right].kind == checking.pointer then

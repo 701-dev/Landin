@@ -9,9 +9,30 @@ import lowering_cases
 
 
 def extra():
-    for name in ("inline-copies-trap-in-place", "r490-generic-inline-struct"):
-        source, = (Path("compiler/tests/fixtures/runtime") / name).glob("*.ldn")
-        yield name, source.read_text()
+    for path in (
+            "runtime/inline-copies-trap-in-place", "runtime/r490-generic-inline-struct",
+            "runtime/multiple-named-returns", "runtime/declared-errors-direct-and-inferred",
+            "runtime/r230-composition", "runtime/r491-function-final-values",
+            "positive/r440-origin-forwarding-positions", "runtime/escaping-into-group-state",
+            "runtime/r490-generic-recovery-frontier"):
+        source, = (Path("compiler/tests/fixtures") / path).glob("*.ldn")
+        yield source.parent.name, source.read_text()
+    yield "recover-atom-arg", """odd: atom
+large: atom
+half: (value: u32) -> (result: u32) ! odd | large =
+    fail odd when value % 2 == 1
+    fail large when value > 1000
+    result = value / 2
+end half
+name: (p: odd | large) -> (v: u32) = v = if p == odd then 1 else 2 end if end name
+public main: () -> (code: i32) =
+    mut d: u32 = 0
+    d = half(7) else (problem)
+        name(problem)
+    end
+    code = i32(d)
+end main
+"""
     yield "forward", """inner: (x: u32, y: u32) -> (z: u32) = z = x + y end inner
 outer: (a: u32, b: u32) -> (c: u32) = c = inner(b, a) end outer
 around: (a: u32) -> (c: u32) = c = outer(a, a) end around
@@ -183,6 +204,15 @@ def coverage(key, expected, name, width, profile, negative):
         if (copies and calls) or (not copies and calls[-4:] != targets):
             raise ValueError(f"{key}: incorrect forwarding")
     if copies:
+        if name == "multiple-named-returns" and not all(
+                any(d[2] == target and d[3] == 2 for d in decisions) for target in (6, 8)):
+            raise ValueError(f"{key}: copied anonymous result bundle")
+        if name in ("recover-atom-arg", "escaping-into-group-state"):
+            if not sites or any(row.startswith(b" 12 ") and int(row.split()[4])
+                                for row in lines):
+                raise ValueError(f"{key}: unexpected parameter alias or missing copy")
+        if name == "r490-generic-recovery-frontier" and counts["bindings"] != 12:
+            raise ValueError(f"{key}: lost atom set identity across instances")
         if name == "weight" and [d[3:5] for d in decisions] != [[0, 64], [4, 65]]:
             raise ValueError(f"{key}: callee weight boundary")
         if name == "budget" and (counts["reason 9"] != 57 or len(sites) != 44

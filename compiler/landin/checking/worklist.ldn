@@ -303,23 +303,22 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
             inc next
         end while
         try propagate(w)
-        --  Drain ready arms as a stack. This also fixes which concrete
-        --  table first supplies the shape for an erased selection.
+        --  Ordinary bodies discover deferred calls in declaration order.
+        --  That first selection supplies a shared instance's atom sets.
+        --  Specialized bodies keep their stack order, which determines
+        --  the concrete table for an erased selection.
         mut i: usize = w.count[calls]
         mut pending: usize = 0
         mut recursive: usize = 0
-        mut progress: bool = false
+        mut ready: usize = 0
         while i <> 0 do
-            mut s: selection = w.selections[i]
+            s: selection = w.selections[i]
             if s.pending <> 0 then
                 if w.work[s.target].blocked == 0 then
-                    try resume_arm(w, s)
-                    s.pending = 0
-                    w.selections[i] = s
-                    progress = true
-                    break
-                end if
-                if blocked_call(w, s.pending, s.pending) <> 0 then
+                    if ready == 0 or w.work[s.caller].arity == 0 then
+                        ready = i
+                    end if
+                elsif blocked_call(w, s.pending, s.pending) <> 0 then
                     if can_fail(w, s.pending) then
                         pending = s.pending
                     end if
@@ -329,14 +328,19 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
             end if
             dec i
         end while
-        if not progress and recursive <> 0 then
+        if ready <> 0 then
+            mut s: selection = w.selections[ready]
+            try resume_arm(w, s)
+            s.pending = 0
+            w.selections[ready] = s
+        elsif recursive <> 0 then
             --  A plain rethrow around a cycle is a union edge. No
             --  instance key depends on a partial error set here.
             mut edge: selection = w.selections[recursive]
             try resume_arm(w, edge)
             edge.pending = 0
             w.selections[recursive] = edge
-        elsif not progress then
+        else
             if pending <> 0 then
                 site: usize = blocked_call(w, pending, pending)
                 fail unsupported when site == 0
