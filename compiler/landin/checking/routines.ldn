@@ -46,7 +46,7 @@ roots: (w: table, owners: []modules.file) -> none =
         if sort <= 4 then
             key: usize = declared(w, i)
             item: syntax.node = node(w, key)
-            if not rooted or sort == 2 or (sort == 0 and (owners[w.rows[key].source - 1].owner == 1 or item.c_abi <> 0 or item.machine <> 0)) or item.symbol <> 0 or item.section <> 0 then
+            if not rooted or sort == 2 or (sort == 0 and (owners[w.rows[key].source - 1].owner == 1 or item.c_abi <> 0 or item.machine <> 0)) or item.symbol <> 0 or item.section <> 0 or item.alignment <> 0 or item.vector <> 0 or item.region <> 0 or item.boot <> 0 or item.keep <> 0 then
                 reach(w, key)
             end if
         end if
@@ -78,6 +78,7 @@ end type_operands
 image_reads: (w: table, key: usize) -> (found: bool) ! syntax.no_room | unsupported =
     k: usize = w.store.items[key - 1].kind
     found = false
+    return when configured_kind(w, key) <> 0
     if storage_field(w, key) or k == syntax.k_element_index then
         try report(w, 305, key, 0, false, false)
         found = true
@@ -209,7 +210,9 @@ condition: (w: table, key: usize, owner: usize) -> none ! syntax.no_room | unsup
             want = scalar_type(w, owner, 20)
         end if
         id: usize = try expression(w, key, want, owner)
-        if id <> 0 and w.rows[id].kind <> 20 then
+        if aggregate(w, id) and w.meanings[key - 1].bound <> 0 then
+            try report(w, 334, key, declared(w, w.meanings[key - 1].bound), false, false)
+        elsif id <> 0 and w.rows[id].kind <> 20 then
             try report_types(w, 301, key, owner, false, false, id, 0)
         end if
     end if
@@ -239,7 +242,20 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
         routine: usize = w.work[w.count[active_view]].routine
         optional = w.store.items[child(w, routine, 3) - 1].kind == syntax.k_block
     end if
-    matching: bool = w.store.items[key - 1].kind == syntax.k_match_statement
+    kind: usize = w.store.items[key - 1].kind
+    matching: bool = kind == syntax.k_match_statement
+    mut requirement: usize = owner
+    if not as_statement and want == 0 and kind == syntax.k_if_statement then
+        requirement = key
+        family: usize = literal_family(w, key)
+        if family <> 0 then
+            peer: usize = try numeric_peer(w, key, family)
+            if peer <> 0 then
+                id = w.rows[peer].typed
+                requirement = peer
+            end if
+        end if
+    end if
     mut last: usize = w.store.items[key - 1].slots
     if matching then
         subject: usize = child(w, key, 1)
@@ -281,10 +297,10 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
                     kind: usize = w.store.items[tail - 1].kind
                     if kind == syntax.k_call or kind == syntax.k_labeled_application or kind == syntax.k_try_expression then
                         actual = try expression(w, tail, 0, 0)
-                        return when owner == key and w.rows[tail].invalid <> 0
+                        return when (id == 0 or owner == key) and w.rows[tail].invalid <> 0
                     end if
                     if w.rows[actual].kind <> 3 and (w.rows[tail].diverges == 0 or w.store.items[tail - 1].recovery <> 0) then
-                        actual = try expression(w, tail, id, owner)
+                        actual = try expression(w, tail, id, requirement)
                         answer = answer or w.rows[tail].typed <> 0
                         if id == 0 then
                             id = actual
@@ -512,6 +528,10 @@ end routine_body
 scalar_image: (w: table, key: usize) -> (ok: bool) ! syntax.no_room =
     ok = false
     return when key == 0
+    if configured_kind(w, key) <> 0 then
+        ok = true
+        return
+    end if
     k: usize = w.store.items[key - 1].kind
     if k == syntax.k_address_of then
         try report(w, 305, key, 0, false, false)
@@ -553,6 +573,20 @@ end scalar_image
 public program: (w: table, files: usize, owners: []modules.file) -> none ! syntax.no_room | unsupported =
     try declarations(w, files)
     roots(w, owners)
+    if w.target.riscv == 0 then
+        mut index: usize = 1
+        while index <= lenof w.declarations do
+            sort: usize = w.declarations[index - 1].sort
+            if sort == 0 or sort == 4 then
+                key: usize = declared(w, index)
+                n: syntax.node = node(w, key)
+                if n.alignment <> 0 or n.section <> 0 or n.region <> 0 or n.vector <> 0 or n.boot <> 0 or n.keep <> 0 then
+                    try report(w, 347, key, key, true, false)
+                end if
+            end if
+            inc index
+        end while
+    end if
     try validate_families(w)
     try collect(w, 0)
     w.count[registered] = 1
@@ -597,7 +631,10 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
         inc i
     end while
     i = 1
-    return when w.count[0] <> before_templates
+    if w.count[0] <> before_templates then
+        order_ties(w)
+        return
+    end if
     --  A declaration still needs a type inside an unchecked body.
     --  Only inference demands its initializer at this point.
     while i <= lenof w.declarations do
@@ -627,6 +664,7 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
     try check_flows(w)
     try module_images(w)
     coalesce(w)
+    order_ties(w)
 end program
 
 module_images: (w: table) -> none ! syntax.no_room | unsupported =

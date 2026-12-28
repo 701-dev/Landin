@@ -229,34 +229,40 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
     mut known: bool = false
     mut absent: bool = false
     mut raw: bool = false
-    mut invalid: bool = false
+    mut escaped: usize = 0
     while i > 1 do
         f: fact = w.facts[i]
         if f.place == result then
+            --  A failed lookup can join an otherwise known origin.
+            --  The result has no sound origin to diagnose on this exit.
+            return when f.tag == invalid_ref
             known = known or (f.tag >= frame_ref and f.tag <= external_ref)
             known = known or f.tag == exposed_ref
             absent = absent or f.tag == absent_ref
             raw = raw or f.tag == raw_ref
-            invalid = invalid or f.tag == invalid_ref
-            if f.tag == frame_ref then
-                mut at: usize = f.site
-                mut cause: usize = f.source
-                if w.store.items[cause - 1].kind == syntax.k_array_literal then
-                    cause = result
-                end if
-                body: usize = child(w, routine, 3)
-                if w.store.items[body - 1].kind == syntax.k_block and child(w, body, 1) == at then
-                    at = routine
-                end if
-                try report(w, 314, at, cause, false, false)
-                return
+            if f.tag == frame_ref and escaped == 0 then
+                escaped = i
             elsif f.tag == external_ref then
                 independent = true
             end if
         end if
         i = f.next
     end while
-    return when not known and (invalid or raw or (absent and w.rows[id].empty <> 0))
+    if escaped <> 0 then
+        f: fact = w.facts[escaped]
+        mut at: usize = f.site
+        mut cause: usize = f.source
+        if w.store.items[cause - 1].kind == syntax.k_array_literal then
+            cause = result
+        end if
+        body: usize = child(w, routine, 3)
+        if w.store.items[body - 1].kind == syntax.k_block and child(w, body, 1) == at then
+            at = routine
+        end if
+        try report(w, 314, at, cause, false, false)
+        return
+    end if
+    return when not known and (raw or (absent and w.rows[id].empty <> 0))
     mutable: bool = carries(w, id, true, 0)
     mut bad: bool = independent and mutable and w.store.items[result - 1].slots > 1
     mut pos: usize = 1

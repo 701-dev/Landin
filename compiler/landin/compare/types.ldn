@@ -153,7 +153,7 @@ checked: (w: checking.table, files: usize, owners: []modules.file) -> (ok: usize
     ok = 1
 end checked
 
-show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes: []u8, names: scanning.table, header: usize, data: resolution.table, n: resolution.counts, owners: []modules.file) -> none ! bad_input | scanning.full =
+show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes: []u8, names: scanning.table, header: usize, data: resolution.table, n: resolution.counts, owners: []modules.file, configured: []modules.state) -> none ! bad_input | scanning.full | syntax.no_room =
     fail bad_input when n.reports <> 0
     mut target: modules.target = try modules.linux_x86_64(names)
     if header == 65525 or header == 65523 or header == 65521 or header == 65519 then
@@ -166,11 +166,14 @@ show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes:
     mut selections: [1025]checking.selection = zeroed
     mut cells: [4097]checking.cell = zeroed
     mut contexts: [4096]checking.issue_context = zeroed
-    mut count: [9]usize = zeroed
+    mut count: [11]usize = zeroed
     stop: usize = n.declarations
     imported_count: usize = n.imports
-    w: checking.table = (imports: data.imports[0..<imported_count], facts: facts[0..<16385], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<257], evidence: tables[0..<257], selections: selections[0..<1025], cells: cells[0..<4097], rows: rows[0..<6145], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<9], target: target)
-    ok: usize = checked(w, files, owners) else 0
+    w: checking.table = (configured: configured, imports: data.imports[0..<imported_count], facts: facts[0..<16385], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<257], evidence: tables[0..<257], selections: selections[0..<1025], cells: cells[0..<4097], rows: rows[0..<6145], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: target)
+    ok := checked(w, files, owners) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail bad_input
+    end
     fail bad_input when ok == 0
     if header <= 65520 and count[0] == 0 then
         try show_code(w, data)

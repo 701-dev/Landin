@@ -29,7 +29,8 @@ public row: type = struct
     lent: usize
     reached: usize
     initializer: usize
-    target_fault: usize
+    target_order_id: usize
+    target_inferred: usize
     parent_concept: usize
     failed_operand: usize
     inferring: usize
@@ -78,9 +79,13 @@ public issue_context: type = struct
     job: usize
     actual: u64
     expected: u64
+    held: usize
+    inferred: usize
+    literal_context: usize
 end issue_context
 
 public table: type = struct
+    configured: []modules.state
     store: syntax.forest
     slots: []sources.record
     bytes: []u8
@@ -131,6 +136,53 @@ report_types: (w: table, code: usize, key: usize, other: usize, short: bool, bri
 end report_types
 
 report_values: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bool, actual: u64, expected: u64) -> none ! syntax.no_room =
+    mut context: issue_context = zeroed
+    context.actual = actual
+    context.expected = expected
+    if code == 301 and actual == 13 and w.store.items[key - 1].kind == syntax.k_integer_literal then
+        context.literal_context = usize(expected)
+    end if
+    try report_ordered(w, code, key, other, short, brief, context)
+end report_values
+
+--  These L0301 reports at an integer literal use either
+--  Context_Mismatch's shape text or Require's scalar-context text.
+literal_context_text: (kind: usize) -> (text: []u8) =
+    text = ""
+    if kind == 18 then
+        text = "this integer literal cannot take the `f32` context required here"
+    elsif kind == 19 then
+        text = "this integer literal cannot take the `f64` context required here"
+    elsif kind == 20 then
+        text = "this integer literal cannot take the `bool` context required here"
+    elsif kind == pointer then
+        text = "this does not have the required pointer type and shape"
+    elsif kind == slice then
+        text = "this does not have the required slice type and shape"
+    elsif kind == fixed_array then
+        text = "this does not have the required array type and shape"
+    elsif kind == callable then
+        text = "this does not have the required function type and shape"
+    end if
+end literal_context_text
+
+--  Lowering releases only reached calls, in its own traversal order.
+--  Publish their reports in checker order, with ordinary inference first.
+held_before: (a: issue_context, b: issue_context) -> (yes: bool) =
+    yes = false
+    return when b.held == 0
+    if a.inferred <> b.inferred then
+        yes = a.inferred > b.inferred
+    else
+        yes = a.held < b.held
+    end if
+end held_before
+
+later_issue: (a: modules.issue, b: modules.issue) -> (yes: bool) =
+    yes = a.source > b.source or (a.source == b.source and (a.first > b.first or (a.first == b.first and a.limit > b.limit)))
+end later_issue
+
+report_ordered: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bool, order: issue_context) -> none ! syntax.no_room =
     n: usize = w.count[0]
     fail syntax.no_room when n >= lenof w.issues or n >= lenof w.contexts
     mut issue: modules.issue = zeroed
@@ -170,12 +222,10 @@ report_values: (w: table, code: usize, key: usize, other: usize, short: bool, br
             end while
         end if
     end if
-    mut context: issue_context = zeroed
+    mut context: issue_context = order
     job: usize = w.count[active_view]
     if w.work[job].arity <> 0 then
         context.job = job
-        context.actual = actual
-        context.expected = expected
     end if
     --  The literal check and the image fold can both find the same
     --  impossible operand. A cycle can legitimately have two reports.
@@ -188,13 +238,18 @@ report_values: (w: table, code: usize, key: usize, other: usize, short: bool, br
             inc prior
         end while
     end if
-    --  A forward use may have forced a later declaration first.
-    --  Keep equal sites stable while restoring source order.
+    --  Keep the source order the checking passes use until publication.
     mut i: usize = n
     while i > 0 do
         earlier: modules.issue = w.issues[i - 1]
-        if earlier.source < issue.source or (earlier.source == issue.source and (earlier.first < issue.first or (earlier.first == issue.first and earlier.limit <= issue.limit))) then
-            break
+        if context.held == 0 then
+            if not later_issue(earlier, issue) then
+                break
+            end if
+        else
+            if not held_before(context, w.contexts[i - 1]) then
+                break
+            end if
         end if
         w.issues[i] = earlier
         w.contexts[i] = w.contexts[i - 1]
@@ -203,7 +258,7 @@ report_values: (w: table, code: usize, key: usize, other: usize, short: bool, br
     w.contexts[i] = context
     w.issues[i] = issue
     w.count[0] = n + 1
-end report_values
+end report_ordered
 
 --  Keep the reports available for each pass to count until checking
 --  ends. Each missing control value has one report, even when
@@ -260,6 +315,40 @@ coalesce: (w: table) -> none =
     end while
     w.count[0] = kept
 end coalesce
+
+--  Resolve tied primary sites only at publication. The passes can
+--  still inspect or replace tentative reports by their original order.
+order_ties: (w: table) -> none =
+    mut i: usize = 1
+    while i < w.count[0] do
+        issue: modules.issue = w.issues[i]
+        context: issue_context = w.contexts[i]
+        mut j: usize = i
+        while j > 0 do
+            prior: modules.issue = w.issues[j - 1]
+            if prior.source <> issue.source or prior.first <> issue.first or prior.limit <> issue.limit then
+                break
+            end if
+            --  These checker reports all have error severity.
+            if prior.code < issue.code then
+                break
+            end if
+            if prior.code == issue.code then
+                first: []u8 = literal_context_text(context.literal_context)
+                second: []u8 = literal_context_text(w.contexts[j - 1].literal_context)
+                if lenof first == 0 or lenof second == 0 or not modules.before(first, second) then
+                    break
+                end if
+            end if
+            w.issues[j] = prior
+            w.contexts[j] = w.contexts[j - 1]
+            dec j
+        end while
+        w.issues[j] = issue
+        w.contexts[j] = context
+        inc i
+    end while
+end order_ties
 
 --  Byte counts and array bounds use the full target range even when
 --  the host has smaller words. Only table indices use host words.
@@ -366,9 +455,9 @@ start_layout: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
 end start_layout
 
 declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
-    fail syntax.no_room when lenof w.count <= registered or lenof w.rows == 0 or lenof w.work == 0 or lenof w.evidence == 0 or lenof w.cells == 0
+    fail syntax.no_room when lenof w.count < count_slots or lenof w.rows == 0 or lenof w.work == 0 or lenof w.evidence == 0 or lenof w.cells == 0
     mut slot: usize = 0
-    while slot <= registered do
+    while slot < count_slots do
         w.count[slot] = 0
         inc slot
     end while
@@ -429,3 +518,12 @@ declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
     end while
     try check_callbacks(w, files)
 end declarations
+
+--  Configuration already folded compiler facts and atom comparisons.
+--  A bare declaration request has no project configuration.
+public configured_kind: (w: table, key: usize) -> (kind: usize) =
+    kind = 0
+    if key <> 0 and key <= lenof w.configured then
+        kind = w.configured[key - 1].fact
+    end if
+end configured_kind

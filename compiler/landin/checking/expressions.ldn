@@ -78,7 +78,10 @@ binding_type: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
     r.inferring = 1
     w.rows[key] = r
     init: usize = child(w, key, 2)
+    previous: usize = w.count[inferring_binding]
+    w.count[inferring_binding] = 1
     id = try expression(w, init, 0, key)
+    w.count[inferring_binding] = previous
     if w.rows[init].invalid == 0 and no_operand(w, init) then
         if w.rows[init].typed == 0 and w.rows[init].diverges == 0 then
             try report(w, 331, init, key, false, false)
@@ -99,26 +102,43 @@ hint: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     return when key == 0
     k: usize = w.store.items[key - 1].kind
     if k == syntax.k_negation or k == syntax.k_complement then
-        id = try hint(w, child(w, key, 1))
+        id = try operator_hint(w, child(w, key, 1), key)
+        if w.rows[child(w, key, 1)].invalid <> 0 then
+            id = try expression(w, key, 0, 0)
+        end if
     elsif k >= syntax.k_multiply and k < syntax.k_equal_to then
-        id = try hint(w, child(w, key, 1))
+        id = try operator_hint(w, child(w, key, 1), key)
         --  A typed scalar on the left does not settle the shape.
         --  In n * x - x the product itself can be an array.
         if w.rows[id].kind <> fixed_array then
-            other: usize = try hint(w, child(w, key, 2))
+            other: usize = try operator_hint(w, child(w, key, 2), key)
             if id == 0 or w.rows[other].kind == fixed_array then
                 id = other
             end if
         end if
-    elsif k == syntax.k_if_statement or k == syntax.k_match_statement then
-        --  A first arm that needs a context cannot give one to
-        --  its siblings. Leave them until the operator is typed.
-        return when literal_family(w, key) <> 0
+        if w.rows[child(w, key, 1)].invalid <> 0 or w.rows[child(w, key, 2)].invalid <> 0 then
+            id = try expression(w, key, 0, 0)
+        end if
+    elsif k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block then
+        family: usize = literal_family(w, key)
+        if family <> 0 then
+            --  A typed answer of an if can settle the literal width.
+            return when k <> syntax.k_if_statement or try numeric_peer(w, key, family) == 0
+        end if
         id = try expression(w, key, 0, key)
     elsif k <> syntax.k_integer_literal and k <> syntax.k_float_literal and k <> syntax.k_text_literal and k <> syntax.k_raw_literal and k <> syntax.k_struct_literal and k <> syntax.k_array_literal and k <> syntax.k_zeroed_literal then
         id = try expression(w, key, 0, 0)
     end if
 end hint
+
+--  An operator has no struct construction context.
+operator_hint: (w: table, key: usize, operator: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    if w.store.items[key - 1].kind == syntax.k_labeled_application and w.meanings[key - 1].application == 2 then
+        id = try expression(w, key, 0, operator)
+    else
+        id = try hint(w, key)
+    end if
+end operator_hint
 
 check_number: (w: table, key: usize, kind: usize) -> none ! syntax.no_room =
     mut digits_key: usize = key
@@ -153,6 +173,10 @@ aggregate: (w: table, id: usize) -> (yes: bool) =
     t: row = w.rows[id]
     yes = t.kind == fixed_array or (t.kind == nominal and w.store.items[t.element - 1].kind == syntax.k_struct_body)
 end aggregate
+
+aggregate_or_slice: (w: table, id: usize) -> (yes: bool) =
+    yes = w.rows[id].kind == slice or aggregate(w, id)
+end aggregate_or_slice
 
 lifted: (w: table, key: usize, k: usize, a: usize, b: usize) -> (id: usize) ! syntax.no_room | unsupported =
     left: usize = child(w, key, 1)
@@ -247,8 +271,28 @@ multiple_results: (w: table, id: usize) -> (yes: bool) =
     yes = k == syntax.k_return_list or k == syntax.k_call
 end multiple_results
 
---  A control whose first arm has a numeric literal can still be
---  constrained to a width, but it already has a numeric family.
+--  Use the first value-producing edge. A terminal arm supplies
+--  neither a numeric family nor a contextual width.
+first_answer: (w: table, key: usize) -> (tail: usize) =
+    tail = 0
+    mut i: usize = 2
+    while i <= w.store.items[key - 1].slots do
+        body: usize = child(w, child(w, key, i), 2)
+        tail = child(w, body, 1)
+        return when tail <> 0 and not terminal_tail(w, tail, true)
+        inc i
+    end while
+    tail = 0
+    if w.store.items[key - 1].kind <> syntax.k_match_statement then
+        body: usize = child(w, key, 1)
+        if body <> 0 then
+            tail = child(w, body, 1)
+        end if
+    end if
+end first_answer
+
+--  A first numeric answer can remain untyped until a peer or a
+--  destination supplies its width.
 literal_family: (w: table, key: usize) -> (kind: usize) =
     kind = 0
     return when key == 0
@@ -257,20 +301,48 @@ literal_family: (w: table, key: usize) -> (kind: usize) =
         kind = 4
     elsif k == syntax.k_float_literal then
         kind = 5
+    elsif k == syntax.k_negation or k == syntax.k_complement then
+        kind = literal_family(w, child(w, key, 1))
     elsif k >= syntax.k_multiply and k < syntax.k_equal_to then
         kind = literal_family(w, child(w, key, 1))
         if kind <> literal_family(w, child(w, key, 2)) then
             kind = 0
         end if
-    elsif (k == syntax.k_if_statement or k == syntax.k_match_statement) and w.store.items[key - 1].slots >= 2 then
-        body: usize = child(w, child(w, key, 2), 2)
-        mut tail: usize = child(w, body, 1)
-        if tail <> 0 and terminal_tail(w, tail, true) and k == syntax.k_if_statement and child(w, key, 1) <> 0 then
-            tail = child(w, child(w, key, 1), 1)
-        end if
-        kind = literal_family(w, tail)
+    elsif k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block then
+        kind = literal_family(w, first_answer(w, key))
     end if
 end literal_family
+
+--  Look past still-contextual answers, including zeroed in a
+--  nested block, for an independently typed answer of this family.
+numeric_peer: (w: table, key: usize, family: usize) -> (site: usize) ! syntax.no_room | unsupported =
+    site = 0
+    return when key == 0 or terminal_tail(w, key, true)
+    k: usize = w.store.items[key - 1].kind
+    if k == syntax.k_if_statement then
+        mut i: usize = 2
+        while i <= w.store.items[key - 1].slots do
+            site = try numeric_peer(w, child(w, child(w, child(w, key, i), 2), 1), family)
+            return when site <> 0
+            inc i
+        end while
+        body: usize = child(w, key, 1)
+        if body <> 0 then
+            site = try numeric_peer(w, child(w, body, 1), family)
+        end if
+    elsif k == syntax.k_match_statement or k == syntax.k_bare_block then
+        site = try numeric_peer(w, first_answer(w, key), family)
+    elsif k <> syntax.k_zeroed_literal and k <> syntax.k_pointer_conversion and k <> syntax.k_any_construction and k <> syntax.k_empty_slice_literal and k <> syntax.k_array_repetition and k <> syntax.k_mixed_array_repetition and literal_family(w, key) == 0 then
+        carrier: usize = try hint(w, key)
+        kind: usize = w.rows[carrier].kind
+        if (family == 4 and kind >= 6 and kind <= 17) or (family == 5 and (kind == 18 or kind == 19)) then
+            actual: usize = try expression(w, key, carrier, 0)
+            if actual <> 0 then
+                site = key
+            end if
+        end if
+    end if
+end numeric_peer
 
 different_families: (w: table, left: usize, right: usize) -> (different: bool) =
     a: usize = literal_family(w, left)
@@ -283,6 +355,14 @@ no_operand: (w: table, key: usize) -> (missing: bool) =
     k: usize = w.store.items[key - 1].kind
     missing = r.diverges <> 0 or w.rows[r.typed].kind == 3 or (r.visited <> 0 and r.typed == 0 and (k == syntax.k_if_statement or k == syntax.k_match_statement))
 end no_operand
+
+--  A child already explained the refusal. Keep that state even
+--  when checking the enclosing operator adds no diagnostic.
+refuse_operator: (w: table, key: usize) -> none =
+    mut r: row = w.rows[key]
+    r.invalid = 1
+    w.rows[key] = r
+end refuse_operator
 
 binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
     left: usize = child(w, key, 1)
@@ -304,15 +384,17 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
         context = scalar_type(w, key, 20)
     else
         prior: usize = w.count[0]
-        first: usize = try hint(w, left)
-        second: usize = try hint(w, right)
+        first: usize = try operator_hint(w, left, key)
+        second: usize = try operator_hint(w, right, key)
         --  Arithmetic and comparisons need two values. Check the
         --  other operand first so an inner bad operator takes priority.
         if w.rows[left].invalid <> 0 then
             _ = try operand_failed(w, right)
+            refuse_operator(w, key)
             return
         elsif w.rows[right].invalid <> 0 then
             _ = try operand_failed(w, left)
+            refuse_operator(w, key)
             return
         end if
         no_left: bool = no_operand(w, left)
@@ -369,9 +451,9 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             end if
             try report(w, 301, blame, key, false, false)
             return
-        elsif comparison and (aggregate(w, first) or aggregate(w, second)) then
+        elsif comparison and (aggregate_or_slice(w, first) or aggregate_or_slice(w, second)) then
             mut blame: usize = left
-            if not aggregate(w, first) then
+            if not aggregate_or_slice(w, first) then
                 blame = right
             end if
             try report_types(w, 301, blame, key, false, false, w.rows[blame].typed, 0)
@@ -405,6 +487,11 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             return
         end if
         if site == key and not comparison and w.rows[context].kind >= 20 and (aggregate(w, context) or w.rows[context].kind <> nominal or multiple_results(w, context) or not literal(w, right)) then
+            if first == 0 and literal_family(w, left) <> 0 and w.store.items[left - 1].kind == syntax.k_if_statement then
+                _ = try expression(w, left, 0, left)
+            elsif second == 0 and literal_family(w, right) <> 0 and w.store.items[right - 1].kind == syntax.k_if_statement then
+                _ = try expression(w, right, 0, right)
+            end if
             try report_types(w, 301, key, key, true, false, context, 0)
             return
         end if
@@ -545,7 +632,7 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             try report(w, 334, key, declared(w, w.meanings[key - 1].bound), false, false)
         elsif w.rows[want].kind == nominal and w.store.items[key - 1].kind == syntax.k_call and w.rows[id].kind <> nominal and w.store.items[owner - 1].kind == syntax.k_binding then
             try report(w, 304, owner, 0, false, false)
-        elsif (w.rows[want].kind == pointer or w.rows[want].kind == erased_type or w.rows[want].kind == callable) and w.store.items[owner - 1].kind == syntax.k_binding and child(w, owner, 1) <> 0 then
+        elsif (w.rows[want].kind == pointer or w.rows[want].kind == erased_type or w.rows[want].kind == callable or w.rows[want].kind == slice) and w.store.items[owner - 1].kind == syntax.k_binding and child(w, owner, 1) <> 0 then
             try report_types(w, 301, key, child(w, owner, 1), false, false, id, want)
         elsif w.store.items[key - 1].kind == syntax.k_negation and literal(w, key) and w.store.items[owner - 1].kind <> syntax.k_float_literal then
             try report_types(w, 301, child(w, key, 1), owner, false, false, id, want)
@@ -560,6 +647,13 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     item: syntax.node = node(w, key)
     k: usize = item.kind
     kind: usize = w.rows[want].kind
+    if configured_kind(w, key) == truth then
+        id = scalar_type(w, key, 20)
+        return
+    elsif configured_kind(w, key) == integer then
+        id = scalar_type(w, key, 16)
+        return
+    end if
     id = 0
     if kind == variant_kind then
         id = try variant_value(w, key, want)
@@ -612,11 +706,19 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         _ = try expression(w, child(w, key, 1), id, key)
     elsif k == syntax.k_negation or k == syntax.k_complement then
         part: usize = child(w, key, 1)
-        mut context: usize = try hint(w, part)
+        mut context: usize = try operator_hint(w, part, key)
+        mut site: usize = key
         if context == 0 then
             context = want
+            if want <> 0 and literal_family(w, part) <> 0 then
+                site = owner
+            end if
         end if
-        id = try expression(w, part, context, key)
+        id = try expression(w, part, context, site)
+        if w.rows[part].invalid <> 0 then
+            refuse_operator(w, key)
+            return
+        end if
         if w.rows[id].kind == fixed_array then
             element: usize = w.rows[w.rows[id].element].kind
             return when k == syntax.k_negation and element >= 6 and element <= 19
@@ -631,6 +733,12 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     elsif k >= syntax.k_multiply and k <= syntax.k_logical_or then
         id = try binary(w, key, want, owner)
     elsif k == syntax.k_call or k == syntax.k_labeled_application then
+        if k == syntax.k_labeled_application and owner <> 0 then
+            use: usize = w.store.items[owner - 1].kind
+            if use == syntax.k_return_list or (use >= syntax.k_negation and use <= syntax.k_logical_or) then
+                return when try refuse_struct_construction(w, key)
+            end if
+        end if
         id = try application(w, key)
     elsif k == syntax.k_try_expression then
         call: usize = child(w, key, 1)

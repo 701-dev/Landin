@@ -280,6 +280,11 @@ end measured_operands
 --  division by zero. Reading another Boolean there would create a
 --  dependency that the short-circuit fold never enters.
 evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> (v: value) ! syntax.no_room | unsupported =
+    fixed_kind: usize = configured_kind(w, key)
+    if fixed_kind == truth or fixed_kind == integer then
+        v = positive(fixed_kind, u128(w.configured[key - 1].value))
+        return
+    end if
     item: syntax.node = node(w, key)
     k: usize = item.kind
     mut maximum: u128 = narrow

@@ -251,7 +251,7 @@ def translate(root, arch):
             if not s or s.startswith(('--', 'import ')):
                 continue
             try:
-                if not blocks and line.startswith('public ') and not s.endswith(': atom'):
+                if not blocks and line.startswith('public '):
                     exports.append(s.split(':')[0])
                 # Record values are immutable tuples. Route field updates
                 # through the same replacement as an explicit assignment.
@@ -291,7 +291,9 @@ def translate(root, arch):
                 elif blocks and blocks[-1] in structs:
                     structs[blocks[-1]].append(s.split(':')[0])
                 elif s.endswith(': atom'):
-                    continue
+                    name = s.split(':')[0]
+                    declare(symbols, name)
+                    emit(f'{name} = {file.parent.name + "." + name!r}')
                 elif s.startswith(('extern(c) getchar:', 'extern(c) putchar:')):
                     continue
                 elif m := re.fullmatch(
@@ -320,13 +322,21 @@ def translate(root, arch):
                     what, _, condition = s.partition(' when ')
                     prefix = 'if ' + expression(condition) + ': ' if condition else ''
                     emit(prefix + ('return ' + (result or 'None') if what == 'return'
-                                   else f'raise Failure({what[5:]!r})'))
+                                   else f'raise Failure({what[5:]})'))
                 elif s == 'break':
                     if 'while' not in blocks:
                         raise ValueError('break outside loop')
                     emit('break')
                 elif s.startswith(('inc ', 'dec ')):
                     emit(s[4:] + (' += 1' if s.startswith('inc') else ' -= 1'))
+                elif m := re.fullmatch(r'(\w+) := (.+) else \((\w+)\)', s):
+                    lhs, rhs, reason = m.groups()
+                    local(lhs)
+                    local(reason)
+                    emit(f'try: {lhs} = {expression(rhs)}')
+                    emit('except Failure as caught:')
+                    blocks.append('handler')
+                    emit(f'{reason} = caught.args[0]')
                 elif s.endswith(' else begin'):
                     lhs, rhs = s[:-11].split(' := ')
                     local(lhs)

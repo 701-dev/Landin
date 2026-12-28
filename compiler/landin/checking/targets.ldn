@@ -189,7 +189,13 @@ target_memory: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room 
     --  diagnostics and leave the operation's result type intact.
     if w.target.riscv <> 0 and (kind == 9 or rmw) then
         mut held: row = w.rows[key]
-        held.target_fault = 344
+        if held.target_order_id == 0 then
+            inc w.count[held_reports]
+            held.target_order_id = w.count[held_reports]
+            if w.count[inferring_binding] <> 0 and w.work[w.count[active_view]].arity == 0 then
+                held.target_inferred = 1
+            end if
+        end if
         w.rows[key] = held
     end if
     if read or write then
@@ -416,10 +422,12 @@ end target_call
 --  Invoke once per live call in the active instance, before emitting
 --  any routine. Checking alone never publishes this refusal.
 public release_target: (w: table, key: usize) -> none ! syntax.no_room =
-    code: usize = w.rows[key].target_fault
-    if code <> 0 then
-        try report(w, code, child(w, key, 1), key, false, false)
-    end if
+    held: row = w.rows[key]
+    return when held.target_order_id == 0
+    mut context: issue_context = zeroed
+    context.held = held.target_order_id
+    context.inferred = held.target_inferred
+    try report_ordered(w, 344, child(w, key, 1), key, false, false, context)
 end release_target
 
 target_misplaced: (w: table, key: usize) -> (bad: bool) ! syntax.no_room =

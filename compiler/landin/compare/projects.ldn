@@ -69,7 +69,7 @@ show_project: (r: modules.request, data: resolution.table, used: resolution.coun
     end while
 end show_project
 
-resolve_project: (r: modules.request, slots: []sources.record, header: usize) -> none ! scanning.full | syntax.invalid_tree | scanning.absent | bad_input =
+resolve_project: (r: modules.request, slots: []sources.record, header: usize) -> none ! scanning.full | syntax.invalid_tree | scanning.absent | bad_input | syntax.no_room =
     mut replacements: [131072]u8 = zeroed
     mut edits: [4096]resolution.edit = zeroed
     mut scopes: [4096]resolution.scope = zeroed
@@ -93,7 +93,7 @@ resolve_project: (r: modules.request, slots: []sources.record, header: usize) ->
             ordered[i] = slots[r.g.files[i].snapshot - 1]
             inc i
         end while
-        try show_types(r.store, n, ordered[0..<n], r.bytes, r.names, header, data, done, r.g.files)
+        try show_types(r.store, n, ordered[0..<n], r.bytes, r.names, header, data, done, r.g.files, r.g.nodes)
     else
         try show_project(r, data, done)
     end if

@@ -65,6 +65,9 @@ active_view: usize = 5
 cells_used: usize = 6
 nodes: usize = 7
 registered: usize = 8
+inferring_binding: usize = 9
+held_reports: usize = 10
+public count_slots: usize = 11
 
 reserve: (w: table, n: usize) -> (base: usize) ! syntax.no_room =
     base = w.count[cells_used] + 1

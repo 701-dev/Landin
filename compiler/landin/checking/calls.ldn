@@ -237,6 +237,18 @@ arguments: (w: table, key: usize, target: usize) -> (matched: bool) ! syntax.no_
     end while
 end arguments
 
+--  Labelled calls of functions may produce structs, but only a
+--  labelled application of a struct type constructs one here.
+refuse_struct_construction: (w: table, key: usize) -> (refused: bool) ! syntax.no_room | unsupported =
+    refused = false
+    return when w.store.items[key - 1].kind <> syntax.k_labeled_application or w.meanings[key - 1].application <> 2
+    callee: usize = child(w, key, 1)
+    target: usize = try binding_type(w, declared(w, w.meanings[callee - 1].bound))
+    return when w.rows[target].kind <> nominal or w.store.items[w.rows[target].element - 1].kind <> syntax.k_struct_body
+    try report(w, 334, key, callee, false, false)
+    refused = true
+end refuse_struct_construction
+
 application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     callee: usize = child(w, key, 1)
     index: usize = w.meanings[callee - 1].bound
@@ -331,6 +343,7 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         return
     end if
     arg: usize = child(w, key, 2)
+    return when try refuse_struct_construction(w, arg)
     before: usize = w.count[0]
     mut context: usize = 0
     base: usize = distinct_part(w, target)
@@ -392,6 +405,10 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         return
     end if
     from_kind: usize = w.rows[actual].kind
+    if from_kind == slice and kind >= 6 and kind <= 20 then
+        try report(w, 301, arg, callee, false, false)
+        return
+    end if
     if ((kind == 10 or kind == 15) and (from_kind == 18 or from_kind == 19)) or ((from_kind == 10 or from_kind == 15) and (kind == 18 or kind == 19)) then
         try report(w, 301, key, arg, false, false)
         return
