@@ -238,6 +238,14 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     end if
     actual: usize = try expression(w, arg, context, callee)
     return when actual == 0 or (w.count[0] > before and (literal(w, arg) or w.store.items[arg - 1].kind == syntax.k_float_literal))
+    if w.rows[actual].kind == fixed_array then
+        if w.store.items[arg - 1].kind == syntax.k_name_reference then
+            try report(w, 334, arg, declared(w, w.meanings[arg - 1].bound), false, false)
+        else
+            try report(w, 301, arg, callee, false, false)
+        end if
+        return
+    end if
     if kind <> nominal and w.rows[actual].kind == nominal then
         body: usize = w.rows[actual].element
         if w.store.items[body - 1].kind <> syntax.k_distinct_body or not agrees(w, target, w.rows[child(w, body, 1)].identity) then

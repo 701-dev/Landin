@@ -220,6 +220,10 @@ n: usize = offsetof q.g
         ("overflow", "x + 300"), ("zero", "x / 0"), ("shift", "x << 1"),
         ("bit", "x & 1"), ("bool", "x + true"), ("equal", "x == x"),
         ("unequal", "x <> x"), ("order", "x < x"), ("scalar", "1 == x"),
+        ("convert", "u8(x)"), ("convert-bool", "bool(x)"), ("convert-add", "u8(x + 1)"),
+        ("zeroed", "x + zeroed"), ("zeroed-left", "zeroed * x"),
+        ("zeroed-equal", "x == zeroed"), ("float-mismatch", "x + 1.5"),
+        ("offset-value", "offsetof v.n"), ("offset-invalid", "offsetof x.a"),
         ("record", "v == v"), ("stored", "x + 1 mut k: [2]u8 = j"),
     ):
         yield "vector-" + name, host(
@@ -232,6 +236,21 @@ n: usize = offsetof q.g
         ("invalid", "bool", "x + x"),
     ):
         yield "vector-" + name, host(f"f: (x: [2]{element}) -> none = j := {expr} end f\n")
+    for name, body in (
+        ("inner", "j := n * x - x"), ("right", "j := x + n * x"),
+        ("chain", "j := n * x * n"), ("unary", "j := -(n * x)"),
+        ("written", "j: [2]u8 = n * x - x"),
+        ("assign", "mut j: [2]u8 = zeroed j = n * x - x"),
+        ("zeroed", "j: [2]u8 = x + zeroed"), ("scalar-zeroed", "j := n + zeroed"),
+        ("logical-zeroed", "j := not zeroed"), ("mismatch", "j := u16(1) + x"),
+    ):
+        yield "product-" + name, host(f"f: (x: [2]u8, n: u8) -> none = {body} end f\n")
+    yield "product-result", host("f: (x: [2]f64, n: f64) -> (r: [2]f64) = r = n * x - x end f\n")
+    yield "product-float-convert", host("f: (x: [2]f64) -> none = j := f64(x) end f\n")
+    for name, path in (("type", "s.n"), ("value", "v.a"), ("routine", "g.n"), ("missing", "s.z")):
+        yield "import-offset-" + name, host("import lib\nj := offsetof lib." + path + "\n", {
+            "root/lib/util.ldn": "public s: type = struct a: [2]u8 n: usize end s\n"
+                                 "public v: s = zeroed\npublic g: () -> none = end g\n"})
     yield "vector-local", host("f: () -> none = mut x: [2]u8 = zeroed j := x + 1 end f\n")
     yield "vector-condition", host("f: (x: [2]u8) -> none = if x == x then end if end f\n")
     yield "import-array-field", host("import lib\n" + main + "k := lib.v.a\n", {

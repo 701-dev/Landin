@@ -68,6 +68,77 @@ type_operands: (w: table, key: usize, inside: bool) -> none ! syntax.no_room =
     end if
 end type_operands
 
+--  A written scalar module image cannot read storage. Refuse each
+--  read at the path before imposing the result type on an operator.
+--  Measurements do not read their operands. In an inferred binding
+--  the expression must first supply a type, so scalar_image checks it.
+image_reads: (w: table, key: usize) -> (found: bool) ! syntax.no_room | unsupported =
+    k: usize = w.store.items[key - 1].kind
+    found = false
+    if storage_field(w, key) or k == syntax.k_element_index then
+        try report(w, 305, key, 0, false, false)
+        found = true
+    elsif k == syntax.k_call and w.store.items[key - 1].slots == 2 then
+        index: usize = w.meanings[child(w, key, 1) - 1].bound
+        if index == 0 or w.declarations[index - 1].sort == 2 then
+            found = try image_reads(w, child(w, key, 2))
+        end if
+    elsif k >= syntax.k_negation and k <= syntax.k_logical_or then
+        left: usize = child(w, key, 1)
+        unary: bool = k < syntax.k_multiply
+        mut right: usize = 0
+        if not unary then
+            right = child(w, key, 2)
+        end if
+        --  Aggregate comparisons fail before the scalar image walk
+        --  reports either read. Keep that order at equal source spans.
+        comparison: bool = k >= syntax.k_equal_to and k < syntax.k_logical_and
+        empty_operand: bool = w.store.items[left - 1].kind == syntax.k_zeroed_literal or (right <> 0 and w.store.items[right - 1].kind == syntax.k_zeroed_literal)
+        if comparison and not empty_operand and (storage_field(w, left) or storage_field(w, right)) then
+            if aggregate(w, try image_operand(w, left)) then
+                try report(w, 301, left, key, false, false)
+            elsif aggregate(w, try image_operand(w, right)) then
+                try report(w, 301, right, key, false, false)
+            end if
+        end if
+        a: bool = try image_reads(w, left)
+        mut b: bool = false
+        if right <> 0 then
+            b = try image_reads(w, right)
+        end if
+        found = a or b
+        return when not found
+        if empty_operand then
+            _ = try expression(w, key, 0, 0)
+            return
+        end if
+        --  A whole array used as a scalar also blames the operator.
+        --  A scalar read alone leaves no type to check against it.
+        return when k >= syntax.k_equal_to or (a and not storage_field(w, left)) or (b and not storage_field(w, right))
+        first: usize = try image_operand(w, left)
+        second: usize = try image_operand(w, right)
+        return when (a and w.rows[first].kind <> fixed_array) or (b and w.rows[second].kind <> fixed_array)
+        mut site: usize = left
+        if w.rows[first].kind <> fixed_array then
+            site = right
+        end if
+        try report(w, 301, key, site, true, false)
+    end if
+end image_reads
+
+image_operand: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    id = 0
+    return when key == 0
+    if storage_field(w, key) then
+        base: usize = child(w, key, 1)
+        parent: usize = try image_operand(w, base)
+        field: usize = field_named(w, parent, w.store.items[key - 1].name)
+        id = w.rows[field].identity
+    else
+        id = try hint(w, key)
+    end if
+end image_operand
+
 check_binding: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     id: usize = try binding_type(w, key)
     init: usize = child(w, key, 2)
@@ -77,7 +148,13 @@ check_binding: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
             try report(w, 328, key, child(w, key, 1), false, false)
         end if
     elsif child(w, key, 1) <> 0 then
-        if try expression(w, init, id, key) == 0 then
+        kind: usize = w.rows[id].kind
+        scalar: bool = w.rows[init].initializer <> 0 and kind >= 6 and kind <= pointer
+        refused: bool = scalar and try image_reads(w, init)
+        if refused and kind <> 20 and w.store.items[init - 1].kind >= syntax.k_logical_and and w.store.items[init - 1].kind <= syntax.k_logical_or then
+            try report(w, 301, init, key, false, false)
+        end if
+        if refused or try expression(w, init, id, key) == 0 then
             mut r: row = w.rows[key]
             r.invalid = 1
             w.rows[key] = r

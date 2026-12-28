@@ -283,7 +283,11 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         id = try describe_part(w, child(w, key, 1), written, enclosing, indirect)
     elsif k == syntax.k_type_reference or k == syntax.k_type_name or k == syntax.k_name_reference or k == syntax.k_member_selection then
         bound: usize = w.meanings[key - 1].bound
-        if bound == 0 then
+        if bound == 0 and k == syntax.k_member_selection then
+            --  In type position only a qualified declaration works.
+            try report(w, 201, key, 0, false, false)
+            id = 0
+        elsif bound == 0 then
             r = try builtin(w, key)
         elsif (k == syntax.k_type_reference or k == syntax.k_member_selection) and (w.declarations[bound - 1].sort == 4 or w.declarations[bound - 1].sort == 0) then
             try report(w, 338, key, declared(w, bound), false, false)
