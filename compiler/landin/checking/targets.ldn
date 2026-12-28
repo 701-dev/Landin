@@ -381,8 +381,7 @@ target_call: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     elsif modules.same(op, "unreachable") then
         if call.slots == 2 and call.kind == syntax.k_call then
             arg: usize = child(w, key, 2)
-            index: usize = w.meanings[arg - 1].bound
-            if w.store.items[arg - 1].kind == syntax.k_name_reference and index <> 0 and w.declarations[index - 1].sort == 8 and w.store.items[declared(w, index) - 1].site <> 0 then
+            if caller_parameter(w, arg) <> 0 then
                 _ = try expression(w, arg, 0, 0)
             else
                 try report(w, 327, key, head, false, false)

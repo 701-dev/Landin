@@ -1,0 +1,149 @@
+import compiler/landin/syntax
+
+--  Computed indexing of an ordinary value selects a snapshot.
+--  Runtime references and aliases keep the original backing.
+copied_variant: (w: table, subject: usize) -> (yes: bool) =
+    mut part: usize = child(w, subject, 1)
+    mut dynamic: bool = false
+    yes = false
+    while path_parent(w, part) <> 0 do
+        return when through_view(w, part)
+        if w.store.items[part - 1].kind == syntax.k_element_index then
+            index: usize = child(w, part, 2)
+            k: usize = w.store.items[index - 1].kind
+            dynamic = dynamic or (k <> syntax.k_integer_literal and (k <> syntax.k_negation or w.store.items[child(w, index, 1) - 1].kind <> syntax.k_integer_literal))
+        end if
+        part = path_parent(w, part)
+    end while
+    root: usize = place_root(w, part)
+    if root <> 0 then
+        declaration: syntax.node = node(w, root)
+        return when declaration.kind == syntax.k_match_binding or traversal_alias(w, root) or (declaration.kind == syntax.k_parameter and declaration.convention == 1)
+    end if
+    yes = dynamic or root == 0
+end copied_variant
+
+--  A unique frame root lets a replacement through a rebound
+--  descriptor be distinguished from the place originally matched.
+frame_backing: (w: table, refs: usize) -> (root: usize) =
+    root = 0
+    mut i: usize = refs
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag == frame_ref then
+            if root <> 0 and root <> f.source then
+                root = 0
+                return
+            end if
+            root = f.source
+        elsif f.tag <> loan_ref and f.tag <> payload_ref then
+            root = 0
+            return
+        end if
+        i = f.next
+    end while
+end frame_backing
+
+retags_first: (w: table, part: usize, rhs: usize) -> (yes: bool) =
+    k: usize = w.store.items[rhs - 1].kind
+    yes = k == syntax.k_struct_literal or (w.rows[w.rows[part].typed].kind == variant_kind and not copied_variant(w, part))
+    return when yes or k <> syntax.k_labeled_application
+    callee: usize = child(w, rhs, 1)
+    decl: usize = w.meanings[callee - 1].bound
+    yes = decl <> 0 and w.declarations[decl - 1].sort == 2 and w.rows[w.rows[rhs].typed].kind == nominal
+end retags_first
+
+--  Two computed indices may select the same element. Keep the rest
+--  of the path so separate fields still borrow separate storage.
+payload_path: (w: table, a: usize, b: usize, dest: usize) -> (yes: bool) =
+    yes = same_path(w, a, b)
+    return when yes or a == 0 or b == 0
+    x: usize = path_parent(w, a)
+    y: usize = path_parent(w, b)
+    if x <> 0 and through_view(w, a) then
+        mut i: usize = dest
+        while i > 1 do
+            f: fact = w.facts[i]
+            if f.tag == loan_ref and w.rows[a].typed == w.rows[f.source].typed and same_path(w, f.source, b) then
+                yes = true
+                return
+            end if
+            i = f.next
+        end while
+    end if
+    return when x == 0 or y == 0 or w.store.items[a - 1].kind <> w.store.items[b - 1].kind
+    if w.store.items[a - 1].kind == syntax.k_element_index then
+        i: usize = child(w, a, 2)
+        j: usize = child(w, b, 2)
+        if w.store.items[i - 1].kind == syntax.k_integer_literal and w.store.items[j - 1].kind == syntax.k_integer_literal then
+            left: value = read_digits(w, i, widest)
+            right: value = read_digits(w, j, widest)
+            return when left.magnitude <> right.magnitude
+        end if
+    else
+        return when w.store.items[a - 1].name <> w.store.items[b - 1].name
+    end if
+    yes = payload_path(w, x, y, dest)
+end payload_path
+
+replaces_payload: (w: table, part: usize, loan: fact, dest: usize, anchor: usize) -> (yes: bool) =
+    yes = false
+    return when anchor <> 0 and loan.site <> 0 and anchor <> loan.site
+    yes = true
+    if loan.site <> 0 and path_parent(w, part) == 0 then
+        return when place_root(w, part) == loan.site
+    end if
+    mut path: usize = loan.source
+    while path <> 0 do
+        return when payload_path(w, part, path, dest)
+        if through_view(w, path) then
+            break
+        end if
+        path = path_parent(w, path)
+    end while
+    yes = false
+end replaces_payload
+
+--  A later use, including a write or an unwound cleanup, makes this
+--  loan live at the replacement. Rebinding the holder clears it.
+invalidate_payloads: (w: table, e: edge, part: usize, dest: usize) -> (state: usize) ! syntax.no_room =
+    state = e.state
+    mut anchor: usize = frame_backing(w, dest)
+    if dest <= 1 then
+        root: usize = place_root(w, part)
+        if root <> 0 and not module_place(w, root) and w.store.items[root - 1].convention <> 1 then
+            anchor = root
+        end if
+    end if
+    mut i: usize = e.state
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag == payload_ref and replaces_payload(w, part, f, dest, anchor) then
+            pending: fact = (tag: payload_invalidated, place: f.place, source: f.source, site: part, field: 0, next: 0)
+            if not has_fact(w, state, pending) then
+                state = try push_fact(w, state, payload_invalidated, f.place, f.source, part)
+            end if
+        end if
+        i = f.next
+    end while
+    i = e.held
+    while i > 1 and e.quiet == 0 do
+        f: fact = w.facts[i]
+        if f.tag == payload_ref and f.place <> part and replaces_payload(w, part, f, dest, anchor) then
+            try flow_report(w, 315, part, f.place, false)
+        end if
+        i = f.next
+    end while
+end invalidate_payloads
+
+read_payload: (w: table, e: edge, root: usize) -> none ! syntax.no_room =
+    return when root == 0 or e.quiet <> 0
+    mut i: usize = e.state
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag == payload_invalidated and f.place == root then
+            try flow_report(w, 315, f.site, root, false)
+        end if
+        i = f.next
+    end while
+end read_payload

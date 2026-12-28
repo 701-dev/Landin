@@ -44,6 +44,9 @@ public state: type = struct
     inactive: usize
     fact: usize
     directive: usize
+    assertion: usize
+    measured: usize
+    measurement: usize
     value: usize
 end state
 
@@ -65,6 +68,7 @@ public counts: type = struct
     reports: usize
     errors: usize
     options: usize
+    assertions: usize
     stage: usize
 end counts
 

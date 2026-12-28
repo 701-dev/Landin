@@ -86,6 +86,7 @@ flow_block: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     e = try unwind(w, e, before.cleanup, false)
 end flow_block
 
+
 --  Only reachable fallthroughs of a value-producing control owe
 --  an answer. This is decided after checking all the arm types.
 check_arm_value: (w: table, key: usize, body: usize) -> none ! syntax.no_room =
@@ -103,23 +104,6 @@ check_arm_value: (w: table, key: usize, body: usize) -> none ! syntax.no_room =
     end if
 end check_arm_value
 
-copied_variant: (w: table, subject: usize) -> (copied: bool) =
-    copied = false
-    return when place_root(w, subject) == 0
-    mut part: usize = subject
-    while path_parent(w, part) <> 0 do
-        if w.store.items[part - 1].kind == syntax.k_element_index then
-            mut index: usize = child(w, part, 2)
-            if w.store.items[index - 1].kind == syntax.k_negation then
-                index = child(w, index, 1)
-            end if
-            copied = w.store.items[index - 1].kind <> syntax.k_integer_literal
-            return when copied
-        end if
-        part = path_parent(w, part)
-    end while
-end copied_variant
-
 flow_variant_pattern: (w: table, e: edge, key: usize, subject: usize) -> (state: usize) ! syntax.no_room =
     state = e.state
     k: usize = w.store.items[key - 1].kind
@@ -127,20 +111,21 @@ flow_variant_pattern: (w: table, e: edge, key: usize, subject: usize) -> (state:
         id: usize = w.rows[key].identity
         return when id == 0
         mut refs: usize = e.value
-        if w.rows[id].kind == fixed_array or not carries(w, id, false, 0) then
-            if copied_variant(w, subject) then
-                refs = try push_fact(w, 0, frame_ref, 0, key, 0)
-            else
-                refs = try backing(w, subject, refs)
-            end if
+        if not carries(w, id, false, 0) then
+            refs = 0
         elsif place_root(w, subject) <> 0 then
             refs = try origins(w, e.state, place_root(w, subject))
         end if
-        if carries(w, id, false, 0) then
-            --  A copied reference is still a view into this case.
-            refs = try push_fact(w, refs, loan_ref, 0, subject, 0)
+        mut storage: usize = 0
+        if copied_variant(w, subject) then
+            storage = try push_fact(w, 0, frame_ref, 0, key, 0)
+        else
+            storage = try backing(w, subject, e.value)
+            anchor: usize = frame_backing(w, storage)
+            refs = try push_fact(w, refs, payload_ref, 0, subject, anchor)
+            storage = try push_fact(w, storage, payload_ref, 0, subject, anchor)
         end if
-        state = try write_place(w, state, key, refs, key, false)
+        state = try bind_alias(w, state, key, refs, storage)
     elsif k == syntax.k_match_arm or k == syntax.k_destructuring_binding then
         mut i: usize = 2
         if k == syntax.k_match_arm then
@@ -240,19 +225,45 @@ flow_loop: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     mut entry: edge = before
     if item.kind == syntax.k_for_statement then
         sequence: usize = child(w, key, 1)
-        entry = try flow_node(w, entry, sequence)
         binder: usize = child(w, key, 3)
+        array_place: bool = traversal_alias(w, binder) and w.rows[w.rows[sequence].typed].kind == fixed_array and (place_root(w, sequence) <> 0 or path_parent(w, sequence) <> 0)
+        mut location: usize = 0
+        if array_place then
+            entry = try locate(w, entry, sequence)
+            location = entry.value
+            entry = try flow_read(w, entry, sequence)
+        else
+            entry = try flow_node(w, entry, sequence)
+        end if
+        if entry.state == 0 then
+            e = entry
+            return
+        end if
         mut refs: usize = 0
-        if child(w, key, 2) == 0 and w.rows[w.rows[sequence].typed].view == 0 then
+        mut storage: usize = 0
+        if traversal_alias(w, binder) then
+            if w.rows[w.rows[sequence].typed].kind == fixed_array then
+                if array_place then
+                    storage = try backing(w, sequence, location)
+                else
+                    storage = try push_fact(w, 0, frame_ref, 0, binder, 0)
+                end if
+            else
+                storage = entry.value
+            end if
             loan: usize = try push_fact(w, 0, loan_ref, 0, sequence, 0)
             entry.held = try hold(w, entry.held, loan, sequence)
             if carries(w, w.rows[binder].identity, false, 0) then
                 refs = try merge_facts(w, entry.value, loan)
             end if
-        else
+        elsif child(w, key, 2) <> 0 then
             entry = try flow_node(w, entry, child(w, key, 2))
+            if entry.state == 0 then
+                e = entry
+                return
+            end if
         end if
-        entry.state = try write_place(w, entry.state, binder, refs, binder, false)
+        entry.state = try bind_alias(w, entry.state, binder, refs, storage)
         index: usize = child(w, key, 4)
         if index <> 0 then
             entry.state = try write_place(w, entry.state, index, 0, index, false)
@@ -303,8 +314,8 @@ locate: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     parent: usize = path_parent(w, key)
     if parent == 0 then
         root: usize = place_root(w, key)
-        if root <> 0 and w.store.items[root - 1].kind == syntax.k_match_binding then
-            e.value = try origins(w, e.state, root)
+        if root <> 0 and (w.store.items[root - 1].kind == syntax.k_match_binding or traversal_alias(w, root)) then
+            e.value = try alias_backing(w, e.state, root)
         end if
         return
     end if
@@ -435,9 +446,18 @@ flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_ro
         dest: usize = e.value
         if item.assignment <> 0 then
             try read_place(w, e, part)
+        else
+            try read_payload(w, e, place_root(w, part))
+        end if
+        retag_first: bool = retags_first(w, part, rhs)
+        if retag_first then
+            e.state = try invalidate_payloads(w, e, part, dest)
         end if
         e = try flow_node(w, e, rhs)
         if e.state <> 0 then
+            if not retag_first then
+                e.state = try invalidate_payloads(w, e, part, dest)
+            end if
             e.state = try store_value(w, e, part, rhs, dest)
         end if
     elsif k == syntax.k_defer_statement or k == syntax.k_undo_statement then

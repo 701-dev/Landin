@@ -81,6 +81,53 @@ follow_expression: (w: table, key: usize, root: usize) -> none ! syntax.no_room 
     end while
 end follow_expression
 
+--  Composite images do not enter the scalar fold. Follow
+--  dependencies of named images through exact representation casts.
+distinct_image_cycle: (w: table, key: usize) -> none ! syntax.no_room =
+    mut r: row = w.rows[key]
+    if r.active <> 0 then
+        try report(w, 305, key, 0, true, false)
+        return
+    end if
+    return when r.reported <> 0 or r.invalid <> 0 or r.folded <> skipped
+    kind: usize = base_kind(w, r.identity)
+    return when kind >= 6 and kind <= 20
+    mut init: usize = child(w, key, 2)
+    while init <> 0 and w.rows[init].distinct_cast <> 0 do
+        init = child(w, init, 2)
+    end while
+    return when init == 0
+    index: usize = w.meanings[init - 1].bound
+    return when index == 0 or w.declarations[index - 1].sort <> 4
+    r.active = 1
+    r.reported = 1
+    w.rows[key] = r
+    try distinct_image_cycle(w, declared(w, index))
+    r.active = 0
+    w.rows[key] = r
+end distinct_image_cycle
+
+--  A module image cannot contain a storage relocation. Diagnose
+--  the first address inside a distinct construction, even when
+--  a record or array contains the construction.
+distinct_image_address: (w: table, key: usize, wrapped: bool) -> (site: usize) =
+    site = 0
+    return when key == 0
+    k: usize = w.store.items[key - 1].kind
+    return when k == syntax.k_len_of or k == syntax.k_size_of or k == syntax.k_align_of
+    if k == syntax.k_address_of and wrapped then
+        site = key
+        return
+    end if
+    mut i: usize = 1
+    while i <= w.store.items[key - 1].slots do
+        part: usize = child(w, key, i)
+        site = distinct_image_address(w, part, wrapped or w.rows[key].distinct_cast <> 0)
+        return when site <> 0
+        inc i
+    end while
+end distinct_image_address
+
 check_cycles: (w: table) -> none ! syntax.no_room =
     mut walk: usize = 0
     while walk < 2 do
@@ -88,6 +135,22 @@ check_cycles: (w: table) -> none ! syntax.no_room =
         while index <= lenof w.declarations do
             if w.declarations[index - 1].sort == 4 then
                 key: usize = declared(w, index)
+                if walk == 0 and w.rows[key].invalid == 0 then
+                    init: usize = child(w, key, 2)
+                    at: usize = distinct_image_address(w, init, false)
+                    if at <> 0 then
+                        try report(w, 305, at, 0, false, false)
+                    else
+                        id: usize = w.rows[key].identity
+                        if distinct_part(w, id) <> 0 then
+                            if init == 0 and w.rows[id].progress == 2 and not zeroable(w, id) then
+                                try report(w, 328, key, child(w, key, 1), false, false)
+                            else
+                                try distinct_image_cycle(w, key)
+                            end if
+                        end if
+                    end if
+                end if
                 if w.rows[key].folded == failed then
                     if walk == 0 then
                         try follow_binding(w, key, 0)

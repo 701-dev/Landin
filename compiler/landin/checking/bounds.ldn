@@ -1,4 +1,5 @@
 import compiler/landin/syntax
+import compiler/landin/modules
 
 not_fixed: usize = 8
 
@@ -54,10 +55,6 @@ count_carrier: (w: table, annotation: usize, written: usize, body: usize) -> (ki
 end count_carrier
 
 count_part: (w: table, key: usize, via: usize, written: usize, body: usize) -> (v: value) ! syntax.no_room | unsupported =
-    if configured_kind(w, key) == integer then
-        v = positive(integer, u128(w.configured[key - 1].value))
-        return
-    end if
     item: syntax.node = node(w, key)
     k: usize = item.kind
     v = zeroed
@@ -65,7 +62,10 @@ count_part: (w: table, key: usize, via: usize, written: usize, body: usize) -> (
     if via <> 0 then
         maximum = widest
     end if
-    if k == syntax.k_integer_literal then
+    if key <= lenof w.configuration and w.configuration[key - 1].fact == modules.integer then
+        v = positive(integer, u128(w.configuration[key - 1].value))
+        return
+    elsif k == syntax.k_integer_literal then
         if via == 0 then
             v = try evaluate(w, key, 0)
         else

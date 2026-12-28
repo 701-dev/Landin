@@ -360,11 +360,11 @@ end no_operand
 
 --  A child already explained the refusal. Keep that state even
 --  when checking the enclosing operator adds no diagnostic.
-refuse_operator: (w: table, key: usize) -> none =
+refuse_expression: (w: table, key: usize) -> none =
     mut r: row = w.rows[key]
     r.invalid = 1
     w.rows[key] = r
-end refuse_operator
+end refuse_expression
 
 binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
     left: usize = child(w, key, 1)
@@ -392,11 +392,11 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
         --  other operand first so an inner bad operator takes priority.
         if w.rows[left].invalid <> 0 then
             _ = try operand_failed(w, right)
-            refuse_operator(w, key)
+            refuse_expression(w, key)
             return
         elsif w.rows[right].invalid <> 0 then
             _ = try operand_failed(w, left)
-            refuse_operator(w, key)
+            refuse_expression(w, key)
             return
         end if
         no_left: bool = no_operand(w, left)
@@ -415,7 +415,23 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             return
         end if
         if first <> 0 and second <> 0 and (distinct_part(w, first) <> 0 or distinct_part(w, second) <> 0) then
-            if first <> second then
+            left_comparable: bool = distinct_comparable(w, first)
+            right_comparable: bool = distinct_comparable(w, second)
+            if left_comparable <> right_comparable then
+                if left_comparable then
+                    try report_types(w, 301, right, key, false, false, second, first)
+                else
+                    try report_types(w, 301, left, key, false, false, first, second)
+                end if
+                return
+            elsif comparison and not left_comparable then
+                mut blame: usize = left
+                if w.rows[first].kind < slice or w.rows[first].kind == atoms or w.rows[first].kind == callable then
+                    blame = right
+                end if
+                try report_types(w, 301, blame, key, false, false, w.rows[blame].typed, 0)
+                return
+            elsif first <> second then
                 try report_types(w, 301, right, left, false, false, second, first)
                 return
             end if
@@ -512,6 +528,13 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
     if a == 0 or b == 0 then
         if logical and not agrees(w, context, want) then
             try report_types(w, 301, key, owner, false, false, context, want)
+        elsif not comparison and not logical and a <> 0 and w.rows[a].kind >= 6 and w.rows[a].kind <= 19 then
+            --  A typed right operand that disagrees still leaves the
+            --  left carrier available to check the enclosing context.
+            actual: usize = w.rows[right].typed
+            if w.rows[actual].kind >= 6 and w.rows[actual].kind <= 19 and not agrees(w, a, actual) then
+                id = a
+            end if
         end if
         return
     end if
@@ -668,6 +691,27 @@ address_foldable: (w: table, key: usize) -> (yes: bool) =
     end if
 end address_foldable
 
+--  A generic destination whose written type is a formal can have a
+--  zero image by conformance, including when its instance is distinct.
+dependent_zero_target: (w: table, owner: usize) -> (yes: bool) =
+    yes = false
+    return when owner == 0 or w.count[active_view] == 0
+    mut decl: usize = owner
+    if w.store.items[owner - 1].kind == syntax.k_return_list then
+        decl = child(w, owner, 1)
+    elsif w.store.items[owner - 1].kind == syntax.k_name_reference then
+        index: usize = w.meanings[owner - 1].bound
+        return when index == 0
+        decl = declared(w, index)
+    end if
+    return when decl == 0
+    k: usize = w.store.items[decl - 1].kind
+    if k == syntax.k_binding or k == syntax.k_named_return or k == syntax.k_parameter or k == syntax.k_field then
+        written: usize = child(w, decl, 1)
+        yes = written <> 0 and lookup(w, w.work[w.count[active_view]], written) <> 0
+    end if
+end dependent_zero_target
+
 synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -> (id: usize) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     k: usize = item.kind
@@ -695,7 +739,20 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     if k == syntax.k_name_reference or (k == syntax.k_member_selection and w.meanings[key - 1].bound <> 0) then
         index: usize = w.meanings[key - 1].bound
         fail unsupported when index == 0
-        id = try binding_type(w, declared(w, index))
+        binding: usize = declared(w, index)
+        sort: usize = w.declarations[index - 1].sort
+        if sort == 6 or (sort == 2 and distinct_part(w, w.rows[binding].identity) <> 0) then
+            if owner <> 0 and w.store.items[owner - 1].kind == syntax.k_len_of then
+                try report(w, 301, key, binding, false, false)
+            else
+                try report(w, 338, key, binding, false, false)
+            end if
+            return
+        end if
+        id = try binding_type(w, binding)
+        if id == 0 and w.rows[binding].progress == 3 then
+            refuse_expression(w, key)
+        end if
     elsif literal(w, key) then
         id = want
         if kind < 6 or kind > 17 then
@@ -741,7 +798,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         end if
         id = try expression(w, part, context, site)
         if w.rows[part].invalid <> 0 then
-            refuse_operator(w, key)
+            refuse_expression(w, key)
             return
         end if
         if w.rows[id].kind == fixed_array then
@@ -883,8 +940,14 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             try report(w, 338, child(w, key, 1), declared(w, root_index), false, false)
             return
         end if
-        base: usize = try expression(w, child(w, key, 1), 0, key)
-        return when base == 0
+        container: usize = child(w, key, 1)
+        base: usize = try expression(w, container, 0, key)
+        if base == 0 then
+            if w.rows[container].invalid <> 0 then
+                refuse_expression(w, key)
+            end if
+            return
+        end if
         if k == syntax.k_member_selection then
             if w.rows[base].kind <> nominal and w.rows[base].kind <> erased_type then
                 if w.rows[base].kind == pointer then
@@ -893,7 +956,16 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
                             try report(w, 301, key, child(w, key, 1), false, false)
                             return
                         end if
-                        id = w.rows[base].element
+                        referred: usize = w.rows[base].element
+                        fault: usize = w.rows[referred].c_layout_fault
+                        if fault <> 0 then
+                            try report(w, 346, key, fault, false, false)
+                        end if
+                        if w.rows[referred].progress == 3 then
+                            refuse_expression(w, key)
+                        else
+                            id = referred
+                        end if
                         return
                     end if
                 end if
@@ -910,6 +982,10 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             end if
             if w.rows[base].kind == erased_type then
                 try report(w, 342, key, child(w, key, 1), false, false)
+                return
+            end if
+            if w.rows[base].progress == 3 then
+                refuse_expression(w, key)
                 return
             end if
             field: usize = field_named(w, base, item.name)
@@ -983,8 +1059,11 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     elsif k == syntax.k_offset_of then
         selection: usize = child(w, key, 1)
         reached: row = try path(w, selection, selection)
-        return when reached.kind == 0
-        id = scalar_type(w, key, 16)
+        if reached.progress == 3 then
+            refuse_expression(w, key)
+        elsif reached.kind <> 0 then
+            id = scalar_type(w, key, 16)
+        end if
     elsif k == syntax.k_size_of or k == syntax.k_align_of then
         part: usize = child(w, key, 1)
         measured: usize = try describe(w, part)
@@ -1007,7 +1086,9 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     elsif k == syntax.k_uninit_literal then
         try report(w, 304, key, 0, false, false)
     elsif k == syntax.k_zeroed_literal then
-        if kind == fixed_array and not zeroable(w, want) then
+        return when failed_distinct(w, w.rows[want])
+        abstract: bool = dependent_zero_target(w, owner)
+        if (distinct_part(w, want) <> 0 and not abstract) or ((kind == fixed_array or (kind == nominal and w.rows[want].progress == 2)) and not zeroable(w, want)) then
             mut blame: usize = owner
             if owner <> 0 and w.store.items[owner - 1].kind == syntax.k_binding and child(w, owner, 1) <> 0 then
                 blame = child(w, owner, 1)

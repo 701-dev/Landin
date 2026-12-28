@@ -53,7 +53,7 @@ application: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.n
     value = 0
     op: usize = ops_builtin(w, key)
     if op == halt then
-        _ = try put(b, key, halt, no_type, 0, [])
+        try caller_trap(b, key, scope)
     elsif op == 68 then
         value = try assembly_call(b, key, scope, 0)
     elsif op == 12 then

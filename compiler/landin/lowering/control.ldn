@@ -94,6 +94,10 @@ merge: (b: builder, key: usize, scope: usize, join: usize) -> (target: usize) ! 
 end merge
 
 conditional: (b: builder, key: usize, scope: usize, destination: usize) -> none ! syntax.no_room | unsupported =
+    try conditional_into(b, key, scope, sh_root(sh_frame, destination))
+end conditional
+
+conditional_into: (b: builder, key: usize, scope: usize, destination: sh_place) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
     if w.store.items[key - 1].kind == syntax.k_bare_block then
         labelled: bool = w.store.items[key - 1].name <> 0
@@ -111,7 +115,7 @@ conditional: (b: builder, key: usize, scope: usize, destination: usize) -> none 
             b.loops[count] = frame
             b.code.used[loop_depth] = count + 1
         end if
-        try statements(b, runs, destination)
+        try statements_into(b, runs, destination)
         if labelled then
             stop = b.loops[count].stop
             b.code.used[loop_depth] = count
@@ -130,7 +134,7 @@ conditional: (b: builder, key: usize, scope: usize, destination: usize) -> none 
             open(b, join)
             return
         end if
-        try statements(b, body, destination)
+        try statements_into(b, body, destination)
         join = try merge(b, key, scope, join)
         open(b, next)
         inc i
@@ -140,11 +144,11 @@ conditional: (b: builder, key: usize, scope: usize, destination: usize) -> none 
         target: usize = try fresh(b, other, w.meanings[other - 1].opened)
         _ = try put(b, key, jump, no_type, target, [])
         open(b, target)
-        try statements(b, other, destination)
+        try statements_into(b, other, destination)
     end if
     join = try merge(b, key, scope, join)
     open(b, join)
-end conditional
+end conditional_into
 
 repeat: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
     n: syntax.node = checking.node(b.w, key)

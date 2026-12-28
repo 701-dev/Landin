@@ -1,0 +1,93 @@
+import compiler/landin/checking
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/locations
+
+caller_coordinates: (w: checking.table, key: usize) -> (place: locations.location) ! unsupported =
+    source: usize = w.rows[key].source
+    snap := sources.get(w.slots, w.bytes, w.lines, lenof w.slots, source) else begin
+        fail unsupported
+    end
+    found := sources.position(snap, w.store.items[key - 1].anchor) else begin
+        fail unsupported
+    end
+    place = found
+end caller_coordinates
+
+caller_argument: (b: builder, key: usize, shape: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    place: locations.location = try caller_coordinates(b.w, key)
+    into: sh_place = try sh_temp(b, key, shape)
+    file: usize = try put(b, key, number, 8, b.w.rows[key].source, [])
+    try sh_store(b, key, try sh_child(b, into, 1, false), file, 0)
+    line: usize = try put(b, key, number, 8, place.line, [])
+    try sh_store(b, key, try sh_child(b, into, 2, false), line, 0)
+    column: usize = try put(b, key, number, 8, place.column, [])
+    try sh_store(b, key, try sh_child(b, into, 3, false), column, 0)
+    value = try sh_emit(b, key, 5, 16, into, 0, shape, [])
+end caller_argument
+
+caller_test: (b: builder, key: usize, in_block: usize, held: sh_place, field: usize, wanted: usize, yes: usize, no: usize) -> none ! syntax.no_room | unsupported =
+    open(b, in_block)
+    part: sh_place = try sh_child(b, held, field, false)
+    actual: usize = try sh_load(b, key, part, 8, 0)
+    expected: usize = try put(b, key, number, 8, wanted, [])
+    same: usize = try put(b, key, equal, 20, 0, [actual, expected])
+    try choose(b, key, same, yes, no)
+end caller_test
+
+--  Compare the file once, then the line and column of each fill in
+--  that file. An unknown coordinate reports the trap's own extent.
+caller_trap: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    if w.store.items[key - 1].slots == 1 then
+        _ = try put(b, key, halt, no_type, 0, [])
+        return
+    end if
+    arg: usize = checking.child(w, key, 2)
+    held: sh_place = try sh_reach(b, arg, scope)
+    shape: usize = w.rows[arg].typed
+    mut file_test: usize = try fresh(b, key, scope)
+    mut call_test: usize = 0
+    mut last_source: usize = 0
+    mut last_anchor: usize = 0
+    _ = try put(b, key, jump, no_type, file_test, [])
+    mut at: usize = checking.first_caller_fill(w)
+    while at <> 0 do
+        fill: checking.cell = w.cells[at]
+        source: usize = w.rows[fill.site].source
+        n: syntax.node = checking.node(w, fill.site)
+        if fill.id == shape and (source <> last_source or n.anchor <> last_anchor) then
+            place: locations.location = try caller_coordinates(w, fill.site)
+            mut on_line: usize = call_test
+            if source <> last_source then
+                if call_test <> 0 then
+                    open(b, call_test)
+                    _ = try put(b, key, halt, no_type, 0, [])
+                end if
+                on_line = try fresh(b, key, scope)
+            end if
+            on_column: usize = try fresh(b, key, scope)
+            stops: usize = try fresh(b, key, scope)
+            if source <> last_source then
+                old: usize = file_test
+                file_test = try fresh(b, key, scope)
+                try caller_test(b, key, old, held, 1, source, on_line, file_test)
+                last_source = source
+            end if
+            call_test = try fresh(b, key, scope)
+            try caller_test(b, key, on_line, held, 2, place.line, on_column, call_test)
+            try caller_test(b, key, on_column, held, 3, place.column, stops, call_test)
+            open(b, stops)
+            last_anchor = n.anchor
+            report_at: origin = (source: source, first: n.anchor, limit: n.after)
+            _ = try emit(b, report_at, halt, no_type, 0, 0, [])
+        end if
+        at = fill.target
+    end while
+    open(b, file_test)
+    _ = try put(b, key, halt, no_type, 0, [])
+    if call_test <> 0 then
+        open(b, call_test)
+        _ = try put(b, key, halt, no_type, 0, [])
+    end if
+end caller_trap

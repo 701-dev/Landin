@@ -18,7 +18,7 @@ sink_path: (w: table, part: usize) -> (ok: bool) =
     root: usize = place_root(w, part)
     return when root == 0
     if w.store.items[root - 1].kind == syntax.k_match_binding and w.rows[root].kind == pointer then
-        return when w.rows[root].sink_subject == 0
+        return when w.store.items[root - 1].convention <> 2
     end if
     mut i: usize = part
     while path_parent(w, i) <> 0 do
@@ -45,21 +45,25 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     mut args: usize = 0
     mut i: usize = 2
     mut result: usize = 0
+    --  Constructor labels name value operands, including a fill.
+    application: usize = w.meanings[key - 1].application
+    construction: bool = application == 2 or application == 3
     while i <= item.slots and e.state <> 0 do
         arg: usize = child(w, key, i)
-        if item.kind <> syntax.k_labeled_application or w.meanings[arg - 1].role < 2 then
+        if item.kind <> syntax.k_labeled_application or construction or w.meanings[arg - 1].role < 2 or w.meanings[arg - 1].role > 3 then
             mut part: usize = arg
             mut pos: usize = i - 1
             if item.kind == syntax.k_labeled_application then
                 part = child(w, arg, 1)
-                pos = w.meanings[arg - 1].position
             end if
             mut param: usize = 0
             if routine <> 0 then
+                pos = argument_position(w, routine, arg, i - 1, 1)
                 param = runtime_part(w, routine, pos)
             end if
             mut storage: usize = 0
-            if param <> 0 and w.store.items[param - 1].convention == 1 and place_root(w, part) == 0 and path_parent(w, part) <> 0 then
+            place: bool = place_root(w, part) <> 0 or path_parent(w, part) <> 0
+            if param <> 0 and place and (w.store.items[param - 1].convention == 1 or w.rows[part].lent <> 0) then
                 e = try locate(w, e, part)
                 storage = e.value
                 e = try flow_read(w, e, part)
@@ -72,7 +76,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
                     if w.store.items[part - 1].kind == syntax.k_array_literal then
                         e.value = try push_fact(w, e.value, frame_ref, 0, part, 0)
                     else
-                        e.value = try backing(w, part, e.value)
+                        e.value = try backing(w, part, storage)
                     end if
                 end if
                 if p.convention == 1 and writable_place(w, part) == 0 and e.quiet == 0 then
@@ -129,9 +133,10 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             try read_place(w, e, f.place)
             subject: usize = w.rows[place_root(w, f.place)].sink_subject
             if subject <> 0 then
-                try read_place(w, e, subject)
+                e.state = try invalidate_payloads(w, e, subject, 0)
                 e.state = try lock_place(w, e, subject, key, true)
             else
+                e.state = try invalidate_payloads(w, e, f.place, 0)
                 e.state = try lock_place(w, e, f.place, key, true)
             end if
         end if
@@ -143,6 +148,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         p: syntax.node = node(w, f.tag)
         if p.convention == 1 then
             try read_place(w, e, f.place)
+            e.state = try invalidate_payloads(w, e, f.place, f.field)
             e.state = try lock_place(w, e, f.place, key, false)
             root: usize = place_root(w, f.place)
             if root <> 0 and w.rows[w.rows[f.place].typed].empty <> 0 then
@@ -158,7 +164,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
                     mut holder: usize = other.source
                     if w.store.items[other.tag - 1].convention == 1 then
                         if place_root(w, other.place) <> 0 then
-                            holder = try backing(w, other.place, other.source)
+                            holder = try backing(w, other.place, other.field)
                         else
                             holder = other.field
                         end if
@@ -181,7 +187,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
                 mut refs: usize = try call_origins(w, part, ordered, e.state)
                 while refs > 1 do
                     f: fact = w.facts[refs]
-                    e.value = try push_field(w, e.value, f.tag, 0, f.source, 0, w.store.items[part - 1].name)
+                    e.value = try push_field(w, e.value, f.tag, 0, f.source, reference_site(f), w.store.items[part - 1].name)
                     refs = f.next
                 end while
                 inc i
@@ -223,7 +229,7 @@ call_origins: (w: table, ret: usize, ordered: usize, state: usize) -> (result: u
             if w.store.items[source - 1].held <> 0 then
                 refs = try held_origins(w, refs, state)
             elsif w.store.items[f.tag - 1].convention == 1 then
-                refs = try merge_facts(w, refs, try backing(w, f.place, refs))
+                refs = try merge_facts(w, refs, try backing(w, f.place, f.field))
                 if place_root(w, f.place) == 0 then
                     refs = try push_fact(w, refs, loan_ref, 0, loan_path(w, f.place), 0)
                 end if

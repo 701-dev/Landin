@@ -302,7 +302,8 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
         inc i
     end while
     body: usize = child(w, decl, 1)
-    if w.store.items[body - 1].kind <> syntax.k_struct_body then
+    shape: usize = w.store.items[body - 1].kind
+    if shape <> syntax.k_struct_body and shape <> syntax.k_distinct_body then
         id = try substitute(w, env, body)
         return
     end if
@@ -342,6 +343,8 @@ substitute_fields: (w: table, env: instance, body: usize, fields: usize) -> none
         c.formal = field
         if w.store.items[field - 1].kind == syntax.k_variant_part then
             c.id = try substitute_variant(w, env, body, field)
+        elsif w.store.items[body - 1].kind == syntax.k_distinct_body then
+            c.id = try stable(w, try substitute(w, env, field))
         else
             c.id = try stable(w, try substitute(w, env, child(w, field, 1)))
         end if
@@ -500,7 +503,7 @@ same_signature: (w: table, left: usize, right: usize) -> (ok: bool) =
     mut p: usize = runtime_part(w, a, i)
     mut q: usize = runtime_part(w, b, i)
     while p <> 0 and q <> 0 do
-        return when w.store.items[p - 1].convention <> w.store.items[q - 1].convention or w.store.items[p - 1].escapes <> w.store.items[q - 1].escapes or not agrees(w, signature_part(w, left, p), signature_part(w, right, q))
+        return when w.store.items[p - 1].site <> w.store.items[q - 1].site or w.store.items[p - 1].convention <> w.store.items[q - 1].convention or w.store.items[p - 1].escapes <> w.store.items[q - 1].escapes or not agrees(w, signature_part(w, left, p), signature_part(w, right, q))
         return when w.store.items[p - 1].slots <> w.store.items[q - 1].slots
         if w.store.items[p - 1].slots > 1 then
             return when w.meanings[child(w, p, 2) - 1].parameter <> w.meanings[child(w, q, 2) - 1].parameter

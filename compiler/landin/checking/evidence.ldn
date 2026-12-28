@@ -58,7 +58,7 @@ provider_mismatch: (w: table, required: instance, supplied: instance) -> (blame:
     mut a: usize = runtime_part(w, required.routine, i)
     mut b: usize = runtime_part(w, supplied.routine, i)
     while a <> 0 and b <> 0 do
-        return when w.store.items[a - 1].convention <> w.store.items[b - 1].convention
+        return when w.store.items[a - 1].convention <> w.store.items[b - 1].convention or w.store.items[a - 1].site <> w.store.items[b - 1].site
         if not agrees(w, try substitute(w, required, child(w, a, 1)), try substitute(w, supplied, child(w, b, 1))) then
             blame = b
             return
@@ -432,29 +432,36 @@ type_constraints: (w: table, r: row, site: usize) -> none ! syntax.no_room | uns
 end type_constraints
 
 zeroable: (w: table, id: usize) -> (yes: bool) =
+    yes = zeroable_image(w, id, false)
+end zeroable
+
+--  A distinct representation has no zero image for a reference.
+--  Carry that rule through its nested arrays and fields.
+zeroable_image: (w: table, id: usize, representation: bool) -> (yes: bool) =
     r: row = w.rows[id]
-    yes = r.kind >= 6 and r.kind <= 20 or r.kind == slice or (r.kind == pointer and r.empty <> 0)
+    strict: bool = representation or distinct_part(w, id) <> 0
+    yes = (r.kind >= 6 and r.kind <= 20) or (not strict and (r.kind == slice or (r.kind == pointer and r.empty <> 0)))
     if r.kind == variant_kind then
         initial: usize = variant_case_node(w, id, 1)
         shape: usize = variant_payload(w, id, 1)
         mut i: usize = 1
         while i <= w.store.items[initial - 1].slots do
-            return when not zeroable(w, field_type(w, shape, child(w, initial, i)))
+            return when not zeroable_image(w, field_type(w, shape, child(w, initial, i)), strict)
             inc i
         end while
         yes = true
     elsif r.kind == fixed_array then
-        yes = zeroable(w, r.element)
+        yes = zeroable_image(w, r.element, strict)
     elsif r.kind == nominal and r.progress <> 3 then
         mut i: usize = 1
         while i <= w.store.items[r.element - 1].slots do
             field: usize = child(w, r.element, i)
-            return when not zeroable(w, field_type(w, id, field))
+            return when not zeroable_image(w, field_type(w, id, field), strict)
             inc i
         end while
         yes = true
     end if
-end zeroable
+end zeroable_image
 
 check_labels: (w: table, site: usize, index: usize) -> none ! syntax.no_room =
     body: usize = concept_body(w, index)

@@ -48,6 +48,7 @@ public row: type = struct
     empty: usize
     policy: usize
     flexible: usize
+    c_layout_fault: usize
     extent: u64
     alignment: u64
     size: u64
@@ -86,14 +87,16 @@ public issue_context: type = struct
 end issue_context
 
 public table: type = struct
-    configured: []modules.state
     store: syntax.forest
     slots: []sources.record
     bytes: []u8
+    lines: []usize
+    caller_fills: []mut usize
     names: scanning.table
     declarations: []resolution.declaration
     imports: []resolution.binding
     meanings: []resolution.meaning
+    configuration: []mut modules.state
     facts: []mut fact
     work: []mut instance
     evidence: []mut conformance
@@ -456,8 +459,9 @@ start_layout: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
 end start_layout
 
 declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
-    fail syntax.no_room when lenof w.count < count_slots or lenof w.rows == 0 or lenof w.work == 0 or lenof w.evidence == 0 or lenof w.cells == 0
+    fail syntax.no_room when lenof w.count < count_slots or lenof w.caller_fills == 0 or lenof w.rows == 0 or lenof w.work == 0 or lenof w.evidence == 0 or lenof w.cells == 0
     mut slot: usize = 0
+    w.caller_fills[0] = 0
     while slot < count_slots do
         w.count[slot] = 0
         inc slot
@@ -524,7 +528,7 @@ end declarations
 --  A bare declaration request has no project configuration.
 public configured_kind: (w: table, key: usize) -> (kind: usize) =
     kind = 0
-    if key <> 0 and key <= lenof w.configured then
-        kind = w.configured[key - 1].fact
+    if key <> 0 and key <= lenof w.configuration then
+        kind = w.configuration[key - 1].fact
     end if
 end configured_kind

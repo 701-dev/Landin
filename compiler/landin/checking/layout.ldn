@@ -38,7 +38,7 @@ by_value: (w: table, id: usize) -> (ok: bool) =
         mut i: usize = 1
         while i <= w.store.items[r.element - 1].slots do
             field: usize = child(w, r.element, i)
-            return when not by_value(w, w.rows[field].identity)
+            return when not by_value(w, field_type(w, id, field))
             inc i
         end while
     end if
@@ -286,6 +286,7 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
             end if
             if not valid then
                 try report(w, 346, field, body, false, false)
+                r.c_layout_fault = field
                 r.progress = 3
                 return
             end if

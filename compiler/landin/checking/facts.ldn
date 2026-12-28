@@ -24,6 +24,9 @@ raw_ref: usize = 10
 exposed_ref: usize = 11
 invalid_ref: usize = 12
 readonly_external_ref: usize = 13
+payload_ref: usize = 14
+alias_storage: usize = 15
+payload_invalidated: usize = 16
 
 edge: type = struct
     state: usize

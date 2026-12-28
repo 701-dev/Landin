@@ -92,6 +92,7 @@ read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
     elsif not initialized(w, e.state, subject, w.rows[subject].typed) then
         try flow_report(w, 302, subject, root, true)
     end if
+    try read_payload(w, e, root)
     mut i: usize = e.state
     while i > 1 do
         f: fact = w.facts[i]
@@ -146,7 +147,9 @@ hold: (w: table, held: usize, refs: usize, site: usize) -> (set: usize) ! syntax
         f: fact = w.facts[i]
         --  A transient call result already captured the slice
         --  descriptor. A later argument may replace the original.
-        if f.tag == loan_ref and (f.site == 0 or f.place <> 0) then
+        if f.tag == payload_ref then
+            set = try push_fact(w, set, payload_ref, site, f.source, f.site)
+        elsif f.tag == loan_ref and (f.site == 0 or f.place <> 0) then
             set = try push_fact(w, set, loan_ref, 0, f.source, site)
         end if
         i = f.next

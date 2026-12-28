@@ -14,11 +14,12 @@ carries: (w: table, id: usize, writable: bool, depth: usize) -> (yes: bool) =
         yes = false
         mut i: usize = 1
         while i <= r.members do
-            case_key: usize = child(w, id, i)
+            case_key: usize = variant_case_node(w, id, i)
+            shape: usize = variant_payload(w, id, i)
             mut j: usize = 1
             while j <= w.store.items[case_key - 1].slots do
                 field: usize = child(w, case_key, j)
-                if carries(w, w.rows[field].identity, writable, depth + 1) then
+                if carries(w, field_type(w, shape, field), writable, depth + 1) then
                     yes = true
                     return
                 end if
@@ -27,7 +28,7 @@ carries: (w: table, id: usize, writable: bool, depth: usize) -> (yes: bool) =
             inc i
         end while
     elsif r.kind == nominal and w.store.items[r.element - 1].kind == syntax.k_distinct_body then
-        yes = carries(w, w.rows[child(w, r.element, 1)].identity, writable, depth + 1)
+        yes = carries(w, distinct_part(w, id), writable, depth + 1)
     elsif r.kind == nominal and (w.store.items[r.element - 1].kind == syntax.k_struct_body or multiple_results(w, id)) then
         mut i: usize = 1
         while i <= target_result_count(w, r) do
@@ -59,9 +60,11 @@ backing: (w: table, part: usize, refs: usize) -> (set: usize) ! syntax.no_room =
         end if
         return
     end if
-    --  A payload name is an alias. Its backing was captured on
-    --  entry to this arm, before any subsequent writes.
-    return when w.store.items[root - 1].kind == syntax.k_match_binding and refs <> 0
+    --  Alias backing is captured at entry, separately from any
+    --  reference value subsequently read from the same storage.
+    if refs <> 0 and (w.store.items[root - 1].kind == syntax.k_match_binding or traversal_alias(w, root)) then
+        return
+    end if
     mut tag: usize = frame_ref
     if module_place(w, root) and w.store.items[root - 1].thread == 0 then
         tag = external_ref
@@ -72,13 +75,22 @@ backing: (w: table, part: usize, refs: usize) -> (set: usize) ! syntax.no_room =
     set = try push_fact(w, set, loan_ref, 0, part, 0)
 end backing
 
+--  Payload loans keep a known backing root in the slot normally
+--  used for the write site of an ordinary origin fact.
+reference_site: (f: fact) -> (site: usize) =
+    site = 0
+    if f.tag == payload_ref or f.tag == alias_storage then
+        site = f.site
+    end if
+end reference_site
+
 origins: (w: table, state: usize, root: usize) -> (set: usize) ! syntax.no_room =
     set = 0
     mut i: usize = state
     while i > 1 do
         f: fact = w.facts[i]
-        if f.tag >= frame_ref and f.place == root then
-            set = try push_field(w, set, f.tag, 0, f.source, 0, f.field)
+        if f.tag >= frame_ref and f.tag <= payload_ref and f.place == root then
+            set = try push_field(w, set, f.tag, 0, f.source, reference_site(f), f.field)
         end if
         i = f.next
     end while
@@ -93,7 +105,7 @@ result_origins: (w: table, refs: usize, name: usize) -> (set: usize) ! syntax.no
     while i > 1 do
         f: fact = w.facts[i]
         if f.field == 0 or f.field == name then
-            set = try push_fact(w, set, f.tag, 0, f.source, 0)
+            set = try push_fact(w, set, f.tag, 0, f.source, reference_site(f))
         end if
         i = f.next
     end while
@@ -115,6 +127,38 @@ held_origins: (w: table, refs: usize, state: usize) -> (set: usize) ! syntax.no_
     end while
 end held_origins
 
+traversal_alias: (w: table, root: usize) -> (yes: bool) =
+    yes = false
+    d: usize = w.meanings[root - 1].declared
+    return when d == 0
+    loop_key: usize = w.declarations[d - 1].traversal
+    return when loop_key == 0 or root <> child(w, loop_key, 3) or child(w, loop_key, 2) <> 0
+    source: row = w.rows[w.rows[child(w, loop_key, 1)].typed]
+    yes = source.kind == fixed_array or (source.kind == slice and source.view == 0)
+end traversal_alias
+
+alias_backing: (w: table, state: usize, root: usize) -> (refs: usize) ! syntax.no_room =
+    refs = 0
+    mut i: usize = state
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.tag == alias_storage and f.place == root then
+            refs = try push_fact(w, refs, f.field, 0, f.source, reference_site(f))
+        end if
+        i = f.next
+    end while
+end alias_backing
+
+bind_alias: (w: table, state: usize, root: usize, refs: usize, storage: usize) -> (set: usize) ! syntax.no_room =
+    set = try write_place(w, state, root, refs, root, false)
+    mut i: usize = storage
+    while i > 1 do
+        f: fact = w.facts[i]
+        set = try push_field(w, set, alias_storage, root, f.source, reference_site(f), f.tag)
+        i = f.next
+    end while
+end bind_alias
+
 --  Overwriting the whole descriptor ends its old loans. Field
 --  writes and stores through an alias can only add possible origins.
 write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, alias: bool) -> (set: usize) ! syntax.no_room =
@@ -135,7 +179,7 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
         if keep then
             --  A partial write loses the original split into results.
             mut field: usize = f.field
-            if f.place == root then
+            if f.place == root and f.tag <> alias_storage then
                 field = 0
             end if
             set = try push_field(w, set, f.tag, f.place, f.source, f.site, field)
@@ -161,7 +205,11 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
         if whole and multiple_results(w, w.rows[root].identity) then
             field = f.field
         end if
-        set = try push_field(w, set, f.tag, root, f.source, site, field)
+        mut written: usize = site
+        if f.tag == payload_ref then
+            written = f.site
+        end if
+        set = try push_field(w, set, f.tag, root, f.source, written, field)
         i = f.next
     end while
 end write_place
@@ -264,6 +312,18 @@ store_value: (w: table, e: edge, part: usize, site: usize, dest: usize) -> (stat
     root: usize = place_root(w, part)
     state = e.state
     if root <> 0 then
+        if traversal_alias(w, root) or w.store.items[root - 1].kind == syntax.k_match_binding then
+            mut i: usize = dest
+            while i > 1 do
+                f: fact = w.facts[i]
+                if f.tag == formal_ref or f.tag == external_ref or f.tag == held_ref then
+                    try retention(w, e, e.value, f.source, site, 0)
+                end if
+                i = f.next
+            end while
+            state = try write_place(w, state, part, e.value, site, true)
+            return
+        end if
         if module_place(w, root) or (w.store.items[root - 1].kind == syntax.k_parameter and w.store.items[root - 1].convention == 1) then
             try retention(w, e, e.value, root, site, 0)
         end if
@@ -275,7 +335,7 @@ store_value: (w: table, e: edge, part: usize, site: usize, dest: usize) -> (stat
         f: fact = w.facts[i]
         if f.tag == frame_ref then
             state = try write_place(w, state, f.source, e.value, site, true)
-        elsif f.tag <> loan_ref then
+        elsif f.tag <> loan_ref and f.tag <> payload_ref then
             try retention(w, e, e.value, f.source, site, 0)
         end if
         i = f.next
@@ -304,7 +364,8 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
     mut known: bool = false
     mut absent: bool = false
     mut raw: bool = false
-    mut escaped: usize = 0
+    mut frame_site: usize = 0
+    mut frame_source: usize = 0
     while i > 1 do
         f: fact = w.facts[i]
         if f.place == result then
@@ -315,8 +376,13 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
             known = known or f.tag == exposed_ref or f.tag == readonly_external_ref
             absent = absent or f.tag == absent_ref
             raw = raw or f.tag == raw_ref
-            if f.tag == frame_ref and escaped == 0 then
-                escaped = i
+            if f.tag == frame_ref then
+                if frame_site == 0 or f.site < frame_site then
+                    frame_site = f.site
+                end if
+                if frame_source == 0 or f.source < frame_source then
+                    frame_source = f.source
+                end if
             elsif f.tag == external_ref or f.tag == readonly_external_ref then
                 independent = true
                 writable_independent = writable_independent or f.tag == external_ref
@@ -324,18 +390,15 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
         end if
         i = f.next
     end while
-    if escaped <> 0 then
-        f: fact = w.facts[escaped]
-        mut at: usize = f.site
-        mut cause: usize = f.source
-        if w.store.items[cause - 1].kind == syntax.k_array_literal then
-            cause = result
+    if frame_source <> 0 then
+        if w.store.items[frame_source - 1].kind == syntax.k_array_literal then
+            frame_source = result
         end if
         body: usize = child(w, routine, 3)
-        if w.store.items[body - 1].kind == syntax.k_block and child(w, body, 1) == at then
-            at = routine
+        if w.store.items[body - 1].kind == syntax.k_block and child(w, body, 1) == frame_site then
+            frame_site = routine
         end if
-        try report(w, 314, at, cause, false, false)
+        try report(w, 314, frame_site, frame_source, false, false)
         return
     end if
     return when not known and (raw or (absent and w.rows[id].empty <> 0))
@@ -377,7 +440,7 @@ projected: (w: table, refs: usize) -> (set: usize) ! syntax.no_room =
     while i > 1 do
         f: fact = w.facts[i]
         if f.tag <> formal_ref then
-            set = try push_fact(w, set, f.tag, 0, f.source, 0)
+            set = try push_fact(w, set, f.tag, 0, f.source, reference_site(f))
         end if
         i = f.next
     end while

@@ -116,6 +116,38 @@ images_field_type: (w: checking.table, shape: usize, position: usize, field: usi
     end if
 end images_field_type
 
+--  An absent array or record image cannot supply code relocations.
+images_has_callable: (w: checking.table, id: usize) -> (yes: bool) =
+    shape: checking.row = w.rows[id]
+    yes = shape.kind == checking.callable
+    if shape.kind == checking.fixed_array then
+        yes = shape.length <> 0 and images_has_callable(w, shape.element)
+    elsif shape.kind == checking.nominal then
+        count: usize = checking.target_result_count(w, shape)
+        mut i: usize = 1
+        while i <= count do
+            field: usize = checking.target_result_part(w, shape, i)
+            yes = images_has_callable(w, images_field_type(w, id, i, field))
+            return when yes
+            inc i
+        end while
+    elsif shape.kind == checking.variant_kind then
+        mut i: usize = 1
+        while i <= shape.members do
+            case_key: usize = checking.child(w, id, i)
+            case_node: syntax.node = checking.node(w, case_key)
+            mut j: usize = 1
+            while j <= case_node.slots do
+                field: usize = checking.child(w, case_key, j)
+                yes = images_has_callable(w, w.rows[field].identity)
+                return when yes
+                inc j
+            end while
+            inc i
+        end while
+    end if
+end images_has_callable
+
 images_shape: (w: checking.table, key: usize) -> (ok: bool) =
     ok = false
     return when not images_shape_key(w, key)
@@ -418,7 +450,8 @@ images_descriptor: (w: checking.table, t: lowering.table, run: images_run, at: u
         elsif images_scalar(shape.kind) or shape.kind == checking.pointer then
             return when not images_fits(w, shape.kind, bits, d.magnitude, d.negative)
         else
-            return when shape.kind == checking.callable or d.magnitude <> 0 or d.negative <> 0
+            return when d.magnitude <> 0 or d.negative <> 0
+            return when shape.kind <> checking.variant_kind and images_has_callable(w, id)
         end if
     elsif d.form <= 3 then
         return when d.offset <> cursor.leaf or d.count > run.leaf_count - cursor.leaf

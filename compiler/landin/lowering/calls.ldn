@@ -64,12 +64,12 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
     end if
     return when current(b) == 0
     mut args: [258]usize = zeroed
-    mut count: usize = 0
+    mut written_count: usize = 0
     mut i: usize = 2
     while i <= n.slots do
         raw: usize = checking.child(w, key, i)
         if n.kind <> syntax.k_labeled_application or w.meanings[raw - 1].role < 2 then
-            inc count
+            inc written_count
         end if
         inc i
     end while
@@ -82,7 +82,17 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
     if into.root <> 0 then
         inc base
     end if
-    past: usize = base + offset + count
+    mut count: usize = offset
+    mut caller_count: usize = 0
+    mut formal_key: usize = checking.runtime_part(w, routine_key, count + 1)
+    while formal_key <> 0 do
+        inc count
+        if w.store.items[formal_key - 1].site <> 0 then
+            inc caller_count
+        end if
+        formal_key = checking.runtime_part(w, routine_key, count + 1)
+    end while
+    past: usize = base + count
     fail syntax.no_room when past > lenof args
     mut actuals: [258]usize = zeroed
     mut modes: [258]usize = zeroed
@@ -93,17 +103,12 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
         raw: usize = checking.child(w, key, i)
         if n.kind <> syntax.k_labeled_application or w.meanings[raw - 1].role < 2 then
             inc written
-            mut pos: usize = written + offset
+            pos: usize = checking.argument_position(w, routine_key, raw, written, offset + 1)
             mut arg: usize = raw
             if w.store.items[raw - 1].kind == syntax.k_call_argument then
-                if dispatch.entry <> 0 then
-                    pos = try inst_position(w, routine_key, raw, written, offset)
-                else
-                    pos = w.meanings[raw - 1].position
-                end if
                 arg = checking.child(w, raw, 1)
             end if
-            fail unsupported when pos <= offset or pos > count + offset
+            fail unsupported when pos <= offset or pos > count
             index: usize = base + pos - 1
             fail unsupported when actuals[index] <> 0
             actuals[index] = arg
@@ -151,7 +156,7 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
                     args[index] = try ops_promote(b, arg, args[index])
                 end if
             end if
-            if written < count and modes[index] == 0 then
+            if written < written_count and modes[index] == 0 then
                 carrier: usize = b.code.values[b.code.items[b.id - 1].value_base + args[index] - 1].kind
                 if sh_stored(held) or (formal <> 0 and w.store.items[formal - 1].convention == 1) then
                     saved_place: sh_place = try sh_capture(b, arg, shape, args[index])
@@ -164,6 +169,19 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
         end if
         inc i
     end while
+    if caller_count <> 0 then
+        i = base + offset
+        while i < past do
+            if actuals[i] == 0 then
+                part: usize = checking.runtime_part(w, routine_key, i - base + 1)
+                fail unsupported when part == 0 or w.store.items[part - 1].site == 0
+                shape: usize = checking.caller_shape(w, key, part, job)
+                fail unsupported when shape == 0
+                args[i] = try caller_argument(b, key, shape)
+            end if
+            inc i
+        end while
+    end if
     i = base + offset
     while i < past do
         if modes[i] == 2 then
@@ -197,7 +215,7 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
         end if
     end if
     made: usize = try emit(b, site(w, key), op, kind, u128(payload), pair.failure, args[0..<past])
-    value = try after_call(b, key, scope, made, pair, diverges, into.root)
+    value = try after_call(b, key, scope, made, pair, diverges, into)
 end invoke
 
 --  A discarded result still owns the hidden destination of the call.
@@ -207,7 +225,7 @@ drop_value: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | un
         operand = checking.child(b.w, key, 1)
     end if
     kind: usize = type_at(b.w, operand)
-    if operand <> key and sh_stored(kind) then
+    if kind == checking.slice or kind == checking.erased_type or (operand <> key and sh_stored(kind)) then
         shape: usize = try sh_id(b, operand)
         temp: sh_place = try sh_temp(b, operand, shape)
         try sh_into(b, key, scope, shape, temp)

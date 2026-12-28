@@ -54,11 +54,15 @@ end unwind
 --  Keep the lexical frame around the tail store even when the tail
 --  itself transfers control. The caller opens the next sibling edge.
 statements: (b: builder, body: usize, destination: usize) -> none ! syntax.no_room | unsupported =
+    try statements_into(b, body, sh_root(sh_frame, destination))
+end statements
+
+statements_into: (b: builder, body: usize, destination: sh_place) -> none ! syntax.no_room | unsupported =
     base: usize = b.code.used[cleanup_count]
     try statement_list(b, body, destination)
     try unwind(b, base, false)
     b.code.used[cleanup_count] = base
-end statements
+end statements_into
 
 propagate: (b: builder, key: usize, error: usize) -> none ! syntax.no_room | unsupported =
     return when current(b) == 0
@@ -131,7 +135,7 @@ recover: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no_ro
     end if
 end recover
 
-recover_body: (b: builder, key: usize, arm: usize, failure: usize, destination: usize) -> none ! syntax.no_room | unsupported =
+recover_body: (b: builder, key: usize, arm: usize, failure: usize, destination: sh_place) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
     if w.store.items[arm - 1].name <> 0 then
         decl: usize = w.meanings[arm - 1].declared
@@ -145,18 +149,20 @@ recover_body: (b: builder, key: usize, arm: usize, failure: usize, destination: 
     end if
     body: usize = checking.child(w, arm, 1)
     if w.store.items[body - 1].kind == syntax.k_block then
-        try statements(b, body, destination)
+        try statements_into(b, body, destination)
+    elsif destination.root <> 0 and sh_stored(type_at(w, body)) then
+        try sh_into(b, body, w.meanings[arm - 1].opened, w.rows[body].typed, destination)
     else
         recovered: usize = try expression(b, body, w.meanings[arm - 1].opened)
-        if current(b) <> 0 and destination <> 0 then
-            _ = try put(b, key, store, no_type, destination, [recovered])
+        if current(b) <> 0 and destination.root <> 0 then
+            try sh_store(b, key, destination, recovered, 0)
         end if
     end if
 end recover_body
 
 --  On a checked failing call the absence of an arm means try.
 --  The failure-only success edge halts before the failure arm runs.
-after_call: (b: builder, key: usize, scope: usize, made: usize, pair: error_slots, diverges: usize, destination: usize) -> (value: usize) ! syntax.no_room | unsupported =
+after_call: (b: builder, key: usize, scope: usize, made: usize, pair: error_slots, diverges: usize, destination: sh_place) -> (value: usize) ! syntax.no_room | unsupported =
     value = 0
     return when current(b) == 0
     if pair.failure == 0 then
@@ -194,9 +200,9 @@ after_call: (b: builder, key: usize, scope: usize, made: usize, pair: error_slot
             join = try fresh(b, arm, scope)
         end if
         open(b, failed)
-        mut target: usize = destination
+        mut target: sh_place = destination
         if pair.success <> 0 then
-            target = pair.success
+            target = sh_root(sh_frame, pair.success)
         end if
         try recover_body(b, key, arm, pair.failure, target)
         if diverges <> 0 then

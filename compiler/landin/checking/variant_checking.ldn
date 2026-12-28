@@ -145,7 +145,7 @@ check_variant_pattern: (w: table, key: usize, id: usize, parent: usize, position
     if k == syntax.k_match_binding then
         if w.store.items[key - 1].convention > 1 then
             try report(w, 333, key, subject, false, false)
-        elsif w.store.items[key - 1].writable <> 0 and writable_place(w, subject) == 0 then
+        elsif w.store.items[key - 1].convention == 1 and writable_place(w, subject) == 0 then
             try report(w, 303, key, child(w, subject, 1), false, false)
         end if
         if w.rows[id].kind == variant_kind then

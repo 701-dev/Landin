@@ -74,7 +74,7 @@ statement: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
     end if
 end statement
 
-statement_list: (b: builder, body: usize, destination: usize) -> none ! syntax.no_room | unsupported =
+statement_list: (b: builder, body: usize, destination: sh_place) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
     scope: usize = w.meanings[body - 1].opened
     mut i: usize = 2
@@ -84,21 +84,20 @@ statement_list: (b: builder, body: usize, destination: usize) -> none ! syntax.n
     end while
     tail: usize = checking.child(w, body, 1)
     return when tail == 0 or current(b) == 0
-    if destination == 0 or type_at(w, tail) < 6 then
+    if destination.root == 0 or type_at(w, tail) < 6 then
         try statement(b, tail, scope)
     elsif sh_stored(type_at(w, tail)) then
         shape: usize = w.rows[tail].typed
-        into: sh_place = sh_root(sh_frame, destination)
         kind: usize = w.store.items[tail - 1].kind
         if w.rows[shape].kind == checking.nominal and kind >= syntax.k_name_reference and kind <= syntax.k_element_index and w.rows[tail].parent_concept == 0 then
-            try sh_aggregate(b, tail, tail, scope, shape, into)
+            try sh_aggregate(b, tail, tail, scope, shape, destination)
         else
-            try sh_into(b, tail, scope, shape, into)
+            try sh_into(b, tail, scope, shape, destination)
         end if
     else
         value: usize = try expression(b, tail, scope)
         return when current(b) == 0
-        _ = try put(b, tail, store, no_type, destination, [value])
+        try sh_store(b, tail, destination, value, 0)
     end if
 end statement_list
 

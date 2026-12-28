@@ -481,20 +481,6 @@ inst_operation: (b: builder, s: checking.selection) -> (operation: usize) ! unsu
     fail unsupported when operation == 0
 end inst_operation
 
-inst_position: (w: checking.table, operation: usize, raw: usize, written: usize, offset: usize) -> (pos: usize) ! unsupported =
-    pos = written + offset
-    return when w.store.items[raw - 1].kind <> syntax.k_call_argument
-    label: usize = w.store.items[raw - 1].name
-    return when label == 0
-    pos = 1 + offset
-    while pos + 2 <= w.store.items[operation - 1].slots do
-        p: usize = checking.child(w, operation, pos + 2)
-        return when w.store.items[p - 1].name == label
-        inc pos
-    end while
-    fail unsupported
-end inst_position
-
 --  Static entries are indirect calls too. Evaluate the function at
 --  the member site, but save and restore it at the application site.
 inst_callee: (b: builder, key: usize, s: checking.selection) -> (saved: usize) ! syntax.no_room | unsupported =

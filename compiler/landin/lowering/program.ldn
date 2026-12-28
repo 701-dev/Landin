@@ -54,19 +54,24 @@ routine: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
     body: usize = checking.child(w, key, 3)
     fail unsupported when body == 0
     mut at: origin = site(w, key)
-    if w.store.items[body - 1].kind == syntax.k_block then
+    form: usize = w.store.items[body - 1].kind
+    if form == syntax.k_block then
         open(b, try fresh(b, body, w.meanings[body - 1].opened))
         try statements(b, body, owner.result)
         at.first = at.limit - 1
     else
         scope: usize = w.meanings[key - 1].opened
         open(b, try fresh(b, body, scope))
-        if inst_stored(owner.kind) then
-            try sh_into(b, body, scope, owner.shape, sh_root(sh_frame, owner.result))
-        elsif w.store.items[body - 1].kind == syntax.k_if_statement and type_at(w, body) < 6 then
-            try conditional(b, body, scope, 0)
-        elsif w.store.items[body - 1].kind == syntax.k_match_statement and type_at(w, body) < 6 then
-            try atom_match(b, body, scope, 0)
+        if form >= syntax.k_return_statement and form <= syntax.k_continue_statement then
+            try transfer(b, body, scope)
+        elsif inst_stored(owner.kind) then
+            mut shape: usize = owner.shape
+            if w.store.items[checking.child(w, key, 1) - 1].slots > 1 then
+                shape = w.rows[body].typed
+            end if
+            try sh_into(b, body, scope, shape, sh_root(sh_frame, owner.result))
+        elsif (form == syntax.k_if_statement or form == syntax.k_match_statement) and type_at(w, body) < 6 then
+            try statement(b, body, scope)
         else
             value: usize = try expression(b, body, scope)
             if current(b) <> 0 and owner.result <> 0 then
@@ -78,6 +83,19 @@ routine: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
         try finish(b, at)
     end if
 end routine
+
+--  Scalar module data with a representation conversion are emitted
+--  from the static image, even when the conversion is an operand.
+distinct_image: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = false
+    return when key == 0
+    yes = w.rows[key].distinct_cast <> 0
+    mut i: usize = 1
+    while not yes and i <= w.store.items[key - 1].slots do
+        yes = distinct_image(w, checking.child(w, key, i))
+        inc i
+    end while
+end distinct_image
 
 datum: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
     try sh_guard(b, b.code.items[b.id - 1].shape)
@@ -95,7 +113,7 @@ datum: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
     elsif inst_stored(kind) then
         try static_image(b, init)
         _ = try put(b, key, leave, no_type, 0, [])
-    elsif kind <> 20 and init <> 0 and b.w.rows[init].distinct_cast <> 0 and b.w.rows[init].typed <> b.w.rows[init].distinct_cast then
+    elsif kind <> 20 and distinct_image(b.w, init) then
         --  A module extraction reads the immutable initializer, even
         --  when the distinct datum itself is a mutable place.
         source: usize = try image_source(b.w, init, 0)
@@ -113,6 +131,10 @@ datum: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
                 raw: usize = try emit(b, site(b.w, key), number, 16, address.magnitude, 0, [])
                 value = try numeric_pointer(b, key, shape, raw)
             end if
+        elsif b.w.rows[shape].kind == checking.atoms then
+            atom_id: usize = b.w.meanings[source - 1].bound
+            fail unsupported when atom_id == 0
+            value = try put(b, key, atom_op, 8, atom_id, [])
         else
             v: checking.value = try image_fold(b, source, shape)
             value = try emit(b, site(b.w, key), number, kind, v.magnitude, v.negative, [])
@@ -250,7 +272,11 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
     while i <= t.used[entries] do
         job: usize = t.items[i - 1].job
         if job <> 0 then
-            try instance_calls(w, t, job, 0, true)
+            if w.work[job].arity == 0 then
+                try instance_recoveries(w, t, job)
+            else
+                try instance_calls(w, t, job, 0, true)
+            end if
         end if
         inc i
     end while
@@ -348,16 +374,41 @@ instance_providers: (w: checking.table, t: table, source: usize, which: usize) -
     end while
 end instance_providers
 
+recovery_arm: (w: checking.table, edge: checking.selection) -> (arm: usize) =
+    arm = 0
+    return when edge.target == 0 or w.work[edge.target].inferred == 0
+    local_arm: usize = w.store.items[edge.site - 1].recovery
+    if local_arm <> 0 then
+        arm = w.store.trees[w.rows[edge.site].source - 1].start + local_arm
+    end if
+end recovery_arm
+
+--  Ordinary bodies discover recovery sites before the error frontier
+--  settles their arms. Visit those sites in discovery order. Specialized
+--  bodies use the order of selections in their completed instance view.
+instance_recoveries: (w: checking.table, t: table, job: usize) -> none ! syntax.no_room | unsupported =
+    mut i: usize = 1
+    while i <= w.count[checking.calls] do
+        edge: checking.selection = w.selections[i]
+        if edge.caller == job then
+            arm: usize = recovery_arm(w, edge)
+            if arm <> 0 then
+                try instance_calls(w, t, job, arm, true)
+            end if
+        end if
+        inc i
+    end while
+end instance_recoveries
+
 instance_recovery: (w: checking.table, job: usize, key: usize) -> (yes: bool) =
     yes = false
     site: syntax.node = w.store.items[key - 1]
     mut i: usize = 1
     while i <= w.count[checking.calls] do
         edge: checking.selection = w.selections[i]
-        if edge.caller == job and edge.target <> 0 and w.work[edge.target].inferred <> 0 then
-            call: syntax.node = w.store.items[edge.site - 1]
-            if call.recovery <> 0 then
-                arm: usize = w.store.trees[w.rows[edge.site].source - 1].start + call.recovery
+        if edge.caller == job then
+            arm: usize = recovery_arm(w, edge)
+            if arm <> 0 then
                 span: syntax.node = w.store.items[arm - 1]
                 if w.rows[arm].source == w.rows[key].source and site.first >= span.first and site.limit <= span.limit then
                     yes = true

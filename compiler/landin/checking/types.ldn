@@ -70,8 +70,6 @@ builtin: (w: table, key: usize) -> (r: row) ! syntax.no_room | unsupported =
         r.bits = usize(n.magnitude)
         r.size = scalar_bytes(r.kind, w.target.bits)
         r.alignment = r.size
-    else
-        fail unsupported
     end if
 end builtin
 
@@ -319,6 +317,11 @@ public distinct_part: (w: table, id: usize) -> (part: usize) =
     end if
 end distinct_part
 
+distinct_comparable: (w: table, id: usize) -> (yes: bool) =
+    held: usize = w.rows[distinct_part(w, id)].kind
+    yes = (held >= 6 and held <= 20) or held == atoms or held == pointer or held == callable
+end distinct_comparable
+
 distinct_flags: (w: table, id: usize) -> (yes: bool) =
     kind: usize = w.rows[distinct_part(w, id)].kind
     yes = (kind >= 6 and kind <= 10) or kind == 16
@@ -381,8 +384,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
             end if
         end if
     elsif k == syntax.k_type_application then
-        outer: instance = zeroed
-        id = try applied_type(w, outer, key)
+        id = try applied_type(w, w.work[w.count[active_view]], key)
     elsif k == syntax.k_any_type then
         r.kind = erased_type
         r.owner = w.meanings[child(w, key, 1) - 1].bound
@@ -402,6 +404,10 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
             id = 0
         elsif bound == 0 then
             r = try builtin(w, key)
+            if r.kind == 0 then
+                try report(w, 201, key, 0, true, false)
+                id = 0
+            end if
         elsif (k == syntax.k_type_reference or k == syntax.k_member_selection) and (w.declarations[bound - 1].sort == 4 or w.declarations[bound - 1].sort == 0) then
             try report(w, 338, key, declared(w, bound), false, false)
             id = 0
@@ -418,9 +424,17 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         if r.element == 0 then
             id = 0
         end if
+    elsif k == syntax.k_array_type and dependent(w, w.work[w.count[active_view]], key) then
+        id = try substitute(w, w.work[w.count[active_view]], key)
     elsif k == syntax.k_array_type then
         r.kind = fixed_array
-        r.element = try describe_part(w, child(w, key, 2), written, enclosing, indirect)
+        element_site: usize = child(w, key, 2)
+        r.element = try describe_part(w, element_site, written, enclosing, indirect)
+        e: row = w.rows[r.element]
+        if e.bits <> 0 and e.kind <> atoms and (enclosing == 0 or w.store.items[enclosing - 1].policy <> 2) then
+            try report(w, 336, element_site, key, false, false)
+            r.element = 0
+        end if
         storage: bool = enclosing <> 0 and not indirect
         if r.element <> 0 and (storage or (not indirect and w.rows[r.element].kind == fixed_array)) then
             try measure(w, r.element, written, enclosing)

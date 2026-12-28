@@ -11,7 +11,7 @@ public packed_selection: (w: table, key: usize) -> (selected: usize) =
     n: syntax.node = node(w, member)
     return when n.kind <> syntax.k_member_selection
     id: usize = w.rows[child(w, member, 1)].typed
-    return when w.rows[id].policy <> 2
+    return when w.rows[id].policy <> 2 or w.rows[id].progress <> 2
     field: usize = field_named(w, id, n.name)
     if field <> 0 and w.rows[field].bits <> 0 then
         selected = member

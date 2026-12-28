@@ -234,8 +234,27 @@ collect_cases: (w: walk, t: syntax.tree, id: usize, shared: usize, exported: usi
     end while
 end collect_cases
 
+resolve_measurements: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! syntax.no_room | syntax.invalid_tree | unsupported =
+    return when id == 0
+    item: syntax.node = try syntax.element(w.store, t, id)
+    if item.kind == syntax.k_size_of or item.kind == syntax.k_align_of or item.kind == syntax.k_offset_of then
+        try resolve(w, t, try child(w, t, id, 1), inside)
+        return
+    end if
+    mut i: usize = 1
+    while i <= item.slots do
+        try resolve_measurements(w, t, try child(w, t, id, i), inside)
+        inc i
+    end while
+end resolve_measurements
+
 active: (w: walk, t: syntax.tree, id: usize, shared: usize, local: usize, phase: usize) -> none ! syntax.no_room | syntax.invalid_tree | unsupported =
-    return when lenof w.g.nodes <> 0 and w.g.nodes[t.start + id - 1].inactive <> 0
+    if lenof w.g.nodes <> 0 and w.g.nodes[t.start + id - 1].inactive <> 0 then
+        if phase == 3 then
+            try resolve_measurements(w, t, w.g.nodes[t.start + id - 1].assertion, local)
+        end if
+        return
+    end if
     item: syntax.node = try syntax.element(w.store, t, id)
     if item.kind == syntax.k_fixed_conditional or item.kind == syntax.k_fixed_arm then
         fail unsupported when lenof w.g.nodes == 0

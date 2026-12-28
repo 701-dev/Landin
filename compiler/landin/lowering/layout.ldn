@@ -309,13 +309,13 @@ image_descriptor: (b: builder, input: usize, field: usize, position: usize, root
             else
                 desc.form = 5
                 child = try sh_element(b, field)
-                fail unsupported when not sh_constructor(w, part)
+                fail unsupported when not sh_constructor(w, part) and not (checking.distinct_part(w, field) <> 0 and distinct_bitwise(w.store.items[part - 1].kind))
             end if
             desc.count = w.store.items[child - 1].slots
             at: usize = try image_reserve(b, desc.count)
             desc.offset = at - roots
             if w.store.items[child - 1].kind == syntax.k_distinct_body then
-                try image_descriptor(b, checking.child(w, part, 2), try sh_field(b, field, 1), at, roots, elements)
+                try image_descriptor(b, try image_representation(w, part, field), try sh_field(b, field, 1), at, roots, elements)
             else
                 try image_fields(b, part, inner, child, at, roots, elements)
             end if
@@ -336,6 +336,17 @@ image_descriptor: (b: builder, input: usize, field: usize, position: usize, root
     b.code.descriptors[position] = desc
 end image_descriptor
 
+--  A constructor writes its argument into the representation. A
+--  static bitwise expression folds as the same single representation.
+image_representation: (w: checking.table, key: usize, wrapper: usize) -> (source: usize) ! unsupported =
+    source = key
+    if w.rows[key].distinct_cast == wrapper then
+        source = checking.child(w, key, 2)
+    else
+        fail unsupported when not distinct_bitwise(w.store.items[key - 1].kind)
+    end if
+end image_representation
+
 --  Resolve immutable initial values even for mutable module places.
 --  Each destination owns its own copy of the selected image.
 image_source: (w: checking.table, key: usize, depth: usize) -> (source: usize) ! unsupported =
@@ -345,8 +356,15 @@ image_source: (w: checking.table, key: usize, depth: usize) -> (source: usize) !
     return when checking.float_special(w, key) <> 0
     if w.rows[key].distinct_cast <> 0 and w.rows[key].distinct_cast <> w.rows[key].typed then
         wrapped: usize = try image_source(w, checking.child(w, key, 2), depth + 1)
-        fail unsupported when wrapped == 0 or w.rows[wrapped].distinct_cast == 0
-        source = try image_source(w, checking.child(w, wrapped, 2), depth + 1)
+        source = 0
+        if wrapped <> 0 and w.store.items[wrapped - 1].kind <> syntax.k_zeroed_literal then
+            part: usize = try image_representation(w, wrapped, w.rows[key].distinct_cast)
+            if part == wrapped then
+                source = part
+            else
+                source = try image_source(w, part, depth + 1)
+            end if
+        end if
     elsif sh_named(w, key) then
         decl: usize = w.meanings[key - 1].bound
         fail unsupported when decl == 0
@@ -374,7 +392,7 @@ image_selected: (w: checking.table, init: usize) -> (yes: bool) =
         key = checking.child(w, checking.declared(w, decl), 2)
         inc depth
     end while
-    yes = key <> 0 and w.store.items[key - 1].kind == syntax.k_member_selection
+    yes = key <> 0 and (w.store.items[key - 1].kind == syntax.k_member_selection or (w.rows[key].distinct_cast <> 0 and w.rows[key].distinct_cast <> w.rows[key].typed))
 end image_selected
 
 static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
@@ -405,10 +423,9 @@ static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
     body: usize = try sh_element(b, id)
     row.descriptors = b.code.used[image_next]
     if checking.distinct_part(w, id) <> 0 then
-        fail unsupported when w.rows[source].distinct_cast <> id
         index: usize = try image_reserve(b, 1)
         try image_leaf(b, 0, id)
-        try image_descriptor(b, checking.child(w, source, 2), try sh_field(b, id, 1), index, index + 1, row.image + 1)
+        try image_descriptor(b, try image_representation(w, source, id), try sh_field(b, id, 1), index, index + 1, row.image + 1)
     elsif row.kind == checking.fixed_array and image_composite(w, body) then
         first: usize = try image_reserve(b, 1)
         try image_descriptor(b, source, id, first, first + 1, row.image)

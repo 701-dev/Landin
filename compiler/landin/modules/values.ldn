@@ -4,7 +4,7 @@ import core/text/scanning
 --  [1530] Values in this trial have a sign and a full 64-bit magnitude
 --  on either bootstrap host, even for a 32-bit compilation target.
 truth: usize = 1
-integer: usize = 2
+public integer: usize = 2
 machine: usize = 3
 system_kind: usize = 4
 order_kind: usize = 5

@@ -295,7 +295,7 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
         while i <= w.store.items[key - 1].slots do
             arg: usize = child(w, key, i)
             mut part: usize = arg
-            mut pos: usize = i - 1
+            mut pos: usize = written_position(w, routine, i - 1, 1)
             if labeled then
                 pos = w.meanings[arg - 1].position
                 part = child(w, arg, 1)
@@ -304,6 +304,10 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
                 p: usize = runtime_part(w, routine, pos)
                 if p == 0 then
                     try report(w, 327, key, routine, false, false)
+                    return
+                end if
+                if w.store.items[p - 1].site <> 0 and caller_parameter(w, part) == 0 then
+                    try report(w, 327, arg, p, false, false)
                     return
                 end if
                 inc n
@@ -356,7 +360,7 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
             inc i
         end while
         return when w.count[0] <> before
-        if runtime_part(w, routine, n + 1) <> 0 then
+        if not labeled and written_position(w, routine, n + 1, 1) <> 0 then
             try report(w, 327, key, routine, false, false)
             return
         end if
@@ -366,6 +370,26 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
             try record_call(w, key, target, 0, 0, 0, 0)
         end if
         inc phase
+    end while
+    mut pos: usize = 1
+    mut param: usize = runtime_part(w, routine, pos)
+    while param <> 0 do
+        if w.store.items[param - 1].site <> 0 then
+            mut j: usize = 2
+            while labeled and j <= w.store.items[key - 1].slots do
+                raw: usize = child(w, key, j)
+                if w.meanings[raw - 1].role == 1 and w.meanings[raw - 1].position == pos then
+                    break
+                end if
+                inc j
+            end while
+            if not labeled or j > w.store.items[key - 1].slots then
+                shape: usize = try substitute(w, env, child(w, param, 1))
+                try note_caller_fill(w, key, param, shape)
+            end if
+        end if
+        inc pos
+        param = runtime_part(w, routine, pos)
     end while
     id = try result_type(w, key, env)
 end generic_call
@@ -423,8 +447,9 @@ check_labels_at_call: (w: table, env: instance, key: usize) -> (explicit: usize)
             end if
             inc j
         end while
-        if j > w.store.items[key - 1].slots then
-            try report(w, 327, key, runtime_part(w, env.routine, i), false, false)
+        formal: usize = runtime_part(w, env.routine, i)
+        if j > w.store.items[key - 1].slots and w.store.items[formal - 1].site == 0 then
+            try report(w, 327, key, formal, false, false)
             return
         end if
         inc i

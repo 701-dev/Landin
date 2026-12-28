@@ -108,20 +108,6 @@ same_labels: (w: table, operation: usize, routine: usize, start: usize) -> (same
     same = true
 end same_labels
 
---  A first named argument wraps the earlier positional operands
---  too. Only a wrapper carrying a label changes its position.
-entry_position: (w: table, operation: usize, start: usize, key: usize, i: usize) -> (pos: usize) =
-    pos = i - 2 + start
-    part: usize = child(w, key, i)
-    return when w.store.items[part - 1].kind <> syntax.k_call_argument
-    label: usize = w.store.items[part - 1].name
-    return when label == 0
-    pos = start
-    while runtime_part(w, operation, pos) <> 0 and w.store.items[runtime_part(w, operation, pos) - 1].name <> label do
-        inc pos
-    end while
-end entry_position
-
 --  A static selection retains both the entry position and the
 --  particular constrained formal that contributed this table.
 select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
@@ -252,13 +238,16 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         w.selections[w.count[calls]] = edge
     end if
     mut unknown: bool = false
+    item: syntax.node = node(w, key)
+    labeled: bool = item.kind == syntax.k_labeled_application
     i = 2
-    while i <= w.store.items[key - 1].slots do
-        mut part: usize = child(w, key, i)
-        pos: usize = entry_position(w, operation, start, key, i)
+    while i <= item.slots do
+        raw: usize = child(w, key, i)
+        mut part: usize = raw
+        pos: usize = argument_position(w, operation, raw, i - 1, start)
         p: usize = runtime_part(w, operation, pos)
         if p == 0 then
-            if w.store.items[part - 1].kind == syntax.k_call_argument and w.store.items[part - 1].name <> 0 then
+            if labeled and w.store.items[part - 1].name <> 0 then
                 try report(w, 327, part, blame, true, false)
                 unknown = true
             else
@@ -266,38 +255,49 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
                 return
             end if
         else
-            if w.store.items[part - 1].kind == syntax.k_call_argument then
+            if labeled then
                 part = child(w, part, 1)
             end if
-            _ = try contextual(w, part, try substitute(w, env, child(w, p, 1)), p, true)
+            if w.store.items[p - 1].site <> 0 and caller_parameter(w, part) == 0 then
+                try report(w, 327, raw, runtime_part(w, blame, pos), false, false)
+                unknown = true
+            else
+                _ = try contextual(w, part, try substitute(w, env, child(w, p, 1)), p, true)
+            end if
         end if
         inc i
     end while
     return when unknown
-    if w.store.items[key - 1].kind == syntax.k_labeled_application then
-        mut pos: usize = start
-        while runtime_part(w, operation, pos) <> 0 do
-            mut seen: usize = 0
-            i = 2
-            while i <= w.store.items[key - 1].slots do
-                if entry_position(w, operation, start, key, i) == pos then
-                    if seen == 0 then
-                        seen = child(w, key, i)
-                    else
-                        try report(w, 327, child(w, key, i), seen, true, false)
-                    end if
-                end if
-                inc i
-            end while
-            if seen == 0 then
-                try report(w, 327, key, runtime_part(w, blame, pos), false, false)
-            end if
-            inc pos
-        end while
-    elsif runtime_part(w, operation, i - 2 + start) <> 0 then
+    if not labeled and written_position(w, operation, i - 1, start) <> 0 then
         try report(w, 327, key, blame, false, false)
         return
     end if
+    mut pos: usize = start
+    mut p: usize = runtime_part(w, operation, pos)
+    while p <> 0 do
+        mut seen: usize = 0
+        i = 2
+        while labeled and i <= item.slots do
+            raw: usize = child(w, key, i)
+            if argument_position(w, operation, raw, i - 1, start) == pos then
+                if seen == 0 then
+                    seen = raw
+                else
+                    try report(w, 327, raw, seen, true, false)
+                end if
+            end if
+            inc i
+        end while
+        if seen == 0 then
+            if w.store.items[p - 1].site <> 0 then
+                try note_caller_fill(w, key, p, try substitute(w, env, child(w, p, 1)))
+            elsif labeled then
+                try report(w, 327, key, runtime_part(w, blame, pos), false, false)
+            end if
+        end if
+        inc pos
+        p = runtime_part(w, operation, pos)
+    end while
     id = try result_type(w, key, env)
 end select_entry
 

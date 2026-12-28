@@ -94,12 +94,17 @@ loop_start: (b: builder, key: usize, scope: usize) -> (state: traversal) ! synta
         state.index = try named(b, index)
     end if
     if high <> 0 then
+        if w.rows[low].typed == 0 then
+            _ = try expression(b, low, scope)
+            fail unsupported when current(b) <> 0
+            return
+        end if
         lower: usize = try sh_id(b, low)
-        upper: usize = try sh_id(b, high)
+        upper: usize = w.rows[high].typed
         try sh_guard(b, lower)
         try sh_guard(b, upper)
         state.kind = w.rows[lower].kind
-        fail unsupported when state.kind > 17 or w.rows[upper].kind <> state.kind
+        fail unsupported when state.kind > 17 or (upper <> 0 and w.rows[upper].kind <> state.kind)
         if sh_wide(state.kind) then
             state.bound = try wide_bounds(b, key, scope, state.counter, low, high)
             return when current(b) == 0
@@ -120,6 +125,11 @@ loop_start: (b: builder, key: usize, scope: usize) -> (state: traversal) ! synta
 
     --  Evaluate the source exactly once, before allocating hidden
     --  slots. A computed source may itself transfer control.
+    if w.rows[low].typed == 0 then
+        _ = try expression(b, low, scope)
+        fail unsupported when current(b) <> 0
+        return
+    end if
     id: usize = try sh_id(b, low)
     try sh_guard(b, id)
     source: checking.row = w.rows[id]

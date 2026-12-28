@@ -10,7 +10,7 @@ resolve_count: (store: syntax.forest, files: usize, names: scanning.table, data:
     scopes = n.scopes
 end resolve_count
 
-show_names: (store: syntax.forest, files: usize, names: scanning.table, slots: []sources.record, bytes: []u8, header: usize) -> none ! scanning.full | bad_input | syntax.invalid_tree | scanning.absent | syntax.no_room =
+show_names: (store: syntax.forest, files: usize, names: scanning.table, slots: []sources.record, bytes: []u8, lines: []usize, header: usize) -> none ! scanning.full | bad_input | syntax.invalid_tree | scanning.absent | syntax.no_room =
     mut imports: [4096]resolution.binding = zeroed
     mut replacements: [131072]u8 = zeroed
     mut edits: [4096]resolution.edit = zeroed
@@ -37,8 +37,10 @@ show_names: (store: syntax.forest, files: usize, names: scanning.table, slots: [
     end if
     if header <> 65529 then
         mut empty: [1]modules.file = zeroed
-        mut plain: [1]modules.state = zeroed
-        try show_types(store, files, slots, bytes, names, header, data, n, empty[0..<0], plain[0..<0])
+        configuration: modules.graph = (units: [], files: [], nodes: [], reports: data.reports, used: [])
+        facts_empty: modules.target = zeroed
+        no_project: modules.request = (g: configuration, store: store, names: names, facts: facts_empty, bytes: bytes, overrides: [], options: [])
+        try show_types(store, files, slots, bytes, lines, names, header, data, n, empty[0..<0], no_project)
         return
     end if
     number(n.scopes)

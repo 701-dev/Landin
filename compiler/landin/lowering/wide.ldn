@@ -517,6 +517,11 @@ wide_bounds: (b: builder, key: usize, scope: usize, element: usize, low: usize, 
     id: usize = try sh_id(b, low)
     try sh_into(b, low, scope, id, sh_root(sh_frame, element))
     return when current(b) == 0
+    if b.w.rows[high].typed == 0 then
+        _ = try expression(b, high, scope)
+        fail unsupported when current(b) <> 0
+        return
+    end if
     bound = try wide_snapshot(b, key, high, scope)
 end wide_bounds
 

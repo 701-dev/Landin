@@ -176,9 +176,29 @@ compiler_fact: (r: request, t: syntax.tree, id: usize) -> (v: value) ! syntax.in
     end if
 end compiler_fact
 
+scalar_measurement: (r: request, t: syntax.tree, id: usize, k: usize) -> (v: value) ! syntax.invalid_tree | scanning.absent | scanning.full =
+    v = zeroed
+    measured: syntax.node = try syntax.element(r.store, t, try syntax.slot(r.store, t, id, 1))
+    if measured.name <> 0 then
+        word: []u8 = try scanning.spelling(r.names, measured.name)
+        bits: usize = integer_width(word, r.facts)
+        if k == syntax.k_align_of and bits == 128 then
+            v = positive(integer, 8)
+        elsif bits <> 0 then
+            v = positive(integer, bits / 8)
+        elsif same(word, "bool") then
+            v = positive(integer, 1)
+        elsif same(word, "f32") then
+            v = positive(integer, 4)
+        elsif same(word, "f64") then
+            v = positive(integer, 8)
+        end if
+    end if
+end scalar_measurement
+
 --  Validate both operands, even in a short-circuited branch. Only the
 --  second pass performs arithmetic or demands a literal's magnitude.
-expression: (r: request, t: syntax.tree, id: usize, compute: bool) -> (v: value) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
+expression: (r: request, t: syntax.tree, id: usize, compute: bool, late: bool) -> (v: value) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
     item: syntax.node = try syntax.element(r.store, t, id)
     k: usize = item.kind
     v = zeroed
@@ -215,26 +235,19 @@ expression: (r: request, t: syntax.tree, id: usize, compute: bool) -> (v: value)
         if v.kind == unknown_feature then
             v = zeroed
         end if
-    elsif k == syntax.k_size_of or k == syntax.k_align_of then
-        measured: syntax.node = try syntax.element(r.store, t, try syntax.slot(r.store, t, id, 1))
-        if measured.name <> 0 then
-            word: []u8 = try scanning.spelling(r.names, measured.name)
-            bits: usize = integer_width(word, r.facts)
-            if k == syntax.k_align_of and bits == 128 then
-                v = positive(integer, 8)
-            elsif bits <> 0 then
-                v = positive(integer, bits / 8)
-            elsif same(word, "bool") then
-                v = positive(integer, 1)
-            elsif same(word, "f32") then
-                v = positive(integer, 4)
-            elsif same(word, "f64") then
-                v = positive(integer, 8)
+    elsif k == syntax.k_size_of or k == syntax.k_align_of or k == syntax.k_offset_of then
+        if k <> syntax.k_offset_of then
+            v = try scalar_measurement(r, t, id, k)
+        end if
+        if v.kind == 0 and late then
+            s: state = r.g.nodes[t.start + id - 1]
+            if s.measured <> 0 or not compute then
+                v = positive(integer, s.measurement)
             end if
         end if
     elsif k == syntax.k_negation or k == syntax.k_logical_not then
         operand: usize = try syntax.slot(r.store, t, id, 1)
-        v = try expression(r, t, operand, compute)
+        v = try expression(r, t, operand, compute, late)
         return when v.kind == 0
         if (k == syntax.k_negation and v.kind <> integer) or (k == syntax.k_logical_not and v.kind <> truth) then
             try report(r.g, 301, t.source, try syntax.element(r.store, t, operand), t.source, item)
@@ -248,12 +261,12 @@ expression: (r: request, t: syntax.tree, id: usize, compute: bool) -> (v: value)
     elsif (k >= syntax.k_multiply and k <= syntax.k_remainder) or k == syntax.k_add or k == syntax.k_subtract or (k >= syntax.k_equal_to and k <= syntax.k_logical_or) then
         left: usize = try syntax.slot(r.store, t, id, 1)
         right: usize = try syntax.slot(r.store, t, id, 2)
-        a: value = try expression(r, t, left, compute)
+        a: value = try expression(r, t, left, compute, late)
         if compute and ((k == syntax.k_logical_and and a.magnitude == 0) or (k == syntax.k_logical_or and a.magnitude <> 0)) then
             v = a
             return
         end if
-        b: value = try expression(r, t, right, compute)
+        b: value = try expression(r, t, right, compute, late)
         return when a.kind == 0 or b.kind == 0
         logical: bool = k == syntax.k_logical_and or k == syntax.k_logical_or
         equality: bool = k == syntax.k_equal_to or k == syntax.k_not_equal_to
@@ -277,8 +290,12 @@ expression: (r: request, t: syntax.tree, id: usize, compute: bool) -> (v: value)
 end expression
 
 evaluate: (r: request, t: syntax.tree, id: usize) -> (v: value) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
-    v = try expression(r, t, id, false)
-    if v.kind <> 0 then
-        v = try expression(r, t, id, true)
-    end if
+    v = try evaluate_condition(r, t, id, false)
 end evaluate
+
+evaluate_condition: (r: request, t: syntax.tree, id: usize, late: bool) -> (v: value) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
+    v = try expression(r, t, id, false, late)
+    if v.kind <> 0 then
+        v = try expression(r, t, id, true, late)
+    end if
+end evaluate_condition

@@ -207,7 +207,8 @@ condition: (w: table, key: usize, owner: usize) -> none ! syntax.no_room | unsup
         try check_binding(w, key)
     else
         mut want: usize = 0
-        if w.store.items[key - 1].kind == syntax.k_bare_block then
+        k: usize = w.store.items[key - 1].kind
+        if k == syntax.k_bare_block or k == syntax.k_if_statement or k == syntax.k_match_statement then
             want = scalar_type(w, owner, 20)
         end if
         id: usize = try expression(w, key, want, owner)
@@ -441,7 +442,11 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
                 try report_types(w, 301, key, key, true, false, id, 0)
             else
                 rhs: usize = child(w, key, 2)
-                _ = try expression(w, rhs, id, left)
+                mut context: usize = left
+                if item.assignment <> 0 then
+                    context = key
+                end if
+                _ = try expression(w, rhs, id, context)
                 selected: usize = packed_selection(w, left)
                 if item.assignment == 0 and selected <> 0 then
                     container: usize = w.rows[child(w, selected, 1)].typed
@@ -491,7 +496,7 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
                 --  no type to use while checking the rest of the body.
                 held: row = w.rows[low]
                 missing: bool = w.rows[held.typed].kind == 3 or held.diverges <> 0
-                fail unsupported when not missing and w.count[0] == prior and held.invalid == 0
+                fail unsupported when not missing and not no_operand(w, low) and w.count[0] == prior and held.invalid == 0
             else
                 fail unsupported when sequence >= lenof w.rows
                 source: row = w.rows[sequence]
@@ -525,6 +530,9 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         r.identity = id
         r.inferring = 2
         r.writable = permission
+        if id == 0 then
+            r.progress = 3
+        end if
         w.rows[binder] = r
         if index <> 0 then
             mut ordinal: usize = 0
@@ -533,6 +541,9 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
             end if
             mut counter: row = w.rows[index]
             counter.identity = ordinal
+            if id == 0 then
+                counter.progress = 3
+            end if
             counter.inferring = 2
             counter.writable = 0
             w.rows[index] = counter
@@ -568,7 +579,12 @@ end routine_result_type
 routine_body: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     body: usize = child(w, key, 3)
     return when body == 0
-    if w.store.items[body - 1].kind <> syntax.k_block then
+    form: usize = w.store.items[body - 1].kind
+    if form <> syntax.k_block then
+        if form >= syntax.k_return_statement and form <= syntax.k_continue_statement then
+            try statement(w, body)
+            return
+        end if
         returns: usize = child(w, key, 1)
         if returns <> 0 and w.store.items[returns - 1].slots == 0 then
             if w.store.items[body - 1].kind >= syntax.k_name_reference then
@@ -606,12 +622,23 @@ routine_body: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
             else
                 _ = try expression(w, tail, expected, returns)
             end if
+        elsif returns <> 0 and w.store.items[returns - 1].slots > 1 and w.store.items[tail - 1].kind == syntax.k_try_expression then
+            actual: usize = try expression(w, tail, 0, 0)
+            if w.rows[actual].kind <> 3 and w.rows[tail].diverges == 0 then
+                try bundled_tail(w, key, tail)
+            end if
         else
             try statement(w, tail)
         end if
     end if
     try type_operands(w, body, false)
 end routine_body
+
+bundled_tail: (w: table, routine: usize, tail: usize) -> none ! syntax.no_room | unsupported =
+    results: usize = child(w, routine, 1)
+    expected: usize = try result_type(w, tail, w.work[w.count[active_view]])
+    _ = try expression(w, tail, expected, results)
+end bundled_tail
 
 --  [1940] Ordinary calls belong in a routine. Keep this check
 --  independent of type synthesis, which can settle a call's result
@@ -662,10 +689,35 @@ scalar_image: (w: table, key: usize) -> (ok: bool) ! syntax.no_room =
     end while
 end scalar_image
 
-public program: (w: table, files: usize, owners: []modules.file) -> none ! syntax.no_room | unsupported =
+--  Leave the fixed operators and options to configuration. Checking
+--  supplies only the layout measurements that the fixed fold could
+--  not perform before names and types were available.
+assertion_layout: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
+    k: usize = w.store.items[key - 1].kind
+    if k == syntax.k_size_of or k == syntax.k_align_of or k == syntax.k_offset_of then
+        v: value = try fold(w, key)
+        if v.kind == integer then
+            mut s: modules.state = w.configuration[key - 1]
+            s.measured = 1
+            s.measurement = usize(v.magnitude)
+            w.configuration[key - 1] = s
+        end if
+        return
+    end if
+    mut i: usize = 1
+    while i <= w.store.items[key - 1].slots do
+        part: usize = child(w, key, i)
+        if part <> 0 then
+            try assertion_layout(w, part)
+        end if
+        inc i
+    end while
+end assertion_layout
+
+public program: (w: table, files: usize, owners: []modules.file, layout_assertions: bool) -> none ! syntax.no_room | unsupported =
     try declarations(w, files)
     roots(w, owners)
-    if w.target.riscv == 0 then
+    if w.target.hosted <> 0 then
         mut index: usize = 1
         while index <= lenof w.declarations do
             sort: usize = w.declarations[index - 1].sort
@@ -755,6 +807,17 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
     try close(w)
     try check_flows(w)
     try module_images(w)
+    if layout_assertions then
+        mut key: usize = 1
+        while key <= w.count[nodes] do
+            local: usize = w.configuration[key - 1].assertion
+            if local <> 0 then
+                t: syntax.tree = w.store.trees[w.rows[key].source - 1]
+                try assertion_layout(w, t.start + local)
+            end if
+            inc key
+        end while
+    end if
     coalesce(w)
     order_ties(w)
 end program
@@ -885,7 +948,7 @@ terminal_tail: (w: table, tail: usize, expression_body: bool) -> (yes: bool) =
         routine: usize = declared(w, index)
         if k == syntax.k_call then
             count: usize = w.store.items[call - 1].slots - 1
-            return when runtime_part(w, routine, count + 1) <> 0 or (count <> 0 and runtime_part(w, routine, count) == 0)
+            return when runtime_part(w, routine, written_position(w, routine, count + 1, 1)) <> 0 or (count <> 0 and written_position(w, routine, count, 1) == 0)
         end if
         results: usize = child(w, routine, 1)
         yes = results <> 0 and w.store.items[results - 1].slots == 0
