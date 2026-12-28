@@ -9,6 +9,16 @@ fits: (base: usize, count: usize, stop: usize) -> (ok: bool) =
     ok = base <= stop and count <= stop - base
 end fits
 
+--  Physical slots before the original result. Transport retires
+--  the leading destination and specialization omits evidence, but
+--  neither moves the homes that follow them.
+parameter_slots: (r: lowering.item) -> (count: usize) =
+    count = r.parameters + r.removed
+    if r.result_home <> 0 then
+        inc count
+    end if
+end parameter_slots
+
 prepared: (t: lowering.table) -> (ok: bool) =
     ok = false
     return when lenof t.used < lowering.cursors or t.used[20] <> 0 or t.used[5] <> 0
@@ -35,14 +45,15 @@ prepared: (t: lowering.table) -> (ok: bool) =
         return when r.foreign > 1 or r.datum > 1 or r.diverges > 1
         return when (r.blocks == 0) <> (r.foreign == 1) or r.parameters > r.slots or r.result > r.slots
         return when r.removed > r.slots - r.parameters or r.hidden > r.parameters
-        before: usize = r.parameters + r.removed
-        return when r.result_home <> 0 and (before >= r.slots or r.result_home <> before + 2 or r.result_home > r.slots or r.result == 0 or r.faults <> 0 or r.c_abi <> 0)
+        return when r.result_home <> 0 and r.parameters + r.removed >= r.slots
+        before: usize = parameter_slots(r)
+        return when r.result_home <> 0 and (before >= r.slots or r.result_home <> before + 1 or r.result_home > r.slots or r.result == 0 or r.faults <> 0 or r.c_abi <> 0)
         mut omitted: usize = 0
         mut home: usize = 0
         while home < r.slots do
             s: lowering.slot = t.slots[slots + home]
             if s.omitted <> 0 then
-                return when s.omitted <> 1 or home >= before or r.template == 0 or s.evidence <> 0
+                return when s.omitted <> 1 or home >= before or (r.result_home <> 0 and home == 0) or r.template == 0 or s.evidence <> 0
                 inc omitted
             end if
             return when s.has_alias > 1 or (s.has_alias <> 0 and s.piece <> 0)

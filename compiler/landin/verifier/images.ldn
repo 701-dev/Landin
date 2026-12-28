@@ -779,10 +779,7 @@ metadata: (w: checking.table, t: lowering.table, r: lowering.item, id: usize) ->
             return
         end if
     end if
-    mut last: usize = r.parameters + r.removed
-    if r.result_home <> 0 then
-        inc last
-    end if
+    last: usize = parameter_slots(r)
     mut previous: usize = last
     if r.result <> 0 then
         inc previous

@@ -288,5 +288,51 @@ def controls(reader, host, frame):
                 raise ValueError(f"{name}: specialization control failed")
     if tested != {32, 64}:
         raise ValueError("missing width")
+    opt.specialize = original
+    transported_result(ns, host, frame)
     print(reader.name, "both widths: nine short buffers, two proof refusals, "
-          "three corrupt frames and policy caps", flush=True)
+          "three corrupt frames, policy caps and a transported result", flush=True)
+
+
+def transported_result(ns, host, frame):
+    """Run specialization after transport has retired the result address."""
+    source = """q15: type = distinct i16
+reader: type = concept (t: type)
+    read: (x: t) -> (v: i32)
+end reader
+plain: (x: i32) -> (v: i32) = x end plain
+i32 is reader (read: plain)
+build: (t: type is reader) -> (w: q15) =
+    x: t = zeroed
+    w = q15(i16(t.read(x)))
+end build
+public main: () -> (code: i32) =
+    code = i32(i16(build(t: i32)))
+end main
+"""
+    seen = set()
+
+    def after_transport(w, t):
+        # show_transport calls show_unit only after verification. Use
+        # its first verified unit of each width for the next pass.
+        if w.target.bits in seen:
+            return
+        i, = (i for i in range(t.used[0]) if t.items[i].template)
+        r = t.items[i]
+        if (r.result_home, r.parameters, r.hidden) != (3, 1, 1):
+            raise ValueError("missing transported result or evidence")
+        ns["show_specialization"](w, t, [0] * t.used[2], [0] * t.used[2], 8)
+        r = t.items[i]
+        if ((r.result_home, r.parameters, r.hidden, r.removed) != (3, 0, 0, 1)
+                or t.slots[r.slot_base].omitted or not t.slots[r.slot_base + 1].omitted):
+            raise ValueError("wrong table removed after result transport")
+        seen.add(w.target.bits)
+
+    ns["show_unit"] = after_transport
+    for tag in (65512, 65511):
+        stream = io.BytesIO(tag.to_bytes(2, "big") + frame(host(source)))
+        ns.update(getchar=lambda: next(iter(stream.read(1)), -1), putchar=lambda n: n)
+        if ns["batch"]():
+            raise ValueError("specialization after result transport failed")
+    if seen != {32, 64}:
+        raise ValueError("missing transported result control")

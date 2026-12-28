@@ -132,7 +132,7 @@ end calls_erased
 --  has no atom descriptor of its own.
 calls_failure_slot: (t: lowering.table, r: lowering.item, local: u128) -> (ok: bool) =
     ok = false
-    return when local <= u128(r.parameters + r.removed) or local > u128(r.slots) or local == u128(r.result)
+    return when local <= u128(parameter_slots(r)) or local > u128(r.slots) or local == u128(r.result)
     s: lowering.slot = t.slots[r.slot_base + usize(local) - 1]
     ok = s.kind == 8 and s.address == 0 and s.shape == 0 and s.signature == 0 and s.declaration == 0
 end calls_failure_slot
