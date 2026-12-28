@@ -226,6 +226,7 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
     mut known: bool = false
     mut absent: bool = false
     mut raw: bool = false
+    mut invalid: bool = false
     while i > 1 do
         f: fact = w.facts[i]
         if f.place == result then
@@ -233,6 +234,7 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
             known = known or f.tag == exposed_ref
             absent = absent or f.tag == absent_ref
             raw = raw or f.tag == raw_ref
+            invalid = invalid or f.tag == invalid_ref
             if f.tag == frame_ref then
                 mut at: usize = f.site
                 mut cause: usize = f.source
@@ -251,7 +253,7 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
         end if
         i = f.next
     end while
-    return when not known and (raw or (absent and w.rows[id].empty <> 0))
+    return when not known and (invalid or raw or (absent and w.rows[id].empty <> 0))
     mutable: bool = carries(w, id, true, 0)
     mut bad: bool = independent and mutable and w.store.items[result - 1].slots > 1
     mut pos: usize = 1

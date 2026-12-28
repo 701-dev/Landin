@@ -141,6 +141,11 @@ array_value: (w: table, key: usize, want: usize, owner: usize, parameter: bool) 
     while i <= n do
         actual: usize = try expression(w, child(w, key, i), element, owner)
         if i == first and element == 0 then
+            --  A list of named results cannot supply an array element type.
+            if multiple_results(w, actual) then
+                try report(w, 304, child(w, key, i), 0, false, false)
+                return
+            end if
             element = actual
         end if
         inc i

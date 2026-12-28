@@ -22,6 +22,7 @@ loan_ref: usize = 8
 absent_ref: usize = 9
 raw_ref: usize = 10
 exposed_ref: usize = 11
+invalid_ref: usize = 12
 
 edge: type = struct
     state: usize

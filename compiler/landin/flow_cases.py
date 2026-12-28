@@ -1034,6 +1034,7 @@ end f
 """)
 
             for mode, body in {
+                "array": f"q := [two({a}, {b}), two({a}, {b})]\n    r = q[0].{result}",
                 "field": f"p := two({a}, {b})\n    r = p.{result}",
                 "copy": f"p := two({a}, {b})\n    q := p\n    (left, right) := q\n    r = {result}",
                 "join": f"p := if c then two({a}, {b}) else two(x, x) end if\n    r = p.{result}",
@@ -1047,6 +1048,15 @@ end two
 f: (x: ptr i32, c: bool) -> (r: ptr i32 from x) =
     local: i32 = 1
     {body}
+end f
+""")
+
+    yield "destructure-record", host("""
+box: type = struct x: i32 y: i32 end box
+f: () -> (r: i32) =
+    b: box = box(x: 1, y: 2)
+    (x, y) := b
+    r = x + y
 end f
 """)
 
@@ -1067,6 +1077,17 @@ end f
         "pair-second": "r = 1 + pair(1)",
         "pair-both": "r = pair(1) + pair(1)",
         "pair-unpack": "(x, y) := pair(1)\nr = x + y",
+        "pair-unknown": "(x, y, z) := pair(1)\nr = x + y",
+        "pair-unknown-used": "(x, y, z) := pair(1)\nr = x + y + z",
+        "pair-unknown-bound": "p := pair(1)\n(w) := p\nr = 1",
+        "pair-unknown-join": "(x, w) := if c then pair(1) else qair(2) end if\nr = x",
+        "pair-unknown-rename": "(x, w: z) := pair(1)\nr = x",
+        "pair-unknown-discard": "(x, w: _) := pair(1)\nr = x",
+        "pair-scalar": "(x, y) := two(1, 2)\nr = x + y",
+        "pair-array": "a := [pair(1)]\nr = a[0].x",
+        "pair-array-bound": "p := pair(1)\na := [p]\nr = a[0].x",
+        "pair-array-assign": "mut a := [pair(1), pair(2)]\na[0] = pair(3)\nr = a[1].y",
+        "pair-array-mixed": "a := [pair(1), flip(2)]\nr = a[0].x",
         "pair-field": "p := pair(1)\nr = p.x",
         "pair-write": "mut p := pair(1)\np.x = 2\nr = p.x",
         "pair-field-type": "p := pair(1)\nq: i64 = p.y\n_ = q\nr = 1",

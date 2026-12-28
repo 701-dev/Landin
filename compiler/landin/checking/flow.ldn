@@ -312,7 +312,11 @@ flow_node: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     elsif k == syntax.k_name_reference or k == syntax.k_member_selection or k == syntax.k_element_index then
         e = try locate(w, e, key)
         try read_place(w, e, key)
-        if w.rows[w.rows[key].typed].kind == atoms then
+        if w.rows[key].typed == 0 then
+            --  A failed lookup supplies no evidence for or against
+            --  the declared origins of a result.
+            e.value = try push_fact(w, 0, invalid_ref, 0, 0, 0)
+        elsif w.rows[w.rows[key].typed].kind == atoms then
             e.value = try push_fact(w, 0, absent_ref, 0, 0, 0)
         elsif not carries(w, w.rows[key].typed, false, 0) then
             e.value = 0

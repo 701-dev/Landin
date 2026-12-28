@@ -299,35 +299,28 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         try check_binding(w, key)
     elsif k == syntax.k_destructuring_binding then
         source: usize = child(w, key, 1)
-        _ = try expression(w, source, 0, 0)
-        mut call: usize = source
-        if w.store.items[source - 1].kind == syntax.k_try_expression then
-            call = child(w, source, 1)
+        shape: usize = try expression(w, source, 0, 0)
+        record: bool = w.rows[shape].kind == nominal and w.store.items[w.rows[shape].element - 1].kind == syntax.k_struct_body
+        valid: bool = record or multiple_results(w, shape)
+        if not valid and w.rows[source].invalid == 0 then
+            try report(w, 331, source, key, false, false)
         end if
-        routine: usize = call_signature(w, call)
-        mut results: usize = 0
-        if multiple_results(w, w.rows[source].typed) then
-            results = w.rows[w.rows[source].typed].element
-        elsif routine <> 0 then
-            results = child(w, routine, 1)
-        end if
-        fail unsupported when results == 0
         mut i: usize = 2
         while i <= item.slots do
             field: usize = child(w, key, i)
             if w.store.items[field - 1].kind == syntax.k_destructured_field then
                 local: usize = child(w, field, 1)
-                mut j: usize = 1
-                while local <> 0 and j <= w.store.items[results - 1].slots do
-                    result: usize = child(w, results, j)
-                    if w.store.items[result - 1].name == w.store.items[field - 1].name then
-                        mut r: row = w.rows[local]
-                        r.identity = w.rows[result].identity
-                        w.rows[local] = r
-                        break
-                    end if
-                    inc j
-                end while
+                result: usize = field_named(w, shape, w.store.items[field - 1].name)
+                if valid and result == 0 then
+                    try report(w, 308, field, 0, true, false)
+                end if
+                if local <> 0 then
+                    mut r: row = w.rows[local]
+                    r.identity = field_type(w, shape, result)
+                    --  An absent field has no type to infer at its uses.
+                    r.inferring = 2
+                    w.rows[local] = r
+                end if
             end if
             inc i
         end while
