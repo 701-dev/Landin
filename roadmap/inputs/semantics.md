@@ -298,7 +298,7 @@ with the following command. `--semantics-only` includes them too.
 python3 compiler/landin/compare.py --types-only "$refine" "$out/ada/reference" "$out/types"
 ```
 
-Each of 531 groups runs with Linux x86-64 and RV32 target facts.
+Each of 553 groups runs with Linux x86-64 and RV32 target facts.
 The host addresses the tables. Target byte counts, array lengths and
 alignment use `u64`. Placement checks a product before multiplying
 and checks padding against the remaining space before adding it.
@@ -500,27 +500,30 @@ leave the type table visible.
   literal as `u8` and produce a two-element array. Two arrays need
   the same length and element type. Neither arrays nor records compare
   directly. A module initializer cannot run the element operations.
-  It can copy an array field of a named value. For `lenof v.a` the
-  declaration probe reads the length of the checked array expression
-  when the scalar folder has no value for the field.
+  It can copy an array field of a named value. In `n * x - x`
+  with `n: u8`, the product takes its shape from the right operand.
+  The checker rejects `x + zeroed` at `zeroed` and `u8(x)` at `x`.
+- With `v` a value of type `s`, `offsetof s.a` measures a field
+  and `offsetof v.a` gets L0304. This holds for qualified names in
+  an import too. In type position, `sizeof v.a` gets L0201. The
+  declaration probe reads the checked length in `lenof v.a + 1`
+  during the fold, so the addition sees the element count.
 
-At `e70d16938` the x86-64 host translation agreed with Ada on 373
-rooted groups at both widths. The 244 successful requests compared
-329 bindings, 803 typed expressions and 89 applications. The 502
-refusals compared 568 reports. Four groups changed with target width.
-The 531 declaration groups at both widths gave 225 successes, 837
-refusals and 1,256 reports. The SHA-256 digests in driver order were
-`fb1443feaad36d19cfe6e26ac8acb589393891fac355788d869c37e8094d7554`
-and `80bf109dfea4d952978793e2c74d95d0d41f6293b7fdddc864c364e7d8889fba`,
+At `a100b5554` the x86-64 host translation agreed with Ada on 420
+rooted groups at both widths. The 264 successful requests compared
+353 bindings, 909 typed expressions and 89 applications. The 576
+refusals compared 648 reports. Four groups changed with target width.
+The 553 declaration groups at both widths gave 229 successes, 877
+refusals and 1,302 reports. The SHA-256 digests in driver order were
+`6c80b9c64b2acad2ece62643ff1f31245baed603c4b3274a94676c26a4d20cc0`
+and `bbb95baf3ed1edd2a28ac28fc580b6ccac5ee4db55af87b2d3e1192d7b073e09`,
 respectively.
 
 This is a comparison over concrete programs. It does not establish
 coverage of every expression or statement. Text, patterns, calls with
 multiple results, generic instances, evidence, reference operations,
 error paths and full control-flow and origin analysis lie outside
-these cases. In a separate probe with `v` a value, `sizeof v.a`
-produced L0201 in Ada. The Landin comparison stopped without a type
-table or a comparable diagnostic. The shipped compiler still uses Ada.
+these cases. The shipped compiler still uses Ada.
 
 ## Bootstrapping the comparison
 
