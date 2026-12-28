@@ -644,9 +644,73 @@ images_datum: (w: checking.table, t: lowering.table, r: lowering.item) -> (ok: b
     ok = cursor.leaf == run.leaf_count and cursor.child == run.child_count
 end images_datum
 
+--  Check the frame against the checked declaration, even for an
+--  uncalled routine. A forwarding body supplies its own receiver
+--  representation. Its arity still comes from the provider.
+frame: (w: checking.table, t: lowering.table, r: lowering.item, key: usize) -> (ok: bool) =
+    ok = false
+    return when key == 0 or key > lenof w.store.items
+    n: syntax.node = checking.node(w, key)
+    return when n.kind <> syntax.k_function_declaration
+    if r.bound_to == 0 and r.via == 0 then
+        return when r.c_abi <> n.c_abi or r.foreign <> n.external
+        return when r.hidden <> lowering.inst_hidden(w, r.job)
+        decl: usize = w.meanings[key - 1].declared
+        if w.work[r.job].arity == 0 then
+            return when r.declaration <> decl or r.template <> 0
+        else
+            return when r.template <> decl or r.declaration <> 0
+        end if
+    else
+        return when r.hidden <> 0 or r.foreign <> 0 or r.c_abi <> 0 or r.declaration <> 0 or r.template <> 0
+        if r.bound_to <> 0 then
+            return when r.via <> 0 or r.bound_to > t.used[0]
+            target: lowering.item = t.items[r.bound_to - 1]
+            return when target.job <> r.job or target.bound_to <> 0 or target.via <> 0
+        else
+            return when r.via >= lenof w.evidence
+        end if
+    end if
+    returns: usize = checking.child(w, key, 1)
+    diverges: bool = returns <> 0 and w.store.items[returns - 1].slots == 0
+    return when diverges <> (r.diverges <> 0) or (r.shape == 0) <> (returns == 0 or diverges)
+    if r.foreign <> 0 then
+        ok = r.parameters == 0 and r.result == 0
+        return
+    end if
+    mut count: usize = r.hidden
+    return when count > r.parameters
+    if r.kind == checking.nominal or r.kind == checking.fixed_array then
+        inc count
+    end if
+    return when count > r.parameters
+    mut i: usize = 0
+    while i < count do
+        s: lowering.slot = t.slots[r.slot_base + i]
+        return when s.kind <> 16 or s.shape <> 0 or s.address <> 0
+        inc i
+    end while
+    i = 4
+    while i <= n.slots do
+        part: usize = checking.child(w, key, i)
+        p: syntax.node = checking.node(w, part)
+        if p.kind == syntax.k_parameter then
+            return when count >= r.parameters
+            if r.via == 0 then
+                s: lowering.slot = t.slots[r.slot_base + count]
+                return when s.shape <> w.rows[part].identity or s.declaration <> w.meanings[part - 1].declared
+                return when (s.address <> 0) <> (p.convention == 1)
+            end if
+            inc count
+        end if
+        inc i
+    end while
+    ok = count == r.parameters
+end frame
+
 --  The caller proves the outer runs and selects the owner's checker
 --  instance before reading metadata. This check never changes that view.
-public metadata: (w: checking.table, t: lowering.table, r: lowering.item) -> (ok: bool) =
+metadata: (w: checking.table, t: lowering.table, r: lowering.item, id: usize) -> (ok: bool) =
     ok = false
     mut bundle: bool = false
     if r.datum <> 0 then
@@ -655,23 +719,25 @@ public metadata: (w: checking.table, t: lowering.table, r: lowering.item) -> (ok
         return when r.image_count <> 0 or r.descriptor_count <> 0 or r.view_present <> 0 or r.text_target <> 0 or r.text_width <> 0 or r.repeated <> 0 or r.bool_image <> 0 or r.view_start <> 0 or r.view_count <> 0
         --  A routine's error set is a checker cell cursor. Slot and
         --  image atom sets instead refer to checker rows.
-        if r.job == 0 then
-            return when r.faults <> 0
+        return when r.job > w.count[checking.jobs] or r.faults <> w.work[r.job].errors
+        mut key: usize = w.work[r.job].routine
+        if key == 0 and r.declaration <> 0 then
+            return when r.declaration > lenof w.declarations
+            key = checking.declared(w, r.declaration)
+        end if
+        if key == 0 then
+            words: usize = lowering.wide_result_words(t, id)
+            return when words == 0 or r.kind <> checking.fixed_array or r.hidden <> 0 or r.foreign <> 0
+            return when (words == 3 and r.parameters <> 6) or (words == 6 and r.parameters <> 5)
         else
-            return when r.job > w.count[checking.jobs] or r.faults <> w.work[r.job].errors
-            key: usize = w.work[r.job].routine
-            if key <> 0 then
-                returns: usize = checking.child(w, key, 1)
-                bundle = images_return_list(w, returns)
-                if bundle then
-                    return when r.shape <> returns
-                elsif returns <> 0 then
-                    result_list: syntax.node = checking.node(w, returns)
-                    if result_list.slots == 1 then
-                        part: usize = checking.child(w, returns, 1)
-                        return when r.shape <> w.rows[part].identity
-                    end if
-                end if
+            return when not frame(w, t, r, key)
+            returns: usize = checking.child(w, key, 1)
+            bundle = images_return_list(w, returns)
+            if bundle then
+                return when r.shape <> returns
+            elsif returns <> 0 and w.store.items[returns - 1].slots == 1 then
+                part: usize = checking.child(w, returns, 1)
+                return when r.shape <> w.rows[part].identity
             end if
         end if
         if r.shape == 0 then

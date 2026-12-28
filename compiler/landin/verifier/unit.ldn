@@ -116,12 +116,14 @@ transfer: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.i
             part: storage_shape = storage_place(w, t, r, address.mode, address.root, address.base, address.path)
             return when part.kind <> 9
         end if
+        return when (v.lanes <> 0) <> (s.vector <> 0)
         if s.vector <> 0 then
-            return when v.op == 3 and v.lanes == 0
+            shape: checking.row = w.rows[s.shape]
+            return when shape.length <> u64(v.lanes) or w.rows[shape.element].kind <> v.lane_type
             if v.op == 4 then
                 return when v.count <> 1
                 source: lowering.instruction = operand(t, r, v, 0)
-                return when source.lanes == 0
+                return when not operation_same_vector(v, source)
             end if
         end if
     else
@@ -140,6 +142,9 @@ end transfer
 instruction: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction, id: usize) -> (ok: bool) =
     ok = false
     op: usize = v.op
+    return when v.lanes == 0 and (v.lane_type <> 0 or v.lane_op <> 0)
+    return when v.lanes <> 0 and op <> 3 and op <> 4 and op <> 14 and op <> 15 and (op < 69 or op > 73)
+    return when v.lane_op <> 0 and op <> 70
     return when v.loose > 1 or (v.loose <> 0 and op <> 5 and op <> 7 and op <> 9 and op <> 20 and op <> 21 and op <> 33 and op <> 38 and op <> 42 and op <> 43)
     if op == 3 or op == 4 or op == 16 or op == 17 then
         ok = transfer(w, t, r, v)

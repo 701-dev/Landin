@@ -49,12 +49,12 @@ walk: (t: lowering.table, r: lowering.item, slot: usize, seen: []mut usize, queu
     ok = slot <> 0 or pending == r.blocks
 end walk
 
-verify_item: (w: checking.table, t: lowering.table, r: lowering.item, seen: []mut usize, queue: []mut usize) -> (ok: bool) ! syntax.no_room =
+verify_item: (w: checking.table, t: lowering.table, r: lowering.item, id: usize, seen: []mut usize, queue: []mut usize) -> (ok: bool) ! syntax.no_room =
     ok = false
     active: usize = lowering.item_view(w, t, r.job) else 0
     return when active == 0
     defer lowering.inst_end(w, t)
-    return when not metadata(w, t, r)
+    return when not metadata(w, t, r, id)
     mut i: usize = 0
     while i < r.values do
         return when not instruction(w, t, r, t.values[r.value_base + i], i + 1)
@@ -85,7 +85,7 @@ public check: (w: checking.table, t: lowering.table, seen: []mut usize, queue: [
         if r.declaration <> 0 then
             return when r.declaration > lenof t.symbols or t.symbols[r.declaration - 1] <> i + 1
         end if
-        sound: bool = try verify_item(w, t, r, seen, queue)
+        sound: bool = try verify_item(w, t, r, i + 1, seen, queue)
         return when not sound
         inc i
     end while

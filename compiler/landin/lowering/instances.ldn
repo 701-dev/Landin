@@ -131,7 +131,7 @@ inst_rank: (w: checking.table, job: usize, pos: usize) -> (n: usize) =
     end while
 end inst_rank
 
-inst_hidden: (w: checking.table, job: usize) -> (n: usize) =
+public inst_hidden: (w: checking.table, job: usize) -> (n: usize) =
     n = inst_rank(w, job, w.work[job].hidden)
 end inst_hidden
 

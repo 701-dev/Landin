@@ -313,6 +313,14 @@ def changes(t):
     for i in range(t.used[0]):
         r = t.items[i]
         yield "run", t.items, i, r._replace(value_base=r.value_base + 1)
+        if r.job and not r.datum:
+            yield "job", t.items, i, r._replace(job=2**32 - 1)
+            yield "calling convention", t.items, i, r._replace(c_abi=1 - r.c_abi)
+            yield "hidden", t.items, i, r._replace(hidden=r.hidden + 1)
+            yield "diverges", t.items, i, r._replace(diverges=1 - r.diverges)
+            if r.parameters:
+                a = t.slots[r.slot_base]
+                yield "parameter mode", t.slots, r.slot_base, a._replace(address=1 - a.address)
         if r.result:
             yield "result", t.items, i, r._replace(result=r.slots + 1)
         if r.blocks:
@@ -339,6 +347,7 @@ def changes(t):
                 if v.payload != v.extra and r.blocks == 4:
                     yield "unreachable", t.values, pos, v._replace(extra=v.payload)
             elif v.op == 78:
+                yield "spurious lanes", t.values, pos, v._replace(lanes=4, lane_type=8)
                 yield "terminator", t.values, pos, v._replace(op=3)
             elif v.op == 79:
                 yield "failure", t.values, pos, v._replace(kind=9)
@@ -416,7 +425,8 @@ def exercise(reader, reference):
                       putchar=lambda n: buf.append(n) or n)
             if ns["batch"]() or buf != ada + ada[3:]:
                 raise ValueError(f"{name}: restored unit differs from Ada")
-        required = {"run", "result", "empty block", "overlap", "image", "descriptor",
+        required = {"job", "calling convention", "hidden", "diverges", "parameter mode", "spurious lanes",
+                    "run", "result", "empty block", "overlap", "image", "descriptor",
                     "block id", "operand id", "use before definition", "branch",
                     "unreachable", "terminator", "failure", "failure slot", "callee",
                     "indirect", "storage", "operator", "literal", "address", "path cycle"}
