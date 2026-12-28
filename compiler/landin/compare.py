@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 import expression_cases
+import instance_cases
 import type_cases
 import vocabulary
 
@@ -1262,7 +1263,61 @@ def compare_checks(reference, programs, output, *, bodies=False):
           "reports", differences, "target differences", digest.hexdigest(), flush=True)
 
 
-def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False):
+def compare_instances(reference, programs, output):
+    # Interning order is private. Compare the multiset of records by
+    # semantic key. Neither entry order inside a record nor diagnostic
+    # order on a refusal may be normalized.
+    def records(data):
+        lines = data.splitlines(keepends=True)
+        if int(lines[0]):
+            if len(lines) != int(lines[0]) + 1:
+                raise ValueError("incomplete instance refusal")
+            return data
+        return lines[0] + b"".join(sorted(lines[1:]))
+
+    counts = [0] * 6
+    accepted = rejected = reports = differences = 0
+    digest = hashlib.sha256()
+    names = set()
+    for name, group in instance_cases.cases(host):
+        if name in names:
+            raise ValueError(f"duplicate instance group {name}")
+        names.add(name)
+        answers = []
+        for width, header in ((64, 65522), (32, 65521)):
+            key = f"instances-{name}-{width}"
+            data = header.to_bytes(2, "big") + frame(group)
+            (output / f"{key}.in").write_bytes(data)
+            expected = records(run([reference], output / f"{key}.ada", data))
+            lines = expected.splitlines()
+            issues = int(lines[0])
+            if issues:
+                rejected += 1
+                reports += issues
+            else:
+                accepted += 1
+                for line in lines[1:]:
+                    counts[int(line.split()[0])] += 1
+            if name == "reverse" and (issues or not any(
+                    line.split()[0] == b"4" for line in lines[1:])):
+                raise ValueError("missing imported scalar selection")
+            if name == "reverse-broken" and not issues:
+                raise ValueError("unchecked imported provider")
+            for tag, command in programs.items():
+                path = output / f"{key}.{tag}"
+                if records(run(command, path, data)) != expected:
+                    raise ValueError(f"{path} differs from {key}.ada")
+            answers.append(expected)
+            digest.update(expected)
+        differences += answers[0] != answers[1]
+    if not all(counts[1:]) or not rejected or not differences:
+        raise ValueError("incomplete instance comparison")
+    print("instances", accepted, "accepted", rejected, "rejected", reports,
+          "reports", differences, "target differences", counts[1:], digest.hexdigest(),
+          flush=True)
+
+
+def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False):
     if vocabulary.REMOVED.read_text() != vocabulary.members():
         raise ValueError("stale removed members, run python3 compiler/landin/vocabulary.py")
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
@@ -1289,14 +1344,29 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                        check=True, timeout=120)
         programs[arch] = [binary] if arch == "x86_64" else ["qemu-aarch64", binary]
 
-    if not (resolution_only or projects_only or types_only):
-        compare_checks(reference, programs, output, bodies=True)
-    if expressions_only:
-        return
-    if not (resolution_only or projects_only):
-        compare_checks(reference, programs, output)
-    if types_only:
-        return
+    # The rooted checker keeps the instance views in caller storage.
+    # Limit the extra stack to those probes. Parser depth controls below
+    # still run at the original stack limit.
+    semantic = dict(programs)
+    semantic["arm64"] = ["qemu-aarch64", "-s", str(32 << 20), output / "arm64"]
+    soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
+    if soft != resource.RLIM_INFINITY and soft < 32 << 20:
+        resource.setrlimit(resource.RLIMIT_STACK, (32 << 20, hard))
+    try:
+        if instances_only or not (resolution_only or projects_only or types_only or expressions_only):
+            compare_instances(reference, semantic, output)
+        if instances_only:
+            return
+        if not (resolution_only or projects_only or types_only):
+            compare_checks(reference, semantic, output, bodies=True)
+        if expressions_only:
+            return
+        if not (resolution_only or projects_only):
+            compare_checks(reference, semantic, output)
+        if types_only:
+            return
+    finally:
+        resource.setrlimit(resource.RLIMIT_STACK, (soft, hard))
     if not resolution_only:
         compare_projects(reference, programs, output)
     if projects_only:
@@ -1357,7 +1427,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
         for invalid in [b"", b"\0\1\0\0\0\2x", b"\0\0x", frame([(b"", b"")] * 258)]:
             if run(command, output / f"{tag}.invalid", invalid, 2):
                 raise ValueError(f"partial output on refusal from {tag}")
-    # Only wide frames borrow the extra stack. Keep nesting-limit
+    # Wide frames need the larger stack. Keep nesting-limit
     # comparisons above on the normal native and emulator stacks.
     programs["arm64"][1:1] = ["-s", str(stack)]
     soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
@@ -1405,6 +1475,7 @@ if __name__ == "__main__":
     mode.add_argument("--projects-only", action="store_true")
     mode.add_argument("--semantics-only", action="store_true")
     mode.add_argument("--types-only", action="store_true")
+    mode.add_argument("--instances-only", action="store_true")
     mode.add_argument("--expressions-only", action="store_true")
     args = parser.parse_args()
-    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only)
+    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only)

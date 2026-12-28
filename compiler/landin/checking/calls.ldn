@@ -43,7 +43,7 @@ construction: (w: table, key: usize, target: usize, first: usize) -> (id: usize)
                 end if
                 inc j
             end while
-            _ = try expression(w, child(w, arg, 1), w.rows[field].identity, arg)
+            _ = try expression(w, child(w, arg, 1), field_type(w, target, field), arg)
         end if
         inc i
     end while
@@ -53,19 +53,22 @@ construction: (w: table, key: usize, target: usize, first: usize) -> (id: usize)
     id = target
 end construction
 
-array_value: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
+array_value: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -> (id: usize) ! syntax.no_room | unsupported =
     n: usize = w.store.items[key - 1].slots
     mut count: u64 = u64(n)
     mut first: usize = 1
     id = 0
     k: usize = w.store.items[key - 1].kind
     has_length: bool = w.rows[want].kind == fixed_array
-    if want <> 0 and not has_length then
+    --  Only the literal directly supplied to a slice parameter borrows
+    --  that shape. Neither a nested element nor a repetition does.
+    loan: bool = parameter and k == syntax.k_array_literal and w.rows[want].kind == slice
+    if want <> 0 and not has_length and not loan then
         try report(w, 304, key, 0, false, false)
         return
     end if
     mut element: usize = 0
-    if has_length then
+    if has_length or loan then
         element = w.rows[want].element
     end if
     if k == syntax.k_array_repetition then
@@ -128,12 +131,13 @@ array_value: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! 
     id = key
 end array_value
 
-arguments: (w: table, key: usize, routine: usize) -> none ! syntax.no_room | unsupported =
-    signature_node: syntax.node = node(w, routine)
-    first: usize = first_parameter(signature_node)
+arguments: (w: table, key: usize, target: usize) -> none ! syntax.no_room | unsupported =
+    routine: usize = signature_node(w, target)
+    signature: syntax.node = node(w, routine)
+    first: usize = first_parameter(signature)
     item: syntax.node = node(w, key)
     labeled: bool = item.kind == syntax.k_labeled_application
-    if not labeled and item.slots - 1 <> signature_node.slots + 1 - first then
+    if not labeled and item.slots - 1 <> signature.slots + 1 - first then
         try report(w, 327, key, routine, false, false)
         return
     end if
@@ -147,18 +151,18 @@ arguments: (w: table, key: usize, routine: usize) -> none ! syntax.no_room | uns
             position = w.meanings[arg - 1].position
             part = child(w, arg, 1)
         end if
-        if position == 0 or first + position - 1 > signature_node.slots then
+        if position == 0 or first + position - 1 > signature.slots then
             try report(w, 327, arg, routine, true, false)
             unknown = true
         else
             param: usize = child(w, routine, first + position - 1)
-            _ = try expression(w, part, w.rows[param].identity, param)
+            _ = try contextual(w, part, signature_part(w, target, param), param, true)
         end if
         inc i
     end while
     return when not labeled or unknown
     i = first
-    while i <= signature_node.slots do
+    while i <= signature.slots do
         mut seen: usize = 0
         mut j: usize = 2
         while j <= item.slots do
@@ -187,7 +191,23 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     w.rows[key] = r
     id = 0
     mut target: usize = 0
-    if index == 0 then
+    if index == 0 and w.store.items[callee - 1].kind == syntax.k_member_selection then
+        base: usize = child(w, callee, 1)
+        binding: usize = w.meanings[base - 1].bound
+        if binding <> 0 and w.declarations[binding - 1].sort <> 2 and lookup(w, w.work[w.count[active_view]], base) == 0 then
+            receiver: usize = try expression(w, base, 0, key)
+            if w.rows[receiver].kind == nominal then
+                target = try expression(w, callee, 0, key)
+            end if
+        end if
+        if target == 0 then
+            id = try select_entry(w, key)
+            return
+        end if
+    elsif index <> 0 and w.declarations[index - 1].sort == 0 and template(w, declared(w, index)) then
+        id = try generic_call(w, key, declared(w, index))
+        return
+    elsif index == 0 then
         target = try describe(w, callee)
     else
         target = try binding_type(w, declared(w, index))
@@ -200,12 +220,20 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     end if
     if kind == callable then
         try arguments(w, key, target)
-        results: usize = child(w, target, 1)
+        if w.store.items[signature_node(w, target) - 1].kind == syntax.k_function_declaration then
+            mut env: instance = zeroed
+            env.routine = target
+            job: usize = try enqueue(w, env, key)
+            try record_call(w, key, job, 0, 0, 0, 0)
+        else
+            try indirect_call(w, key, target)
+        end if
+        results: usize = child(w, signature_node(w, target), 1)
         if results == 0 then
             id = scalar_type(w, key, 3)
         else
             fail unsupported when w.store.items[results - 1].slots <> 1
-            id = w.rows[child(w, results, 1)].identity
+            id = signature_part(w, target, child(w, results, 1))
         end if
         return
     end if

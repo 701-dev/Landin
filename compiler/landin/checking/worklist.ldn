@@ -1,0 +1,408 @@
+import compiler/landin/syntax
+
+--  Rows of one routine are contiguous in postorder. Exchange just
+--  that interval on entry and exit, including locals in recovery arms.
+first_node: (w: table, key: usize) -> (first: usize) =
+    first = key
+    mut i: usize = 1
+    while i <= w.store.items[key - 1].slots do
+        part: usize = child(w, key, i)
+        if part <> 0 then
+            start: usize = first_node(w, part)
+            if start < first then
+                first = start
+            end if
+        end if
+        inc i
+    end while
+end first_node
+
+exchange: (w: table, job: usize) -> none ! syntax.no_room =
+    mut task: instance = w.work[job]
+    return when task.arity == 0
+    if task.saved == 0 then
+        task.first = first_node(w, task.routine)
+        task.saved = w.count[high] + 1
+        mut i: usize = task.first
+        while i <= task.routine do
+            mut blank: row = zeroed
+            blank.source = w.rows[i].source
+            blank.reached = 1
+            _ = try persist(w, blank)
+            inc i
+        end while
+        w.work[job] = task
+    end if
+    mut i: usize = task.first
+    while i <= task.routine do
+        at: usize = task.saved + i - task.first
+        old: row = w.rows[i]
+        w.rows[i] = w.rows[at]
+        w.rows[at] = old
+        inc i
+    end while
+end exchange
+
+activate: (w: table, job: usize) -> none ! syntax.no_room | unsupported =
+    w.count[active_view] = job
+    try exchange(w, job)
+    task: instance = w.work[job]
+    return when task.arity == 0 or task.done <> 0
+    mut i: usize = 0
+    while i < task.arity do
+        c: cell = w.cells[task.actuals + i]
+        mut r: row = w.rows[c.formal]
+        r.identity = c.id
+        if c.id == 0 then
+            r.identity = try describe(w, child(w, c.formal, 1))
+            r.magnitude = u128(c.amount)
+        end if
+        w.rows[c.formal] = r
+        inc i
+    end while
+    i = 4
+    while i <= w.store.items[task.routine - 1].slots do
+        part: usize = child(w, task.routine, i)
+        if w.store.items[part - 1].kind == syntax.k_parameter then
+            _ = try describe(w, part)
+        end if
+        inc i
+    end while
+    results: usize = child(w, task.routine, 1)
+    if results <> 0 then
+        i = 1
+        while i <= w.store.items[results - 1].slots do
+            _ = try describe(w, child(w, results, i))
+            inc i
+        end while
+    end if
+end activate
+
+--  A sorted set of atom declarations. Every insertion advances
+--  cells_used, which is also the fixed point's progress measure.
+add_error: (w: table, job: usize, index: usize) -> none ! syntax.no_room =
+    mut task: instance = w.work[job]
+    mut at: usize = task.errors
+    mut prior: usize = 0
+    while at <> 0 and w.cells[at].id < index do
+        prior = at
+        at = w.cells[at].target
+    end while
+    return when at <> 0 and w.cells[at].id == index
+    next: usize = try reserve(w, 1)
+    mut c: cell = zeroed
+    c.id = index
+    c.target = at
+    w.cells[next] = c
+    if prior == 0 then
+        task.errors = next
+        w.work[job] = task
+    else
+        c = w.cells[prior]
+        c.target = next
+        w.cells[prior] = c
+    end if
+end add_error
+
+include_errors: (w: table, job: usize, id: usize) -> none ! syntax.no_room | unsupported =
+    r: row = w.rows[id]
+    fail unsupported when r.kind <> atoms
+    if r.owner <> 0 then
+        try add_error(w, job, r.owner)
+    elsif r.fields <> 0 then
+        mut at: usize = r.fields
+        while at <> 0 do
+            try add_error(w, job, w.cells[at].id)
+            at = w.cells[at].target
+        end while
+    else
+        mut i: usize = 1
+        while i <= r.members do
+            part: usize = child(w, id, i)
+            try add_error(w, job, w.rows[try describe(w, part)].owner)
+            inc i
+        end while
+    end if
+end include_errors
+
+--  Recovery can use an error without adding any to its caller.
+--  Only a fail or a propagation makes publication wait on the arm.
+can_fail: (w: table, key: usize) -> (yes: bool) =
+    yes = false
+    return when key == 0
+    item: syntax.node = node(w, key)
+    yes = item.kind == syntax.k_try_expression or item.kind == syntax.k_fail_statement
+    mut i: usize = 1
+    while not yes and i <= item.slots do
+        yes = can_fail(w, child(w, key, i))
+        inc i
+    end while
+    if not yes and item.recovery <> 0 then
+        yes = can_fail(w, w.store.trees[w.rows[key].source - 1].start + item.recovery)
+    end if
+end can_fail
+
+--  An inferred signature cannot be published while a recovery
+--  in its propagation graph can still introduce an unknown callee.
+propagate: (w: table) -> none ! syntax.no_room =
+    mut i: usize = 1
+    while i <= w.count[jobs] do
+        mut task: instance = w.work[i]
+        task.blocked = 0
+        w.work[i] = task
+        inc i
+    end while
+    mut changed: bool = true
+    while changed do
+        changed = false
+        i = 1
+        while i <= w.count[calls] do
+            s: selection = w.selections[i]
+            mut task: instance = w.work[s.caller]
+            if task.inferred <> 0 then
+                if task.blocked == 0 and (can_fail(w, s.pending) or (s.propagate <> 0 and w.work[s.target].blocked <> 0)) then
+                    task.blocked = 1
+                    w.work[s.caller] = task
+                    changed = true
+                end if
+                if s.propagate <> 0 then
+                    prior: usize = w.count[cells_used]
+                    mut at: usize = w.work[s.target].errors
+                    while at <> 0 do
+                        try add_error(w, s.caller, w.cells[at].id)
+                        at = w.cells[at].target
+                    end while
+                    if prior <> w.count[cells_used] then
+                        changed = true
+                    end if
+                end if
+            end if
+            inc i
+        end while
+    end while
+end propagate
+
+resume_arm: (w: table, s: selection) -> none ! syntax.no_room | unsupported =
+    try activate(w, s.caller)
+    mut r: row = w.rows[s.pending]
+    r.kind = atoms
+    r.fields = w.work[s.target].errors
+    mut at: usize = r.fields
+    while at <> 0 do
+        r.members = r.members + 1
+        at = w.cells[at].target
+    end while
+    r.identity = try persist(w, r)
+    w.rows[s.pending] = r
+    body: usize = child(w, s.pending, 1)
+    try statements(w, body)
+    tail: usize = child(w, body, 1)
+    if tail <> 0 then
+        if w.rows[w.rows[s.site].typed].kind == 3 then
+            if w.store.items[tail - 1].kind >= syntax.k_name_reference then
+                try report(w, 331, tail, w.work[s.target].routine, false, false)
+            else
+                try statement(w, tail)
+            end if
+        else
+            _ = try expression(w, tail, w.rows[s.site].typed, s.site)
+        end if
+    end if
+    try exchange(w, s.caller)
+    w.count[active_view] = 0
+end resume_arm
+
+--  A cycle is harmful only when the key itself depends on the
+--  unpublished recovery type. Follow inferred local aliases too.
+depends_on_error: (w: table, key: usize, arm: usize) -> (yes: bool) =
+    yes = false
+    return when key == 0
+    index: usize = w.meanings[key - 1].bound
+    if index <> 0 then
+        decl: usize = declared(w, index)
+        yes = decl == arm
+        if decl < key and w.store.items[decl - 1].kind == syntax.k_binding and child(w, decl, 1) == 0 then
+            yes = depends_on_error(w, child(w, decl, 2), arm)
+        end if
+    end if
+    mut i: usize = 1
+    while not yes and i <= w.store.items[key - 1].slots do
+        yes = depends_on_error(w, child(w, key, i), arm)
+        inc i
+    end while
+end depends_on_error
+
+blocked_call: (w: table, key: usize, arm: usize) -> (site: usize) =
+    site = 0
+    return when key == 0
+    item: syntax.node = node(w, key)
+    if item.kind == syntax.k_call or item.kind == syntax.k_labeled_application then
+        index: usize = w.meanings[child(w, key, 1) - 1].bound
+        if index <> 0 and template(w, declared(w, index)) and depends_on_error(w, key, arm) then
+            site = key
+            return
+        end if
+    end if
+    mut i: usize = 1
+    while i <= item.slots and site == 0 do
+        site = blocked_call(w, child(w, key, i), arm)
+        inc i
+    end while
+end blocked_call
+
+--  An indirect call has a signature but no body to enqueue. Capture
+--  its error set now, before exchanging the caller's view.
+indirect_call: (w: table, key: usize, target: usize) -> none ! syntax.no_room | unsupported =
+    routine: usize = signature_node(w, target)
+    try signature_call(w, key, routine, signature_part(w, target, child(w, routine, 2)))
+end indirect_call
+
+signature_call: (w: table, key: usize, routine: usize, faults: usize) -> none ! syntax.no_room | unsupported =
+    mut task: instance = zeroed
+    task.routine = routine
+    task.done = 1
+    job: usize = w.count[jobs] + 1
+    fail syntax.no_room when job >= lenof w.work
+    w.work[job] = task
+    w.count[jobs] = job
+    if faults <> 0 then
+        try include_errors(w, job, faults)
+    end if
+    try record_call(w, key, job, 0, 0, 0, 0)
+end signature_call
+
+close: (w: table) -> none ! syntax.no_room | unsupported =
+    mut next: usize = 1
+    while true do
+        while next <= w.count[jobs] do
+            if w.work[next].done == 0 then
+                try activate(w, next)
+                routine: usize = w.work[next].routine
+                faults: usize = child(w, routine, 2)
+                if faults <> 0 and w.work[next].inferred == 0 then
+                    try include_errors(w, next, try describe(w, faults))
+                end if
+                try routine_body(w, routine)
+                mut task: instance = w.work[next]
+                task.done = 1
+                w.work[next] = task
+                try exchange(w, next)
+                w.count[active_view] = 0
+            end if
+            inc next
+        end while
+        try propagate(w)
+        --  Drain ready arms as a stack. This also fixes which concrete
+        --  table first supplies the shape for an erased selection.
+        mut i: usize = w.count[calls]
+        mut pending: usize = 0
+        mut recursive: usize = 0
+        mut progress: bool = false
+        while i <> 0 do
+            mut s: selection = w.selections[i]
+            if s.pending <> 0 then
+                if w.work[s.target].blocked == 0 then
+                    try resume_arm(w, s)
+                    s.pending = 0
+                    w.selections[i] = s
+                    progress = true
+                    break
+                end if
+                if blocked_call(w, s.pending, s.pending) <> 0 then
+                    if can_fail(w, s.pending) then
+                        pending = s.pending
+                    end if
+                elsif can_fail(w, s.pending) then
+                    recursive = i
+                end if
+            end if
+            dec i
+        end while
+        if not progress and recursive <> 0 then
+            --  A plain rethrow around a cycle is a union edge. No
+            --  instance key depends on a partial error set here.
+            mut edge: selection = w.selections[recursive]
+            try resume_arm(w, edge)
+            edge.pending = 0
+            w.selections[recursive] = edge
+        elsif not progress then
+            if pending <> 0 then
+                site: usize = blocked_call(w, pending, pending)
+                fail unsupported when site == 0
+                try report(w, 340, site, declared(w, w.meanings[child(w, site, 1) - 1].bound), false, false)
+            end if
+            break
+        end if
+    end while
+    --  Recoveries resume in dependency order. Group edges by caller
+    --  in one reverse pass so diagnostics at a shared site follow
+    --  instance order and keep source order within each instance.
+    mut i: usize = w.count[calls]
+    while i <> 0 do
+        mut s: selection = w.selections[i]
+        if s.dynamic <> 0 and s.evidence == 0 then
+            s.evidence = witness(w, s.dynamic)
+        end if
+        if s.target <> 0 then
+            mut task: instance = w.work[s.caller]
+            s.next_call = task.first_call
+            task.first_call = i
+            w.work[s.caller] = task
+        end if
+        w.selections[i] = s
+        dec i
+    end while
+    mut caller: usize = 0
+    while caller <= w.count[jobs] do
+        mut task: instance = w.work[caller]
+        w.count[active_view] = caller
+        i = task.first_call
+        task.first_call = 0
+        w.work[caller] = task
+        while i <> 0 do
+            try check_effect(w, w.selections[i])
+            i = w.selections[i].next_call
+        end while
+        inc caller
+    end while
+    w.count[active_view] = 0
+end close
+
+check_effect: (w: table, s: selection) -> none ! syntax.no_room =
+    if s.propagate <> 0 and w.work[s.target].errors == 0 then
+        try report(w, 329, s.propagate, w.work[s.target].routine, false, false)
+    elsif s.propagate <> 0 and s.caller <> 0 and w.work[s.caller].inferred == 0 then
+        --  A concrete signature is an upper bound. Never widen
+        --  it to accommodate a try propagated by the body.
+        mut at: usize = w.work[s.target].errors
+        while at <> 0 do
+            mut allowed: usize = w.work[s.caller].errors
+            while allowed <> 0 and w.cells[allowed].id <> w.cells[at].id do
+                allowed = w.cells[allowed].target
+            end while
+            if allowed == 0 then
+                try report(w, 329, w.work[s.caller].routine, s.propagate, false, false)
+                break
+            end if
+            at = w.cells[at].target
+        end while
+    elsif s.propagate == 0 and (w.store.items[s.site - 1].recovery == 0) <> (w.work[s.target].errors == 0) then
+        mut blame: usize = s.site
+        if w.store.items[s.site - 1].recovery <> 0 then
+            blame = w.store.trees[w.rows[s.site].source - 1].start + w.store.items[s.site - 1].recovery
+        end if
+        mut related: usize = w.work[s.target].routine
+        if s.related <> 0 then
+            related = s.related
+        end if
+        try report(w, 329, blame, related, false, false)
+    end if
+end check_effect
+
+schedule: (w: table, routine: usize) -> none ! syntax.no_room | unsupported =
+    return when template(w, routine)
+    reach(w, routine)
+    mut env: instance = zeroed
+    env.routine = routine
+    _ = try enqueue(w, env, routine)
+end schedule

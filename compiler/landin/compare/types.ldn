@@ -14,7 +14,8 @@ wide_number: (n: u128) -> none =
     _ = putchar(i32(48 + (n - n / 10 * 10)))
 end wide_number
 
-show_signature: (w: checking.table, key: usize) -> none =
+show_signature: (w: checking.table, id: usize) -> none =
+    key: usize = checking.signature_node(w, id)
     item: syntax.node = checking.node(w, key)
     number(item.c_abi)
     number(item.variadic)
@@ -41,14 +42,14 @@ show_signature: (w: checking.table, key: usize) -> none =
         else
             number(0)
         end if
-        show_type(w, w.rows[p].identity)
+        show_type(w, checking.signature_part(w, id, p))
         inc i
     end while
     number(count)
     i = 1
     while i <= count do
         ret: usize = checking.child(w, results, i)
-        show_type(w, w.rows[ret].identity)
+        show_type(w, checking.signature_part(w, id, ret))
         slots: usize = w.store.items[ret - 1].slots
         number(slots - 1)
         mut j: usize = 2
@@ -65,7 +66,7 @@ show_signature: (w: checking.table, key: usize) -> none =
         number(0)
     else
         number(1)
-        show_type(w, w.rows[faults].identity)
+        show_type(w, checking.signature_part(w, id, faults))
     end if
 end show_signature
 
@@ -155,13 +156,18 @@ end checked
 show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes: []u8, names: scanning.table, header: usize, data: resolution.table, n: resolution.counts, owners: []modules.file) -> none ! bad_input | scanning.full =
     fail bad_input when n.reports <> 0
     mut target: modules.target = try modules.linux_x86_64(names)
-    if header == 65525 or header == 65523 then
+    if header == 65525 or header == 65523 or header == 65521 then
         target = try modules.rv32(names)
     end if
-    mut rows: [4097]checking.row = zeroed
-    mut count: [1]usize = zeroed
+    mut rows: [6145]checking.row = zeroed
+    mut work: [257]checking.instance = zeroed
+    mut tables: [257]checking.conformance = zeroed
+    mut selections: [1025]checking.selection = zeroed
+    mut cells: [4097]checking.cell = zeroed
+    mut contexts: [4096]checking.issue_context = zeroed
+    mut count: [9]usize = zeroed
     stop: usize = n.declarations
-    w: checking.table = (store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, rows: rows[0..<4097], issues: data.reports, count: count[0..<1], target: target)
+    w: checking.table = (store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<257], evidence: tables[0..<257], selections: selections[0..<1025], cells: cells[0..<4097], rows: rows[0..<6145], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<9], target: target)
     ok: usize = checked(w, files, owners) else 0
     fail bad_input when ok == 0
     number(count[0])
@@ -172,6 +178,10 @@ show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes:
         inc i
     end while
     return when count[0] <> 0
+    if header <= 65522 then
+        show_instances(w)
+        return
+    end if
     if lenof owners <> 0 then
         show_expressions(w, files)
         return

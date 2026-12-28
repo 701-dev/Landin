@@ -5566,7 +5566,7 @@ length inside arithmetic too.
 
 ### R37.25 — Generic instances and evidence
 
-Status: planned
+Status: complete
 Depends on: R37.24
 
 Port deduction, constraints, conformance registration, provider selection,
@@ -5576,6 +5576,25 @@ worklists together. Include direct calls through type names.
 Exit evidence: compare instance keys, selected providers, evidence
 tables and failures with Ada. Audit conflicting and missing providers,
 recursive deduction and the imported scalar byte reversal.
+
+Done: The [instance comparison](roadmap/inputs/semantics.md#generic-instances-and-evidence)
+checks actuals, provider choices, hidden tables, erased slots and
+ordered refusals against Ada. A key that needs its own unfinished
+error set gets L0340. The imported scalar byte reversal reaches
+its provider. Ada missed fallible calls through a type name and
+closed a generic caller before its recovery found another instance.
+The checker now reports L0329 before lowering and infers the
+recovered call’s errors. The comparison caught malformed families,
+missing binder constraints, provider conflicts, incorrect inherited
+slots and lost diagnostics. Mixed entry calls keep their positional
+arguments. Slice loans stop at the parameter. Incomplete tables
+supply no direct entry. Diagnostics point to the mismatched provider
+parameter or scalar receiver. The comparison distinguishes reports
+that name different scalar types at the same site, and counts the
+shared pointer error once. Only the semantic probes need a larger
+stack. SR-5020 records Ada’s acceptance of an undeclared family head.
+SR-5021 records differences in tied diagnostics and in expression
+checks outside the comparison groups.
 
 ### R37.26 — Flow, origins and escape checks
 
@@ -5622,7 +5641,10 @@ Depends on: R37.28
 
 Port the verifier. Exercise the entire semantic path from the source
 snapshot to the verified program, including the independent fake host
-and malformed IR tests. Retain the Ada comparison path.
+and malformed IR tests. Retain the Ada comparison path. Take SR-5020
+in the resolution audit so an undeclared conformance family head
+cannot pass silently. Take SR-5021 in the typing audit for tied
+diagnostics and the aggregate and slice cases.
 
 Exit evidence: compare accepted and rejected programs, diagnostics and
 verified IR behaviour across target widths. Rejected IR stays rejected.

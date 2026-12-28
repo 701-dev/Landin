@@ -1030,6 +1030,8 @@ put back when a rename fails, `--check`
   `box.count(b)`, by the one conformance of that type that declares it
   (D1364). This includes calls through a scalar name. With `core/bits`
   imported, `u32.reverse_bytes(word)` reaches its provider directly.
+  If the entry can fail, the caller must propagate its errors with
+  `try` or handle them with `else`.
 - **Pointers and slices** get local origin, borrow, `escaping`,
   `escaping into` (D445), `from` and consume checks. A view no name holds
   is in use until what took it is done, a `for` loop's source and a view

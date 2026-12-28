@@ -17,6 +17,9 @@ public fixed_array: usize = 25
 public callable: usize = 27
 
 public row: type = struct
+    actuals: usize
+    arity: usize
+    fields: usize
     source: usize
     typed: usize
     reached: usize
@@ -60,6 +63,15 @@ public row: type = struct
     negative: usize
 end row
 
+--  Keep the values printed by a diagnostic, not descriptor identities.
+--  Shown in the Ada checker spells each scalar but describes all
+--  pointers alike. A fixed deduction conflict prints both magnitudes.
+public issue_context: type = struct
+    job: usize
+    actual: u64
+    expected: u64
+end issue_context
+
 public table: type = struct
     store: syntax.forest
     slots: []sources.record
@@ -67,8 +79,13 @@ public table: type = struct
     names: scanning.table
     declarations: []resolution.declaration
     meanings: []resolution.meaning
+    work: []mut instance
+    evidence: []mut conformance
+    selections: []mut selection
+    cells: []mut cell
     rows: []mut row
     issues: []mut modules.issue
+    contexts: []mut issue_context
     count: []mut usize
     target: modules.target
 end table
@@ -96,8 +113,16 @@ word: (w: table, key: usize) -> (text: []u8 from w) =
 end word
 
 report: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bool) -> none ! syntax.no_room =
+    try report_types(w, code, key, other, short, brief, 0, 0)
+end report
+
+report_types: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bool, actual: usize, expected: usize) -> none ! syntax.no_room =
+    try report_values(w, code, key, other, short, brief, u64(w.rows[actual].kind), u64(w.rows[expected].kind))
+end report_types
+
+report_values: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bool, actual: u64, expected: u64) -> none ! syntax.no_room =
     n: usize = w.count[0]
-    fail syntax.no_room when n >= lenof w.issues
+    fail syntax.no_room when n >= lenof w.issues or n >= lenof w.contexts
     mut issue: modules.issue = zeroed
     mut item: syntax.node = node(w, key)
     if short then
@@ -116,13 +141,20 @@ report: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bo
         issue.start = item.first
         issue.stop = item.limit
     end if
+    mut context: issue_context = zeroed
+    job: usize = w.count[active_view]
+    if w.work[job].arity <> 0 then
+        context.job = job
+        context.actual = actual
+        context.expected = expected
+    end if
     --  The literal check and the image fold can both find the same
     --  impossible operand. A cycle can legitimately have two reports.
     if (code == 300 or code == 306) and (w.rows[key].visited <> 0 or w.rows[key].typed <> 0) then
         mut prior: usize = 0
         while prior < n do
             seen: modules.issue = w.issues[prior]
-            return when seen.code == code and seen.source == issue.source and seen.first == issue.first and seen.limit == issue.limit
+            return when w.contexts[prior].job == context.job and seen.code == code and seen.source == issue.source and seen.first == issue.first and seen.limit == issue.limit
             inc prior
         end while
     end if
@@ -135,11 +167,48 @@ report: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bo
             break
         end if
         w.issues[i] = earlier
+        w.contexts[i] = w.contexts[i - 1]
         dec i
     end while
+    w.contexts[i] = context
     w.issues[i] = issue
     w.count[0] = n + 1
-end report
+end report_values
+
+--  Keep the reports available for each pass to count until checking
+--  ends. Only combine matching reports from distinct instances of
+--  one template. Equal sites are already adjacent in source order.
+coalesce: (w: table) -> none =
+    mut i: usize = 0
+    mut kept: usize = 0
+    while i < w.count[0] do
+        issue: modules.issue = w.issues[i]
+        context: issue_context = w.contexts[i]
+        mut repeated: bool = false
+        mut j: usize = kept
+        while context.job <> 0 and j > 0 do
+            dec j
+            prior: modules.issue = w.issues[j]
+            if prior.source <> issue.source or prior.first <> issue.first or prior.limit <> issue.limit then
+                break
+            end if
+            other: issue_context = w.contexts[j]
+            same_body: bool = other.job <> 0 and other.job <> context.job and w.work[other.job].routine == w.work[context.job].routine
+            same_report: bool = prior.code == issue.code and prior.related == issue.related and prior.start == issue.start and prior.stop == issue.stop
+            if same_body and same_report and other.actual == context.actual and other.expected == context.expected then
+                repeated = true
+                break
+            end if
+        end while
+        if not repeated then
+            w.issues[kept] = issue
+            w.contexts[kept] = context
+            inc kept
+        end if
+        inc i
+    end while
+    w.count[0] = kept
+end coalesce
 
 --  Byte counts and array bounds use the full target range even when
 --  the host has smaller words. Only table indices use host words.
@@ -246,8 +315,16 @@ start_layout: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
 end start_layout
 
 declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
-    fail syntax.no_room when lenof w.count == 0 or lenof w.rows == 0
-    w.count[0] = 0
+    fail syntax.no_room when lenof w.count <= registered or lenof w.rows == 0 or lenof w.work == 0 or lenof w.evidence == 0 or lenof w.cells == 0
+    mut slot: usize = 0
+    while slot <= registered do
+        w.count[slot] = 0
+        inc slot
+    end while
+    empty: instance = zeroed
+    w.work[0] = empty
+    none_found: conformance = zeroed
+    w.evidence[0] = none_found
     mut blank: row = zeroed
     w.rows[0] = blank
     mut source: usize = 1
@@ -262,13 +339,17 @@ declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
         end while
         inc source
     end while
+    if files <> 0 then
+        w.count[nodes] = w.store.trees[files - 1].start + w.store.trees[files - 1].nodes
+    end if
+    w.count[high] = w.count[nodes]
     --  Resolve names through placeholders before demanding storage.
     --  A reference can name an incomplete body, a value cannot.
     mut index: usize = 1
     --  A top-level signature sees complete records, but a callback in
     --  a field can see only the identities of unfinished records.
     while index <= lenof w.declarations do
-        if w.declarations[index - 1].sort <= 4 then
+        if w.declarations[index - 1].sort <= 4 and not template(w, declared(w, index)) then
             try start_layout(w, declared(w, index))
         end if
         inc index
@@ -276,7 +357,7 @@ declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
     index = 1
     while index <= lenof w.declarations do
         d: resolution.declaration = w.declarations[index - 1]
-        if d.sort <= 4 then
+        if d.sort <= 4 and not template(w, declared(w, index)) then
             key: usize = declared(w, index)
             if d.sort == 4 then
                 init: usize = child(w, key, 2)

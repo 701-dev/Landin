@@ -15272,6 +15272,31 @@ package body Landin.Stages.Checking is
                      end if;
                   end;
                elsif Syn.Kind (Of_Tree, Callee) = Syn.Member_Selection
+                 and then
+                   (Syn.Kind (Of_Tree, Syn.Target_Of (Of_Tree, Callee))
+                      = Syn.Type_Name
+                    or else
+                      (Res.Verdict_Of
+                         (Meanings.all, Of_Tree,
+                          Syn.Target_Of (Of_Tree, Callee)) = Res.Bound
+                       and then Res.Sort_Of
+                         (Meanings.all, Res.Bound_To
+                            (Meanings.all, Of_Tree,
+                             Syn.Target_Of (Of_Tree, Callee)))
+                           = Res.Module_Type))
+               then
+                  --  D1364: ordinary bodies have no instance view for
+                  --  Select_Recovered_Entries to visit. A direct call
+                  --  still needs its concrete entry signature before
+                  --  error inference, including in a recovery arm.
+                  declare
+                     Selected : constant Landin.Checking.Signature_Id :=
+                       Evidence_Selection_Signature (Of_Tree, Callee);
+                     pragma Unreferenced (Selected);
+                  begin
+                     null;
+                  end;
+               elsif Syn.Kind (Of_Tree, Callee) = Syn.Member_Selection
                  and then not
                    (Res.Verdict_Of
                       (Meanings.all, Of_Tree,
@@ -43282,6 +43307,7 @@ package body Landin.Stages.Checking is
                      end;
                   end if;
                end;
+               Visit (Of_Tree, Syn.Recovery_Of (Of_Tree, Node));
             end if;
             for Index in 1 .. Syn.Slot_Count (Of_Tree, Node) loop
                Visit (Of_Tree, Syn.Slot (Of_Tree, Node, Index));
@@ -43889,21 +43915,11 @@ package body Landin.Stages.Checking is
                            begin
                               Recovery_Signatures (Positive (Id)) :=
                                 Signature;
-                              if Landin.Checking.Signature_Error_Form
-                                   (Types.all, Signature)
-                                     = Landin.Checking.Concrete
-                                and then Landin.Checking.State_Of
-                                  (Types.all, Id) = Landin.Checking.Untouched
-                              then
-                                 Landin.Checking.Begin_Inference
-                                   (Types.all, Id);
-                                 Landin.Checking.Note_Atom_Set
-                                   (Types.all, Id,
-                                    Landin.Checking.Signature_Errors
-                                      (Types.all, Signature));
-                                 Landin.Checking.Settle
-                                   (Types.all, Id, Ty.Atom_Value);
-                              end if;
+                              --  Leave a newly resolved entry's binding
+                              --  untouched until deferred discovery below.
+                              --  Otherwise a try whose key needs this error
+                              --  looks ready before it has a target, closing
+                              --  the caller without the propagation edge.
                            end;
                         end if;
                         if Signature = Landin.Checking.No_Signature then
@@ -44205,6 +44221,9 @@ package body Landin.Stages.Checking is
                         if Landin.Checking.State_Of (Types.all, Id)
                              = Landin.Checking.Untouched
                         then
+                           --  Even a previously interned key can gain a
+                           --  new caller without growing the signature table.
+                           Progress := True;
                            Landin.Checking.Begin_Inference (Types.all, Id);
                            if Errors = Landin.Checking.No_Atom_Set then
                               Landin.Checking.Settle
