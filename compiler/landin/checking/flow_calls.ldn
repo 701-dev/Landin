@@ -157,15 +157,18 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         i = f.next
     end while
     e.held = before.held
-    e.parts = 0
     if ret <> 0 then
         returns: usize = child(w, routine, 1)
         if w.store.items[returns - 1].slots > 1 then
             i = 1
             while i <= w.store.items[returns - 1].slots do
                 part: usize = child(w, returns, i)
-                refs: usize = try call_origins(w, part, ordered, e.state)
-                e.parts = try push_fact(w, e.parts, 0, part, refs, 0)
+                mut refs: usize = try call_origins(w, part, ordered, e.state)
+                while refs > 1 do
+                    f: fact = w.facts[refs]
+                    e.value = try push_field(w, e.value, f.tag, 0, f.source, 0, w.store.items[part - 1].name)
+                    refs = f.next
+                end while
                 inc i
             end while
         elsif carries(w, w.rows[key].typed, false, 0) then

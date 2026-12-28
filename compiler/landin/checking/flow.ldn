@@ -231,19 +231,13 @@ flow_node: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             field: usize = child(w, key, i)
             if w.store.items[field - 1].kind == syntax.k_destructured_field then
                 local: usize = child(w, field, 1)
-                mut j: usize = e.parts
-                while j > 1 and local <> 0 do
-                    f: fact = w.facts[j]
-                    if w.store.items[f.place - 1].name == w.store.items[field - 1].name then
-                        e.state = try write_place(w, e.state, local, f.source, call, false)
-                        break
-                    end if
-                    j = f.next
-                end while
+                if local <> 0 then
+                    refs: usize = try result_origins(w, e.value, w.store.items[field - 1].name)
+                    e.state = try write_place(w, e.state, local, refs, call, false)
+                end if
             end if
             inc i
         end while
-        e.parts = 0
     elsif k == syntax.k_assignment then
         part: usize = child(w, key, 1)
         rhs: usize = child(w, key, 2)
@@ -326,6 +320,13 @@ flow_node: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             root: usize = place_root(w, key)
             e.value = try origins(w, e.state, root)
             if path_parent(w, key) <> 0 then
+                if multiple_results(w, w.rows[root].identity) then
+                    mut field: usize = key
+                    while path_parent(w, path_parent(w, field)) <> 0 do
+                        field = path_parent(w, field)
+                    end while
+                    e.value = try result_origins(w, e.value, w.store.items[field - 1].name)
+                end if
                 e.value = try push_fact(w, e.value, loan_ref, 0, root, 0)
             end if
         else

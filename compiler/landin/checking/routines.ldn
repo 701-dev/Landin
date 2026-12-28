@@ -273,6 +273,7 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
                     kind: usize = w.store.items[tail - 1].kind
                     if kind == syntax.k_call or kind == syntax.k_labeled_application or kind == syntax.k_try_expression then
                         actual = try expression(w, tail, 0, 0)
+                        return when owner == key and w.rows[tail].invalid <> 0
                     end if
                     if w.rows[actual].kind <> 3 and (w.rows[tail].diverges == 0 or w.store.items[tail - 1].recovery <> 0) then
                         actual = try expression(w, tail, id, owner)
@@ -304,8 +305,12 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
             call = child(w, source, 1)
         end if
         routine: usize = call_signature(w, call)
-        fail unsupported when routine == 0
-        results: usize = child(w, routine, 1)
+        mut results: usize = 0
+        if multiple_results(w, w.rows[source].typed) then
+            results = w.rows[w.rows[source].typed].element
+        elsif routine <> 0 then
+            results = child(w, routine, 1)
+        end if
         fail unsupported when results == 0
         mut i: usize = 2
         while i <= item.slots do

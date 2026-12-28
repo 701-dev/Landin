@@ -7,6 +7,7 @@ public fact: type = struct
     place: usize
     source: usize
     site: usize
+    field: usize
     next: usize
 end fact
 
@@ -25,7 +26,6 @@ exposed_ref: usize = 11
 edge: type = struct
     state: usize
     value: usize
-    parts: usize
     cleanup: usize
     loop_id: usize
     held: usize
@@ -33,14 +33,20 @@ edge: type = struct
 end edge
 
 push_fact: (w: table, set: usize, tag: usize, place: usize, source: usize, site: usize) -> (at: usize) ! syntax.no_room =
+    at = try push_field(w, set, tag, place, source, site, 0)
+end push_fact
+
+--  A result field name survives copying and joining an aggregate.
+--  Zero marks a fact about the whole value.
+push_field: (w: table, set: usize, tag: usize, place: usize, source: usize, site: usize, field: usize) -> (at: usize) ! syntax.no_room =
     mut cursor: fact = w.facts[0]
     inc cursor.next
     at = cursor.next
     fail syntax.no_room when at >= lenof w.facts
     w.facts[0] = cursor
-    f: fact = (tag: tag, place: place, source: source, site: site, next: set)
+    f: fact = (tag: tag, place: place, source: source, site: site, field: field, next: set)
     w.facts[at] = f
-end push_fact
+end push_field
 
 through_view: (w: table, key: usize) -> (yes: bool) =
     k: usize = w.store.items[key - 1].kind
@@ -123,7 +129,7 @@ has_fact: (w: table, set: usize, f: fact) -> (yes: bool) =
         g: fact = w.facts[i]
         if f.tag == g.tag then
             return when f.tag == assigned_path and covers_path(w, g.place, f.place)
-            return when f.place == g.place and f.source == g.source and f.site == g.site
+            return when f.place == g.place and f.source == g.source and f.site == g.site and f.field == g.field
         end if
         i = g.next
     end while
@@ -159,7 +165,7 @@ merge_facts: (w: table, a: usize, b: usize) -> (set: usize) ! syntax.no_room =
         while i > 1 do
             f: fact = w.facts[i]
             if (f.tag <> assigned_path or has_fact(w, other, f)) and not has_fact(w, set, f) then
-                set = try push_fact(w, set, f.tag, f.place, f.source, f.site)
+                set = try push_field(w, set, f.tag, f.place, f.source, f.site, f.field)
             end if
             i = f.next
         end while

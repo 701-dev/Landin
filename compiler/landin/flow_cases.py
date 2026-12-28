@@ -1033,6 +1033,23 @@ f: (x: ptr i32) -> (r: ptr i32 from x) =
 end f
 """)
 
+            for mode, body in {
+                "field": f"p := two({a}, {b})\n    r = p.{result}",
+                "copy": f"p := two({a}, {b})\n    q := p\n    (left, right) := q\n    r = {result}",
+                "join": f"p := if c then two({a}, {b}) else two(x, x) end if\n    r = p.{result}",
+                "write": f"mut p := two({a}, {b})\n    p.left = x\n    r = p.{result}",
+            }.items():
+                yield f"parts-{mode}-{pos}-{result}", host(f"""
+two: (a: ptr i32, b: ptr i32) -> (left: ptr i32 from a, right: ptr i32 from b) =
+    left = a
+    right = b
+end two
+f: (x: ptr i32, c: bool) -> (r: ptr i32 from x) =
+    local: i32 = 1
+    {body}
+end f
+""")
+
     # Keep errors from a call apart from the shape of its result.
     # An invalid call to a diverging routine can still end a path.
     for name, body in {
@@ -1050,6 +1067,26 @@ end f
         "pair-second": "r = 1 + pair(1)",
         "pair-both": "r = pair(1) + pair(1)",
         "pair-unpack": "(x, y) := pair(1)\nr = x + y",
+        "pair-field": "p := pair(1)\nr = p.x",
+        "pair-write": "mut p := pair(1)\np.x = 2\nr = p.x",
+        "pair-field-type": "p := pair(1)\nq: i64 = p.y\n_ = q\nr = 1",
+        "pair-copy": "mut p := pair(1)\nq := pair(2)\np = q\nr = p.y",
+        "pair-shape": "mut p := pair(1)\np = qair(2)\nr = p.x",
+        "pair-order": "mut p := pair(1)\np = flip(2)\nr = p.x",
+        "pair-join": "p := if c then pair(1) else qair(2) end if\nr = p.x",
+        "pair-bound": "p := pair(1)\n(x, y) := p\nr = x + y",
+        "stop-inferred": "x := if c then die(c) else die(c) end if\nr = x",
+        "void-inferred": "x := if c then nothing(c) else nothing(c) end if\nr = x",
+        "stop-convert": "r = i32(if c then die(c) else die(c) end if)",
+        "void-convert": "r = i32(if c then nothing(c) else nothing(c) end if)",
+        "arity-before": "r = two(1) + (c + 1)",
+        "arity-after": "r = (c + 1) + two(1)",
+        "arity-negation": "r = two(1) + -c",
+        "arity-aggregate": "r = two(1) + (1 + pair(1))",
+        "arity-control": "r = die(c) + (if c then two(1) else 2 end if)",
+        "arity-arms": "r = -(if c then two(1) else two(2) end if)",
+        "stop-mixed": "r = die(c) + (1.5 + (if c then 1 else 2 end if))",
+        "stop-not": "r = die(c) + (not 1)",
         "arity-left": "r = two(1) + c",
         "arity-right": "r = c + two(1)",
         "arity-stop": "if c then die(c, c) else r = 1 end if",
@@ -1078,6 +1115,8 @@ pair: (a: i32) -> (x: i32, y: i32) =
     x = a
     y = a
 end pair
+qair: (a: i32) -> (x: i32, y: i32) = x = a y = a end qair
+flip: (a: i32) -> (y: i32, x: i32) = y = a x = a end flip
 nothing: (v: bool) -> none = _ = v end nothing
 f: (c: bool) -> (r: i32) =
     {indented}

@@ -5,7 +5,7 @@ field_named: (w: table, id: usize, name: usize) -> (field: usize) =
     field = 0
     return when w.rows[id].kind <> nominal
     body: usize = w.rows[id].element
-    return when w.store.items[body - 1].kind <> syntax.k_struct_body
+    return when w.store.items[body - 1].kind <> syntax.k_struct_body and w.store.items[body - 1].kind <> syntax.k_return_list
     mut i: usize = 1
     while i <= w.store.items[body - 1].slots do
         part: usize = child(w, body, i)
@@ -298,8 +298,8 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         elsif w.store.items[results - 1].slots == 1 then
             id = signature_part(w, target, child(w, results, 1))
         else
-            --  The named results together form a single aggregate
-            --  with the identity of this signature.
+            --  Return lists describe structural aggregates. Keep
+            --  the list for field lookup and shape comparison.
             r.kind = nominal
             r.element = results
             r.owner = signature_node(w, target)
@@ -335,7 +335,7 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
             context = target
         end if
     end if
-    if w.rows[arg].diverges <> 0 or w.rows[w.rows[arg].typed].kind == 3 then
+    if no_operand(w, arg) and w.rows[arg].invalid == 0 then
         try report(w, 301, arg, callee, false, false)
         return
     end if

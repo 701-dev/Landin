@@ -12,7 +12,7 @@ carries: (w: table, id: usize, writable: bool, depth: usize) -> (yes: bool) =
         yes = carries(w, r.element, writable, depth + 1)
     elsif r.kind == nominal and w.store.items[r.element - 1].kind == syntax.k_distinct_body then
         yes = carries(w, w.rows[child(w, r.element, 1)].identity, writable, depth + 1)
-    elsif r.kind == nominal and w.store.items[r.element - 1].kind == syntax.k_struct_body then
+    elsif r.kind == nominal and (w.store.items[r.element - 1].kind == syntax.k_struct_body or multiple_results(w, id)) then
         mut i: usize = 1
         while i <= w.store.items[r.element - 1].slots do
             field: usize = child(w, r.element, i)
@@ -59,7 +59,7 @@ origins: (w: table, state: usize, root: usize) -> (set: usize) ! syntax.no_room 
     while i > 1 do
         f: fact = w.facts[i]
         if f.tag >= frame_ref and f.place == root then
-            set = try push_fact(w, set, f.tag, 0, f.source, 0)
+            set = try push_field(w, set, f.tag, 0, f.source, 0, f.field)
         end if
         i = f.next
     end while
@@ -67,6 +67,18 @@ origins: (w: table, state: usize, root: usize) -> (set: usize) ! syntax.no_room 
         set = try push_fact(w, set, external_ref, 0, root, 0)
     end if
 end origins
+
+result_origins: (w: table, refs: usize, name: usize) -> (set: usize) ! syntax.no_room =
+    mut i: usize = refs
+    set = 0
+    while i > 1 do
+        f: fact = w.facts[i]
+        if f.field == 0 or f.field == name then
+            set = try push_fact(w, set, f.tag, 0, f.source, 0)
+        end if
+        i = f.next
+    end while
+end result_origins
 
 held_origins: (w: table, refs: usize, state: usize) -> (set: usize) ! syntax.no_room =
     set = 0
@@ -102,7 +114,12 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
             keep = false
         end if
         if keep then
-            set = try push_fact(w, set, f.tag, f.place, f.source, f.site)
+            --  A partial write loses the original split into results.
+            mut field: usize = f.field
+            if f.place == root then
+                field = 0
+            end if
+            set = try push_field(w, set, f.tag, f.place, f.source, f.site, field)
         end if
         i = f.next
     end while
@@ -121,7 +138,11 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
     i = refs
     while i > 1 do
         f: fact = w.facts[i]
-        set = try push_fact(w, set, f.tag, root, f.source, site)
+        mut field: usize = 0
+        if whole and multiple_results(w, w.rows[root].identity) then
+            field = f.field
+        end if
+        set = try push_field(w, set, f.tag, root, f.source, site, field)
         i = f.next
     end while
 end write_place
