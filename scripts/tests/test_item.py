@@ -247,6 +247,15 @@ class Start(Clone):
         self.assertEqual(status, 0, out)
         self.assertEqual(item.load(FIRST)["branch"], "mine")
 
+    def test_adopt_pins_a_named_base(self):
+        worktree = self.top / "elsewhere"
+        git(self.clone, "worktree", "add", "-q", "-b", "mine", str(worktree),
+            "origin/main")
+        status, out = self.item("start", FIRST, "--adopt", str(worktree),
+                                "--base", "origin/main")
+        self.assertEqual(status, 0, out)
+        self.assertEqual(item.load(FIRST)["base"], git(self.clone, "rev-parse", "origin/main"))
+
     def test_a_reservation_is_saved_under_the_identity_lock(self):
         """V6-09: `start` reserves and saves under the lock
         `register_next.py`'s claims take, so neither gives a number the
@@ -2949,6 +2958,35 @@ class Review(Clone):
         git(self.clone, "add", "process.toml")
         git(self.clone, "commit", "-q", "-m", "Add process.toml")
         git(self.clone, "push", "-q", "origin", "main")
+
+    def test_member_cannot_carry_an_unreviewed_base_into_a_batch(self):
+        status, out = self.item("start", "prior", "--work", "first")
+        self.assertEqual(status, 0, out)
+        prior = Path(item.load("prior")["worktree"])
+        (prior / "spec.md").write_text("predecessor")
+        git(prior, "add", "spec.md")
+        git(prior, "commit", "-qm", "Predecessor")
+        base = git(prior, "rev-parse", "HEAD")
+        status, out = self.item("start", "later", "--work", "second", "--base", base)
+        self.assertEqual(status, 0, out)
+        wt = Path(item.load("later")["worktree"])
+        (wt / "notes.txt").write_text("notes")
+        git(wt, "add", "notes.txt")
+        git(wt, "commit", "-qm", "Member")
+        status, out = self.item("batch", "form", "chain", "--integrator", "tester")
+        self.assertEqual(status, 0, out)
+        status, out = self.item("batch", "add", "chain", "later")
+        self.assertEqual(status, 1, out)
+        self.assertIn("add its predecessor", out)
+        self.assertFalse(item.load("chain")["batch"]["members"])
+        status, out = self.item("review", "prior", "--commit", base,
+                                "--by", "second-model", "--pass")
+        self.assertEqual(status, 0, out)
+        status, out = self.item("batch", "add", "chain", "prior", "later")
+        self.assertEqual(status, 0, out)
+        status, out = self.item("batch", "drop", "chain", "prior")
+        self.assertEqual(status, 2, out)
+        self.assertIn("add its predecessor", out)
 
     def test_chained_review_survives_base_landing_and_main_merge(self):
         # The predecessor touches review.always, but has yet to land.
