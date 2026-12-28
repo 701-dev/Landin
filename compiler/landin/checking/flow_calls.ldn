@@ -74,7 +74,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
                 try flow_report(w, 337, part, param, false)
             end if
             if p.escapes <> 0 then
-                try retention(w, e, e.value, 0, part)
+                try retention(w, e, e.value, 0, part, param)
             end if
             mut j: usize = args
             while j > 1 and p.convention == 1 do
@@ -138,7 +138,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
                 if other.site == target then
                     holder: usize = place_root(w, other.place)
                     if holder == 0 or module_place(w, holder) or w.store.items[holder - 1].kind == syntax.k_parameter then
-                        try retention(w, e, f.source, holder, f.place)
+                        try retention(w, e, f.source, holder, f.place, f.tag)
                     else
                         mut k: usize = f.source
                         while k > 1 do

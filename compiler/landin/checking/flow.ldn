@@ -388,7 +388,7 @@ check_flows: (w: table) -> none ! syntax.no_room =
             else
                 e = try flow_node(w, e, body)
                 results: usize = child(w, routine, 1)
-                if terminal_control(w, body) then
+                if terminal_control(w, body, true) then
                     try exit_edge(w, e, routine, false)
                 else
                     if results <> 0 and w.store.items[results - 1].slots == 1 then

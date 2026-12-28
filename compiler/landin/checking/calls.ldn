@@ -44,7 +44,13 @@ construction: (w: table, key: usize, target: usize, first: usize) -> (id: usize)
                 end if
                 inc j
             end while
-            _ = try expression(w, child(w, arg, 1), field_type(w, target, field), arg)
+            part: usize = child(w, arg, 1)
+            expected: usize = field_type(w, target, field)
+            mut owner: usize = arg
+            if first == 3 and w.store.items[part - 1].kind == syntax.k_array_literal and w.rows[expected].kind == slice then
+                owner = key
+            end if
+            _ = try expression(w, part, expected, owner)
         end if
         inc i
     end while
@@ -80,7 +86,11 @@ array_value: (w: table, key: usize, want: usize, owner: usize, parameter: bool) 
     --  that shape. Neither a nested element nor a repetition does.
     loan: bool = parameter and k == syntax.k_array_literal and w.rows[want].kind == slice
     if want <> 0 and not has_length and not loan then
-        try report(w, 304, key, 0, false, false)
+        mut site: usize = key
+        if owner <> 0 and w.store.items[owner - 1].kind == syntax.k_struct_literal then
+            site = owner
+        end if
+        try report(w, 304, site, 0, false, false)
         return
     end if
     mut element: usize = 0

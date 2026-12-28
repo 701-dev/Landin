@@ -219,6 +219,135 @@ f: () -> (r: outer) = r.nested.value = 42 end f""",
 init: (p: ptr mut i32) -> none = p.val = 1 end init
 f: () -> (r: i32) = r = 0 init(addr r) end f""",
         "module-address": "k: i32 = 1\nmut g: ptr i32 = addr k",
+        "try-diverging-arm": """
+bad: atom
+die: () -> noreturn ! bad = fail bad end die
+f: (c: bool) -> (r: i32) ! bad =
+    if c then
+        try die()
+    else
+        r = 1
+    end if
+end f""",
+        "recovered-no-value": """
+bad: atom
+die: () -> noreturn ! bad = fail bad end die
+f: (c: bool) -> (r: i32) =
+    die() else (e)
+        _ = e
+        if c then r = 1 end if
+    end
+end f""",
+        "try-parts": """
+bad: atom
+two: (p: ptr i32) -> (a: ptr i32 from p, b: i32) ! bad =
+    a = p
+    b = 1
+end two
+f: () -> (r: ptr i32) ! bad =
+    local: i32 = 1
+    (a, b) := try two(addr local)
+    r = a
+end f""",
+        "try-diverging-elsif": """
+bad: atom
+die: () -> noreturn ! bad = fail bad end die
+f: (c: bool, d: bool) -> (r: i32) ! bad =
+    if c then
+        r = 2
+    elsif d then
+        try die()
+    else
+        r = 1
+    end if
+end f""",
+        "literal-escaping": """
+store: (escaping values: []u32) -> none = end store
+f: () -> none = store([1, 2, 3]) end f""",
+        "literal-escaping-into": """
+store: (inout d: []u32, escaping into d values: []u32) -> none = d = values end store
+f: (inout d: []u32) -> none = store(d, [1, 2, 3]) end f""",
+        "literal-field": """
+box: type = struct v: []u32 end box
+keep: (b: box) -> (view: []u32 from b) = view = b.v end keep
+f: () -> (view: []u32) = view = keep((v: [1, 2, 3])) end f""",
+        "matrix-rows": """
+f: () -> (r: i32) =
+    mut a: [2][2]i32
+    a[0] = [1, 1]
+    a[1] = [1, 2]
+    b: [2][2]i32 = a
+    r = b[0][0]
+end f""",
+        "matrix-computed-read": """
+f: (i: usize) -> (r: i32) =
+    mut a: [2][2]i32
+    a[0][0] = 1
+    a[0][1] = 1
+    a[1] = [1, 2]
+    r = a[i][0]
+end f""",
+        "array-field-elements": """
+box: type = struct v: [2]i32 n: i32 end box
+f: () -> (r: i32) =
+    mut b: box
+    b.v[0] = 1
+    b.v[1] = 2
+    c: [2]i32 = b.v
+    r = c[0]
+end f""",
+        "matrix-result-elements": """
+f: () -> (r: [2][2]i32) =
+    r[0][0] = 1
+    r[0][1] = 1
+    r[1][0] = 1
+    r[1][1] = 1
+end f""",
+        "matrix-element-read": """
+f: () -> (r: i32) =
+    mut a: [2][2]i32
+    a[0][0] = 1
+    r = a[0][0]
+end f""",
+        "array-struct-copy": """
+pair: type = struct x: i32 y: i32 end pair
+f: () -> (r: i32) =
+    mut a: [2]pair
+    a[0].x = 1
+    a[0].y = 1
+    p: pair = a[0]
+    r = p.x
+end f""",
+        "recovered-no-value-arm": """
+bad: atom
+die: () -> noreturn ! bad = fail bad end die
+f: (c: bool) -> (r: i32) =
+    if c then
+        die() else (e)
+            _ = e
+            r = 2
+        end
+    else
+        r = 1
+    end if
+end f""",
+        "recovered-extra-value": """
+bad: atom
+die: () -> noreturn ! bad = fail bad end die
+f: () -> (r: i32) =
+    die() else (e)
+        _ = e
+        7
+    end
+end f""",
+        "recovered-block-value": """
+bad: atom
+die: () -> noreturn ! bad = fail bad end die
+f: () -> (r: i32) = die() else begin 7 end end f""",
+        "recovered-statement": """
+bad: atom
+die: () -> noreturn ! bad = fail bad end die
+f: () -> (r: i32) = x: i32 = 1 die() else begin r = x end end f""",
         "true": "f: () -> (r: i32) = if true then r = 1 end if end f",
         "false": "f: () -> (r: i32) = if false then r = 1 end if end f",
         "loop-break": "f: () -> (r: i32) = loop do r = 1 break end loop end f",

@@ -198,7 +198,7 @@ resume_arm: (w: table, s: selection) -> none ! syntax.no_room | unsupported =
     try statements(w, body)
     tail: usize = child(w, body, 1)
     if tail <> 0 then
-        if w.rows[w.rows[s.site].typed].kind == 3 then
+        if w.rows[w.rows[s.site].typed].kind == 3 or w.rows[s.site].diverges <> 0 then
             if w.store.items[tail - 1].kind >= syntax.k_name_reference then
                 try report(w, 331, tail, w.work[s.target].routine, false, false)
             else

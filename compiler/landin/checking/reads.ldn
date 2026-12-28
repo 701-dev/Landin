@@ -20,6 +20,10 @@ initialized: (w: table, state: usize, part: usize, id: usize) -> (yes: bool) =
         end if
         i = f.next
     end while
+    --  Only a write of the element itself establishes the whole
+    --  element. Its fields may still be read individually.
+    yes = false
+    return when w.store.items[part - 1].kind == syntax.k_element_index
     t: row = w.rows[id]
     yes = t.kind == fixed_array and count == t.length
     if t.kind == nominal and w.store.items[t.element - 1].kind == syntax.k_struct_body then
@@ -69,7 +73,11 @@ read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
     if site <> 0 then
         try flow_report(w, 302, part, site, false)
     elsif not initialized(w, e.state, part, w.rows[part].typed) then
-        try flow_report(w, 302, part, root, true)
+        mut at: usize = part
+        while w.store.items[at - 1].kind == syntax.k_element_index and path_parent(w, at) <> 0 and w.store.items[path_parent(w, at) - 1].kind == syntax.k_element_index do
+            at = path_parent(w, at)
+        end while
+        try flow_report(w, 302, at, root, true)
     end if
     mut i: usize = e.state
     while i > 1 do

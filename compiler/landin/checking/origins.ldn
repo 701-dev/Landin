@@ -109,9 +109,11 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
     --  Only a known path can discharge an assignment obligation.
     --  Promote an array whose every element was written. Nested
     --  records still need an explicit assignment of the child.
-    if not alias and sink_path(w, part) then
+    parent_path: usize = path_parent(w, part)
+    nested_index: bool = parent_path <> 0 and w.store.items[part - 1].kind == syntax.k_element_index and w.store.items[parent_path - 1].kind == syntax.k_element_index
+    if not alias and not nested_index and sink_path(w, part) then
         set = try push_fact(w, set, assigned_path, part, 0, 0)
-        mut parent: usize = path_parent(w, part)
+        mut parent: usize = parent_path
         while parent <> 0 and w.rows[w.rows[parent].typed].kind == fixed_array and initialized(w, set, parent, w.rows[parent].typed) do
             set = try push_fact(w, set, assigned_path, parent, 0, 0)
             parent = path_parent(w, parent)
@@ -127,7 +129,7 @@ end write_place
 
 --  A parameter may store its own origins, or those explicitly
 --  declared escaping into it. Zero destination means indefinite retention.
-retention: (w: table, e: edge, refs: usize, dest: usize, site: usize) -> none ! syntax.no_room =
+retention: (w: table, e: edge, refs: usize, dest: usize, site: usize, formal: usize) -> none ! syntax.no_room =
     return when e.quiet <> 0
     mut i: usize = refs
     while i > 1 do
@@ -143,7 +145,9 @@ retention: (w: table, e: edge, refs: usize, dest: usize, site: usize) -> none ! 
         end if
         if bad then
             mut cause: usize = f.source
-            if module_place(w, cause) then
+            if formal <> 0 and w.store.items[cause - 1].kind == syntax.k_array_literal then
+                cause = formal
+            elsif module_place(w, cause) then
                 cause = dest
             end if
             try report(w, 314, site, cause, false, false)
@@ -158,7 +162,7 @@ store_value: (w: table, e: edge, part: usize, site: usize, dest: usize) -> (stat
     state = e.state
     if root <> 0 then
         if module_place(w, root) or (w.store.items[root - 1].kind == syntax.k_parameter and w.store.items[root - 1].convention == 1) then
-            try retention(w, e, e.value, root, site)
+            try retention(w, e, e.value, root, site, 0)
         end if
         state = try write_place(w, state, part, e.value, site, false)
         return
@@ -169,7 +173,7 @@ store_value: (w: table, e: edge, part: usize, site: usize, dest: usize) -> (stat
         if f.tag == frame_ref then
             state = try write_place(w, state, f.source, e.value, site, true)
         elsif f.tag <> loan_ref then
-            try retention(w, e, e.value, f.source, site)
+            try retention(w, e, e.value, f.source, site, 0)
         end if
         i = f.next
     end while
