@@ -935,6 +935,27 @@ fn instruction_fence(session: &mut probe_rs::Session, board: &str) -> Result<()>
     result
 }
 
+// The ESP ROM copies the fixed program to SRAM. Repeated timing runs
+// may instead find the last warm image there. Both install their own
+// trap base. A ready word alone can survive a reset into the downloader.
+fn esp_execution(board: &str, pc: u32, vector: u32) -> Result<()> {
+    let code = |address: u32| if board == "esp32c5" {
+        in_ram(board, address.into(), 2)
+    } else {
+        instruction_ram(board, address.into())
+    };
+    let vectors = match board {
+        "esp32c3" => vector & 3 == 1 && code(vector & !3),
+        "esp32c5" => vector & 3 == 3 && code(vector & !3),
+        "esp32" | "esp32s3" => vector % 1024 == 0 && code(vector),
+        _ => bail!("unknown ESP board {board}"),
+    };
+    ensure!(code(pc) && vectors,
+        "{board} is not running the fixed or a warm SRAM image (PC {pc:#x}, trap base {vector:#x}); \
+         possible ROM download mode; run the boot check to restore the fixed image");
+    Ok(())
+}
+
 fn execute(plan: &Plan, image: &Image) -> Result<Value> {
     let target = attach_target(&plan.board).with_context(|| format!("{} select target", plan.board))?;
     let selector: DebugProbeSelector = plan.probe.parse().context("parse probe selector")?;
@@ -957,6 +978,14 @@ fn execute(plan: &Plan, image: &Image) -> Result<Value> {
     let mut core = session.core(0).context("select warm-load core 0")?;
     let previous_pc: u32 = core.read_core_reg(core.program_counter().id)
         .with_context(|| format!("{} read previous PC", plan.board))?;
+    if plan.board.starts_with("esp32") {
+        let register = if image.architecture == Architecture::Xtensa {
+            xtensa_register(XtensaRegister::VecBase)
+        } else { RegisterId(0x305) }; // mtvec
+        let vector: u32 = core.read_core_reg(register)
+            .with_context(|| format!("{} read previous trap base", plan.board))?;
+        esp_execution(&plan.board, previous_pc, vector)?;
+    }
     let mut cleanup = cleanup(&mut core, &plan.board, image.architecture)
         .with_context(|| format!("{} warm cleanup", plan.board))?;
     if let Some(prior_state) = prior_state {
@@ -1209,6 +1238,21 @@ fn timing_finish(core: &mut Core<'_>, board: &str, architecture: Architecture, t
     // own latency in the figure; the run says so rather than hide it.
     std::thread::sleep(Duration::from_millis(50));
     let later = read_counter(core, started.counter)?;
+    if architecture == Architecture::Arm {
+        // Park the core where it stopped: a `b .` in place of the bkpt, so
+        // that the session's end, which resumes an Arm core, leaves it
+        // looping in thread mode rather than trapping into a handler a
+        // later warm load could not retire.
+        core.write_16(timing.stop.into(), &[0xe7fe]).context("park at the stop")?;
+    } else {
+        core.clear_all_hw_breakpoints().context("clear the stop's breakpoint")?;
+    }
+    // Before the expected stop there is no evidence that startup
+    // initialized the image's BSS. Never diagnose stale SRAM as a trap.
+    ensure!(halted.is_ok(), "the program did not stop at {} within {} s; halted at {pc:#x}",
+        timing.stop_symbol, timing.seconds);
+    ensure!(pc == timing.stop, "the program stopped at {pc:#x}, not at {} {:#x}",
+        timing.stop_symbol, timing.stop);
     let status = core.read_word_32(timing.status.into()).context("read the status word")? as i32;
     let mut words = serde_json::Map::new();
     for (name, address, count) in &timing.words {
@@ -1220,19 +1264,6 @@ fn timing_finish(core: &mut Core<'_>, board: &str, architecture: Architecture, t
         Some(address) => Some(core.read_word_32(address.into()).context("read the trap count")?),
         None => None,
     };
-    if architecture == Architecture::Arm {
-        // Park the core where it stopped: a `b .` in place of the bkpt, so
-        // that the session's end, which resumes an Arm core, leaves it
-        // looping in thread mode rather than trapping into a handler a
-        // later warm load could not retire.
-        core.write_16(timing.stop.into(), &[0xe7fe]).context("park at the stop")?;
-    } else {
-        core.clear_all_hw_breakpoints().context("clear the stop's breakpoint")?;
-    }
-    ensure!(halted.is_ok(), "the program did not stop at {} within {} s; halted at {pc:#x}, \
-        trap count {traps:?}", timing.stop_symbol, timing.seconds);
-    ensure!(pc == timing.stop, "the program stopped at {pc:#x}, not at {} {:#x}",
-        timing.stop_symbol, timing.stop);
     ensure!(traps.unwrap_or(0) == 0, "the program trapped {} time(s) before it stopped", traps.unwrap());
     let width = if matches!(started.counter, Counter::Mcycle) {64} else {32};
     let count = if width == 64 { end.wrapping_sub(started.start) }
@@ -1295,6 +1326,25 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn esp_warm_entry_requires_sram_execution_and_installed_vectors() {
+        // PCs from the four RAM records. C3 uses vectored mtvec, C5
+        // CLIC mtvec, and the Xtensa chips use aligned VECBASE.
+        for (board, pc, vector) in [
+            ("esp32c3", 0x4038028c, 0x40380001),
+            ("esp32c5", 0x4080049c, 0x40800203),
+            ("esp32", 0x40080ccd, 0x40080000),
+            ("esp32s3", 0x40378ccd, 0x40378000),
+        ] {
+            esp_execution(board, pc, vector).unwrap();
+            let err = esp_execution(board, 0x4001bfc0, vector).unwrap_err().to_string();
+            assert!(err.contains("ROM download mode") && err.contains("boot check"));
+            assert!(esp_execution(board, pc, 0x40000000 | (vector & 3)).is_err());
+            assert!(esp_execution(board, pc, vector ^ 1).is_err());
+            assert!(esp_execution(board, 0x3fca0000, vector).is_err());
+        }
+    }
+
     #[test]
     fn debug_fences_preserve_esp_visibility_and_avoid_hazard3_illegal_instruction() {
         assert_eq!(debug_fence_opcodes("rp2350_hazard3"), &[0x0330000f]);
