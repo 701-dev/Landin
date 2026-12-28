@@ -275,8 +275,9 @@ below follow the dependencies between operations in that body.
 
 This comparison starts after name resolution in one module, with
 explicit types. It covers declaration signatures, including return
-sources and concrete errors. It leaves expression inference and routine
-bodies, generic instances, evidence and flow to separate comparisons.
+sources and concrete errors, and written local types. Use the rooted
+comparison below for inferred locals, their initializers and routine
+statements. Generic instances, evidence and flow have separate scopes.
 Both comparisons check the initializer's type before folding it.
 For example, the value of `k` in `k: u32 = 1` fits in a `u64`, but
 `j: u64 = k` still gets L0301. A failure in a measurement can leave
@@ -295,7 +296,7 @@ with the following command. `--semantics-only` includes them too.
 python3 compiler/landin/compare.py --types-only "$refine" "$out/ada/reference" "$out/types"
 ```
 
-Each of 473 groups runs with Linux x86-64 and RV32 target facts.
+Each of 486 groups runs with Linux x86-64 and RV32 target facts.
 The host addresses the tables. Target byte counts, array lengths and
 alignment use `u64`. Placement checks a product before multiplying
 and checks padding against the remaining space before adding it.
@@ -398,6 +399,13 @@ give `k` a default width or try to settle a declaration twice when
 names in `[j - k]u8` each exceed the count magnitude. Each gets
 L0300 at its own span.
 
+An array name cannot supply a count. In `count-cycle-named`, reading
+`x` in `j := x` must not demand the layout of `x: [j]u8` again. Both
+declaration orders give L0305 at the use of `j`. The two comparisons
+also check counts on local arrays. A literal zero divisor there gets
+L0306 during layout and again when the routine checks operands. Only
+layout evaluates the divisor in `1 / (2 - 2)`.
+
 Extra probes on the same base found 22 differences in secondary
 diagnostics on rejected inputs. The declaration cases now include the
 distinct sources. Copying a failed distinct value and reading its
@@ -474,14 +482,14 @@ leave the type table visible.
   and reports L0301. Calling the routine through a second imported
   routine brings the body into the check.
 
-At `6eda2c1f4` the x86-64 host translation agreed with Ada on 268
-rooted groups at both widths. The 200 successful requests compared
-179 bindings, 575 typed expressions and 87 applications. The 336
-refusals compared 368 reports. Four groups changed with target width.
-The 473 declaration groups at both widths gave 217 successes, 729
-refusals and 1,114 reports. The SHA-256 digests in driver order were
-`700cf3842f6df1679e3f5fa193a2b0be0d711d2ae730e6c9b018ac73acb30d48`
-and `6e732dabbd4a0209a5119e813edb0bd43d20676adff1e131a600bcc5e025ae64`,
+At `3e8bed2dd` the x86-64 host translation agreed with Ada on 281
+rooted groups at both widths. The 202 successful requests compared
+181 bindings, 575 typed expressions and 87 applications. The 360
+refusals compared 394 reports. Four groups changed with target width.
+The 486 declaration groups at both widths gave 219 successes, 753
+refusals and 1,140 reports. The SHA-256 digests in driver order were
+`30843b458c01b12fd1c6f61081bdf05fa3c67d0298db5915a52537c5fc5f0cda`
+and `3d25a1541535b64565e0ada62c255f779c341590babf86d1c8385b2901a6b66d`,
 respectively.
 
 This is a comparison over concrete programs. It does not establish
