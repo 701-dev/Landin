@@ -83,6 +83,10 @@ private generic
    with function Offset_Facts
      (Of_Tree : Landin.Syntax.Tree; Node : Landin.Syntax.Node_Id)
       return Boolean;
+   --  A query over completed module images can read a checked array
+   --  length at any depth. During checking facts may still be missing,
+   --  and executable code may owe evaluation of the operand (D333).
+   Checked_Image : Boolean := False;
 package Landin.Stages.Folding is
 
    --  D1090: why a fold arrived Overflowed, when the reason is a value

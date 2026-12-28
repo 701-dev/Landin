@@ -5533,7 +5533,7 @@ runs every stage.
 
 ### R37.24 — Expression and routine checking
 
-Status: planned
+Status: complete
 Depends on: R37.23
 
 Port inference, contextual typing, conversions, calls, assignments,
@@ -5546,6 +5546,23 @@ for failed conversions, arithmetic and measurements through aliases.
 Exit evidence: compare typed expressions, calls, inferred bindings and
 ordered refusals with Ada. Include adversarial literal boundaries,
 ambiguous constructions, cycles and unreachable imported bodies.
+
+Done: The [rooted comparison](roadmap/inputs/semantics.md#expression-and-routine-checking)
+checks inferred types, calls, assignments, control flow and reached
+bodies against Ada on both target widths. The declaration comparison
+now covers the 22 secondary diagnostic differences. For `SR-5001`,
+Ada now reports L0300 at the count name instead of accepting an
+unplaced field and failing on a later offset query. This holds
+through forward and inferred bindings too. The count walk avoids
+starting inference on an unfinished array declaration. Both checkers
+reject runtime locals and field copies as counts before lowering.
+A narrow initializer still checks each intermediate. Rooted checks
+now include unused module initializers even in imports, while only
+reached routines need body checks. Nested array products now take
+their shape from either operand. The comparisons cover invalid
+`zeroed` operands, whole-array conversions, comparisons and field
+paths in measurements. The declaration probe folds an array field’s
+length inside arithmetic too.
 
 ### R37.25 — Generic instances and evidence
 

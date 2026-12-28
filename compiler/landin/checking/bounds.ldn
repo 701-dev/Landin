@@ -7,16 +7,59 @@ not_fixed: usize = 8
 --  when the latter has already been folded. Keep its walk independent.
 --  A disallowed initializer makes the name at the use site non-fixed.
 fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> (v: value) ! syntax.no_room | unsupported =
+    v = try count_part(w, key, via, written, body)
+    return when via == 0 or v.kind <> integer
+    --  General inference here could read the very type whose
+    --  declaration needs this count. Record each initializer's
+    --  peak separately, even before a right operand gives its width.
+    mut context: row = w.rows[via]
+    if v.magnitude > narrow then
+        context.past_narrow = 1
+    end if
+    if context.count_kind == 0 then
+        context.count_kind = w.rows[key].count_kind
+        k: usize = w.store.items[key - 1].kind
+        if k == syntax.k_size_of or k == syntax.k_align_of then
+            context.count_kind = 16
+        end if
+    end if
+    w.rows[via] = context
+end fixed_bound
+
+--  A failed distinct base has no type. A record retains its
+--  identity even when a field prevented placement.
+failed_distinct: (w: table, t: row) -> (failed_base: bool) =
+    failed_base = t.kind == nominal and t.progress == 3 and w.store.items[t.element - 1].kind == syntax.k_distinct_body
+end failed_distinct
+
+--  Only a named type can supply an integer. Demanding the
+--  binding's entire layout here could re-enter this count through
+--  an array or a pointer to one. Named types still have their own
+--  declaration and layout cycles, independent of the count refusal.
+count_carrier: (w: table, annotation: usize, written: usize, body: usize) -> (kind: usize) ! syntax.no_room | unsupported =
+    shape: usize = w.store.items[annotation - 1].kind
+    kind = 0
+    return when shape <> syntax.k_type_reference and shape <> syntax.k_type_name
+    alias: usize = w.meanings[annotation - 1].bound
+    mut id: usize = 0
+    if alias == 0 then
+        id = try describe(w, annotation)
+    elsif w.declarations[alias - 1].sort == 2 then
+        id = try describe(w, declared(w, alias))
+        if body <> 0 and w.rows[id].kind == nominal then
+            try measure(w, id, written, body)
+        end if
+    end if
+    kind = w.rows[id].kind
+end count_carrier
+
+count_part: (w: table, key: usize, via: usize, written: usize, body: usize) -> (v: value) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     k: usize = item.kind
     v = zeroed
     mut maximum: u128 = narrow
     if via <> 0 then
-        binding: usize = declared(w, w.meanings[via - 1].bound)
-        kind: usize = w.rows[w.rows[binding].identity].kind
-        if kind == 10 or kind == 15 then
-            maximum = widest
-        end if
+        maximum = widest
     end if
     if k == syntax.k_integer_literal then
         if via == 0 then
@@ -47,11 +90,7 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
             request.recursive = 1
             w.rows[key] = request
         end if
-        --  A failed distinct base has no type for the measurement.
-        --  A second record still has an identity, even when one of
-        --  its own fields failed. Test this operand independently.
-        distinct_failed: bool = t.kind == nominal and t.progress == 3 and w.store.items[t.element - 1].kind == syntax.k_distinct_body
-        return when via == 0 and (id == 0 or t.progress == 1 or distinct_failed or (t.kind == fixed_array and t.progress == 3))
+        return when via == 0 and (id == 0 or t.progress == 1 or failed_distinct(w, t) or (t.kind == fixed_array and t.progress == 3))
         if t.kind >= 6 and t.kind <= 20 then
             v = positive(integer, u128(t.size))
             if k == syntax.k_align_of then
@@ -59,12 +98,23 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
             end if
             return
         end if
-    elsif k == syntax.k_name_reference then
+    elsif k == syntax.k_name_reference or k == syntax.k_member_selection then
         index: usize = w.meanings[key - 1].bound
+        if index == 0 and k == syntax.k_member_selection then
+            --  A field copy can have a valid module image without
+            --  supplying a fixed count. Imports have a bound name.
+            if via == 0 then
+                try report(w, 305, key, 0, false, false)
+            else
+                v.kind = not_fixed
+            end if
+            return
+        end if
         fail unsupported when index == 0
         binding: usize = declared(w, index)
         part: syntax.node = node(w, binding)
-        if part.kind == syntax.k_binding and part.writable == 0 then
+        --  Even an immutable local denotes runtime storage.
+        if w.declarations[index - 1].sort == 4 and part.writable == 0 and child(w, binding, 2) <> 0 then
             if w.rows[binding].counting <> 0 then
                 --  A fresh type in the initializer can itself need
                 --  this same count. Ordinary name cycles are checked
@@ -74,25 +124,38 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
                 end if
                 return
             end if
-            id: usize = try describe(w, binding)
-            return when id == 0
-            kind: usize = w.rows[id].kind
-            if kind >= 6 and kind <= 17 then
-                mut site: usize = via
-                if site == 0 then
-                    site = key
-                end if
+            mut use_site: row = w.rows[key]
+            use_site.count_kind = 0
+            use_site.past_narrow = 0
+            annotation: usize = child(w, binding, 1)
+            if annotation <> 0 then
+                use_site.count_kind = try count_carrier(w, annotation, written, body)
+            end if
+            if annotation == 0 or (use_site.count_kind >= 6 and use_site.count_kind <= 17) then
+                w.rows[key] = use_site
                 mut r: row = w.rows[binding]
                 r.counting = 1
                 w.rows[binding] = r
-                v = try fixed_bound(w, child(w, binding, 2), site, written, body)
-                if v.kind == integer and v.magnitude > narrow and not fits(v, kind, usize(w.rows[id].size) * 8) then
+                v = try fixed_bound(w, child(w, binding, 2), key, written, body)
+                use_site = w.rows[key]
+                if use_site.count_kind == 0 then
+                    use_site.count_kind = 13
+                    w.rows[key] = use_site
+                end if
+                kind: usize = use_site.count_kind
+                if v.kind == integer and use_site.past_narrow <> 0 and ((kind <> 10 and kind <> 15) or not fits(v, kind, 128)) then
                     v = zeroed
                 end if
-                if via == 0 and v.kind == not_fixed then
+                --  Fixed expressions have a 64-bit magnitude at each
+                --  operand, even when a wider binding supplied it.
+                if via == 0 and v.kind == integer and v.magnitude > narrow then
+                    try report(w, 300, key, 0, true, false)
+                    v = zeroed
+                elsif via == 0 and v.kind == not_fixed then
                     try report(w, 305, key, 0, false, false)
                     v = zeroed
                 end if
+                r = w.rows[binding]
                 r.counting = 0
                 w.rows[binding] = r
                 return
@@ -128,9 +191,17 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
         v = boolean(false)
         return
     end if
+    --  The module checker owns the error for a nonconstant image.
+    if via <> 0 then
+        return when k == syntax.k_if_statement or k == syntax.k_bare_block
+        if k == syntax.k_call or k == syntax.k_labeled_application then
+            index: usize = w.meanings[child(w, key, 1) - 1].bound
+            return when index <> 0 and w.declarations[index - 1].sort <> 2
+        end if
+    end if
     if via == 0 then
         try report(w, 305, key, 0, false, false)
     else
         v.kind = not_fixed
     end if
-end fixed_bound
+end count_part

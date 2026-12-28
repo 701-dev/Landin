@@ -52,7 +52,7 @@ is
    package Values is new Landin.Stages.Folding
      (Types (Work), Meanings (Work), Target (Work), Configurations (Work),
       Snapshot, Tree, Conversion, Unsupported, No_Special, Unsupported,
-      Ready, Leave, Ready, Runtime, Offset);
+      Ready, Leave, Ready, Runtime, Offset, Checked_Image => True);
 begin
    for I in 1 .. Data.Declaration_Count loop
       declare

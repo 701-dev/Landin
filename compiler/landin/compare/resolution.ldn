@@ -36,7 +36,8 @@ show_names: (store: syntax.forest, files: usize, names: scanning.table, slots: [
         fail bad_input when retry_count <> n.scopes
     end if
     if header <> 65529 then
-        try show_types(store, files, slots, bytes, names, header, data, n)
+        mut empty: [1]modules.file = zeroed
+        try show_types(store, files, slots, bytes, names, header, data, n, empty[0..<0])
         return
     end if
     number(n.scopes)

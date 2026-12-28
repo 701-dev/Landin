@@ -1,4 +1,4 @@
-"""Compare sources, tokens, syntax trees, diagnostics, projects, resolution and checked declarations from the repository root on Linux x86-64."""
+"""Compare sources, tokens, syntax trees, diagnostics, projects, resolution and checking from the repository root on Linux x86-64."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -7,6 +7,7 @@ import resource
 import subprocess
 import sys
 
+import expression_cases
 import type_cases
 import vocabulary
 
@@ -907,22 +908,25 @@ def compare_resolution(reference, programs, output):
           declarations, "declarations", nodes, "nodes", reports, "reports", digest.hexdigest())
 
 
+def host(main, files=None, *, roots=("root",), entry="entry", library="",
+         directories=(), unreadable=(), denied=(), options=(), aliases=()):
+    records = [(entry, library)] + [("@", root) for root in roots]
+    records.extend(("=" + key, value) for key, value in options)
+    contents = {entry + "/main.ldn": main, **(files or {})}
+    dirs = set(directories)
+    for path in [*contents, *unreadable, *denied, *directories]:
+        dirs.update(str(parent) for parent in Path(path).parents if str(parent) != ".")
+    records.extend(("+", name) for name in sorted(dirs.difference(denied)))
+    records.extend(("?", name) for name in denied)
+    records.extend(("!", name) for name in unreadable)
+    records.extend(contents.items())
+    records.extend(("~" + a, b) for a, b in aliases)
+    return [(key.encode(), value.encode()) for key, value in records]
+
+
 def projects():
     """A fake host in insertion order. Only the loader may choose the files."""
-    def host(main, files=None, *, roots=("root",), entry="entry", library="",
-             directories=(), unreadable=(), denied=(), options=(), aliases=()):
-        records = [(entry, library)] + [("@", root) for root in roots]
-        records.extend(("=" + key, value) for key, value in options)
-        contents = {entry + "/main.ldn": main, **(files or {})}
-        dirs = set(directories)
-        for path in [*contents, *unreadable, *denied, *directories]:
-            dirs.update(str(parent) for parent in Path(path).parents if str(parent) != ".")
-        records.extend(("+", name) for name in sorted(dirs.difference(denied)))
-        records.extend(("?", name) for name in denied)
-        records.extend(("!", name) for name in unreadable)
-        records.extend(contents.items())
-        records.extend(("~" + a, b) for a, b in aliases)
-        return [(key.encode(), value.encode()) for key, value in records]
+
 
     value = "public value: i32 = 42\n"
     use = "import lib\nanswer: i32 = lib.value\n"
@@ -1200,13 +1204,21 @@ def compare_projects(reference, programs, output):
           "nodes", nodes, "inactive", inactive, "reports", issues, digest.hexdigest())
 
 
-def compare_types(reference, programs, output):
+def compare_checks(reference, programs, output, *, bodies=False):
+    label = "expressions" if bodies else "types"
+    groups = expression_cases.cases(host) if bodies else type_cases.cases()
+    header64 = 65524 if bodies else 65526
+    bindings = expressions = calls = 0
     digest = hashlib.sha256()
     accepted = rejected = reports = differences = 0
-    for name, group in type_cases.cases():
+    names = set()
+    for name, group in groups:
+        if name in names:
+            raise ValueError(f"{label}: duplicate comparison group {name}")
+        names.add(name)
         answers = []
-        for width, header in ((64, 65526), (32, 65525)):
-            key = f"types-{name}-{width}"
+        for width, header in ((64, header64), (32, header64 - 1)):
+            key = f"{label}-{name}-{width}"
             data = header.to_bytes(2, "big") + frame(group)
             (output / f"{key}.in").write_bytes(data)
             expected = run([reference], output / f"{key}.ada", data)
@@ -1219,7 +1231,19 @@ def compare_types(reference, programs, output):
                 reports += issues
             else:
                 if len(lines) < 2:
-                    raise ValueError(f"{key}: no declarations")
+                    raise ValueError(f"{key}: no checked nodes")
+                if bodies:
+                    # Each binding starts with its declaration id, each
+                    # expression with a source and node id. Read to the
+                    # first expression using the Ada declaration count.
+                    count = int(lines[1])
+                    if len(lines) < count + 2:
+                        raise ValueError(f"{key}: incomplete binding table")
+                    bindings += count
+                    for line in lines[2 + count:]:
+                        _, _, kind, *_ = map(int, line.split())
+                        expressions += 1
+                        calls += kind in (33, 34)
                 accepted += 1
             for tag, command in programs.items():
                 path = output / f"{key}.{tag}"
@@ -1230,11 +1254,15 @@ def compare_types(reference, programs, output):
         differences += answers[0] != answers[1]
     if not accepted or not rejected or not differences:
         raise ValueError("need successful, refused and target-dependent type checks")
-    print("declarations", accepted, "accepted", rejected, "rejected", reports,
+    if bodies:
+        if not bindings or not expressions or not calls:
+            raise ValueError("incomplete expression comparison")
+        print(bindings, "bindings", expressions, "typed nodes", calls, "applications")
+    print("expressions" if bodies else "declarations", accepted, "accepted", rejected, "rejected", reports,
           "reports", differences, "target differences", digest.hexdigest(), flush=True)
 
 
-def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False):
+def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False):
     if vocabulary.REMOVED.read_text() != vocabulary.members():
         raise ValueError("stale removed members, run python3 compiler/landin/vocabulary.py")
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
@@ -1261,8 +1289,12 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                        check=True, timeout=120)
         programs[arch] = [binary] if arch == "x86_64" else ["qemu-aarch64", binary]
 
+    if not (resolution_only or projects_only or types_only):
+        compare_checks(reference, programs, output, bodies=True)
+    if expressions_only:
+        return
     if not (resolution_only or projects_only):
-        compare_types(reference, programs, output)
+        compare_checks(reference, programs, output)
     if types_only:
         return
     if not resolution_only:
@@ -1373,5 +1405,6 @@ if __name__ == "__main__":
     mode.add_argument("--projects-only", action="store_true")
     mode.add_argument("--semantics-only", action="store_true")
     mode.add_argument("--types-only", action="store_true")
+    mode.add_argument("--expressions-only", action="store_true")
     args = parser.parse_args()
-    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only)
+    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only)

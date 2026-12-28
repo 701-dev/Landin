@@ -2,7 +2,8 @@
 
 Ada still compiles every program. The separate Landin path selects
 modules, evaluates fixed conditions, resolves names, matches
-applications and checks declarations over the published syntax trees. Both selection and lookup use
+applications and checks declarations, expressions and reached routines
+over the published syntax trees. Both selection and lookup use
 the scanner's shared spelling table.
 
 ## Comparison boundaries
@@ -272,16 +273,19 @@ below follow the dependencies between operations in that body.
   [folding package](../../compiler/landin/landin-stages-show_constants.adb)
   to read back integer and Boolean values.
 
-This comparison starts after name resolution in one module, with
-explicit types. It covers declaration signatures, including return
-sources and concrete errors. It leaves expression inference and routine
-bodies, generic instances, evidence and flow to separate comparisons.
-A folded value alone cannot establish that the initializer has the
-required type. For example, the pass can compute a value for
-`a: u16 = u8(255) + 1` where Ada rejects the operand types. The pass
-covers float storage but does not evaluate floating-point constants.
-It does not check whether a binding can omit its initializer or a
-routine assigns its result.
+This comparison starts after name resolution in one module. It prints
+declarations, including signatures with return sources and concrete
+errors. It uses the same checker as the rooted comparison below. In a
+standalone module every routine is a root, so a failed local initializer
+also appears in the diagnostics. The rooted comparison additionally
+prints inferred locals, expression types and calls on success.
+
+Both comparisons check the initializer's type before folding it.
+For example, the value of `k` in `k: u32 = 1` fits in a `u64`, but
+`j: u64 = k` still gets L0301. A failure in a measurement can leave
+an initializer untyped. The scalar walk still checks its operands.
+In `measure-sibling` this finds the zero divisor beside the recursive
+array count.
 The small frames above supply one row per syntax node plus a sentinel.
 Neither the rows nor the numeric dump form a compiler interface.
 
@@ -294,7 +298,7 @@ with the following command. `--semantics-only` includes them too.
 python3 compiler/landin/compare.py --types-only "$refine" "$out/ada/reference" "$out/types"
 ```
 
-Each of 431 groups runs with Linux x86-64 and RV32 target facts.
+Each of 553 groups runs with Linux x86-64 and RV32 target facts.
 The host addresses the tables. Target byte counts, array lengths and
 alignment use `u64`. Placement checks a product before multiplying
 and checks padding against the remaining space before adding it.
@@ -376,19 +380,50 @@ The following results refer to the named probes in this comparison.
   In `overflow-read-count` the failed module initializers already
   account for both errors. Neither array use adds another.
 
-The comparison excludes the [out-of-range named count](../register/SR-5001.md)
-that leaves Ada without a layout. The Landin pass rejects that count
-at its use. The Ada probe cannot supply a normalized type for it.
+At `a9684bca1e22` the Ada checker accepted the array field in
+`k: u128 = 18446744073709551619` followed by a struct containing
+`f: [k]u8`. Asking for the offset of the next field then exited with
+status 70. The initializer fits its type. Both checkers now keep the
+wide intermediate until the use of `k` and report L0300 there. The
+`bound-intermediate` pair also checks a sum that exceeds 64 bits before
+a division brings it back into range. Only the wide initializer can
+evaluate that sum. In `inferred-bound-sum`, `m := k + 1` inherits
+the wide type. The count in `[m]u8` receives the same diagnostic as
+a direct use of `k`.
 
-The ordered refusals below cover the recorded groups. Extra probes
-found differences in secondary diagnostics on other rejected inputs.
-For example, after `a: d = d(200 + 100)` with `d` distinct from
-`u8`, the pass reports an extra L0300 on `u16(u8(a))`. It can miss
-a report when reading a failed distinct Boolean, or report a zero
-divisor after the dividend has already overflowed. When two records
-use an alias whose count measures one of them, the pass can name
-the alias with L0307 where Ada names the field with L0313. An earlier
-pointer to that alias can also change whether Ada reports L0305.
+An array type can precede both bindings. Each count walk records the
+first typed operand and whether an intermediate exceeded 64 bits.
+It waits for the entire initializer before testing that limit. This
+lets the right operand in `(18446744073709551615 + 1) - k` supply
+the width. Starting general inference during layout instead could
+give `k` a default width or try to settle a declaration twice when
+`j := lenof x` sized `x: [j]u8`. In `both-count-operands` the two
+names in `[j - k]u8` each exceed the count magnitude. Each gets
+L0300 at its own span.
+
+An array name cannot supply a count. In `count-cycle-named`, reading
+`x` in `j := x` must not demand the layout of `x: [j]u8` again. Both
+declaration orders give L0305 at the use of `j`. A named alias or
+record can have its own cycle diagnostic as well. In the
+`count-storage` groups, `j := 2` at module scope supplies a count.
+Inside a routine the same binding denotes runtime storage and gets
+L0305 at its use in `[j + 1]u8`. A literal zero divisor in a local count gets
+L0306 during layout and again when the routine checks operands. Only
+layout evaluates the divisor in `1 / (2 - 2)`.
+
+In `count-field-copy`, `j := v.a` copies an array field. The selection
+has no module declaration of its own. The copy is a valid initializer,
+so leaving its use as a count without a diagnostic let the compiler
+reach lowering with no length for `[j]u8`. Both checkers now give
+L0305 at `j` in the bound.
+
+Extra probes on the same base found 22 differences in secondary
+diagnostics on rejected inputs. The declaration cases now include the
+distinct sources. Copying a failed distinct value and reading its
+scalar need different checks. A failed dividend can suppress a zero
+divisor report. A field that measures its own record through an alias
+can get L0313 at the field instead of L0307 at the alias. The cases
+also vary whether a pointer has already forced the alias.
 
 At `e07bba98b` both repeatable Python translations and both Linux
 binaries (x86-64 and arm64 under QEMU) agreed byte for byte with Ada.
@@ -417,6 +452,78 @@ a folded value made Ada lowering load both limbs of a wide field as one
 scalar. Lowering now copies the complete pair along the source and
 destination paths. The [runtime case](../../compiler/tests/fixtures/runtime/wide-field-copy/main.ldn)
 copies nested signed and unsigned fields and returns 42.
+
+## Expression and routine checking
+
+Build the probe as above. The following command runs the
+[rooted programs](../../compiler/landin/expression_cases.py) alone.
+`--semantics-only` includes them and the earlier semantic comparisons.
+
+```sh
+python3 compiler/landin/compare.py --expressions-only "$refine" "$out/ada/reference" "$out/expressions"
+```
+
+Each request supplies files through the same fake host used for project
+selection. On success the probe prints a count and the declaration
+identity and type of each module and local binding. Each typed expression
+then gives its source, local node, syntax kind and normalized type.
+A call also gives the declaration bound to its head, or zero for a
+built-in type. On failure the comparison reads the ordered diagnostic
+codes and primary and related spans. Warnings on a successful check
+leave the type table visible.
+
+- The [expression pass](../../compiler/landin/checking/expressions.ldn)
+  can use a type on either side of an arithmetic operator before
+  committing a literal to a width. It follows forward declarations
+  during inference and distinguishes an inference cycle from a cycle
+  between explicitly typed module values.
+- [Calls](../../compiler/landin/checking/calls.ldn) use the resolved
+  head to distinguish labeled arguments from struct fields. A result
+  context can select the type of an anonymous struct or the length
+  of an array repetition. The [float reader](../../compiler/landin/checking/floats.ldn)
+  rounds decimal and hexadecimal literals at the chosen precision.
+  A conversion to an integer or Boolean can also require the rounded
+  sum, difference, product or quotient of literal operands. For example,
+  `bool(1.5 - 0.5)` succeeds and `bool(1.1 + 1.2)` gets L0300.
+- The [routine pass](../../compiler/landin/checking/routines.ldn)
+  checks assignments, conditions, value arms, loops, numeric ranges and
+  writes to named results. In an imported routine outside the roots,
+  `x: i32 = true` contributes the type of `x` without checking the
+  initializer. With `x := true + 1` inference needs the expression
+  and reports L0301. Calling the routine through a second imported
+  routine brings the body into the check.
+- Every active module binding needs a static image. Even when a public
+  `main` never reads `j`, the checker reports L0301 for `j: u8 = true`
+  and L0306 for `j := 1 / (2 - 2)`. The `unused-value` and
+  `unused-import` groups check both the entry module and an import.
+- In a routine, `x + 1` and `1 + x` with `x: [2]u8` both type the
+  literal as `u8` and produce a two-element array. Two arrays need
+  the same length and element type. Neither arrays nor records compare
+  directly. A module initializer cannot run the element operations.
+  It can copy an array field of a named value. In `n * x - x`
+  with `n: u8`, the product takes its shape from the right operand.
+  The checker rejects `x + zeroed` at `zeroed` and `u8(x)` at `x`.
+- With `v` a value of type `s`, `offsetof s.a` measures a field
+  and `offsetof v.a` gets L0304. This holds for qualified names in
+  an import too. In type position, `sizeof v.a` gets L0201. The
+  declaration probe reads the checked length in `lenof v.a + 1`
+  during the fold, so the addition sees the element count.
+
+At `a100b5554` the x86-64 host translation agreed with Ada on 420
+rooted groups at both widths. The 264 successful requests compared
+353 bindings, 909 typed expressions and 89 applications. The 576
+refusals compared 648 reports. Four groups changed with target width.
+The 553 declaration groups at both widths gave 229 successes, 877
+refusals and 1,302 reports. The SHA-256 digests in driver order were
+`6c80b9c64b2acad2ece62643ff1f31245baed603c4b3274a94676c26a4d20cc0`
+and `bbb95baf3ed1edd2a28ac28fc580b6ccac5ee4db55af87b2d3e1192d7b073e09`,
+respectively.
+
+This is a comparison over concrete programs. It does not establish
+coverage of every expression or statement. Text, patterns, calls with
+multiple results, generic instances, evidence, reference operations,
+error paths and full control-flow and origin analysis lie outside
+these cases. The shipped compiler still uses Ada.
 
 ## Bootstrapping the comparison
 

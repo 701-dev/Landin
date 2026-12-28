@@ -6317,6 +6317,108 @@ package body Landin.Tests.Checking_Suite is
          end;
       end;
 
+      for Narrow in Boolean loop
+         for Inferred in Boolean loop
+            declare
+               Work : Landin.Stages.Compilation := Landin.Stages.Create
+                 (if Narrow then Landin.Targets.RV32
+                  else Landin.Targets.Linux_X86_64);
+               Order : Landin.Stages.Pipeline;
+               Ran : Natural;
+               Src : constant Landin.Source.Source_Id :=
+                 Landin.Stages.Add_Source
+                   (Work, "wide-count.ldn",
+                    "k: u128 = 18446744073709551619" & LF
+                    & (if Inferred then "j := k + 1" & LF else "")
+                    & "q: type = struct" & LF
+                    & "    f: [" & (if Inferred then "j" else "k") & "]u8" & LF
+                    & "    g: u8" & LF
+                    & "end q" & LF
+                    & "n: usize = offsetof q.g" & LF);
+            begin
+               Append_Checking (Order);
+               Ran := Landin.Stages.Run (Order, Work);
+               declare
+                  Reports : constant Landin.Diagnostics.Diagnostic_List :=
+                    Landin.Stages.Report (Work);
+               begin
+                  Landin.Testing.Check
+                    (Item, Src /= Landin.Source.No_Source and then Ran = 4
+                      and then Landin.Diagnostics.Count (Reports) = 1
+                      and then Landin.Diagnostics.Code
+                        (Landin.Diagnostics.Get (Reports, 1)) = "L0300",
+                     "a valid wide initializer fails only at the count use");
+               end;
+            end;
+         end loop;
+
+         declare
+            Work : Landin.Stages.Compilation := Landin.Stages.Create
+              (if Narrow then Landin.Targets.RV32
+               else Landin.Targets.Linux_X86_64);
+            Order : Landin.Stages.Pipeline;
+            Ran : Natural;
+            Src : constant Landin.Source.Source_Id :=
+              Landin.Stages.Add_Source
+                (Work, "field-count.ldn",
+                 "s: type = struct a: [2]u8 end s" & LF
+                 & "v: s = zeroed" & LF & "j := v.a" & LF
+                 & "y: [j]u8 = zeroed" & LF);
+         begin
+            Append_Checking (Order);
+            Ran := Landin.Stages.Run (Order, Work);
+            declare
+               Reports : constant Landin.Diagnostics.Diagnostic_List :=
+                 Landin.Stages.Report (Work);
+            begin
+               Landin.Testing.Check
+                 (Item, Src /= Landin.Source.No_Source and then Ran = 4
+                   and then Landin.Diagnostics.Count (Reports) = 1
+                   and then Landin.Diagnostics.Code
+                     (Landin.Diagnostics.Get (Reports, 1)) = "L0305",
+                  "a field copy is an image but not a fixed count");
+            end;
+         end;
+
+         --  The count walk precedes the installation of later
+         --  declarations' types. Do not start general inference here.
+         for Cyclic in Boolean loop
+            declare
+               Work : Landin.Stages.Compilation := Landin.Stages.Create
+                 (if Narrow then Landin.Targets.RV32
+                  else Landin.Targets.Linux_X86_64);
+               Order : Landin.Stages.Pipeline;
+               Ran : Natural;
+               Src : constant Landin.Source.Source_Id :=
+                 Landin.Stages.Add_Source
+                   (Work, "forward-count.ldn",
+                    (if Cyclic then
+                       "j := lenof x" & LF & "x: [j]u8 = zeroed" & LF
+                     else
+                       "q: type = struct" & LF
+                       & "    f: [j]u8" & LF & "    g: u8" & LF & "end q" & LF
+                       & "j := k - k + 1" & LF
+                       & "k: u128 = 18446744073709551616" & LF
+                       & "n: usize = offsetof q.g" & LF));
+            begin
+               Append_Checking (Order);
+               Ran := Landin.Stages.Run (Order, Work);
+               declare
+                  Reports : constant Landin.Diagnostics.Diagnostic_List :=
+                    Landin.Stages.Report (Work);
+               begin
+                  Landin.Testing.Check
+                    (Item, Src /= Landin.Source.No_Source and then Ran = 4
+                      and then Landin.Diagnostics.Count (Reports) =
+                        (if Cyclic then 1 else 0)
+                      and then (not Cyclic or else Landin.Diagnostics.Code
+                        (Landin.Diagnostics.Get (Reports, 1)) = "L0305"),
+                     "a forward count respects declaration discovery");
+               end;
+            end;
+         end loop;
+      end loop;
+
       declare
          Work : Landin.Stages.Compilation :=
            Landin.Stages.Create (Landin.Targets.Linux_X86_64);

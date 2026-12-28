@@ -18,6 +18,12 @@ public callable: usize = 27
 
 public row: type = struct
     source: usize
+    typed: usize
+    reached: usize
+    initializer: usize
+    failed_operand: usize
+    inferring: usize
+    destination: usize
     identity: usize
     kind: usize
     owner: usize
@@ -43,6 +49,8 @@ public row: type = struct
     skip_right: usize
     recursive: usize
     counting: usize
+    count_kind: usize
+    past_narrow: usize
     active: usize
     visited: usize
     invalid: usize
@@ -107,6 +115,16 @@ report: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bo
         issue.related = w.rows[other].source
         issue.start = item.first
         issue.stop = item.limit
+    end if
+    --  The literal check and the image fold can both find the same
+    --  impossible operand. A cycle can legitimately have two reports.
+    if (code == 300 or code == 306) and (w.rows[key].visited <> 0 or w.rows[key].typed <> 0) then
+        mut prior: usize = 0
+        while prior < n do
+            seen: modules.issue = w.issues[prior]
+            return when seen.code == code and seen.source == issue.source and seen.first == issue.first and seen.limit == issue.limit
+            inc prior
+        end while
     end if
     --  A forward use may have forced a later declaration first.
     --  Keep equal sites stable while restoring source order.
@@ -201,12 +219,33 @@ start_layout: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         end if
     elsif k == syntax.k_array_type then
         try start_layout(w, child(w, key, 2))
+    elsif k == syntax.k_function_declaration or k == syntax.k_function_type or k == syntax.k_pointer_type or k == syntax.k_slice_type or k == syntax.k_parameter or k == syntax.k_named_return or k == syntax.k_return_list then
+        --  Even a signature or referent can demand an alias count
+        --  before the declaration walk reaches the measured record.
+        mut i: usize = 1
+        while i <= w.store.items[key - 1].slots do
+            if k <> syntax.k_function_declaration or i <> 3 then
+                part: usize = child(w, key, i)
+                if part <> 0 then
+                    index: usize = w.meanings[part - 1].bound
+                    if index == 0 or w.declarations[index - 1].sort <> 2 then
+                        try start_layout(w, part)
+                    else
+                        alias: usize = declared(w, index)
+                        if w.store.items[child(w, alias, 1) - 1].kind == syntax.k_array_type then
+                            try start_layout(w, alias)
+                        end if
+                    end if
+                end if
+            end if
+            inc i
+        end while
     elsif k == syntax.k_binding then
         try start_layout(w, child(w, key, 1))
     end if
 end start_layout
 
-public check: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
+declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
     fail syntax.no_room when lenof w.count == 0 or lenof w.rows == 0
     w.count[0] = 0
     mut blank: row = zeroed
@@ -239,24 +278,22 @@ public check: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
         d: resolution.declaration = w.declarations[index - 1]
         if d.sort <= 4 then
             key: usize = declared(w, index)
-            id: usize = try describe(w, key)
-            if id <> 0 then
-                try measure(w, id, key, 0)
+            if d.sort == 4 then
+                init: usize = child(w, key, 2)
+                if init <> 0 then
+                    mut image: row = w.rows[init]
+                    image.initializer = 1
+                    w.rows[init] = image
+                end if
+            end if
+            if d.sort <> 4 or child(w, key, 1) <> 0 then
+                id: usize = try describe(w, key)
+                if id <> 0 then
+                    try measure(w, id, key, 0)
+                end if
             end if
         end if
         inc index
     end while
     try check_callbacks(w, files)
-    index = 1
-    while index <= lenof w.declarations do
-        if w.declarations[index - 1].sort == 4 then
-            binding: usize = declared(w, index)
-            kind: usize = base_kind(w, w.rows[binding].identity)
-            if (kind >= 6 and kind <= 17) or kind == 20 then
-                _ = try constant_value(w, binding)
-            end if
-        end if
-        inc index
-    end while
-    try check_cycles(w)
-end check
+end declarations

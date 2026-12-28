@@ -981,7 +981,9 @@ put back when a rename fails, `--check`
   field. A
   module binding of function type may be written on one line,
   `chosen: () -> (v: i32) = seven`, and an immutable module integer sizes an
-  array, `[path_max]u8` (D438). An array length, in a routine body too,
+  array, `[path_max]u8` (D438). If an integer fits its wide binding
+  but exceeds the 64-bit count magnitude, L0300 points to the name
+  in the array type. An array length, in a routine body too,
   reads an integer compiler fact and `sizeof` or `alignof` of a built-in
   scalar at the selected target's value: `[sizeof usize]u8` is `[4]u8` on
   a 32-bit target and `[8]u8` on a 64-bit one (D1321, D1340). A type

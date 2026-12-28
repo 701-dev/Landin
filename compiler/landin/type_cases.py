@@ -9,6 +9,85 @@ NEGATIVE = ("type-alias-cycle", "nominal-struct-recursive-layout",
             "module-scalar-fold-overflow", "fixed-array-bound-invalid", "c-packed-aligned-part")
 
 
+def count_cases():
+    """Compare the same array declarations with and without a rooted body."""
+    for name, binding in (("named", "j := x"), ("plus", "j := x + 1"),
+                          ("written", "j: usize = x")):
+        array = "x: [j]u8 = zeroed"
+        yield "count-cycle-" + name, f"{binding}\n{array}\n"
+        yield "count-back-" + name, f"{array}\n{binding}\n"
+
+    yield "count-cycle-pointer", "j := x\nx: ptr [j]u8 = zeroed\n"
+    for name, declaration in (("alias", "t: type = [j]u8"),
+                              ("field", "t: type = struct a: [j]u8 end t")):
+        bindings = "j := x\nx: t = zeroed"
+        yield "count-cycle-" + name, f"{declaration}\n{bindings}\n"
+        yield "count-back-" + name, f"{bindings}\n{declaration}\n"
+    yield "count-whole-sum", "j: usize = x + 1\nx: [2]u8 = zeroed\ny: [j]u8 = zeroed\n"
+    yield "count-whole-array", "j: usize = x\nx: [2]u8 = zeroed\ny: [j]u8 = zeroed\n"
+
+    record = "s: type = struct a: [2]u8 end s\nv: s = zeroed\n"
+    yield "count-field-copy", record + "j := v.a\ny: [j]u8 = zeroed\n"
+    yield "count-field-scalar", record + "j: usize = v.a\ny: [j]u8 = zeroed\n"
+    yield "count-field-direct", record + "y: [v.a]u8 = zeroed\n"
+
+    for name, prefix, local in (
+        ("module", "j := 2\n", ""), ("inferred", "", "j := 2"),
+        ("typed", "", "j: usize = 2"), ("mutable", "", "mut j: usize = 2"),
+    ):
+        yield "count-storage-" + name, prefix + f"f: () -> none = {local} mut x: [j + 1]u8 end f\n"
+
+    wide = "k: u128 = 18446744073709551616\n"
+    for name, prefix, count in (
+        ("plain", "", "2"), ("negative", "m: i32 = -1\n", "m"),
+        ("wide", wide, "k"), ("inferred", wide + "j := k + 1\n", "j"),
+        ("product", "", "5000000000 * 5000000000"),
+        ("literal", "", "1 / 0"), ("computed", "", "1 / (2 - 2)"),
+    ):
+        yield "local-count-" + name, prefix + f"f: () -> none = mut x: [{count}]u8 end f\n"
+
+
+def aggregate_cases():
+    record = """q: type = struct n: usize end q
+s: type = struct
+    a: [2]u8
+    n: usize
+    b: q
+end s
+v: s = zeroed
+"""
+    for name, binding in (
+        ("addition", "j: usize = v.n + 1"), ("negation", "j := -v.n"),
+        ("chain", "j := v.b.n"), ("conversion", "j := usize(v.n)"),
+        ("record", "j: q = v.b"), ("inferred", "j := v.b"),
+        ("array", "j := v.a"), ("length", "j: usize = lenof v.a"),
+        ("length-add", "j: usize = lenof v.a + 1"),
+        ("length-pair", "j := lenof v.a + lenof v.a"),
+        ("length-scalar", "j := lenof v.n"), ("length-record", "j := lenof v.b"),
+        ("offset-value", "j: usize = offsetof v.n"), ("offset-copy", "j := offsetof v.a"),
+        ("offset-missing", "j := offsetof s.unknown"), ("offset-past", "j := offsetof s.n.a"),
+        ("type-path", "j: v.n = 1"), ("size-path", "j := sizeof v.a"),
+        ("convert-array", "j := u8(v.a)"), ("index-add", "j: usize = v.a[0] + 1"),
+        ("compare-fields", "j: bool = v.a == v.a"), ("mix", "j: usize = v.n + v.a"),
+        ("index", "j: usize = v.a[0]"), ("scalar", "j: u8 = v"),
+        ("compare", "j: bool = v == v"), ("compare-inferred", "j := v <> v"),
+        ("arithmetic", "j: usize = v.a + 1"), ("pointer", "p: ptr s = zeroed\nj: usize = p.n"),
+        ("two", "j := v.n + v.n"), ("count", "j := v.n + 1\ny: [j]u8 = zeroed"),
+    ):
+        yield "module-field-" + name, record + binding + "\n"
+    for name, binding in (
+        ("typed", "j: [2]u8 = x + 1"), ("inferred", "j := x + 1"),
+        ("negated", "j := -x"), ("overflow", "j: u8 = x + 300"),
+        ("pointer", "j: ptr u8 = x + 1"), ("logical", "j: usize = x and x"),
+        ("length-index", "j := lenof x[0]"), ("offset", "j := offsetof x.a"),
+        ("convert", "j := u8(x)"), ("convert-add", "j := u8(x + 1)"),
+        ("zeroed", "j := x + zeroed"), ("zeroed-written", "j: [2]u8 = x + zeroed"),
+        ("index-invalid", "j: usize = x[true]"), ("index-past", "j: usize = x[5]"),
+        ("equal", "j: bool = x == x"), ("order", "j := x < x"),
+    ):
+        yield "module-array-" + name, f"x: [2]u8 = zeroed\n{binding}\n"
+
+
 def cases():
     for name in NEGATIVE:
         source = Path("compiler/tests/fixtures/negative") / name / "program.ldn"
@@ -290,6 +369,15 @@ cb: type = extern(c) (v: s) -> (r: s)
     yield "array-signature", group(prefix + "cb: type = (x: [4]u16, y: ptr [2]s) -> (r: [3]s)")
     yield "fold-conversions", group("a: u8 = u8(255 + 1) + u8(255 + 2)")
     yield "literal-before-fold", group("a: u8 = u8(255 + 1) + u8(256)")
+    for kind, value in (("u32", "1"), ("u128", "18446744073709551616")):
+        for name, expr in (("named", "k"), ("quotient", "k / 2")):
+            yield f"bound-carrier-{kind}-{name}", group(
+                f"k: {kind} = {value}\nj: u64 = {expr}\nq: type = [j]u8")
+    yield "measure-both", group("a: usize = sizeof [1 / 0]s + sizeof [2 % 0]u8\n"
+                                "s: type = struct\n    x: [true]u8\nend s")
+    yield "measure-sibling", group("a: usize = sizeof [a]u8 + 1 / 0")
+    yield "measure-short", group("a: bool = false and (sizeof [1 / 0]u8 > 0)")
+    yield "recursive-count-measurement", group("a: u8 = sizeof [a]u8")
     yield "conversion-binding", group("a: u8 = u16(255)")
     yield "distinct-bound", group("d: type = distinct usize\nk: d = d(3)\nt: type = [k]u8")
     yield "wide-bound", group("k: u128 = 4\nt: type = [k]u8\nn: usize = sizeof t")
@@ -577,3 +665,200 @@ end r
     yield "extent-alias", group("t: type = (p: [sizeof u]u8) -> none\nu: type = [65536][65536]u8")
     yield "extent-invalid", group("t: type = ptr [18446744073709551616]u8")
     yield "extent-negative", group("t: type = ptr [0 - 1]u8")
+
+    for name, source in count_cases():
+        yield name, group(source)
+    for name, source in aggregate_cases():
+        yield name, group(source)
+    yield "local-inferred-divisor", group("f: () -> none = x := 1 / 0 end f")
+    yield "result-distinct-cycle", group("f: () -> (r: t) = end f\nt: type = distinct t")
+    yield "local-measured-divisor", group("f: () -> none = x := sizeof [1 / 0]u8 end f")
+    yield "routine-offset", group("f: () -> none = end f\nj: usize = offsetof f.a")
+    yield "routine-as-type", group("f: () -> none = end f\nj: f = 2")
+    yield "local-written-divisor", group("f: () -> none = mut x: u8 = 1 / 0 end f")
+    yield "result-and-body", group("f: () -> (r: [1 / 0]u8) = x := 1 / 0 end f")
+
+    # A module initializer can be wider than a count. Keep the range
+    # diagnostic at the use, even when later queries demand the layout.
+    for name, value in (("last", "18446744073709551615"),
+                        ("next", "18446744073709551616"),
+                        ("computed", "18446744073709551615 + 1")):
+        yield "bound-direct-" + name, group(f"t: type = ptr [{value}]u8")
+        yield "bound-named-" + name, group(f"k: u128 = {value}\nt: type = ptr [k]u8")
+        yield "bound-record-" + name, group(f"""
+k: u128 = {value}
+q: type = struct
+    f: [k]u8
+    g: u8
+end q
+n: usize = offsetof q.g
+""")
+    for kind in ("u64", "u128"):
+        yield "bound-intermediate-" + kind, group(f"""
+k: {kind} = (18446744073709551615 + 1) / 2
+q: type = struct
+    f: [k]u8
+    g: u8
+end q
+n: usize = offsetof q.g
+""")
+    yield "reader-ov26", group("""
+a: u64 = 18446744073709551615 + 1
+c: u64 = a / 0
+""")
+    yield "reader-di7", group("""
+d: type = distinct i8
+a: d = d(-3402823669209384634633746074317682114550)
+c: d = a
+e: i8 = i8(c)
+""")
+    yield "reader-di13", group("""
+d: type = distinct bool
+a: d = d(18446744073709551615 + 1 > 0)
+c: d = a
+e: bool = bool(c)
+""")
+    yield "reader-di16", group("""
+d: type = distinct u8
+e: type = distinct u16
+a: d = d(200 + 100)
+c: e = e(u16(u8(a)))
+""")
+    yield "reader-ct9", group("""
+a: u128 = 18446744073709551616
+v: [a - 18446744073709551615]u8
+""")
+    yield "reader-ct10", group("""
+a: u128 = 18446744073709551616
+b: u64 = 3
+v: [b]u8
+w: [a / a]u8
+""")
+    yield "reader-ct21", group("""
+a: i128 = 170141183460469231731687303715884105727
+v: [a + 1]u8
+w: [a - a + 1]u8
+""")
+    yield "reader-ct22", group("""
+a: u128 = 340282366920938463463374607431768211455
+v: [a + 1]u8
+""")
+    yield "reader-pe1", group("""
+f: (p: t) -> none =
+end f
+s: type = struct
+    x: t
+end s
+t: type = [sizeof s]u8
+""")
+    yield "reader-pq2", group("""
+s: type = struct
+    x: t
+end s
+t: type = [sizeof s + sizeof w]u8
+w: type = struct
+    y: t
+end w
+""")
+    yield "reader-pq3", group("""
+s: type = struct
+    x: t
+end s
+w: type = struct
+    y: t
+end w
+t: type = [sizeof s + sizeof w]u8
+""")
+    yield "reader-pq4", group("""
+w: type = struct
+    y: t
+end w
+t: type = [sizeof s + sizeof w]u8
+s: type = struct
+    x: t
+end s
+""")
+    yield "reader-pq5", group("""
+w: type = struct
+    y: t
+end w
+s: type = struct
+    x: t
+end s
+t: type = [sizeof s + sizeof w]u8
+""")
+    yield "reader-pz4", group("""
+r: type = struct
+    a: t
+    b: s
+end r
+t: type = [sizeof s]u8
+s: type = struct
+    x: t
+end s
+""")
+    yield "reader-pz5", group("""
+r: type = struct
+    a: t
+    b: s
+end r
+s: type = struct
+    x: t
+end s
+t: type = [sizeof s]u8
+""")
+    yield "reader-dn0", group("""
+d: type = distinct u8
+a: d = d(200 + 100)
+c: u16 = u16(u8(a))
+""")
+    yield "reader-dn3", group("""
+d: type = distinct u8
+e: type = distinct u16
+a: d = d(200 + 100)
+b: u8 = u8(a)
+c: e = e(u16(b))
+""")
+    yield "reader-dn11", group("""
+d: type = distinct bool
+a: d = d(18446744073709551615 + 1 > 0)
+e: bool = bool(a)
+""")
+    yield "reader-dn14", group("""
+a: u64 = 18446744073709551615 + 1
+c: u64 = a % 0
+""")
+    yield "reader-mo3", group("""
+u: type = ptr t
+s: type = struct
+    x: t
+end s
+t: type = [sizeof s]u8
+""")
+    yield "reader-mo5", group("""
+r: type = struct
+    a: ptr t
+end r
+s: type = struct
+    x: t
+end s
+t: type = [sizeof s]u8
+""")
+    yield "reader-mo6", group("""
+r: type = struct
+    a: t
+end r
+s: type = struct
+    x: t
+end s
+t: type = [sizeof s]u8
+""")
+    yield "reader-mo7", group("""
+r: type = struct
+    a: t
+end r
+t: type = [sizeof s]u8
+s: type = struct
+    x: t
+end s
+""")
