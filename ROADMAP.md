@@ -5619,7 +5619,7 @@ emission. Ada still runs the production pipeline.
 
 ### R37.310 — Distinct scalar transport and general rewriting
 
-Status: planned
+Status: active
 Depends on: R37.31
 
 Port general IR compaction and insertion, then the pipeline's first
