@@ -330,7 +330,7 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             try report(w, 301, right, left, false, false)
             return
         end if
-        if distinct_part(w, first) <> 0 or distinct_part(w, second) <> 0 then
+        if first <> 0 and second <> 0 and (distinct_part(w, first) <> 0 or distinct_part(w, second) <> 0) then
             if first <> second then
                 try report_types(w, 301, right, left, false, false, second, first)
                 return

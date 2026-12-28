@@ -150,7 +150,9 @@ hold: (w: table, held: usize, refs: usize, site: usize) -> (set: usize) ! syntax
     mut i: usize = refs
     while i > 1 do
         f: fact = w.facts[i]
-        if f.tag == loan_ref then
+        --  A transient call result already captured the slice
+        --  descriptor. A later argument may replace the original.
+        if f.tag == loan_ref and (f.site == 0 or f.place <> 0) then
             set = try push_fact(w, set, loan_ref, 0, f.source, site)
         end if
         i = f.next

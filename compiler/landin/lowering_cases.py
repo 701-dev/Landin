@@ -96,6 +96,7 @@ def cases():
         negative/defer-read-not-assigned-on-return
         negative/generic-routine-repeated-deduction-conflict
         negative/erased-typed-call-unhandled
+        negative/generic-pointer-result-live-view
         negative/array-return-unassigned
     """.split():
         directory = Path("compiler/tests/fixtures") / name
