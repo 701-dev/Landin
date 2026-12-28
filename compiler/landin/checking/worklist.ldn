@@ -205,7 +205,11 @@ resume_arm: (w: table, s: selection) -> none ! syntax.no_room | unsupported =
                 try statement(w, tail)
             end if
         else
-            _ = try expression(w, tail, w.rows[s.site].typed, s.site)
+            mut expected: usize = w.rows[s.site].typed
+            if w.rows[s.site].recovery_type <> 0 then
+                expected = w.rows[s.site].recovery_type
+            end if
+            _ = try expression(w, tail, expected, s.site)
         end if
     end if
     try exchange(w, s.caller)

@@ -56,9 +56,12 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         end if
         if param <> 0 then
             p: syntax.node = node(w, param)
-            t: row = w.rows[w.rows[part].typed]
-            if t.kind == fixed_array and w.rows[w.rows[param].identity].kind == slice then
-                e.value = try backing(w, part, e.value)
+            if w.rows[part].lent <> 0 then
+                if w.store.items[part - 1].kind == syntax.k_array_literal then
+                    e.value = try push_fact(w, e.value, frame_ref, 0, part, 0)
+                else
+                    e.value = try backing(w, part, e.value)
+                end if
             end if
             if p.convention == 1 and writable_place(w, part) == 0 and e.quiet == 0 then
                 root: usize = place_root(w, part)
@@ -124,7 +127,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             e.state = try lock_place(w, e, f.place, key, false)
             root: usize = place_root(w, f.place)
             if root <> 0 and w.rows[w.rows[f.place].typed].empty <> 0 then
-                e.state = try push_fact(w, e.state, external_ref, root, 0, f.place)
+                e.state = try push_fact(w, e.state, exposed_ref, root, 0, f.place)
             end if
         end if
         if p.slots > 1 then
@@ -175,7 +178,12 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         arm: usize = w.store.trees[w.rows[key].source - 1].start + item.recovery
         body: usize = child(w, arm, 1)
         if body <> 0 then
-            e = try join_edges(w, e, try flow_block(w, e, body))
+            recovered: edge = try flow_block(w, e, body)
+            if w.rows[key].diverges <> 0 then
+                e = recovered
+            else
+                e = try join_edges(w, e, recovered)
+            end if
         end if
     end if
 end flow_call
@@ -201,7 +209,7 @@ call_origins: (w: table, ret: usize, ordered: usize, state: usize) -> (result: u
                 if place_root(w, f.place) == 0 then
                     refs = try push_fact(w, refs, loan_ref, 0, loan_path(w, f.place), 0)
                 end if
-            elsif w.rows[w.rows[f.place].typed].kind == nominal then
+            elsif w.rows[w.rows[f.place].typed].kind == nominal or w.rows[w.rows[f.place].typed].kind == slice then
                 refs = try push_fact(w, refs, loan_ref, 0, f.place, 0)
             end if
             result = try merge_facts(w, result, refs)

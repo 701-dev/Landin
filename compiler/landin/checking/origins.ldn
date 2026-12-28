@@ -44,7 +44,7 @@ backing: (w: table, part: usize, refs: usize) -> (set: usize) ! syntax.no_room =
         return
     end if
     mut tag: usize = frame_ref
-    if module_place(w, root) then
+    if module_place(w, root) and w.store.items[root - 1].thread == 0 then
         tag = external_ref
     elsif w.store.items[root - 1].kind == syntax.k_parameter and w.store.items[root - 1].convention == 1 then
         tag = formal_ref
@@ -142,7 +142,11 @@ retention: (w: table, e: edge, refs: usize, dest: usize, site: usize) -> none ! 
             end if
         end if
         if bad then
-            try report(w, 314, site, f.source, false, false)
+            mut cause: usize = f.source
+            if module_place(w, cause) then
+                cause = dest
+            end if
+            try report(w, 314, site, cause, false, false)
             return
         end if
         i = f.next
@@ -196,10 +200,20 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
         f: fact = w.facts[i]
         if f.place == result then
             known = known or (f.tag >= frame_ref and f.tag <= external_ref)
+            known = known or f.tag == exposed_ref
             absent = absent or f.tag == absent_ref
             raw = raw or f.tag == raw_ref
             if f.tag == frame_ref then
-                try report(w, 314, f.site, f.source, false, false)
+                mut at: usize = f.site
+                mut cause: usize = f.source
+                if w.store.items[cause - 1].kind == syntax.k_array_literal then
+                    cause = result
+                end if
+                body: usize = child(w, routine, 3)
+                if w.store.items[body - 1].kind == syntax.k_block and child(w, body, 1) == at then
+                    at = routine
+                end if
+                try report(w, 314, at, cause, false, false)
                 return
             elsif f.tag == external_ref then
                 independent = true

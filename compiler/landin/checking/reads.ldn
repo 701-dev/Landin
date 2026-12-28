@@ -30,9 +30,18 @@ end initialized
 consumed: (w: table, state: usize, part: usize) -> (site: usize) =
     mut i: usize = state
     site = 0
+    --  Reading an unknown index may select any consumed element.
+    mut path: usize = part
+    mut p: usize = part
+    while path_parent(w, p) <> 0 do
+        if w.store.items[p - 1].kind == syntax.k_element_index and w.store.items[child(w, p, 2) - 1].kind <> syntax.k_integer_literal then
+            path = path_parent(w, p)
+        end if
+        p = path_parent(w, p)
+    end while
     while i > 1 do
         f: fact = w.facts[i]
-        if f.tag == spent and overlaps(w, f.place, part) then
+        if f.tag == spent and overlaps(w, f.place, path) then
             site = f.site
             return
         end if

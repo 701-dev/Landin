@@ -286,6 +286,9 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         id = try synthesise(w, key, want, owner, parameter)
         r = w.rows[key]
         r.typed = id
+        if w.store.items[key - 1].recovery <> 0 and w.rows[want].empty <> 0 then
+            r.recovery_type = want
+        end if
         w.rows[key] = r
     end if
     k: usize = w.store.items[key - 1].kind
@@ -301,6 +304,9 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     elsif w.rows[id].kind == atoms and w.rows[want].kind == atoms and subset(w, id, want) then
         return
     elsif parameter and w.rows[id].kind == fixed_array and w.rows[want].kind == slice then
+        --  Retain the closed parameter's shape for the later flow pass.
+        r.lent = 1
+        w.rows[key] = r
         if not agrees(w, w.rows[id].element, w.rows[want].element) or (w.rows[want].writable <> 0 and writable_place(w, key) == 0) then
             try report(w, 301, key, owner, false, false)
             id = 0
@@ -434,6 +440,10 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         mut r: row = w.rows[key]
         r.kind = pointer
         r.element = try expression(w, part, 0, key)
+        if w.store.items[part - 1].kind == syntax.k_element_index and w.rows[w.rows[child(w, part, 1)].typed].view <> 0 then
+            try report(w, 337, part, key, false, false)
+            return
+        end if
         r.writable = writable_place(w, part)
         w.rows[key] = r
         id = key

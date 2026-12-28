@@ -4,67 +4,151 @@ from pathlib import Path
 
 def cases(host):
     for name in """
-        assigned-on-one-path-only named-return-not-assigned multiple-return-unassigned
-        compound-assignment-unassigned increment-unassigned-local-array-element
-        array-argument-unassigned array-return-unassigned struct-argument-unassigned
-        struct-return-unassigned local-array-copy-from-unassigned
-        local-array-initializer-from-unassigned local-array-copy-not-assigned-on-every-path
-        local-array-element-not-assigned-on-every-path struct-field-not-assigned-on-every-path
-        nested-struct-scalar-field-unassigned deep-nested-leaf-unassigned
-        defer-read-not-assigned-on-return undo-read-not-assigned-on-failure
-        r480-recovery-assignment control-expression-early-return-needs-result
-        frame-origin-return frame-origin-through-assigned-copy frame-origin-under-from
-        frame-origin-loop-carried frame-origin-loop-carried-three-steps
-        borrowed-source-inout borrow-read-above-inout-in-loop borrow-read-after-inout-loop
-        borrow-survives-untaken-replacement r480-recovery-retains-borrow
-        escaping-argument-frame-origin escaping-argument-in-defer
-        escaping-argument-in-if-condition escaping-argument-in-while-condition
-        escaping-argument-in-nested-argument inout-same-place-twice
-        inout-pointer-is-exact inout-slice-is-exact inout-pointer-forwarded-is-exact
-        sink-through-dereference sink-computed-index-names-the-local-copy
-        sink-in-zero-or-more-loop sink-repeated-by-while sink-past-continue
-        sunk-inout-not-restored sunk-inout-field-in-loop r491-sunk-inout-exit-edges
-        aggregate-call-result-not-assigned-on-every-path deep-nested-child-copy-unassigned
-        function-field-unassigned function-result-unassigned local-struct-inferred-source-unassigned
-        local-struct-initializer-source-unassigned nested-storage-argument-unassigned
+        a-refused-write-still-assigns aggregate-call-result-missing-at-early-exit
+        aggregate-call-result-not-assigned-on-every-path
+        an-inout-argument-is-locked-whether-written-or-not any-frame-origin-escape
+        any-inferred-result-frame-escape array-argument-unassigned array-field-inout-beside-its-view
+        array-literal-assignment-reads-incoming-state array-literal-lent-escapes
+        array-mixed-repetition-assignment-reads-incoming-state array-reference-frame-return
+        array-reference-zeroed array-repetition-reads-incoming-state array-return-unassigned
+        array-value-not-enabled assigned-on-one-path-only assignment-to-a-parameter
+        assignment-to-an-immutable-binding borrow-read-above-inout-in-loop
+        borrow-read-after-inout-loop borrow-read-through-view-address
+        borrow-survives-untaken-replacement borrowed-source-inout caller-parameter-extra-field
+        caller-parameter-field-order caller-parameter-field-width caller-parameter-needs-site
+        caller-parameter-of-its-own-record caller-parameter-read-only compound-assignment-immutable
+        compound-assignment-unassigned condition-is-not-believed
+        control-expression-branch-type-mismatch control-expression-early-return-needs-result
+        control-expression-fallthrough-does-not-borrow-returned-facts
+        control-expression-fallthrough-without-value control-expression-function-signature-mismatch
+        deep-nested-child-copy-unassigned deep-nested-leaf-unassigned
+        defer-read-not-assigned-on-return derived-address-escaping derived-address-live-view
+        derived-address-local-array derived-address-local-descriptor derived-address-local-slice
+        derived-address-value-array derived-address-wrong-from derived-array-slice-by-value
+        derived-array-slice-local derived-array-slice-local-field derived-array-slice-wrong-from
+        destructured-local-escape erased-writable-view-under-from escaping-argument-frame-origin
+        escaping-argument-in-defer escaping-argument-in-if-condition
+        escaping-argument-in-nested-argument escaping-argument-in-while-condition
+        escaping-frame-reference escaping-inout-is-spelled-for-an-inout-part
+        escaping-into-function-value escaping-into-later-local
+        escaping-into-node-declared-after-the-list escaping-into-target escaping-into-third-place
+        for-any-element-read-only for-array-element-read-only for-collection-element-read-only
+        frame-origin-loop-carried frame-origin-loop-carried-three-steps frame-origin-return
+        frame-origin-through-assigned-copy frame-origin-under-from function-field-unassigned
+        function-result-unassigned function-type-parameter-name-duplicate
+        function-type-return-name-duplicate generic-any-carrier-frame-escape
+        generic-explicit-reference-frame generic-from-pointer-handle-beside-inout
+        generic-literal-lent-escapes generic-pointer-result-live-view
+        generic-reference-carrier-live-view generic-reference-result-escaping
+        generic-reference-result-frame generic-reference-result-immutable
+        generic-reference-result-wrong-from generic-scalar-result-escaping
+        generic-slice-field-wrong-from immutable-array-copy immutable-array-element
+        immutable-array-inout-reports-once immutable-array-mixed-repetition-assignment
+        immutable-scalar-zeroed-assignment immutable-struct-array-field-copy
+        immutable-struct-array-field-literal immutable-struct-array-field-repetition
+        immutable-struct-array-field-whole-copy immutable-struct-array-field-zeroed
+        immutable-struct-construction-assignment immutable-struct-field
+        immutable-struct-literal-assignment immutable-struct-zeroed-assignment
+        increment-unassigned-local-array-element inferred-array-repetition-reads-incoming-state
+        inout-field-beside-a-view-of-its-binding inout-mut-slice-parameter-drops-inout
+        inout-pointer-field-is-exact inout-pointer-forwarded-is-exact inout-pointer-is-exact
+        inout-pointer-through-function-value-is-exact inout-same-place-twice inout-slice-is-exact
+        line-leading-minus-continues-the-value local-array-computed-read-not-whole-assigned
+        local-array-computed-write-establishes-no-fact local-array-copy-from-unassigned
+        local-array-copy-not-assigned-on-every-path local-array-element-not-assigned
+        local-array-element-not-assigned-on-every-path local-array-initializer-from-unassigned
+        local-shadowing-a-named-return-is-reported-there local-struct-inferred-not-on-every-path
+        local-struct-inferred-source-unassigned local-struct-initializer-not-on-every-path
+        local-struct-initializer-source-unassigned loop-exit-skips-assignment
+        multiple-return-unassigned named-return-not-assigned nested-storage-argument-unassigned
         nested-struct-argument-unassigned nested-struct-array-copy-unassigned
         nested-struct-array-element-unassigned nested-struct-child-copy-unassigned
         nested-struct-child-inference-unassigned nested-struct-child-initializer-unassigned
-        r491-generic-array-field-unassigned struct-array-field-copy-source-unassigned
-        struct-array-field-element-not-assigned-on-every-path struct-array-field-initializer-source-unassigned
-        struct-array-field-local-computed-unassigned struct-array-field-local-unassigned-scalar
-        struct-array-field-whole-copy-source-unassigned struct-array-field-whole-self-copy-unassigned
-        struct-literal-array-field-source-unassigned trapping-arm-unassigned-return
-        derived-address-live-view derived-address-wrong-from derived-array-slice-wrong-from
-        escaping-into-target escaping-into-function-value escaping-into-later-local
-        escaping-into-third-place escaping-frame-reference escaping-inout-is-spelled-for-an-inout-part
-        generic-reference-result-frame generic-reference-result-wrong-from
-        generic-explicit-reference-frame generic-slice-field-wrong-from
-        generic-from-pointer-handle-beside-inout returned-reference-missing-from
-        static-origin-writable-from written-type-origin-escape written-type-wrong-from
-        r490-distinct-origin array-reference-zeroed reference-expression-body-permission
-        r440-optional-origin-frame-join r440-optional-origin-missing-from
-        r440-optional-origin-wrong-parameter r440-optional-origin-loop-frame
-        r440-optional-origin-static-present r440-optional-origin-aliased-write
-        r440-optional-origin-inout-write r440-optional-origin-module-write
-        r491-sink-entry-overlap r491-sink-slice-storage
-        control-expression-fallthrough-does-not-borrow-returned-facts
-        control-expression-fallthrough-without-value control-expression-branch-type-mismatch
-        control-expression-function-signature-mismatch r450-expression-body-unassigned-result
-        borrow-read-through-view-address inout-field-beside-a-view-of-its-binding
-        an-inout-argument-is-locked-whether-written-or-not
-        inout-pointer-field-is-exact inout-pointer-through-function-value-is-exact
-        local-shadowing-a-named-return-is-reported-there destructured-local-escape
+        nested-struct-scalar-field-unassigned noreturn-failure-escape
+        packed-field-of-a-read-only-place r440-optional-origin-aliased-write
+        r440-optional-origin-frame-join r440-optional-origin-inout-write
+        r440-optional-origin-loop-frame r440-optional-origin-missing-from
+        r440-optional-origin-module-write r440-optional-origin-recovery-source
+        r440-optional-origin-static-present r440-optional-origin-wrong-parameter
+        r440-origin-deferred-address-index r440-origin-deferred-pointer-conversion
+        r440-origin-deferred-slice-bound r440-origin-elsif-false-mutation
+        r440-origin-guarded-break-cleanup r440-origin-guarded-break-value
+        r440-origin-guarded-continue-cleanup r440-origin-guarded-fail-cleanup
+        r440-origin-guarded-fail-value r440-origin-guarded-return-cleanup
+        r440-origin-if-false-mutation r440-origin-pointer-conversion-escaping-call
+        r440-origin-short-circuit-empty-proof r440-origin-while-complete-mutation
+        r440-origin-while-false-mutation r450-expression-body-unassigned-result
+        r450-review-frontend-uninitialized-arithmetic r470-scalar-reference-controls
+        r480-callback-frame-escape r480-helper-frame-retention r480-recovery-assignment
+        r480-recovery-exposed-storage r480-recovery-retains-borrow r490-distinct-origin
+        r490-fill-frame-escape r490-fill-unassigned r490-inferred-recovery-immutable
+        r491-consumed-subplace-reads r491-function-final-value-refusals
+        r491-generic-array-field-unassigned r491-sink-entry-overlap r491-sink-slice-storage
+        r491-sunk-inout-exit-edges r491-writable-return-hidden-storage r630-frame-dma
+        r720-labelled-block-borrow-after-break r720-labelled-block-break-origin
+        r720-labelled-block-partial-assignment range-selection-is-not-a-place
+        read-before-it-is-assigned readonly-slice-write reference-expression-body-permission
+        reference-traversal-value-live-view returned-reference-missing-from
+        scalar-selection-derived-origins scalar-selection-operand-escaping
+        scalar-traversal-source-escaping selected-pointer-live-view
+        sink-computed-index-names-the-local-copy sink-in-zero-or-more-loop sink-past-continue
+        sink-repeated-by-while sink-through-dereference static-origin-writable-from
+        struct-argument-unassigned struct-array-field-clear-keeps-fields-separate
+        struct-array-field-clear-not-on-every-path struct-array-field-copy-keeps-fields-separate
+        struct-array-field-copy-not-on-every-path struct-array-field-copy-source-unassigned
+        struct-array-field-element-not-assigned-on-every-path
+        struct-array-field-element-zeroed-immutable
+        struct-array-field-element-zeroed-keeps-facts-separate struct-array-field-immutable-element
+        struct-array-field-initializer-not-on-every-path
+        struct-array-field-initializer-source-unassigned
+        struct-array-field-literal-not-on-every-path struct-array-field-literal-reads-incoming-state
+        struct-array-field-local-computed-unassigned struct-array-field-local-selection-not-enabled
+        struct-array-field-local-unassigned-scalar struct-array-field-repetition-not-on-every-path
+        struct-array-field-repetition-reads-incoming-state
+        struct-array-field-whole-copy-not-on-every-path
+        struct-array-field-whole-copy-source-unassigned
+        struct-array-field-whole-self-copy-unassigned struct-array-fields-keep-assignment-separate
+        struct-field-not-assigned struct-field-not-assigned-on-every-path
+        struct-literal-array-field-source-unassigned struct-literal-reads-incoming-state
+        struct-return-unassigned struct-with-an-array-field
+        struct-zeroed-assignment-not-on-every-path sunk-inout-field-in-loop sunk-inout-not-restored
+        text-conversion-wrong-from text-slice-result-is-read-only text-slice-result-keeps-origin
+        thread-storage-address-kept-in-module trapping-arm-unassigned-return
+        unchecked-keeps-a-borrow unchecked-keeps-definite-assignment unchecked-keeps-permissions
+        undo-read-not-assigned-on-failure use-after-sink use-after-sink-across-loop
+        use-after-sink-scalar utf8-index-result-has-no-address utf8-index-result-is-not-a-place
+        variant-return-unassigned variant-struct-argument-unassigned
+        variant-whole-copy-source-unassigned view-taken-again-after-break
+        writes-to-an-immutable-binding-report-once written-binding-is-offered-mut
+        written-type-origin-escape written-type-text-permissions written-type-wrong-from
     """.split():
         directory = Path("compiler/tests/fixtures/negative") / name
         yield name, host(next(directory.glob("*.ldn")).read_text())
 
     for name in """
-        copy-before-sink-remains-live defer-at-return-edge defer-cleanups-follow-control-edges
-        undo-cleanups-follow-failure-edges r490-generic-cleanup-recovery defer-call-shapes
-        derived-storage-address-origin derived-array-slice-origin reference-expression-bodies
-        reference-place-assignment-order reference-place-update-recovery reference-place-updates
-        generic-reference-results generic-reference-fields generic-from-reference-free-source
+        aggregate-assignment-reads-old-value-through-aliases
+        aggregate-assignment-reads-old-value-through-views any-parameterized-provider-assignment
+        any-parameterized-provider-field-assignment any-return-origin any-untracked-pointer-origin
+        array-field-passed-inout array-literal-assignment-reads-old-value
+        array-zeroed-assignment-clears-storage compound-assignment
+        compound-assignment-overflow-traps copy-before-sink-remains-live defer-at-return-edge
+        defer-call-shapes defer-cleanups-follow-control-edges defer-does-not-unwind-traps
+        deferred-call-drops-its-result derived-array-slice-origin derived-storage-address-origin
+        fixed-array-reference-shapes generic-from-reference-free-handle-beside-inout
+        generic-from-reference-free-source generic-reference-carriers generic-reference-fields
+        generic-reference-results generic-scalar-result-origin inout-pointer-alias-is-unchecked
+        mixed-array-repetition-assignment-reads-old-value r250-references r470-array-inout-parameter
+        r470-scalar-operator-origins r490-generic-cleanup-recovery r491-cleanup-verifier-storage
+        r491-loop-assignment reference-array-scalar-index reference-expression-bodies
+        reference-place-assignment-order reference-place-bounds-before-rhs
+        reference-place-update-recovery reference-place-updates
+        scalar-subobject-zeroed-assignment-clears-values scalar-zeroed-assignment-clears-values
+        struct-array-field-literal-assignment-order struct-array-field-repetition-assignment-order
+        struct-zeroed-assignment-clears-storage unchecked-does-not-reach-an-outer-cleanup
+        unchecked-reaches-a-cleanup-written-inside undo-call-shapes
+        undo-cleanups-follow-failure-edges undo-does-not-unwind-traps view-taken-again-through-inout
+        wide-integer-assigned-narrowing-traps wide-integer-assigned-negative-traps
+        wide-integer-conversion-assignment
     """.split():
         directory = Path("compiler/tests/fixtures/runtime") / name
         yield name, host(next(directory.glob("*.ldn")).read_text())

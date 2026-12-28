@@ -48,7 +48,22 @@ construction: (w: table, key: usize, target: usize, first: usize) -> (id: usize)
         end if
         inc i
     end while
-    if valid and i - first <> w.store.items[body - 1].slots then
+    if first == 3 and child(w, key, 1) <> 0 then
+        --  The fill expression is stored ahead of the explicit fields.
+        --  It must fit every field not already supplied.
+        mut j: usize = 1
+        while j <= w.store.items[body - 1].slots do
+            field: usize = child(w, body, j)
+            mut k: usize = first
+            while k < i and w.store.items[child(w, key, k) - 1].name <> w.store.items[field - 1].name do
+                inc k
+            end while
+            if k == i then
+                _ = try expression(w, child(w, key, 1), field_type(w, target, field), field)
+            end if
+            inc j
+        end while
+    elsif valid and i - first <> w.store.items[body - 1].slots then
         try report(w, 310, key, 0, false, false)
     end if
     id = target
@@ -295,6 +310,12 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     end if
     actual: usize = try expression(w, arg, context, callee)
     return when actual == 0 or (w.count[0] > before and (literal(w, arg) or w.store.items[arg - 1].kind == syntax.k_float_literal))
+    if kind == slice and w.rows[target].view == 0 and w.rows[actual].kind == slice and w.rows[actual].view <> 0 then
+        if w.rows[target].writable <> 0 or w.rows[w.rows[target].element].kind <> 5 + w.rows[actual].view then
+            try report(w, 301, arg, callee, false, false)
+            return
+        end if
+    end if
     if w.rows[actual].kind == fixed_array then
         if w.store.items[arg - 1].kind == syntax.k_name_reference then
             try report(w, 334, arg, declared(w, w.meanings[arg - 1].bound), false, false)

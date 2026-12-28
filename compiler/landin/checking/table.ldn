@@ -23,6 +23,9 @@ public row: type = struct
     source: usize
     typed: usize
     diverges: usize
+    refused_write: usize
+    recovery_type: usize
+    lent: usize
     reached: usize
     initializer: usize
     failed_operand: usize

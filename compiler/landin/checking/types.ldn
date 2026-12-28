@@ -150,6 +150,49 @@ routine_storage: (w: table, part: usize) -> none ! syntax.no_room | unsupported 
     end while
 end routine_storage
 
+--  A caller parameter receives a copy of the source coordinates.
+--  Even a callback must have a complete layout for that copy.
+site_shape: (w: table, p: usize) -> (ok: bool) ! syntax.no_room | unsupported =
+    id: usize = w.rows[p].identity
+    ok = false
+    return when w.rows[id].kind <> nominal
+    try measure(w, id, w.rows[id].element, p)
+    body: usize = w.rows[id].element
+    return when w.rows[id].progress <> 2 or w.store.items[body - 1].kind <> syntax.k_struct_body or w.store.items[body - 1].slots <> 3
+    mut i: usize = 1
+    while i <= 3 do
+        field: usize = child(w, body, i)
+        return when w.rows[field_type(w, id, field)].kind <> 8
+        mut matches: bool = false
+        if i == 1 then
+            matches = modules.same(word(w, field), "file_id")
+        elsif i == 2 then
+            matches = modules.same(word(w, field), "line")
+        else
+            matches = modules.same(word(w, field), "column")
+        end if
+        return when not matches
+        inc i
+    end while
+    ok = true
+end site_shape
+
+unique_part: (w: table, parent: usize, first: usize, index: usize) -> (ok: bool) ! syntax.no_room =
+    part: usize = child(w, parent, index)
+    ok = true
+    return when w.store.items[part - 1].name == 0
+    mut i: usize = first
+    while i < index do
+        prior: usize = child(w, parent, i)
+        if w.store.items[part - 1].name == w.store.items[prior - 1].name then
+            try report(w, 339, part, prior, true, false)
+            ok = false
+            return
+        end if
+        inc i
+    end while
+end unique_part
+
 signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: bool) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     first: usize = first_parameter(item)
@@ -161,8 +204,14 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
         if try describe_part(w, p, written, enclosing, true) == 0 then
             valid = false
         end if
+        if w.store.items[p - 1].site <> 0 and not try site_shape(w, p) then
+            try report(w, 339, p, child(w, p, 1), false, false)
+            valid = false
+        end if
         if item.kind == syntax.k_function_declaration then
             try routine_storage(w, p)
+        elsif not try unique_part(w, key, first, i) then
+            valid = false
         end if
         inc i
     end while
@@ -206,6 +255,8 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
             end while
             if item.kind == syntax.k_function_declaration then
                 try routine_storage(w, result)
+            elsif not try unique_part(w, results, 1, i) then
+                valid = false
             end if
             inc i
         end while

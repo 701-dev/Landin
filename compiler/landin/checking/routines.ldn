@@ -165,14 +165,20 @@ check_binding: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     end if
 end check_binding
 
-place: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
+place: (w: table, key: usize, statement: usize) -> (id: usize) ! syntax.no_room | unsupported =
     id = try expression(w, key, 0, 0)
+    kind: usize = w.store.items[key - 1].kind
+    if kind == syntax.k_inclusive_slice or kind == syntax.k_half_open_slice then
+        try report(w, 303, key, statement, false, false)
+        id = 0
+        return
+    end if
     mut root: usize = key
     while w.meanings[root - 1].bound == 0 do
         if through_view(w, root) then
             base: usize = child(w, root, 1)
             if w.rows[w.rows[base].typed].writable == 0 then
-                try report(w, 303, root, base, false, false)
+                try report(w, 303, key, base, false, false)
                 id = 0
             end if
             return
@@ -184,7 +190,12 @@ place: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     binding: usize = declared(w, index)
     item: syntax.node = node(w, binding)
     if item.kind <> syntax.k_named_return and item.writable == 0 and item.convention == 0 then
-        try report(w, 303, root, binding, false, true)
+        mut r: row = w.rows[binding]
+        if r.refused_write <> w.count[active_view] then
+            try report(w, 303, key, binding, false, true)
+            r.refused_write = w.count[active_view]
+            w.rows[binding] = r
+        end if
         id = 0
     end if
 end place
@@ -244,7 +255,16 @@ control: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synt
                 if owner == 0 then
                     try statement(w, tail)
                 else
-                    actual: usize = try expression(w, tail, id, owner)
+                    mut actual: usize = 0
+                    kind: usize = w.store.items[tail - 1].kind
+                    if kind == syntax.k_call or kind == syntax.k_labeled_application then
+                        actual = try expression(w, tail, 0, 0)
+                    end if
+                    if w.rows[actual].kind == 3 then
+                        try report(w, 332, tail, key, false, false)
+                    else
+                        actual = try expression(w, tail, id, owner)
+                    end if
                     if id == 0 then
                         id = actual
                     end if
@@ -288,7 +308,13 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         end while
     elsif k == syntax.k_assignment or k == syntax.k_increment or k == syntax.k_decrement then
         left: usize = child(w, key, 1)
-        id: usize = try place(w, left)
+        id: usize = try place(w, left, key)
+        if id == 0 then
+            mut r: row = w.rows[key]
+            r.refused_write = 1
+            w.rows[key] = r
+            return
+        end if
         if k == syntax.k_assignment then
             if item.assignment <> 0 and (w.rows[id].kind >= 20 or (item.assignment >= 5 and w.rows[id].kind >= 18)) then
                 try report_types(w, 301, key, key, true, false, id, 0)
