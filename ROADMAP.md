@@ -5407,10 +5407,11 @@ now covers the 22 secondary diagnostic differences. For `SR-5001`,
 Ada now reports L0300 at the count name instead of accepting an
 unplaced field and failing on a later offset query. This holds
 through forward and inferred bindings too. The count walk avoids
-starting inference on an unfinished array declaration. Both comparisons
-check local initializers, reject runtime locals as counts and diagnose
-cycles through an array name at the count. A narrow initializer still
-checks each intermediate.
+starting inference on an unfinished array declaration. Both checkers
+reject runtime locals and field copies as counts before lowering.
+A narrow initializer still checks each intermediate. Rooted checks
+now include unused module initializers even in imports, while only
+reached routines need body checks.
 
 ### R37.25 — Generic instances and evidence
 

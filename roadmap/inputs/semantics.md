@@ -298,7 +298,7 @@ with the following command. `--semantics-only` includes them too.
 python3 compiler/landin/compare.py --types-only "$refine" "$out/ada/reference" "$out/types"
 ```
 
-Each of 499 groups runs with Linux x86-64 and RV32 target facts.
+Each of 506 groups runs with Linux x86-64 and RV32 target facts.
 The host addresses the tables. Target byte counts, array lengths and
 alignment use `u64`. Placement checks a product before multiplying
 and checks padding against the remaining space before adding it.
@@ -411,6 +411,12 @@ L0305 at its use in `[j + 1]u8`. A literal zero divisor in a local count gets
 L0306 during layout and again when the routine checks operands. Only
 layout evaluates the divisor in `1 / (2 - 2)`.
 
+In `count-field-copy`, `j := v.a` copies an array field. The selection
+has no module declaration of its own. The copy is a valid initializer,
+so leaving its use as a count without a diagnostic let the compiler
+reach lowering with no length for `[j]u8`. Both checkers now give
+L0305 at `j` in the bound.
+
 Extra probes on the same base found 22 differences in secondary
 diagnostics on rejected inputs. The declaration cases now include the
 distinct sources. Copying a failed distinct value and reading its
@@ -486,15 +492,19 @@ leave the type table visible.
   initializer. With `x := true + 1` inference needs the expression
   and reports L0301. Calling the routine through a second imported
   routine brings the body into the check.
+- Every active module binding needs a static image. Even when a public
+  `main` never reads `j`, the checker reports L0301 for `j: u8 = true`
+  and L0306 for `j := 1 / (2 - 2)`. The `unused-value` and
+  `unused-import` groups check both the entry module and an import.
 
-At `b17efe7b9` the x86-64 host translation agreed with Ada on 291
-rooted groups at both widths. The 204 successful requests compared
-185 bindings, 577 typed expressions and 87 applications. The 378
-refusals compared 422 reports. Four groups changed with target width.
-The 499 declaration groups at both widths gave 221 successes, 777
-refusals and 1,176 reports. The SHA-256 digests in driver order were
-`7c355c0a0b743f1c1a3eb5280f92eb9f45091c4d8212e5c00e2f54d9ade9cbd4`
-and `ec012d41b9fa1afe6df2191ae0ab89cf3176cd49688f12d1fb868bc238ec99a5`,
+At `2d6585532` the x86-64 host translation agreed with Ada on 315
+rooted groups at both widths. The 208 successful requests compared
+189 bindings, 589 typed expressions and 87 applications. The 422
+refusals compared 474 reports. Four groups changed with target width.
+The 506 declaration groups at both widths gave 221 successes, 791
+refusals and 1,196 reports. The SHA-256 digests in driver order were
+`007de1c0d0331279bdf29f5bb2e5295383fa181a7a94188a7789cdb6f859dedb`
+and `a836806d727b12f3fa43fc7a04e04ea28289797bd5b8411c58fa767674d06d15`,
 respectively.
 
 This is a comparison over concrete programs. It does not establish
