@@ -314,6 +314,18 @@ exercise all three score caps. The record in that test contains a
 variant and occupies 172 bytes on RV32 and 184 on Linux x86-64.
 The score stops at 1,296 while the enabled rewrite handles all 33 calls.
 
+The source comparison covers six decision reasons. To exercise
+unknown evidence and address exposure, the translated controls change
+the incoming table and the exposure flag in separate trials. Ada does
+not see those mutations. Row 8 compares extents with Ada. The record
+and variant offset controls use expected byte positions.
+
+A further control runs specialization on verified output from distinct
+scalar transport. The generic has only a type parameter. When the last
+table leaves the signature, the retired destination still occupies
+the first frame slot. The verifier must allow the table slot that
+follows it to be omitted.
+
 At `19b320469`, all four readers matched Ada on 325 groups.
 The 13 groups in the full matrix brought the total to 858 requests.
 Of these, 824 produced verified units and 34 produced the expected
