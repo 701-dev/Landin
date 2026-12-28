@@ -674,6 +674,12 @@ deferred calls down to the destination scope. Failure also runs
 undo calls. A call that cannot return normally can still reach its
 recovery arm or propagate failure through `try`.
 
+A control at the end of a routine block supplies its result only
+when an arm supplies a value. Otherwise each surviving path must
+have assigned the named result. A control used as the entire
+expression body owes a value on each fallthrough. Reports about
+the same missing value fold together after source ordering.
+
 The two readers use the instance records above. The effective error
 sets include inferred errors from direct failure, propagation and
 recovery. Refusals compare codes and both spans in order. Neither
@@ -692,19 +698,20 @@ a reference across `compiler.stack_switch`. The switch cases check
 the save and resume operands and the continuation. They do not
 switch a running stack.
 
-At `0ec25b404` the 505 groups gave 198 acceptances and 812 refusals
-with 1,010 reports across both widths. The flow answers agreed across
+At `ae92cb225` the 519 groups gave 216 acceptances and 822 refusals
+with 1,020 reports across both widths. The flow answers agreed across
 widths. Their digest in driver order was
-`e299f134d5845e2cd0a0ed58b3d4601795bc3504b5605b06876f9f4a418c5b47`.
+`69b675eb77d6f3ee272176ba6548ca09afeede79b0cf938388de153f672aa81c`.
 The groups include 261 negative and 54 runtime fixture sources.
 A runtime source here exercises checking only.
 
 Outside these groups there is a [known disagreement](../register/SR-5091.md).
-After a call consumes `a[0][0]`, Ada accepts a read of that element
-or a copy of `a[0]` without an intervening assignment. The Landin
-checker keeps the consumed path and gives L0302 for either read,
-as [1910] requires. The permanent groups cover restoration and a
-consumed row. They do not count the two disagreements as matches.
+When a call consumes a place with more than one array index, Ada
+can accept a read of the element or an enclosing aggregate without
+an intervening assignment. Examples include `a[0][0]` and `a[0].v[1]`.
+The Landin checker keeps the consumed path and gives L0302 for
+these reads, as [1910] requires. The permanent groups cover
+restoration and a consumed row. They exclude the disagreements.
 
 The wider audit selects fixtures by diagnostic code or runtime
 fixture name. Repeat it after the flow command above. Run from
