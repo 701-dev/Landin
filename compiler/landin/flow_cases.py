@@ -569,6 +569,16 @@ f: (c: bool) -> (r: i32) =
         r = 2
     end
 end f""",
+        "generic-noreturn-recovered-write": """
+bad: atom
+die: (t: type, v: t) -> noreturn ! bad = fail bad end die
+f: (c: bool) -> (r: i32) =
+    die(c) else (e)
+        _ = e
+        r = 2
+    end
+    r = r + 1
+end f""",
         "generic-noreturn-fail": """
 bad: atom
 g: (t: type, v: t) -> noreturn ! bad =
