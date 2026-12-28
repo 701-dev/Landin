@@ -344,7 +344,7 @@ store_value: (w: table, e: edge, part: usize, site: usize, dest: usize) -> (stat
     end if
     --  Restore a literal slice element tracked during sink recovery.
     --  Its effect on the backing storage still follows the references.
-    if w.count[0] <> 0 and indexed_path(w, part, false) and consumed(w, state, part) <> 0 then
+    if indexed_path(w, part, false) and consumed(w, state, part) <> 0 then
         state = try write_place(w, state, part, 0, site, false)
     end if
     mut i: usize = dest
