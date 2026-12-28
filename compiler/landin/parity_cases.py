@@ -465,6 +465,22 @@ end f
         "eat: (sink s: []mut i32) -> none = end eat\n"
         "f: (s: []mut i32) -> (r: i32) = eat(s) r = s[0] end f\n"
     ),
+    "descriptor-field": (
+        CELLS + "take: (sink x: []mut cell) -> none = end take\n"
+        "f: (s: []mut cell) -> (r: i32) = take(s) r = s[0].n end f\n"
+    ),
+    "descriptor-field-effect": (
+        CELLS + "take: (sink x: []mut cell) -> none = end take\n"
+        "f: (s: []mut cell) -> (r: i32) = take(s) r = s[index()].n end f\n"
+    ),
+    "descriptor-array": (
+        CELLS + "take: (sink x: []mut [2]i32) -> none = end take\n"
+        "f: (s: []mut [2]i32) -> (r: i32) = take(s) r = s[0][1] end f\n"
+    ),
+    "descriptor-array-effect": (
+        CELLS + "take: (sink x: []mut [2]i32) -> none = end take\n"
+        "f: (s: []mut [2]i32) -> (r: i32) = take(s) r = s[index()][1] end f\n"
+    ),
     "immutable-local": CONSUME + "f: () -> (r: i32) = x: i32 = 1 consume(x) x = 2 r = x end f\n",
     "immutable-field": CELLS + "f: (x: cell) -> (r: i32) = consume(x.n) x.n = 2 r = x.n end f\n",
     "immutable-row": matrix("    a[0] = [9, 8]\n    r = a[0][0]\n").replace("mut a:", "a:"),
@@ -549,6 +565,7 @@ end f
     ),
 }
 REFUSED = {
+    "descriptor-field", "descriptor-field-effect", "descriptor-array", "descriptor-array-effect",
     "element-dead", "row-dead", "whole-dead", "sibling-write-stays-dead",
     "restore-row-leaves-other-row-dead", "branch-may-consume",
     "child-write-stays-dead", "computed-inner-read", "computed-outer-read",

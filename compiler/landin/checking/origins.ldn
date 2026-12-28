@@ -159,6 +159,23 @@ bind_alias: (w: table, state: usize, root: usize, refs: usize, storage: usize) -
     end while
 end bind_alias
 
+note_assignment: (w: table, state: usize, part: usize) -> (set: usize) ! syntax.no_room =
+    set = state
+    return when state == 0 or place_root(w, part) == 0
+    --  Only a known path can discharge an assignment obligation.
+    --  Promote an array whose every element was written. Nested
+    --  records still need an explicit assignment of the child.
+    parent_path: usize = path_parent(w, part)
+    if assignment_subject(w, part) == part and sink_path(w, part) then
+        set = try push_fact(w, set, assigned_path, part, 0, 0)
+        mut parent: usize = parent_path
+        while parent <> 0 and w.rows[w.rows[parent].typed].kind == fixed_array and initialized(w, set, parent, w.rows[parent].typed) do
+            set = try push_fact(w, set, assigned_path, parent, 0, 0)
+            parent = path_parent(w, parent)
+        end while
+    end if
+end note_assignment
+
 --  Overwriting the whole descriptor ends its old loans. Field
 --  writes and stores through an alias can only add possible origins.
 write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, alias: bool) -> (set: usize) ! syntax.no_room =
@@ -187,17 +204,8 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
         i = f.next
     end while
     return when root == 0
-    --  Only a known path can discharge an assignment obligation.
-    --  Promote an array whose every element was written. Nested
-    --  records still need an explicit assignment of the child.
-    parent_path: usize = path_parent(w, part)
-    if not alias and assignment_subject(w, part) == part and sink_path(w, part) then
-        set = try push_fact(w, set, assigned_path, part, 0, 0)
-        mut parent: usize = parent_path
-        while parent <> 0 and w.rows[w.rows[parent].typed].kind == fixed_array and initialized(w, set, parent, w.rows[parent].typed) do
-            set = try push_fact(w, set, assigned_path, parent, 0, 0)
-            parent = path_parent(w, parent)
-        end while
+    if not alias then
+        set = try note_assignment(w, set, part)
     end if
     i = refs
     while i > 1 do

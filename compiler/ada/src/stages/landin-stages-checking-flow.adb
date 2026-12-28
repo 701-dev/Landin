@@ -191,7 +191,7 @@ package body Landin.Stages.Checking.Flow is
    --  Consumption names the complete path, independently of the sparse
    --  assignment facts above. Only a read may have a computed step.
    type Place_Step_Kind is
-     (Field_Step, Index_Step, Slice_Step, Computed_Step);
+     (Field_Step, Index_Step, Slice_Step, Computed_Step, Computed_Slice);
 
    type Place_Step is record
       Kind  : Place_Step_Kind;
@@ -219,10 +219,10 @@ package body Landin.Stages.Checking.Flow is
    end "<";
 
    function Prefix
-     (Parent, Child : Place_Path; Match_Computed : Boolean := False)
+     (Parent, Child : Place_Path; For_Read : Boolean := False)
       return Boolean;
    function Prefix
-     (Parent, Child : Place_Path; Match_Computed : Boolean := False)
+     (Parent, Child : Place_Path; For_Read : Boolean := False)
       return Boolean
    is
    begin
@@ -232,18 +232,27 @@ package body Landin.Stages.Checking.Flow is
       for Step in 1 .. Natural (Parent.Length) loop
          if Parent (Step) /= Child (Step)
            and then not
-             (Match_Computed
+             (For_Read
               and then
                 ((Parent (Step).Kind = Computed_Step
-                  and then Child (Step).Kind in Index_Step | Slice_Step)
-                 or else
-                   (Parent (Step).Kind in Index_Step | Slice_Step
-                    and then Child (Step).Kind = Computed_Step)))
+                  and then Child (Step).Kind = Index_Step)
+                 or else (Parent (Step).Kind = Index_Step
+                          and then Child (Step).Kind = Computed_Step)
+                 or else (Parent (Step).Kind = Computed_Slice
+                          and then Child (Step).Kind = Slice_Step)
+                 or else (Parent (Step).Kind = Slice_Step
+                          and then Child (Step).Kind = Computed_Slice)))
          then
             return False;
          end if;
       end loop;
-      return True;
+      --  An index reads its descriptor separately. Neither that
+      --  descriptor nor its enclosing aggregate contains the backing
+      --  element. A write can still replace the descriptor.
+      return not For_Read
+        or else
+          (for all Step in Parent.Last_Index + 1 .. Child.Last_Index =>
+             Child (Step).Kind not in Slice_Step | Computed_Slice);
    end Prefix;
 
    type Place_Fact is record
@@ -1616,7 +1625,10 @@ package body Landin.Stages.Checking.Flow is
                      then
                         Path.Prepend (Place_Step'(Kind, Position));
                      elsif Allow_Computed then
-                        Path.Prepend (Place_Step'(Computed_Step, 0));
+                        Path.Prepend
+                          (Place_Step'
+                             ((if Kind = Slice_Step then Computed_Slice
+                               else Computed_Step), 0));
                      else
                         exit;
                      end if;
@@ -1720,15 +1732,8 @@ package body Landin.Stages.Checking.Flow is
                   Fact : constant Place_Fact := Dead_Place_Maps.Key (At_Fact);
                begin
                   exit when Fact.Declaration /= Place.Declaration;
-                  if Prefix (Fact.Path, Place.Path, Match_Computed => True)
-                    --  Reading a descriptor or any aggregate holding
-                    --  it does not read the slice's backing elements.
-                    or else
-                      (Prefix (Place.Path, Fact.Path, Match_Computed => True)
-                       and then
-                         (for all Step in Place.Path.Last_Index + 1
-                            .. Fact.Path.Last_Index =>
-                              Fact.Path (Step).Kind /= Slice_Step))
+                  if Prefix (Fact.Path, Place.Path, For_Read => True)
+                    or else Prefix (Place.Path, Fact.Path, For_Read => True)
                   then
                      Consumed_At := Dead_Place_Maps.Element (At_Fact);
                      exit;
@@ -1974,6 +1979,13 @@ package body Landin.Stages.Checking.Flow is
                   Id : Res.Declaration_Id;
                   Path : Field_Path;
                begin
+                  if Landin.Checking.Type_Of
+                    (Types.all, Of_Tree, Syn.Target_Of (Of_Tree, Indexed))
+                    = Ty.Slice_Value
+                  then
+                     Read_Names (Of_Tree, Indexed, State, Check_Live => False);
+                     return;
+                  end if;
                   Array_Base
                     (Of_Tree, Chain_Above (Of_Tree, Node), Id, Path);
                   if Id = Res.No_Declaration then
