@@ -98,6 +98,7 @@ public table: type = struct
     imports: []resolution.binding
     meanings: []resolution.meaning
     configuration: []mut modules.state
+    owners: []modules.file
     facts: []mut fact
     work: []mut instance
     evidence: []mut conformance

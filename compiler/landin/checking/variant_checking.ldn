@@ -156,7 +156,7 @@ check_variant_pattern: (w: table, key: usize, id: usize, parent: usize, position
         end if
         w.rows[key] = r
     elsif k == syntax.k_destructuring_binding then
-        if w.rows[id].kind <> nominal or w.store.items[w.rows[id].element - 1].kind <> syntax.k_struct_body or w.rows[id].policy == 2 then
+        if not pattern_record(w, key, id) then
             try report(w, 333, key, context, false, false)
             return
         end if

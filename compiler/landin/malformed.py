@@ -302,3 +302,133 @@ public main: () -> (code: i32) =
 end main
 """,
 }
+
+
+def changes(t):
+    """Change one property at a time, keeping runs valid for semantic checks."""
+    for cursor, array in ((0, t.items), (1, t.slots), (2, t.blocks),
+                          (3, t.values), (4, t.operands), (16, t.paths),
+                          (17, t.images), (18, t.descriptors)):
+        yield f"cursor {cursor}", t.used, cursor, len(array) + 1
+    for i in range(t.used[0]):
+        r = t.items[i]
+        yield "run", t.items, i, r._replace(value_base=r.value_base + 1)
+        if r.result:
+            yield "result", t.items, i, r._replace(result=r.slots + 1)
+        if r.blocks:
+            b = t.blocks[r.block_base]
+            yield "empty block", t.blocks, r.block_base, b._replace(count=0)
+            if r.blocks > 1:
+                yield "overlap", t.blocks, r.block_base + 1, b
+        if r.image_count:
+            value = t.images[r.image]
+            yield "image", t.images, r.image, value._replace(negative=2)
+        if r.descriptor_count:
+            d = t.descriptors[r.descriptors]
+            yield "descriptor", t.descriptors, r.descriptors, d._replace(form=999)
+        for j in range(r.values):
+            pos = r.value_base + j
+            v = t.values[pos]
+            if j == 0:
+                yield "block id", t.values, pos, v._replace(inside=0)
+            if v.count:
+                yield "operand id", t.operands, v.start, 0
+                yield "use before definition", t.operands, v.start, j + 1
+            if v.op == 77:
+                yield "branch", t.values, pos, v._replace(extra=r.blocks + 1)
+                if v.payload != v.extra and r.blocks == 4:
+                    yield "unreachable", t.values, pos, v._replace(extra=v.payload)
+            elif v.op == 78:
+                yield "terminator", t.values, pos, v._replace(op=3)
+            elif v.op == 79:
+                yield "failure", t.values, pos, v._replace(kind=9)
+            elif v.op == 66:
+                yield "callee", t.values, pos, v._replace(payload=t.used[0] + 1)
+                if v.extra:
+                    yield "failure slot", t.values, pos, v._replace(extra=r.slots + 1)
+            elif v.op == 67:
+                yield "indirect", t.values, pos, v._replace(payload=2**32 - 1)
+            elif v.op in (5, 6, 18, 19, 20, 21):
+                yield "storage", t.values, pos, v._replace(root=0)
+            elif v.op in (38, 42, 43):
+                yield "operator", t.values, pos, v._replace(kind=1)
+            elif v.op == 0 and v.kind == 6:
+                yield "literal", t.values, pos, v._replace(payload=256)
+            elif v.op == 4 and t.slots[r.slot_base + v.payload - 1].address:
+                # A regular word slot accepts this value too. Redirect the
+                # definition so the later address use has no reaching store.
+                for target in range(r.parameters, r.slots):
+                    s = t.slots[r.slot_base + target]
+                    if s.kind == 16 and not s.address and not s.signature:
+                        yield "address", t.values, pos, v._replace(payload=target + 1)
+                        break
+    for i in range(t.used[16]):
+        step = t.paths[i]
+        yield "path cycle", t.paths, i, step._replace(previous=i + 1)
+
+
+def exercise(reader, reference):
+    # The translation exposes the same record slices the native reader
+    # passes to check. Interpose at that boundary, before serialization.
+    ns = {}
+    source, marker, _ = reader.read_text().partition("sys.exit(main())")
+    if not marker:
+        raise ValueError("expected the translated comparison reader")
+    exec(compile(source, str(reader), "exec"), ns)
+    check = ns["verifier"].check
+    seen = set()
+
+    def inspect(w, t, marks, queue):
+        if not check(w, t, marks, queue):
+            raise ValueError(f"{name}: valid unit refused")
+        if not seen:
+            try:
+                check(w, t, [], [])
+            except ns["Failure"] as reason:
+                if reason.args != (ns["syntax"].no_room,):
+                    raise
+            else:
+                raise ValueError("short scratch space went undetected")
+        for label, table, i, bad in changes(t):
+            if label in seen:
+                continue
+            old = table[i]
+            table[i] = bad
+            try:
+                if check(w, t, marks, queue):
+                    raise ValueError(f"{name}: accepted {label} at {i}")
+            finally:
+                table[i] = old
+            seen.add(label)
+        return check(w, t, marks, queue)
+
+    ns["verifier"].check = inspect
+    for width, tag in ((64, 65520), (32, 65519)):
+        seen.clear()
+        for name, program in CASES.items():
+            data = tag.to_bytes(2, "big") + frame(host(program))
+            ada = subprocess.run([reference], input=data, capture_output=True, check=True).stdout
+            if not ada.startswith(b" 0\n") or len(ada) == 3:
+                raise ValueError(f"{name}: no valid reference unit")
+            stream = io.BytesIO(data)
+            buf = bytearray()
+            ns.update(getchar=lambda: next(iter(stream.read(1)), -1),
+                      putchar=lambda n: buf.append(n) or n)
+            if ns["batch"]() or buf != ada + ada[3:]:
+                raise ValueError(f"{name}: restored unit differs from Ada")
+        required = {"run", "result", "empty block", "overlap", "image", "descriptor",
+                    "block id", "operand id", "use before definition", "branch",
+                    "unreachable", "terminator", "failure", "failure slot", "callee",
+                    "indirect", "storage", "operator", "literal", "address", "path cycle"}
+        required.update(f"cursor {i}" for i in (0, 1, 2, 3, 4, 16, 17, 18))
+        if seen != required:
+            raise ValueError(f"{width}: missing controls {required - seen}")
+        print(width, len(CASES), "valid programs,", len(seen), "malformed units rejected")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reader", type=Path)
+    parser.add_argument("reference", type=Path)
+    args = parser.parse_args()
+    exercise(args.reader, args.reference.resolve())

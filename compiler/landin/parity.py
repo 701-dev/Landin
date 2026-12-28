@@ -14,6 +14,16 @@ import parity_cases as cases
 
 
 def controls():
+    for name in ("for-source-noreturn-call", "parameterized-conformance-unknown-head",
+                 "nested-patterns", "nested-patterns-aliases"):
+        directory = FIXTURES / "negative" / name
+        main, = directory.glob("*.ldn")
+        files = {path.relative_to(directory).as_posix(): path.read_text()
+                 for path in directory.rglob("*.ldn") if path != main}
+        yield name, host(main.read_text(), files), 65520
+    for field in ("p", "q"):
+        yield "rematch-" + field, cases.rematch(field), 65520
+
     for suite, group in (
         ("resolution", cases.RESOLUTION), ("ties", cases.TIES),
         ("deferred", cases.DEFERRED), ("aggregate", cases.AGGREGATES),
@@ -110,7 +120,8 @@ def compare(reference, program, output, survey):
 
     def probe(request):
         group, name, source, view, width = request
-        data = (view - (width == 32)).to_bytes(2, "big") + frame(host(source))
+        project = host(source) if isinstance(source, str) else source
+        data = (view - (width == 32)).to_bytes(2, "big") + frame(project)
         key = f"{group}-{name}-{view}-{width}"
 
         def run(binary):
@@ -121,6 +132,11 @@ def compare(reference, program, output, survey):
             (output / f"{key}.err").write_bytes(ada.stderr)
             return "no reference", b""
         status, expected = response(ada.stdout, view, True)
+        if group == "controls" and name.startswith("sink-"):
+            expected_codes = [302] if name[5:] in cases.REFUSED else []
+            codes = [int(line.split()[0]) for line in expected.splitlines()[1:]] if status == "refusal" else []
+            if codes != expected_codes:
+                raise ValueError(f"{key}: expected {expected_codes}, got {codes}")
         result = run(program)
         if not result.returncode and response(result.stdout, view)[1] == expected:
             return status, expected

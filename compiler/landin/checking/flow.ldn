@@ -532,9 +532,10 @@ flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_ro
         if k == syntax.k_address_of then
             e = try locate(w, e, part)
             try read_place(w, e, part)
-            --  An untyped place, such as a payload of a refused
-            --  subject, cannot give this address a storage origin.
-            if w.rows[part].typed == 0 then
+            --  A bad index leaves the base origin intact. A refused
+            --  subject supplies no type or origin for its payload.
+            root: usize = place_root(w, part)
+            if w.rows[part].typed == 0 and root <> 0 and w.rows[root].identity == 0 then
                 e.value = 0
             else
                 e.value = try backing(w, part, e.value)

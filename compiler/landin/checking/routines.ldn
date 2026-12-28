@@ -369,11 +369,23 @@ check_destructuring: (w: table, key: usize) -> none ! syntax.no_room | unsupport
     try bind_destructuring(w, key, shape, source, true)
 end check_destructuring
 
+--  An exported alias can name a representation private to its
+--  defining module. C-packed records forbid even a whole-field bind.
+pattern_record: (w: table, key: usize, shape: usize) -> (yes: bool) =
+    r: row = w.rows[shape]
+    yes = false
+    return when r.kind <> nominal or r.policy == 3 or w.store.items[r.element - 1].kind <> syntax.k_struct_body
+    if r.owner <> 0 and w.declarations[r.owner - 1].exported == 0 and lenof w.owners <> 0 then
+        source: usize = w.declarations[r.owner - 1].source
+        return when w.owners[source - 1].owner <> w.owners[w.rows[key].source - 1].owner
+    end if
+    yes = true
+end pattern_record
+
 bind_destructuring: (w: table, key: usize, shape: usize, context: usize, outer: bool) -> none ! syntax.no_room =
     return when shape == 0
     results: bool = outer and multiple_results(w, shape)
-    record: bool = w.rows[shape].kind == nominal and w.store.items[w.rows[shape].element - 1].kind == syntax.k_struct_body
-    if not results and (not record or w.rows[shape].policy == 2) then
+    if not results and not pattern_record(w, key, shape) then
         try report(w, 333, key, context, false, false)
         return
     end if

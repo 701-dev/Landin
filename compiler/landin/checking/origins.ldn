@@ -350,6 +350,11 @@ end store_value
 update_payload_origins: (w: table, before: usize, part: usize, root: usize, refs: usize, site: usize, dest: usize) -> (state: usize) ! syntax.no_room =
     state = before
     anchor: usize = frame_backing(w, dest)
+    --  A later match reads the enclosing value's origin summary.
+    --  Preserve the fields that were not overwritten.
+    if anchor <> 0 and anchor <> root then
+        state = try write_place(w, state, anchor, refs, site, true)
+    end if
     mut i: usize = before
     while i > 1 do
         f: fact = w.facts[i]

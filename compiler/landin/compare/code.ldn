@@ -278,11 +278,13 @@ show_code: (w: checking.table, data: resolution.table) -> none ! bad_input | syn
         exact: lowering.table = (text_work: text_work[0..<65536], images: images[0..<folds], descriptors: descriptors[0..<parts], items: items[0..<a], slots: slots[0..<s], blocks: blocks[0..<p], values: values[0..<stop], operands: operands[0..<o], symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<paths_used], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<fields], providers: providers[0..<4097], used: used[0..<32])
         built: usize = attempt_code(w, exact) else 0
         fail bad_input when (built == 1) <> (stop == v) or used[3] <> stop
+        if built == 1 then
+            again: bool = try verifier.check(w, exact, seen[0..<p], queue[0..<p])
+            fail bad_input when not again
+            try show_unit(w, exact)
+        end if
         inc stop
     end while
-    again: bool = try verifier.check(w, t, seen, queue)
-    fail bad_input when not again
-    try show_unit(w, t)
 end show_code
 
 path_steps: (t: lowering.table, path: usize) -> none =

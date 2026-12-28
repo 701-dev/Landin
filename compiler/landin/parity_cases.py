@@ -686,3 +686,24 @@ DISTINCT['generic-distinct-invalid-callback-alias'] = main(
     'cb: type (t: type) = (arg: t) -> (result: t)\n'
     'add: (arg: i32) -> (result: i32) = arg + 1 end add\n'
     'hidden: type (t: type) = distinct cb(t)\n')
+
+
+def rematch(field):
+    return f"""anchor: i32 = 0
+holder: type = struct p: ptr i32 q: ptr i32 end holder
+box: type = struct tag: variant some: (item: holder) | absent end tag end box
+
+escape: () -> (result: ptr i32) =
+    local: i32 = 7
+    mut value: box = (tag: some(item: holder(p: addr anchor, q: addr anchor)))
+    result = addr anchor
+    match value.tag
+        absent: begin end
+        some((p: inout second)): second = addr local
+    end match
+    match value.tag
+        absent: begin end
+        some(({field}: last)): result = last
+    end match
+end escape
+"""
