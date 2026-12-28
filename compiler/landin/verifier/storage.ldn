@@ -69,19 +69,48 @@ storage_element: (w: checking.table, place: storage_shape) -> (result: storage_s
     end if
 end storage_element
 
+--  Read a concrete field by position. Instantiated layouts retain the
+--  syntax field for the position, but carry its type in a separate cell.
+storage_field: (w: checking.table, holder: checking.row, position: usize, field: usize) -> (result: storage_shape) =
+    result = zeroed
+    return when position == 0 or field == 0 or field > lenof w.store.items or field >= lenof w.rows
+    mut part: usize = w.rows[field].identity
+    if holder.fields <> 0 then
+        return when holder.fields >= lenof w.cells or position > lenof w.cells - holder.fields
+        cell: checking.cell = w.cells[holder.fields + position - 1]
+        return when cell.formal <> field
+        part = cell.id
+    end if
+    result = storage_typed(w, part)
+end storage_field
+
 storage_case: (w: checking.table, place: storage_shape, tag: u128) -> (key: usize) =
     key = 0
     return when place.kind <> checking.variant_kind or place.descriptor == 0
-    return when tag == 0 or tag > u128(w.rows[place.descriptor].members)
-    key = checking.child(w, place.descriptor, usize(tag))
+    row: checking.row = w.rows[place.descriptor]
+    return when row.destination == 0 or row.destination > lenof w.store.items
+    body: syntax.node = w.store.items[row.destination - 1]
+    return when body.kind <> syntax.k_variant_part or tag == 0 or tag > u128(row.members) or tag > u128(body.slots)
+    part: usize = checking.variant_case_node(w, place.descriptor, usize(tag))
+    return when part == 0 or part > lenof w.store.items
+    return when w.store.items[part - 1].kind <> syntax.k_variant_case
+    key = part
 end storage_case
 
 storage_payload: (w: checking.table, place: storage_shape, tag: u128, field: usize) -> (result: storage_shape) =
     result = zeroed
     key: usize = storage_case(w, place, tag)
     return when key == 0 or field == 0 or field > w.store.items[key - 1].slots
-    part: usize = checking.child(w, key, field)
-    result = storage_typed(w, w.rows[part].identity)
+    row: checking.row = w.rows[place.descriptor]
+    mut holder: checking.row = zeroed
+    if row.fields <> 0 then
+        return when row.fields >= lenof w.cells or usize(tag) > lenof w.cells - row.fields
+        case_cell: checking.cell = w.cells[row.fields + usize(tag) - 1]
+        return when case_cell.formal <> key or case_cell.id == 0 or case_cell.id >= lenof w.rows
+        holder = w.rows[case_cell.id]
+        return when holder.element <> key
+    end if
+    result = storage_field(w, holder, field, checking.child(w, key, field))
 end storage_payload
 
 storage_child: (w: checking.table, place: storage_shape, position: usize, tag: usize) -> (result: storage_shape) =
@@ -102,8 +131,7 @@ storage_child: (w: checking.table, place: storage_shape, position: usize, tag: u
         return when row.element == 0 or row.element > lenof w.store.items
         return when position > checking.target_result_count(w, row)
         field: usize = checking.target_result_part(w, row, position)
-        return when field == 0
-        result = storage_typed(w, checking.field_type(w, place.descriptor, field))
+        result = storage_field(w, row, position, field)
     end if
 end storage_child
 
@@ -169,8 +197,10 @@ storage: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.in
         count = 2
     end if
     return when v.count <> count or v.lanes <> 0 or v.lane_type <> 0 or v.lane_op <> 0
-    return when v.shape >= lenof w.rows
-    return when op <> 5 and op <> 6 and v.shape <> 0
+    return when v.assembly_count <> 0 or v.upper <> 0
+    if v.shape <> 0 then
+        return when (op <> 5 and op <> 6) or count <> 0 or not operation_shape(w, v.shape)
+    end if
     return when (op <> 20 and op <> 21) and v.below <> 0
     return when v.loose > 1 or (v.loose <> 0 and op <> 20 and op <> 21 and (op <> 5 or count == 0))
     if op == 20 or op == 21 or (op == 5 and count == 1) then

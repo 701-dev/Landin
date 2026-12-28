@@ -133,10 +133,10 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             try read_place(w, e, f.place)
             subject: usize = w.rows[place_root(w, f.place)].sink_subject
             if subject <> 0 then
-                e.state = try invalidate_payloads(w, e, subject, 0)
+                e.state = try invalidate_payloads(w, e, subject, 0, true)
                 e.state = try lock_place(w, e, subject, key, true)
             else
-                e.state = try invalidate_payloads(w, e, f.place, 0)
+                e.state = try invalidate_payloads(w, e, f.place, 0, true)
                 e.state = try lock_place(w, e, f.place, key, true)
             end if
         end if
@@ -148,7 +148,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         p: syntax.node = node(w, f.tag)
         if p.convention == 1 then
             try read_place(w, e, f.place)
-            e.state = try invalidate_payloads(w, e, f.place, f.field)
+            e.state = try invalidate_payloads(w, e, f.place, f.field, true)
             e.state = try lock_place(w, e, f.place, key, false)
             root: usize = place_root(w, f.place)
             if root <> 0 and w.rows[w.rows[f.place].typed].empty <> 0 then

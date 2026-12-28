@@ -97,7 +97,7 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
     mut actuals: [258]usize = zeroed
     mut modes: [258]usize = zeroed
     mut written: usize = 0
-    mut pointer_self: bool = false
+    mut pointer_self: usize = 0
     i = 2
     while i <= n.slots do
         raw: usize = checking.child(w, key, i)
@@ -114,9 +114,10 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
             actuals[index] = arg
             formal: usize = checking.runtime_part(w, routine_key, pos)
             shape: usize = w.rows[arg].typed
+            mut captured: usize = shape
             held: usize = w.rows[shape].kind
-            if pos == 1 then
-                pointer_self = held == checking.pointer
+            if pos == 1 and held == checking.pointer then
+                pointer_self = shape
             end if
             if formal <> 0 and w.store.items[formal - 1].convention == 1 then
                 p: sh_place = try sh_reach(b, arg, scope)
@@ -134,7 +135,8 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
                     mut p: sh_place = zeroed
                     if w.rows[arg].lent <> 0 then
                         fail unsupported when formal == 0
-                        p = try lend(b, arg, scope, w.rows[arg].lent, shape)
+                        captured = w.rows[arg].lent
+                        p = try lend(b, arg, scope, captured, shape)
                     elsif held == checking.slice or held == checking.erased_type then
                         p = try sh_temp(b, arg, shape)
                         try sh_into(b, arg, scope, shape, p)
@@ -147,7 +149,7 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
                         end if
                     end if
                     return when current(b) == 0
-                    args[index] = try sh_emit(b, arg, 5, 16, p, 0, shape, [])
+                    args[index] = try sh_emit(b, arg, 5, 16, p, 0, captured, [])
                 end if
             else
                 args[index] = try expression(b, arg, scope)
@@ -159,7 +161,7 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
             if written < written_count and modes[index] == 0 then
                 carrier: usize = b.code.values[b.code.items[b.id - 1].value_base + args[index] - 1].kind
                 if sh_stored(held) or (formal <> 0 and w.store.items[formal - 1].convention == 1) then
-                    saved_place: sh_place = try sh_capture(b, arg, shape, args[index])
+                    saved_place: sh_place = try sh_capture(b, arg, captured, args[index])
                     args[index] = saved_place.root
                 else
                     args[index] = try save(b, arg, carrier, args[index])

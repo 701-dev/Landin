@@ -11,6 +11,16 @@ wide_first_unsigned: usize = 29
 wide_first_signed: usize = 30
 wide_first_multiply: usize = 31
 
+public wide_result_words: (t: table, target: usize) -> (words: usize) =
+    words = 0
+    return when target == 0
+    if target == t.used[wide_multiply] then
+        words = 3
+    elsif target == t.used[wide_unsigned] or target == t.used[wide_signed] then
+        words = 6
+    end if
+end wide_result_words
+
 wide_high: (w: checking.table) -> (yes: bool) =
     arch: []u8 = scanning.spelling(w.names, w.target.arch) else []
     yes = modules.among(arch, "x86_64 arm64 rv64")

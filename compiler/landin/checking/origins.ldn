@@ -79,7 +79,7 @@ end backing
 --  used for the write site of an ordinary origin fact.
 reference_site: (f: fact) -> (site: usize) =
     site = 0
-    if f.tag == payload_ref or f.tag == alias_storage then
+    if f.tag == payload_ref or f.tag == payload_read or f.tag == alias_storage then
         site = f.site
     end if
 end reference_site
@@ -89,7 +89,7 @@ origins: (w: table, state: usize, root: usize) -> (set: usize) ! syntax.no_room 
     mut i: usize = state
     while i > 1 do
         f: fact = w.facts[i]
-        if f.tag >= frame_ref and f.tag <= payload_ref and f.place == root then
+        if f.tag >= frame_ref and f.tag <= payload_read and f.place == root then
             set = try push_field(w, set, f.tag, 0, f.source, reference_site(f), f.field)
         end if
         i = f.next
@@ -206,7 +206,7 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
             field = f.field
         end if
         mut written: usize = site
-        if f.tag == payload_ref then
+        if f.tag == payload_ref or f.tag == payload_read then
             written = f.site
         end if
         set = try push_field(w, set, f.tag, root, f.source, written, field)
@@ -335,7 +335,7 @@ store_value: (w: table, e: edge, part: usize, site: usize, dest: usize) -> (stat
         f: fact = w.facts[i]
         if f.tag == frame_ref then
             state = try write_place(w, state, f.source, e.value, site, true)
-        elsif f.tag <> loan_ref and f.tag <> payload_ref then
+        elsif f.tag <> loan_ref and f.tag <> payload_ref and f.tag <> payload_read then
             try retention(w, e, e.value, f.source, site, 0)
         end if
         i = f.next

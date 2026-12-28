@@ -91,6 +91,12 @@ statement_list: (b: builder, body: usize, destination: sh_place) -> none ! synta
         kind: usize = w.store.items[tail - 1].kind
         if w.rows[shape].kind == checking.nominal and kind >= syntax.k_name_reference and kind <= syntax.k_element_index and w.rows[tail].parent_concept == 0 then
             try sh_aggregate(b, tail, tail, scope, shape, destination)
+        elsif w.rows[shape].kind == checking.slice and kind == syntax.k_element_index and destination.mode == sh_frame and sh_whole(destination) then
+            --  Reach the indexed descriptor once before loading either cell.
+            parts: sh_pair = try sh_slice(b, tail, scope)
+            return when current(b) == 0
+            try sh_store(b, tail, try sh_child(b, destination, 1, false), parts.lo, 0)
+            try sh_store(b, tail, try sh_child(b, destination, 2, false), parts.hi, 0)
         else
             try sh_into(b, tail, scope, shape, destination)
         end if

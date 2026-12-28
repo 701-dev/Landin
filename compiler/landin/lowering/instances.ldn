@@ -507,7 +507,7 @@ end inst_callee
 
 --  Receiver_saved is the pair copied before the written arguments.
 --  A forwarded entry instead reads the first argument at dispatch.
-inst_dispatch: (b: builder, key: usize, s: checking.selection, receiver_saved: usize, pointer_self: bool, args: []mut usize, first: usize) -> (fn: usize) ! syntax.no_room | unsupported =
+inst_dispatch: (b: builder, key: usize, s: checking.selection, receiver_saved: usize, pointer_self: usize, args: []mut usize, first: usize) -> (fn: usize) ! syntax.no_room | unsupported =
     fail unsupported when s.dynamic == 0 or s.evidence == 0 or first >= lenof args
     source: usize = inst_wanted(b.w, b.code, s.evidence)
     id: usize = b.code.witnesses[source].pair_id
@@ -516,8 +516,8 @@ inst_dispatch: (b: builder, key: usize, s: checking.selection, receiver_saved: u
     if s.erased == 0 then
         fail unsupported when receiver_saved == 0
         receiver = try inst_storage(b, key, 5, 16, 1, receiver_saved, 0, [])
-    elsif pointer_self then
-        receiver = try put(b, key, 12, 16, 0, [receiver])
+    elsif pointer_self <> 0 then
+        receiver = try sh_emit(b, key, 12, 16, sh_root(0, 0), 0, pointer_self, [receiver])
     end if
     fn = try emit(b, site(b.w, key), 63, 16, u128(id), s.entry, [receiver])
     args[first] = try put(b, key, 64, 16, 0, [fn])
@@ -646,7 +646,7 @@ inst_project: (b: builder, key: usize, id: usize, holder: usize, field: usize, s
     if pointer_self then
         address: usize = try inst_slot(b, key, holder, true)
         loaded: usize = try reload(b, key, id)
-        base: usize = try put(b, key, 12, 16, 0, [loaded])
+        base: usize = try sh_emit(b, key, 12, 16, sh_root(0, 0), 0, part.shape, [loaded])
         _ = try put(b, key, store, no_type, address, [base])
         mut op: usize = 6
         if erased then

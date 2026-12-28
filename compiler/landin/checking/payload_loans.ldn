@@ -36,7 +36,7 @@ frame_backing: (w: table, refs: usize) -> (root: usize) =
                 return
             end if
             root = f.source
-        elsif f.tag <> loan_ref and f.tag <> payload_ref then
+        elsif f.tag <> loan_ref and f.tag <> payload_ref and f.tag <> payload_read then
             root = 0
             return
         end if
@@ -106,7 +106,7 @@ end replaces_payload
 
 --  A later use, including a write or an unwound cleanup, makes this
 --  loan live at the replacement. Rebinding the holder clears it.
-invalidate_payloads: (w: table, e: edge, part: usize, dest: usize) -> (state: usize) ! syntax.no_room =
+invalidate_payloads: (w: table, e: edge, part: usize, dest: usize, locked: bool) -> (state: usize) ! syntax.no_room =
     state = e.state
     mut anchor: usize = frame_backing(w, dest)
     if dest <= 1 then
@@ -118,7 +118,8 @@ invalidate_payloads: (w: table, e: edge, part: usize, dest: usize) -> (state: us
     mut i: usize = e.state
     while i > 1 do
         f: fact = w.facts[i]
-        if f.tag == payload_ref and replaces_payload(w, part, f, dest, anchor) then
+        borrows: bool = f.tag == payload_ref or (f.tag == alias_storage and f.field == payload_ref)
+        if (borrows or (locked and f.tag == payload_read)) and replaces_payload(w, part, f, dest, anchor) then
             pending: fact = (tag: payload_invalidated, place: f.place, source: f.source, site: part, field: 0, next: 0)
             if not has_fact(w, state, pending) then
                 state = try push_fact(w, state, payload_invalidated, f.place, f.source, part)

@@ -255,6 +255,10 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
             if peer <> 0 then
                 id = w.rows[peer].typed
                 requirement = peer
+            elsif owner <> 0 then
+                --  Without a typed peer the literal defaults in
+                --  the enclosing binding's context.
+                requirement = owner
             end if
         end if
     end if
@@ -262,6 +266,13 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
     if matching then
         subject: usize = child(w, key, 1)
         selector: usize = try expression(w, subject, 0, key)
+        if selector == 0 and w.rows[subject].invalid <> 0 then
+            --  There is no case layout to give the payload bindings.
+            --  Flow still follows the syntactic arms and assignments.
+            refuse_expression(w, key)
+            id = 0
+            return
+        end if
         if w.rows[selector].kind == variant_kind then
             try variant_arms(w, key, subject, selector)
         elsif w.rows[selector].kind == pointer and w.rows[selector].empty <> 0 then
@@ -822,6 +833,34 @@ public program: (w: table, files: usize, owners: []modules.file, layout_assertio
     order_ties(w)
 end program
 
+--  A module array image has no runtime range check. The scalar
+--  binding's fold retains its mathematical value even after a range
+--  diagnostic, so a separate use in an image must check it again.
+array_image_reads: (w: table, key: usize, shape: usize) -> none ! syntax.no_room | unsupported =
+    form: usize = w.store.items[key - 1].kind
+    kind: usize = w.rows[shape].kind
+    if kind == fixed_array and (form == syntax.k_array_literal or form == syntax.k_array_repetition or form == syntax.k_mixed_array_repetition) then
+        mut i: usize = 1
+        if form == syntax.k_array_repetition then
+            i = 2
+        end if
+        while i <= w.store.items[key - 1].slots do
+            try array_image_reads(w, child(w, key, i), w.rows[shape].element)
+            inc i
+        end while
+    elsif form == syntax.k_name_reference then
+        return when kind < 6 or kind > 17 or w.rows[w.rows[key].typed].kind <> kind
+        index: usize = w.meanings[key - 1].bound
+        return when index == 0 or w.declarations[index - 1].sort <> 4
+        binding: usize = declared(w, index)
+        return when w.store.items[binding - 1].writable <> 0 or child(w, binding, 2) == 0
+        v: value = try constant_value(w, binding)
+        if v.kind == integer and not fits(v, kind, usize(scalar_bytes(kind, w.target.bits)) * 8) then
+            try report_types(w, 300, key, 0, false, false, 0, w.rows[key].typed)
+        end if
+    end if
+end array_image_reads
+
 module_images: (w: table) -> none ! syntax.no_room | unsupported =
     mut i: usize = 1
     while i <= lenof w.declarations do
@@ -873,6 +912,11 @@ module_images: (w: table) -> none ! syntax.no_room | unsupported =
             binding: usize = declared(w, i)
             if w.rows[binding].folded == 0 then
                 _ = try constant_value(w, binding)
+            end if
+            init: usize = child(w, binding, 2)
+            shape: usize = w.rows[init].typed
+            if init <> 0 and w.rows[shape].kind == fixed_array then
+                try array_image_reads(w, init, shape)
             end if
         end if
         inc i

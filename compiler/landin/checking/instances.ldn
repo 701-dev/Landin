@@ -305,6 +305,11 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
     shape: usize = w.store.items[body - 1].kind
     if shape <> syntax.k_struct_body and shape <> syntax.k_distinct_body then
         id = try substitute(w, env, body)
+        kind: usize = w.rows[id].kind
+        if kind == callable or kind == slice or kind == erased_type then
+            try report(w, 304, key, 0, false, false)
+            id = 0
+        end if
         return
     end if
     i = w.count[nodes] + 1

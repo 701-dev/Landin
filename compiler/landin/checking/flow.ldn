@@ -111,7 +111,8 @@ flow_variant_pattern: (w: table, e: edge, key: usize, subject: usize) -> (state:
         id: usize = w.rows[key].identity
         return when id == 0
         mut refs: usize = e.value
-        if not carries(w, id, false, 0) then
+        has_refs: bool = carries(w, id, false, 0)
+        if not has_refs then
             refs = 0
         elsif place_root(w, subject) <> 0 then
             refs = try origins(w, e.state, place_root(w, subject))
@@ -122,8 +123,12 @@ flow_variant_pattern: (w: table, e: edge, key: usize, subject: usize) -> (state:
         else
             storage = try backing(w, subject, e.value)
             anchor: usize = frame_backing(w, storage)
-            refs = try push_fact(w, refs, payload_ref, 0, subject, anchor)
             storage = try push_fact(w, storage, payload_ref, 0, subject, anchor)
+            --  A copied reference is independent of the case's storage.
+            --  Keep its source for the call's inout/sink lock check.
+            if has_refs then
+                refs = try push_fact(w, refs, payload_read, 0, subject, anchor)
+            end if
         end if
         state = try bind_alias(w, state, key, refs, storage)
     elsif k == syntax.k_match_arm or k == syntax.k_destructuring_binding then
@@ -451,12 +456,12 @@ flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_ro
         end if
         retag_first: bool = retags_first(w, part, rhs)
         if retag_first then
-            e.state = try invalidate_payloads(w, e, part, dest)
+            e.state = try invalidate_payloads(w, e, part, dest, false)
         end if
         e = try flow_node(w, e, rhs)
         if e.state <> 0 then
             if not retag_first then
-                e.state = try invalidate_payloads(w, e, part, dest)
+                e.state = try invalidate_payloads(w, e, part, dest, false)
             end if
             e.state = try store_value(w, e, part, rhs, dest)
         end if
@@ -526,7 +531,13 @@ flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_ro
         if k == syntax.k_address_of then
             e = try locate(w, e, part)
             try read_place(w, e, part)
-            e.value = try backing(w, part, e.value)
+            --  An untyped place, such as a payload of a refused
+            --  subject, cannot give this address a storage origin.
+            if w.rows[part].typed == 0 then
+                e.value = 0
+            else
+                e.value = try backing(w, part, e.value)
+            end if
         else
             mut refs: usize = 0
             if w.rows[w.rows[part].typed].kind == fixed_array then
@@ -552,8 +563,14 @@ flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_ro
         e = try flow_node(w, e, child(w, key, 1))
         e = try join_edges(w, e, try flow_node(w, e, child(w, key, 2)))
         e.value = 0
-    elsif k == syntax.k_len_of and w.rows[w.rows[child(w, key, 1)].typed].kind == fixed_array then
-        return
+    elsif k == syntax.k_len_of then
+        --  Only a slice or a direct call is evaluated by lenof.
+        part: usize = child(w, key, 1)
+        form: usize = w.store.items[part - 1].kind
+        if w.rows[w.rows[part].typed].kind == slice or form == syntax.k_call or form == syntax.k_labeled_application then
+            e = try flow_node(w, e, part)
+            e.value = 0
+        end if
     elsif k <> syntax.k_size_of and k <> syntax.k_align_of and k <> syntax.k_offset_of and k < syntax.k_error_type then
         mut refs: usize = 0
         mut i: usize = 1
