@@ -6,6 +6,18 @@ from pathlib import Path
 
 def cases():
     for name in """
+        runtime/wide-integers
+        runtime/wide-integer-fixed-updates
+        runtime/wide-integer-products
+        runtime/wide-integer-quotients
+        runtime/wide-integer-conversion-assignment
+        runtime/wide-integer-signed-product-traps
+        runtime/wide-field-copy
+        runtime/module-array-from-a-call
+        runtime/module-array-from-struct-field-is-independent
+        runtime/module-array-initializers-copy-images
+        runtime/module-array-literal-infers-static-image
+        runtime/text-literal-bytes
         runtime/generic-error-set-formal
         runtime/match-arm-names-several-cases
         runtime/match-sink-binding
