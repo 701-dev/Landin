@@ -1538,7 +1538,8 @@ begin
       end;
    end loop;
    if Header in 65_519 .. 65_524 then
-      Project ((if Header in 65_520 | 65_522 | 65_524 then Landin.Targets.Linux_X86_64
+      Project ((if Header in 65_520 | 65_522 | 65_524
+                then Landin.Targets.Linux_X86_64
                 else Landin.Targets.RV32), True);
       return;
    elsif Header = 65_528 then
