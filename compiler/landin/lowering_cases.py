@@ -92,6 +92,17 @@ def cases():
         runtime/r450-contextual-nested-returns
         runtime/r450-review-frontend-scalar-return
         runtime/r491-callee-errors
+        runtime/r490-generic-distinct-float-images
+        runtime/r490-distinct-generic-pointer-images
+        runtime/lenof-slice-operands-run-once
+        runtime/pointer-union-atom-comparison
+        runtime/fixed-array-reference-shapes
+        runtime/r440-contextual-compound-array-child-copies
+        runtime/variant-array-payload-compound-element
+        runtime/hosted-text-views
+        runtime/generic-from-reference-free-handle-beside-inout
+        runtime/module-struct-array-before-slice
+        runtime/trapping-arm-leaves-a-statement
         runtime/wide-integers
         runtime/wide-integer-fixed-updates
         runtime/wide-integer-products

@@ -186,6 +186,11 @@ expression: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no
         value = try put(b, key, negate + k - syntax.k_negation, kind, 0, [operand])
     elsif k >= syntax.k_multiply and k <= syntax.k_greater_or_equal then
         left: usize = checking.child(w, key, 1)
+        other: usize = checking.child(w, key, 2)
+        if (k == syntax.k_equal_to or k == syntax.k_not_equal_to) and ((type_at(w, left) == checking.pointer and type_at(w, other) == checking.atoms) or (type_at(w, other) == checking.pointer and type_at(w, left) == checking.atoms)) then
+            value = try pointer_test(b, key, left, other, scope, equal + k - syntax.k_equal_to)
+            return
+        end if
         a: usize = try expression(b, left, scope)
         return when current(b) == 0
         mut held: usize = distinct_carrier(w, left)

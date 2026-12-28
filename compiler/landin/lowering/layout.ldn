@@ -285,6 +285,11 @@ image_descriptor: (b: builder, input: usize, field: usize, position: usize, root
             try image_leaf(b, part, field)
         elsif kind == checking.slice then
             desc = try image_slice(b, part)
+            desc.offset = b.code.used[image_end] - elements
+        elsif kind == checking.pointer and w.rows[field].view == 3 then
+            desc.target = try text_pool(w, b.code, try image_source(w, part, 0), false)
+        elsif kind == checking.pointer and w.rows[field].empty <> 0 and w.meanings[part - 1].bound == w.rows[field].empty then
+            desc.magnitude = 0
         elsif kind == checking.callable then
             desc.target = try image_routine(b, part)
         elsif kind == checking.variant_kind or kind == checking.nominal then
@@ -309,7 +314,11 @@ image_descriptor: (b: builder, input: usize, field: usize, position: usize, root
             desc.count = w.store.items[child - 1].slots
             at: usize = try image_reserve(b, desc.count)
             desc.offset = at - roots
-            try image_fields(b, part, inner, child, at, roots, elements)
+            if w.store.items[child - 1].kind == syntax.k_distinct_body then
+                try image_descriptor(b, checking.child(w, part, 2), try sh_field(b, field, 1), at, roots, elements)
+            else
+                try image_fields(b, part, inner, child, at, roots, elements)
+            end if
         elsif kind == checking.fixed_array then
             desc = try image_array(b, part, field, roots, elements)
         else
@@ -331,13 +340,16 @@ image_source: (w: checking.table, key: usize, depth: usize) -> (source: usize) !
     source = key
     return when key == 0
     fail unsupported when depth > lenof w.store.items
+    return when checking.float_special(w, key) <> 0
     if w.rows[key].distinct_cast <> 0 and w.rows[key].distinct_cast <> w.rows[key].typed then
         wrapped: usize = try image_source(w, checking.child(w, key, 2), depth + 1)
         fail unsupported when wrapped == 0 or w.rows[wrapped].distinct_cast == 0
         source = try image_source(w, checking.child(w, wrapped, 2), depth + 1)
     elsif sh_named(w, key) then
         decl: usize = w.meanings[key - 1].bound
-        fail unsupported when decl == 0 or w.declarations[decl - 1].sort <> 4
+        fail unsupported when decl == 0
+        return when w.declarations[decl - 1].sort == 1
+        fail unsupported when w.declarations[decl - 1].sort <> 4
         init: usize = checking.child(w, checking.declared(w, decl), 2)
         source = try image_source(w, init, depth + 1)
     elsif w.store.items[key - 1].kind == syntax.k_member_selection then

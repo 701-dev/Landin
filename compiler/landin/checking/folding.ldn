@@ -356,6 +356,10 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> 
                 v = boolean(f.fraction <> 0)
             else
                 v = truncated(f, f.negative <> 0)
+                --  convert_literal owns range and precision diagnostics.
+                if v.kind == integer and not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8) then
+                    v = zeroed
+                end if
             end if
             return
         end if

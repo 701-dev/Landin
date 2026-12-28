@@ -129,7 +129,7 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
                     mut p: sh_place = zeroed
                     if w.rows[arg].lent <> 0 then
                         fail unsupported when formal == 0
-                        p = try lend(b, arg, scope, w.rows[formal].identity, shape)
+                        p = try lend(b, arg, scope, w.rows[arg].lent, shape)
                     elsif held == checking.slice or held == checking.erased_type then
                         p = try sh_temp(b, arg, shape)
                         try sh_into(b, arg, scope, shape, p)

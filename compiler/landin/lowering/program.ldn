@@ -65,6 +65,8 @@ routine: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
             try sh_into(b, body, scope, owner.shape, sh_root(sh_frame, owner.result))
         elsif w.store.items[body - 1].kind == syntax.k_if_statement and type_at(w, body) < 6 then
             try conditional(b, body, scope, 0)
+        elsif w.store.items[body - 1].kind == syntax.k_match_statement and type_at(w, body) < 6 then
+            try atom_match(b, body, scope, 0)
         else
             value: usize = try expression(b, body, scope)
             if current(b) <> 0 and owner.result <> 0 then
@@ -93,6 +95,29 @@ datum: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
     elsif inst_stored(kind) then
         try static_image(b, init)
         _ = try put(b, key, leave, no_type, 0, [])
+    elsif init <> 0 and b.w.rows[init].distinct_cast <> 0 and b.w.rows[init].typed <> b.w.rows[init].distinct_cast then
+        --  A module extraction reads the immutable initializer, even
+        --  when the distinct datum itself is a mutable place.
+        source: usize = try image_source(b.w, init, 0)
+        shape: usize = b.code.items[b.id - 1].shape
+        mut value: usize = 0
+        if b.w.rows[shape].kind == checking.pointer then
+            if b.w.rows[shape].view == 3 then
+                target: usize = try text_pool(b.w, b.code, source, false)
+                place: sh_place = try sh_child(b, sh_root(sh_module, target), 1, false)
+                value = try sh_emit(b, key, 6, 16, place, 0, 0, [])
+            elsif b.w.rows[shape].empty <> 0 and b.w.meanings[source - 1].bound == b.w.rows[shape].empty then
+                value = try put(b, key, number, 16, 0, [])
+            else
+                address: checking.value = try image_fold(b, source, shape)
+                raw: usize = try emit(b, site(b.w, key), number, 16, address.magnitude, 0, [])
+                value = try numeric_pointer(b, key, shape, raw)
+            end if
+        else
+            v: checking.value = try image_fold(b, source, shape)
+            value = try emit(b, site(b.w, key), number, kind, v.magnitude, v.negative, [])
+        end if
+        _ = try put(b, key, leave, no_type, 0, [value])
     elsif kind == 20 then
         --  Boolean images are static even for logical operators.
         _ = try put(b, key, leave, no_type, 0, [])
@@ -380,7 +405,7 @@ instance_initializers: (w: checking.table, t: table, job: usize) -> none ! synta
         inc i
     end while
     tail: usize = checking.child(w, body, 1)
-    if w.work[job].arity <> 0 and tail <> 0 and checking.child(w, key, 1) <> 0 then
+    if tail <> 0 and checking.child(w, key, 1) <> 0 then
         try instance_calls(w, t, job, tail, false)
     end if
 end instance_initializers

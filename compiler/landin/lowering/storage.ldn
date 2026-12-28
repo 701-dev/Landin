@@ -496,7 +496,7 @@ sh_update: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
             ops: [14]usize = [0, add, subtract, multiply, 39, 40, 48, 50, 49, 46, 47, 44, 45, 41]
             before: usize = try reload(b, key, saved)
             answer = try put(b, key, ops[n.assignment], held, 0, [before, answer])
-            if p.mode <> sh_runtime and sh_indexed(w, left, false) then
+            if p.mode <> sh_runtime and (sh_indexed(w, left, false) or (w.store.items[left - 1].kind == syntax.k_element_index and sh_alias(b, checking.child(w, left, 1)))) then
                 index = try expression(b, checking.child(w, left, 2), scope)
             end if
         elsif saved <> 0 then
@@ -634,6 +634,16 @@ sh_slice_into: (b: builder, key: usize, scope: usize, id: usize, into: sh_place)
     try sh_store(b, key, try sh_child(b, into, 2, false), count, 0)
 end sh_slice_into
 
+numeric_pointer: (b: builder, key: usize, shape: usize, arg: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    converted: usize = try put(b, key, conversion, 16, 0, [arg])
+    value = try sh_emit(b, key, 11, 16, sh_root(0, 0), 1, shape, [converted])
+    at: usize = b.code.items[b.id - 1].value_base + value - 1
+    mut ins: instruction = b.code.values[at]
+    ins.upper = (u128(1) << u128(b.w.target.bits)) - 1
+    ins.loose = 0
+    b.code.values[at] = ins
+end numeric_pointer
+
 sh_expression: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no_room | unsupported =
     w: checking.table = b.w
     k: usize = w.store.items[key - 1].kind
@@ -645,13 +655,7 @@ sh_expression: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax
     elsif k == syntax.k_pointer_conversion then
         arg: usize = try expression(b, checking.child(w, key, 1), scope)
         return when current(b) == 0
-        converted: usize = try put(b, key, conversion, 16, 0, [arg])
-        value = try sh_emit(b, key, 11, 16, sh_root(0, 0), 1, try sh_id(b, key), [converted])
-        at: usize = b.code.items[b.id - 1].value_base + value - 1
-        mut ins: instruction = b.code.values[at]
-        ins.upper = (u128(1) << u128(w.target.bits)) - 1
-        ins.loose = 0
-        b.code.values[at] = ins
+        value = try numeric_pointer(b, key, try sh_id(b, key), arg)
     elsif k == syntax.k_len_of then
         parent: usize = checking.child(w, key, 1)
         id: usize = try sh_id(b, parent)
@@ -1034,6 +1038,10 @@ sh_binding: (b: builder, key: usize, scope: usize, local: usize) -> none ! synta
     k: usize = b.w.store.items[rhs - 1].kind
     if b.w.rows[id].kind == checking.nominal and k >= syntax.k_name_reference and k <= syntax.k_element_index then
         try sh_aggregate(b, key, rhs, scope, id, into)
+    elsif b.w.rows[id].kind == checking.slice and k == syntax.k_element_index then
+        source: sh_place = try sh_reach(b, rhs, scope)
+        return when current(b) == 0
+        try sh_copy(b, rhs, source, into, id)
     else
         try sh_into(b, rhs, scope, id, into)
     end if
