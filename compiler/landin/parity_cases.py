@@ -436,7 +436,25 @@ def slice_array(read):
             "    consume(s[0][1])\n    r = " + read + "\nend f\n")
 
 
+def slice_loop(kind, read, call):
+    return CELLS + f"""f: (s: []mut {kind}) -> (r: i32) =
+    r = 0
+    while r < 3 do
+        r += {read}
+        {call}
+    end while
+end f
+"""
+
+
 SINKS = {
+    "slice-loop": slice_loop("i32", "s[0]", "consume(s[0])"),
+    "slice-loop-effect": slice_loop("cell", "s[index()].n", "eat(s[0])"),
+    "slice-loop-array": slice_loop("[2]i32", "s[0][1]", "consume(s[0][1])"),
+    "slice-loop-sibling": slice_loop("[2]i32", "s[0][0]", "consume(s[0][1])"),
+    "slice-loop-restored": slice_loop("i32", "s[0]", "consume(s[0]) s[0] = 1"),
+    "slice-loop-earlier": slice_loop("i32", "s[0]", "consume(s[0])").replace(
+        "    r = 0", "    consume(s[1])\n    r = 0"),
     "slice-enclosing-record": CONSUME + """holder: type = struct
     s: []mut i32
     n: i32
@@ -582,6 +600,11 @@ for name in ("slice-length", "slice-restored", "slice-other", "slice-enclosing-r
              "slice-field", "slice-field-parent", "slice-field-computed",
              "slice-array-other", "slice-array-effect-other"):
     SINK_CODES[name] = [337]
+for name in ("slice-loop", "slice-loop-effect", "slice-loop-array"):
+    SINK_CODES[name] = [302, 302, 337]
+SINK_CODES["slice-loop-sibling"] = [302, 337]
+SINK_CODES["slice-loop-restored"] = [337]
+SINK_CODES["slice-loop-earlier"] = [337, 302, 302, 337]
 SINK_CODES["slice-field-twice"] = [337, 337]
 SINK_CODES["slice-descriptor-dead"] = [302]
 for name in ("immutable-local", "immutable-field", "immutable-row"):

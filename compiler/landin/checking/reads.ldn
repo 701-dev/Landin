@@ -86,7 +86,9 @@ read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
     root: usize = place_root(w, part)
     return when e.quiet <> 0 or e.state == 0
     if root == 0 then
-        if w.count[0] <> 0 and path_parent(w, part) <> 0 then
+        --  A back edge can carry a consumed element to a read that
+        --  precedes the first diagnostic in source order.
+        if path_parent(w, part) <> 0 then
             previous: usize = consumed(w, e.state, part)
             if previous <> 0 then
                 try flow_report(w, 302, part, previous, false)

@@ -9743,11 +9743,11 @@ package body Landin.Tests.Checking_Suite is
    is
       procedure Check_Source
         (Label, Text : String; Accepted : Boolean;
-         Code : String := "L0302");
+         Code : String := "L0302"; Highlight : String := "");
 
       procedure Check_Source
         (Label, Text : String; Accepted : Boolean;
-         Code : String := "L0302")
+         Code : String := "L0302"; Highlight : String := "")
       is
          Work : Landin.Stages.Compilation :=
            Landin.Stages.Create (Landin.Targets.Linux_X86_64);
@@ -9774,6 +9774,20 @@ package body Landin.Tests.Checking_Suite is
                        (Landin.Diagnostics.Get (Reports, Position)),
                      Landin.Diagnostics.Error)
                then
+                  if Highlight /= "" then
+                     declare
+                        Where : constant Landin.Source.Span :=
+                          Landin.Diagnostics.Span_Of
+                            (Landin.Diagnostics.Primary
+                               (Landin.Diagnostics.Get (Reports, Position)));
+                     begin
+                        Landin.Testing.Check
+                          (Item, Text (Text'First + Natural (Where.First)
+                                    .. Text'First + Natural (Where.Last) - 1)
+                             = Highlight,
+                           Label & " highlights " & Highlight);
+                     end;
+                  end if;
                   if US.Length (Got) > 0 then
                      US.Append (Got, " ");
                   end if;
@@ -10123,6 +10137,18 @@ package body Landin.Tests.Checking_Suite is
          & "f: (s: []mut i32) -> (r: usize) =" & LF
          & "_ = consume(s[0]) r = lenof s end f" & LF,
          Accepted => False, Code => "L0337");
+      Check_Source
+        ("slice field reads the consumed descriptor", Prefix
+         & "take: (sink x: []mut box) -> none = end take" & LF
+         & "f: (s: []mut box) -> (r: i32) =" & LF
+         & "take(s) r = s[0].value end f" & LF,
+         Accepted => False, Highlight => "s");
+      Check_Source
+        ("a nested index reads the consumed descriptor once", Prefix
+         & "take: (sink x: []mut [2]i32) -> none = end take" & LF
+         & "f: (s: []mut [2]i32) -> (r: i32) =" & LF
+         & "take(s) r = s[0][1] end f" & LF,
+         Accepted => False, Highlight => "s");
       Check_Source
         ("fixed-array sibling stays live", Prefix
          & "f: (s: [2]i32) -> (r: i32) =" & LF
