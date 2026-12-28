@@ -2,8 +2,9 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from collections import Counter
-import layout_cases
 from pathlib import Path
+
+import layout_cases
 
 
 def cases():
@@ -1162,13 +1163,17 @@ public read: () -> (r: i32) ! bad = fail bad end read
 """}), True
 
 
-def compare(reference, programs, output, host, frame, run, analysis=False, layout=False):
+def compare(reference, programs, output, host, frame, run, analysis=False, layout=False, refine=None):
     stage = "liveness" if analysis else "lowering"
     tag64 = 65518 if analysis else 65520
     if layout:
         stage, tag64 = "layout", 65516
     groups = [(name, host(source), negative) for name, source, negative in cases()]
     groups.extend(projects(host))
+    witnesses = {}
+    if layout:
+        witnesses = layout_cases.witnesses()
+        groups.extend((name, host(text), False) for name, (text, _) in witnesses.items())
     if len({name for name, *_ in groups}) != len(groups):
         raise ValueError("duplicate lowering case")
 
@@ -1202,7 +1207,10 @@ def compare(reference, programs, output, host, frame, run, analysis=False, layou
             path = output / f"{key}.{label}"
             actual = run(command, path, data)
             if layout and not refused and expected is None:
-                report, counts = layout_cases.reports(actual, projections, path)
+                report, counts, units = layout_cases.reports(actual, projections, path)
+                if name in witnesses:
+                    layout_cases.behaviour(refine, output / key, width, units, counts,
+                                           *witnesses[name])
                 (output / f"{key}.json").write_text(report)
                 expected = actual
             if actual != expected:
@@ -1233,5 +1241,5 @@ def compare(reference, programs, output, host, frame, run, analysis=False, layou
           digest.hexdigest(), flush=True)
     if layout:
         print("layout across objectives", dict(totals), flush=True)
-        if not all(totals[k] for k in ("removed", "threaded", "rotated")):
+        if not all(totals[k] for k in ("removed", "threaded", "rotated", "traps", "returns")):
             raise ValueError("missing layout transformation")

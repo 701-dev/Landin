@@ -1,6 +1,9 @@
 """Audit layout reports against both projections of each verified routine."""
 from collections import Counter
 import json
+import signal
+
+import scalar_cases
 
 OBJECTIVES = ("none", "size", "speed")
 ROTATION = ("no rotation", "test at foot", "entry or no branch",
@@ -70,23 +73,26 @@ def audit(before, after, notes, objective, counts):
 
 
 def reports(data, expected, path):
+    expected = list(expected)
     lines = iter(data.splitlines(keepends=True))
     if int(next(lines)) != 0:
         raise ValueError(f"{path}: refused a valid unit")
     counts = Counter()
     names = []
     for index in (1, 2):
-        fields = expected[index].splitlines(keepends=True)
+        fields = iter(expected[index].splitlines(keepends=True))
         qualified = []
-        while fields and fields[0].startswith(b" 9 "):
-            _, length, *word = map(int, fields.pop(0).split())
+        for line in fields:
+            if not line.startswith(b" 9 "):
+                break
+            _, length, *word = map(int, line.split())
             if length != len(word):
                 raise ValueError(f"{path}: incomplete Ada symbol")
             qualified.append(bytes(word).decode())
         if index == 2 and qualified != names:
             raise ValueError(f"{path}: unstable Ada symbols")
         names = qualified
-        expected[index] = b"".join(fields)
+        expected[index] = line + b"".join(fields)
     before = routines(expected[0])
     if len(names) != len(before):
         raise ValueError(f"{path}: missing Ada symbols")
@@ -132,7 +138,7 @@ def reports(data, expected, path):
         raise ValueError(f"{path}: extra output")
     rows.sort(key=lambda row: (row["symbol"], row["item"], row["block"],
                                OBJECTIVES.index(row["objective"])))
-    return json.dumps(rows, sort_keys=True, indent=2) + "\n", counts
+    return json.dumps(rows, sort_keys=True, indent=2) + "\n", counts, expected
 
 
 def controls(reader):
@@ -194,3 +200,42 @@ def controls(reader):
     exercise(edges, [1, 2, 3, 4, 6, 5, 7], {2: 0, 3: 0, 4: 0, 6: 0}, True)
     print(f"{reader.name}: cycle, coincident edges, four short workspaces, "
           "four call effects and non-call control", flush=True)
+
+
+def witnesses():
+    cases = {"execute-" + name: (text, want) for name, text, want in scalar_cases.cases()}
+    for bound in (3, 4):
+        text = f"""public main: () -> (code: i32) =
+    mut i: i32 = 0
+    code = 0
+    while i < {bound} do
+        inc i
+        code += 12 / (4 - i)
+    end while
+end main
+"""
+        # The binary origin ends at its right operand, before the closing parenthesis.
+        cases[f"rotate-{bound}"] = (text, 22 if bound == 3 else "12 / (4 - i")
+    return cases
+
+
+def behaviour(refine, key, width, units, counts, source, want):
+    # The projections have already matched with reporting on and off.
+    # Run one copy and compare with Ada's full machine-code pipeline.
+    expected = want[width == 32] if isinstance(want, tuple) else want
+    for objective, unit in zip(OBJECTIVES, units, strict=True):
+        path = key.with_name(f"{key.name}-{objective}.ldn")
+        path.write_text(source)
+        value = scalar_cases.execute(unit, width, source.encode())
+        status = scalar_cases.native(refine, path, width, objective)
+        trap = isinstance(expected, str)
+        if value != expected or status != (-signal.SIGILL if trap else expected):
+            raise ValueError(f"{path}: IR {value!r}, machine {status}, expected {expected!r}")
+        if trap and width == 64:
+            start = source.index(expected)
+            line = source.count("\n", 0, start) + 1
+            column = start - source.rfind("\n", 0, start)
+            if not path.with_suffix(".stderr").read_text().startswith(
+                    f"{path.name}:{line}:{column}: trap: "):
+                raise ValueError(f"{path}: wrong machine trap site")
+        counts["traps" if trap else "returns"] += 1

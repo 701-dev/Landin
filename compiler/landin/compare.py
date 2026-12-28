@@ -1383,7 +1383,8 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
             if prior[0] != resource.RLIM_INFINITY and prior[0] < 48 << 20:
                 resource.setrlimit(resource.RLIMIT_STACK, (48 << 20, hard))
             try:
-                lowering_cases.compare(reference, layout, output, host, frame, run, layout=True)
+                lowering_cases.compare(reference, layout, output, host, frame, run, layout=True,
+                                       refine=refine)
             finally:
                 resource.setrlimit(resource.RLIMIT_STACK, prior)
         if layout_only:

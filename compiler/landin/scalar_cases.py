@@ -137,11 +137,11 @@ g: (a: bool, b: bool) -> (r: bool) = a == (a or b) end g
 """)
 
 
-def native(refine, path, width):
+def native(refine, path, width, objective="none"):
     """Run code from the Ada compiler, independently of the IR evaluator."""
     exe = path.with_suffix(".exe")
     if width == 64:
-        subprocess.run([refine, "compile", "--link=libc", "--optimize=none",
+        subprocess.run([refine, "compile", "--link=libc", f"--optimize={objective}",
                         path, "-o", exe], check=True, timeout=30)
         command = [exe]
     else:
@@ -150,7 +150,7 @@ def native(refine, path, width):
         asm = path.with_suffix(".s")
         obj = path.with_suffix(".o")
         subprocess.run([refine, "compile", "--target=rv32", "--emit=asm",
-                        "--optimize=none", path, "-o", asm], check=True, timeout=30)
+                        f"--optimize={objective}", path, "-o", asm], check=True, timeout=30)
         with asm.open("a") as out:
             out.write("\n.text\n.global _start\n_start:\n call main\n li a7,93\n ecall\n")
         subprocess.run(["riscv64-linux-gnu-as", "-march=rv32imc", "-mabi=ilp32",
