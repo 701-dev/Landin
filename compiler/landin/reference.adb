@@ -8,6 +8,9 @@ with Landin.Testing.Fakes;
 with Landin.Resolution;
 with Landin.Checking;
 with Landin.IR;
+with Landin.Memory;
+with Landin.Backend;
+with Landin.Targets.Layouts;
 with Landin.Provenance;
 with Landin.Stages.Lowering;
 with Landin.Types;
@@ -568,11 +571,20 @@ procedure Reference is
 
       --  Private projection of the lowering tables before optimization.
       --  The ordinary IR dump deliberately omits origins.
+      procedure Wide (N : Landin.Targets.Byte_Count);
       procedure Lowered_Code;
       procedure Lowered_Code is
          package I renames Landin.IR;
          U : I.Unit renames P.Code (Work).all;
          Lower : P.Lowering.Instance;
+         procedure Fold (N : T.Folded);
+         procedure Fold (N : T.Folded) is
+            use type T.Folded;
+         begin
+            Number (Boolean'Pos (N < 0));
+            Wide (Landin.Targets.Byte_Count (abs N));
+         end Fold;
+
          procedure Storage (Place : I.Storage);
          procedure Storage (Place : I.Storage) is
          begin
@@ -636,6 +648,31 @@ procedure Reference is
                   Number (Natural (U.Generic_Template_Of (Id)));
                end if;
                Site (U.Origin_Of (Id));
+               if U.Kind_Of (Id) not in I.Routine
+                 and then U.Result_Of (Id) in T.Fixed_Array | T.Aggregate
+                 and then U.Has_Image (Id)
+               then
+                  Number (5);
+                  if U.Result_Of (Id) in T.Fixed_Array
+                    and then U.Is_Repeated_Image (Id)
+                  then
+                     Number (1);
+                     Fold (U.Repeated_Image_Value (Id));
+                     for K in 1 .. Natural (U.Image_Prefix_Length (Id)) loop
+                        Fold (U.Nth_Image (Id, I.Part_Position (K)));
+                     end loop;
+                  else
+                     Number (0);
+                     for K in 1 .. Natural (U.Image_Length (Id)) loop
+                        if U.Result_Of (Id) in T.Fixed_Array then
+                           Fold (U.Nth_Image (Id, I.Part_Position (K)));
+                        else
+                           Fold (U.Nth_Field_Image (Id, K));
+                        end if;
+                     end loop;
+                  end if;
+                  Put (ASCII.LF);
+               end if;
                for K in 1 .. U.Slot_Count (Id) loop
                   declare
                      S : constant I.Slot_Id := I.Slot_Id (K);
@@ -769,10 +806,42 @@ procedure Reference is
                            if Op in I.Branch then
                               Number (Natural (U.Alternative_Of (Id, V)));
                            end if;
-                        when I.Measure_Size | I.Measure_Align =>
+                        when I.Slice_Address | I.Empty_Slice_Base =>
+                           if Op in I.Slice_Address then
+                              Number (Boolean'Pos
+                                (U.Slice_Is_Inclusive (Id, V)));
+                           end if;
+                           Number (T.Type_Kind'Pos
+                             (U.Slice_Element_Shape (Id, V).Element));
+                        when I.Range_Check =>
+                           Fold (U.Range_Lower (Id, V));
+                           Fold (U.Range_Upper (Id, V));
+                        when I.Memory_Access =>
+                           Number (Landin.Memory.Operation'Pos
+                             (U.Memory_Operation (Id, V)));
+                           Number (T.Type_Kind'Pos (U.Memory_Scalar (Id, V))
+                             + 256 * Landin.Memory.Ordering'Pos
+                               (U.Memory_Order (Id, V))
+                             + 65536 * Landin.Memory.Ordering'Pos
+                               (U.Memory_Order (Id, V, True)));
+                        when I.Measurement_Kind =>
                            if U.Is_Aggregate_Measurement (Id, V) then
                               Number (T.Type_Kind'Pos (T.Aggregate));
-                              Number (U.Measurement_Field_Count (Id, V));
+                              declare
+                                 L : constant Landin.Targets.Layouts.Plan :=
+                                   Landin.Backend.Measurement_Layout
+                                     (U, Id, V, P.Target (Work));
+                              begin
+                                 Number (L.Count);
+                                 Wide (L.Size);
+                                 Number (Natural (L.Alignment));
+                                 for Offset of L.Offsets loop
+                                    Wide (Offset);
+                                 end loop;
+                              end;
+                              if Op in I.Measure_Offset then
+                                 Path (U.Path_Of (Id, V));
+                              end if;
                            else
                               Number (T.Type_Kind'Pos (U.Measured_Of (Id, V)));
                            end if;
@@ -788,7 +857,6 @@ procedure Reference is
          end loop;
       end Lowered_Code;
 
-      procedure Wide (N : Landin.Targets.Byte_Count);
       procedure Wide (N : Landin.Targets.Byte_Count) is
       begin
          for Ch of Landin.Targets.Byte_Count'Image (N) loop
