@@ -472,6 +472,116 @@ f: () -> (r: i32) =
     b: [2]i32 = a[0].v
     r = b[0]
 end f""",
+        "noreturn-literal": """
+g: () -> noreturn = 5 end g""",
+        "void-tail-arms": """
+step: () -> none = end step
+f: (c: bool) -> (r: i32) =
+    r = 1
+    if c then
+        step()
+    else
+        step()
+    end if
+end f""",
+        "try-tail-no-else": """
+bad: atom
+step: () -> none ! bad = end step
+f: (c: bool) -> (r: i32) ! bad =
+    r = 1
+    if c then
+        try step()
+    end if
+end f""",
+        "void-tail-no-else": """
+step: () -> none = end step
+f: (c: bool) -> (r: i32) =
+    r = 1
+    if c then
+        step()
+    end if
+end f""",
+        "nested-try-tail": """
+bad: atom
+step: () -> none ! bad = end step
+f: (c: bool, d: bool) -> (r: i32) ! bad =
+    r = 1
+    if c then
+        if d then
+            try step()
+        else
+            try step()
+        end if
+    else
+        try step()
+    end if
+end f""",
+        "try-tail-reassign": """
+bad: atom
+step: () -> none ! bad = end step
+f: (c: bool) -> (r: i32) ! bad =
+    r = 0
+    if c then
+        try step()
+    else
+        r = 1
+    end if
+end f""",
+        "try-tail-trap": """
+bad: atom
+step: () -> none ! bad = end step
+f: (c: bool) -> (r: i32) ! bad =
+    r = 0
+    if c then
+        try step()
+    else
+        compiler.unreachable()
+    end if
+end f""",
+        "void-tail-block": """
+step: () -> none = end step
+f: (c: bool) -> (r: i32) =
+    r = 1
+    begin
+        step()
+    end
+end f""",
+        "void-tail-binding": """
+step: (n: i32) -> none = end step
+f: (c: bool) -> (r: i32) =
+    r = 1
+    if c then
+        y: i32 = 2
+        step(y)
+    end if
+end f""",
+        "void-tail-no-result": """
+step: () -> none = end step
+f: (c: bool) -> (r: i32) =
+    if c then
+        step()
+    end if
+end f""",
+        "void-tail-inout": """
+bump: (inout n: i32) -> none = n = n + 1 end bump
+f: (c: bool) -> (r: i32) =
+    r = 1
+    if c then
+        bump(r)
+    end if
+end f""",
+        "nested-missing-value": """
+step: () -> none = end step
+f: (c: bool, d: bool) -> (r: i32) =
+    r = 1
+    if c then 1 else if d then step() else r = 2 end if end if
+end f""",
+        "shared-missing-value": """
+step: () -> none = end step
+f: (c: bool) -> (r: i32) = if c then r = 1 else step() end if end f""",
+        "void-tail-owed": """
+step: () -> none = end step
+f: (c: bool) -> (r: i32) = x: i32 = 1 if c then step() end if end f""",
         "true": "f: () -> (r: i32) = if true then r = 1 end if end f",
         "false": "f: () -> (r: i32) = if false then r = 1 end if end f",
         "loop-break": "f: () -> (r: i32) = loop do r = 1 break end loop end f",

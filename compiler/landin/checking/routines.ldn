@@ -226,6 +226,15 @@ end statements
 --  the first arm supplies the requirement for subsequent arms.
 control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -> (id: usize) ! syntax.no_room | unsupported =
     id = want
+    --  In a routine block the trailing control supplies a result
+    --  only when at least one of its arms supplies a value. A single
+    --  expression body always owes a value ([1880], [1910]).
+    mut optional: bool = false
+    mut answer: bool = false
+    if owner <> 0 and w.store.items[owner - 1].kind == syntax.k_return_list and w.count[active_view] <> 0 then
+        routine: usize = w.work[w.count[active_view]].routine
+        optional = w.store.items[child(w, routine, 3) - 1].kind == syntax.k_block
+    end if
     matching: bool = w.store.items[key - 1].kind == syntax.k_match_statement
     mut last: usize = w.store.items[key - 1].slots
     if matching then
@@ -264,19 +273,21 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
                     if kind == syntax.k_call or kind == syntax.k_labeled_application or kind == syntax.k_try_expression then
                         actual = try expression(w, tail, 0, 0)
                     end if
-                    if w.rows[actual].kind == 3 then
-                        try report(w, 332, tail, key, false, false)
-                    else
+                    if w.rows[actual].kind <> 3 then
                         actual = try expression(w, tail, id, owner)
-                    end if
-                    if id == 0 then
-                        id = actual
+                        answer = answer or w.rows[tail].typed <> 0
+                        if id == 0 then
+                            id = actual
+                        end if
                     end if
                 end if
             end if
         end if
         inc i
     end while
+    if optional and not answer then
+        id = 0
+    end if
 end control
 
 statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
@@ -401,7 +412,11 @@ routine_body: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     if w.store.items[body - 1].kind <> syntax.k_block then
         returns: usize = child(w, key, 1)
         if returns <> 0 and w.store.items[returns - 1].slots == 0 then
-            try statement(w, body)
+            if w.store.items[body - 1].kind >= syntax.k_name_reference then
+                _ = try expression(w, body, 0, 0)
+            else
+                try statement(w, body)
+            end if
             return
         end if
         fail unsupported when returns == 0 or w.store.items[returns - 1].slots <> 1
