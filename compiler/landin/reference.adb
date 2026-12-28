@@ -7,6 +7,9 @@ with Landin.Platform;
 with Landin.Testing.Fakes;
 with Landin.Resolution;
 with Landin.Checking;
+with Landin.IR;
+with Landin.Provenance;
+with Landin.Stages.Lowering;
 with Landin.Types;
 with Landin.Stages.Checking;
 with Landin.Stages.Show_Constants;
@@ -433,7 +436,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_521 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_519 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    procedure Show_Types
@@ -562,6 +565,97 @@ procedure Reference is
       Map : C.Table renames P.Types (Work).all;
       Checker : P.Checking.Instance;
       Outcome : P.Stage_Outcome;
+
+      --  Private projection of the lowering tables before optimization.
+      --  The ordinary IR dump deliberately omits origins.
+      procedure Scalar_Code;
+      procedure Scalar_Code is
+         package I renames Landin.IR;
+         U : I.Unit renames P.Code (Work).all;
+         Lower : P.Lowering.Instance;
+         procedure Site (At_Node : Landin.Provenance.Origin);
+         procedure Site (At_Node : Landin.Provenance.Origin) is
+         begin
+            Number (Natural (At_Node.Source));
+            Number (Natural (At_Node.Where.First));
+            Number (Natural (At_Node.Where.Last));
+            Put (ASCII.LF);
+         end Site;
+      begin
+         Lower.Run (Work, Outcome);
+         if P.Failed (Work) then
+            raise Program_Error with P.Rendered_Report (Work);
+         end if;
+         for J in 1 .. U.Item_Count loop
+            declare
+               Id : constant I.Item_Id := I.Item_Id (J);
+            begin
+               Number (1);
+               Number (Natural (U.Declares (Id)));
+               Number (I.Item_Kind'Pos (U.Kind_Of (Id)));
+               Number (T.Type_Kind'Pos (U.Result_Of (Id)));
+               Number (U.Parameter_Count (Id));
+               Number (Natural (U.Result_Slot (Id)));
+               Site (U.Origin_Of (Id));
+               for K in 1 .. U.Slot_Count (Id) loop
+                  declare
+                     S : constant I.Slot_Id := I.Slot_Id (K);
+                  begin
+                     Number (2);
+                     Number (Natural (U.Declares (Id, S)));
+                     Number (T.Type_Kind'Pos (U.Type_Of (Id, S)));
+                     Site (U.Origin_Of (Id, S));
+                  end;
+               end loop;
+               for K in 1 .. U.Block_Count (Id) loop
+                  Number (3);
+                  Number (Natural (U.Scope_Of (Id, I.Block_Id (K))));
+                  Site (U.Origin_Of (Id, I.Block_Id (K)));
+               end loop;
+               for K in 1 .. U.Value_Count (Id) loop
+                  declare
+                     V : constant I.Value_Id := I.Value_Id (K);
+                     Op : constant I.Opcode := U.Op_Of (Id, V);
+                  begin
+                     Number (4);
+                     Number (Natural (U.Block_Of (Id, V)));
+                     Number (I.Opcode'Pos (Op));
+                     Number (T.Type_Kind'Pos (U.Result_Of (Id, V)));
+                     Number (Boolean'Pos (U.Is_Unchecked (Id, V)));
+                     case Op is
+                        when I.Number =>
+                           for Ch of T.Magnitude'Image (U.Number_Of (Id, V))
+                           loop
+                              Put (Ch);
+                           end loop;
+                           Number (Boolean'Pos (U.Is_Negated (Id, V)));
+                        when I.Truth =>
+                           Number (Boolean'Pos (U.Truth_Of (Id, V)));
+                        when I.Load | I.Store =>
+                           Number (Natural (U.Slot_Of (Id, V)));
+                        when I.Load_Datum | I.Store_Datum =>
+                           Number (Natural (U.Datum_Of (Id, V)));
+                        when I.Call =>
+                           Number (Natural (U.Callee_Of (Id, V)));
+                        when I.Jump | I.Branch =>
+                           Number (Natural (U.Target_Of (Id, V)));
+                           if Op in I.Branch then
+                              Number (Natural (U.Alternative_Of (Id, V)));
+                           end if;
+                        when I.Measure_Size | I.Measure_Align =>
+                           Number (T.Type_Kind'Pos (U.Measured_Of (Id, V)));
+                        when others => null;
+                     end case;
+                     for A in 1 .. U.Operand_Count (Id, V) loop
+                        Number (Natural (U.Nth_Operand (Id, V, A)));
+                     end loop;
+                     Site (U.Origin_Of (Id, V));
+                  end;
+               end loop;
+            end;
+         end loop;
+         P.Show_Constants (Work, Put'Access);
+      end Scalar_Code;
 
       procedure Wide (N : Landin.Targets.Byte_Count);
       procedure Wide (N : Landin.Targets.Byte_Count) is
@@ -955,6 +1049,10 @@ procedure Reference is
       Put (ASCII.LF);
       if P.Failed (Work) then
          Show_Issues (P.Report (Work), False);
+         return;
+      end if;
+      if Header in 65_519 .. 65_520 then
+         Scalar_Code;
          return;
       end if;
       if Header in 65_521 .. 65_522 then
@@ -1439,8 +1537,8 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_521 .. 65_524 then
-      Project ((if Header in 65_522 | 65_524 then Landin.Targets.Linux_X86_64
+   if Header in 65_519 .. 65_524 then
+      Project ((if Header in 65_520 | 65_522 | 65_524 then Landin.Targets.Linux_X86_64
                 else Landin.Targets.RV32), True);
       return;
    elsif Header = 65_528 then
