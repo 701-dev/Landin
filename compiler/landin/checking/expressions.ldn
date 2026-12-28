@@ -104,7 +104,7 @@ check_number: (w: table, key: usize, kind: usize) -> none ! syntax.no_room =
         mut r: row = w.rows[key]
         r.failed_operand = 1
         w.rows[key] = r
-        try report(w, 300, range_site(w, key), 0, false, false)
+        try report_values(w, 300, range_site(w, key), 0, false, false, 0, u64(kind))
     end if
 end check_number
 
@@ -194,7 +194,7 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             if not aggregate(w, first) then
                 blame = right
             end if
-            try report(w, 301, blame, key, false, false)
+            try report_types(w, 301, blame, key, false, false, w.rows[blame].typed, 0)
             return
         elsif w.rows[first].kind == fixed_array or w.rows[second].kind == fixed_array then
             id = try lifted(w, key, first, second)
@@ -211,11 +211,11 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             site = owner
         end if
         if site == key and not comparison and (w.rows[context].kind == 18 or w.rows[context].kind == 19) and not float_operator(k) then
-            try report(w, 301, key, key, true, false)
+            try report_types(w, 301, key, key, true, false, context, 0)
             return
         end if
         if site == key and not comparison and w.rows[context].kind >= 20 and (aggregate(w, context) or w.rows[context].kind <> nominal or not literal(w, right)) then
-            try report(w, 301, key, key, true, false)
+            try report_types(w, 301, key, key, true, false, context, 0)
             return
         end if
     end if
@@ -230,7 +230,7 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
     --  failed. Its enclosing declaration has its own requirement.
     if a == 0 or b == 0 then
         if logical and not agrees(w, context, want) then
-            try report(w, 301, key, owner, false, false)
+            try report_types(w, 301, key, owner, false, false, context, want)
         end if
         return
     end if
@@ -238,7 +238,7 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
         if site == owner then
             site = left
         end if
-        try report(w, 301, key, site, true, false)
+        try report_types(w, 301, key, site, true, false, a, 0)
         return
     end if
     id = a
@@ -316,9 +316,9 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         elsif w.rows[want].kind == nominal and w.store.items[key - 1].kind == syntax.k_call and w.rows[id].kind <> nominal and w.store.items[owner - 1].kind == syntax.k_binding then
             try report(w, 304, owner, 0, false, false)
         elsif (w.rows[want].kind == pointer or w.rows[want].kind == erased_type) and w.store.items[owner - 1].kind == syntax.k_binding and child(w, owner, 1) <> 0 then
-            try report(w, 301, key, child(w, owner, 1), false, false)
+            try report_types(w, 301, key, child(w, owner, 1), false, false, id, want)
         elsif w.store.items[key - 1].kind == syntax.k_negation and literal(w, key) and w.store.items[owner - 1].kind <> syntax.k_float_literal then
-            try report(w, 301, child(w, key, 1), owner, false, false)
+            try report_types(w, 301, child(w, key, 1), owner, false, false, id, want)
         else
             try report_types(w, 301, key, owner, false, false, id, want)
         end if
@@ -362,7 +362,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         end if
         f: rounded = decode_float(w, key, w.rows[id].kind)
         if f.overflow <> 0 then
-            try report(w, 300, key, 0, false, false)
+            try report_types(w, 300, key, 0, false, false, 0, id)
         end if
     elsif k == syntax.k_true_literal or k == syntax.k_false_literal then
         id = scalar_type(w, key, 20)
@@ -381,7 +381,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             try report(w, 301, key, part, true, false)
             id = 0
         elsif w.rows[id].kind >= 20 or (k == syntax.k_complement and w.rows[id].kind >= 18) then
-            try report(w, 301, key, key, true, false)
+            try report_types(w, 301, key, key, true, false, id, 0)
             id = 0
         end if
     elsif k >= syntax.k_multiply and k <= syntax.k_logical_or then
@@ -430,19 +430,21 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         base: usize = try expression(w, child(w, key, 1), 0, key)
         return when base == 0
         if k == syntax.k_member_selection then
-            if w.rows[base].kind == pointer then
-                if modules.same(word(w, key), "val") then
-                    id = w.rows[base].element
-                    return
+            if w.rows[base].kind <> nominal and w.rows[base].kind <> erased_type then
+                if w.rows[base].kind == pointer then
+                    if modules.same(word(w, key), "val") then
+                        id = w.rows[base].element
+                        return
+                    end if
                 end if
                 part: usize = child(w, key, 1)
                 bound: usize = w.meanings[part - 1].bound
                 if kind == nominal and w.rows[key].initializer <> 0 then
                     try report(w, 304, owner, 0, false, false)
-                elsif bound <> 0 then
-                    try report(w, 301, part, declared(w, bound), false, false)
+                elsif bound <> 0 and w.store.items[part - 1].kind == syntax.k_name_reference then
+                    try report_types(w, 301, part, declared(w, bound), false, false, base, 0)
                 else
-                    try report(w, 301, part, key, false, false)
+                    try report_types(w, 301, part, key, false, false, base, 0)
                 end if
                 return
             end if
@@ -526,7 +528,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         if kind == slice then
             id = want
         else
-            try report(w, 301, key, owner, false, false)
+            try report_types(w, 301, key, owner, false, false, 0, want)
         end if
     elsif k == syntax.k_uninit_literal then
         try report(w, 304, key, 0, false, false)

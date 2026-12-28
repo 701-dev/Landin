@@ -7,10 +7,14 @@ bind_actual: (w: table, at: usize, site: usize, id: usize, amount: u64) -> none 
     mut c: cell = w.cells[at]
     if c.site <> 0 then
         if not agrees(w, c.id, id) or c.amount <> amount then
+            mut related: usize = c.site
             if c.site == site then
-                try report(w, 340, site, c.formal, false, false)
+                related = c.formal
+            end if
+            if id == 0 then
+                try report_values(w, 340, site, related, false, false, amount, c.amount)
             else
-                try report(w, 340, site, c.site, false, false)
+                try report_types(w, 340, site, related, false, false, id, c.id)
             end if
         end if
         return

@@ -499,3 +499,36 @@ run: (x: i32) -> (v: i32) = v = i32.peek(addr x) + i32.read(addr x, true) end ru
     yield "entry-label-two-unknown", host(renamed + """
 run: (x: i32) -> (v: i32) = v = i32.read(arg: addr x, k: 2) end run
 """)
+    # The code and both spans alone cannot tell whether the diagnostic
+    # names different scalars, two pointers or no type at all.
+    for name, a, b, statement in (
+        ("condition", "i32", "u8", "if x then v = 2 end if"),
+        ("add", "bool", "ptr i32", "_ = x + x"),
+        ("negate", "bool", "ptr i32", "_ = -x"),
+        ("range", "u8", "i8", "y: t = 300"),
+        ("empty", "i32", "u8", "y: t = []"),
+        ("member", "i32", "u8", "v = x.nope"),
+        ("index", "i32", "u8", "v = x[0]"),
+    ):
+        yield "body-" + name, host(f"""
+g: (t: type, x: t) -> (v: i32) =
+    v = 1
+    {statement}
+end g
+run: (x: {a}, y: {b}) -> (v: i32) = v = g(x) + g(y) end run
+""")
+    yield "body-pointer", host("""
+h: (t: type, x: t) -> (v: i32) = v = x end h
+g: (t: type, x: t) -> (v: i32) = v = h(x) + h(addr x) end g
+run: (x: bool, y: u8) -> (v: i32) = v = g(x) + g(y) end run
+""")
+    yield "body-deduction", host("""
+h: (t: type, x: t, y: t) -> none = end h
+g: (t: type, x: t) -> none = h(x, true) end g
+run: (x: i32, y: u8) -> none = g(x) g(y) end run
+""")
+    yield "body-fixed-deduction", host("""
+h: (fixed n: usize, x: [n]i32, y: [n]i32) -> none = end h
+g: (fixed n: usize, x: [n]i32, y: [4]i32) -> none = h(x, y) end g
+run: (x: [2]i32, y: [3]i32, z: [4]i32) -> none = g(x, z) g(y, z) end run
+""")

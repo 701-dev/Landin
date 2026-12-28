@@ -63,13 +63,13 @@ public row: type = struct
     negative: usize
 end row
 
---  The same source expression can fail in several views. Keep the
---  two types in a mismatch because they distinguish diagnostic text
---  even when both spans and the code agree.
+--  Keep the values printed by a diagnostic, not descriptor identities.
+--  Shown in the Ada checker spells each scalar but describes all
+--  pointers alike. A fixed deduction conflict prints both magnitudes.
 public issue_context: type = struct
     job: usize
-    actual: usize
-    expected: usize
+    actual: u64
+    expected: u64
 end issue_context
 
 public table: type = struct
@@ -117,6 +117,10 @@ report: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bo
 end report
 
 report_types: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bool, actual: usize, expected: usize) -> none ! syntax.no_room =
+    try report_values(w, code, key, other, short, brief, u64(w.rows[actual].kind), u64(w.rows[expected].kind))
+end report_types
+
+report_values: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bool, actual: u64, expected: u64) -> none ! syntax.no_room =
     n: usize = w.count[0]
     fail syntax.no_room when n >= lenof w.issues or n >= lenof w.contexts
     mut issue: modules.issue = zeroed
@@ -137,13 +141,20 @@ report_types: (w: table, code: usize, key: usize, other: usize, short: bool, bri
         issue.start = item.first
         issue.stop = item.limit
     end if
+    mut context: issue_context = zeroed
+    job: usize = w.count[active_view]
+    if w.work[job].arity <> 0 then
+        context.job = job
+        context.actual = actual
+        context.expected = expected
+    end if
     --  The literal check and the image fold can both find the same
     --  impossible operand. A cycle can legitimately have two reports.
     if (code == 300 or code == 306) and (w.rows[key].visited <> 0 or w.rows[key].typed <> 0) then
         mut prior: usize = 0
         while prior < n do
             seen: modules.issue = w.issues[prior]
-            return when seen.code == code and seen.source == issue.source and seen.first == issue.first and seen.limit == issue.limit
+            return when w.contexts[prior].job == context.job and seen.code == code and seen.source == issue.source and seen.first == issue.first and seen.limit == issue.limit
             inc prior
         end while
     end if
@@ -159,17 +170,10 @@ report_types: (w: table, code: usize, key: usize, other: usize, short: bool, bri
         w.contexts[i] = w.contexts[i - 1]
         dec i
     end while
-    mut context: issue_context = zeroed
-    job: usize = w.count[active_view]
-    if w.work[job].arity <> 0 then
-        context.job = job
-        context.actual = try stable(w, actual)
-        context.expected = try stable(w, expected)
-    end if
     w.contexts[i] = context
     w.issues[i] = issue
     w.count[0] = n + 1
-end report_types
+end report_values
 
 --  Keep the reports available for each pass to count until checking
 --  ends. Only combine matching reports from distinct instances of
@@ -189,7 +193,9 @@ coalesce: (w: table) -> none =
                 break
             end if
             other: issue_context = w.contexts[j]
-            if other.job <> 0 and other.job <> context.job and w.work[other.job].routine == w.work[context.job].routine and prior.code == issue.code and prior.related == issue.related and prior.start == issue.start and prior.stop == issue.stop and agrees(w, other.actual, context.actual) and agrees(w, other.expected, context.expected) then
+            same_body: bool = other.job <> 0 and other.job <> context.job and w.work[other.job].routine == w.work[context.job].routine
+            same_report: bool = prior.code == issue.code and prior.related == issue.related and prior.start == issue.start and prior.stop == issue.stop
+            if same_body and same_report and other.actual == context.actual and other.expected == context.expected then
                 repeated = true
                 break
             end if
