@@ -702,9 +702,16 @@ where a scalar is required. Two calls can supply the same aggregate
 when the names and types match in order. A copy or control join
 keeps the possible origins of each named field separate. A partial
 write leaves the whole set of possible origins for subsequent reads.
-The checker verifies every named field in a destructuring binding,
-including a field whose value is discarded. An array literal
-cannot infer its element type from a list of named results.
+In a flat destructuring pattern the checker looks up even a
+discarded field. An array literal cannot infer its element type
+from a list of named results.
+
+[Separate probes](../register/SR-5090.md) found differences outside
+these groups. Landin can accept an unchecked inner pattern when
+no inner name is read, and decline a valid use of an inner name.
+It also accepts a struct construction directly as a destructuring
+source where Ada reports L0334. The record group binds the struct
+to a name first.
 
 The two readers use the instance records above. A probe must
 parse and resolve before it reaches checking. If either step
