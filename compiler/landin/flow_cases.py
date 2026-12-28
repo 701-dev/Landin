@@ -522,6 +522,71 @@ f: (c: bool) -> (r: i32) =
     x: i32 = if c then end if
     r = x
 end f""",
+        "generic-noreturn-two-instances": """
+g: (t: type, c: bool, v: t) -> noreturn =
+    return
+end g
+f: () -> none =
+    a: i32 = 1
+    b: u8 = 2
+    g(true, a)
+    g(true, b)
+end f""",
+        "generic-noreturn-two-exits": """
+g: (t: type, c: bool, v: t) -> noreturn =
+    return when c
+    return
+end g
+f: () -> none =
+    a: i32 = 1
+    g(true, a)
+end f""",
+        "generic-noreturn-loop": """
+g: (t: type, v: t) -> noreturn =
+    while true do
+    end while
+end g
+f: () -> none =
+    a: i32 = 1
+    g(a)
+end f""",
+        "generic-noreturn-through-try": """
+bad: atom
+die: (t: type, v: t) -> noreturn ! bad = fail bad end die
+f: (c: bool) -> (r: i32) ! bad =
+    if c then
+        try die(c)
+    else
+        r = 1
+    end if
+end f""",
+        "generic-noreturn-recovered": """
+bad: atom
+die: (t: type, v: t) -> noreturn ! bad = fail bad end die
+f: (c: bool) -> (r: i32) =
+    die(c) else (e)
+        _ = e
+        r = 2
+    end
+end f""",
+        "generic-noreturn-fail": """
+bad: atom
+g: (t: type, v: t) -> noreturn ! bad =
+    fail bad
+end g
+f: () -> none ! bad =
+    a: i32 = 1
+    try g(a)
+end f""",
+        "generic-noreturn-fallthrough": """
+bad: atom
+g: (t: type, c: bool, v: t) -> noreturn ! bad =
+    fail bad when c
+end g
+f: () -> none ! bad =
+    a: i32 = 1
+    try g(true, a)
+end f""",
         "noreturn-literal": """
 g: () -> noreturn = 5 end g""",
         "void-tail-arms": """
