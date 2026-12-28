@@ -3638,50 +3638,6 @@ window or canvas, wake its loop and compare captures without a display.
 
 The fixture replays input at two densities and checks a fake platform loop.
 
-## hosted/x11
-
-On Linux with libc, call `x11.run(receiver, width, height, pixels)`.
-Build the [Xlib adapter](../runtime/window/x11.c) with X11 development
-headers and link its archive from your project directory.
-
-```sh
-cc -std=c11 -c runtime/window/x11.c -o x11.o
-ar rcs liblandin_x11.a x11.o
-refine compile --library=. --root=. --link=libc -L. main.ldn -o demo
-```
-
-The first event is a resize at one pixel per point. Configuration
-changes can repeat the same size. Check each resize
-with `fit` and skip painting when the surface no longer fits. Invalid
-initial storage or a paint request beyond capacity fails with
-`window.invalid`. The adapter requires a 24-bit TrueColor default visual
-with RGB masks 0xff0000, 0xff00 and 0xff. It ignores alpha. Dimensions
-up to 32767 per side are supported. Opening an unavailable display, using
-an unsupported visual, a failed connection wait, or presenting an
-oversized image or one the adapter cannot allocate fails with
-`x11.unavailable`. Xlib retains its default protocol and I/O error handlers.
-
-On the loop thread, `host.display` is the Display pointer, `host.handle`
-the Window ID and `host.view` zero. Leave their lifetime and event queue
-to the loop. Each XEvent reaches the callback once as `host.raw`.
-Additional button events and timer wakes have no raw message.
-Untranslated packets arrive as `window.message`. Key codes are X keycodes,
-with the state before the transition. Mod1 and Mod4 stand for Alt and
-Meta. Buttons 4 through 7 scroll. The GUI supplies its own XIM filtering
-and text commits using the raw events. This provider emits no `text`.
-The [Xvfb test](../examples/window/x11/test.sh) exercises the real loop
-and reads a presented pixel back. Run it from the checkout root with
-`refine`, Xvfb and Xlib development files installed.
-
-Only Linux X11 implements this hosted loop. The separate AppKit and
-browser examples retain their own bridges. AppKit still needs an external
-framework link. Core has no X11, libc or display dependency.
-
-[Executable example](../compiler/tests/fixtures/end-to-end/window-x11/main.ldn)
-
-The red tile requests frames on a timer. The fixture checks the link
-command without opening a display.
-
 ## core/graphics
 
 To draw into a PNG's four-channel buffer, start with an array of
@@ -7918,6 +7874,50 @@ count on success and discard any partial output on failure.
 ## The hosted modules
 
 The two providers a hosted program starts from, the system's own provider, the process heap, HTTP, SQL and threads.
+
+## hosted/x11
+
+On Linux with libc, call `x11.run(receiver, width, height, pixels)`.
+Build the [Xlib adapter](../runtime/window/x11.c) with X11 development
+headers and link its archive from your project directory.
+
+```sh
+cc -std=c11 -c runtime/window/x11.c -o x11.o
+ar rcs liblandin_x11.a x11.o
+refine compile --library=. --root=. --link=libc -L. main.ldn -o demo
+```
+
+The first event is a resize at one pixel per point. Configuration
+changes can repeat the same size. Check each resize
+with `fit` and skip painting when the surface no longer fits. Invalid
+initial storage or a paint request beyond capacity fails with
+`window.invalid`. The adapter requires a 24-bit TrueColor default visual
+with RGB masks 0xff0000, 0xff00 and 0xff. It ignores alpha. Dimensions
+up to 32767 per side are supported. Opening an unavailable display, using
+an unsupported visual, a failed connection wait, or presenting an
+oversized image or one the adapter cannot allocate fails with
+`x11.unavailable`. Xlib retains its default protocol and I/O error handlers.
+
+On the loop thread, `host.display` is the Display pointer, `host.handle`
+the Window ID and `host.view` zero. Leave their lifetime and event queue
+to the loop. Each XEvent reaches the callback once as `host.raw`.
+Additional button events and timer wakes have no raw message.
+Untranslated packets arrive as `window.message`. Key codes are X keycodes,
+with the state before the transition. Mod1 and Mod4 stand for Alt and
+Meta. Buttons 4 through 7 scroll. The GUI supplies its own XIM filtering
+and text commits using the raw events. This provider emits no `text`.
+The [Xvfb test](../examples/window/x11/test.sh) exercises the real loop
+and reads a presented pixel back. Run it from the checkout root with
+`refine`, Xvfb and Xlib development files installed.
+
+Only Linux X11 implements this hosted loop. The separate AppKit and
+browser examples retain their own bridges. AppKit still needs an external
+framework link. Core has no X11, libc or display dependency.
+
+[Executable example](../compiler/tests/fixtures/end-to-end/window-x11/main.ldn)
+
+The red tile requests frames on a timer. The fixture checks the link
+command without opening a display.
 
 ## hosted/frames
 
