@@ -21,7 +21,7 @@ public row: type = struct
     typed: usize
     reached: usize
     initializer: usize
-    refused_literal: usize
+    failed_operand: usize
     inferring: usize
     destination: usize
     identity: usize

@@ -294,7 +294,11 @@ cb: type = extern(c) (v: s) -> (r: s)
         for name, expr in (("named", "k"), ("quotient", "k / 2")):
             yield f"bound-carrier-{kind}-{name}", group(
                 f"k: {kind} = {value}\nj: u64 = {expr}\nq: type = [j]u8")
-    yield "recursive-measurement", group("a: u8 = sizeof [a]u8")
+    yield "measure-both", group("a: usize = sizeof [1 / 0]s + sizeof [2 % 0]u8\n"
+                                "s: type = struct\n    x: [true]u8\nend s")
+    yield "measure-sibling", group("a: usize = sizeof [a]u8 + 1 / 0")
+    yield "measure-short", group("a: bool = false and (sizeof [1 / 0]u8 > 0)")
+    yield "recursive-count-measurement", group("a: u8 = sizeof [a]u8")
     yield "conversion-binding", group("a: u8 = u16(255)")
     yield "distinct-bound", group("d: type = distinct usize\nk: d = d(3)\nt: type = [k]u8")
     yield "wide-bound", group("k: u128 = 4\nt: type = [k]u8\nn: usize = sizeof t")

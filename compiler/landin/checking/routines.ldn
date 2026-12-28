@@ -330,7 +330,7 @@ module_images: (w: table, rooted: bool) -> none ! syntax.no_room | unsupported =
             key: usize = declared(w, i)
             mut r: row = w.rows[key]
             init: usize = child(w, key, 2)
-            --  A failed literal conversion can leave the expression
+            --  A failed conversion or measurement can leave the expression
             --  untyped. The scalar walk still checks the other operand
             --  and records whether dependent images can be read.
             mut foldable: bool = false
@@ -340,7 +340,7 @@ module_images: (w: table, rooted: bool) -> none ! syntax.no_room | unsupported =
                 else
                     kind: usize = base_kind(w, r.identity)
                     if (kind >= 6 and kind <= 17) or kind == 20 then
-                        foldable = has_refused_literal(w, init)
+                        foldable = has_failed_operand(w, init)
                     end if
                 end if
             end if
@@ -376,16 +376,16 @@ module_images: (w: table, rooted: bool) -> none ! syntax.no_room | unsupported =
     try check_cycles(w)
 end module_images
 
-has_refused_literal: (w: table, key: usize) -> (found: bool) =
-    found = w.rows[key].refused_literal <> 0
+has_failed_operand: (w: table, key: usize) -> (found: bool) =
+    found = w.rows[key].failed_operand <> 0
     return when found
     mut i: usize = 1
     while i <= w.store.items[key - 1].slots do
         part: usize = child(w, key, i)
-        if part <> 0 and has_refused_literal(w, part) then
+        if part <> 0 and has_failed_operand(w, part) then
             found = true
             return
         end if
         inc i
     end while
-end has_refused_literal
+end has_failed_operand

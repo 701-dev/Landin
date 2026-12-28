@@ -1208,7 +1208,11 @@ def compare_checks(reference, programs, output, *, bodies=False):
     bindings = expressions = calls = 0
     digest = hashlib.sha256()
     accepted = rejected = reports = differences = 0
+    names = set()
     for name, group in groups:
+        if name in names:
+            raise ValueError(f"{label}: duplicate comparison group {name}")
+        names.add(name)
         answers = []
         for width, header in ((64, header64), (32, header64 - 1)):
             key = f"{label}-{name}-{width}"

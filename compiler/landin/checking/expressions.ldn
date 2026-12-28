@@ -85,7 +85,7 @@ check_number: (w: table, key: usize, kind: usize) -> none ! syntax.no_room =
     end if
     if v.kind == 0 or not fits(v, kind, usize(scalar_bytes(kind, w.target.bits)) * 8) then
         mut r: row = w.rows[key]
-        r.refused_literal = 1
+        r.failed_operand = 1
         w.rows[key] = r
         try report(w, 300, range_site(w, key), 0, false, false)
     end if
@@ -287,10 +287,12 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         if measured <> 0 then
             try measure(w, measured, part, 0)
             id = scalar_type(w, key, 16)
-        elsif w.rows[key].initializer <> 0 then
-            --  The fold cannot use this measurement. Its operands
-            --  still need their independent initializer checks.
-            try measured_operands(w, part)
+        else
+            --  There is no type to compare against the context. Keep
+            --  the independent operand walk in the module fold.
+            mut r: row = w.rows[key]
+            r.failed_operand = 1
+            w.rows[key] = r
         end if
     elsif k == syntax.k_empty_slice_literal then
         if kind == slice then
