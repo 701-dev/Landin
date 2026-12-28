@@ -338,10 +338,10 @@ instance_providers: (w: checking.table, t: table, source: usize, which: usize) -
     while i <= c.entries do
         if which == 0 or which == i then
             p: checking.cell = w.cells[c.providers + i - 1]
-            if p.target <> 0 then
-                try instance_tree(w, t, p.target)
-            elsif p.site <> 0 then
+            if p.site <> 0 then
                 try instance_providers(w, t, p.formal, i)
+            elsif p.target <> 0 then
+                try instance_tree(w, t, p.target)
             end if
         end if
         inc i

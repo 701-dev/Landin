@@ -249,6 +249,34 @@ refuse_struct_construction: (w: table, key: usize) -> (refused: bool) ! syntax.n
     refused = true
 end refuse_struct_construction
 
+--  Text conversions preserve the exact, read-only backing storage.
+text_conversion_head: (w: table, target: usize, callee: usize) -> (yes: bool) =
+    t: row = w.rows[target]
+    k: usize = w.store.items[callee - 1].kind
+    yes = t.view <> 0 or k == syntax.k_slice_type or k == syntax.k_pointer_type
+    if t.kind == slice and w.rows[t.element].kind == 6 then
+        yes = true
+    end if
+end text_conversion_head
+
+text_conversion_ok: (w: table, target: usize, actual: usize) -> (yes: bool) =
+    t: row = w.rows[target]
+    a: row = w.rows[actual]
+    unit: usize = w.rows[t.element].kind
+    yes = false
+    return when t.kind <> slice or t.writable <> 0 or a.writable <> 0
+    return when unit <> w.rows[a.element].kind
+    if a.kind == pointer then
+        yes = a.view == 3 and a.empty == 0 and unit == 6 and t.view <= 1
+    elsif a.kind == slice then
+        if unit == 6 then
+            yes = (t.view == 1 and a.view == 0) or (t.view == 0 and a.view == 1)
+        elsif unit == 7 then
+            yes = (t.view == 2 and a.view == 0) or (t.view == 0 and a.view == 2)
+        end if
+    end if
+end text_conversion_ok
+
 application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     callee: usize = child(w, key, 1)
     index: usize = w.meanings[callee - 1].bound
@@ -267,6 +295,11 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         binding: usize = w.meanings[base - 1].bound
         if ((binding == 0 and w.store.items[base - 1].kind <> syntax.k_name_reference and w.store.items[base - 1].kind <> syntax.k_type_name) or (binding <> 0 and w.declarations[binding - 1].sort <> 2)) and lookup(w, w.work[w.count[active_view]], base) == 0 then
             receiver: usize = try expression(w, base, 0, key)
+            if receiver == 0 then
+                r.invalid = 1
+                w.rows[key] = r
+                return
+            end if
             if w.rows[receiver].kind == nominal or w.rows[receiver].kind == pointer then
                 target = try expression(w, callee, 0, key)
             end if
@@ -287,12 +320,23 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     end if
     return when target == 0
     kind: usize = w.rows[target].kind
-    if kind <> callable and index <> 0 and w.declarations[index - 1].sort <> 2 then
+    type_head: bool = index <> 0 and (w.declarations[index - 1].sort == 2 or w.declarations[index - 1].sort == 6)
+    if kind <> callable and index <> 0 and not type_head then
         try report(w, 301, callee, key, false, false)
         return
     end if
     if kind == callable then
-        if (index <> 0 and w.declarations[index - 1].sort == 2) or w.store.items[callee - 1].kind == syntax.k_function_type then
+        if type_head or w.store.items[callee - 1].kind == syntax.k_function_type then
+            if w.store.items[key - 1].slots == 2 then
+                source: usize = try hint(w, child(w, key, 2))
+                if distinct_part(w, source) <> 0 and agrees(w, target, distinct_part(w, source)) then
+                    mut checked: row = w.rows[key]
+                    checked.distinct_cast = source
+                    w.rows[key] = checked
+                    id = target
+                    return
+                end if
+            end if
             id = try code_address(w, key, target)
             return
         end if
@@ -365,12 +409,6 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     end if
     actual: usize = try expression(w, arg, context, callee)
     return when actual == 0 or (w.count[0] > before and (literal(w, arg) or w.store.items[arg - 1].kind == syntax.k_float_literal))
-    if kind == slice and w.rows[target].view == 0 and w.rows[actual].kind == slice and w.rows[actual].view <> 0 then
-        if w.rows[target].writable <> 0 or w.rows[w.rows[target].element].kind <> 5 + w.rows[actual].view then
-            try report(w, 301, arg, callee, false, false)
-            return
-        end if
-    end if
     source_base: usize = distinct_part(w, actual)
     if base <> 0 or source_base <> 0 then
         mut checked: row = w.rows[key]
@@ -394,6 +432,17 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         end if
         return
     end if
+    if kind == slice and not text_conversion_head(w, target, callee) then
+        try report(w, 301, callee, key, false, false)
+        return
+    elsif (kind == slice or kind == pointer) and text_conversion_head(w, target, callee) then
+        if text_conversion_ok(w, target, actual) then
+            id = target
+        else
+            try report(w, 301, arg, callee, false, false)
+        end if
+        return
+    end if
     if kind <> nominal and w.rows[actual].kind == nominal then
         body: usize = w.rows[actual].element
         if w.store.items[body - 1].kind <> syntax.k_distinct_body or not agrees(w, target, w.rows[child(w, body, 1)].identity) then
@@ -405,15 +454,15 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         return
     end if
     from_kind: usize = w.rows[actual].kind
-    if from_kind == slice and kind >= 6 and kind <= 20 then
-        try report(w, 301, arg, callee, false, false)
-        return
-    end if
-    if ((kind == 10 or kind == 15) and (from_kind == 18 or from_kind == 19)) or ((from_kind == 10 or from_kind == 15) and (kind == 18 or kind == 19)) then
+    if ((kind == 10 or kind == 15) and (from_kind == 18 or from_kind == 19 or from_kind == pointer)) or ((from_kind == 10 or from_kind == 15) and (kind == 18 or kind == 19)) then
         try report(w, 301, key, arg, false, false)
         return
     end if
     if kind >= 6 and kind <= 20 then
+        if from_kind == slice or (from_kind == pointer and kind >= 18) then
+            try report(w, 301, arg, callee, false, false)
+            return
+        end if
         try convert_literal(w, key, arg, kind)
     end if
     id = target

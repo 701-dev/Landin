@@ -130,7 +130,7 @@ register: (w: table, site: usize, index: usize, represented: usize, family: inst
     mut j: usize = 1
     while j <= w.count[tables] do
         prior: conformance = w.evidence[j]
-        if index == prior.concept_id and agrees(w, represented, prior.represented) and same_tuple(w, prior.inputs + 1, c.inputs + 1, c.arity) then
+        if index == prior.concept_id and same_actual_type(w, represented, prior.represented) and same_tuple(w, prior.inputs + 1, c.inputs + 1, c.arity) then
             if prior.site <> site then
                 try report(w, 317, site, prior.site, false, false)
             end if
@@ -318,7 +318,7 @@ public find_table: (w: table, index: usize, id: usize) -> (found: usize) =
     mut i: usize = 1
     while i <= w.count[tables] do
         c: conformance = w.evidence[i]
-        if c.concept_id == index and agrees(w, c.represented, id) then
+        if c.concept_id == index and same_actual_type(w, c.represented, id) then
             --  A constraint without inputs needs a unique answer.
             if found <> 0 then
                 found = 0
@@ -340,7 +340,7 @@ require_table: (w: table, id: usize, constraint: usize, site: usize, job: usize,
         empty: instance = zeroed
         if index == 0 and zeroable(w, id) then
             found = try register(w, 0, index, id, empty, 1)
-        elsif w.rows[id].kind == erased_type and w.rows[id].owner == index then
+        elsif w.rows[id].kind == erased_type and inherits(w, w.rows[id].owner, index, 0) then
             found = try register(w, 0, index, id, empty, 2)
         elsif w.rows[id].arity > 0 then
             try collect(w, id)
@@ -435,10 +435,11 @@ zeroable: (w: table, id: usize) -> (yes: bool) =
     r: row = w.rows[id]
     yes = r.kind >= 6 and r.kind <= 20 or r.kind == slice or (r.kind == pointer and r.empty <> 0)
     if r.kind == variant_kind then
-        initial: usize = child(w, id, 1)
+        initial: usize = variant_case_node(w, id, 1)
+        shape: usize = variant_payload(w, id, 1)
         mut i: usize = 1
         while i <= w.store.items[initial - 1].slots do
-            return when not zeroable(w, w.rows[child(w, initial, i)].identity)
+            return when not zeroable(w, field_type(w, shape, child(w, initial, i)))
             inc i
         end while
         yes = true
@@ -500,8 +501,23 @@ complete_fields: (w: table) -> none ! syntax.no_room | unsupported =
         while j < c.entries do
             mut p: cell = w.cells[c.providers + j]
             if p.site <> 0 and p.formal == 0 then
-                field: usize = field_named(w, c.represented, w.store.items[p.site - 1].name)
-                fail unsupported when field == 0
+                mut field: usize = field_named(w, c.represented, w.store.items[p.site - 1].name)
+                if field <> 0 and w.store.items[field - 1].kind == syntax.k_variant_part then
+                    field = 0
+                end if
+                mut shape: usize = 0
+                accessor: usize = try through_accessor(w, p.site, c.represented)
+                if (field == 0) == (accessor == 0) then
+                    candidate: usize = w.meanings[p.site - 1].parameter
+                    mut blame: usize = child(w, c.site, 1)
+                    if candidate <> 0 and w.declarations[candidate - 1].sort == 0 then
+                        blame = declared(w, candidate)
+                    elsif w.rows[c.represented].kind == nominal and w.rows[c.represented].owner <> 0 then
+                        blame = declared(w, w.rows[c.represented].owner)
+                    end if
+                    try report(w, 341, p.site, blame, true, false)
+                    return
+                end if
                 operation: usize = entry_at(w, c.concept_id, j + 1)
                 self: usize = runtime_part(w, operation, 1)
                 if self == 0 or not dependent(w, entry_env(w, c, operation), child(w, self, 1)) then
@@ -512,15 +528,40 @@ complete_fields: (w: table) -> none ! syntax.no_room | unsupported =
                     try report(w, 341, p.site, blame, true, false)
                     return
                 end if
-                body: usize = w.rows[c.represented].element
-                mut pos: usize = 1
-                while child(w, body, pos) <> field do
-                    inc pos
-                end while
-                p.amount = u64(pos)
-                p.formal = find_table(w, c.concept_id, field_type(w, c.represented, field))
+                if accessor <> 0 then
+                    routine: usize = declared(w, accessor)
+                    refusal: usize = try accessor_refusal(w, entry_env(w, c, operation), routine)
+                    if refusal <> 0 then
+                        try report(w, 341, p.site, refusal, true, false)
+                        return
+                    end if
+                    returns: usize = child(w, routine, 1)
+                    shape = try describe(w, child(w, child(w, returns, 1), 1))
+                    p.id = accessor
+                    try schedule(w, routine)
+                else
+                    body: usize = w.rows[c.represented].element
+                    mut pos: usize = 1
+                    while child(w, body, pos) <> field do
+                        inc pos
+                    end while
+                    p.amount = u64(pos)
+                    shape = field_type(w, c.represented, field)
+                end if
+                if w.rows[shape].kind == erased_type and inherits(w, w.rows[shape].owner, c.concept_id, 0) then
+                    p.target = witness(w, w.rows[shape].owner)
+                    if p.target <> 0 then
+                        p.formal = find_table(w, c.concept_id, w.evidence[p.target].represented)
+                    end if
+                else
+                    p.formal = find_table(w, c.concept_id, shape)
+                end if
                 if p.formal == 0 then
-                    try report(w, 318, p.site, field, true, false)
+                    mut blame: usize = field
+                    if accessor <> 0 then
+                        blame = declared(w, accessor)
+                    end if
+                    try report(w, 318, p.site, blame, true, false)
                 end if
                 w.cells[c.providers + j] = p
             end if
@@ -529,3 +570,53 @@ complete_fields: (w: table) -> none ! syntax.no_room | unsupported =
         inc i
     end while
 end complete_fields
+
+
+through_accessor: (w: table, site: usize, holder: usize) -> (index: usize) ! syntax.no_room | unsupported =
+    index = 0
+    candidate: usize = w.meanings[site - 1].parameter
+    return when candidate == 0 or w.declarations[candidate - 1].sort <> 0
+    routine: usize = declared(w, candidate)
+    return when template(w, routine) or child(w, routine, 2) <> 0
+    self: usize = runtime_part(w, routine, 1)
+    returns: usize = child(w, routine, 1)
+    return when self == 0 or runtime_part(w, routine, 2) <> 0 or returns == 0 or w.store.items[returns - 1].slots <> 1
+    return when w.store.items[self - 1].convention <> 0 or not agrees(w, holder, try describe(w, child(w, self, 1)))
+    index = candidate
+end through_accessor
+
+
+accessor_refusal: (w: table, env: instance, routine: usize) -> (refusal: usize) ! syntax.no_room | unsupported =
+    refusal = 0
+    mut i: usize = 1
+    mut parameter: usize = runtime_part(w, env.routine, i)
+    while parameter <> 0 do
+        written: usize = child(w, parameter, 1)
+        if dependent(w, env, written) and (lookup(w, env, written) == 0 or w.store.items[parameter - 1].convention <> 0) then
+            refusal = parameter
+            return
+        end if
+        inc i
+        parameter = runtime_part(w, env.routine, i)
+    end while
+    return when source_clause(w, child(w, child(w, routine, 1), 1), 1) <> 0
+    returns: usize = child(w, env.routine, 1)
+    return when returns == 0
+    i = 1
+    while i <= w.store.items[returns - 1].slots do
+        result: usize = child(w, returns, i)
+        if carries(w, try substitute(w, env, child(w, result, 1)), true, 0) then
+            mut j: usize = 1
+            parameter = runtime_part(w, env.routine, j)
+            while parameter <> 0 do
+                if source_clause(w, result, j) <> 0 and dependent(w, env, child(w, parameter, 1)) then
+                    refusal = result
+                    return
+                end if
+                inc j
+                parameter = runtime_part(w, env.routine, j)
+            end while
+        end if
+        inc i
+    end while
+end accessor_refusal

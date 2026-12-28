@@ -23,6 +23,7 @@ absent_ref: usize = 9
 raw_ref: usize = 10
 exposed_ref: usize = 11
 invalid_ref: usize = 12
+readonly_external_ref: usize = 13
 
 edge: type = struct
     state: usize

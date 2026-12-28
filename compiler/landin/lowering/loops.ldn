@@ -64,6 +64,10 @@ traversal: type = struct
     base: usize
     address: usize
     shape: usize
+    view: usize
+    item: usize
+    cursor: usize
+    width: usize
 end traversal
 
 loop_zero: (b: builder, key: usize, local: usize) -> none ! syntax.no_room | unsupported =
@@ -80,6 +84,8 @@ loop_start: (b: builder, key: usize, scope: usize) -> (state: traversal) ! synta
     state = zeroed
     if high <> 0 then
         state.counter = try named(b, binder)
+    elsif w.rows[w.rows[low].typed].view <> 0 then
+        state.item = try named(b, binder)
     end if
     if index <> 0 then
         ordinal: usize = w.rows[index].identity
@@ -117,8 +123,13 @@ loop_start: (b: builder, key: usize, scope: usize) -> (state: traversal) ! synta
     id: usize = try sh_id(b, low)
     try sh_guard(b, id)
     source: checking.row = w.rows[id]
+    if state.item <> 0 then
+        state.view = source.view
+        state.shape = try sh_element(b, id)
+        state = try text_loop_start(b, key, scope, low, state)
+        return
+    end if
     fail unsupported when source.kind <> checking.fixed_array and source.kind <> checking.slice
-    fail unsupported when source.kind == checking.slice and source.view <> 0
     state.shape = try sh_element(b, id)
     try sh_guard(b, state.shape)
     fail unsupported when w.rows[binder].identity <> state.shape
@@ -180,9 +191,15 @@ traverse: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsu
     never: usize = try put(b, key, truth, 20, 0, [])
     try choose(b, key, never, step, top)
     open(b, top)
-    try choose(b, key, try range_test(b, key, state.counter, state.bound, 55 + inclusive, state.kind), run, stop)
+    if state.view <> 0 then
+        try text_loop_test(b, key, state, stop, run)
+    else
+        try choose(b, key, try range_test(b, key, state.counter, state.bound, 55 + inclusive, state.kind), run, stop)
+    end if
     open(b, run)
-    if state.address <> 0 then
+    if state.view <> 0 then
+        try text_loop_item(b, key, inside, state)
+    elsif state.address <> 0 then
         position: usize = try reload(b, key, state.counter)
         start: usize = try reload(b, key, state.base)
         count: usize = try reload(b, key, state.bound)
@@ -197,7 +214,9 @@ traverse: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsu
         try choose(b, key, try range_test(b, key, state.counter, state.bound, equal, state.kind), stop, advance)
         open(b, advance)
     end if
-    if sh_wide(state.kind) then
+    if state.view <> 0 then
+        try text_loop_next(b, key, state)
+    elsif sh_wide(state.kind) then
         try wide_advance(b, key, state.counter, state.kind)
     else
         try loop_advance(b, key, state.counter, state.kind)

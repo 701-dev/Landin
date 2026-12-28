@@ -189,6 +189,7 @@ place: (w: table, key: usize, statement: usize) -> (id: usize) ! syntax.no_room 
     end while
     index: usize = w.meanings[root - 1].bound
     binding: usize = declared(w, index)
+    return when id == 0 and w.rows[binding].progress == 3
     if writable_place(w, root) == 0 then
         mut r: row = w.rows[binding]
         if r.refused_write <> w.count[active_view] then
@@ -426,15 +427,19 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
             else
                 fail unsupported when sequence >= lenof w.rows
                 source: row = w.rows[sequence]
-                if source.kind == fixed_array then
-                    permission = writable_place(w, low)
-                elsif source.kind == slice and source.view == 0 then
-                    permission = source.writable
+                if source.view <> 0 and text_valid(w, sequence) then
+                    id = scalar_type(w, child(w, key, 3), 8)
                 else
-                    fail unsupported
+                    if source.kind == fixed_array then
+                        permission = writable_place(w, low)
+                    elsif source.kind == slice and source.view == 0 then
+                        permission = source.writable
+                    else
+                        fail unsupported
+                    end if
+                    id = source.element
+                    fail unsupported when id == 0 or id >= lenof w.rows
                 end if
-                id = source.element
-                fail unsupported when id == 0 or id >= lenof w.rows
             end if
         else
             mut context: usize = try hint(w, low)
@@ -490,12 +495,23 @@ routine_body: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
             end if
             return
         end if
-        fail unsupported when returns == 0 or w.store.items[returns - 1].slots <> 1
-        part: usize = child(w, returns, 1)
+        fail unsupported when returns == 0 or w.store.items[returns - 1].slots == 0
         if terminal_control(w, body, true) then
             try statement(w, body)
         else
-            _ = try expression(w, body, w.rows[part].identity, returns)
+            mut expected: usize = w.rows[child(w, returns, 1)].identity
+            if w.store.items[returns - 1].slots > 1 then
+                mut shape: row = w.rows[returns]
+                shape.kind = nominal
+                shape.element = returns
+                w.rows[returns] = shape
+                expected = returns
+            end if
+            if try expression(w, body, expected, returns) == 0 and expected == returns then
+                mut value: row = w.rows[body]
+                value.invalid = 1
+                w.rows[body] = value
+            end if
         end if
         return
     end if

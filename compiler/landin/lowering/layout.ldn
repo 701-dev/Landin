@@ -128,7 +128,7 @@ image_member: (w: checking.table, source: usize, name: usize) -> (part: usize) =
     end if
     while i <= n.slots do
         label: usize = checking.child(w, source, i)
-        if w.store.items[label - 1].name == name then
+        if w.store.items[label - 1].fill <> 0 or w.store.items[label - 1].name == name then
             part = checking.child(w, label, 1)
             return
         end if
@@ -304,8 +304,8 @@ image_descriptor: (b: builder, input: usize, field: usize, position: usize, root
                 fail unsupported when which == 0
                 desc.form = 4
                 desc.magnitude = u128(which)
-                child = checking.child(w, field, which)
-                inner = 0
+                child = checking.variant_case_node(w, field, which)
+                inner = checking.variant_payload(w, field, which)
             else
                 desc.form = 5
                 child = try sh_element(b, field)
@@ -348,7 +348,7 @@ image_source: (w: checking.table, key: usize, depth: usize) -> (source: usize) !
     elsif sh_named(w, key) then
         decl: usize = w.meanings[key - 1].bound
         fail unsupported when decl == 0
-        return when w.declarations[decl - 1].sort == 1
+        return when w.declarations[decl - 1].sort <= 1
         fail unsupported when w.declarations[decl - 1].sort <> 4
         init: usize = checking.child(w, checking.declared(w, decl), 2)
         source = try image_source(w, init, depth + 1)

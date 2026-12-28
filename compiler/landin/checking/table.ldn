@@ -27,6 +27,7 @@ public row: type = struct
     recovery_type: usize
     sink_subject: usize
     lent: usize
+    readonly_view: usize
     reached: usize
     initializer: usize
     target_order_id: usize

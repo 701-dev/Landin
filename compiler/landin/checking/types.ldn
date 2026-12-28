@@ -245,7 +245,7 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
                 source: usize = child(w, result, j)
                 pos: usize = w.meanings[source - 1].parameter
                 prior: usize = source_clause(w, result, pos)
-                if pos == 0 or not carries(w, w.rows[result].identity, false, 0) then
+                if pos == 0 or (w.rows[result].identity <> 0 and not carries(w, w.rows[result].identity, false, 0)) then
                     try report(w, 339, source, result, false, false)
                     valid = false
                 elsif prior <> source then

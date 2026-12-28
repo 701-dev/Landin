@@ -53,7 +53,7 @@ agrees: (w: table, left: usize, right: usize) -> (ok: bool) =
     elsif a.kind == pointer or a.kind == slice then
         ok = a.empty == b.empty and a.writable == b.writable and a.view == b.view and agrees(w, a.element, b.element)
     elsif a.kind == variant_kind then
-        ok = a.identity == b.identity
+        ok = a.identity == b.identity and a.fields == b.fields
     else
         ok = a.kind <= 20
     end if
@@ -624,6 +624,10 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         end if
         return
     elsif (w.rows[id].kind == pointer or w.rows[id].kind == slice) and w.rows[want].kind == w.rows[id].kind and (not parameter or w.store.items[owner - 1].convention <> 1) and compatible_view(w, id, want) then
+        if w.rows[id].writable <> 0 and w.rows[want].writable == 0 then
+            r.readonly_view = want
+            w.rows[key] = r
+        end if
         return
     elsif not agrees(w, id, want) then
         if w.rows[id].kind == fixed_array and w.rows[want].kind <> fixed_array and w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0 then
@@ -642,6 +646,25 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         id = 0
     end if
 end contextual
+
+--  A routine's local bindings and mutable module storage are runtime
+--  values even when their written initializer is constant.
+address_foldable: (w: table, key: usize) -> (yes: bool) =
+    k: usize = w.store.items[key - 1].kind
+    yes = true
+    if k == syntax.k_name_reference then
+        decl: usize = w.meanings[key - 1].bound
+        yes = decl <> 0 and w.declarations[decl - 1].sort == 4 and (w.count[active_view] == 0 or w.store.items[declared(w, decl) - 1].writable == 0)
+    elsif k == syntax.k_negation or k == syntax.k_complement then
+        yes = address_foldable(w, child(w, key, 1))
+    elsif k >= syntax.k_multiply and k < syntax.k_equal_to then
+        yes = address_foldable(w, child(w, key, 1)) and address_foldable(w, child(w, key, 2))
+    elsif k == syntax.k_call then
+        yes = w.store.items[key - 1].slots == 2 and w.rows[key].destination == 0 and address_foldable(w, child(w, key, 2))
+    else
+        yes = literal(w, key) or k == syntax.k_character_literal or (k >= syntax.k_size_of and k <= syntax.k_offset_of)
+    end if
+end address_foldable
 
 synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -> (id: usize) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
@@ -763,6 +786,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         if try packed_address_error(w, part, key) then
             return
         end if
+        return when w.rows[part].invalid <> 0 and base == 0
         if w.rows[base].kind <> slice and w.rows[base].kind <> fixed_array then
             try report(w, 301, part, key, false, false)
             return
@@ -781,9 +805,44 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         w.rows[key] = r
         id = key
     elsif k == syntax.k_pointer_conversion then
-        fail unsupported when kind <> pointer
-        _ = try expression(w, child(w, key, 1), scalar_type(w, key, 16), key)
-        id = want
+        mut site: usize = owner
+        if owner <> 0 and w.store.items[owner - 1].kind == syntax.k_binding and child(w, owner, 1) <> 0 then
+            site = child(w, owner, 1)
+        end if
+        if kind <> pointer then
+            try report(w, 301, key, site, false, false)
+            return
+        elsif w.rows[want].empty <> 0 then
+            try report(w, 335, key, site, false, false)
+            return
+        end if
+        part: usize = child(w, key, 1)
+        mut context: usize = 0
+        mut leaf: usize = part
+        while w.store.items[leaf - 1].kind == syntax.k_complement do
+            leaf = child(w, leaf, 1)
+        end while
+        if literal_family(w, leaf) == 4 and try hint(w, part) == 0 then
+            context = try persist(w, w.rows[scalar_type(w, key, 16)])
+        end if
+        address: usize = try expression(w, part, context, 0)
+        return when address == 0 or w.rows[part].failed_operand <> 0
+        held: usize = w.rows[address].kind
+        if held == 10 or held == 15 then
+            try report(w, 301, key, part, false, false)
+        elsif held < 6 or held > 17 then
+            try report(w, 301, part, site, false, false)
+        else
+            if address_foldable(w, part) then
+                known: value = evaluate(w, part, held) else positive(0, 0)
+                mask: u128 = (u128(1) << u128(w.target.bits)) - 1
+                if known.kind == integer and (known.magnitude & mask) == 0 then
+                    try report(w, 335, key, site, false, false)
+                    return
+                end if
+            end if
+            id = want
+        end if
     elsif k == syntax.k_address_of then
         part: usize = child(w, key, 1)
         mut r: row = w.rows[key]
@@ -909,8 +968,12 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
                 end if
             end if
             if w.rows[base].kind == fixed_array or w.rows[base].kind == slice then
-                return when prior <> w.count[0]
                 id = w.rows[base].element
+                --  An invalid storage index still gives a subsequent text
+                --  range its view identity and its independent bound checks.
+                if prior <> w.count[0] and w.rows[id].view == 0 then
+                    id = 0
+                end if
             else
                 try report(w, 301, child(w, key, 1), key, false, false)
             end if

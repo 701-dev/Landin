@@ -6,7 +6,7 @@ import compiler/landin/modules
 bind_actual: (w: table, at: usize, site: usize, id: usize, amount: u64) -> none ! syntax.no_room =
     mut c: cell = w.cells[at]
     if c.site <> 0 then
-        if not agrees(w, c.id, id) or c.amount <> amount then
+        if not same_actual_type(w, c.id, id) or c.amount <> amount then
             mut related: usize = c.site
             if c.site == site then
                 related = c.formal

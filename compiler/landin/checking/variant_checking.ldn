@@ -2,6 +2,17 @@ import compiler/landin/syntax
 
 public variant_kind: usize = 28
 
+public variant_case_node: (w: table, part: usize, which: usize) -> (key: usize) =
+    key = child(w, w.rows[part].destination, which)
+end variant_case_node
+
+public variant_payload: (w: table, part: usize, which: usize) -> (shape: usize) =
+    shape = 0
+    if w.rows[part].fields <> 0 then
+        shape = w.cells[w.rows[part].fields + which - 1].id
+    end if
+end variant_payload
+
 --  Resolution identifies the declaration. Its position in this part
 --  establishes both membership and the source-order tag.
 public variant_case: (w: table, part: usize, label: usize) -> (position: usize) =
@@ -12,7 +23,7 @@ public variant_case: (w: table, part: usize, label: usize) -> (position: usize) 
     key: usize = declared(w, decl)
     mut i: usize = 1
     while i <= w.rows[part].members do
-        if child(w, part, i) == key then
+        if variant_case_node(w, part, i) == key then
             position = i
             return
         end if
@@ -48,18 +59,18 @@ variant_value: (w: table, key: usize, part: usize) -> (id: usize) ! syntax.no_ro
     end if
     which: usize = variant_case(w, part, head)
     fail unsupported when which == 0
-    case_key: usize = child(w, part, which)
+    case_key: usize = variant_case_node(w, part, which)
+    shape: usize = variant_payload(w, part, which)
+    mut fill: usize = 0
+    if last > 1 and w.store.items[child(w, key, last) - 1].fill <> 0 then
+        fill = child(w, child(w, key, last), 1)
+        dec last
+    end if
     mut i: usize = 2
     while i <= last do
         label: usize = child(w, key, i)
         fail unsupported when w.store.items[label - 1].kind <> syntax.k_call_argument
-        if w.store.items[label - 1].fill <> 0 then
-            --  Selection provides the zero image for omitted payloads.
-            fail unsupported when i <> last or w.store.items[child(w, label, 1) - 1].kind <> syntax.k_zeroed_literal
-            fail unsupported when i - 2 >= w.store.items[case_key - 1].slots
-            id = part
-            return
-        end if
+        fail unsupported when w.store.items[label - 1].fill <> 0
         name: usize = w.store.items[label - 1].name
         pos: usize = variant_field(w, case_key, name)
         fail unsupported when pos == 0
@@ -69,13 +80,59 @@ variant_value: (w: table, key: usize, part: usize) -> (id: usize) ! syntax.no_ro
             inc j
         end while
         payload: usize = child(w, case_key, pos)
-        resolved: usize = try expression(w, child(w, label, 1), w.rows[payload].identity, label)
+        resolved: usize = try expression(w, child(w, label, 1), field_type(w, shape, payload), label)
         return when resolved == 0
         inc i
     end while
-    fail unsupported when last - 1 <> w.store.items[case_key - 1].slots
+    count: usize = w.store.items[case_key - 1].slots
+    if fill == 0 then
+        fail unsupported when last - 1 <> count
+    else
+        mut expected: usize = 0
+        mut first: usize = 0
+        zero: bool = w.store.items[fill - 1].kind == syntax.k_zeroed_literal
+        mut j: usize = 1
+        while j <= count do
+            field: usize = child(w, case_key, j)
+            if variant_omitted(w, key, last, field) then
+                held: usize = field_type(w, shape, field)
+                if zero then
+                    if not zeroable(w, held) or w.rows[held].kind == pointer or w.rows[held].kind == slice then
+                        try report(w, 328, fill, field, false, false)
+                        return
+                    end if
+                elsif expected == 0 then
+                    expected = held
+                    first = field
+                elsif not agrees(w, expected, held) then
+                    try report(w, 304, fill, key, false, false)
+                    return
+                end if
+            end if
+            inc j
+        end while
+        if not zero then
+            if expected == 0 then
+                try report(w, 304, fill, key, false, false)
+                return
+            end if
+            resolved: usize = try expression(w, fill, expected, first)
+            return when resolved == 0
+        end if
+    end if
     id = part
 end variant_value
+
+public variant_omitted: (w: table, key: usize, last: usize, field: usize) -> (omitted: bool) =
+    name: usize = w.store.items[field - 1].name
+    omitted = false
+    mut i: usize = 2
+    while i <= last do
+        return when w.store.items[child(w, key, i) - 1].name == name
+        inc i
+    end while
+    omitted = true
+end variant_omitted
 
 --  Each case belongs to exactly one label, including labels that
 --  share an arm. Payload binders occupy the same slots as extra labels.
@@ -114,7 +171,7 @@ variant_arms: (w: table, key: usize, subject: usize, part: usize) -> none ! unsu
         which: usize = variant_case(w, part, label)
         fail unsupported when which == 0 or prior_variant(w, key, part, i, 1, which)
         n: usize = w.store.items[arm - 1].slots
-        case_key: usize = child(w, part, which)
+        case_key: usize = variant_case_node(w, part, which)
         mut j: usize = 3
         if n > 2 and w.store.items[child(w, arm, 3) - 1].kind <> syntax.k_match_binding then
             while j <= n do
@@ -132,7 +189,7 @@ variant_arms: (w: table, key: usize, subject: usize, part: usize) -> none ! unsu
                 fail unsupported when syntax_row.kind <> syntax.k_match_binding or syntax_row.convention > 1
                 fail unsupported when syntax_row.writable <> 0 and writable_place(w, subject) == 0
                 field: usize = child(w, case_key, j - 2)
-                id: usize = w.rows[field].identity
+                id: usize = field_type(w, variant_payload(w, part, which), field)
                 mut r: row = w.rows[binder]
                 r.identity = id
                 r.typed = id

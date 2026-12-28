@@ -123,9 +123,12 @@ path: (w: table, key: usize, selection: usize) -> (r: row) ! syntax.no_room | un
     while i <= body.slots do
         field: usize = child(w, base.element, i)
         if w.store.items[field - 1].name == item.name then
-            f: row = w.rows[field]
-            r = w.rows[f.identity]
-            r.offset = base.offset + f.offset
+            mut id: usize = w.rows[field].identity
+            if base.fields <> 0 then
+                id = w.cells[base.fields + i - 1].id
+            end if
+            r = w.rows[id]
+            r.offset = base.offset + field_offset(w, base, i)
             return
         end if
         inc i

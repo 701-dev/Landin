@@ -10,6 +10,22 @@ carries: (w: table, id: usize, writable: bool, depth: usize) -> (yes: bool) =
         yes = not writable or r.writable <> 0 or carries(w, r.element, true, depth + 1)
     elsif r.kind == fixed_array then
         yes = carries(w, r.element, writable, depth + 1)
+    elsif r.kind == variant_kind then
+        yes = false
+        mut i: usize = 1
+        while i <= r.members do
+            case_key: usize = child(w, id, i)
+            mut j: usize = 1
+            while j <= w.store.items[case_key - 1].slots do
+                field: usize = child(w, case_key, j)
+                if carries(w, w.rows[field].identity, writable, depth + 1) then
+                    yes = true
+                    return
+                end if
+                inc j
+            end while
+            inc i
+        end while
     elsif r.kind == nominal and w.store.items[r.element - 1].kind == syntax.k_distinct_body then
         yes = carries(w, w.rows[child(w, r.element, 1)].identity, writable, depth + 1)
     elsif r.kind == nominal and (w.store.items[r.element - 1].kind == syntax.k_struct_body or multiple_results(w, id)) then
@@ -90,8 +106,8 @@ held_origins: (w: table, refs: usize, state: usize) -> (set: usize) ! syntax.no_
         f: fact = w.facts[i]
         if f.tag == formal_ref or f.tag == held_ref then
             set = try push_fact(w, set, held_ref, 0, f.source, 0)
-        elsif f.tag == external_ref then
-            set = try push_fact(w, set, external_ref, 0, f.source, 0)
+        elsif f.tag == external_ref or f.tag == readonly_external_ref then
+            set = try push_fact(w, set, f.tag, 0, f.source, 0)
         elsif f.tag == frame_ref then
             set = try merge_facts(w, set, try origins(w, state, f.source))
         end if
@@ -186,6 +202,64 @@ retention: (w: table, e: edge, refs: usize, dest: usize, site: usize, formal: us
     end while
 end retention
 
+--  A frame source must be in the holder's scope or an enclosing
+--  scope, and must already exist when the holder is declared.
+frame_outlives: (w: table, source: usize, holder: usize) -> (yes: bool) =
+    yes = false
+    a: usize = w.meanings[source - 1].declared
+    b: usize = w.meanings[holder - 1].declared
+    return when a == 0 or b == 0 or a > b
+    return when w.store.items[source - 1].kind == syntax.k_match_binding
+    scope: usize = w.declarations[a - 1].inside
+    yes = scope == w.declarations[b - 1].inside
+    return when yes
+    t: syntax.tree = w.store.trees[w.rows[holder].source - 1]
+    mut parent: usize = holder - t.start
+    while parent <> 0 do
+        parent = syntax.enclosing(w.store, t, parent) else 0
+        if parent <> 0 and w.meanings[t.start + parent - 1].opened == scope then
+            yes = true
+            return
+        end if
+    end while
+end frame_outlives
+
+--  Process each possible holder. Writing into one local does not
+--  discharge a retention obligation for another possible destination.
+retain_into: (w: table, e: edge, arg: fact, holders: usize) -> (state: usize) ! syntax.no_room =
+    state = e.state
+    mut i: usize = holders
+    mut known: bool = false
+    while i > 1 do
+        holder: fact = w.facts[i]
+        if holder.tag == frame_ref then
+            known = true
+            mut j: usize = arg.source
+            while j > 1 do
+                source: fact = w.facts[j]
+                if source.tag == frame_ref and e.quiet == 0 and not frame_outlives(w, source.source, holder.source) then
+                    cause: usize = escape_cause(w, source.source, arg.tag, holder.source)
+                    try flow_report(w, 314, arg.place, cause, false)
+                end if
+                j = source.next
+            end while
+            state = try write_place(w, state, holder.source, arg.source, arg.place, true)
+        elsif holder.tag == formal_ref or holder.tag == held_ref then
+            known = true
+            try retention(w, e, arg.source, holder.source, arg.place, arg.tag)
+        elsif holder.tag == external_ref or holder.tag == readonly_external_ref or holder.tag == raw_ref then
+            known = true
+            try retention(w, e, arg.source, 0, arg.place, arg.tag)
+        elsif holder.tag == absent_ref or holder.tag == invalid_ref then
+            known = true
+        end if
+        i = holder.next
+    end while
+    if not known then
+        try retention(w, e, arg.source, 0, arg.place, arg.tag)
+    end if
+end retain_into
+
 store_value: (w: table, e: edge, part: usize, site: usize, dest: usize) -> (state: usize) ! syntax.no_room =
     root: usize = place_root(w, part)
     state = e.state
@@ -226,6 +300,7 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
     return when e.quiet <> 0 or not carries(w, id, false, 0)
     mut i: usize = e.state
     mut independent: bool = false
+    mut writable_independent: bool = false
     mut known: bool = false
     mut absent: bool = false
     mut raw: bool = false
@@ -237,13 +312,14 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
             --  The result has no sound origin to diagnose on this exit.
             return when f.tag == invalid_ref
             known = known or (f.tag >= frame_ref and f.tag <= external_ref)
-            known = known or f.tag == exposed_ref
+            known = known or f.tag == exposed_ref or f.tag == readonly_external_ref
             absent = absent or f.tag == absent_ref
             raw = raw or f.tag == raw_ref
             if f.tag == frame_ref and escaped == 0 then
                 escaped = i
-            elsif f.tag == external_ref then
+            elsif f.tag == external_ref or f.tag == readonly_external_ref then
                 independent = true
+                writable_independent = writable_independent or f.tag == external_ref
             end if
         end if
         i = f.next
@@ -264,7 +340,7 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
     end if
     return when not known and (raw or (absent and w.rows[id].empty <> 0))
     mutable: bool = carries(w, id, true, 0)
-    mut bad: bool = independent and mutable and w.store.items[result - 1].slots > 1
+    mut bad: bool = writable_independent and mutable and w.store.items[result - 1].slots > 1
     mut pos: usize = 1
     mut param: usize = runtime_part(w, routine, pos)
     while param <> 0 and not bad do

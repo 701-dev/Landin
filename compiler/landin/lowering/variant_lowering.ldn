@@ -59,14 +59,19 @@ variant_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place,
     end if
     p: sh_place = try sh_leaf(b, into)
     _ = try variant_emit(b, at, 28, no_type, p, which, 0, [])
-    case_key: usize = checking.child(w, id, which)
+    case_key: usize = checking.variant_case_node(w, id, which)
+    shape: usize = checking.variant_payload(w, id, which)
+    mut fill: usize = 0
+    if last > 1 and w.store.items[checking.child(w, key, last) - 1].fill <> 0 then
+        fill = checking.child(w, checking.child(w, key, last), 1)
+        dec last
+    end if
     mut i: usize = 2
     while i <= last do
         label: usize = checking.child(w, key, i)
-        return when w.store.items[label - 1].fill <> 0
         field: usize = checking.variant_field(w, case_key, w.store.items[label - 1].name)
         fail unsupported when field == 0
-        descriptor: usize = w.rows[checking.child(w, case_key, field)].identity
+        descriptor: usize = checking.field_type(w, shape, checking.child(w, case_key, field))
         value: usize = checking.child(w, label, 1)
         if assignment == 0 or sh_stored(w.rows[descriptor].kind) then
             --  Selection already cleared the aggregate payload.
@@ -80,6 +85,31 @@ variant_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place,
             _ = try variant_emit(b, at, 29, no_type, p, which, field, [held])
         end if
         return when current(b) == 0
+        inc i
+    end while
+    return when fill == 0 or w.store.items[fill - 1].kind == syntax.k_zeroed_literal
+    mut saved: sh_place = zeroed
+    i = 1
+    while i <= w.store.items[case_key - 1].slots do
+        field: usize = checking.child(w, case_key, i)
+        if checking.variant_omitted(w, key, last, field) then
+            descriptor: usize = checking.field_type(w, shape, field)
+            if saved.root == 0 then
+                saved = try sh_temp(b, fill, descriptor)
+                try sh_write(b, fill, scope, descriptor, saved)
+                return when current(b) == 0
+            end if
+            if sh_stored(w.rows[descriptor].kind) then
+                try sh_copy(b, key, saved, try variant_step(b, p, which, i), descriptor)
+            else
+                held: usize = try reload(b, key, saved.root)
+                if assignment == 0 then
+                    try sh_store_scalar(b, key, try variant_step(b, p, which, i), descriptor, held)
+                else
+                    _ = try variant_emit(b, at, 29, no_type, p, which, i, [held])
+                end if
+            end if
+        end if
         inc i
     end while
 end variant_write
@@ -181,19 +211,19 @@ end variant_match
 --  cleared by zero-initialization without a payload write.
 variant_guard: (b: builder, id: usize) -> none ! unsupported =
     w: checking.table = b.w
-    fail unsupported when id == 0 or id > lenof w.store.items
+    fail unsupported when id == 0 or id >= lenof w.rows
     r: checking.row = w.rows[id]
     fail unsupported when r.kind <> checking.variant_kind or r.progress <> 2
     fail unsupported when r.members == 0 or (r.element <> 6 and r.element <> 7)
     mut i: usize = 1
     while i <= r.members do
-        part: usize = checking.child(w, id, i)
+        part: usize = checking.variant_case_node(w, id, i)
         fail unsupported when part == 0 or w.store.items[part - 1].kind <> syntax.k_variant_case
         mut j: usize = 1
         while j <= w.store.items[part - 1].slots do
             field: usize = checking.child(w, part, j)
             fail unsupported when field == 0
-            held: usize = w.rows[field].identity
+            held: usize = checking.field_type(w, checking.variant_payload(w, id, i), field)
             fail unsupported when held == 0 or held >= lenof w.rows
             kind: usize = w.rows[held].kind
             if sh_stored(kind) then

@@ -47,52 +47,61 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     mut result: usize = 0
     while i <= item.slots and e.state <> 0 do
         arg: usize = child(w, key, i)
-        mut part: usize = arg
-        mut pos: usize = i - 1
-        if item.kind == syntax.k_labeled_application then
-            part = child(w, arg, 1)
-            pos = w.meanings[arg - 1].position
-        end if
-        e = try flow_node(w, e, part)
-        mut param: usize = 0
-        if routine <> 0 then
-            param = runtime_part(w, routine, pos)
-        end if
-        if param <> 0 then
-            p: syntax.node = node(w, param)
-            if w.rows[part].lent <> 0 then
-                if w.store.items[part - 1].kind == syntax.k_array_literal then
-                    e.value = try push_fact(w, e.value, frame_ref, 0, part, 0)
-                else
-                    e.value = try backing(w, part, e.value)
-                end if
+        if item.kind <> syntax.k_labeled_application or w.meanings[arg - 1].role < 2 then
+            mut part: usize = arg
+            mut pos: usize = i - 1
+            if item.kind == syntax.k_labeled_application then
+                part = child(w, arg, 1)
+                pos = w.meanings[arg - 1].position
             end if
-            if p.convention == 1 and writable_place(w, part) == 0 and e.quiet == 0 then
-                root: usize = place_root(w, part)
-                if root == 0 then
-                    try flow_report(w, 303, part, param, false)
-                else
-                    try flow_report(w, 303, part, root, true)
-                end if
-            elsif p.convention == 2 and not sink_path(w, part) and e.quiet == 0 then
-                try flow_report(w, 337, part, param, false)
+            mut param: usize = 0
+            if routine <> 0 then
+                param = runtime_part(w, routine, pos)
             end if
-            if p.escapes <> 0 then
-                try retention(w, e, e.value, 0, part, param)
+            mut storage: usize = 0
+            if param <> 0 and w.store.items[param - 1].convention == 1 and place_root(w, part) == 0 and path_parent(w, part) <> 0 then
+                e = try locate(w, e, part)
+                storage = e.value
+                e = try flow_read(w, e, part)
+            else
+                e = try flow_node(w, e, part)
             end if
-            mut j: usize = args
-            while j > 1 and p.convention == 1 do
-                prior: fact = w.facts[j]
-                if w.store.items[prior.tag - 1].convention == 1 and same_path(w, prior.place, part) and e.quiet == 0 then
-                    try flow_report(w, 337, part, prior.place, false)
+            if param <> 0 then
+                p: syntax.node = node(w, param)
+                if w.rows[part].lent <> 0 then
+                    if w.store.items[part - 1].kind == syntax.k_array_literal then
+                        e.value = try push_fact(w, e.value, frame_ref, 0, part, 0)
+                    else
+                        e.value = try backing(w, part, e.value)
+                    end if
                 end if
-                j = prior.next
-            end while
-            args = try push_fact(w, args, param, part, e.value, pos)
-        else
-            result = try merge_facts(w, result, e.value)
+                if p.convention == 1 and writable_place(w, part) == 0 and e.quiet == 0 then
+                    root: usize = place_root(w, part)
+                    if root == 0 then
+                        try flow_report(w, 303, part, param, false)
+                    else
+                        try flow_report(w, 303, part, root, true)
+                    end if
+                elsif p.convention == 2 and not sink_path(w, part) and e.quiet == 0 then
+                    try flow_report(w, 337, part, param, false)
+                end if
+                if p.escapes <> 0 then
+                    try retention(w, e, e.value, 0, part, param)
+                end if
+                mut j: usize = args
+                while j > 1 and p.convention == 1 do
+                    prior: fact = w.facts[j]
+                    if w.store.items[prior.tag - 1].convention == 1 and same_path(w, prior.place, part) and e.quiet == 0 then
+                        try flow_report(w, 337, part, prior.place, false)
+                    end if
+                    j = prior.next
+                end while
+                args = try push_field(w, args, param, part, e.value, pos, storage)
+            else
+                result = try merge_facts(w, result, e.value)
+            end if
+            e.held = try hold(w, e.held, e.value, part)
         end if
-        e.held = try hold(w, e.held, e.value, part)
         inc i
     end while
     e.value = 0
@@ -110,7 +119,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     i = args
     while i > 1 do
         f: fact = w.facts[i]
-        ordered = try push_fact(w, ordered, f.tag, f.place, f.source, f.site)
+        ordered = try push_field(w, ordered, f.tag, f.place, f.source, f.site, f.field)
         i = f.next
     end while
     i = ordered
@@ -146,20 +155,16 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             while j > 1 do
                 other: fact = w.facts[j]
                 if other.site == target then
-                    holder: usize = place_root(w, other.place)
-                    if holder == 0 or module_place(w, holder) or w.store.items[holder - 1].kind == syntax.k_parameter then
-                        try retention(w, e, f.source, holder, f.place, f.tag)
-                    else
-                        mut k: usize = f.source
-                        while k > 1 do
-                            origin: fact = w.facts[k]
-                            if origin.tag == frame_ref and origin.source >= holder and e.quiet == 0 then
-                                try flow_report(w, 314, f.place, escape_cause(w, origin.source, f.tag, holder), false)
-                            end if
-                            k = origin.next
-                        end while
-                        e.state = try write_place(w, e.state, holder, f.source, f.place, true)
+                    mut holder: usize = other.source
+                    if w.store.items[other.tag - 1].convention == 1 then
+                        if place_root(w, other.place) <> 0 then
+                            holder = try backing(w, other.place, other.source)
+                        else
+                            holder = other.field
+                        end if
                     end if
+                    e.state = try retain_into(w, e, f, holder)
+                    break
                 end if
                 j = other.next
             end while

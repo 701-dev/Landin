@@ -191,6 +191,11 @@ inst_mark: (w: checking.table, t: table, source: usize, which: usize, erased: bo
             t.providers[pos] = 1
             p: checking.cell = w.cells[pos]
             if p.site <> 0 then
+                if p.target <> 0 then
+                    mut dynamic: witness = t.witnesses[p.target]
+                    dynamic.wanted = 1
+                    t.witnesses[p.target] = dynamic
+                end if
                 try inst_mark(w, t, p.formal, j, false)
             elsif p.target <> 0 and t.live_jobs[p.target] == 0 then
                 t.live_jobs[p.target] = 1
@@ -588,18 +593,18 @@ end inst_pass
 
 --  Both synthetic routines forward failure without recovery. Only
 --  the bound routine uses the template body and scope for its blocks.
-inst_tail: (b: builder, key: usize, body: usize, scope: usize, target: usize, args: []usize) -> none ! syntax.no_room | unsupported =
+inst_tail: (b: builder, key: usize, body: usize, scope: usize, target: usize, args: []usize, failure: usize) -> none ! syntax.no_room | unsupported =
     row: item = b.code.items[b.id - 1]
     at: origin = site(b.w, key)
-    mut failure: usize = 0
-    if row.faults <> 0 then
-        failure = try allocate(b, key, 0, 8)
-    end if
     mut kind: usize = row.kind
     if inst_stored(kind) then
         kind = 3
     end if
-    made: usize = try emit(b, at, call, kind, u128(target), failure, args)
+    mut op: usize = call
+    if target == 0 then
+        op = 67
+    end if
+    made: usize = try emit(b, at, op, kind, u128(target), failure, args)
     if row.result <> 0 and not inst_stored(row.kind) then
         _ = try put(b, key, store, no_type, row.result, [made])
     end if
@@ -643,20 +648,28 @@ inst_bound: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
         inc n
         inc i
     end while
-    try inst_tail(b, key, body, scope, row.bound_to, args[0..<n])
+    mut failure: usize = 0
+    if row.faults <> 0 then
+        failure = try allocate(b, key, 0, 8)
+    end if
+    try inst_tail(b, key, body, scope, row.bound_to, args[0..<n], failure)
 end inst_bound
 
-inst_project: (b: builder, key: usize, id: usize, holder: usize, field: usize, shape: usize, pointer_self: bool) -> (value: usize) ! syntax.no_room | unsupported =
+inst_project: (b: builder, key: usize, id: usize, holder: usize, field: usize, shape: usize, pointer_self: bool, erased: bool) -> (value: usize) ! syntax.no_room | unsupported =
     part: slot = b.code.slots[b.code.items[b.id - 1].slot_base + id - 1]
     if pointer_self then
         address: usize = try inst_slot(b, key, holder, true)
         loaded: usize = try reload(b, key, id)
         base: usize = try put(b, key, 12, 16, 0, [loaded])
         _ = try put(b, key, store, no_type, address, [base])
-        value = try inst_storage(b, key, 6, 16, 2, address, field, [])
+        mut op: usize = 6
+        if erased then
+            op = 5
+        end if
+        value = try inst_storage(b, key, op, 16, 2, address, field, [])
     elsif part.address <> 0 then
         value = try inst_storage(b, key, 6, 16, 2, id, field, [])
-    elsif inst_stored(inst_kind(b.w, shape)) then
+    elsif erased or inst_stored(inst_kind(b.w, shape)) then
         value = try inst_storage(b, key, 5, 16, 1, id, field, [])
     else
         value = try inst_storage(b, key, 18, inst_kind(b.w, shape), 1, id, field, [])
@@ -680,10 +693,12 @@ inst_through: (b: builder) -> none ! syntax.no_room | unsupported =
     end while
     fail unsupported when which > c.entries
     p: checking.cell = w.cells[c.providers + which - 1]
-    target: usize = try inst_direct(w, b.code, p.formal, which)
+    mut target: usize = 0
+    if p.target == 0 then
+        target = try inst_direct(w, b.code, p.formal, which)
+    end if
     field: usize = usize(p.amount)
     field_shape: usize = w.evidence[p.formal].represented
-    fail unsupported when field == 0 or w.rows[field_shape].kind == checking.erased_type
     body: usize = checking.child(w, checking.declared(w, c.concept_id), 1)
     formal: usize = w.meanings[w.cells[c.inputs].formal - 1].declared
     mut operation: usize = 0
@@ -753,19 +768,40 @@ inst_through: (b: builder) -> none ! syntax.no_room | unsupported =
         end if
     end if
     open(b, try fresh(b, key, 1))
+    mut receiver: usize = 0
+    mut receiver_at: usize = 0
     i = offset
     while i < row.parameters do
         if projection[i] == 0 then
             args[i] = try inst_pass(b, key, i + 1)
+        elsif p.id <> 0 then
+            accessor: usize = b.code.symbols[p.id - 1]
+            fail unsupported when accessor == 0
+            saved: usize = try inst_slot(b, key, field_shape, false)
+            mut storage: usize = 0
+            kind: usize = inst_kind(w, field_shape)
+            if inst_stored(kind) then
+                storage = try inst_storage(b, key, 5, 16, 1, saved, 0, [])
+            end if
+            holder: usize = try inst_pass(b, key, i + 1)
+            if storage <> 0 then
+                _ = try put(b, key, call, 3, accessor, [storage, holder])
+                args[i] = try inst_storage(b, key, 5, 16, 1, saved, 0, [])
+            else
+                made: usize = try put(b, key, call, kind, accessor, [holder])
+                _ = try put(b, key, store, no_type, saved, [made])
+                args[i] = try reload(b, key, saved)
+            end if
         else
-            args[i] = try inst_project(b, key, i + 1, c.represented, field, field_shape, projection[i] == 2)
+            args[i] = try inst_project(b, key, i + 1, c.represented, field, field_shape, projection[i] == 2, p.target <> 0)
+        end if
+        if p.target <> 0 and projection[i] <> 0 and receiver == 0 then
+            receiver = args[i]
+            receiver_at = i
         end if
         inc i
     end while
-    if offset <> 0 then
-        args[0] = try inst_storage(b, key, 5, 16, 1, row.result, 0, [])
-    end if
-    try inst_tail(b, key, key, 1, target, args[0..<i])
+    try inst_through_tail(b, key, target, p.target, operation, receiver, receiver_at, args[0..<i])
     if activate then
         inst_end(w, b.code)
     end if
@@ -888,3 +924,34 @@ parent_into: (b: builder, key: usize, scope: usize, dest: usize) -> none ! synta
     end while
     try inst_parent(b, key, temp.root, dest, id, i + 1)
 end parent_into
+
+
+inst_through_tail: (b: builder, key: usize, target: usize, dynamic: usize, operation: usize, receiver: usize, receiver_at: usize, args: []mut usize) -> none ! syntax.no_room | unsupported =
+    row: item = b.code.items[b.id - 1]
+    mut failure: usize = 0
+    if row.faults <> 0 then
+        failure = try allocate(b, key, 0, 8)
+    end if
+    if inst_stored(row.kind) then
+        args[0] = try inst_storage(b, key, 5, 16, 1, row.result, 0, [])
+    end if
+    if dynamic == 0 then
+        try inst_tail(b, key, key, 1, target, args, failure)
+    else
+        source: usize = inst_wanted(b.w, b.code, dynamic)
+        id: usize = b.code.witnesses[source].pair_id
+        fail unsupported when id == 0 or receiver == 0
+        which: usize = try checking.dispatch_slot(b.w, b.w.evidence[dynamic].concept_id, b.w.store.items[operation - 1].name)
+        fn: usize = try emit(b, site(b.w, key), 63, 16, u128(id), which, [receiver])
+        args[receiver_at] = try put(b, key, 64, 16, 0, [fn])
+        mut passed: [257]usize = zeroed
+        passed[0] = fn
+        mut i: usize = 0
+        while i < lenof args do
+            passed[i + 1] = args[i]
+            inc i
+        end while
+        inc i
+        try inst_tail(b, key, key, 1, 0, passed[0..<i], failure)
+    end if
+end inst_through_tail

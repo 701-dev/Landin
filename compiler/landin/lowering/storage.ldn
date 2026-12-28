@@ -301,7 +301,8 @@ sh_inout: (w: checking.table, decl: usize) -> (yes: bool) =
     local: usize = w.declarations[decl - 1].traversal
     if local <> 0 then
         key: usize = w.store.trees[w.declarations[decl - 1].source - 1].start + local
-        yes = checking.child(w, key, 2) == 0 and checking.child(w, key, 3) == binding
+        source: usize = checking.child(w, key, 1)
+        yes = checking.child(w, key, 2) == 0 and checking.child(w, key, 3) == binding and w.rows[w.rows[source].typed].view == 0
     end if
 end sh_inout
 
@@ -1124,7 +1125,9 @@ sh_conflict: (w: checking.table, key: usize, decl: usize, shared: bool, unknown:
         return when yes
     elsif k == syntax.k_call or k == syntax.k_labeled_application then
         target: usize = w.rows[key].destination
-        yes = shared and not sh_constructor(w, key) and (target == 0 or w.declarations[target - 1].sort <> 2)
+        --  A recovery arm is attached to the call outside its child
+        --  slots and can read the old destination.
+        yes = n.recovery <> 0 or (shared and not sh_constructor(w, key) and (target == 0 or w.declarations[target - 1].sort <> 2))
         return when yes
     elsif k == syntax.k_try_expression or k == syntax.k_recovery_clause or (k >= syntax.k_return_statement and k <= syntax.k_continue_statement) then
         yes = true

@@ -186,7 +186,11 @@ text_type: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! sy
         id = key
     end if
     if not text_valid(w, id) then
-        try report(w, 301, key, owner, false, false)
+        mut site: usize = owner
+        if owner <> 0 and w.store.items[owner - 1].kind == syntax.k_binding and child(w, owner, 1) <> 0 then
+            site = child(w, owner, 1)
+        end if
+        try report(w, 301, key, site, false, false)
         id = 0
         return
     end if

@@ -1,13 +1,17 @@
 import compiler/landin/syntax
+import compiler/landin/modules
 
 inherits: (w: table, index: usize, parent: usize, depth: usize) -> (yes: bool) =
-    yes = index == parent
+    yes = index <> 0 and index == parent
     return when yes or index == 0 or depth >= lenof w.declarations
     body: usize = concept_body(w, index)
     mut i: usize = 1
     while i <= w.store.items[body - 1].slots and not yes do
-        part: usize = child(w, body, i)
-        if w.store.items[part - 1].kind == syntax.k_concept_reference then
+        mut part: usize = child(w, body, i)
+        if w.store.items[part - 1].kind == syntax.k_type_formal then
+            part = child(w, part, 1)
+        end if
+        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference then
             yes = inherits(w, w.meanings[part - 1].bound, parent, depth + 1)
         end if
         inc i
@@ -154,7 +158,7 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
                     position = i
                     if w.evidence[h.id].origin == 2 then
                         forward = 1
-                        dynamic = w.evidence[h.id].concept_id
+                        dynamic = w.rows[w.evidence[h.id].represented].owner
                         position = 0
                     end if
                 end if
@@ -168,7 +172,7 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         end if
         while i <= w.count[tables] do
             c: conformance = w.evidence[i]
-            if c.incomplete == 0 and agrees(w, c.represented, actual) then
+            if c.incomplete == 0 and same_actual_type(w, c.represented, actual) then
                 pos: usize = entry_named(w, c.concept_id, name)
                 if pos <> 0 then
                     if selected <> 0 then
@@ -201,11 +205,13 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         end if
         entry = found.entry
         slot = found.slot
-        c = w.evidence[selected]
-        if selected <> 0 and found.owner <> dynamic and found.owner <> 0 then
-            c = w.evidence[find_table(w, found.owner, c.represented)]
+        if forward == 0 then
+            c = w.evidence[selected]
+            if selected <> 0 and found.owner <> dynamic and found.owner <> 0 then
+                c = w.evidence[find_table(w, found.owner, c.represented)]
+            end if
+            c.concept_id = found.owner
         end if
-        c.concept_id = found.owner
     end if
     if entry == 0 then
         try report(w, 308, head, 0, true, false)
@@ -263,11 +269,7 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
             if w.store.items[part - 1].kind == syntax.k_call_argument then
                 part = child(w, part, 1)
             end if
-            if forward == 0 or i > 2 then
-                _ = try contextual(w, part, try substitute(w, env, child(w, p, 1)), p, true)
-            else
-                _ = try expression(w, part, 0, p)
-            end if
+            _ = try contextual(w, part, try substitute(w, env, child(w, p, 1)), p, true)
         end if
         inc i
     end while
@@ -311,7 +313,7 @@ erase: (w: table, key: usize, want: usize) -> (id: usize) ! syntax.no_room | uns
     mut found: usize = 0
     while i <= w.count[tables] do
         c: conformance = w.evidence[i]
-        if c.origin == 0 and agrees(w, represented, c.represented) and (want == 0 or w.rows[want].owner == c.concept_id) then
+        if c.origin == 0 and same_actual_type(w, represented, c.represented) and (want == 0 or w.rows[want].owner == c.concept_id) then
             if found <> 0 then
                 try report(w, 341, key, c.site, false, false)
                 return
@@ -329,12 +331,37 @@ erase: (w: table, key: usize, want: usize) -> (id: usize) ! syntax.no_room | uns
         return
     end if
     c: conformance = w.evidence[found]
-    i = 1
+    try erasable(w, c, key, want, p, 0)
+    try record_call(w, key, 0, found, 0, 0, 0)
+    mut r: row = w.rows[key]
+    r.kind = erased_type
+    r.owner = w.evidence[found].concept_id
+    w.rows[key] = r
+    id = key
+end erase
+
+--  The flattened table includes the inherited entries too.
+erasable: (w: table, c: conformance, key: usize, want: usize, p: usize, depth: usize) -> none ! syntax.no_room | unsupported =
+    fail unsupported when depth > lenof w.declarations
+    mut i: usize = 1
     while i <= c.entries do
         operation: usize = entry_at(w, c.concept_id, i)
         self: usize = runtime_part(w, operation, 1)
         env: instance = entry_env(w, c, operation)
-        if self == 0 or w.store.items[child(w, self, 1) - 1].kind <> syntax.k_pointer_type or not dependent(w, env, child(w, self, 1)) then
+        mut written: usize = 0
+        if self <> 0 then
+            written = child(w, self, 1)
+        end if
+        mut base: usize = written
+        if written <> 0 and w.store.items[written - 1].kind == syntax.k_pointer_type then
+            base = child(w, written, 1)
+        end if
+        if base == 0 or lookup(w, env, base) <> c.inputs or w.store.items[self - 1].convention <> 0 or (base == written and w.rows[c.represented].kind <> nominal) then
+            try report(w, 342, key, want, false, false)
+            return
+        end if
+        named_self: bool = modules.same(word(w, self), "self")
+        if not named_self then
             try report(w, 342, key, want, false, false)
             return
         end if
@@ -346,16 +373,46 @@ erase: (w: table, key: usize, want: usize) -> (id: usize) ! syntax.no_room | uns
             end if
             inc j
         end while
-        if w.store.items[child(w, self, 1) - 1].writable <> 0 and w.rows[p].writable == 0 then
+        returns: usize = child(w, operation, 1)
+        if returns <> 0 then
+            j = 1
+            while j <= w.store.items[returns - 1].slots do
+                if dependent(w, env, child(w, child(w, returns, j), 1)) then
+                    try report(w, 342, key, want, false, false)
+                    return
+                end if
+                inc j
+            end while
+        end if
+        if base <> written and w.store.items[written - 1].writable <> 0 and w.rows[p].writable == 0 then
             try report(w, 342, child(w, key, 1), self, false, false)
             return
         end if
         inc i
     end while
-    try record_call(w, key, 0, found, 0, 0, 0)
-    mut r: row = w.rows[key]
-    r.kind = erased_type
-    r.owner = w.evidence[found].concept_id
-    w.rows[key] = r
-    id = key
-end erase
+    body: usize = concept_body(w, c.concept_id)
+    i = 1
+    while i <= w.store.items[body - 1].slots do
+        mut part: usize = child(w, body, i)
+        if w.store.items[part - 1].kind == syntax.k_type_formal then
+            part = child(w, part, 1)
+        end if
+        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference then
+            parent: usize = find_table(w, w.meanings[part - 1].bound, c.represented)
+            if parent <> 0 then
+                try erasable(w, w.evidence[parent], key, want, p, depth + 1)
+            end if
+        end if
+        inc i
+    end while
+end erasable
+
+
+public dispatch_slot: (w: table, index: usize, name: usize) -> (slot: usize) ! syntax.no_room | unsupported =
+    saved: usize = w.count[cells_used]
+    empty: entry_search = zeroed
+    found: entry_search = try visit_entries(w, index, name, saved + 1, empty)
+    w.count[cells_used] = saved
+    fail unsupported when found.matches <> 1
+    slot = found.slot
+end dispatch_slot
