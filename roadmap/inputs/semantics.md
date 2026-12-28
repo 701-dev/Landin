@@ -944,14 +944,17 @@ The following observations distinguish programs with similar results.
   size, alignment and offsets, the lanes of array operations, and the
   register and memory operations each target accepts. A wide integer
   uses two 64-bit limbs even when a pointer occupies four bytes.
+  Comparisons of distinct wide integers save the wrapper before
+  extracting its two limbs. A conversion assigned to a module datum
+  computes both limbs in a temporary before copying them into place.
   Slice size multiplies the target word size by two. An array asks
   for the count times the element size. The operand order is visible
   even where multiplication would give the same answer.
 
-At `3adf5dad6`, the 306 groups gave 578 units and 34 refusals.
+At `b13a5f490`, the 312 groups gave 590 units and 34 refusals.
 Forty-one groups gave different records at the two widths. The SHA-256
 of the ordered Ada replies, one per group and target, was
-`528347d1538a22153c70f678c3914ed9c2fdc7c2cc5538f92ad67d8b4e28c203`.
+`1f827bb3c87563537be63ce328a70ae7533a96c36ec041429f109395a5a7f1f9`.
 
 The [wider audit](../../compiler/landin/lowering_audit.py) uses the
 same requests and the native Linux x86-64 reader. Run it from the
@@ -976,7 +979,7 @@ survey finished. The counts tell where the readers agree.
 | 32 | 935 | 651 | 606 | 16 | 29 | 0 | 0 |
 
 At `905d2b0f4` the same survey gave 48 stops after the success
-header and 22 differing units at each width. At `3adf5dad6`
+header and 22 differing units at each width. At `b13a5f490`
 the remaining differences are [listed by fixture](../register/SR-5111.md).
 They include a placement accepted at 64 bits that Ada rejects and
 a different order of reports on memory operations at 32 bits.
