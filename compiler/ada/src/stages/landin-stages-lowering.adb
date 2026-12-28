@@ -16434,10 +16434,10 @@ package body Landin.Stages.Lowering is
                         --  operation evaluates its payload in source order.
                         Reached : constant Natural :=
                           (if Computed then 0
-                           else Chain_Base (Of_Tree, Place));
+                           else Rooted_Base (Of_Tree, Place));
                         Walked : constant IR.Path_Step_Array :=
                           (if Computed then IR.No_Path_Steps
-                           else Chain_Steps (Of_Tree, Place));
+                           else Rooted_Steps (Of_Tree, Place));
                         Base : constant Positive :=
                           (if Computed then Field
                            else Positive (Leaf_Base (Reached, Walked)));

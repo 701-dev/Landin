@@ -956,7 +956,12 @@ procedure Reference is
          Number (T.Type_Kind'Pos (Part.Kind));
          case Part.Kind is
             when T.Aggregate =>
-               Number (Natural (Map.Template_Of (Part.Nominal)));
+               if Map.Holds (Part.Nominal) then
+                  Number (Natural (Map.Template_Of (Part.Nominal)));
+               else
+                  --  A multiple-result aggregate has no nominal declaration.
+                  Number (0);
+               end if;
             when T.Fixed_Array =>
                Wide (Landin.Targets.Byte_Count (Part.Length));
                --  The checker stores plain scalar and nominal elements

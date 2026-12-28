@@ -14345,6 +14345,15 @@ package body Landin.Stages.Checking is
                   end if;
                   if Got = Ty.Ill_Typed then
                      Good := False;
+                  elsif Got = Ty.Aggregate
+                    and then Landin.Checking.Result_Shape_Of
+                      (Types.all, Caller_Tree, Argument)
+                      /= Landin.Checking.No_Signature
+                  then
+                     Report_Pattern_Failure
+                       (Argument, Index, Template_Tree.all, Pattern,
+                        "an anonymous result aggregate cannot supply a"
+                        & " generic type argument");
                   elsif Got = Ty.Atom_Value
                     and then Widens_Into_Written_Set
                       (Pattern, Descriptor_At (Caller_Tree, Argument, Got))
