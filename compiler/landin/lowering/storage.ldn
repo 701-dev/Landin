@@ -886,8 +886,6 @@ sh_unconverted: (b: builder, key: usize, scope: usize, id: usize, into: sh_place
     k: usize = b.w.store.items[key - 1].kind
     if b.w.rows[id].kind == checking.fixed_array and lift_node(b.w, key) then
         try lift_write(b, key, scope, id, into)
-    elsif wide_computes(b.w, key) then
-        _ = try wide_compute(b, key, scope, into)
     elsif k == syntax.k_match_statement then
         fail unsupported when into.mode <> sh_frame or not sh_whole(into)
         try atom_match(b, key, scope, into.root)
@@ -899,7 +897,7 @@ sh_unconverted: (b: builder, key: usize, scope: usize, id: usize, into: sh_place
         _ = try assembly_call(b, key, scope, into.root)
     elsif text_cast(b.w, key) then
         try text_conversion_into(b, key, scope, id, into)
-    elsif (k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression) and not sh_constructor(b.w, key) then
+    elsif (k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression) and not sh_constructor(b.w, key) and not wide_computes(b.w, key) then
         mut call_key: usize = key
         if k == syntax.k_try_expression then
             call_key = checking.child(b.w, key, 1)
@@ -938,7 +936,11 @@ sh_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> n
     elsif kind == checking.fixed_array and lift_node(w, key) then
         try lift_write(b, key, scope, id, into)
     elsif wide_computes(w, key) then
-        _ = try wide_compute(b, key, scope, into)
+        mut destination: sh_place = into
+        if kind == checking.nominal then
+            destination = try sh_child(b, into, 1, false)
+        end if
+        _ = try wide_compute(b, key, scope, destination)
     elsif w.rows[key].distinct_cast <> 0 then
         cast: usize = w.rows[key].distinct_cast
         arg: usize = checking.child(w, key, 2)
@@ -1194,6 +1196,27 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
         return
     end if
     n: syntax.node = checking.node(w, key)
+    if kind == checking.nominal and n.assignment <> 0 then
+        --  Reach the wrapper once. Save its old value before evaluating
+        --  the right operand, then update only its representation.
+        reached: sh_place = try sh_reach(b, left, scope)
+        return when current(b) == 0
+        field: sh_place = try sh_child(b, reached, 1, false)
+        if sh_wide(wide_operand(w, left)) then
+            _ = try wide_compute(b, key, scope, field)
+        else
+            held: usize = distinct_carrier(w, left)
+            fail unsupported when held == 0
+            saved: sh_place = try sh_temp(b, key, id)
+            try sh_copy(b, key, reached, saved, id)
+            other: usize = try expression(b, checking.child(w, key, 2), scope)
+            return when current(b) == 0
+            was: usize = try sh_load(b, key, try sh_child(b, saved, 1, false), held, 0)
+            value: usize = try put(b, key, try wide_update_op(n), held, 0, [was, other])
+            try sh_store(b, key, field, value, 0)
+        end if
+        return
+    end if
     if sh_wide(kind) and (n.kind <> syntax.k_assignment or n.assignment <> 0) then
         try wide_update(b, key, scope, left, id)
         return
@@ -1228,8 +1251,6 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
     end if
     if kind == checking.fixed_array and lift_node(w, rhs) then
         try lift_write(b, rhs, scope, id, into)
-    elsif sh_wide(kind) and wide_computes(w, rhs) then
-        _ = try wide_compute(b, rhs, scope, into)
     elsif kind == checking.nominal and k >= syntax.k_name_reference and k <= syntax.k_element_index then
         try sh_aggregate(b, key, rhs, scope, id, into)
     elsif dynamic and kind == checking.nominal then

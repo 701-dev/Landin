@@ -565,6 +565,51 @@ end main
     code = a + b
 end main
 """),
+        ("wide-distinct-equality", r"""descriptor: type = distinct i128
+public main: () -> (code: i32) =
+    code = 1
+    out: descriptor = descriptor(1)
+    return when out == descriptor(2)
+    code = 42
+end main
+"""),
+        ("wide-distinct-order", r"""stamp: type = distinct u128
+earlier: (a: stamp, b: stamp) -> (yes: bool) = a < b end earlier
+public main: () -> (code: i32) =
+    code = if earlier(stamp(1), stamp(18446744073709551616)) then 42 else 1 end if
+end main
+"""),
+        ("wide-distinct-extract", r"""stamp: type = distinct u128
+public main: () -> (code: i32) =
+    a: stamp = stamp(41)
+    code = i32(u128(a) + 1)
+end main
+"""),
+        ("wide-module-conversion", r"""mut stored: u128 = 0
+public main: () -> (code: i32) =
+    a: u32 = 7
+    stored = u128(a)
+    code = 42
+end main
+"""),
+        ("wide-distinct-flags", r"""flags: type = distinct u128
+public main: () -> (code: i32) =
+    mut a: flags = flags(1)
+    b: flags = flags(8)
+    a |= b
+    c: flags = a & ~b
+    code = i32(u128(c))
+end main
+"""),
+        ("distinct-flag-update", r"""flags: type = distinct u16
+public main: () -> (code: i32) =
+    mut a: flags = flags(1)
+    b: flags = flags(8)
+    a |= b
+    c: flags = a & ~b
+    code = i32(u16(c))
+end main
+"""),
         ("wide-carry", r"""public main: () -> (code: i32) = mut a: u128 = 18446744073709551615
 inc a
 a -= 1

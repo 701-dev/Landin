@@ -350,6 +350,8 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
                 if w.rows[right].invalid == 0 then
                     _ = try lifted(w, key, kinds[item.assignment], id, other)
                 end if
+            elsif item.assignment >= 6 and item.assignment <= 8 and distinct_flags(w, id) then
+                _ = try expression(w, child(w, key, 2), id, left)
             elsif item.assignment <> 0 and (w.rows[id].kind >= 20 or (item.assignment >= 5 and w.rows[id].kind >= 18)) then
                 try report_types(w, 301, key, key, true, false, id, 0)
             else

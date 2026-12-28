@@ -371,16 +371,30 @@ wide_conversion: (w: checking.table, key: usize) -> (yes: bool) =
     end if
 end wide_conversion
 
+--  Operators on distinct integers use the signedness and width of
+--  their representation. A cast into or out of the wrapper still
+--  constructs or extracts its field in sh_write.
+wide_part: (w: checking.table, id: usize) -> (part: usize) =
+    part = checking.distinct_part(w, id)
+    if part == 0 then
+        part = id
+    end if
+end wide_part
+
+wide_operand: (w: checking.table, key: usize) -> (kind: usize) =
+    kind = w.rows[wide_part(w, w.rows[key].typed)].kind
+end wide_operand
+
 wide_computes: (w: checking.table, key: usize) -> (yes: bool) =
     k: usize = w.store.items[key - 1].kind
-    yes = sh_wide(type_at(w, key)) and (k == syntax.k_integer_literal or k == syntax.k_negation or k == syntax.k_complement or (k >= syntax.k_multiply and k <= syntax.k_bitwise_or) or wide_conversion(w, key))
+    yes = sh_wide(wide_operand(w, key)) and w.rows[key].distinct_cast == 0 and (k == syntax.k_integer_literal or k == syntax.k_negation or k == syntax.k_complement or (k >= syntax.k_multiply and k <= syntax.k_bitwise_or) or wide_conversion(w, key))
 end wide_computes
 
 wide_scalar: (w: checking.table, key: usize) -> (yes: bool) =
     k: usize = w.store.items[key - 1].kind
     yes = false
     if k >= syntax.k_equal_to and k <= syntax.k_greater_or_equal then
-        yes = sh_wide(type_at(w, checking.child(w, key, 1)))
+        yes = sh_wide(wide_operand(w, checking.child(w, key, 1)))
     elsif wide_conversion(w, key) and type_at(w, key) >= 6 and type_at(w, key) <= 20 and not sh_wide(type_at(w, key)) then
         yes = sh_wide(type_at(w, checking.child(w, key, 2)))
     end if
@@ -388,10 +402,18 @@ end wide_scalar
 
 wide_snapshot: (b: builder, key: usize, arg: usize, scope: usize) -> (local: usize) ! syntax.no_room | unsupported =
     id: usize = try sh_id(b, arg)
-    fail unsupported when not sh_wide(b.w.rows[id].kind)
-    temp: sh_place = try sh_temp(b, key, id)
-    try sh_into(b, arg, scope, id, temp)
+    part: usize = wide_part(b.w, id)
+    fail unsupported when not sh_wide(b.w.rows[part].kind)
+    temp: sh_place = try sh_temp(b, key, part)
     local = temp.root
+    if part == id then
+        try sh_into(b, arg, scope, id, temp)
+    else
+        wrapper: sh_place = try sh_temp(b, arg, id)
+        try sh_into(b, arg, scope, id, wrapper)
+        return when current(b) == 0
+        try sh_copy(b, key, try sh_child(b, wrapper, 1, false), temp, part)
+    end if
 end wide_snapshot
 
 wide_update_op: (n: syntax.node) -> (op: usize) ! unsupported =
@@ -423,7 +445,7 @@ wide_compute: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: 
     mut target: usize = 0
     mut source: usize = 0
     if not updating then
-        target = type_at(w, key)
+        target = wide_operand(w, key)
     end if
     mut a: sh_pair = zeroed
     mut d: sh_pair = zeroed
@@ -441,10 +463,10 @@ wide_compute: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: 
             return when current(b) == 0
         end if
     else
-        source = type_at(w, left)
+        source = wide_operand(w, left)
         if updating then
             target = source
-            id: usize = try sh_id(b, left)
+            id: usize = wide_part(w, try sh_id(b, left))
             temp: sh_place = try sh_temp(b, key, id)
             try sh_copy(b, key, into, temp, id)
             saved = temp.root
