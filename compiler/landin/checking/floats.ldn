@@ -406,3 +406,21 @@ convert_literal: (w: table, call: usize, arg: usize, target: usize) -> none ! sy
         try report(w, 300, call, 0, false, false)
     end if
 end convert_literal
+
+--  Lowering uses the same rounding as the range check. The leading
+--  bit of a normal significand contributes one to the biased exponent.
+public literal_bits: (w: table, key: usize, kind: usize) -> (bits: u128) =
+    if kind <> 18 and kind <> 19 then
+        v: value = read_digits(w, key, widest)
+        bits = v.magnitude
+        return
+    end if
+    f: rounded = decode_float(w, key, kind)
+    bits = u128(f.fraction)
+    return when bits == 0
+    mut bias: usize = 127
+    if kind == 19 then
+        bias = 1023
+    end if
+    bits = bits + (u128(f.power + bias - float_bias - 1) << u128(f.precision - 1))
+end literal_bits

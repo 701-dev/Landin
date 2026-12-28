@@ -1,0 +1,173 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+type_at: (w: checking.table, key: usize) -> (kind: usize) =
+    kind = w.rows[w.rows[key].typed].kind
+end type_at
+
+read: (b: builder, key: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    decl: usize = b.w.meanings[key - 1].bound
+    fail unsupported when decl == 0
+    target: usize = b.code.symbols[decl - 1]
+    if target == 0 then
+        value = try reload(b, key, b.code.locals[decl - 1])
+    else
+        fail unsupported when b.code.items[target - 1].datum == 0
+        value = try put(b, key, read_datum, b.code.items[target - 1].kind, target, [])
+    end if
+end read
+
+--  A later argument can open another block. Evaluate in written
+--  order, saving all but the last. Reload in formal order.
+application: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    n: syntax.node = checking.node(w, key)
+    decl: usize = w.rows[key].destination
+    value = 0
+    if decl == 0 and w.rows[key].diverges <> 0 then
+        _ = try put(b, key, halt, no_type, 0, [])
+        return
+    end if
+    if decl == 0 or w.declarations[decl - 1].sort == 2 then
+        fail unsupported when n.slots <> 2
+        kind: usize = type_at(w, key)
+        try scalar(kind)
+        arg: usize = try expression(b, checking.child(w, key, 2), scope)
+        return when current(b) == 0
+        value = try put(b, key, conversion, kind, 0, [arg])
+        return
+    end if
+    target: usize = b.code.symbols[decl - 1]
+    fail unsupported when target == 0
+    callee: item = b.code.items[target - 1]
+    fail unsupported when callee.datum <> 0 or callee.parameters <> n.slots - 1
+    mut args: [256]usize = zeroed
+    fail syntax.no_room when callee.parameters > lenof args
+    mut last: usize = 0
+    mut i: usize = 2
+    while i <= n.slots do
+        mut arg: usize = checking.child(w, key, i)
+        mut position: usize = i - 1
+        if n.kind == syntax.k_labeled_application then
+            position = w.meanings[arg - 1].position
+            arg = checking.child(w, arg, 1)
+        end if
+        fail unsupported when position == 0 or position > callee.parameters
+        actual: usize = try expression(b, arg, scope)
+        return when current(b) == 0
+        if i < n.slots then
+            args[position - 1] = try save(b, arg, type_at(w, arg), actual)
+        else
+            last = position
+            args[position - 1] = actual
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= callee.parameters do
+        if i <> last then
+            args[i - 1] = try reload(b, key, args[i - 1])
+        end if
+        inc i
+    end while
+    value = try put(b, key, call, callee.kind, target, args[0..<callee.parameters])
+    if callee.diverges <> 0 then
+        _ = try put(b, key, halt, no_type, 0, [])
+        value = 0
+    end if
+end application
+
+logical: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    value = 0
+    answer: usize = try allocate(b, key, 0, 20)
+    left: usize = try expression(b, checking.child(b.w, key, 1), scope)
+    return when current(b) == 0
+    rest: usize = try fresh(b, key, scope)
+    join: usize = try fresh(b, key, scope)
+    _ = try put(b, key, store, no_type, answer, [left])
+    if b.w.store.items[key - 1].kind == syntax.k_logical_and then
+        try choose(b, key, left, rest, join)
+    else
+        try choose(b, key, left, join, rest)
+    end if
+    open(b, rest)
+    right: usize = try expression(b, checking.child(b.w, key, 2), scope)
+    if current(b) <> 0 then
+        _ = try put(b, key, store, no_type, answer, [right])
+        _ = try put(b, key, jump, no_type, join, [])
+    end if
+    open(b, join)
+    value = try reload(b, key, answer)
+end logical
+
+expression: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    n: syntax.node = checking.node(w, key)
+    fail unsupported when n.recovery <> 0
+    k: usize = n.kind
+    kind: usize = type_at(w, key)
+    value = 0
+    if k == syntax.k_call or k == syntax.k_labeled_application then
+        value = try application(b, key, scope)
+        return
+    elsif k == syntax.k_name_reference or k == syntax.k_member_selection then
+        value = try read(b, key)
+        return
+    end if
+    try scalar(kind)
+    mut part: usize = key
+    mut negative: usize = 0
+    if k == syntax.k_negation then
+        part = checking.child(w, key, 1)
+        negative = 1
+    end if
+    literal: usize = w.store.items[part - 1].kind
+    if literal == syntax.k_integer_literal or literal == syntax.k_float_literal then
+        mut bits: u128 = checking.literal_bits(w, part, kind)
+        if literal == syntax.k_float_literal and negative <> 0 then
+            if kind == 18 then
+                bits = bits | 2147483648
+            else
+                bits = bits | 9223372036854775808
+            end if
+            negative = 0
+        end if
+        value = try emit(b, site(w, key), number, kind, bits, negative, [])
+    elsif k == syntax.k_zeroed_literal and kind <> 20 then
+        value = try put(b, key, number, kind, 0, [])
+    elsif k == syntax.k_true_literal then
+        value = try put(b, key, truth, kind, 1, [])
+    elsif k == syntax.k_false_literal or k == syntax.k_zeroed_literal then
+        value = try put(b, key, truth, kind, 0, [])
+    elsif k == syntax.k_size_of or k == syntax.k_align_of then
+        measured: usize = w.rows[w.rows[checking.child(w, key, 1)].identity].kind
+        try scalar(measured)
+        value = try put(b, key, size + k - syntax.k_size_of, kind, measured, [])
+    elsif k >= syntax.k_negation and k <= syntax.k_logical_not then
+        operand: usize = try expression(b, checking.child(w, key, 1), scope)
+        return when current(b) == 0
+        value = try put(b, key, negate + k - syntax.k_negation, kind, 0, [operand])
+    elsif k >= syntax.k_multiply and k <= syntax.k_greater_or_equal then
+        left: usize = checking.child(w, key, 1)
+        a: usize = try expression(b, left, scope)
+        return when current(b) == 0
+        saved: usize = try save(b, left, type_at(w, left), a)
+        right: usize = try expression(b, checking.child(w, key, 2), scope)
+        return when current(b) == 0
+        first: usize = try reload(b, key, saved)
+        mut op: usize = multiply + k - syntax.k_multiply
+        if k >= syntax.k_equal_to then
+            op = equal + k - syntax.k_equal_to
+        end if
+        value = try put(b, key, op, kind, 0, [first, right])
+    elsif k == syntax.k_logical_and or k == syntax.k_logical_or then
+        value = try logical(b, key, scope)
+    elsif k == syntax.k_if_statement then
+        answer: usize = try allocate(b, key, 0, kind)
+        try conditional(b, key, scope, answer)
+        return when current(b) == 0
+        value = try reload(b, key, answer)
+    else
+        fail unsupported
+    end if
+end expression

@@ -156,7 +156,7 @@ end checked
 show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes: []u8, names: scanning.table, header: usize, data: resolution.table, n: resolution.counts, owners: []modules.file) -> none ! bad_input | scanning.full =
     fail bad_input when n.reports <> 0
     mut target: modules.target = try modules.linux_x86_64(names)
-    if header == 65525 or header == 65523 or header == 65521 then
+    if header == 65525 or header == 65523 or header == 65521 or header == 65519 then
         target = try modules.rv32(names)
     end if
     mut facts: [16385]checking.fact = zeroed
@@ -179,6 +179,10 @@ show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes:
         inc i
     end while
     return when count[0] <> 0
+    if header <= 65520 then
+        try show_code(w)
+        return
+    end if
     if header <= 65522 then
         show_instances(w)
         return

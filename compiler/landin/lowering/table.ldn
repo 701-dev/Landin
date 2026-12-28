@@ -1,0 +1,205 @@
+--  One-based item ids are also the internal symbols. Each routine
+--  owns contiguous runs. Slot, block and instruction ids are local
+--  to those runs. Only operands use absolute positions in their pool.
+import compiler/landin/checking
+import compiler/landin/syntax
+
+public unsupported: atom
+
+public origin: type = struct
+    source: usize
+    first: usize
+    limit: usize
+end origin
+
+public item: type = struct
+    declaration: usize
+    datum: usize
+    negative: usize
+    image: u128
+    kind: usize
+    parameters: usize
+    result: usize
+    diverges: usize
+    slot_base: usize
+    block_base: usize
+    value_base: usize
+    slots: usize
+    blocks: usize
+    values: usize
+    source: usize
+    first: usize
+    limit: usize
+end item
+
+public slot: type = struct
+    declaration: usize
+    kind: usize
+    source: usize
+    first: usize
+    limit: usize
+end slot
+
+public block: type = struct
+    scope: usize
+    source: usize
+    first: usize
+    limit: usize
+    start: usize
+    count: usize
+end block
+
+public instruction: type = struct
+    inside: usize
+    op: usize
+    kind: usize
+    payload: u128
+    extra: usize
+    start: usize
+    count: usize
+    source: usize
+    first: usize
+    limit: usize
+end instruction
+
+public table: type = struct
+    items: []mut item
+    slots: []mut slot
+    blocks: []mut block
+    values: []mut instruction
+    operands: []mut usize
+    symbols: []mut usize
+    locals: []mut usize
+    rests: []mut usize
+    used: []mut usize
+end table
+
+--  A builder is borrowed only while filling a single item.
+builder: type = struct
+    w: checking.table
+    code: table
+    id: usize
+end builder
+
+public entries: usize = 0
+slots: usize = 1
+blocks: usize = 2
+values: usize = 3
+operands: usize = 4
+active: usize = 5
+
+--  Positions in Landin.IR.Opcode, including the gaps for operations
+--  outside this slice. No logical and/or instruction exists.
+public number: usize = 0
+public truth: usize = 1
+public load: usize = 3
+public store: usize = 4
+conversion: usize = 9
+public read_datum: usize = 16
+public write_datum: usize = 17
+public size: usize = 30
+public alignment: usize = 31
+negate: usize = 33
+multiply: usize = 38
+add: usize = 42
+subtract: usize = 43
+equal: usize = 53
+public call: usize = 66
+public jump: usize = 76
+public branch: usize = 77
+leave: usize = 78
+halt: usize = 80
+no_type: usize = 1
+
+site: (w: checking.table, key: usize) -> (at: origin) =
+    n: syntax.node = checking.node(w, key)
+    at = (source: w.rows[key].source, first: n.first, limit: n.limit)
+end site
+
+scalar: (kind: usize) -> none ! unsupported =
+    fail unsupported when kind < 6 or kind > 20
+    --  Ada expands the 128-bit pair into array slots and helper items.
+    fail unsupported when kind == 10 or kind == 15
+end scalar
+
+allocate: (b: builder, key: usize, decl: usize, kind: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    try scalar(kind)
+    t: table = b.code
+    n: usize = t.used[slots]
+    fail syntax.no_room when n >= lenof t.slots
+    at: origin = site(b.w, key)
+    made: slot = (declaration: decl, kind: kind, source: at.source, first: at.first, limit: at.limit)
+    t.slots[n] = made
+    t.used[slots] = n + 1
+    id = n + 1 - t.items[b.id - 1].slot_base
+    if decl <> 0 then
+        t.locals[decl - 1] = id
+    end if
+end allocate
+
+fresh: (b: builder, key: usize, scope: usize) -> (id: usize) ! syntax.no_room =
+    t: table = b.code
+    n: usize = t.used[blocks]
+    fail syntax.no_room when n >= lenof t.blocks
+    at: origin = site(b.w, key)
+    made: block = (scope: scope, source: at.source, first: at.first, limit: at.limit, start: 0, count: 0)
+    t.blocks[n] = made
+    t.used[blocks] = n + 1
+    id = n + 1 - t.items[b.id - 1].block_base
+end fresh
+
+current: (b: builder) -> (id: usize) =
+    id = b.code.used[active]
+end current
+
+open: (b: builder, id: usize) -> none =
+    b.code.used[active] = id
+end open
+
+--  Append only after both runs fit. A terminator closes its block.
+emit: (b: builder, at: origin, op: usize, kind: usize, payload: u128, extra: usize, args: []usize) -> (id: usize) ! syntax.no_room | unsupported =
+    t: table = b.code
+    owner: item = t.items[b.id - 1]
+    n: usize = t.used[values]
+    first: usize = t.used[operands]
+    fail syntax.no_room when n >= lenof t.values or lenof args > lenof t.operands - first
+    inside: usize = current(b)
+    fail unsupported when inside == 0
+    index: usize = owner.block_base + inside - 1
+    mut part: block = t.blocks[index]
+    id = n + 1 - owner.value_base
+    if part.count == 0 then
+        part.start = id
+    end if
+    fail unsupported when part.start + part.count <> id
+    mut i: usize = 0
+    while i < lenof args do
+        fail unsupported when args[i] < part.start or args[i] >= id
+        t.operands[first + i] = args[i]
+        inc i
+    end while
+    part.count = part.count + 1
+    t.blocks[index] = part
+    made: instruction = (inside: inside, op: op, kind: kind, payload: payload, extra: extra, start: first, count: i, source: at.source, first: at.first, limit: at.limit)
+    t.values[n] = made
+    t.used[operands] = first + i
+    t.used[values] = n + 1
+    if op >= jump then
+        open(b, 0)
+    end if
+end emit
+
+put: (b: builder, key: usize, op: usize, kind: usize, payload: usize, args: []usize) -> (id: usize) ! syntax.no_room | unsupported =
+    id = try emit(b, site(b.w, key), op, kind, u128(payload), 0, args)
+end put
+
+save: (b: builder, key: usize, kind: usize, value: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    id = try allocate(b, key, 0, kind)
+    _ = try put(b, key, store, no_type, id, [value])
+end save
+
+reload: (b: builder, key: usize, id: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    fail unsupported when id == 0
+    kind: usize = b.code.slots[b.code.items[b.id - 1].slot_base + id - 1].kind
+    value = try put(b, key, load, kind, id, [])
+end reload

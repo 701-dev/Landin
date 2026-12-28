@@ -596,12 +596,18 @@ procedure Reference is
                Number (T.Type_Kind'Pos (U.Result_Of (Id)));
                Number (U.Parameter_Count (Id));
                Number (Natural (U.Result_Slot (Id)));
+               Number (Boolean'Pos
+                 (U.Kind_Of (Id) in I.Routine and then
+                  U.Signature_Never_Returns (U.Signature_Of (Id))));
                Site (U.Origin_Of (Id));
                for K in 1 .. U.Slot_Count (Id) loop
                   declare
                      S : constant I.Slot_Id := I.Slot_Id (K);
                   begin
                      Number (2);
+                     if U.Is_Array (Id, S) or else U.Is_Aggregate (Id, S) then
+                        raise Program_Error with "expected scalar slots";
+                     end if;
                      Number (Natural (U.Declares (Id, S)));
                      Number (T.Type_Kind'Pos (U.Type_Of (Id, S)));
                      Site (U.Origin_Of (Id, S));
