@@ -24,7 +24,8 @@ end reach
 roots: (w: table, owners: []modules.file) -> none =
     mut rooted: bool = false
     mut i: usize = 1
-    while i <= lenof w.declarations do
+    --  Without a project the single module is checked in full.
+    while lenof owners <> 0 and i <= lenof w.declarations do
         if w.declarations[i - 1].sort == 0 then
             key: usize = declared(w, i)
             entry: bool = owners[w.rows[key].source - 1].owner == 1
@@ -260,7 +261,8 @@ routine_body: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     mut i: usize = 1
     while i <= w.store.items[results - 1].slots do
         result: usize = child(w, results, i)
-        if try owes(w, body, result) then
+        --  A rejected result type has no storage to initialize.
+        if w.rows[result].identity <> 0 and try owes(w, body, result) then
             try report(w, 302, key, result, true, true)
         end if
         inc i
@@ -334,12 +336,11 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
         end if
         inc i
     end while
-    try module_images(w, true)
+    try module_images(w)
 end program
 
---  Both requests type an initializer before folding it. Only a
---  project request can leave an entire module value unreached.
-module_images: (w: table, rooted: bool) -> none ! syntax.no_room | unsupported =
+--  Only a project request can leave a module value unreached.
+module_images: (w: table) -> none ! syntax.no_room | unsupported =
     mut i: usize = 1
     while i <= lenof w.declarations do
         if w.declarations[i - 1].sort == 4 then
@@ -350,7 +351,7 @@ module_images: (w: table, rooted: bool) -> none ! syntax.no_room | unsupported =
             --  untyped. The scalar walk still checks the other operand
             --  and records whether dependent images can be read.
             mut foldable: bool = false
-            if (not rooted or r.reached <> 0) and r.identity <> 0 and init <> 0 then
+            if r.reached <> 0 and r.identity <> 0 and init <> 0 then
                 if r.invalid == 0 then
                     foldable = try scalar_image(w, init)
                 else

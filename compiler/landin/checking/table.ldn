@@ -297,24 +297,3 @@ declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
     end while
     try check_callbacks(w, files)
 end declarations
-
-public check: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
-    try declarations(w, files)
-    mut index: usize = 1
-    while index <= lenof w.declarations do
-        sort: usize = w.declarations[index - 1].sort
-        if sort == 4 then
-            try check_binding(w, declared(w, index))
-        elsif sort == 10 then
-            --  Declaration requests include written local types,
-            --  even though they do not ask for statement types.
-            key: usize = declared(w, index)
-            if w.store.items[key - 1].kind == syntax.k_binding and child(w, key, 1) <> 0 then
-                _ = try binding_type(w, key)
-                try local_operands(w, child(w, key, 1))
-            end if
-        end if
-        inc index
-    end while
-    try module_images(w, false)
-end check

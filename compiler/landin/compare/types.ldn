@@ -148,11 +148,7 @@ show_layout: (w: checking.table, r: checking.row) -> none =
 end show_layout
 
 checked: (w: checking.table, files: usize, owners: []modules.file) -> (ok: usize) ! syntax.no_room | checking.unsupported =
-    if lenof owners > 0 then
-        try checking.program(w, files, owners)
-    else
-        try checking.check(w, files)
-    end if
+    try checking.program(w, files, owners)
     ok = 1
 end checked
 

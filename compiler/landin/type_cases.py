@@ -17,6 +17,20 @@ def count_cases():
         yield "count-cycle-" + name, f"{binding}\n{array}\n"
         yield "count-back-" + name, f"{array}\n{binding}\n"
 
+    yield "count-cycle-pointer", "j := x\nx: ptr [j]u8 = zeroed\n"
+    for name, declaration in (("alias", "t: type = [j]u8"),
+                              ("field", "t: type = struct a: [j]u8 end t")):
+        bindings = "j := x\nx: t = zeroed"
+        yield "count-cycle-" + name, f"{declaration}\n{bindings}\n"
+        yield "count-back-" + name, f"{bindings}\n{declaration}\n"
+    yield "count-whole-array", "j: usize = x\nx: [2]u8 = zeroed\ny: [j]u8 = zeroed\n"
+
+    for name, prefix, local in (
+        ("module", "j := 2\n", ""), ("inferred", "", "j := 2"),
+        ("typed", "", "j: usize = 2"), ("mutable", "", "mut j: usize = 2"),
+    ):
+        yield "count-storage-" + name, prefix + f"f: () -> none = {local} mut x: [j + 1]u8 end f\n"
+
     wide = "k: u128 = 18446744073709551616\n"
     for name, prefix, count in (
         ("plain", "", "2"), ("negative", "m: i32 = -1\n", "m"),
@@ -607,6 +621,9 @@ end r
 
     for name, source in count_cases():
         yield name, group(source)
+    yield "local-inferred-divisor", group("f: () -> none = x := 1 / 0 end f")
+    yield "local-written-divisor", group("f: () -> none = mut x: u8 = 1 / 0 end f")
+    yield "result-and-body", group("f: () -> (r: [1 / 0]u8) = x := 1 / 0 end f")
 
     # A module initializer can be wider than a count. Keep the range
     # diagnostic at the use, even when later queries demand the layout.

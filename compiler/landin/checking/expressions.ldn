@@ -189,7 +189,9 @@ expression: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         try report(w, 331, key, owner, false, false)
         id = 0
     elsif not agrees(w, id, want) then
-        if w.rows[want].kind == nominal and w.store.items[key - 1].kind == syntax.k_call and w.rows[id].kind <> nominal and w.store.items[owner - 1].kind == syntax.k_binding then
+        if w.rows[id].kind == fixed_array and w.rows[want].kind <> fixed_array and w.store.items[key - 1].kind == syntax.k_name_reference then
+            try report(w, 334, key, declared(w, w.meanings[key - 1].bound), false, false)
+        elsif w.rows[want].kind == nominal and w.store.items[key - 1].kind == syntax.k_call and w.rows[id].kind <> nominal and w.store.items[owner - 1].kind == syntax.k_binding then
             try report(w, 304, owner, 0, false, false)
         elsif w.store.items[key - 1].kind == syntax.k_negation and literal(w, key) and w.store.items[owner - 1].kind <> syntax.k_float_literal then
             try report(w, 301, child(w, key, 1), owner, false, false)

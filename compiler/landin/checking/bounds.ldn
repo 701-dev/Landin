@@ -26,6 +26,27 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
     w.rows[via] = context
 end fixed_bound
 
+--  Only a named type can supply an integer. Demanding the
+--  binding's entire layout here could re-enter this count through
+--  an array or a pointer to one. Named types still have their own
+--  declaration and layout cycles, independent of the count refusal.
+count_carrier: (w: table, annotation: usize, written: usize, body: usize) -> (kind: usize) ! syntax.no_room | unsupported =
+    shape: usize = w.store.items[annotation - 1].kind
+    kind = 0
+    return when shape <> syntax.k_type_reference and shape <> syntax.k_type_name
+    alias: usize = w.meanings[annotation - 1].bound
+    mut id: usize = 0
+    if alias == 0 then
+        id = try describe(w, annotation)
+    elsif w.declarations[alias - 1].sort == 2 then
+        id = try describe(w, declared(w, alias))
+        if body <> 0 and w.rows[id].kind == nominal then
+            try measure(w, id, written, body)
+        end if
+    end if
+    kind = w.rows[id].kind
+end count_carrier
+
 count_part: (w: table, key: usize, via: usize, written: usize, body: usize) -> (v: value) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     k: usize = item.kind
@@ -80,7 +101,8 @@ count_part: (w: table, key: usize, via: usize, written: usize, body: usize) -> (
         fail unsupported when index == 0
         binding: usize = declared(w, index)
         part: syntax.node = node(w, binding)
-        if part.kind == syntax.k_binding and part.writable == 0 then
+        --  Even an immutable local denotes runtime storage.
+        if w.declarations[index - 1].sort == 4 and part.writable == 0 and child(w, binding, 2) <> 0 then
             if w.rows[binding].counting <> 0 then
                 --  A fresh type in the initializer can itself need
                 --  this same count. Ordinary name cycles are checked
@@ -94,16 +116,10 @@ count_part: (w: table, key: usize, via: usize, written: usize, body: usize) -> (
             use_site.count_kind = 0
             use_site.past_narrow = 0
             annotation: usize = child(w, binding, 1)
-            if annotation <> 0 and w.store.items[annotation - 1].kind == syntax.k_array_type then
-                --  An array cannot supply an integer. Demanding its
-                --  layout here could re-enter this very count.
-                use_site.count_kind = fixed_array
-            elsif annotation <> 0 then
-                id: usize = try describe(w, binding)
-                return when id == 0
-                use_site.count_kind = w.rows[id].kind
+            if annotation <> 0 then
+                use_site.count_kind = try count_carrier(w, annotation, written, body)
             end if
-            if use_site.count_kind == 0 or (use_site.count_kind >= 6 and use_site.count_kind <= 17) then
+            if annotation == 0 or (use_site.count_kind >= 6 and use_site.count_kind <= 17) then
                 w.rows[key] = use_site
                 mut r: row = w.rows[binding]
                 r.counting = 1
