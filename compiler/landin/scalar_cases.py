@@ -188,6 +188,7 @@ def execute(records, width, source):
             _, decl, datum, kind, arity, result, diverges, image, file, first, limit = row
             if decl in symbols or decl <= max(symbols, default=0):
                 raise ValueError("unstable definition order")
+            item = len(symbols) + 1
             symbols[decl] = item
             if datum:
                 data[item] = image if kind == 20 else None
