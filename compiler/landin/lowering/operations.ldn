@@ -106,6 +106,19 @@ ops_signature: (w: checking.table, key: usize) -> (sig: usize) ! unsupported =
     fail unsupported when sig == 0 or w.rows[sig].kind <> checking.callable
 end ops_signature
 
+--  Preserve the type behind an address or word carrier. The inliner
+--  may forward a load only between slots with the same scalar type.
+spill_type: (b: builder, id: usize, shape: usize) -> none =
+    held: usize = b.w.rows[shape].kind
+    if held == checking.pointer or held == checking.atoms or held == checking.callable then
+        home: usize = b.code.items[b.id - 1].slot_base + id - 1
+        b.code.slots[home].shape = shape
+        if held == checking.callable then
+            b.code.slots[home].signature = shape
+        end if
+    end if
+end spill_type
+
 ops_slot_signature: (b: builder, id: usize, sig: usize) -> none =
     pos: usize = b.code.items[b.id - 1].slot_base + id - 1
     mut cell: slot = b.code.slots[pos]

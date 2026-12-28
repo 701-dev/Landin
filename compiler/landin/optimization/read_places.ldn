@@ -36,7 +36,7 @@ writes_own_frame: (t: lowering.table, r: lowering.item) -> (yes: bool) =
         v: lowering.instruction = t.values[r.value_base + i]
         return when v.op == lowering.call or v.op == 67 or v.op == 68 or v.op == 13 or v.op == 15 or v.op == lowering.write_datum
         if v.op == 19 or v.op == 21 then
-            return when v.mode <> 1 or read_place_slot(t, r, v.root).address <> 0
+            return when v.mode <> 1 or t.slots[r.slot_base + v.root - 1].address <> 0
         elsif read_place_whole_write(v.op) then
             return when v.mode <> 1
         end if
@@ -136,7 +136,7 @@ read_place_escapes: (w: checking.table, t: lowering.table, r: lowering.item, spr
         v: lowering.instruction = t.values[r.value_base + i]
         if v.op == lowering.call or v.op == 67 then
             read_place_call_spread(w, t, r, v, spread)
-        elsif v.op <> lowering.store or read_place_slot(t, r, usize(v.payload)).address == 0 then
+        elsif v.op <> lowering.store or t.slots[r.slot_base + usize(v.payload) - 1].address == 0 then
             mut j: usize = 0
             while j < v.count do
                 spread[t.operands[v.start + j] - 1] = 1
@@ -148,7 +148,7 @@ read_place_escapes: (w: checking.table, t: lowering.table, r: lowering.item, spr
     i = 0
     while i < r.values do
         v: lowering.instruction = t.values[r.value_base + i]
-        if v.op == lowering.load and spread[i] <> 0 and read_place_slot(t, r, usize(v.payload)).address <> 0 then
+        if v.op == lowering.load and spread[i] <> 0 and t.slots[r.slot_base + usize(v.payload) - 1].address <> 0 then
             leaks[usize(v.payload) - 1] = 1
         end if
         inc i
@@ -177,7 +177,7 @@ read_place_holders: (t: lowering.table, r: lowering.item, holding: []mut usize, 
     mut i: usize = 0
     while i < r.values do
         v: lowering.instruction = t.values[r.value_base + i]
-        if v.op == lowering.store and read_place_slot(t, r, usize(v.payload)).address <> 0 then
+        if v.op == lowering.store and t.slots[r.slot_base + usize(v.payload) - 1].address <> 0 then
             at: usize = usize(v.payload) - 1
             given: lowering.instruction = read_place_value(t, r, t.operands[v.start])
             mut named: usize = r.slots + 1
@@ -234,52 +234,65 @@ read_place_plain: (t: lowering.table, r: lowering.item, plain: []mut usize) -> n
     end while
 end read_place_plain
 
---  Scalar descriptors may have different keys for the same primitive
---  carrier. Descriptor-free compiler temporaries carry primitive values.
-read_place_same_scalar: (w: checking.table, a: lowering.slot, b: lowering.slot) -> (yes: bool) =
-    yes = false
-    return when a.kind <> b.kind or a.signature <> b.signature or a.evidence <> b.evidence
-    if a.shape == b.shape then
-        yes = true
-        return
+--  Resolve each descriptor against the instance that supplied the
+--  slot, including slots already copied in a previous round.
+read_place_job: (t: lowering.table, r: lowering.item, cell: lowering.slot) -> (job: usize) =
+    job = r.job
+    if cell.inlined <> 0 then
+        job = t.items[t.sites[r.site_base + cell.inlined - 1].callee - 1].job
     end if
-    yes = (a.shape == 0 or w.rows[a.shape].kind == a.kind) and (b.shape == 0 or w.rows[b.shape].kind == b.kind)
+end read_place_job
+
+read_place_same_scalar: (w: checking.table, t: lowering.table, r: lowering.item, a: lowering.slot, other: lowering.item, b: lowering.slot) -> (yes: bool) =
+    yes = false
+    return when a.kind <> b.kind or a.signature <> b.signature or a.evidence <> b.evidence or a.sealed <> b.sealed
+    x: usize = read_place_job(t, r, a)
+    y: usize = read_place_job(t, other, b)
+    left: usize = lowering.inst_view_key(w, t, x, a.shape)
+    right: usize = lowering.inst_view_key(w, t, y, b.shape)
+    if left == right or a.signature <> 0 then
+        yes = true
+    elsif left == 0 or right == 0 then
+        yes = (left == 0 or w.rows[left].kind == a.kind) and (right == 0 or w.rows[right].kind == b.kind)
+    elsif w.rows[left].kind == checking.pointer and w.rows[right].kind == checking.pointer then
+        yes = checking.agrees(w, lowering.inst_view_key(w, t, x, w.rows[left].element), lowering.inst_view_key(w, t, y, w.rows[right].element))
+    else
+        yes = checking.agrees(w, left, right)
+    end if
 end read_place_same_scalar
 
 --  A copy becomes stale when its source is stored again. Compare the
 --  store positions on a load so a store need not visit other slots.
 read_place_copies: (w: checking.table, t: lowering.table, r: lowering.item, s: copy_work, sources: []mut usize, stored: []mut usize) -> none =
-    mut b: usize = 0
-    while b < r.blocks do
-        part: lowering.block = t.blocks[r.block_base + b]
-        mut id: usize = part.start
-        while id < part.start + part.count do
-            v: lowering.instruction = read_place_value(t, r, id)
-            if v.op == lowering.load then
-                at: usize = usize(v.payload) - 1
-                source_id: usize = sources[at]
-                if source_id <> 0 and stored[at] >= part.start and stored[source_id - 1] < stored[at] then
-                    s.reads[id - 1] = source_id
+    --  Scan in value order. The block numbers need not be in that
+    --  order and a later block's stores must never reach an earlier one.
+    mut id: usize = 1
+    while id <= r.values do
+        v: lowering.instruction = read_place_value(t, r, id)
+        if v.op == lowering.load then
+            part: lowering.block = t.blocks[r.block_base + v.inside - 1]
+            at: usize = usize(v.payload) - 1
+            source_id: usize = sources[at]
+            if source_id <> 0 and stored[at] >= part.start and stored[source_id - 1] < stored[at] then
+                s.reads[id - 1] = source_id
+            end if
+        elsif v.op == lowering.store and s.plain[usize(v.payload) - 1] <> 0 then
+            at: usize = usize(v.payload) - 1
+            sources[at] = 0
+            stored[at] = id
+            given: usize = t.operands[v.start]
+            load: lowering.instruction = read_place_value(t, r, given)
+            if load.op == lowering.load and load.inside == v.inside then
+                mut source_id: usize = s.reads[given - 1]
+                if source_id == 0 then
+                    source_id = usize(load.payload)
                 end if
-            elsif v.op == lowering.store and s.plain[usize(v.payload) - 1] <> 0 then
-                at: usize = usize(v.payload) - 1
-                sources[at] = 0
-                stored[at] = id
-                given: usize = t.operands[v.start]
-                load: lowering.instruction = read_place_value(t, r, given)
-                if load.op == lowering.load and load.inside == v.inside then
-                    mut source_id: usize = s.reads[given - 1]
-                    if source_id == 0 then
-                        source_id = usize(load.payload)
-                    end if
-                    if s.plain[source_id - 1] <> 0 and stored[source_id - 1] < given and read_place_same_scalar(w, read_place_slot(t, r, source_id), t.slots[r.slot_base + at]) then
-                        sources[at] = source_id
-                    end if
+                if s.plain[source_id - 1] <> 0 and stored[source_id - 1] < given and read_place_same_scalar(w, t, r, read_place_slot(t, r, source_id), r, t.slots[r.slot_base + at]) then
+                    sources[at] = source_id
                 end if
             end if
-            inc id
-        end while
-        inc b
+        end if
+        inc id
     end while
 end read_place_copies
 
@@ -290,7 +303,7 @@ read_place_also_given: (t: lowering.table, r: lowering.item, call: lowering.inst
         if i <> excluded then
             given: lowering.instruction = read_place_value(t, r, t.operands[call.start + i])
             return when given.op == 6 and given.mode == 1 and given.root == id
-            if given.op == lowering.load and read_place_slot(t, r, usize(given.payload)).address <> 0 then
+            if given.op == lowering.load and t.slots[r.slot_base + usize(given.payload) - 1].address <> 0 then
                 held: usize = holding[usize(given.payload) - 1]
                 return when held == id or held == r.slots + 1
             end if
@@ -327,7 +340,7 @@ read_place_argument: (w: checking.table, t: lowering.table, r: lowering.item, s:
         if id == 0 then
             id = usize(producer.payload)
         end if
-        if s.plain[id - 1] <> 0 and read_place_same_scalar(w, read_place_slot(t, r, id), formal) and read_place_unchanged(t, r, id, given, call) then
+        if s.plain[id - 1] <> 0 and read_place_same_scalar(w, t, r, read_place_slot(t, r, id), t.items[usize(v.payload) - 1], formal) and read_place_unchanged(t, r, id, given, call) then
             p.there = id
         end if
         return
@@ -341,7 +354,7 @@ read_place_argument: (w: checking.table, t: lowering.table, r: lowering.item, s:
     elsif producer.op == lowering.load and producer.inside == v.inside then
         id: usize = usize(producer.payload)
         held: usize = holding[id - 1]
-        if read_place_slot(t, r, id).address <> 0 and held <> 0 and held <= r.slots and escapes[held - 1] == 0 and not read_place_also_given(t, r, v, a, held, holding) and read_place_unchanged(t, r, id, given, call) then
+        if t.slots[r.slot_base + id - 1].address <> 0 and held <> 0 and held <= r.slots and escapes[held - 1] == 0 and not read_place_also_given(t, r, v, a, held, holding) and read_place_unchanged(t, r, id, given, call) then
             p.there = id
             if whole[id - 1] <> 0 then
                 p.there = held
@@ -369,7 +382,7 @@ read_place_names_storage: (t: lowering.table, callee: lowering.item, formal: low
         if producer.mode == 2 then
             yes = not hidden and there <> 0
         elsif hidden then
-            yes = read_place_slot(t, callee, callee.result).kind <> checking.nominal
+            yes = t.slots[callee.slot_base + callee.result - 1].kind <> checking.nominal
         else
             yes = formal.kind == checking.fixed_array and formal.address == 0
             yes = yes or there <> 0
@@ -434,11 +447,16 @@ prepare_reads: (w: checking.table, t: lowering.table, r: lowering.item, s: copy_
     count: usize = r.slots
     start: usize = r.values
     uses: []mut usize = s.scratch[0..<start]
-    escapes: []mut usize = s.scratch[start..<start + count]
-    holding: []mut usize = s.scratch[start + count..<start + 2 * count]
-    whole: []mut usize = s.scratch[start + 2 * count..<start + 3 * count]
-    sources: []mut usize = s.scratch[start + 3 * count..<start + 4 * count]
-    stored: []mut usize = s.scratch[start + 4 * count..<start + 5 * count]
+    escapes_end: usize = start + count
+    escapes: []mut usize = s.scratch[start..<escapes_end]
+    holding_end: usize = escapes_end + count
+    holding: []mut usize = s.scratch[escapes_end..<holding_end]
+    whole_end: usize = holding_end + count
+    whole: []mut usize = s.scratch[holding_end..<whole_end]
+    sources_end: usize = whole_end + count
+    sources: []mut usize = s.scratch[whole_end..<sources_end]
+    stored_end: usize = sources_end + count
+    stored: []mut usize = s.scratch[sources_end..<stored_end]
     mut i: usize = 0
     while i < r.values do
         uses[i] = 0

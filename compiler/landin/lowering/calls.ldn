@@ -165,6 +165,7 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
                     args[index] = saved_place.root
                 else
                     args[index] = try save(b, arg, carrier, args[index])
+                    spill_type(b, args[index], shape)
                 end if
                 modes[index] = 1
             end if

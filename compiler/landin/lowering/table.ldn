@@ -76,6 +76,7 @@ public slot: type = struct
     piece: usize
     omitted: usize
     evidence: usize
+    sealed: usize
     has_alias: usize
     inlined: usize
     original: usize

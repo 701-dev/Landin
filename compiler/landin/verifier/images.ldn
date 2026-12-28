@@ -796,6 +796,7 @@ metadata: (w: checking.table, t: lowering.table, r: lowering.item, id: usize) ->
         end if
         result_bundle: bool = bundle and i + 1 == r.result
         return when result_bundle and s.shape <> r.shape
+        return when not lowering.origin_view(w, t, r, s.inlined)
         return when not images_slot(w, s, result_bundle)
         mut kind: usize = 0
         if r.datum == 0 and r.c_abi == 0 and s.kind == checking.nominal and s.convention == 0 and (i < last or (i == last and r.result <> 0 and r.faults == 0)) then

@@ -943,3 +943,19 @@ inst_through_tail: (b: builder, key: usize, target: usize, dynamic: usize, opera
         try inst_tail(b, key, key, 1, 0, passed[0..<i], failure)
     end if
 end inst_through_tail
+
+--  A copied declaration and its operations still use the type bindings
+--  of the originating instance, even inside another copy of the template.
+public origin_view: (w: checking.table, t: table, r: item, inlined: usize) -> (ok: bool) =
+    mut job: usize = r.job
+    if inlined <> 0 then
+        job = t.items[t.sites[r.site_base + inlined - 1].callee - 1].job
+    end if
+    ok = job <= w.count[checking.jobs]
+    return when not ok
+    if job <> t.used[inst_active] then
+        inst_end(w, t)
+        active: usize = (item_view(w, t, job) else 0)
+        ok = active <> 0
+    end if
+end origin_view

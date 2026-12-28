@@ -31,7 +31,7 @@ copy_frame: (b: builder, s: copy_work, callee: lowering.item, part: lowering.blo
         pos: usize = call.start + i
         slot: usize = lowering.parameter(t, callee, i + 1)
         s.places[slot - 1].target = s.there[pos]
-        if s.there[pos] <> 0 and copy_slot(t, callee, slot).vector <> 0 then
+        if s.there[pos] <> 0 and t.slots[callee.slot_base + slot - 1].vector <> 0 then
             dest.slots[r.slot_base + s.there[pos] - 1].vector = 1
         end if
         s.places[slot - 1].mixed = s.fields[pos]
@@ -132,7 +132,7 @@ bulk_move: (b: builder, s: copy_work, call: lowering.instruction, slot: usize, g
     mut shape: usize = cell.shape
     if v.op == lowering.load or cell.kind == checking.nominal then
         if v.op == lowering.load then
-            shape = copy_slot(b.old, r, usize(v.payload)).shape
+            shape = b.old.slots[r.slot_base + usize(v.payload) - 1].shape
         end if
         mode = 2
         root = try address_home(b, call, shape, try resolve_value(b, s, given, call))

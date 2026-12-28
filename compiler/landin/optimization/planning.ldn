@@ -84,7 +84,7 @@ copy_cost: (v: lowering.instruction, flags: []usize) -> (cost: usize) =
 end copy_cost
 
 copy_address_load: (t: lowering.table, r: lowering.item, v: lowering.instruction) -> (yes: bool) =
-    yes = v.op == lowering.load and copy_slot(t, r, usize(v.payload)).address <> 0
+    yes = v.op == lowering.load and t.slots[r.slot_base + usize(v.payload) - 1].address <> 0
 end copy_address_load
 
 copy_carrier: (t: lowering.table, r: lowering.item, v: lowering.instruction) -> (yes: bool) =
@@ -114,8 +114,14 @@ end copy_has_body
 
 copy_shape_ok: (w: checking.table, t: lowering.table, r: lowering.item) -> (yes: bool) =
     yes = false
-    return when r.c_abi <> 0 or r.diverges <> 0
-    return when r.job == 0 or r.job > w.count[checking.jobs]
+    return when r.c_abi <> 0 or (r.diverges <> 0 and r.faults == 0)
+    if r.job == 0 then
+        --  Compiler-generated wide arithmetic bodies have no source
+        --  declaration. Their ordinary signatures are checked by calls_wide.
+        yes = r.kind == checking.fixed_array
+        return
+    end if
+    return when r.job > w.count[checking.jobs]
     key: usize = w.work[r.job].routine
     return when key == 0
     n: syntax.node = checking.node(w, key)
@@ -133,7 +139,7 @@ copy_shape_ok: (w: checking.table, t: lowering.table, r: lowering.item) -> (yes:
         slot: lowering.slot = t.slots[r.slot_base + i]
         return when slot.piece <> 0
         if slot.kind == checking.nominal and (i + 1 == r.result or lowering.is_parameter(t, r, i + 1)) then
-            return when slot.shape == 0 or w.rows[slot.shape].kind <> checking.nominal
+            return when slot.shape == 0 or w.rows[lowering.inst_view_key(w, t, r.job, slot.shape)].kind <> checking.nominal
         end if
         inc i
     end while
@@ -165,10 +171,10 @@ copy_measure: (w: checking.table, t: lowering.table, r: lowering.item, old: copy
             return
         end if
         if v.op == 78 then
-            inc found.leaves
+            found.leaves = found.leaves + 1
             found.exit_block = v.inside
         elsif v.op == 79 then
-            inc found.fails
+            found.fails = found.fails + 1
         end if
         inc i
     end while
@@ -313,7 +319,7 @@ copy_failure_follows: (t: lowering.table, r: lowering.item, scan: copy_scan, par
     failed: usize = usize(branch.payload)
     return when scan.entries[failed - 1] <> 1 or branch.extra == failed
     if kept <> 0 then
-        return when scan.slot_uses[kept - 1] <> 2 or copy_slot(t, r, kept).declaration <> 0
+        return when scan.slot_uses[kept - 1] <> 2 or t.slots[r.slot_base + kept - 1].declaration <> 0
         return when not copy_success_reads(t, r, scan, branch.extra, kept)
     end if
     failing: lowering.block = t.blocks[r.block_base + failed - 1]
@@ -461,7 +467,7 @@ end copy_plan_item
 
 --  Scratch is reused per item: 3 * values + 2 * slots + blocks.
 --  Facts and plans index the input table. Decisions append across rounds.
-public plan_copies: (w: checking.table, t: lowering.table, s: copy_work, round: usize) -> (changed: bool) ! syntax.no_room =
+plan_copies: (w: checking.table, t: lowering.table, s: copy_work, round: usize) -> (changed: bool) ! syntax.no_room =
     changed = false
     items: usize = t.used[lowering.entries]
     used_values: usize = t.used[3]

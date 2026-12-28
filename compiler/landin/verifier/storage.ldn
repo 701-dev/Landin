@@ -53,7 +53,14 @@ storage_root: (w: checking.table, t: lowering.table, r: lowering.item, mode: usi
         return when local_slot.piece <> 0 or local_slot.omitted <> 0
         return when (mode == 2) <> (local_slot.address <> 0)
         if local_slot.shape <> 0 then
-            result = storage_typed(w, local_slot.shape)
+            --  Argument copies can name a generic callee's slot in
+            --  the caller's block, before the copied entry is opened.
+            mut job: usize = r.job
+            if local_slot.inlined <> 0 then
+                job = t.items[t.sites[r.site_base + local_slot.inlined - 1].callee - 1].job
+            end if
+            return when job > w.count[checking.jobs]
+            result = storage_typed(w, lowering.inst_view_key(w, t, job, local_slot.shape))
         elsif mode == 1 and storage_scalar(local_slot.kind) then
             result.kind = local_slot.kind
         end if

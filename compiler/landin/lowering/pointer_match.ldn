@@ -11,6 +11,8 @@ pointer_test: (b: builder, key: usize, left: usize, right: usize, scope: usize, 
     c: usize = try expression(b, right, scope)
     return when current(b) == 0
     second: usize = try save(b, key, sh_carrier(type_at(b.w, right)), c)
+    spill_type(b, first, b.w.rows[left].typed)
+    spill_type(b, second, b.w.rows[right].typed)
     mut carrier: usize = first
     if type_at(b.w, right) == checking.pointer then
         carrier = second

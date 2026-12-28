@@ -63,7 +63,7 @@ forwarding_header: (w: checking.table, r: lowering.item) -> (key: usize) =
     return when r.job == 0 or r.job > w.count[checking.jobs]
     routine: usize = w.work[r.job].routine
     return when routine == 0
-    if checking.node(w, routine).kind == syntax.k_function_declaration then
+    if w.store.items[routine - 1].kind == syntax.k_function_declaration then
         key = routine
     end if
 end forwarding_header

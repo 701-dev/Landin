@@ -6,34 +6,35 @@ import compiler/landin/syntax
 
 show_inlining: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut usize, objective: usize, firmware: bool) -> none ! syntax.no_room | bad_input =
     mut items: [512]lowering.item = zeroed
-    mut slots: [8192]lowering.slot = zeroed
+    mut slots: [16384]lowering.slot = zeroed
     mut blocks: [32768]lowering.block = zeroed
-    mut values: [49152]lowering.instruction = zeroed
-    mut operands: [32768]usize = zeroed
+    mut values: [73728]lowering.instruction = zeroed
+    mut operands: [65536]usize = zeroed
     mut assembly: [1024]lowering.ops_operand = zeroed
     mut used: [32]usize = zeroed
     mut sites: [4096]lowering.copy_site = zeroed
     mut bindings: [4096]lowering.source_binding = zeroed
-    dest: lowering.table = (sites: sites[0..<4096], bindings: bindings[0..<4096], carriers: t.carriers, items: items[0..<512], slots: slots[0..<8192], blocks: blocks[0..<32768], values: values[0..<49152], operands: operands[0..<32768], assembly_parts: assembly[0..<1024], used: used[0..<32], text_work: t.text_work, images: t.images, descriptors: t.descriptors, symbols: t.symbols, variant_aliases: t.variant_aliases, aliases: t.aliases, locals: t.locals, rests: t.rests, paths: t.paths, cleanups: t.cleanups, witnesses: t.witnesses, live_jobs: t.live_jobs, providers: t.providers)
+    dest: lowering.table = (sites: sites[0..<4096], bindings: bindings[0..<4096], carriers: t.carriers, items: items[0..<512], slots: slots[0..<16384], blocks: blocks[0..<32768], values: values[0..<73728], operands: operands[0..<65536], assembly_parts: assembly[0..<1024], used: used[0..<32], text_work: t.text_work, images: t.images, descriptors: t.descriptors, symbols: t.symbols, variant_aliases: t.variant_aliases, aliases: t.aliases, locals: t.locals, rests: t.rests, paths: t.paths, cleanups: t.cleanups, witnesses: t.witnesses, live_jobs: t.live_jobs, providers: t.providers)
     mut facts: [512]optimization.copy_facts = zeroed
-    mut plans: [49152]usize = zeroed
-    mut rows: [8192]optimization.copy_decision = zeroed
+    mut plans: [73728]usize = zeroed
+    mut rows: [16384]optimization.copy_decision = zeroed
     mut counts: [1]usize = zeroed
-    mut scratch: [196608]usize = zeroed
-    mut reads: [49152]usize = zeroed
-    mut plain: [8192]usize = zeroed
-    mut dropped: [49152]usize = zeroed
-    mut there: [32768]usize = zeroed
-    mut fields: [32768]usize = zeroed
-    mut live: [49152]optimization.live_value = zeroed
+    mut scratch: [294912]usize = zeroed
+    mut reads: [73728]usize = zeroed
+    mut plain: [16384]usize = zeroed
+    mut dropped: [73728]usize = zeroed
+    mut there: [65536]usize = zeroed
+    mut fields: [65536]usize = zeroed
+    mut live: [73728]optimization.live_value = zeroed
     mut edges: [32768]usize = zeroed
-    mut copied: [49152]usize = zeroed
-    mut places: [8192]optimization.home = zeroed
-    work: optimization.copy_work = (facts: facts[0..<512], plans: plans[0..<49152], rows: rows[0..<8192], counts: counts[0..<1], scratch: scratch[0..<196608], reads: reads[0..<49152], plain: plain[0..<8192], dropped: dropped[0..<49152], there: there[0..<32768], fields: fields[0..<32768], live: live[0..<49152], blocks: edges[0..<32768], copied: copied[0..<49152], places: places[0..<8192])
-    optimization.inline_calls(w, t, dest, objective, firmware, work) else (reason)
+    mut copied: [73728]usize = zeroed
+    mut places: [16384]optimization.home = zeroed
+    work: optimization.copy_work = (facts: facts[0..<512], plans: plans[0..<73728], rows: rows[0..<16384], counts: counts[0..<1], scratch: scratch[0..<294912], reads: reads[0..<73728], plain: plain[0..<16384], dropped: dropped[0..<73728], there: there[0..<65536], fields: fields[0..<65536], live: live[0..<73728], blocks: edges[0..<32768], copied: copied[0..<73728], places: places[0..<16384])
+    done := optimization.inline_calls(w, t, dest, objective, firmware, work) else (reason)
         fail syntax.no_room when reason == syntax.no_room
         fail bad_input
     end
+    fail bad_input when not done and counts[0] <> 0
     sound: bool = try verifier.check(w, t, seen, queue)
     fail bad_input when not sound
     --  Decisions are discovered round by round. Ada publishes them
