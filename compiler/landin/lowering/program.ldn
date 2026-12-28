@@ -43,6 +43,8 @@ routine: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
                 fail unsupported when decl == 0
                 b.code.locals[decl - 1] = owner.result
                 b.code.aliases[decl - 1] = j
+                place: sh_place = (mode: sh_frame, root: owner.result, base: j, path: 0)
+                try note_binding(b, part, decl, place, 0)
                 inc j
             end while
         else
@@ -301,6 +303,7 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
     while i <= t.used[entries] do
         b: builder = (w: w, code: t, id: i, loops: loops[0..<128])
         mut row: item = t.items[i - 1]
+        row.alias_base = t.used[binding_count]
         row.slot_base = t.used[slots]
         row.block_base = t.used[blocks]
         row.value_base = t.used[values]
@@ -335,6 +338,7 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
             inst_end(w, t)
         end if
         row = t.items[i - 1]
+        row.bindings = t.used[binding_count] - row.alias_base
         row.slots = t.used[slots] - row.slot_base
         row.blocks = t.used[blocks] - row.block_base
         row.values = t.used[values] - row.value_base

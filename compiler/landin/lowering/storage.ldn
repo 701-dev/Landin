@@ -1377,3 +1377,14 @@ keeps_view: (w: checking.table, key: usize, raw: usize, arg: usize, ordinal: usi
     kind: usize = type_at(w, key)
     yes = (param.convention <> 0 or w.rows[arg].lent <> 0) and (kind == checking.pointer or kind >= checking.nominal or kind == checking.slice or param.escapes <> 0)
 end keeps_view
+
+--  Lookup tables are reused as each body is lowered. Preserve the
+--  ordered source aliases with the frame for later copies of that body.
+note_binding: (b: builder, key: usize, decl: usize, place: sh_place, initialized: usize) -> none ! syntax.no_room =
+    pos: usize = b.code.used[binding_count]
+    fail syntax.no_room when pos >= lenof b.code.bindings
+    at: origin = site(b.w, key)
+    row: source_binding = (declaration: decl, source: at.source, first: at.first, limit: at.limit, mode: place.mode, root: place.root, base: place.base, path: place.path, initialized: initialized, inlined: 0, original: 0, parameter: 0)
+    b.code.bindings[pos] = row
+    b.code.used[binding_count] = pos + 1
+end note_binding

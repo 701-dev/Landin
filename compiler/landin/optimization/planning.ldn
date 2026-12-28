@@ -1,0 +1,514 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Copy decisions use the reference report's reason numbering.
+copy_no_body: usize = 1
+copy_callee_shape: usize = 2
+copy_assembly: usize = 3
+copy_weight_limit: usize = 4
+copy_recursive: usize = 5
+copy_arguments: usize = 6
+copy_failure_shape: usize = 7
+copy_crossing: usize = 8
+copy_budget: usize = 9
+
+copy_scan: type = struct
+    uses: []mut usize
+    last: []mut usize
+    candidates: []mut usize
+    slot_uses: []mut usize
+    registers: []mut usize
+    entries: []mut usize
+end copy_scan
+
+copy_slot: (t: lowering.table, r: lowering.item, id: usize) -> (slot: lowering.slot) =
+    slot = t.slots[r.slot_base + id - 1]
+end copy_slot
+
+copy_arg: (t: lowering.table, v: lowering.instruction, offset: usize) -> (id: usize) =
+    id = t.operands[v.start + offset]
+end copy_arg
+
+--  Landin uses distinct encodings for a plain slot and the root of
+--  a shaped storage place. Calls name their status slot in extra.
+copy_named_slot: (v: lowering.instruction) -> (id: usize) =
+    id = 0
+    if v.op == lowering.load or v.op == lowering.store or v.op == 14 or v.op == 15 then
+        id = usize(v.payload)
+    elsif v.op == lowering.call or v.op == 67 then
+        id = v.extra
+    end if
+end copy_named_slot
+
+copy_place_op: (op: usize) -> (yes: bool) =
+    yes = op == 5 or op == 6 or op == 7 or (op >= 18 and op <= 29)
+end copy_place_op
+
+copy_registers: (t: lowering.table, r: lowering.item, flags: []mut usize) -> none =
+    mut i: usize = 0
+    while i < r.slots do
+        flags[i] = 0
+        if not shaped(t.slots[r.slot_base + i]) then
+            flags[i] = 1
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.values do
+        v: lowering.instruction = t.values[r.value_base + i]
+        if copy_place_op(v.op) and v.mode == 1 and v.root <> 0 then
+            flags[v.root - 1] = 0
+        end if
+        if (v.op == 22 or v.op == 23) and v.from_mode == 1 and v.from_root <> 0 then
+            flags[v.from_root - 1] = 0
+        end if
+        mut a: usize = 0
+        while v.op == 68 and a < v.assembly_count do
+            out: usize = t.assembly_parts[v.extra + a].output
+            if out <> 0 then
+                flags[out - 1] = 0
+            end if
+            inc a
+        end while
+        inc i
+    end while
+end copy_registers
+
+copy_cost: (v: lowering.instruction, flags: []usize) -> (cost: usize) =
+    cost = 0
+    if (v.op == lowering.load or v.op == lowering.store) and v.payload <> 0 and flags[usize(v.payload) - 1] <> 0 then
+        return
+    end if
+    cost = weight(v.op)
+end copy_cost
+
+copy_address_load: (t: lowering.table, r: lowering.item, v: lowering.instruction) -> (yes: bool) =
+    yes = v.op == lowering.load and copy_slot(t, r, usize(v.payload)).address <> 0
+end copy_address_load
+
+copy_carrier: (t: lowering.table, r: lowering.item, v: lowering.instruction) -> (yes: bool) =
+    yes = (v.op == 5 and v.count == 0) or (v.op == lowering.number and v.payload == 0 and v.kind == 16) or copy_address_load(t, r, v)
+end copy_carrier
+
+copy_address_value: (t: lowering.table, r: lowering.item, v: lowering.instruction) -> (yes: bool) =
+    yes = v.op == 5 or v.op == 6 or v.op == 7 or v.op == 12 or copy_address_load(t, r, v)
+end copy_address_value
+
+copy_scalar_kind: (kind: usize) -> (yes: bool) =
+    yes = kind >= 6 and kind <= 20
+end copy_scalar_kind
+
+copy_crosses: (t: lowering.table, r: lowering.item, v: lowering.instruction) -> (yes: bool) =
+    yes = true
+    return when is_constant(v)
+    yes = false
+    return when not copy_scalar_kind(v.kind) or v.lanes <> 0
+    op: usize = v.op
+    yes = op == 9 or op == 10 or op == 11 or op == 14 or op == 16 or op == 18 or op == 20 or op == 26 or op == 27 or (op >= 30 and op <= 59) or op == lowering.call or op == 67 or op == 74 or (op == lowering.load and not copy_address_load(t, r, v))
+end copy_crosses
+
+copy_has_body: (r: lowering.item) -> (yes: bool) =
+    yes = r.datum == 0 and r.foreign == 0 and r.blocks <> 0
+end copy_has_body
+
+copy_shape_ok: (w: checking.table, t: lowering.table, r: lowering.item) -> (yes: bool) =
+    yes = false
+    return when r.c_abi <> 0 or r.diverges <> 0
+    return when r.job == 0 or r.job > w.count[checking.jobs]
+    key: usize = w.work[r.job].routine
+    return when key == 0
+    n: syntax.node = checking.node(w, key)
+    return when n.kind <> syntax.k_function_declaration
+    return when n.machine <> 0 or n.variadic <> 0 or n.section <> 0 or n.alignment <> 0 or n.vector <> 0 or n.region <> 0 or n.keep <> 0 or n.boot <> 0
+    return when r.kind <> 3 and r.kind <> checking.nominal and r.kind <> checking.fixed_array and not copy_scalar_kind(r.kind)
+    mut i: usize = 4
+    while i <= n.slots do
+        part: syntax.node = checking.node(w, checking.child(w, key, i))
+        return when part.kind == syntax.k_parameter and part.convention == 2
+        inc i
+    end while
+    i = 0
+    while i < r.slots do
+        slot: lowering.slot = t.slots[r.slot_base + i]
+        return when slot.piece <> 0
+        if slot.kind == checking.nominal and (i + 1 == r.result or lowering.is_parameter(t, r, i + 1)) then
+            return when slot.shape == 0 or w.rows[slot.shape].kind <> checking.nominal
+        end if
+        inc i
+    end while
+    yes = true
+end copy_shape_ok
+
+copy_measure: (w: checking.table, t: lowering.table, r: lowering.item, old: copy_facts, registers: []mut usize) -> (found: copy_facts) =
+    found = old
+    found.why = copy_no_body
+    found.cost = 0
+    found.leaves = 0
+    found.fails = 0
+    found.exit_block = 0
+    found.changed = 0
+    return when not copy_has_body(r)
+    found.why = copy_callee_shape
+    return when not copy_shape_ok(w, t, r)
+    copy_registers(t, r, registers)
+    mut i: usize = 0
+    while i < r.values do
+        v: lowering.instruction = t.values[r.value_base + i]
+        if v.op == 68 then
+            found.why = copy_assembly
+            return
+        end if
+        found.cost = found.cost + copy_cost(v, registers)
+        if found.cost > 64 then
+            found.why = copy_weight_limit
+            return
+        end if
+        if v.op == 78 then
+            inc found.leaves
+            found.exit_block = v.inside
+        elsif v.op == 79 then
+            inc found.fails
+        end if
+        inc i
+    end while
+    if found.leaves <> 0 then
+        found.why = 0
+    end if
+end copy_measure
+
+copy_arguments_fit: (t: lowering.table, caller: lowering.item, callee: lowering.item, v: lowering.instruction) -> (yes: bool) =
+    yes = false
+    return when v.count <> callee.parameters
+    mut a: usize = 0
+    while a < v.count do
+        id: usize = lowering.parameter(t, callee, a + 1)
+        p: lowering.slot = copy_slot(t, callee, id)
+        given: lowering.instruction = t.values[caller.value_base + copy_arg(t, v, a) - 1]
+        if a == 0 and stores_result(t, callee) then
+            return when not copy_carrier(t, caller, given) or given.op == lowering.number
+        elsif p.address <> 0 then
+            return when not copy_address_value(t, caller, given)
+        elsif shaped(p) then
+            return when not copy_carrier(t, caller, given)
+            if given.op == 5 and given.mode == 2 then
+                return when not writes_own_frame(t, callee) or not read_only(t, callee, id)
+                return when p.kind <> checking.nominal and (given.base <> 0 or given.path <> 0)
+            end if
+        end if
+        inc a
+    end while
+    yes = true
+end copy_arguments_fit
+
+copy_note_slot: (uses: []mut usize, id: usize) -> none =
+    if id <> 0 then
+        uses[id - 1] = uses[id - 1] + 1
+    end if
+end copy_note_slot
+
+copy_census: (t: lowering.table, r: lowering.item, scan: copy_scan) -> (cost: usize) =
+    cost = 0
+    mut i: usize = 0
+    while i < r.values do
+        scan.uses[i] = 0
+        scan.last[i] = 0
+        inc i
+    end while
+    i = 0
+    while i < r.slots do
+        scan.slot_uses[i] = 0
+        inc i
+    end while
+    i = 0
+    while i < r.blocks do
+        scan.entries[i] = 0
+        inc i
+    end while
+    copy_registers(t, r, scan.registers)
+    i = 0
+    while i < r.values do
+        v: lowering.instruction = t.values[r.value_base + i]
+        cost = cost + copy_cost(v, scan.registers)
+        mut a: usize = 0
+        while a < v.count do
+            copy_note_slot(scan.uses, copy_arg(t, v, a))
+            inc a
+        end while
+        copy_note_slot(scan.slot_uses, copy_named_slot(v))
+        if copy_place_op(v.op) and v.mode <> 0 then
+            copy_note_slot(scan.slot_uses, v.root)
+        end if
+        if (v.op == 22 or v.op == 23) and v.from_mode <> 0 then
+            copy_note_slot(scan.slot_uses, v.from_root)
+        end if
+        a = 0
+        while v.op == 68 and a < v.assembly_count do
+            copy_note_slot(scan.slot_uses, t.assembly_parts[v.extra + a].output)
+            inc a
+        end while
+        if v.op == lowering.jump or v.op == lowering.branch then
+            copy_note_slot(scan.entries, usize(v.payload))
+            if v.op == lowering.branch then
+                copy_note_slot(scan.entries, v.extra)
+            end if
+        end if
+        inc i
+    end while
+end copy_census
+
+copy_load_count: (t: lowering.table, r: lowering.item, part: lowering.block, slot: usize) -> (count: usize) =
+    count = 0
+    mut p: usize = 0
+    while p < part.count do
+        v: lowering.instruction = t.values[r.value_base + part.start + p - 1]
+        if v.op == lowering.load and usize(v.payload) == slot then
+            inc count
+        end if
+        inc p
+    end while
+end copy_load_count
+
+copy_success_reads: (t: lowering.table, r: lowering.item, scan: copy_scan, dest: usize, slot: usize) -> (yes: bool) =
+    yes = false
+    mut next: usize = dest
+    mut hops: usize = 0
+    while hops < 8 and scan.entries[next - 1] == 1 do
+        part: lowering.block = t.blocks[r.block_base + next - 1]
+        if copy_load_count(t, r, part, slot) <> 0 then
+            yes = true
+            return
+        end if
+        last: lowering.instruction = t.values[r.value_base + part.start + part.count - 2]
+        return when last.op <> lowering.jump
+        next = usize(last.payload)
+        inc hops
+    end while
+end copy_success_reads
+
+--  A failing call's result is only available on the success edge of
+--  a copy. Accept the lowering pattern with no other observable use.
+copy_failure_follows: (t: lowering.table, r: lowering.item, scan: copy_scan, part: lowering.block, id: usize, call: lowering.instruction) -> (yes: bool) =
+    yes = false
+    status: usize = call.extra
+    return when status == 0
+    limit: usize = part.start + part.count
+    mut at: usize = id + 1
+    mut kept: usize = 0
+    mut uses: usize = 0
+    if at < limit then
+        store: lowering.instruction = t.values[r.value_base + at - 1]
+        if store.op == lowering.store and store.count == 1 and copy_arg(t, store, 0) == id then
+            kept = usize(store.payload)
+            uses = 1
+            inc at
+        end if
+    end if
+    return when scan.uses[id - 1] <> uses or at + 3 <> limit
+    load: lowering.instruction = t.values[r.value_base + at - 1]
+    test: lowering.instruction = t.values[r.value_base + at]
+    branch: lowering.instruction = t.values[r.value_base + at + 1]
+    return when load.op <> lowering.load or usize(load.payload) <> status or test.op <> 59 or copy_arg(t, test, 0) <> at
+    return when branch.op <> lowering.branch or copy_arg(t, branch, 0) <> at + 1
+    failed: usize = usize(branch.payload)
+    return when scan.entries[failed - 1] <> 1 or branch.extra == failed
+    if kept <> 0 then
+        return when scan.slot_uses[kept - 1] <> 2 or copy_slot(t, r, kept).declaration <> 0
+        return when not copy_success_reads(t, r, scan, branch.extra, kept)
+    end if
+    failing: lowering.block = t.blocks[r.block_base + failed - 1]
+    yes = scan.slot_uses[status - 1] == 2 + copy_load_count(t, r, failing, status)
+end copy_failure_follows
+
+copy_on_chain: (t: lowering.table, r: lowering.item, site: usize, callee: usize) -> (yes: bool) =
+    yes = false
+    mut current: usize = site
+    while current <> 0 do
+        here: lowering.copy_site = t.sites[r.site_base + current - 1]
+        if here.callee == callee then
+            yes = true
+            return
+        end if
+        current = here.parent
+    end while
+end copy_on_chain
+
+--  After recording a candidate, its saved last-use position is dead.
+--  Reuse that cell for the decision row. The heap keeps the next
+--  candidate at its root, ordered by depth, cost and value id.
+copy_before: (s: copy_work, scan: copy_scan, left: usize, right: usize) -> (yes: bool) =
+    a: copy_decision = s.rows[scan.last[left - 1]]
+    b: copy_decision = s.rows[scan.last[right - 1]]
+    yes = a.depth > b.depth or (a.depth == b.depth and (a.cost < b.cost or (a.cost == b.cost and left < right)))
+end copy_before
+
+copy_sift: (s: copy_work, scan: copy_scan, start: usize, count: usize) -> none =
+    mut root: usize = start
+    while root < count / 2 do
+        mut child: usize = 2 * root + 1
+        if child + 1 < count and copy_before(s, scan, scan.candidates[child + 1], scan.candidates[child]) then
+            inc child
+        end if
+        held: usize = scan.candidates[root]
+        next: usize = scan.candidates[child]
+        return when not copy_before(s, scan, next, held)
+        scan.candidates[root] = next
+        scan.candidates[child] = held
+        root = child
+    end while
+end copy_sift
+
+copy_plan_item: (t: lowering.table, s: copy_work, scan: copy_scan, caller: usize, r: lowering.item, round: usize) -> none ! syntax.no_room =
+    cost: usize = copy_census(t, r, scan)
+    mut count: usize = 0
+    mut b: usize = 0
+    while b < r.blocks do
+        part: lowering.block = t.blocks[r.block_base + b]
+        mut p: usize = 0
+        while p < part.count do
+            v: lowering.instruction = t.values[r.value_base + part.start + p - 1]
+            mut a: usize = 0
+            while a < v.count do
+                scan.last[copy_arg(t, v, a) - 1] = p + 1
+                inc a
+            end while
+            inc p
+        end while
+        mut stranded: usize = 0
+        p = 0
+        while p < part.count do
+            id: usize = part.start + p
+            at: usize = r.value_base + id - 1
+            v: lowering.instruction = t.values[at]
+            last: usize = scan.last[id - 1]
+            if v.op == lowering.call and (round == 1 or part.inlined > s.facts[caller - 1].fresh) then
+                callee: usize = usize(v.payload)
+                dest: lowering.item = t.items[callee - 1]
+                fact: copy_facts = s.facts[callee - 1]
+                mut why: usize = fact.why
+                mut kind: usize = 0
+                if caller == callee or copy_on_chain(t, r, part.inlined, callee) then
+                    why = copy_recursive
+                elsif why == 0 then
+                    if not copy_arguments_fit(t, r, dest, v) then
+                        why = copy_arguments
+                    elsif dest.faults <> 0 then
+                        why = copy_failure_shape
+                        if fact.fails <> 0 and copy_failure_follows(t, r, scan, part, id, v) then
+                            kind = 2
+                        end if
+                    elsif stranded > p + 1 then
+                        why = copy_crossing
+                    else
+                        kind = 1
+                    end if
+                end if
+                mut within: usize = 0
+                if part.inlined <> 0 then
+                    within = t.sites[r.site_base + part.inlined - 1].callee
+                end if
+                row: usize = s.counts[0]
+                fail syntax.no_room when row >= lenof s.rows
+                if kind <> 0 then
+                    why = copy_budget
+                    scan.last[id - 1] = row
+                    scan.candidates[count] = id
+                    s.plans[at] = kind
+                    inc count
+                end if
+                decision: copy_decision = (caller: caller, callee: callee, source: v.source, first: v.first, limit: v.limit, reason: why, cost: fact.cost, depth: v.call_depth, within: within)
+                s.rows[row] = decision
+                s.counts[0] = row + 1
+            end if
+            if not copy_crosses(t, r, v) and last > stranded then
+                stranded = last
+            end if
+            inc p
+        end while
+        inc b
+    end while
+    mut budget: usize = s.facts[caller - 1].budget
+    if round == 1 then
+        budget = 512
+        if cost > budget then
+            budget = cost
+        end if
+    end if
+    mut root: usize = count / 2
+    while root <> 0 do
+        dec root
+        copy_sift(s, scan, root, count)
+    end while
+    while count <> 0 do
+        id: usize = scan.candidates[0]
+        row: usize = scan.last[id - 1]
+        price: usize = s.rows[row].cost
+        if price <= budget then
+            budget = budget - price
+            s.rows[row].reason = 0
+            s.facts[caller - 1].changed = 1
+        else
+            s.plans[r.value_base + id - 1] = 0
+        end if
+        dec count
+        if count <> 0 then
+            scan.candidates[0] = scan.candidates[count]
+            copy_sift(s, scan, 0, count)
+        end if
+    end while
+    s.facts[caller - 1].budget = budget
+end copy_plan_item
+
+--  Scratch is reused per item: 3 * values + 2 * slots + blocks.
+--  Facts and plans index the input table. Decisions append across rounds.
+public plan_copies: (w: checking.table, t: lowering.table, s: copy_work, round: usize) -> (changed: bool) ! syntax.no_room =
+    changed = false
+    items: usize = t.used[lowering.entries]
+    used_values: usize = t.used[3]
+    fail syntax.no_room when items > lenof s.facts or used_values > lenof s.plans or lenof s.counts == 0
+    fail syntax.no_room when s.counts[0] > lenof s.rows
+    mut i: usize = 0
+    while i < items do
+        r: lowering.item = t.items[i]
+        fail syntax.no_room when r.site_base > lenof t.sites or r.sites > lenof t.sites - r.site_base
+        if copy_has_body(r) then
+            fail syntax.no_room when r.values > lenof s.scratch / 3
+            after_values: usize = 3 * r.values
+            fail syntax.no_room when r.slots > (lenof s.scratch - after_values) / 2
+            after_slots: usize = after_values + 2 * r.slots
+            fail syntax.no_room when r.blocks > lenof s.scratch - after_slots
+        end if
+        inc i
+    end while
+    i = 0
+    while i < used_values do
+        s.plans[i] = 0
+        inc i
+    end while
+    i = 0
+    while i < items do
+        r: lowering.item = t.items[i]
+        mut count: usize = 0
+        if copy_has_body(r) then
+            count = r.slots
+        end if
+        s.facts[i] = copy_measure(w, t, r, s.facts[i], s.scratch[0..<count])
+        inc i
+    end while
+    i = 0
+    while i < items do
+        r: lowering.item = t.items[i]
+        if copy_has_body(r) then
+            uses_end: usize = r.values
+            last_end: usize = uses_end + r.values
+            candidates_end: usize = last_end + r.values
+            slot_uses_end: usize = candidates_end + r.slots
+            registers_end: usize = slot_uses_end + r.slots
+            entries_end: usize = registers_end + r.blocks
+            scan: copy_scan = (uses: s.scratch[0..<uses_end], last: s.scratch[uses_end..<last_end], candidates: s.scratch[last_end..<candidates_end], slot_uses: s.scratch[candidates_end..<slot_uses_end], registers: s.scratch[slot_uses_end..<registers_end], entries: s.scratch[registers_end..<entries_end])
+            try copy_plan_item(t, s, scan, i + 1, r, round)
+            changed = changed or s.facts[i].changed <> 0
+        end if
+        inc i
+    end while
+end plan_copies

@@ -126,10 +126,10 @@ unpack: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupp
         end if
     end if
     return when current(b) == 0
-    try unpack_fields(b, key, shape, from_place)
+    try unpack_fields(b, key, key, shape, from_place)
 end unpack
 
-unpack_fields: (b: builder, key: usize, shape: usize, place: sh_place) -> none ! syntax.no_room | unsupported =
+unpack_fields: (b: builder, pattern: usize, key: usize, shape: usize, place: sh_place) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
     mut i: usize = 2
     while i <= w.store.items[key - 1].slots do
@@ -142,7 +142,7 @@ unpack_fields: (b: builder, key: usize, shape: usize, place: sh_place) -> none !
             pos: usize = try sh_position(b, shape, part)
             selected: sh_place = try sh_child(b, place, pos, false)
             if w.store.items[local - 1].kind == syntax.k_destructuring_binding then
-                try unpack_fields(b, local, try sh_field(b, shape, pos), selected)
+                try unpack_fields(b, pattern, local, try sh_field(b, shape, pos), selected)
             else
                 decl: usize = w.meanings[local - 1].declared
                 fail unsupported when decl == 0
@@ -150,6 +150,7 @@ unpack_fields: (b: builder, key: usize, shape: usize, place: sh_place) -> none !
                 b.code.aliases[decl - 1] = selected.base
                 a: variant_alias = (mode: selected.mode, root: selected.root, base: selected.base, path: selected.path, which: 0, field: 0)
                 b.code.variant_aliases[decl - 1] = a
+                try note_binding(b, pattern, decl, selected, 0)
                 if a.mode <> 0 then
                     b.code.slots[b.code.items[b.id - 1].slot_base + a.root - 1].has_alias = 1
                 end if

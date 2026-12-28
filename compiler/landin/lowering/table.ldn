@@ -54,6 +54,10 @@ public item: type = struct
     view_present: usize
     view_start: u128
     view_count: u128
+    site_base: usize
+    sites: usize
+    alias_base: usize
+    bindings: usize
 end item
 
 public slot: type = struct
@@ -73,9 +77,36 @@ public slot: type = struct
     omitted: usize
     evidence: usize
     has_alias: usize
+    inlined: usize
+    original: usize
 end slot
 
+public copy_site: type = struct
+    callee: usize
+    parent: usize
+    scope: usize
+    source: usize
+    first: usize
+    limit: usize
+end copy_site
+
+public source_binding: type = struct
+    declaration: usize
+    source: usize
+    first: usize
+    limit: usize
+    mode: usize
+    root: usize
+    base: usize
+    path: usize
+    initialized: usize
+    inlined: usize
+    original: usize
+    parameter: usize
+end source_binding
+
 public block: type = struct
+    inlined: usize
     scope: usize
     source: usize
     first: usize
@@ -116,6 +147,8 @@ end instruction
 
 public table: type = struct
     items: []mut item
+    sites: []mut copy_site
+    bindings: []mut source_binding
     carriers: []mut usize
     text_work: []mut u8
     images: []mut checking.value
@@ -152,6 +185,8 @@ blocks: usize = 2
 values: usize = 3
 operands: usize = 4
 active: usize = 5
+public binding_count: usize = 7
+public site_count: usize = 10
 region: usize = 8
 public cursors: usize = 32
 
@@ -214,7 +249,7 @@ fresh: (b: builder, key: usize, scope: usize) -> (id: usize) ! syntax.no_room =
     n: usize = t.used[blocks]
     fail syntax.no_room when n >= lenof t.blocks
     at: origin = site(b.w, key)
-    made: block = (scope: scope, source: at.source, first: at.first, limit: at.limit, start: 0, count: 0)
+    made: block = (inlined: 0, scope: scope, source: at.source, first: at.first, limit: at.limit, start: 0, count: 0)
     t.blocks[n] = made
     t.used[blocks] = n + 1
     id = n + 1 - t.items[b.id - 1].block_base

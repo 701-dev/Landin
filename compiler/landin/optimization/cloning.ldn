@@ -1,0 +1,321 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Local slots in the copy follow the whole caller frame, even when
+--  an argument is read where it was passed. The unused home then loses
+--  its declaration and a source alias may take its place.
+copy_frame: (b: builder, s: copy_work, callee: lowering.item, part: lowering.block, call: lowering.instruction) -> (own: usize) ! syntax.no_room =
+    t: lowering.table = b.old
+    dest: lowering.table = b.dest
+    r: lowering.item = dest.items[b.index]
+    own = r.sites + 1
+    site: lowering.copy_site = (callee: usize(call.payload), parent: part.inlined, scope: part.scope, source: call.source, first: call.first, limit: call.limit)
+    try add_site(b, site)
+    mut i: usize = 0
+    while i < callee.sites do
+        mut nested: lowering.copy_site = t.sites[callee.site_base + i]
+        nested.parent = nested.parent + own
+        try add_site(b, nested)
+        inc i
+    end while
+    fail syntax.no_room when callee.slots > lenof s.places or callee.values > lenof s.copied
+    i = 0
+    while i < callee.slots do
+        empty: home = zeroed
+        s.places[i] = empty
+        inc i
+    end while
+    i = 0
+    while i < call.count do
+        pos: usize = call.start + i
+        slot: usize = lowering.parameter(t, callee, i + 1)
+        s.places[slot - 1].target = s.there[pos]
+        if s.there[pos] <> 0 and copy_slot(t, callee, slot).vector <> 0 then
+            dest.slots[r.slot_base + s.there[pos] - 1].vector = 1
+        end if
+        s.places[slot - 1].mixed = s.fields[pos]
+        inc i
+    end while
+    i = 0
+    while i < callee.slots do
+        mut made: lowering.slot = t.slots[callee.slot_base + i]
+        made.evidence = 0
+        made.omitted = 0
+        made.carrier = 0
+        if made.piece <> 0 then
+            made.piece = made.piece + r.slots
+            made.carrier = made.piece
+        end if
+        if made.inlined == 0 then
+            made.original = i + 1
+        end if
+        made.inlined = made.inlined + own
+        if s.places[i].target <> 0 or s.places[i].mixed <> 0 then
+            made.declaration = 0
+        end if
+        _ = try new_slot(b, made)
+        inc i
+    end while
+    i = 0
+    while i < callee.bindings do
+        mut a: lowering.source_binding = t.bindings[callee.alias_base + i]
+        if a.mode <> 0 then
+            a.root = moved_slot(s, r.slots, a.root)
+            a.mode = moved_mode(b, a.mode, a.root)
+            dest.slots[r.slot_base + a.root - 1].has_alias = 1
+        end if
+        if a.inlined == 0 then
+            a.original = i + 1
+        end if
+        a.inlined = a.inlined + own
+        try add_binding(b, a)
+        inc i
+    end while
+    i = 0
+    while i < callee.slots do
+        here: usize = s.places[i].target
+        old: lowering.slot = t.slots[callee.slot_base + i]
+        if here <> 0 and dest.slots[r.slot_base + here - 1].address == 0 and old.vector == 0 and old.declaration <> 0 then
+            a: lowering.source_binding = (declaration: old.declaration, source: old.source, first: old.first, limit: old.limit, mode: 1, root: here, base: 0, path: 0, initialized: 0, inlined: own, original: 0, parameter: i + 1)
+            try add_binding(b, a)
+            dest.slots[r.slot_base + here - 1].has_alias = 1
+        end if
+        inc i
+    end while
+end copy_frame
+
+moved_slot: (s: copy_work, base: usize, slot: usize) -> (id: usize) =
+    id = s.places[slot - 1].target
+    if id == 0 then
+        id = base + slot
+    end if
+end moved_slot
+
+moved_mode: (b: builder, mode: usize, id: usize) -> (now: usize) =
+    now = mode
+    if mode == 1 and b.dest.slots[b.dest.items[b.index].slot_base + id - 1].address <> 0 then
+        now = 2
+    end if
+end moved_mode
+
+address_home: (b: builder, at: lowering.instruction, shape: usize, arg: usize) -> (id: usize) ! syntax.no_room =
+    mut cell: lowering.slot = zeroed
+    cell.kind = 16
+    cell.address = 1
+    cell.shape = shape
+    cell.source = at.source
+    cell.first = at.first
+    cell.limit = at.limit
+    id = try new_slot(b, cell)
+    _ = try glue(b, at, lowering.store, 1, id, arg)
+end address_home
+
+--  For an aggregate the copy runs between two addresses. For an
+--  array the address producer may instead name the storage directly.
+--  A result reverses the direction and defers the copy to each return.
+bulk_move: (b: builder, s: copy_work, call: lowering.instruction, slot: usize, given: usize, result: bool) -> (move: lowering.instruction) ! syntax.no_room | invalid_rewrite =
+    r: lowering.item = b.old.items[b.index]
+    v: lowering.instruction = b.old.values[r.value_base + given - 1]
+    cell: lowering.slot = copy_slot(b.dest, b.dest.items[b.index], slot)
+    move = fresh_code(call, 22, 1)
+    move.mode = 1
+    move.root = slot
+    if v.op == lowering.number then
+        move.op = 24
+        return
+    end if
+    mut mode: usize = v.mode
+    mut root: usize = v.root
+    mut field: usize = v.base
+    mut path: usize = v.path
+    mut shape: usize = cell.shape
+    if v.op == lowering.load or cell.kind == checking.nominal then
+        if v.op == lowering.load then
+            shape = copy_slot(b.old, r, usize(v.payload)).shape
+        end if
+        mode = 2
+        root = try address_home(b, call, shape, try resolve_value(b, s, given, call))
+        field = 0
+        path = 0
+    end if
+    if cell.kind == checking.nominal then
+        mut address: lowering.instruction = fresh_code(call, 5, 16)
+        address.mode = 1
+        address.root = slot
+        local: usize = try append_code(b, address, b.dest.used[4])
+        move.mode = 2
+        move.root = try address_home(b, call, shape, local)
+    end if
+    if result then
+        move.from_mode = move.mode
+        move.from_root = move.root
+        move.mode = mode
+        move.root = root
+        move.base = field
+        move.path = path
+    else
+        move.from_mode = mode
+        move.from_root = root
+        move.from_base = field
+        move.from_path = path
+    end if
+end bulk_move
+
+pass_arguments: (b: builder, s: copy_work, callee: lowering.item, call: lowering.instruction, base: usize) -> (result: lowering.instruction) ! syntax.no_room | invalid_rewrite =
+    result = zeroed
+    t: lowering.table = b.old
+    mut i: usize = 0
+    while i < call.count do
+        id: usize = lowering.parameter(t, callee, i + 1)
+        formal: lowering.slot = copy_slot(t, callee, id)
+        given: usize = t.operands[call.start + i]
+        producer: lowering.instruction = t.values[t.items[b.index].value_base + given - 1]
+        if s.places[id - 1].target == 0 then
+            if s.fields[call.start + i] <> 0 then
+                value: usize = try resolve_value(b, s, given, call)
+                s.places[id - 1].target = try address_home(b, call, formal.shape, value)
+            elsif shaped(formal) then
+                move: lowering.instruction = try bulk_move(b, s, call, base + id, given, false)
+                _ = try append_code(b, move, b.dest.used[4])
+            elsif i == 0 and stores_result(t, callee) then
+                result = try bulk_move(b, s, call, base + callee.result, given, true)
+            else
+                value: usize = try resolve_value(b, s, given, call)
+                _ = try glue(b, call, lowering.store, 1, base + id, value)
+                if is_constant(producer) and formal.address == 0 then
+                    s.places[id - 1].refs = given
+                end if
+            end if
+        end if
+        inc i
+    end while
+end pass_arguments
+
+--  A sole return block goes last unless it is the entry.
+copy_block_id: (first: usize, count: usize, shifted: usize, id: usize) -> (now: usize) =
+    now = first + id
+    if shifted <> 0 and id >= shifted then
+        if id == shifted then
+            now = first + count
+        else
+            dec now
+        end if
+    end if
+end copy_block_id
+
+moved_code: (b: builder, s: copy_work, base: usize, old: lowering.instruction) -> (v: lowering.instruction) =
+    v = old
+    if old.op == lowering.load and s.places[usize(old.payload) - 1].refs <> 0 then
+        v = b.old.values[b.old.items[b.index].value_base + s.places[usize(old.payload) - 1].refs - 1]
+        v.source = old.source
+        v.first = old.first
+        v.limit = old.limit
+    elsif old.op == lowering.call or old.op == 67 then
+        if old.extra <> 0 then
+            v.extra = moved_slot(s, base, old.extra)
+        end if
+    elsif copy_named_slot(old) <> 0 then
+        v.payload = u128(moved_slot(s, base, usize(old.payload)))
+    end if
+    if old.mode <> 0 then
+        v.root = moved_slot(s, base, old.root)
+        v.mode = moved_mode(b, old.mode, v.root)
+    end if
+    if old.from_mode <> 0 then
+        v.from_root = moved_slot(s, base, old.from_root)
+        v.from_mode = moved_mode(b, old.from_mode, v.from_root)
+    end if
+    v.inside = b.dest.items[b.index].blocks
+end moved_code
+
+expand_call: (b: builder, s: copy_work, part: lowering.block, start: usize, id: usize, call: lowering.instruction, kind: usize) -> none ! syntax.no_room | invalid_rewrite =
+    t: lowering.table = b.old
+    r: lowering.item = t.items[b.index]
+    index: usize = usize(call.payload) - 1
+    callee: lowering.item = t.items[index]
+    base: usize = b.dest.items[b.index].slots
+    first: usize = call.inside
+    site: usize = try copy_frame(b, s, callee, part, call)
+    mut result: lowering.instruction = try pass_arguments(b, s, callee, call, base)
+    mut success: usize = first + callee.blocks + 1
+    mut failure: usize = 0
+    mut kept: usize = 0
+    mut shifted: usize = 0
+    if kind == 1 then
+        try carry_across(b, s, start, id)
+        if s.live[id - 1].last > id then
+            kept = base + callee.result
+            s.live[id - 1].waits = kept
+        end if
+        if s.facts[index].leaves == 1 and s.facts[index].exit_block <> 1 then
+            shifted = s.facts[index].exit_block
+        end if
+    else
+        last: lowering.instruction = t.values[r.value_base + part.start + part.count - 2]
+        failure = s.blocks[usize(last.payload) - 1]
+        success = s.blocks[last.extra - 1]
+        saved: lowering.instruction = t.values[r.value_base + id]
+        if saved.op == lowering.store then
+            kept = usize(saved.payload)
+        end if
+    end if
+    _ = try glue(b, call, lowering.jump, 1, first + 1, 0)
+    mut order: usize = 1
+    while order <= callee.blocks do
+        mut source: usize = order
+        if shifted <> 0 and order >= shifted then
+            inc source
+            if order == callee.blocks then
+                source = shifted
+            end if
+        end if
+        old: lowering.block = t.blocks[callee.block_base + source - 1]
+        try open_part(b, old, site + old.inlined)
+        mut pos: usize = old.start
+        while pos < old.start + old.count do
+            original: lowering.instruction = t.values[callee.value_base + pos - 1]
+            mut v: lowering.instruction = moved_code(b, s, base, original)
+            if v.op == 78 then
+                if kept <> 0 and v.count == 1 then
+                    arg: usize = t.operands[v.start]
+                    producer: lowering.instruction = t.values[callee.value_base + arg - 1]
+                    if kind == 2 or producer.op <> lowering.load or producer.payload <> u128(callee.result) then
+                        _ = try glue(b, v, lowering.store, 1, kept, s.copied[arg - 1])
+                    end if
+                end if
+                if result.op == 22 then
+                    result.inside = v.inside
+                    result.source = v.source
+                    result.first = v.first
+                    result.limit = v.limit
+                    _ = try append_code(b, result, b.dest.used[4])
+                end if
+                _ = try glue(b, v, lowering.jump, 1, success, 0)
+            elsif v.op == 79 then
+                fail invalid_rewrite when failure == 0
+                _ = try glue(b, v, lowering.store, 1, call.extra, s.copied[t.operands[v.start] - 1])
+                _ = try glue(b, v, lowering.jump, 1, failure, 0)
+            else
+                if v.op == lowering.jump or v.op == lowering.branch then
+                    v.payload = u128(copy_block_id(first, callee.blocks, shifted, usize(v.payload)))
+                    if v.op == lowering.branch then
+                        v.extra = copy_block_id(first, callee.blocks, shifted, v.extra)
+                    end if
+                end if
+                args: usize = b.dest.used[4]
+                mut j: usize = 0
+                while j < v.count do
+                    try push_arg(b.dest, s.copied[t.operands[v.start + j] - 1])
+                    inc j
+                end while
+                s.copied[pos - 1] = try append_code(b, v, args)
+            end if
+            inc pos
+        end while
+        inc order
+    end while
+    if kind == 1 then
+        try open_part(b, part, part.inlined)
+    end if
+end expand_call

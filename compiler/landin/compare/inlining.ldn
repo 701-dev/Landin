@@ -1,0 +1,112 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/verifier
+import compiler/landin/syntax
+
+show_inlining: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut usize, objective: usize, firmware: bool) -> none ! syntax.no_room | bad_input =
+    mut items: [512]lowering.item = zeroed
+    mut slots: [8192]lowering.slot = zeroed
+    mut blocks: [32768]lowering.block = zeroed
+    mut values: [49152]lowering.instruction = zeroed
+    mut operands: [32768]usize = zeroed
+    mut assembly: [1024]lowering.ops_operand = zeroed
+    mut used: [32]usize = zeroed
+    mut sites: [4096]lowering.copy_site = zeroed
+    mut bindings: [4096]lowering.source_binding = zeroed
+    dest: lowering.table = (sites: sites[0..<4096], bindings: bindings[0..<4096], carriers: t.carriers, items: items[0..<512], slots: slots[0..<8192], blocks: blocks[0..<32768], values: values[0..<49152], operands: operands[0..<32768], assembly_parts: assembly[0..<1024], used: used[0..<32], text_work: t.text_work, images: t.images, descriptors: t.descriptors, symbols: t.symbols, variant_aliases: t.variant_aliases, aliases: t.aliases, locals: t.locals, rests: t.rests, paths: t.paths, cleanups: t.cleanups, witnesses: t.witnesses, live_jobs: t.live_jobs, providers: t.providers)
+    mut facts: [512]optimization.copy_facts = zeroed
+    mut plans: [49152]usize = zeroed
+    mut rows: [8192]optimization.copy_decision = zeroed
+    mut counts: [1]usize = zeroed
+    mut scratch: [196608]usize = zeroed
+    mut reads: [49152]usize = zeroed
+    mut plain: [8192]usize = zeroed
+    mut dropped: [49152]usize = zeroed
+    mut there: [32768]usize = zeroed
+    mut fields: [32768]usize = zeroed
+    mut live: [49152]optimization.live_value = zeroed
+    mut edges: [32768]usize = zeroed
+    mut copied: [49152]usize = zeroed
+    mut places: [8192]optimization.home = zeroed
+    work: optimization.copy_work = (facts: facts[0..<512], plans: plans[0..<49152], rows: rows[0..<8192], counts: counts[0..<1], scratch: scratch[0..<196608], reads: reads[0..<49152], plain: plain[0..<8192], dropped: dropped[0..<49152], there: there[0..<32768], fields: fields[0..<32768], live: live[0..<49152], blocks: edges[0..<32768], copied: copied[0..<49152], places: places[0..<8192])
+    optimization.inline_calls(w, t, dest, objective, firmware, work) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail bad_input
+    end
+    sound: bool = try verifier.check(w, t, seen, queue)
+    fail bad_input when not sound
+    --  Decisions are discovered round by round. Ada publishes them
+    --  in caller order, preserving discovery order for each caller.
+    mut i: usize = 0
+    while i < t.used[0] do
+        mut j: usize = 0
+        while j < counts[0] do
+            d: optimization.copy_decision = rows[j]
+            if d.caller == i + 1 then
+                number(10)
+                number(d.caller)
+                number(d.callee)
+                number(d.reason)
+                number(d.cost)
+                number(d.depth)
+                number(d.within)
+                location(d.source, d.first, d.limit)
+            end if
+            inc j
+        end while
+        inc i
+    end while
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        mut j: usize = 0
+        while j < r.sites do
+            site: lowering.copy_site = t.sites[r.site_base + j]
+            number(11)
+            number(i + 1)
+            number(j + 1)
+            number(site.callee)
+            number(site.parent)
+            number(site.scope)
+            location(site.source, site.first, site.limit)
+            inc j
+        end while
+        j = 0
+        while j < r.bindings do
+            a: lowering.source_binding = t.bindings[r.alias_base + j]
+            number(12)
+            number(i + 1)
+            number(a.inlined)
+            number(a.original)
+            number(a.parameter)
+            number(a.declaration)
+            show_storage(t, a.mode, a.root, a.base, a.path)
+            number(a.initialized)
+            location(a.source, a.first, a.limit)
+            inc j
+        end while
+        j = 0
+        while j < r.slots do
+            cell: lowering.slot = t.slots[r.slot_base + j]
+            number(13)
+            number(i + 1)
+            number(j + 1)
+            number(cell.inlined)
+            number(cell.original)
+            _ = putchar(10)
+            inc j
+        end while
+        j = 0
+        while j < r.blocks do
+            number(14)
+            number(i + 1)
+            number(j + 1)
+            number(t.blocks[r.block_base + j].inlined)
+            _ = putchar(10)
+            inc j
+        end while
+        inc i
+    end while
+    try show_projection(w, t, true)
+end show_inlining

@@ -1,0 +1,163 @@
+--  D339, D4540. One round reads an immutable set of bodies. New calls
+--  are reconsidered only in sites made by the preceding round.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+public copy_facts: type = struct
+    why: usize
+    cost: usize
+    leaves: usize
+    fails: usize
+    exit_block: usize
+    budget: usize
+    fresh: usize
+    changed: usize
+end copy_facts
+
+public copy_decision: type = struct
+    caller: usize
+    callee: usize
+    source: usize
+    first: usize
+    limit: usize
+    reason: usize
+    cost: usize
+    depth: usize
+    within: usize
+end copy_decision
+
+--  Local maps for one caller and one copy respectively. Values are
+--  local to a block. Segment records the last block to materialize one.
+public live_value: type = struct
+    id: usize
+    segment: usize
+    waits: usize
+    remake: usize
+    last: usize
+end live_value
+
+public copy_work: type = struct
+    facts: []mut copy_facts
+    plans: []mut usize
+    rows: []mut copy_decision
+    counts: []mut usize
+    scratch: []mut usize
+    reads: []mut usize
+    plain: []mut usize
+    dropped: []mut usize
+    there: []mut usize
+    fields: []mut usize
+    live: []mut live_value
+    blocks: []mut usize
+    copied: []mut usize
+    places: []mut home
+end copy_work
+
+stores_result: (t: lowering.table, r: lowering.item) -> (yes: bool) =
+    yes = r.kind == checking.nominal or r.kind == checking.fixed_array
+end stores_result
+
+is_constant: (v: lowering.instruction) -> (yes: bool) =
+    yes = v.op <= lowering.atom_op
+end is_constant
+
+shaped: (s: lowering.slot) -> (yes: bool) =
+    yes = s.address == 0 and (s.kind == checking.nominal or s.kind == checking.fixed_array)
+end shaped
+
+--  The table supplied as scratch has disjoint runs for the seven
+--  changing pools and the cursors. Immutable paths and descriptors
+--  continue to belong to the unit. Discard both buffers on failure.
+public inline_calls: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, firmware: bool, s: copy_work) -> none ! syntax.no_room | invalid_rewrite =
+    fail syntax.no_room when lenof s.counts == 0
+    s.counts[0] = 0
+    return when firmware or objective == 0 or t.used[0] == 0
+    fail syntax.no_room when t.used[0] > lenof s.facts
+    mut i: usize = 0
+    while i < t.used[0] do
+        empty: copy_facts = zeroed
+        s.facts[i] = empty
+        inc i
+    end while
+    try forward_calls(w, t, s)
+    mut forwarded: bool = s.scratch[0] <> 0
+    return when not forwarded and objective == 1
+    fail syntax.no_room when lenof dest.used < lowering.cursors or t.used[0] > lenof dest.items
+    mut round: usize = 1
+    while round <= 3 do
+        fail syntax.no_room when t.used[3] > lenof s.plans
+        if objective == 2 then
+            selected: bool = try plan_copies(w, t, s, round)
+            return when not selected and not forwarded
+        end if
+        dest.used[0] = t.used[0]
+        dest.used[1] = 0
+        dest.used[2] = 0
+        dest.used[3] = 0
+        dest.used[4] = 0
+        dest.used[lowering.site_count] = 0
+        dest.used[lowering.binding_count] = 0
+        i = 0
+        while i < t.used[0] do
+            s.facts[i].fresh = t.items[i].sites
+            b: builder = (old: t, dest: dest, index: i, ids: s.copied, homes: s.places)
+            try copy_caller(w, b, s)
+            inc i
+        end while
+        try publish_round(dest, t)
+        return when objective == 1
+        forwarded = false
+        inc round
+    end while
+end inline_calls
+
+publish_round: (from_unit: lowering.table, t: lowering.table) -> none ! syntax.no_room =
+    mut i: usize = 0
+    while i < from_unit.used[0] do
+        t.items[i] = from_unit.items[i]
+        inc i
+    end while
+    fail syntax.no_room when from_unit.used[1] > lenof t.slots
+    i = 0
+    while i < from_unit.used[1] do
+        t.slots[i] = from_unit.slots[i]
+        inc i
+    end while
+    t.used[1] = from_unit.used[1]
+    fail syntax.no_room when from_unit.used[2] > lenof t.blocks
+    i = 0
+    while i < from_unit.used[2] do
+        t.blocks[i] = from_unit.blocks[i]
+        inc i
+    end while
+    t.used[2] = from_unit.used[2]
+    fail syntax.no_room when from_unit.used[3] > lenof t.values
+    i = 0
+    while i < from_unit.used[3] do
+        t.values[i] = from_unit.values[i]
+        inc i
+    end while
+    t.used[3] = from_unit.used[3]
+    fail syntax.no_room when from_unit.used[4] > lenof t.operands
+    i = 0
+    while i < from_unit.used[4] do
+        t.operands[i] = from_unit.operands[i]
+        inc i
+    end while
+    t.used[4] = from_unit.used[4]
+    fail syntax.no_room when from_unit.used[lowering.site_count] > lenof t.sites
+    i = 0
+    while i < from_unit.used[lowering.site_count] do
+        t.sites[i] = from_unit.sites[i]
+        inc i
+    end while
+    t.used[lowering.site_count] = from_unit.used[lowering.site_count]
+    fail syntax.no_room when from_unit.used[lowering.binding_count] > lenof t.bindings
+    i = 0
+    while i < from_unit.used[lowering.binding_count] do
+        t.bindings[i] = from_unit.bindings[i]
+        inc i
+    end while
+    t.used[lowering.binding_count] = from_unit.used[lowering.binding_count]
+end publish_round
