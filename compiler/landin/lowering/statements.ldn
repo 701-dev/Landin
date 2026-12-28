@@ -87,7 +87,14 @@ statement_list: (b: builder, body: usize, destination: usize) -> none ! syntax.n
     if destination == 0 or type_at(w, tail) < 6 then
         try statement(b, tail, scope)
     elsif sh_stored(type_at(w, tail)) then
-        try sh_into(b, tail, scope, w.rows[tail].typed, sh_root(sh_frame, destination))
+        shape: usize = w.rows[tail].typed
+        into: sh_place = sh_root(sh_frame, destination)
+        kind: usize = w.store.items[tail - 1].kind
+        if w.rows[shape].kind == checking.nominal and kind >= syntax.k_name_reference and kind <= syntax.k_element_index and w.rows[tail].parent_concept == 0 then
+            try sh_aggregate(b, tail, tail, scope, shape, into)
+        else
+            try sh_into(b, tail, scope, shape, into)
+        end if
     else
         value: usize = try expression(b, tail, scope)
         return when current(b) == 0

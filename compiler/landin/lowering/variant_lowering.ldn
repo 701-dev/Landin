@@ -63,14 +63,16 @@ variant_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place,
     mut i: usize = 2
     while i <= last do
         label: usize = checking.child(w, key, i)
+        return when w.store.items[label - 1].fill <> 0
         field: usize = checking.variant_field(w, case_key, w.store.items[label - 1].name)
         fail unsupported when field == 0
         descriptor: usize = w.rows[checking.child(w, case_key, field)].identity
         value: usize = checking.child(w, label, 1)
-        if assignment == 0 then
-            try sh_write(b, value, scope, descriptor, try variant_step(b, p, which, field))
-        elsif w.rows[descriptor].kind == checking.fixed_array then
-            try sh_write(b, value, scope, descriptor, try variant_step(b, p, which, field))
+        if assignment == 0 or sh_stored(w.rows[descriptor].kind) then
+            --  Selection already cleared the aggregate payload.
+            if w.rows[descriptor].kind <> checking.nominal or w.store.items[value - 1].kind <> syntax.k_zeroed_literal then
+                try sh_write(b, value, scope, descriptor, try variant_step(b, p, which, field))
+            end if
         else
             try scalar(sh_carrier(w.rows[descriptor].kind))
             held: usize = try expression(b, value, scope)
@@ -193,10 +195,11 @@ variant_guard: (b: builder, id: usize) -> none ! unsupported =
             fail unsupported when field == 0
             held: usize = w.rows[field].identity
             fail unsupported when held == 0 or held >= lenof w.rows
-            if w.rows[held].kind == checking.fixed_array then
-                try scalar(w.rows[try sh_element(b, held)].kind)
+            kind: usize = w.rows[held].kind
+            if sh_stored(kind) then
+                try sh_guard(b, held)
             else
-                try scalar(sh_carrier(w.rows[held].kind))
+                try scalar(sh_carrier(kind))
             end if
             inc j
         end while

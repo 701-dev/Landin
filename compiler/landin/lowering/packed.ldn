@@ -203,12 +203,19 @@ packed_array_write: (b: builder, key: usize, left: usize, scope: usize, id: usiz
     fail unsupported when n.kind <> syntax.k_assignment or n.assignment <> 0
     reached: sh_place = try sh_reach(b, left, scope)
     return when current(b) == 0
+    mut into: sh_place = reached
+    dynamic: bool = sh_dynamic(b.w, left, true)
+    if dynamic then
+        into = try packed_array_address(b, key, left, reached, id)
+    end if
     rhs: usize = checking.child(b.w, key, 2)
     temp: sh_place = try sh_temp(b, rhs, id)
     try sh_write(b, rhs, scope, id, temp)
     return when current(b) == 0
     source: sh_place = try sh_addressed(b, rhs, temp, id)
-    into: sh_place = try packed_array_address(b, rhs, left, reached, id)
+    if not dynamic then
+        into = try packed_array_address(b, rhs, left, reached, id)
+    end if
     try packed_array_copy(b, rhs, id, source, into)
 end packed_array_write
 

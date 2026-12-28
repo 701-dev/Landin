@@ -247,6 +247,23 @@ sh_copy: (b: builder, key: usize, source: sh_place, into: sh_place, id: usize) -
     sh_mark(b, value, right, left, 0)
 end sh_copy
 
+--  Capture the bytes at the argument's written position. The
+--  callee's entry copy happens only after the remaining arguments.
+sh_argument_snapshot: (b: builder, key: usize, scope: usize, id: usize) -> (p: sh_place) ! syntax.no_room | unsupported =
+    p = zeroed
+    if checking.packed_selection(b.w, key) <> 0 then
+        p = try sh_temp(b, key, id)
+        try sh_into(b, key, scope, id, p)
+        return
+    end if
+    reached: sh_place = try sh_reach(b, key, scope)
+    return when current(b) == 0
+    source: sh_place = try sh_addressed(b, key, reached, id)
+    p = try sh_temp(b, key, id)
+    into: sh_place = try sh_addressed(b, key, p, id)
+    try sh_copy(b, key, source, into, id)
+end sh_argument_snapshot
+
 sh_constant: (w: checking.table, key: usize) -> (pos: usize) =
     mut arg: usize = checking.child(w, key, 2)
     if w.store.items[arg - 1].kind == syntax.k_negation then
@@ -931,7 +948,19 @@ sh_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> n
         return when current(b) == 0
         try sh_store(b, key, try sh_child(b, into, 1, false), value, 0)
     elsif kind == checking.nominal and sh_constructor(w, key) then
-        try sh_struct(b, key, scope, id, into)
+        mut destination: sh_place = into
+        if into.base == 0 and into.path <> 0 then
+            body: usize = try sh_element(b, id)
+            mut position: usize = 1
+            while position <= w.store.items[body - 1].slots do
+                if w.rows[try sh_field(b, id, position)].kind == checking.variant_kind then
+                    destination = try sh_addressed(b, key, into, id)
+                    break
+                end if
+                inc position
+            end while
+        end if
+        try sh_struct(b, key, scope, id, destination)
     elsif kind == checking.fixed_array and k >= syntax.k_array_literal and k <= syntax.k_mixed_array_repetition then
         try sh_array(b, key, scope, id, into)
     elsif kind == checking.fixed_array and checking.packed_selection(w, key) <> 0 then
@@ -1018,7 +1047,7 @@ end sh_decl
 
 sh_exposed: (w: checking.table, decl: usize) -> (yes: bool) =
     yes = true
-    return when decl == 0
+    return when decl == 0 or w.declarations[decl - 1].sort == 4
     start: usize = checking.declared(w, decl)
     kind: usize = w.store.items[start - 1].kind
     return when kind <> syntax.k_binding and kind <> syntax.k_named_return
@@ -1124,14 +1153,16 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
                 address: sh_place = try sh_addressed(b, key, place, shape)
                 mut into: sh_place = address
                 borrowed: bool = sh_dynamic(w, holder, false)
+                mut saved: sh_place = zeroed
                 if not borrowed then
                     into = try sh_temp(b, key, shape)
-                    try sh_copy(b, key, address, into, shape)
+                    saved = try sh_addressed(b, key, into, shape)
+                    try sh_copy(b, key, address, saved, shape)
                 end if
                 field: usize = try sh_position(b, shape, left)
                 try variant_write(b, value, scope, id, try sh_child(b, into, field, false), key)
                 if not borrowed and current(b) <> 0 then
-                    try sh_copy(b, key, into, address, shape)
+                    try sh_copy(b, key, saved, address, shape)
                 end if
             else
                 p: sh_place = try sh_reach(b, left, scope)
@@ -1202,7 +1233,11 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
             try sh_into(b, rhs, scope, id, into)
             return
         end if
-        temp: sh_place = try sh_temp(b, rhs, id)
+        mut site: usize = rhs
+        if kind == checking.nominal and (k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block) then
+            site = key
+        end if
+        temp: sh_place = try sh_temp(b, site, id)
         try sh_into(b, rhs, scope, id, temp)
         return when current(b) == 0
         if kind == checking.nominal and (k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block) then

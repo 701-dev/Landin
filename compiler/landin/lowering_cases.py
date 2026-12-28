@@ -20,6 +20,28 @@ def cases():
         runtime/variant-module-array-payload-image-copy-is-distinct
         runtime/r491-generic-empty-slice-contexts
         runtime/r490-distinct-generic-dispatch
+        runtime/r491-variant-array-construction
+        runtime/r491-payload-alias-last-use
+        runtime/r420-static-nested-array-stores
+        runtime/control-expression-aggregate-joins
+        runtime/r640-overlapping-array-copy
+        runtime/r640-packed-array-copy
+        runtime/ranged-checks-at-their-edges
+        runtime/r470-nested-guarded-field-range
+        runtime/nested-variant-parts
+        runtime/computed-aggregate-elements
+        runtime/copies-and-clears-by-alignment
+        runtime/variant-struct-payloads
+        runtime/variant-selected-payload-representation
+        runtime/any-parameterized-provider-variant-payload
+        runtime/recursive-module-images-are-laid-out-and-distinct
+        runtime/aggregates-read-in-place-keep-their-bytes
+        runtime/by-value-records-stay-independent
+        runtime/in-array-argument-precedes-later-argument
+        runtime/in-struct-argument-precedes-later-argument
+        runtime/in-place-parameters
+        runtime/zeroed-aggregate-carrier-order
+        runtime/distinct-ordering
         runtime/wide-integers
         runtime/wide-integer-fixed-updates
         runtime/wide-integer-products

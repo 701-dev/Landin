@@ -53,6 +53,13 @@ variant_value: (w: table, key: usize, part: usize) -> (id: usize) ! syntax.no_ro
     while i <= last do
         label: usize = child(w, key, i)
         fail unsupported when w.store.items[label - 1].kind <> syntax.k_call_argument
+        if w.store.items[label - 1].fill <> 0 then
+            --  Selection provides the zero image for omitted payloads.
+            fail unsupported when i <> last or w.store.items[child(w, label, 1) - 1].kind <> syntax.k_zeroed_literal
+            fail unsupported when i - 2 >= w.store.items[case_key - 1].slots
+            id = part
+            return
+        end if
         name: usize = w.store.items[label - 1].name
         pos: usize = variant_field(w, case_key, name)
         fail unsupported when pos == 0
@@ -126,7 +133,6 @@ variant_arms: (w: table, key: usize, subject: usize, part: usize) -> none ! unsu
                 fail unsupported when syntax_row.writable <> 0 and writable_place(w, subject) == 0
                 field: usize = child(w, case_key, j - 2)
                 id: usize = w.rows[field].identity
-                fail unsupported when w.rows[id].kind <> fixed_array and w.rows[id].kind <> callable and w.rows[id].kind <> pointer and w.rows[id].kind <> atoms and (w.rows[id].kind < 6 or w.rows[id].kind > 20 or w.rows[id].kind == 10 or w.rows[id].kind == 15)
                 mut r: row = w.rows[binder]
                 r.identity = id
                 r.typed = id
