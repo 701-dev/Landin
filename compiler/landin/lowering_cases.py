@@ -1,0 +1,645 @@
+"""Compare pre-optimization units and ordered refusals on two target widths."""
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+from pathlib import Path
+
+
+def cases():
+    for name in """
+        runtime/array-arguments-cross-calls
+        runtime/array-field-passed-inout
+        runtime/array-lent-to-slice
+        runtime/array-literal-assignment-reads-old-value
+        runtime/array-of-structs
+        runtime/array-parameter-into-array-field
+        runtime/array-repetition-evaluates-once
+        runtime/array-returns-cross-calls
+        runtime/array-zeroed-assignment-clears-storage
+        runtime/defer-at-return-edge
+        runtime/defer-call-shapes
+        runtime/defer-cleanups-follow-control-edges
+        runtime/defer-does-not-unwind-traps
+        runtime/deferred-call-drops-its-result
+        runtime/undo-cleanups-follow-failure-edges
+        runtime/erased-call-no-conformance-answers
+        runtime/erased-call-no-conformance-traps
+        runtime/erased-named-recovery
+        runtime/erased-parameterized-recovery
+        runtime/generic-identity-deduction
+        runtime/generic-composed-evidence
+        runtime/generic-declared-errors
+        runtime/generic-evidence-indirect
+        runtime/generic-erased-aggregate-try
+        runtime/generic-explicit-static
+        runtime/generic-contextual-text-literals
+        runtime/generic-explicit-parameterized-actuals
+        runtime/written-function-values
+        runtime/inferred-function-values
+        runtime/infallible-function-values
+        runtime/control-expression-function-values
+        runtime/aggregate-assignment-reads-old-value-through-aliases
+        runtime/aggregate-assignment-reads-old-value-through-views
+        runtime/computed-array-index-reads-and-writes
+        runtime/for-range-traversal
+        negative/array-literal-assignment-reads-incoming-state
+        negative/defer-read-not-assigned-on-return
+        negative/generic-routine-repeated-deduction-conflict
+        negative/erased-typed-call-unhandled
+        negative/array-return-unassigned
+    """.split():
+        directory = Path("compiler/tests/fixtures") / name
+        source, = directory.glob("*.ldn")
+        yield name.split("/")[1], source.read_text(), name.startswith("negative/")
+
+    # Each source also exercises the same storage after a short fill.
+    for name, source in [
+        ("err-guard-try", r"""bad: atom
+leaf: (x: i32, y: i32) -> (v: i32) ! bad =
+    fail bad when x == 0 or y == 0
+    v = x + y
+end leaf
+relay: (n: i32) -> (v: i32) ! bad =
+    v = 2 + try leaf(n, 3)
+end relay
+public main: () -> (code: i32) =
+    code = relay(0) else 42
+end main
+"""),
+        ("err-refail", r"""bad: atom
+leaf: () -> none ! bad = fail bad end leaf
+relay: () -> none ! ... =
+    leaf() else (err)
+        fail err
+    end
+end relay
+public main: () -> (code: i32) =
+    code = 0
+    relay() else (problem)
+        if problem == bad then code = 42 end if
+    end
+end main
+"""),
+        ("err-no-success", r"""bad: atom
+die: () -> noreturn ! bad = fail bad end die
+public main: () -> (code: i32) =
+    code = 0
+    die() else (problem)
+        _ = problem
+        code = 42
+    end
+end main
+"""),
+        ("err-unwind", r"""bad: atom
+mut trace: i32 = 0
+mark: (x: i32) -> none = trace = trace * 10 + x end mark
+leaf: () -> none ! bad = fail bad end leaf
+relay: (stop: bool) -> none ! bad =
+    mut late: i32 = 0
+    defer mark(late)
+    undo mark(4)
+    late = 2
+    return when stop
+    try leaf()
+end relay
+public main: () -> (code: i32) =
+    relay(false) else none
+    code = trace
+end main
+"""),
+        ("err-loop", r"""mut trace: i32 = 0
+mark: (x: i32) -> none = trace = trace * 10 + x end mark
+public main: () -> (code: i32) =
+    mut n: i32 = 0
+    defer mark(7)
+    loop do
+        defer mark(n)
+        inc n
+        continue when n == 1
+        break
+    end loop
+    code = trace
+end main
+"""),
+        ("err-nested-return", r"""mut trace: i32 = 0
+mark: (x: i32) -> none = trace = trace * 10 + x end mark
+run: () -> (r: i32) =
+    defer mark(2)
+    defer mark(begin
+        r = 42
+        return
+    end)
+    defer mark(4)
+end run
+public main: () -> (code: i32) =
+    _ = run()
+    code = trace
+end main
+"""),
+        ("err-region", r"""mut trace: i32 = 0
+mark: (x: i32) -> none = trace = x end mark
+run: (x: i32) -> none =
+    defer mark(x + 1)
+    unchecked begin
+        defer mark(x + 2)
+        return
+    end unchecked
+end run
+public main: () -> (code: i32) =
+    run(41)
+    code = trace
+end main
+"""),
+        ("err-match", r"""bad: atom
+missing: atom
+other: atom
+get: () -> (v: i32) ! bad | missing | other = fail missing end get
+public main: () -> (code: i32) =
+    code = get() else (problem)
+        match problem
+            bad, missing: 42
+            other: 0
+        end match
+    end
+end main
+"""),
+        ("ops-callback", r"""handler: type = (x: i32, y: i32) -> (r: i32)
+combine: (x: i32, y: i32) -> (r: i32) = x + y end combine
+apply: (f: handler, x: i32) -> (r: i32) =
+    r = f(x, if x == 40 then 2 else 1 end if)
+end apply
+public main: () -> (code: i32) = apply(combine, 40) end main
+"""),
+        ("ops-image", r"""handler: type = () -> (r: i32)
+saved: handler = answer
+answer: () -> (r: i32) = 42 end answer
+public main: () -> (code: i32) = saved() end main
+"""),
+        ("ops-c-abi", r"""handler: type = extern(c) (x: i32) -> (r: i32)
+extern(c) plus_one: (x: i32) -> (r: i32) = x + 1 end plus_one
+public main: () -> (code: i32) =
+    f: handler = plus_one
+    code = f(41)
+end main
+"""),
+        ("ops-export", r"""public extern(c) increment: (x: i32) -> (r: i32) = x + 1 end increment
+public main: () -> (code: i32) = increment(41) end main
+"""),
+        ("ops-switch", r"""public extern(c) swap: (save: ptr mut usize, resume: usize) -> none =
+    compiler.stack_switch(save, resume)
+end swap
+public main: () -> (code: i32) = 42 end main
+"""),
+        ("ops-import", r"""extern(c) read_value: () -> (r: i32)
+public main: () -> (code: i32) = read_value() end main
+"""),
+        ("ops-code-guard", r"""handler: type = extern(c) (x: i32) -> (r: i32)
+public main: () -> (code: i32) =
+    unchecked begin
+        f: handler = handler(usize(0))
+        code = f(42)
+    end unchecked
+end main
+"""),
+        ("ops-register", r"""public main: () -> (code: i32) =
+    mut word: u32 = 0
+    unchecked begin
+        compiler.register_write(addr word, u32(0), compiler.normal_write, compiler.write_zero, 0xff)
+    end unchecked
+    code = 42
+end main
+"""),
+        ("ops-sqrt", r"""public main: () -> (code: i32) =
+    x: f64 = 1764.0
+    code = i32(compiler.square_root(x))
+end main
+"""),
+        ("inst-two-views", r"""identity: (t: type, x: t) -> (y: t) = x end identity
+outer: (t: type, x: t) -> (y: t) = identity(x) end outer
+public main: () -> (code: i32) =
+    a: u8 = 3
+    b: i32 = 4
+    code = i32(outer(a)) + outer(b)
+end main
+"""),
+        ("inst-fixed", r"""plus: (fixed n: usize, x: i32) -> (v: i32) = x + i32(n) end plus
+public main: () -> (code: i32) = plus(n: 7, x: 5) end main
+"""),
+        ("inst-second-only", r"""reader: type = concept (t: type)
+    read: (x: t) -> (v: i32)
+end reader
+take: (x: i32) -> (v: i32) = x end take
+i32 is reader (read: take)
+use: (t: type is reader, u: type is reader, x: t, y: u) -> (v: i32) = u.read(y) end use
+public main: () -> (code: i32) =
+    x: i32 = 3
+    code = use(x, x) + i32.read(x)
+end main
+"""),
+        ("inst-through", r"""reader: type = concept (t: type)
+    read: (x: t) -> (v: i32)
+end reader
+take: (x: i32) -> (v: i32) = x end take
+i32 is reader (read: take)
+box: type = struct
+    n: i32
+end box
+box is reader through n
+public main: () -> (code: i32) =
+    b: box = (n: 9)
+    code = box.read(b)
+end main
+"""),
+        ("inst-erased", r"""reader: type = concept (t: type)
+    read: (self: ptr t, n: i32) -> (v: i32)
+end reader
+take: (p: ptr i32, k: i32) -> (v: i32) = k end take
+i32 is reader (read: take)
+use: (t: type is reader, x: ptr t) -> (v: i32) = t.read(x, n: 1) end use
+public main: () -> (code: i32) =
+    x: i32 = 3
+    r: any reader = any(addr x)
+    code = r.read(n: 4) + use(addr r)
+end main
+"""),
+        ("inst-unanswered", r"""reader: type = concept (t: type)
+    read: (self: ptr t) -> (v: i32)
+end reader
+run: (x: any reader) -> (v: i32) = x.read() end run
+"""),
+        ("sh-swap", r"""pair: type = struct a: i32 b: i32 end pair
+public main: () -> (code: i32) =
+    mut p: pair = (b: 7, a: 2)
+    p = (a: p.b, b: p.a)
+    q: pair = p
+    q.a * 10 + q.b
+end main
+"""),
+        ("sh-index", r"""public main: () -> (code: i32) =
+    mut a: [3]i32 = [2, of 5]
+    i: usize = 1
+    a[i] = a[0]
+    a[i] += 3
+    inc a[i]
+    a = [a[2], a[1], a[0]]
+    a[i]
+end main
+"""),
+        ("sh-nested", r"""box: type = struct a: [2]i32 n: i32 end box
+public main: () -> (code: i32) =
+    mut x: [2]box = [of (a: [3, 5], n: 1)]
+    i: usize = 1
+    x[i].a[0] = x[0].a[1]
+    inc x[i].n
+    x[i].a[0] + x[1].n
+end main
+"""),
+        ("sh-pointer", r"""public main: () -> (code: i32) =
+    mut x: i32 = 3
+    p: ptr mut i32 = addr x
+    p.val += 4
+    p.val
+end main
+"""),
+        ("sh-slice", r"""public main: () -> (code: i32) =
+    mut a: [4]i32 = [1, 2, 3, 4]
+    s: []mut i32 = a[1..<4]
+    t: []mut i32 = s[0..1]
+    t[0] = 8
+    t[0] + i32(lenof t)
+end main
+"""),
+        ("sh-pair", r"""public main: () -> (code: i32) =
+    x: u128 = 18446744073709551619
+    mut y: u128 = x
+    y = 7
+    z: i128 = -5
+    0
+end main
+"""),
+        ("targets-atomic", r"""public main: () -> (code: i32) =
+    mut cell: u32 = 0
+    compiler.atomic_store(addr cell, 41, compiler.release)
+    old := compiler.atomic_compare_exchange(addr cell, 41, 42, compiler.acq_rel, compiler.acquire)
+    compiler.thread_fence(compiler.seq_cst)
+    code = i32(compiler.atomic_load(addr cell, compiler.acquire))
+end main
+"""),
+        ("targets-image", r"""public main: () -> (code: i32) =
+    mut cell: u16 = 0
+    compiler.register_write(addr cell, 42, compiler.normal_write, compiler.write_zero, 0xff)
+    compiler.compiler_barrier()
+    code = i32(compiler.register_read(addr cell, compiler.normal_read))
+end main
+"""),
+        ("targets-float", r"""public main: () -> (code: i32) =
+    x: f32 = 6.0
+    y := compiler.fused_multiply_add(x, x, x)
+    code = i32(compiler.widen_half(compiler.narrow_half(y)))
+end main
+"""),
+        ("targets-assembly", r"""public main: () -> (code: i32) =
+    code = assembler.block("movq {x}, {r} # {ignored}", in x: i32 at general = 42, out r: i32 at general)
+end main
+"""),
+        ("targets-registers", r"""public main: () -> (code: i32) =
+    (a, b) := assembler.block("movq {v}, %rax\nmovq {v}, %rdx", in v: i32 at rcx = 21, out a: i32 at rax, out b: i32 at rdx)
+    code = a + b
+end main
+"""),
+        ("wide-carry", r"""public main: () -> (code: i32) = mut a: u128 = 18446744073709551615
+inc a
+a -= 1
+dec a
+i32(a >> 60) end main
+"""),
+        ("wide-order", r"""public main: () -> (code: i32) = x: i128 = -18446744073709551617
+y: i128 = -2
+if x < y and y >= x and x <> y then i32(-y) else 0 end if end main
+"""),
+        ("wide-casts", r"""public main: () -> (code: i32) = x: i32 = -7
+y: i128 = i128(x)
+z: u128 = u128(-y)
+i32(i128(z)) end main
+"""),
+        ("wide-product", r"""public main: () -> (code: i32) = x: i128 = -12
+y: i128 = -3
+i32(x * y +% (y *% y)) end main
+"""),
+        ("wide-mask", r"""public main: () -> (code: i32) = a: u128 = 18446744073709551616
+b: u128 = ~a
+i32(((a << 2) | ((b ^ a) & 7)) >> 64) end main
+"""),
+        ("wide-shift", r"""public main: () -> (code: i32) = x: i128 = -18446744073709551616
+i32(-(x >> 64)) end main
+"""),
+        ("wide-unchecked", r"""public main: () -> (code: i32) = x: i32 = -1
+unchecked begin
+y: u128 = u128(x)
+code = i32(y + 4)
+end unchecked end main
+"""),
+        ("wide-div", r"""public main: () -> (code: i32) = x: i128 = -41
+y: u128 = 18446744073709551616
+i32(x / -5) - i32(x % 5) + i32(y / 9223372036854775808) end main
+"""),
+        ("wide-range", r"""public main: () -> (code: i32) = mut n: i32 = 0
+for i in i128(-2)..i128(2) do
+n += i32(i) + 2
+end for
+n end main
+"""),
+        ("wide-guards", r"""public main: () -> (code: i32) = x: i128 = -1
+unchecked begin
+code = i32(x >> x)
+end unchecked end main
+"""),
+        ("text-char", r"""letter: u32 = '\u{1F642}'
+public main: () -> (code: i32) = i32(letter - '🙂' + '\e') end main
+"""),
+        ("text-pool", r"""public main: () -> (code: i32) =
+    a: []u8 = "\xC3\xA9"
+    b: utf8 = "\u{E9}"
+    c: cstring = "é"
+    d: utf16 = "é"
+    _ = c
+    i32(lenof a + lenof b + lenof d)
+end main
+"""),
+        ('text-raw', 'public main: () -> (code: i32) =\n    a: utf16 = """first\n    🙂\\n\n      \n    """\n    b: utf16 = "first\\n\\u{1F642}\\\\n\\n\\n"\n    i32(lenof a + lenof b)\nend main\n'),
+        ("text-empty", r"""public main: () -> (code: i32) =
+    a: []u8 = ""
+    b: []u8 = "\x00"
+    i32(lenof a + lenof b)
+end main
+"""),
+        ("text-static", r"""a: utf16 = "😀"
+b: cstring = "hey"
+public main: () -> (code: i32) = _ = b
+i32(lenof a) end main
+"""),
+        ("text-symbol", r"""extern(c) link(symbol: "p\x75ts") say: (s: cstring) -> (n: i32)
+public main: () -> (code: i32) = say("hi") end main
+"""),
+        ("text-boundary", r"""public main: () -> (code: i32) =
+    x: utf16 = "a😀z"
+    y: utf16 = x[1..1]
+    i32(lenof y)
+end main
+"""),
+        ("text-unchecked", r"""public main: () -> (code: i32) =
+    x: utf8 = "a😀z"
+    unchecked begin
+        y: utf8 = x[1..<5]
+        code = i32(lenof y)
+    end unchecked
+end main
+"""),
+        ("text-index", r"""public main: () -> (code: i32) =
+    x: utf8 = "a😀z"
+    i32(x[1])
+end main
+"""),
+        ("text-project", r"""public main: () -> (code: i32) =
+    x: utf8 = "Hi"
+    y: []u8 = []u8(x)
+    i32(lenof y)
+end main
+"""),
+        ("loop-array-index", r"""public main: () -> (code: i32) =
+    mut a: [2]i32 = [1, 2]
+    for x, i in a do
+        inc x
+        x += i32(i)
+        continue when x == 2
+        break
+    end for
+    a[1]
+end main
+"""),
+        ("loop-slice", r"""bump: (s: []mut i32) -> none =
+    for x in s do
+        x = x + 3
+    end for
+end bump
+public main: () -> (code: i32) =
+    mut a: [2]i32 = [1, 2]
+    bump(a[0..<2])
+    code = 0
+    for v, j in a[1..<2] do
+        code = v + i32(j)
+    end for
+    for v in a[2..<2] do
+        code = v
+        break
+    end for
+end main
+"""),
+        ("loop-label", r"""clean: () -> none = end clean
+public main: () -> (code: i32) =
+    a: [2]i32 = [1, 2]
+    b: [2]i32 = [3, 4]
+    code = 0
+    outer: for x in a do
+        defer clean()
+        for y in b do
+            continue outer when x == 1
+            code = x + y
+            break outer
+        end for
+    end outer
+end main
+"""),
+        ("loop-field", r"""pair: type = struct
+    x: i32
+    y: i32
+end pair
+public main: () -> (code: i32) =
+    mut a: [2]pair = zeroed
+    for p in a do
+        p.x = p.y
+        inc p.y
+    end for
+    a[0].y
+end main
+"""),
+        ("loop-range-index", r"""public main: () -> (code: i32) =
+    code = 0
+    for x, i in 2..4 do
+        code = code + x + i32(i)
+        continue
+    end for
+end main
+"""),
+        ("loop-nested", r"""public main: () -> (code: i32) =
+    mut a: [2][2]i32 = zeroed
+    for row in a do
+        for x in row do
+            inc x
+        end for
+    end for
+    a[0][1]
+end main
+"""),
+        ("loop-inout", r"""bump: (inout v: i32) -> none = inc v end bump
+public main: () -> (code: i32) =
+mut a: [2]i32 = [1, 2]
+for x in a do bump(x) end for
+a[0]
+end main
+"""),
+        ("multi", r"""f: () -> (a: i32, b: i32) = a = 1
+b = a + 1 end f
+public main: () -> (code: i32) = (a,b) := f()
+a+b end main
+"""),
+        ("unpack", r"""box: type = struct x: i32 y: i32 end box
+f: () -> (r: i32) =
+    b: box = box(x: 1, y: 2)
+    (x, y) := b
+    r = x + y
+end f
+"""),
+        ("layout", r"""box: type = struct x: u8 y: usize end box
+public main: () -> (code: i32) = i32(sizeof box + alignof box + offsetof box.y) end main
+"""),
+        ("datum", r"""a: [2]i32 = [1,2]
+public main: () -> (code: i32) = a[1] end main
+"""),
+        ("range", r"""public main: () -> (code: i32) = mut a: i32 = 0
+for i in 1..4 do a += i end for
+for i in 0..<4 do continue when i == 2
+a += i end for
+a end main
+"""),
+        ("array-call", r"""public main: () -> (code: i32) = x: [2]i32 = f()
+x[1] end main
+f: () -> (a: [2]i32) = [1,2] end f
+"""),
+        ("inout", r"""public main: () -> (code: i32) = mut x: i32 = 1
+bump(x)
+x end main
+bump: (inout x: i32) -> none = inc x end bump
+"""),
+        ("by-value", r"""public main: () -> (code: i32) = a: [2]i32 = [1,2]
+sum(a, a[1]) end main
+sum: (x: [2]i32, k: i32) -> (r: i32) = x[0] + k end sum
+"""),
+        ("record-call", r"""pair: type = struct a: i32 b: i32 end pair
+f: (x: pair) -> (y: pair) = x end f
+public main: () -> (code: i32) = p: pair = (a: 1, b: 2)
+q: pair = f(p)
+q.a end main
+"""),
+        ("code-address", r"""handler: type = extern(c) (x: i32) -> (r: i32)
+public main: () -> (code: i32) =
+    unchecked begin
+        f: handler = handler(usize(1))
+        code = f(42)
+    end unchecked
+end main
+"""),
+        ("nested-layout", r"""inner: type = struct tag: u16 count: usize end inner
+outer: type = struct byte: u8 node: inner end outer
+public main: () -> (code: i32) = i32(sizeof outer + alignof inner + offsetof outer.node.count) end main
+"""),
+        ("array-layout", r"""public main: () -> (code: i32) = i32(sizeof [4]usize + alignof [2]u64) end main
+"""),
+        ("static-record", r"""box: type = struct x: i32 y: i32 end box
+p: box = box(y: 2, x: -1)
+public main: () -> (code: i32) = p.y end main
+"""),
+        ("static-repeat", r"""a: [4]i32 = [4 of 3]
+public main: () -> (code: i32) = a[2] end main
+"""),
+    ]:
+        yield name, source, name == "ops-code-guard"
+
+
+# Both widths accept assembly with a register class. Only one accepts
+# the named x86 registers and the requested atomic and floating features.
+HOST_ONLY = {"targets-registers", "targets-atomic", "targets-float", "ops-sqrt"}
+
+
+def compare(reference, programs, output, host, frame, run):
+    groups = list(cases())
+    if len({name for name, *_ in groups}) != len(groups):
+        raise ValueError("duplicate lowering case")
+
+    def check(request):
+        name, source, negative, width, tag = request
+        key = f"lowering-{name}-{width}"
+        data = tag.to_bytes(2, "big") + frame(host(source))
+        (output / f"{key}.in").write_bytes(data)
+        ada = run([reference], output / f"{key}.ada", data)
+        status, records = ada.split(b"\n", 1)
+        refused = int(status) != 0
+        if not records or refused != (negative or (width == 32 and name in HOST_ONLY)):
+            raise ValueError(f"{key}: unexpected Ada response")
+        expected = ada if refused else ada + records
+        for label, command in programs.items():
+            path = output / f"{key}.{label}"
+            actual = run(command, path, data)
+            if actual != expected:
+                line = next((i for i, (a, b) in enumerate(
+                    zip(actual.splitlines(), expected.splitlines()), 1) if a != b),
+                    1 + min(actual.count(b"\n"), expected.count(b"\n")))
+                raise ValueError(f"{path} differs from {key}.ada at line {line}")
+        return refused, ada
+
+    # Every request has its own files. Consume results in source order.
+    requests = [(name, source, negative, width, tag)
+                for name, source, negative in groups
+                for width, tag in ((64, 65520), (32, 65519))]
+    digest = hashlib.sha256()
+    refusals = differences = 0
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for i, (refused, ada) in enumerate(pool.map(check, requests)):
+            digest.update(ada)
+            refusals += refused
+            if i % 2:
+                differences += previous != ada
+            else:
+                previous = ada
+    print("lowering", len(groups), "groups", len(requests) - refusals, "units",
+          refusals, "refusals", differences, "target differences",
+          digest.hexdigest(), flush=True)

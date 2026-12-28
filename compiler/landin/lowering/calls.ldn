@@ -122,9 +122,23 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
                     args[index] = try sh_emit(b, arg, 6, 16, p, 0, shape, [])
                 end if
             elsif sh_stored(held) then
-                p: sh_place = try sh_reach(b, arg, scope)
-                return when current(b) == 0
-                args[index] = try sh_emit(b, arg, 5, 16, p, 0, shape, [])
+                form: usize = w.store.items[arg - 1].kind
+                if form == syntax.k_zeroed_literal and w.store.items[routine_key - 1].c_abi == 0 then
+                    modes[index] = 2
+                else
+                    mut p: sh_place = zeroed
+                    if w.rows[arg].lent <> 0 then
+                        fail unsupported when formal == 0
+                        p = try lend(b, arg, scope, w.rows[formal].identity, shape)
+                    elsif held == checking.slice or held == checking.erased_type or (sh_named(w, arg) and writes_after(w, key, i)) then
+                        p = try sh_temp(b, arg, shape)
+                        try sh_into(b, arg, scope, shape, p)
+                    else
+                        p = try sh_reach(b, arg, scope)
+                    end if
+                    return when current(b) == 0
+                    args[index] = try sh_emit(b, arg, 5, 16, p, 0, shape, [])
+                end if
             else
                 args[index] = try expression(b, arg, scope)
                 return when current(b) == 0
@@ -132,7 +146,7 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
                     args[index] = try ops_promote(b, arg, args[index])
                 end if
             end if
-            if written < count then
+            if written < count and modes[index] == 0 then
                 carrier: usize = b.code.values[b.code.items[b.id - 1].value_base + args[index] - 1].kind
                 if sh_stored(held) or (formal <> 0 and w.store.items[formal - 1].convention == 1) then
                     saved_place: sh_place = try sh_capture(b, arg, shape, args[index])
@@ -147,8 +161,15 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
     end while
     i = base + offset
     while i < past do
-        if modes[i] <> 0 then
+        if modes[i] == 1 then
             args[i] = try reload(b, key, args[i])
+        end if
+        inc i
+    end while
+    i = base + offset
+    while i < past do
+        if modes[i] == 2 then
+            args[i] = try put(b, actuals[i], number, 16, 0, [])
         end if
         inc i
     end while
@@ -173,3 +194,56 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
     made: usize = try emit(b, site(w, key), op, kind, u128(payload), pair.failure, args[0..<past])
     value = try after_call(b, key, scope, made, pair, diverges, into.root)
 end invoke
+
+--  A discarded result still owns the hidden destination of the call.
+drop_value: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
+    kind: usize = type_at(b.w, key)
+    if sh_wide(kind) then
+        try wide_discard(b, key, scope)
+    elsif sh_stored(kind) then
+        _ = try sh_reach(b, key, scope)
+    else
+        _ = try expression(b, key, scope)
+    end if
+end drop_value
+
+may_write: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = false
+    return when key == 0
+    n: syntax.node = checking.node(w, key)
+    k: usize = n.kind
+    if k == syntax.k_call then
+        head_key: usize = checking.child(w, key, 1)
+        yes = w.store.items[head_key - 1].kind <> syntax.k_type_name or type_at(w, key) > 20
+    else
+        yes = not ((k >= syntax.k_name_reference and k <= syntax.k_offset_of) or (k >= syntax.k_negation and k <= syntax.k_call_argument) or (k >= syntax.k_type_name and k <= syntax.k_function_type))
+    end if
+    return when yes
+    mut i: usize = 1
+    while i <= n.slots do
+        yes = may_write(w, checking.child(w, key, i))
+        return when yes
+        inc i
+    end while
+end may_write
+
+writes_after: (w: checking.table, key: usize, position: usize) -> (yes: bool) =
+    yes = false
+    mut i: usize = position + 1
+    while i <= w.store.items[key - 1].slots do
+        yes = may_write(w, checking.child(w, key, i))
+        return when yes
+        inc i
+    end while
+end writes_after
+
+lend: (b: builder, key: usize, scope: usize, id: usize, source: usize) -> (into: sh_place) ! syntax.no_room | unsupported =
+    fail unsupported when b.w.rows[id].kind <> checking.slice or b.w.rows[source].kind <> checking.fixed_array
+    into = try sh_temp(b, key, id)
+    p: sh_place = try sh_reach(b, key, scope)
+    return when current(b) == 0
+    address: usize = try sh_emit(b, key, 5, 16, p, 0, source, [])
+    try sh_store(b, key, try sh_child(b, into, 1, false), address, 0)
+    count: usize = try emit(b, site(b.w, key), number, 16, u128(b.w.rows[source].length), 0, [])
+    try sh_store(b, key, try sh_child(b, into, 2, false), count, 0)
+end lend

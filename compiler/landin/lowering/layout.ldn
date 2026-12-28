@@ -76,7 +76,16 @@ end image_leaf
 static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
     return when init == 0
-    n: syntax.node = checking.node(w, init)
+    mut source: usize = init
+    mut depth: usize = 0
+    while sh_named(w, source) do
+        decl: usize = w.meanings[source - 1].bound
+        fail unsupported when decl == 0 or depth >= lenof w.declarations
+        source = checking.child(w, checking.declared(w, decl), 2)
+        return when source == 0
+        inc depth
+    end while
+    n: syntax.node = checking.node(w, source)
     return when n.kind == syntax.k_zeroed_literal or n.kind == syntax.k_uninit_literal
     mut row: item = b.code.items[b.id - 1]
     row.image = b.code.used[image_end]
@@ -85,7 +94,7 @@ static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
     if row.kind == checking.fixed_array then
         mut i: usize = 1
         if n.kind == syntax.k_array_repetition then
-            try image_leaf(b, checking.child(w, init, 2), body)
+            try image_leaf(b, checking.child(w, source, 2), body)
             row.repeated = 1
             i = 3
         elsif n.kind == syntax.k_mixed_array_repetition then
@@ -94,11 +103,11 @@ static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
             fail unsupported when n.kind <> syntax.k_array_literal
         end if
         while i <= n.slots do
-            try image_leaf(b, checking.child(w, init, i), body)
+            try image_leaf(b, checking.child(w, source, i), body)
             inc i
         end while
     else
-        fail unsupported when not sh_constructor(w, init)
+        fail unsupported when not sh_constructor(w, source)
         mut j: usize = 1
         while j <= w.store.items[body - 1].slots do
             name: usize = w.store.items[checking.child(w, body, j) - 1].name
@@ -106,10 +115,10 @@ static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
             mut part: usize = 0
             if n.kind == syntax.k_struct_literal then
                 i = 3
-                part = checking.child(w, init, 1)
+                part = checking.child(w, source, 1)
             end if
             while i <= n.slots do
-                label: usize = checking.child(w, init, i)
+                label: usize = checking.child(w, source, i)
                 if w.store.items[label - 1].name == name then
                     part = checking.child(w, label, 1)
                     break
@@ -121,5 +130,10 @@ static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
         end while
     end if
     row.image_count = b.code.used[image_end] - row.image
+    if row.repeated <> 0 and row.image_count == 1 and b.code.images[row.image].magnitude == 0 then
+        row.image_count = 0
+        row.repeated = 0
+        b.code.used[image_end] = row.image
+    end if
     b.code.items[b.id - 1] = row
 end static_image

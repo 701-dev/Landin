@@ -689,7 +689,7 @@ procedure Reference is
                      for K in 1 .. Natural (U.Image_Length (Id)) loop
                         if U.Result_Of (Id) in T.Fixed_Array then
                            Fold (U.Nth_Image (Id, I.Part_Position (K)));
-                        else
+                        elsif K <= U.Field_Count (Id) then
                            Fold (U.Nth_Field_Image (Id, K));
                         end if;
                      end loop;

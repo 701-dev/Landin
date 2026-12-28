@@ -303,7 +303,7 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
     end while
 end applied_type
 
-field_type: (w: table, base: usize, field: usize) -> (id: usize) =
+public field_type: (w: table, base: usize, field: usize) -> (id: usize) =
     id = w.rows[field].identity
     r: row = w.rows[base]
     return when r.fields == 0 or field == 0

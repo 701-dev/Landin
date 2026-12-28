@@ -60,11 +60,7 @@ statement: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
         try assign(b, key, scope)
     elsif k == syntax.k_discard then
         discarded: usize = checking.child(b.w, key, 1)
-        if sh_wide(type_at(b.w, discarded)) then
-            try wide_discard(b, discarded, scope)
-        else
-            _ = try expression(b, discarded, scope)
-        end if
+        try drop_value(b, discarded, scope)
     elsif k == syntax.k_defer_statement or k == syntax.k_undo_statement then
         try register_cleanup(b, key, scope)
     elsif k == syntax.k_match_statement then

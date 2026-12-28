@@ -222,9 +222,26 @@ result_type: (w: table, key: usize, env: instance) -> (id: usize) ! syntax.no_ro
         r.diverges = 1
         w.rows[key] = r
         id = 0
-    else
-        fail unsupported when w.store.items[results - 1].slots <> 1
+    elsif w.store.items[results - 1].slots == 1 then
         id = try substitute(w, env, child(w, child(w, results, 1), 1))
+    else
+        --  Retain every substituted named result outside the temporary
+        --  formal view. The caller can select fields after restoration.
+        mut shape: row = zeroed
+        shape.kind = nominal
+        shape.owner = env.routine
+        shape.element = results
+        shape.members = w.store.items[results - 1].slots
+        shape.fields = try reserve(w, shape.members)
+        mut i: usize = 1
+        while i <= shape.members do
+            mut c: cell = zeroed
+            c.formal = child(w, results, i)
+            c.id = try stable(w, try substitute(w, env, child(w, c.formal, 1)))
+            w.cells[shape.fields + i - 1] = c
+            inc i
+        end while
+        id = try persist(w, shape)
     end if
 end result_type
 

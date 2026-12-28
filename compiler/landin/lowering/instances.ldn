@@ -62,7 +62,7 @@ inst_begin: (w: checking.table, t: table, job: usize) -> none ! unsupported =
     end if
 end inst_begin
 
-inst_end: (w: checking.table, t: table) -> none =
+public inst_end: (w: checking.table, t: table) -> none =
     if t.used[inst_active] <> 0 then
         inst_swap(w, t.used[inst_active])
         t.used[inst_active] = 0
@@ -777,3 +777,9 @@ public inst_view_key: (w: checking.table, t: table, job: usize, key: usize) -> (
         pos = task.saved + key - task.first
     end if
 end inst_view_key
+
+--  Read a filled unit with the type bindings of its instantiation.
+public item_view: (w: checking.table, t: table, job: usize) -> (ok: usize) ! unsupported =
+    try inst_begin(w, t, job)
+    ok = 1
+end item_view

@@ -520,5 +520,6 @@ end evaluate_part
 --  Only the checker knows the signed magnitude of a static expression.
 --  A missing fold cannot stand for an all-zero image.
 public image_value: (w: table, key: usize, kind: usize) -> (v: value) =
-    v = evaluate(w, key, kind) else zeroed
+    empty_value: value = zeroed
+    v = evaluate(w, key, kind) else empty_value
 end image_value

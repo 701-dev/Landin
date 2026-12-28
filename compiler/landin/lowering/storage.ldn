@@ -385,7 +385,7 @@ sh_read: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no_ro
         p = try sh_reach(b, key, scope)
         return when current(b) == 0
         p = try sh_addressed(b, key, p, id)
-    elsif sh_indexed(w, key, false) then
+    elsif sh_indexed(w, key, false) or (w.store.items[key - 1].kind == syntax.k_element_index and sh_alias(b, checking.child(w, key, 1))) then
         p = try sh_reach(b, checking.child(w, key, 1), scope)
         return when current(b) == 0
         index = try expression(b, checking.child(w, key, 2), scope)
@@ -851,7 +851,7 @@ sh_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> n
         source: sh_place = try sh_reach(b, key, scope)
         return when current(b) == 0
         try sh_copy(b, key, source, into, id)
-    elsif kind == checking.slice or k == syntax.k_if_statement or k == syntax.k_bare_block or k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression then
+    elsif kind == checking.slice or k == syntax.k_any_construction or k == syntax.k_if_statement or k == syntax.k_bare_block or k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression then
         temp: sh_place = try sh_temp(b, key, id)
         try sh_into(b, key, scope, id, temp)
         return when current(b) == 0
@@ -936,6 +936,18 @@ sh_exposed: (w: checking.table, decl: usize) -> (yes: bool) =
             break
         elsif n.kind == syntax.k_address_of or n.kind == syntax.k_any_construction or n.kind == syntax.k_inclusive_slice or n.kind == syntax.k_half_open_slice then
             return when sh_decl(w, checking.child(w, i, 1)) == decl
+        elsif n.kind == syntax.k_call or n.kind == syntax.k_labeled_application then
+            mut j: usize = 2
+            while j <= n.slots do
+                mut arg: usize = checking.child(w, i, j)
+                if w.store.items[arg - 1].kind == syntax.k_call_argument then
+                    arg = checking.child(w, arg, 1)
+                end if
+                if arg <> 0 and sh_decl(w, arg) == decl and keeps_view(w, i, arg, j - 1) then
+                    return
+                end if
+                inc j
+            end while
         end if
         inc i
     end while
@@ -961,7 +973,7 @@ sh_conflict: (w: checking.table, key: usize, decl: usize, shared: bool, unknown:
             kind: usize = type_at(w, key)
             if unknown and other <> 0 and (kind == checking.nominal or kind == checking.fixed_array) then
                 root: usize = w.store.items[checking.declared(w, other) - 1].kind
-                yes = root <> syntax.k_parameter and sh_exposed(w, other)
+                yes = w.declarations[other - 1].sort == 4 or (root <> syntax.k_parameter and sh_exposed(w, other))
                 return when yes
             end if
         end if
@@ -1098,3 +1110,25 @@ sh_guard: (b: builder, id: usize) -> none ! unsupported =
         end while
     end if
 end sh_guard
+
+sh_alias: (b: builder, key: usize) -> (yes: bool) =
+    decl: usize = sh_decl(b.w, key)
+    yes = decl <> 0 and b.code.aliases[decl - 1] <> 0
+end sh_alias
+
+keeps_view: (w: checking.table, key: usize, arg: usize, position: usize) -> (yes: bool) =
+    target: usize = w.rows[key].destination
+    yes = target == 0
+    return when yes
+    yes = false
+    return when w.declarations[target - 1].sort == 2
+    routine_key: usize = checking.declared(w, target)
+    formal: usize = checking.runtime_part(w, routine_key, position)
+    if formal == 0 then
+        yes = true
+        return
+    end if
+    param: syntax.node = checking.node(w, formal)
+    kind: usize = type_at(w, key)
+    yes = (param.convention <> 0 or w.rows[arg].lent <> 0) and (kind == checking.pointer or kind >= checking.nominal or kind == checking.slice or param.escapes <> 0)
+end keeps_view
