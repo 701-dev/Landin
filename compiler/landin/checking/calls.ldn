@@ -157,7 +157,10 @@ array_value: (w: table, key: usize, want: usize, owner: usize, parameter: bool) 
     id = key
 end array_value
 
-arguments: (w: table, key: usize, target: usize) -> none ! syntax.no_room | unsupported =
+arguments: (w: table, key: usize, target: usize) -> (matched: bool) ! syntax.no_room | unsupported =
+    --  Without a parameter for each argument the call cannot
+    --  supply its result type to a surrounding expression.
+    matched = false
     routine: usize = signature_node(w, target)
     signature: syntax.node = node(w, routine)
     first: usize = first_parameter(signature)
@@ -186,6 +189,7 @@ arguments: (w: table, key: usize, target: usize) -> none ! syntax.no_room | unsu
         end if
         inc i
     end while
+    matched = not unknown
     return when not labeled or unknown
     i = first
     while i <= signature.slots do
@@ -195,6 +199,7 @@ arguments: (w: table, key: usize, target: usize) -> none ! syntax.no_room | unsu
             arg: usize = child(w, key, j)
             if w.meanings[arg - 1].position == i + 1 - first then
                 if seen <> 0 then
+                    matched = false
                     try report(w, 327, arg, seen, true, false)
                 else
                     seen = arg
@@ -203,6 +208,7 @@ arguments: (w: table, key: usize, target: usize) -> none ! syntax.no_room | unsu
             inc j
         end while
         if seen == 0 then
+            matched = false
             try report(w, 327, key, child(w, routine, i), false, false)
         end if
         inc i
@@ -268,7 +274,7 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         return
     end if
     if kind == callable then
-        try arguments(w, key, target)
+        matched: bool = try arguments(w, key, target)
         if w.store.items[signature_node(w, target) - 1].kind == syntax.k_function_declaration then
             mut env: instance = zeroed
             env.routine = target
@@ -277,6 +283,8 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         else
             try indirect_call(w, key, target)
         end if
+        --  Error propagation still depends on the called signature.
+        return when not matched
         results: usize = child(w, signature_node(w, target), 1)
         if results == 0 then
             id = scalar_type(w, key, 3)
@@ -318,7 +326,7 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
             context = target
         end if
     end if
-    if w.rows[arg].diverges <> 0 then
+    if w.rows[arg].diverges <> 0 or w.rows[w.rows[arg].typed].kind == 3 then
         try report(w, 301, arg, callee, false, false)
         return
     end if

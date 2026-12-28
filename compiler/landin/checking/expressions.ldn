@@ -63,7 +63,7 @@ binding_type: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
     w.rows[key] = r
     init: usize = child(w, key, 2)
     id = try expression(w, init, 0, key)
-    if w.rows[init].diverges <> 0 then
+    if w.rows[init].diverges <> 0 or w.rows[w.rows[init].typed].kind == 3 then
         --  Uses of the inferred binding also lack a value.
         r.kind = 3
         id = key
@@ -91,6 +91,16 @@ hint: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
                 id = other
             end if
         end if
+    elsif k == syntax.k_if_statement or k == syntax.k_match_statement then
+        --  A first arm that needs a context cannot give one to
+        --  its siblings. Leave them until the operator is typed.
+        return when w.store.items[key - 1].slots < 2
+        body: usize = child(w, child(w, key, 2), 2)
+        tail: usize = child(w, body, 1)
+        if tail <> 0 then
+            return when literal(w, tail) or w.store.items[tail - 1].kind == syntax.k_float_literal
+        end if
+        id = try expression(w, key, 0, key)
     elsif k <> syntax.k_integer_literal and k <> syntax.k_float_literal and k <> syntax.k_struct_literal and k <> syntax.k_array_literal and k <> syntax.k_zeroed_literal then
         id = try expression(w, key, 0, 0)
     end if
@@ -169,6 +179,20 @@ lifted: (w: table, key: usize, a: usize, b: usize) -> (id: usize) ! syntax.no_ro
     id = shape
 end lifted
 
+--  After hint, an unvisited control still needs a representation
+--  from its operator. Do not default its literals on a failed path.
+pending_control: (w: table, key: usize) -> (pending: bool) =
+    k: usize = w.store.items[key - 1].kind
+    pending = false
+    if k == syntax.k_if_statement or k == syntax.k_match_statement then
+        pending = w.rows[key].visited == 0
+    elsif k == syntax.k_negation or k == syntax.k_complement then
+        pending = pending_control(w, child(w, key, 1))
+    elsif k >= syntax.k_multiply and k < syntax.k_equal_to then
+        pending = pending_control(w, child(w, key, 1)) or pending_control(w, child(w, key, 2))
+    end if
+end pending_control
+
 binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
     left: usize = child(w, key, 1)
     right: usize = child(w, key, 2)
@@ -200,8 +224,9 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             if no_left then
                 other = right
             end if
+            return when w.rows[other].visited <> 0 and w.rows[other].typed == 0 and w.rows[other].diverges == 0
             kind: usize = w.store.items[other - 1].kind
-            if kind >= syntax.k_negation and kind <= syntax.k_logical_or then
+            if kind >= syntax.k_negation and kind <= syntax.k_logical_or and not pending_control(w, other) then
                 return when try expression(w, other, 0, key) == 0
             end if
             try report(w, 301, key, key, true, false)

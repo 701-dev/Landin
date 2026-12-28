@@ -760,6 +760,102 @@ die: (v: bool) -> noreturn = compiler.unreachable() end die
 f: (c: bool) -> (r: i32) =
     r = -die(c)
 end f""",
+        "operand-arity": """
+die: (v: bool) -> noreturn = compiler.unreachable() end die
+two: (a: i32, b: i32) -> (r: i32) = r = a + b end two
+f: (c: bool) -> (r: i32) =
+    r = die(c) + two(1)
+end f""",
+        "operand-void-use": """
+nothing: (v: bool) -> none = _ = v end nothing
+f: (c: bool) -> (r: i32) =
+    x := nothing(c)
+    _ = x
+    r = 1
+end f""",
+        "operand-arity-first": """
+die: (v: bool) -> noreturn = compiler.unreachable() end die
+two: (a: i32, b: i32) -> (r: i32) = r = a + b end two
+f: (c: bool) -> (r: i32) =
+    r = two(1) + die(c)
+end f""",
+        "operand-generic-arity": """
+die: (t: type, v: t) -> noreturn = compiler.unreachable() end die
+two: (a: i32, b: i32) -> (r: i32) = r = a + b end two
+f: (c: bool) -> (r: i32) =
+    r = die(c) + two(1)
+end f""",
+        "operand-typed-argument": """
+die: (v: bool) -> noreturn = compiler.unreachable() end die
+two: (a: i32, b: i32) -> (r: i32) = r = a + b end two
+f: (c: bool) -> (r: i32) =
+    r = die(c) + two(c, 1)
+end f""",
+        "operand-bad-index": """
+die: (v: bool) -> noreturn = compiler.unreachable() end die
+f: (c: bool, a: []i32) -> (r: i32) =
+    r = die(c) + a[c]
+end f""",
+        "operand-deferred-control": """
+die: (v: bool) -> noreturn = compiler.unreachable() end die
+f: (c: bool) -> (r: i32) =
+    r = die(c) + (if c then 1 else c end if)
+end f""",
+        "operand-void-arity": """
+nothing: (v: bool) -> none = _ = v end nothing
+two: (a: i32, b: i32) -> (r: i32) = r = a + b end two
+f: (c: bool) -> (r: i32) =
+    r = nothing(c) + two(1)
+end f""",
+        "operand-valid-call": """
+die: (v: bool) -> noreturn = compiler.unreachable() end die
+two: (a: i32, b: i32) -> (r: i32) = r = a + b end two
+f: (c: bool) -> (r: i32) =
+    r = die(c) + two(1, 2)
+end f""",
+        "operand-try-arity": """
+bad: atom
+die: (v: bool) -> noreturn ! bad = fail bad end die
+two: (a: i32, b: i32) -> (r: i32) = r = a + b end two
+f: (c: bool) -> (r: i32) ! bad =
+    r = try die(c) + two(1)
+end f""",
+        "operand-arity-comparison": """
+die: (v: bool) -> noreturn = compiler.unreachable() end die
+two: (a: i32, b: i32) -> (r: i32) = r = a + b end two
+f: (c: bool) -> (r: i32) =
+    b: bool = die(c) == two(1)
+    r = 1
+    _ = b
+end f""",
+        "operand-void-inference": """
+nothing: (v: bool) -> none = _ = v end nothing
+f: (c: bool) -> (r: i32) =
+    x := nothing(c)
+    r = x + 1
+end f""",
+        "operand-void-conversion": """
+nothing: (v: bool) -> none = _ = v end nothing
+f: (c: bool) -> (r: i32) =
+    x: i32 = i32(nothing(c))
+    r = x
+end f""",
+        "operand-contextual-control": """
+f: (c: bool) -> (r: i32) =
+    r = 1 + (if c then 1 else c end if)
+end f""",
+        "operand-failing-arity": """
+bad: atom
+die: (v: bool) -> noreturn = compiler.unreachable() end die
+two: (a: i32, b: i32) -> (r: i32) ! bad = r = a + b end two
+f: (c: bool) -> (r: i32) =
+    r = die(c) + two(a: 1)
+end f""",
+        "operand-nested-control": """
+die: (v: bool) -> noreturn = compiler.unreachable() end die
+f: (c: bool) -> (r: i32) =
+    r = (if c then 1 else c end if) * 1 + die(c)
+end f""",
         "noreturn-literal": """
 g: () -> noreturn = 5 end g""",
         "void-tail-arms": """
