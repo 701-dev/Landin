@@ -908,6 +908,13 @@ package body Landin.Stages.Folding is
                         Known := True;
                      end if;
                   end;
+               elsif Checked_Image and then
+                 Landin.Checking.Type_Of (Types.all, Of_Tree, Asked)
+                   = Ty.Fixed_Array
+               then
+                  Value.Absolute := Pattern
+                    (Landin.Checking.Array_Length (Types.all, Of_Tree, Asked));
+                  Known := True;
                end if;
             end;
 
