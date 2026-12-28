@@ -12,6 +12,7 @@ import instance_cases
 import flow_cases
 import scalar_cases
 import lowering_cases
+import liveness_cases
 import type_cases
 import vocabulary
 
@@ -1370,6 +1371,8 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
     try:
         if liveness_only or not (resolution_only or projects_only or types_only or
                                  expressions_only or instances_only or flow_only or scalar_only or lowering_only):
+            for arch in ("x86_64", "arm64"):
+                liveness_cases.controls(output / f"{arch}.py")
             lowering_cases.compare(reference, semantic, output, host, frame, run, analysis=True)
         if liveness_only:
             return
