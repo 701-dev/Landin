@@ -285,7 +285,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         bound: usize = w.meanings[key - 1].bound
         if bound == 0 then
             r = try builtin(w, key)
-        elsif k == syntax.k_type_reference and w.declarations[bound - 1].sort == 4 then
+        elsif k == syntax.k_type_reference and (w.declarations[bound - 1].sort == 4 or w.declarations[bound - 1].sort == 0) then
             try report(w, 338, key, declared(w, bound), false, false)
             id = 0
         else

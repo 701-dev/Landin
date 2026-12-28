@@ -23,7 +23,13 @@ def count_cases():
         bindings = "j := x\nx: t = zeroed"
         yield "count-cycle-" + name, f"{declaration}\n{bindings}\n"
         yield "count-back-" + name, f"{bindings}\n{declaration}\n"
+    yield "count-whole-sum", "j: usize = x + 1\nx: [2]u8 = zeroed\ny: [j]u8 = zeroed\n"
     yield "count-whole-array", "j: usize = x\nx: [2]u8 = zeroed\ny: [j]u8 = zeroed\n"
+
+    record = "s: type = struct a: [2]u8 end s\nv: s = zeroed\n"
+    yield "count-field-copy", record + "j := v.a\ny: [j]u8 = zeroed\n"
+    yield "count-field-scalar", record + "j: usize = v.a\ny: [j]u8 = zeroed\n"
+    yield "count-field-direct", record + "y: [v.a]u8 = zeroed\n"
 
     for name, prefix, local in (
         ("module", "j := 2\n", ""), ("inferred", "", "j := 2"),
@@ -622,6 +628,9 @@ end r
     for name, source in count_cases():
         yield name, group(source)
     yield "local-inferred-divisor", group("f: () -> none = x := 1 / 0 end f")
+    yield "result-distinct-cycle", group("f: () -> (r: t) = end f\nt: type = distinct t")
+    yield "local-measured-divisor", group("f: () -> none = x := sizeof [1 / 0]u8 end f")
+    yield "routine-as-type", group("f: () -> none = end f\nj: f = 2")
     yield "local-written-divisor", group("f: () -> none = mut x: u8 = 1 / 0 end f")
     yield "result-and-body", group("f: () -> (r: [1 / 0]u8) = x := 1 / 0 end f")
 

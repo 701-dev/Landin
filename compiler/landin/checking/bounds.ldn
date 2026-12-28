@@ -26,6 +26,12 @@ fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> 
     w.rows[via] = context
 end fixed_bound
 
+--  A failed distinct base has no type. A record retains its
+--  identity even when a field prevented placement.
+failed_distinct: (w: table, t: row) -> (failed_base: bool) =
+    failed_base = t.kind == nominal and t.progress == 3 and w.store.items[t.element - 1].kind == syntax.k_distinct_body
+end failed_distinct
+
 --  Only a named type can supply an integer. Demanding the
 --  binding's entire layout here could re-enter this count through
 --  an array or a pointer to one. Named types still have their own
@@ -84,11 +90,7 @@ count_part: (w: table, key: usize, via: usize, written: usize, body: usize) -> (
             request.recursive = 1
             w.rows[key] = request
         end if
-        --  A failed distinct base has no type for the measurement.
-        --  A second record still has an identity, even when one of
-        --  its own fields failed. Test this operand independently.
-        distinct_failed: bool = t.kind == nominal and t.progress == 3 and w.store.items[t.element - 1].kind == syntax.k_distinct_body
-        return when via == 0 and (id == 0 or t.progress == 1 or distinct_failed or (t.kind == fixed_array and t.progress == 3))
+        return when via == 0 and (id == 0 or t.progress == 1 or failed_distinct(w, t) or (t.kind == fixed_array and t.progress == 3))
         if t.kind >= 6 and t.kind <= 20 then
             v = positive(integer, u128(t.size))
             if k == syntax.k_align_of then
@@ -98,6 +100,16 @@ count_part: (w: table, key: usize, via: usize, written: usize, body: usize) -> (
         end if
     elsif k == syntax.k_name_reference or k == syntax.k_member_selection then
         index: usize = w.meanings[key - 1].bound
+        if index == 0 and k == syntax.k_member_selection then
+            --  A field copy can have a valid module image without
+            --  supplying a fixed count. Imports have a bound name.
+            if via == 0 then
+                try report(w, 305, key, 0, false, false)
+            else
+                v.kind = not_fixed
+            end if
+            return
+        end if
         fail unsupported when index == 0
         binding: usize = declared(w, index)
         part: syntax.node = node(w, binding)

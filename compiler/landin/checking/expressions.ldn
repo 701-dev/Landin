@@ -122,6 +122,12 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             try report(w, 301, key, key, true, false)
             return
         end if
+        --  Arithmetic on a whole array cannot initialize a scalar.
+        --  The mismatch is with the result, not the operator.
+        if not comparison and w.rows[context].kind == fixed_array and w.rows[want].kind >= 6 and w.rows[want].kind <= 20 then
+            try report(w, 301, key, owner, false, false)
+            return
+        end if
         if site == key and not comparison and w.rows[context].kind >= 20 and (w.rows[context].kind <> nominal or not literal(w, right)) then
             try report(w, 301, key, key, true, false)
             return
@@ -189,7 +195,9 @@ expression: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
         try report(w, 331, key, owner, false, false)
         id = 0
     elsif not agrees(w, id, want) then
-        if w.rows[id].kind == fixed_array and w.rows[want].kind <> fixed_array and w.store.items[key - 1].kind == syntax.k_name_reference then
+        if w.rows[id].kind == fixed_array and w.rows[want].kind <> fixed_array and w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0 then
+            try report(w, 334, key, child(w, key, 1), false, false)
+        elsif w.rows[id].kind == fixed_array and w.rows[want].kind <> fixed_array and w.store.items[key - 1].kind == syntax.k_name_reference then
             try report(w, 334, key, declared(w, w.meanings[key - 1].bound), false, false)
         elsif w.rows[want].kind == nominal and w.store.items[key - 1].kind == syntax.k_call and w.rows[id].kind <> nominal and w.store.items[owner - 1].kind == syntax.k_binding then
             try report(w, 304, owner, 0, false, false)
@@ -266,6 +274,11 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
                 try report(w, 308, key, 0, true, false)
             else
                 id = w.rows[field].identity
+                --  A scalar module image cannot read a field at run time.
+                if w.rows[key].initializer <> 0 and ((kind >= 6 and kind <= 20) or (kind == 0 and w.rows[id].kind >= 6 and w.rows[id].kind <= 20)) then
+                    try report(w, 305, key, 0, false, false)
+                    id = 0
+                end if
             end if
         elsif k == syntax.k_len_of then
             if w.rows[base].kind <> fixed_array and w.rows[base].kind <> slice then

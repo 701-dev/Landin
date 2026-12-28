@@ -51,25 +51,26 @@ roots: (w: table, owners: []modules.file) -> none =
     end while
 end roots
 
---  In a checked routine the operand walk also visits written types.
---  A literal zero divisor gets a report here as well as at layout.
---  Only the layout walk folds a computed divisor.
-local_operands: (w: table, key: usize) -> none ! syntax.no_room =
+--  Routine operand checks visit written types, including those
+--  under measurements. A literal zero divisor there gets a second
+--  report after layout. Only layout folds a computed divisor.
+type_operands: (w: table, key: usize, inside: bool) -> none ! syntax.no_room =
     return when key == 0
+    item: syntax.node = node(w, key)
+    measurement: bool = item.kind == syntax.k_size_of or item.kind == syntax.k_align_of
     mut i: usize = 1
-    while i <= w.store.items[key - 1].slots do
-        try local_operands(w, child(w, key, i))
+    while i <= item.slots do
+        try type_operands(w, child(w, key, i), inside or measurement or (item.kind == syntax.k_binding and i == 1))
         inc i
     end while
-    try literal_operand(w, key)
-end local_operands
+    if inside then
+        try literal_operand(w, key)
+    end if
+end type_operands
 
 check_binding: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     id: usize = try binding_type(w, key)
     init: usize = child(w, key, 2)
-    if w.declarations[w.meanings[key - 1].declared - 1].sort == 10 then
-        try local_operands(w, child(w, key, 1))
-    end if
     return when id == 0
     if init == 0 then
         if w.rows[id].kind == pointer and w.declarations[w.meanings[key - 1].declared - 1].sort == 4 then
@@ -256,13 +257,16 @@ routine_body: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     if tail <> 0 then
         try statement(w, tail)
     end if
+    try type_operands(w, body, false)
     results: usize = child(w, key, 1)
     return when results == 0
     mut i: usize = 1
     while i <= w.store.items[results - 1].slots do
         result: usize = child(w, results, i)
         --  A rejected result type has no storage to initialize.
-        if w.rows[result].identity <> 0 and try owes(w, body, result) then
+        id: usize = w.rows[result].identity
+        t: row = w.rows[id]
+        if id <> 0 and not failed_distinct(w, t) and try owes(w, body, result) then
             try report(w, 302, key, result, true, true)
         end if
         inc i
@@ -326,20 +330,19 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
     i = 1
     while i <= lenof w.declarations do
         key: usize = declared(w, i)
-        if w.rows[key].reached <> 0 then
-            sort: usize = w.declarations[i - 1].sort
-            if sort == 0 then
-                try routine_body(w, key)
-            elsif sort == 4 then
-                try check_binding(w, key)
-            end if
+        --  Reachability selects routine bodies. Every active module
+        --  binding still needs a checked initializer and a static image.
+        sort: usize = w.declarations[i - 1].sort
+        if sort == 4 then
+            try check_binding(w, key)
+        elsif sort == 0 and w.rows[key].reached <> 0 then
+            try routine_body(w, key)
         end if
         inc i
     end while
     try module_images(w)
 end program
 
---  Only a project request can leave a module value unreached.
 module_images: (w: table) -> none ! syntax.no_room | unsupported =
     mut i: usize = 1
     while i <= lenof w.declarations do
@@ -351,7 +354,7 @@ module_images: (w: table) -> none ! syntax.no_room | unsupported =
             --  untyped. The scalar walk still checks the other operand
             --  and records whether dependent images can be read.
             mut foldable: bool = false
-            if r.reached <> 0 and r.identity <> 0 and init <> 0 then
+            if r.identity <> 0 and init <> 0 then
                 if r.invalid == 0 then
                     foldable = try scalar_image(w, init)
                 else

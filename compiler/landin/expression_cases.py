@@ -194,3 +194,17 @@ n: usize = offsetof q.g
         yield "unreached-local-" + name, host(
             "import lib\npublic main: () -> (r: i32) = r = 2 end main\n",
             {"root/lib/util.ldn": f"public unused: () -> none = {binding} end unused\n"})
+
+    # An unused routine can be skipped. An unused module value cannot.
+    main = "public main: () -> (r: i32) = r = 2 end main\n"
+    for name, binding in (
+        ("valid", "j: u8 = 2"), ("wrong", "j: u8 = true"),
+        ("large", "j: u8 = 300"), ("inferred", "j := 1 / 0"),
+        ("computed", "j := 1 / (2 - 2)"), ("mutable", "mut j: u8 = true"),
+        ("public", "public j: u8 = true"), ("pointer", "j: ptr u8"),
+        ("bound", "j := 1 / 0\nx: [j]u8 = zeroed"),
+        ("shift", "j := 1 << -1\nx: [j]u8 = zeroed"),
+    ):
+        yield "unused-value-" + name, host(main + binding + "\n")
+        yield "unused-import-" + name, host(
+            "import lib\n" + main, {"root/lib/util.ldn": binding + "\n"})
