@@ -5439,8 +5439,11 @@ closed a generic caller before its recovery found another instance.
 The checker now reports L0329 before lowering and infers the
 recovered call’s errors. The comparison caught malformed families,
 missing binder constraints, provider conflicts, incorrect inherited
-slots and lost diagnostics. Mixed entry calls now keep their positional
-arguments. Only the semantic probes need a larger stack. SR-5020
+slots and lost diagnostics. Mixed entry calls keep their positional
+arguments. Slice loans stop at the parameter. Incomplete tables
+supply no direct entry. Diagnostics point to the mismatched provider
+parameter and combine identical reports across instances. Only the
+semantic probes need a larger stack. SR-5020
 records Ada’s acceptance of an undeclared family head.
 
 ### R37.26 — Flow, origins and escape checks

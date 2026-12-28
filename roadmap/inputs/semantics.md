@@ -613,13 +613,21 @@ use the concept’s label even when the provider spells it differently.
 A rejected family need not hide a second error. The combined case
 reports L0341, L0317 and L0301 in source order.
 
-At `19db49dd2` the x86-64 host translation agreed with Ada on 163
-groups at both widths. The 124 successful requests gave 208 routine
-instances, 140 tables, 234 generic calls, 198 evidence selections and
-78 ordinary error sets. The 202 refusals gave 230 reports. The
+An array literal can take its shape from a slice parameter. That
+context stops at the argument and cannot supply an open formal
+during deduction. An incomplete table supplies no direct entry.
+A mismatched provider parameter gives the related span for L0341.
+In `body-mismatch-shared`, two instances report the same error once.
+In `body-mismatch-distinct` the mismatches involve different types.
+Both reports survive despite their identical spans.
+
+At `53434e256` the x86-64 host translation agreed with Ada on 174
+groups at both widths. The 126 successful requests gave 210 routine
+instances, 140 tables, 236 generic calls, 198 evidence selections and
+78 ordinary error sets. The 222 refusals gave 262 reports. The
 `sizeof usize` count changed one group with target width. The SHA-256
 digest in driver order was
-`e2d78eede21fcc9f3a1fa0a73d3e9c37e363ed3340a1c3df7ed95ce722250d6d`.
+`a110c14d025c495d719e6f7b193ae1119d4b9f055c685c9f0e34fac582781ab7`.
 
 An undeclared family head is outside those counts. The Ada reader
 and `refine check` accept an unused `nope(t)` with no declaration
