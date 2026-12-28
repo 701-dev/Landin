@@ -6,6 +6,20 @@ from pathlib import Path
 
 def cases():
     for name in """
+        runtime/generic-error-set-formal
+        runtime/match-expressions-produce-values
+        runtime/r720-labelled-block-transfers
+        runtime/for-aggregate-element-traversal
+        runtime/for-any-element-traversal
+        runtime/for-collection-traversal
+        runtime/for-value-block-statements
+        runtime/loop-control-flow
+        runtime/loop-fields
+        runtime/r450-array-large-loop
+        runtime/r480-loop-fresh-view
+        runtime/r480-recovery-loop-transfer
+        runtime/r491-loop-assignment
+        runtime/r690-recovery-loop-context
         runtime/c-packed-record-fields
         runtime/function-valued-struct-fields
         runtime/erased-self-snapshot-transport

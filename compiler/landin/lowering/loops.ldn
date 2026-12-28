@@ -33,7 +33,9 @@ loop_transfer: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
     while depth <> 0 do
         dec depth
         frame: loop_frame = b.loops[depth]
-        if n.name == 0 or n.name == b.w.store.items[frame.key - 1].name then
+        block_target: bool = frame.step == 0
+        if (n.name == 0 and not block_target) or (n.name <> 0 and n.name == b.w.store.items[frame.key - 1].name) then
+            fail unsupported when block_target and n.kind == syntax.k_continue_statement
             try unwind(b, frame.base, false)
             return when current(b) == 0
             mut target: usize = b.loops[depth].stop

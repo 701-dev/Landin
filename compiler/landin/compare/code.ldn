@@ -32,6 +32,8 @@ show_instruction: (w: checking.table, t: lowering.table, v: lowering.instruction
         end if
         if op == 20 or op == 21 then
             show_path(t, v.below)
+            wide_number(v.payload)
+            number(v.extra)
         elsif op >= 27 and op <= 29 then
             wide_number(v.payload)
             if op <> 28 then

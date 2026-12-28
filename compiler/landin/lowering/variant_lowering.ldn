@@ -102,13 +102,28 @@ variant_match: (b: builder, key: usize, scope: usize, destination: usize) -> non
     subject: usize = checking.child(w, key, 1)
     part: usize = try sh_id(b, subject)
     try sh_guard(b, part)
-    fail unsupported when sh_dynamic(w, subject, true)
     tag: usize = w.rows[part].element
     saved: usize = try allocate(b, subject, 0, tag)
-    place: sh_place = try sh_reach(b, subject, scope)
-    return when current(b) == 0
-    fail unsupported when place.mode == sh_runtime
-    p: sh_place = try sh_leaf(b, place)
+    holder: usize = checking.child(w, subject, 1)
+    mut p: sh_place = zeroed
+    if sh_dynamic(w, holder, true) then
+        shape: usize = try sh_id(b, holder)
+        place: sh_place = try sh_reach(b, holder, scope)
+        return when current(b) == 0
+        p = try sh_addressed(b, key, place, shape)
+        if not sh_dynamic(w, holder, false) then
+            --  An indexed value has snapshot semantics. A reference
+            --  instead retains the caller's original backing.
+            temp: sh_place = try sh_temp(b, key, shape)
+            try sh_copy(b, key, p, temp, shape)
+            p = temp
+        end if
+        p.base = try sh_position(b, shape, subject)
+    else
+        place: sh_place = try sh_reach(b, subject, scope)
+        return when current(b) == 0
+        p = try sh_leaf(b, place)
+    end if
     actual: usize = try variant_emit(b, key, 26, tag, p, 0, 0, [])
     _ = try put(b, key, store, no_type, saved, [actual])
     mut join: usize = 0
@@ -116,23 +131,42 @@ variant_match: (b: builder, key: usize, scope: usize, destination: usize) -> non
     mut i: usize = 2
     while i <= total do
         arm: usize = checking.child(w, key, i)
-        label: usize = checking.child(w, arm, 1)
-        which: usize = checking.variant_case(w, part, label)
-        fail unsupported when which == 0
         body: usize = checking.child(w, arm, 2)
         taken: usize = try fresh(b, body, w.meanings[body - 1].opened)
         mut next: usize = 0
-        if i < total then
-            next = try fresh(b, key, scope)
-            got: usize = try reload(b, key, saved)
-            wanted: usize = try put(b, key, number, tag, which - 1, [])
-            test: usize = try put(b, key, equal, 20, 0, [got, wanted])
-            try choose(b, key, test, taken, next)
-        else
-            _ = try put(b, key, jump, no_type, taken, [])
+        mut last: usize = w.store.items[arm - 1].slots
+        binds: bool = last > 2 and w.store.items[checking.child(w, arm, 3) - 1].kind == syntax.k_match_binding
+        if binds or last == 2 then
+            last = 1
         end if
+        mut j: usize = 1
+        while j <= last do
+            label: usize = checking.child(w, arm, j)
+            which: usize = checking.variant_case(w, part, label)
+            fail unsupported when which == 0
+            if i < total or j < last then
+                next = try fresh(b, key, scope)
+                got: usize = try reload(b, key, saved)
+                wanted: usize = try put(b, key, number, tag, which - 1, [])
+                test: usize = try put(b, key, equal, 20, 0, [got, wanted])
+                try choose(b, key, test, taken, next)
+                if j < last then
+                    open(b, next)
+                end if
+            else
+                _ = try put(b, key, jump, no_type, taken, [])
+                next = 0
+            end if
+            if binds then
+                try variant_bind(b, arm, p, which)
+            end if
+            if j == 1 then
+                j = 3
+            else
+                inc j
+            end if
+        end while
         open(b, taken)
-        try variant_bind(b, arm, p, which)
         try statements(b, body, destination)
         join = try merge(b, key, scope, join)
         open(b, next)

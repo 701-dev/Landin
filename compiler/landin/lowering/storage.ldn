@@ -160,6 +160,16 @@ sh_mark: (b: builder, value: usize, into: sh_place, source: sh_place, shape: usi
     ins.root = into.root
     ins.base = into.base
     ins.path = into.path
+    --  A single variant payload sits in the element operation's
+    --  case and field operands. Keep longer paths intact.
+    if (ins.op == 20 or ins.op == 21) and into.path <> 0 then
+        step: sh_step = b.code.paths[into.path - 1]
+        if step.previous == 0 and step.variant <> 0 and ins.below == 0 then
+            ins.payload = u128(step.variant)
+            ins.extra = step.field
+            ins.path = 0
+        end if
+    end if
     ins.from_mode = source.mode
     ins.from_root = source.root
     ins.from_base = source.base
@@ -299,6 +309,11 @@ sh_reach: (b: builder, key: usize, scope: usize) -> (p: sh_place) ! syntax.no_ro
     w: checking.table = b.w
     k: usize = w.store.items[key - 1].kind
     p = zeroed
+    alias: variant_alias = variant_alias_at(b, key)
+    if alias.which <> 0 then
+        p = try variant_step(b, variant_place(alias), alias.which, alias.field)
+        return
+    end if
     if sh_named(w, key) then
         decl: usize = w.meanings[key - 1].bound
         fail unsupported when decl == 0
@@ -430,7 +445,7 @@ sh_update: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
         p = try sh_reach(b, left, scope)
         return when current(b) == 0
         p = try sh_addressed(b, key, p, id)
-    elsif sh_indexed(w, left, true) then
+    elsif sh_indexed(w, left, true) or (w.store.items[left - 1].kind == syntax.k_element_index and sh_alias(b, checking.child(w, left, 1))) then
         p = try sh_reach(b, checking.child(w, left, 1), scope)
         return when current(b) == 0
         if not compound then
@@ -834,6 +849,9 @@ sh_unconverted: (b: builder, key: usize, scope: usize, id: usize, into: sh_place
         try lift_write(b, key, scope, id, into)
     elsif wide_computes(b.w, key) then
         _ = try wide_compute(b, key, scope, into)
+    elsif k == syntax.k_match_statement then
+        fail unsupported when into.mode <> sh_frame or not sh_whole(into)
+        try atom_match(b, key, scope, into.root)
     elsif k == syntax.k_if_statement or k == syntax.k_bare_block then
         fail unsupported when into.mode <> sh_frame or not sh_whole(into)
         try conditional(b, key, scope, into.root)
@@ -903,7 +921,7 @@ sh_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> n
         source: sh_place = try sh_reach(b, key, scope)
         return when current(b) == 0
         try sh_copy(b, key, source, into, id)
-    elsif kind == checking.erased_type or kind == checking.slice or k == syntax.k_any_construction or k == syntax.k_if_statement or k == syntax.k_bare_block or k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression then
+    elsif kind == checking.erased_type or kind == checking.slice or k == syntax.k_any_construction or k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block or k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression then
         temp: sh_place = try sh_temp(b, key, id)
         try sh_into(b, key, scope, id, temp)
         return when current(b) == 0
@@ -1066,7 +1084,7 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
     id: usize = try sh_id(b, left)
     kind: usize = w.rows[id].kind
     alias: variant_alias = variant_alias_at(b, left)
-    if kind == checking.variant_kind or alias.which <> 0 then
+    if kind == checking.variant_kind or (alias.which <> 0 and not sh_stored(kind)) then
         assignment: syntax.node = checking.node(w, key)
         fail unsupported when assignment.kind <> syntax.k_assignment or assignment.assignment <> 0
         value: usize = checking.child(w, key, 2)
@@ -1138,15 +1156,15 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
         end if
         return when current(b) == 0
         try sh_copy(b, key, temp, into, id)
-    elsif k == syntax.k_if_statement or k == syntax.k_bare_block or ((k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression) and not sh_constructor(w, rhs)) then
-        if into.mode == sh_frame and k <> syntax.k_if_statement and k <> syntax.k_bare_block then
+    elsif k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block or ((k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression) and not sh_constructor(w, rhs)) then
+        if into.mode == sh_frame and k <> syntax.k_if_statement and k <> syntax.k_match_statement and k <> syntax.k_bare_block then
             try sh_into(b, rhs, scope, id, into)
             return
         end if
         temp: sh_place = try sh_temp(b, rhs, id)
         try sh_into(b, rhs, scope, id, temp)
         return when current(b) == 0
-        if kind == checking.nominal and (k == syntax.k_if_statement or k == syntax.k_bare_block) then
+        if kind == checking.nominal and (k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block) then
             try sh_fields(b, key, id, temp, into)
         else
             try sh_copy(b, key, temp, into, id)
@@ -1214,7 +1232,7 @@ end sh_guard
 
 sh_alias: (b: builder, key: usize) -> (yes: bool) =
     decl: usize = sh_decl(b.w, key)
-    yes = decl <> 0 and b.code.aliases[decl - 1] <> 0
+    yes = decl <> 0 and (b.code.aliases[decl - 1] <> 0 or b.code.variant_aliases[decl - 1].which <> 0)
 end sh_alias
 
 keeps_view: (w: checking.table, key: usize, arg: usize, position: usize) -> (yes: bool) =

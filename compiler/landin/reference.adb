@@ -842,6 +842,8 @@ procedure Reference is
                            Path (U.Path_Of (Id, V));
                            if Op in I.Load_Element | I.Store_Element then
                               Path (U.Element_Path_Of (Id, V));
+                              Number (U.Variant_Case_Of (Id, V));
+                              Number (U.Variant_Payload_Field_Of (Id, V));
                            end if;
                            if Op in I.Select_Variant
                              | I.Load_Variant_Field | I.Store_Variant_Field

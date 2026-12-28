@@ -96,16 +96,28 @@ end merge
 conditional: (b: builder, key: usize, scope: usize, destination: usize) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
     if w.store.items[key - 1].kind == syntax.k_bare_block then
-        fail unsupported when w.store.items[key - 1].name <> 0
+        labelled: bool = w.store.items[key - 1].name <> 0
         runs: usize = checking.child(w, key, 1)
         start: usize = try fresh(b, runs, w.meanings[runs - 1].opened)
         _ = try put(b, key, jump, no_type, start, [])
         open(b, start)
         depth: usize = b.code.used[region]
         b.code.used[region] = depth + w.store.items[key - 1].unsafe_region
+        count: usize = b.code.used[loop_depth]
+        mut stop: usize = 0
+        if labelled then
+            fail syntax.no_room when count >= lenof b.loops
+            frame: loop_frame = (key: key, scope: scope, step: 0, stop: 0, base: b.code.used[cleanup_count])
+            b.loops[count] = frame
+            b.code.used[loop_depth] = count + 1
+        end if
         try statements(b, runs, destination)
+        if labelled then
+            stop = b.loops[count].stop
+            b.code.used[loop_depth] = count
+        end if
         b.code.used[region] = depth
-        open(b, try merge(b, key, scope, 0))
+        open(b, try merge(b, key, scope, stop))
         return
     end if
     mut join: usize = 0

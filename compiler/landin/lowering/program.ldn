@@ -204,6 +204,14 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
     end while
     i = 1
     while i <= w.count[checking.jobs] do
+        if w.work[i].arity == 0 then
+            try instance_calls(w, t, i)
+        end if
+        inc i
+    end while
+    --  Evidence providers can be retained without a direct call.
+    i = 1
+    while i <= w.count[checking.jobs] do
         if w.work[i].arity <> 0 and t.live_jobs[i] <> 0 then
             try instance_tree(w, t, i)
         end if
@@ -262,19 +270,59 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
     end while
 end build
 
---  The checker queues work breadth first. The reference gives each
---  newly encountered instance a number before checking its body.
---  Follow first-use parents to recover that order, including recursion.
+--  The checker queues work breadth first. The reference checks an
+--  instance immediately, including its own calls. Mark it on entry so
+--  recursion shares the number already assigned to the caller.
 instance_tree: (w: checking.table, t: table, job: usize) -> none ! syntax.no_room | unsupported =
-    return when t.live_jobs[job] == 3
+    return when t.live_jobs[job] == 3 or t.live_jobs[job] == 0 or w.work[job].arity == 0
     t.live_jobs[job] = 3
     key: usize = w.work[job].routine
     try enter(w, t, w.meanings[key - 1].declared, key, job)
+    try instance_calls(w, t, job)
+    --  Generic conformance providers have no direct call edge.
     mut i: usize = job + 1
     while i <= w.count[checking.jobs] do
-        if w.work[i].parent == job and w.work[i].arity <> 0 and t.live_jobs[i] <> 0 then
+        if w.work[i].parent == job then
             try instance_tree(w, t, i)
         end if
         inc i
     end while
 end instance_tree
+
+instance_region: (w: checking.table, t: table, job: usize, region: usize) -> none ! syntax.no_room | unsupported =
+    mut i: usize = 1
+    while i <= w.count[checking.calls] do
+        edge: checking.selection = w.selections[i]
+        if edge.caller == job and edge.target <> 0 and w.work[edge.target].arity <> 0 then
+            if region == 0 or (w.store.items[edge.site - 1].first >= w.store.items[region - 1].first and w.store.items[edge.site - 1].limit <= w.store.items[region - 1].limit) then
+                try instance_tree(w, t, edge.target)
+            end if
+        end if
+        inc i
+    end while
+end instance_region
+
+--  Inferred bindings need their type before the statement walk. A
+--  value-returning routine also checks its tail for an implicit result
+--  before the preceding statements, even when that tail yields none.
+instance_calls: (w: checking.table, t: table, job: usize) -> none ! syntax.no_room | unsupported =
+    key: usize = w.work[job].routine
+    return when key == 0 or w.store.items[key - 1].kind <> syntax.k_function_declaration
+    body: usize = checking.child(w, key, 3)
+    return when body == 0
+    if w.store.items[body - 1].kind == syntax.k_block then
+        mut i: usize = 2
+        while i <= w.store.items[body - 1].slots do
+            part: usize = checking.child(w, body, i)
+            if w.store.items[part - 1].kind == syntax.k_binding and checking.child(w, part, 1) == 0 then
+                try instance_region(w, t, job, part)
+            end if
+            inc i
+        end while
+        tail: usize = checking.child(w, body, 1)
+        if tail <> 0 and checking.child(w, key, 1) <> 0 then
+            try instance_region(w, t, job, tail)
+        end if
+    end if
+    try instance_region(w, t, job, 0)
+end instance_calls
