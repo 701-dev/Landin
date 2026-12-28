@@ -597,6 +597,169 @@ f: () -> none ! bad =
     a: i32 = 1
     try g(true, a)
 end f""",
+        "noreturn-generic-operand": """
+die: (t: type, v: t) -> noreturn =
+    compiler.unreachable()
+end die
+f: (c: bool) -> (r: i32) =
+    r = 1 + die(c)
+end f""",
+        "noreturn-concept-tail": """
+stopper: type = concept (t: type)
+    stop: (self: t) -> noreturn
+end stopper
+halt: (value: i32) -> noreturn =
+    compiler.unreachable()
+end halt
+i32 is stopper (stop: halt)
+go: (t: type is stopper, c: bool, item: t) -> (result: i32) =
+    if c then
+        t.stop(self: item)
+    else
+        result = 1
+    end if
+end go
+f: () -> (code: i32) = go(true, i32(42)) end f""",
+        "noreturn-generic-control-value": """
+die: (t: type, v: t) -> noreturn =
+    compiler.unreachable()
+end die
+f: (c: bool) -> (r: i32) =
+    r = if c then die(c) else 3 end if
+end f""",
+        "noreturn-generic-control-tail": """
+die: (t: type, v: t) -> noreturn =
+    compiler.unreachable()
+end die
+f: (c: bool) -> (r: i32) =
+    if c then die(c) else 3 end if
+end f""",
+        "noreturn-initializer": """
+die: (v: bool) -> noreturn =
+    compiler.unreachable()
+end die
+f: (c: bool) -> (r: i32) =
+    x: i32 = die(c)
+    r = x
+end f""",
+        "noreturn-operand": """
+die: (v: bool) -> noreturn =
+    compiler.unreachable()
+end die
+f: (c: bool) -> (r: i32) =
+    r = 1 + die(c)
+end f""",
+        "noreturn-concept-else": """
+stopper: type = concept (t: type)
+    stop: (self: t) -> noreturn
+end stopper
+halt: (value: i32) -> noreturn =
+    compiler.unreachable()
+end halt
+i32 is stopper (stop: halt)
+go: (t: type is stopper, c: bool, item: t) -> (result: i32) =
+    if c then
+        result = 1
+    else
+        t.stop(self: item)
+    end if
+end go
+f: () -> (code: i32) = go(true, i32(42)) end f""",
+        "noreturn-concept-value": """
+stopper: type = concept (t: type)
+    stop: (self: t) -> noreturn
+end stopper
+halt: (value: i32) -> noreturn =
+    compiler.unreachable()
+end halt
+i32 is stopper (stop: halt)
+go: (t: type is stopper, c: bool, item: t) -> (result: i32) =
+    if c then t.stop(self: item) else 3 end if
+end go
+f: () -> (code: i32) = go(true, i32(42)) end f""",
+        "noreturn-generic-try-initializer": """
+bad: atom
+die: (t: type, v: t) -> noreturn ! bad = fail bad end die
+f: (c: bool) -> (r: i32) ! bad =
+    x: i32 = try die(c)
+    r = x
+end f""",
+        "noreturn-try-initializer": """
+bad: atom
+die: (v: bool) -> noreturn ! bad = fail bad end die
+f: (c: bool) -> (r: i32) ! bad =
+    x: i32 = try die(c)
+    r = x
+end f""",
+        "noreturn-generic-argument": """
+die: (t: type, v: t) -> noreturn =
+    compiler.unreachable()
+end die
+use: (v: i32) -> none = _ = v end use
+f: (c: bool) -> none =
+    use(die(c))
+end f""",
+        "noreturn-argument": """
+die: (v: bool) -> noreturn =
+    compiler.unreachable()
+end die
+use: (v: i32) -> none = _ = v end use
+f: (c: bool) -> none =
+    use(die(c))
+end f""",
+        "noreturn-generic-assignment": """
+die: (t: type, v: t) -> noreturn =
+    compiler.unreachable()
+end die
+f: (c: bool) -> (r: i32) =
+    r = die(c)
+end f""",
+        "noreturn-assignment": """
+die: (v: bool) -> noreturn =
+    compiler.unreachable()
+end die
+f: (c: bool) -> (r: i32) =
+    r = die(c)
+end f""",
+        "noreturn-generic-inference": """
+die: (t: type, v: t) -> noreturn =
+    compiler.unreachable()
+end die
+f: (c: bool) -> none =
+    x := die(c)
+    _ = x
+end f""",
+        "noreturn-generic-condition": """
+die: (t: type, v: t) -> noreturn =
+    compiler.unreachable()
+end die
+f: (c: bool) -> (r: i32) =
+    r = 1
+    if die(c) then
+        r = 2
+    end if
+end f""",
+        "noreturn-conversion": """
+die: (v: bool) -> noreturn = compiler.unreachable() end die
+f: (c: bool) -> (r: i32) =
+    r = i32(die(c))
+end f""",
+        "noreturn-nested-operator": """
+die: (v: bool) -> noreturn = compiler.unreachable() end die
+f: (c: bool) -> (r: i32) =
+    r = die(c) + die(c) * 2
+end f""",
+        "noreturn-try-operator": """
+bad: atom
+die: (v: bool) -> noreturn ! bad = fail bad end die
+f: (c: bool) -> (r: i32) ! bad =
+    r = try die(c) + 1
+end f""",
+        "noreturn-negation": """
+die: (v: bool) -> noreturn = compiler.unreachable() end die
+f: (c: bool) -> (r: i32) =
+    r = -die(c)
+end f""",
         "noreturn-literal": """
 g: () -> noreturn = 5 end g""",
         "void-tail-arms": """

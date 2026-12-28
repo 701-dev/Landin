@@ -61,7 +61,13 @@ binding_type: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
     end if
     r.inferring = 1
     w.rows[key] = r
-    id = try expression(w, child(w, key, 2), 0, key)
+    init: usize = child(w, key, 2)
+    id = try expression(w, init, 0, key)
+    if w.rows[init].diverges <> 0 then
+        --  Uses of the inferred binding also lack a value.
+        r.kind = 3
+        id = key
+    end if
     r.identity = id
     r.inferring = 2
     w.rows[key] = r
@@ -185,6 +191,22 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
         prior: usize = w.count[0]
         first: usize = try hint(w, left)
         second: usize = try hint(w, right)
+        --  Arithmetic and comparisons need two values. Check the
+        --  other operand first so an inner bad operator takes priority.
+        no_left: bool = w.rows[left].diverges <> 0 or w.rows[w.rows[left].typed].kind == 3
+        no_right: bool = w.rows[right].diverges <> 0 or w.rows[w.rows[right].typed].kind == 3
+        if no_left or no_right then
+            mut other: usize = left
+            if no_left then
+                other = right
+            end if
+            kind: usize = w.store.items[other - 1].kind
+            if kind >= syntax.k_negation and kind <= syntax.k_logical_or then
+                return when try expression(w, other, 0, key) == 0
+            end if
+            try report(w, 301, key, key, true, false)
+            return
+        end if
         if (k == syntax.k_equal_to or k == syntax.k_not_equal_to) and w.rows[first].kind == atoms and w.rows[second].kind == atoms then
             id = scalar_type(w, key, 20)
             return
@@ -298,7 +320,11 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             return
         end if
     end if
-    if owner <> 0 and (w.rows[id].kind == 3 or (r.diverges <> 0 and w.store.items[key - 1].recovery <> 0)) then
+    --  A diverging routine tail needs no value unless it recovers.
+    if r.diverges <> 0 and owner <> 0 and w.store.items[owner - 1].kind == syntax.k_return_list and w.store.items[key - 1].recovery == 0 then
+        return
+    end if
+    if owner <> 0 and (w.rows[id].kind == 3 or r.diverges <> 0) then
         try report(w, 331, key, owner, false, false)
         id = 0
     elsif w.rows[id].kind == atoms and w.rows[want].kind == atoms and subset(w, id, want) then
@@ -401,6 +427,9 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     elsif k == syntax.k_try_expression then
         call: usize = child(w, key, 1)
         id = try expression(w, call, want, 0)
+        mut r: row = w.rows[key]
+        r.diverges = w.rows[call].diverges
+        w.rows[key] = r
         mut i: usize = w.count[calls]
         while i > 0 do
             mut s: selection = w.selections[i]

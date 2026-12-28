@@ -231,7 +231,8 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
     --  expression body always owes a value ([1880], [1910]).
     mut optional: bool = false
     mut answer: bool = false
-    if owner <> 0 and w.store.items[owner - 1].kind == syntax.k_return_list and w.count[active_view] <> 0 then
+    routine_tail: bool = owner <> 0 and w.store.items[owner - 1].kind == syntax.k_return_list
+    if routine_tail and w.count[active_view] <> 0 then
         routine: usize = w.work[w.count[active_view]].routine
         optional = w.store.items[child(w, routine, 3) - 1].kind == syntax.k_block
     end if
@@ -273,7 +274,7 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
                     if kind == syntax.k_call or kind == syntax.k_labeled_application or kind == syntax.k_try_expression then
                         actual = try expression(w, tail, 0, 0)
                     end if
-                    if w.rows[actual].kind <> 3 then
+                    if w.rows[actual].kind <> 3 and (w.rows[tail].diverges == 0 or w.store.items[tail - 1].recovery <> 0) then
                         actual = try expression(w, tail, id, owner)
                         answer = answer or w.rows[tail].typed <> 0
                         if id == 0 then
@@ -285,7 +286,7 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
         end if
         inc i
     end while
-    if optional and not answer then
+    if routine_tail and not answer and (optional or terminal_control(w, key, true)) then
         id = 0
     end if
 end control
@@ -688,6 +689,11 @@ terminal_tail: (w: table, tail: usize, expression_body: bool) -> (yes: bool) =
     k: usize = w.store.items[call - 1].kind
     return when k <> syntax.k_call and k <> syntax.k_labeled_application
     return when expression_body and w.store.items[call - 1].recovery <> 0
+    --  Concept operations only reveal their signature at selection.
+    if w.rows[call].diverges <> 0 then
+        yes = true
+        return
+    end if
     callee: usize = child(w, call, 1)
     index: usize = w.meanings[callee - 1].bound
     if index <> 0 and w.declarations[index - 1].sort == 0 then

@@ -318,6 +318,10 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
             context = target
         end if
     end if
+    if w.rows[arg].diverges <> 0 then
+        try report(w, 301, arg, callee, false, false)
+        return
+    end if
     actual: usize = try expression(w, arg, context, callee)
     return when actual == 0 or (w.count[0] > before and (literal(w, arg) or w.store.items[arg - 1].kind == syntax.k_float_literal))
     if kind == slice and w.rows[target].view == 0 and w.rows[actual].kind == slice and w.rows[actual].view <> 0 then
