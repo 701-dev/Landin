@@ -17,14 +17,15 @@ def extra():
             "runtime/r490-generic-recovery-frontier"):
         source, = (Path("compiler/tests/fixtures") / path).glob("*.ldn")
         yield source.parent.name, source.read_text()
-    yield "recover-atom-arg", """odd: atom
+    errors = """odd: atom
 large: atom
 half: (value: u32) -> (result: u32) ! odd | large =
     fail odd when value % 2 == 1
     fail large when value > 1000
     result = value / 2
 end half
-name: (p: odd | large) -> (v: u32) = v = if p == odd then 1 else 2 end if end name
+"""
+    yield "recover-atom-arg", errors + """name: (p: odd | large) -> (v: u32) = v = if p == odd then 1 else 2 end if end name
 public main: () -> (code: i32) =
     mut d: u32 = 0
     d = half(7) else (problem)
@@ -32,6 +33,36 @@ public main: () -> (code: i32) =
     end
     code = i32(d)
 end main
+"""
+    shared = errors + """show: (t: type, value: t) -> (r: t) = value end show
+keep: (t: type, value: t) -> (n: u32) = _ = value n = 1 end keep
+late: (value: u32) -> (result: u32) ! ... = result = try half(value) end late
+"""
+    for first, second in (("late", "half"), ("half", "late")):
+        yield f"shared-{first}", shared + f"""public main: () -> (code: i32) =
+    a: u32 = {first}(7) else (problem)
+        keep(show(problem))
+    end
+    b: u32 = {second}(7) else (problem)
+        keep(show(problem))
+    end
+    code = i32(a + b)
+end main
+"""
+    yield "shared-result", shared + """other: (x: u32) -> (y: u32) ! ... = y = try half(x) end other
+use: (t: type, x: t) -> (code: i32) =
+    _ = x
+    a: u32 = late(7) else (problem)
+        tmp := show(problem)
+        keep(tmp)
+    end
+    b: u32 = other(7) else (problem)
+        tmp := show(problem)
+        keep(tmp)
+    end
+    code = i32(a + b)
+end use
+public main: () -> (code: i32) = code = use(2) end main
 """
     yield "forward", """inner: (x: u32, y: u32) -> (z: u32) = z = x + y end inner
 outer: (a: u32, b: u32) -> (c: u32) = c = inner(b, a) end outer
@@ -169,7 +200,7 @@ def coverage(key, expected, name, width, profile, negative):
             raise ValueError(f"{key}: missing refusal")
         return Counter(refused=1)
     counts = Counter(verified=1)
-    decisions, sites, calls, checks = [], [], [], []
+    decisions, sites, calls, checks, aliases = [], [], [], [], []
     for line in lines:
         row = list(map(int, line.split()))
         if row[0] == 10:
@@ -180,6 +211,7 @@ def coverage(key, expected, name, width, profile, negative):
             counts["nested"] += row[4] != 0
         elif row[0] == 12 and row[2]:
             counts["bindings"] += 1
+            aliases.append(row)
         elif row[0] == 13 and row[3]:
             counts["slots"] += 1
         elif row[0] == 14 and row[3]:
@@ -213,6 +245,15 @@ def coverage(key, expected, name, width, profile, negative):
                 raise ValueError(f"{key}: unexpected parameter alias or missing copy")
         if name == "r490-generic-recovery-frontier" and counts["bindings"] != 12:
             raise ValueError(f"{key}: lost atom set identity across instances")
+        if name in ("shared-half", "shared-late"):
+            # Only show on the declared arm can use the recovered slot.
+            target = (1, 5) if name == "shared-half" else (3, 9)
+            if [(r[2], r[7]) for r in aliases if r[1] == 3] != [target]:
+                raise ValueError(f"{key}: wrong recovery supplied the shared instance")
+        if name == "shared-result":
+            # The first show can read through. Both results can feed keep.
+            if [r[2] for r in aliases if r[1] == 5] != [1, 2, 4]:
+                raise ValueError(f"{key}: shared instance lost its result descriptor")
         if name == "weight" and [d[3:5] for d in decisions] != [[0, 64], [4, 65]]:
             raise ValueError(f"{key}: callee weight boundary")
         if name == "budget" and (counts["reason 9"] != 57 or len(sites) != 44

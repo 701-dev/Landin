@@ -282,6 +282,47 @@ signature_call: (w: table, key: usize, routine: usize, faults: usize) -> none ! 
     try record_call(w, key, job, 0, 0, 0, 0)
 end signature_call
 
+--  Discovery walks syntax slots, whereas statement checking visits a
+--  block's final expression last. Find the first distinct child on
+--  the two paths. A call's recovery follows its argument slots.
+earlier_arm: (w: table, a: selection, b: selection) -> (yes: bool) =
+    --  Written sets participate in generic discovery immediately.
+    --  Only inferred sets have to wait for error propagation.
+    if w.work[a.target].inferred <> w.work[b.target].inferred then
+        yes = w.work[a.target].inferred == 0
+        return
+    end if
+    yes = true
+    return when a.caller <> b.caller or a.caller == 0
+    mut key: usize = child(w, w.work[a.caller].routine, 3)
+    x: usize = w.store.items[a.pending - 1].first
+    y: usize = w.store.items[b.pending - 1].first
+    while key <> 0 do
+        item: syntax.node = node(w, key)
+        mut next: usize = 0
+        mut i: usize = 1
+        while i <= item.slots and next == 0 do
+            part: usize = child(w, key, i)
+            if part <> 0 then
+                n: syntax.node = node(w, part)
+                left: bool = x >= n.first and x < n.limit
+                right: bool = y >= n.first and y < n.limit
+                if left <> right then
+                    yes = left
+                    return
+                elsif left then
+                    next = part
+                end if
+            end if
+            inc i
+        end while
+        if next == 0 and item.recovery <> 0 then
+            next = w.store.trees[w.rows[key].source - 1].start + item.recovery
+        end if
+        key = next
+    end while
+end earlier_arm
+
 close: (w: table) -> none ! syntax.no_room | unsupported =
     mut next: usize = 1
     while true do
@@ -303,10 +344,8 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
             inc next
         end while
         try propagate(w)
-        --  Ordinary bodies discover deferred calls in declaration order.
-        --  That first selection supplies a shared instance's atom sets.
-        --  Specialized bodies keep their stack order, which determines
-        --  the concrete table for an erased selection.
+        --  The first arm to instantiate a generic supplies its exact
+        --  atom set, even when later sets have the same members.
         mut i: usize = w.count[calls]
         mut pending: usize = 0
         mut recursive: usize = 0
@@ -315,7 +354,7 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
             s: selection = w.selections[i]
             if s.pending <> 0 then
                 if w.work[s.target].blocked == 0 then
-                    if ready == 0 or w.work[s.caller].arity == 0 then
+                    if ready == 0 or earlier_arm(w, s, w.selections[ready]) then
                         ready = i
                     end if
                 elsif blocked_call(w, s.pending, s.pending) <> 0 then
