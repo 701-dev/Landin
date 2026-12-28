@@ -64,6 +64,45 @@ use: (t: type, x: t) -> (code: i32) =
 end use
 public main: () -> (code: i32) = code = use(2) end main
 """
+    paired = shared + """third: (x: u32) -> (y: u32) ! odd | large =
+    fail large when x > 10
+    fail odd when x == 3
+    y = x
+end third
+"""
+    main = "public main: () -> (code: i32) = code = i32(one() + two()) end main\n"
+    for outer in ("late", "half"):
+        yield f"inside-{outer}", paired + f"""one: () -> (n: u32) =
+    a: u32 = {outer}(7) else (p)
+        _ = p
+        c: u32 = third(7) else (q)
+            keep(show(q))
+        end
+        c
+    end
+    b: u32 = half(7) else (problem)
+        keep(show(problem))
+    end
+    n = a + b
+end one
+two: () -> (n: u32) = n = half(7) else (p) 1 end end two
+""" + main
+    through = """via: (t: type, x: t) -> (r: u32) =
+    _ = x
+    r = half(7) else (problem)
+        keep(show(problem))
+    end
+end via
+one: () -> (n: u32) = n = via(7) end one
+"""
+    direct = """two: () -> (n: u32) =
+    n = third(7) else (problem)
+        keep(show(problem))
+    end
+end two
+"""
+    yield "via-first", paired + through + direct + main
+    yield "via-last", paired + direct + through + main
     yield "forward", """inner: (x: u32, y: u32) -> (z: u32) = z = x + y end inner
 outer: (a: u32, b: u32) -> (c: u32) = c = inner(b, a) end outer
 around: (a: u32) -> (c: u32) = c = outer(a, a) end around
@@ -254,6 +293,16 @@ def coverage(key, expected, name, width, profile, negative):
             # The first show can read through. Both results can feed keep.
             if [r[2] for r in aliases if r[1] == 5] != [1, 2, 4]:
                 raise ValueError(f"{key}: shared instance lost its result descriptor")
+        if name in ("inside-half", "inside-late", "via-first", "via-last"):
+            # Compare the first caller's alias with the one reached through
+            # the instance. A count alone cannot identify the winning set.
+            expected_sites = {
+                "inside-half": [(4, 1, 9)], "inside-late": [(4, 1, 9)],
+                "via-first": [(4, 2, 6), (6, 4, 12), (7, 1, 5)],
+                "via-last": [(4, 1, 4), (6, 6, 7)],
+            }
+            if [(r[1], r[2], r[7]) for r in aliases if r[1] >= 4] != expected_sites[name]:
+                raise ValueError(f"{key}: wrong nested recovery or instance order")
         if name == "weight" and [d[3:5] for d in decisions] != [[0, 64], [4, 65]]:
             raise ValueError(f"{key}: callee weight boundary")
         if name == "budget" and (counts["reason 9"] != 57 or len(sites) != 44

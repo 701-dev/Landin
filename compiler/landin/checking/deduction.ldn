@@ -177,6 +177,10 @@ enqueue: (w: table, env: instance, site: usize) -> (job: usize) ! syntax.no_room
     fail syntax.no_room when job >= lenof w.work
     mut task: instance = env
     task.parent = w.count[active_view]
+    --  Keep a separate descriptor for each atom formal. The instance
+    --  key compares members, but the original set used for storage is
+    --  chosen in discovery order once all calls have been resolved.
+    task.actuals = try instance_atoms(w, env)
     if faults <> 0 and w.store.items[faults - 1].kind == syntax.k_inferred_error_set then
         task.inferred = 1
     end if
@@ -369,6 +373,9 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
             chosen = try enqueue(w, env, key)
             return when chosen == 0 or w.count[0] <> before
             try record_call(w, key, chosen, 0, 0, 0, 0)
+            mut selected: selection = w.selections[w.count[calls]]
+            selected.deduction = env.actuals
+            w.selections[w.count[calls]] = selected
         end if
         inc phase
     end while

@@ -293,7 +293,11 @@ earlier_arm: (w: table, a: selection, b: selection) -> (yes: bool) =
         return
     end if
     yes = true
-    return when a.caller <> b.caller or a.caller == 0
+    if a.caller <> b.caller then
+        yes = a.caller < b.caller
+        return
+    end if
+    return when a.caller == 0
     mut key: usize = child(w, w.work[a.caller].routine, 3)
     x: usize = w.store.items[a.pending - 1].first
     y: usize = w.store.items[b.pending - 1].first
@@ -344,8 +348,8 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
             inc next
         end while
         try propagate(w)
-        --  The first arm to instantiate a generic supplies its exact
-        --  atom set, even when later sets have the same members.
+        --  Process ready bodies in a stable order for diagnostics
+        --  and evidence. Storage identities use the completed graph.
         mut i: usize = w.count[calls]
         mut pending: usize = 0
         mut recursive: usize = 0
@@ -406,6 +410,9 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
         w.selections[i] = s
         dec i
     end while
+    if w.count[0] == 0 then
+        discover_atoms(w)
+    end if
     mut caller: usize = 0
     while caller <= w.count[jobs] do
         mut task: instance = w.work[caller]

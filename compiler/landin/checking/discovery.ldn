@@ -1,0 +1,151 @@
+--  Error propagation decides when an arm can be checked. Generic
+--  discovery decides which of several equal sets supplies storage.
+--  Walk the resolved calls so a concrete arm inside a deferred one
+--  is visible even before the outer binding has a type.
+import compiler/landin/syntax
+
+instance_atoms: (w: table, env: instance) -> (base: usize) ! syntax.no_room =
+    base = env.actuals
+    mut i: usize = 0
+    while i < env.arity do
+        mut c: cell = w.cells[env.actuals + i]
+        mut r: row = w.rows[c.id]
+        if r.kind == atoms and r.bits == 0 then
+            if base == env.actuals then
+                base = try reserve(w, env.arity)
+                mut n: usize = 0
+                while n < env.arity do
+                    w.cells[base + n] = w.cells[env.actuals + n]
+                    inc n
+                end while
+            end if
+            --  A persistent descriptor has no syntax children. Keep
+            --  written unions in the same list form as recovered sets.
+            if r.owner == 0 and r.fields == 0 and r.members <> 0 then
+                r.fields = try reserve(w, r.members)
+                mut n: usize = 0
+                while n < r.members do
+                    mut part: cell = zeroed
+                    part.id = atom_at(w, c.id, n + 1)
+                    if n + 1 < r.members then
+                        part.target = r.fields + n + 1
+                    end if
+                    w.cells[r.fields + n] = part
+                    inc n
+                end while
+            end if
+            r.atom_source = c.id
+            c.id = try persist(w, r)
+            w.cells[base + i] = c
+        end if
+        inc i
+    end while
+end instance_atoms
+
+--  A result may itself supply another instance's actual. Each step
+--  follows one formal back to the deduction that introduced it.
+public atom_origin: (w: table, id: usize) -> (source: usize) =
+    source = id
+    mut steps: usize = 0
+    while w.rows[source].atom_source <> 0 and steps < w.count[jobs] do
+        source = w.rows[source].atom_source
+        inc steps
+    end while
+end atom_origin
+
+waits_for_error: (w: table, job: usize, key: usize) -> (waits: bool) =
+    waits = false
+    mut i: usize = w.work[job].first_call
+    while i <> 0 do
+        s: selection = w.selections[i]
+        local: usize = w.store.items[s.site - 1].recovery
+        if local <> 0 and w.work[s.target].inferred <> 0 then
+            arm: usize = w.store.trees[w.rows[s.site].source - 1].start + local
+            waits = depends_on_error(w, key, arm)
+            return when waits
+        end if
+        i = s.next_call
+    end while
+end waits_for_error
+
+--  Ordinary bodies are roots in declaration order. On the first
+--  visit to a specialization, enter its body before the next sibling.
+--  Only the calls whose deduction needs an inferred binding wait.
+discover_calls: (w: table, job: usize, key: usize, deferred: bool, prior: usize) -> (last: usize) =
+    last = prior
+    return when key == 0 or w.work[job].first_call == 0
+    item: syntax.node = node(w, key)
+    mut i: usize = 1
+    while i <= item.slots do
+        last = discover_calls(w, job, child(w, key, i), deferred, last)
+        inc i
+    end while
+    if item.kind == syntax.k_call or item.kind == syntax.k_labeled_application then
+        i = w.work[job].first_call
+        while i <> 0 do
+            s: selection = w.selections[i]
+            mut task: instance = w.work[s.target]
+            if s.site == key and s.deduction <> 0 and task.discovery == 0 and waits_for_error(w, job, key) == deferred then
+                inc last
+                task.discovery = last
+                w.work[s.target] = task
+                mut n: usize = 0
+                while n < task.arity do
+                    id: usize = w.cells[task.actuals + n].id
+                    if w.rows[id].atom_source <> 0 then
+                        mut r: row = w.rows[id]
+                        r.atom_source = w.cells[s.deduction + n].id
+                        w.rows[id] = r
+                    end if
+                    inc n
+                end while
+                last = discover_calls(w, s.target, child(w, task.routine, 3), false, last)
+            end if
+            i = s.next_call
+        end while
+    end if
+    if item.recovery <> 0 then
+        arm: usize = w.store.trees[w.rows[key].source - 1].start + item.recovery
+        last = discover_calls(w, job, arm, deferred, last)
+    end if
+end discover_calls
+
+discover_atoms: (w: table) -> none =
+    --  Units without atom formals need no second walk.
+    mut i: usize = 1
+    while i <= w.count[jobs] do
+        t: instance = w.work[i]
+        mut j: usize = 0
+        while j < t.arity and w.rows[w.cells[t.actuals + j].id].atom_source == 0 do
+            inc j
+        end while
+        if j < t.arity then
+            break
+        end if
+        inc i
+    end while
+    return when i > w.count[jobs]
+    mut last: usize = 0
+    mut phase: usize = 0
+    while phase < 2 do
+        mut job: usize = 1
+        while job <= w.count[jobs] do
+            task: instance = w.work[job]
+            if task.arity == 0 and task.first_call <> 0 and task.routine <> 0 and w.store.items[task.routine - 1].kind == syntax.k_function_declaration then
+                last = discover_calls(w, job, child(w, task.routine, 3), phase == 1, last)
+            end if
+            inc job
+        end while
+        inc phase
+    end while
+    --  Deferred arms of specialized bodies follow instance order.
+    mut position: usize = 1
+    while position <= last do
+        mut job: usize = 1
+        while job <= w.count[jobs] and w.work[job].discovery <> position do
+            inc job
+        end while
+        last = discover_calls(w, job, child(w, w.work[job].routine, 3), true, last)
+        inc position
+    end while
+end discover_atoms

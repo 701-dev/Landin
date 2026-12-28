@@ -22,6 +22,7 @@ public instance: type = struct
     errors: usize
     inferred: usize
     first_call: usize
+    discovery: usize
     blocked: usize
     done: usize
 end instance
@@ -51,6 +52,7 @@ public selection: type = struct
     related: usize
     propagate: usize
     pending: usize
+    deduction: usize
 end selection
 
 public erased_type: usize = 26

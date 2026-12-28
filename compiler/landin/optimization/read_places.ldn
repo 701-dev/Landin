@@ -244,8 +244,8 @@ read_place_same_scalar: (w: checking.table, t: lowering.table, r: lowering.item,
     return when a.kind <> b.kind or a.signature <> b.signature or a.evidence <> b.evidence or a.sealed <> b.sealed
     x: usize = read_place_job(t, r, a)
     y: usize = read_place_job(t, other, b)
-    left: usize = lowering.inst_view_key(w, t, x, a.shape)
-    right: usize = lowering.inst_view_key(w, t, y, b.shape)
+    left: usize = checking.atom_origin(w, lowering.inst_view_key(w, t, x, a.shape))
+    right: usize = checking.atom_origin(w, lowering.inst_view_key(w, t, y, b.shape))
     if left == right or a.signature <> 0 then
         yes = true
     elsif w.rows[left].kind == checking.atoms or w.rows[right].kind == checking.atoms then

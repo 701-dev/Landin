@@ -20,6 +20,7 @@ public row: type = struct
     actuals: usize
     arity: usize
     fields: usize
+    atom_source: usize
     source: usize
     typed: usize
     diverges: usize
