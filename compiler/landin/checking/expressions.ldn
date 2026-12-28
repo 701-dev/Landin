@@ -335,6 +335,10 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
                 try report_types(w, 301, right, left, false, false, second, first)
                 return
             end if
+            --  A hint can see through a bitwise expression without
+            --  having checked the operation itself.
+            _ = try expression(w, left, first, key)
+            _ = try expression(w, right, first, key)
             held: usize = w.rows[distinct_part(w, first)].kind
             equality: bool = k == syntax.k_equal_to or k == syntax.k_not_equal_to
             if (comparison and held >= 6 and held <= 20) or (equality and (held == atoms or held == pointer or held == callable)) then

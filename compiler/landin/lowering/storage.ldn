@@ -899,7 +899,7 @@ sh_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> n
         try sh_array(b, key, scope, id, into)
     elsif kind == checking.fixed_array and checking.packed_selection(w, key) <> 0 then
         try packed_array_read(b, key, scope, id, into)
-    elsif k >= syntax.k_name_reference and k <= syntax.k_element_index and not (kind == checking.erased_type and (into.base <> 0 or into.path <> 0)) then
+    elsif k >= syntax.k_name_reference and k <= syntax.k_element_index and not (w.rows[key].parent_concept <> 0 and not sh_whole(into)) then
         source: sh_place = try sh_reach(b, key, scope)
         return when current(b) == 0
         try sh_copy(b, key, source, into, id)
@@ -1146,7 +1146,7 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
         temp: sh_place = try sh_temp(b, rhs, id)
         try sh_into(b, rhs, scope, id, temp)
         return when current(b) == 0
-        if kind == checking.nominal then
+        if kind == checking.nominal and (k == syntax.k_if_statement or k == syntax.k_bare_block) then
             try sh_fields(b, key, id, temp, into)
         else
             try sh_copy(b, key, temp, into, id)

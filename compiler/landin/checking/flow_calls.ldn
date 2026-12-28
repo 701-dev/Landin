@@ -212,7 +212,9 @@ call_origins: (w: table, ret: usize, ordered: usize, state: usize) -> (result: u
                 if place_root(w, f.place) == 0 then
                     refs = try push_fact(w, refs, loan_ref, 0, loan_path(w, f.place), 0)
                 end if
-            elsif w.rows[w.rows[f.place].typed].kind == nominal or w.rows[w.rows[f.place].typed].kind == slice then
+            elsif w.rows[w.rows[f.place].typed].kind == nominal then
+                --  A slice passed by value lends its backing through
+                --  refs. Replacing the descriptor leaves that loan intact.
                 refs = try push_fact(w, refs, loan_ref, 0, f.place, 0)
             end if
             result = try merge_facts(w, result, refs)

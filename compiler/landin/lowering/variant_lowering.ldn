@@ -162,7 +162,7 @@ variant_guard: (b: builder, id: usize) -> none ! unsupported =
             if w.rows[held].kind == checking.fixed_array then
                 try scalar(w.rows[try sh_element(b, held)].kind)
             else
-                try scalar(w.rows[held].kind)
+                try scalar(sh_carrier(w.rows[held].kind))
             end if
             inc j
         end while

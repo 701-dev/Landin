@@ -6,6 +6,13 @@ from pathlib import Path
 
 def cases():
     for name in """
+        runtime/c-packed-record-fields
+        runtime/function-valued-struct-fields
+        runtime/erased-self-snapshot-transport
+        runtime/erased-shaped-argument-spills
+        runtime/generic-entry-recovery-refails
+        runtime/distinct-equality-and-flags
+        runtime/variant-module-case-image-is-distinct
         runtime/variant-match-selects-tag
         runtime/variant-match-payload-bindings-update-storage
         runtime/r640-packed-fields

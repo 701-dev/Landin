@@ -86,7 +86,7 @@ datum: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
         try sh_guard(b, b.code.items[b.id - 1].shape)
     end if
     if b.w.rows[b.code.items[b.id - 1].shape].kind == checking.callable then
-        fn: usize = try ops_image(b, key)
+        fn: usize = try ops_function(b, key, try image_routine(b, init))
         _ = try put(b, key, leave, no_type, 0, [fn])
     elsif b.code.items[b.id - 1].text_target <> 0 and kind == checking.fixed_array then
         _ = try put(b, key, leave, no_type, 0, [])

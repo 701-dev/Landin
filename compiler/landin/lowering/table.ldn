@@ -18,6 +18,8 @@ public item: type = struct
     bool_image: usize
     image: usize
     image_count: usize
+    descriptors: usize
+    descriptor_count: usize
     repeated: usize
     kind: usize
     parameters: usize
@@ -104,6 +106,7 @@ public table: type = struct
     items: []mut item
     text_work: []mut u8
     images: []mut checking.value
+    descriptors: []mut image_part
     slots: []mut slot
     blocks: []mut block
     values: []mut instruction

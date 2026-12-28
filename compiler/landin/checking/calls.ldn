@@ -247,7 +247,7 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     if index == 0 and w.store.items[callee - 1].kind == syntax.k_member_selection then
         base: usize = child(w, callee, 1)
         binding: usize = w.meanings[base - 1].bound
-        if binding <> 0 and w.declarations[binding - 1].sort <> 2 and lookup(w, w.work[w.count[active_view]], base) == 0 then
+        if ((binding == 0 and w.store.items[base - 1].kind <> syntax.k_name_reference and w.store.items[base - 1].kind <> syntax.k_type_name) or (binding <> 0 and w.declarations[binding - 1].sort <> 2)) and lookup(w, w.work[w.count[active_view]], base) == 0 then
             receiver: usize = try expression(w, base, 0, key)
             if w.rows[receiver].kind == nominal then
                 target = try expression(w, callee, 0, key)

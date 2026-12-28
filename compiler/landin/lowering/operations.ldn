@@ -53,8 +53,8 @@ ops_function: (b: builder, key: usize, target: usize) -> (value: usize) ! syntax
 end ops_function
 
 --  Static function images name the final routine even through an alias.
-ops_image: (b: builder, key: usize) -> (value: usize) ! syntax.no_room | unsupported =
-    mut init: usize = checking.child(b.w, key, 2)
+image_routine: (b: builder, source: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    mut init: usize = source
     mut remaining: usize = b.code.used[entries]
     value = 0
     while remaining > 0 do
@@ -64,14 +64,14 @@ ops_image: (b: builder, key: usize) -> (value: usize) ! syntax.no_room | unsuppo
         target: usize = b.code.symbols[decl - 1]
         fail unsupported when target == 0
         if b.code.items[target - 1].datum == 0 then
-            value = try ops_function(b, key, target)
+            value = target
             return
         end if
         init = checking.child(b.w, checking.declared(b.w, decl), 2)
         dec remaining
     end while
     fail unsupported
-end ops_image
+end image_routine
 
 ops_guard: (b: builder, key: usize, arg: usize, kind: usize, low: u128, high: u128) -> (value: usize) ! syntax.no_room | unsupported =
     value = try emit(b, site(b.w, key), 11, kind, low, 1, [arg])

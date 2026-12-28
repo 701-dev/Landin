@@ -98,7 +98,7 @@ variant_arms: (w: table, key: usize, subject: usize, part: usize) -> none ! unsu
                 fail unsupported when syntax_row.writable <> 0 and writable_place(w, subject) == 0
                 field: usize = child(w, case_key, j - 2)
                 id: usize = w.rows[field].identity
-                fail unsupported when w.rows[id].kind < 6 or w.rows[id].kind > 20 or w.rows[id].kind == 10 or w.rows[id].kind == 15
+                fail unsupported when w.rows[id].kind <> callable and w.rows[id].kind <> pointer and w.rows[id].kind <> atoms and (w.rows[id].kind < 6 or w.rows[id].kind > 20 or w.rows[id].kind == 10 or w.rows[id].kind == 15)
                 mut r: row = w.rows[binder]
                 r.identity = id
                 r.typed = id
