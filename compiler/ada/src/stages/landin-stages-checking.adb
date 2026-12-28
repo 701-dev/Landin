@@ -15272,6 +15272,31 @@ package body Landin.Stages.Checking is
                      end if;
                   end;
                elsif Syn.Kind (Of_Tree, Callee) = Syn.Member_Selection
+                 and then
+                   (Syn.Kind (Of_Tree, Syn.Target_Of (Of_Tree, Callee))
+                      = Syn.Type_Name
+                    or else
+                      (Res.Verdict_Of
+                         (Meanings.all, Of_Tree,
+                          Syn.Target_Of (Of_Tree, Callee)) = Res.Bound
+                       and then Res.Sort_Of
+                         (Meanings.all, Res.Bound_To
+                            (Meanings.all, Of_Tree,
+                             Syn.Target_Of (Of_Tree, Callee)))
+                           = Res.Module_Type))
+               then
+                  --  D1364: ordinary bodies have no instance view for
+                  --  Select_Recovered_Entries to visit. A direct call
+                  --  still needs its concrete entry signature before
+                  --  error inference, including in a recovery arm.
+                  declare
+                     Selected : constant Landin.Checking.Signature_Id :=
+                       Evidence_Selection_Signature (Of_Tree, Callee);
+                     pragma Unreferenced (Selected);
+                  begin
+                     null;
+                  end;
+               elsif Syn.Kind (Of_Tree, Callee) = Syn.Member_Selection
                  and then not
                    (Res.Verdict_Of
                       (Meanings.all, Of_Tree,
@@ -43282,6 +43307,7 @@ package body Landin.Stages.Checking is
                      end;
                   end if;
                end;
+               Visit (Of_Tree, Syn.Recovery_Of (Of_Tree, Node));
             end if;
             for Index in 1 .. Syn.Slot_Count (Of_Tree, Node) loop
                Visit (Of_Tree, Syn.Slot (Of_Tree, Node, Index));
