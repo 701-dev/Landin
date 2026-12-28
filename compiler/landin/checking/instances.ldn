@@ -301,6 +301,9 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
         w.cells[r.fields + i - 1] = c
         inc i
     end while
+    if r.policy == 2 then
+        try measure(w, id, key, 0)
+    end if
 end applied_type
 
 public field_type: (w: table, base: usize, field: usize) -> (id: usize) =

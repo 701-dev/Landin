@@ -103,6 +103,18 @@ def cases():
         runtime/generic-from-reference-free-handle-beside-inout
         runtime/module-struct-array-before-slice
         runtime/trapping-arm-leaves-a-statement
+        runtime/r640-generic-encoding
+        runtime/r640-packed-encoded
+        runtime/r640-packed-enum-array
+        runtime/r640-packed-evidence
+        runtime/r640-packed-hole
+        runtime/r640-packed-nested-copy
+        runtime/r640-packed-small-space
+        runtime/r640-packed-static
+        runtime/r640-prototype-config
+        runtime/r640-static-hole
+        runtime/r640-volatile-hole
+        runtime/r490-review-generic-distinct-bool
         runtime/wide-integers
         runtime/wide-integer-fixed-updates
         runtime/wide-integer-products

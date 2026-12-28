@@ -466,6 +466,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
                 r.bits = 32
             end if
         end if
+        mut required: usize = 1
         mut i: usize = 1
         while i <= item.slots do
             part: usize = try describe(w, child(w, key, i))
@@ -491,9 +492,17 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
                 mut entry: row = w.rows[code]
                 entry.magnitude = encoding.magnitude
                 w.rows[code] = entry
+                while encoding.magnitude >= (u128(1) << u128(required)) do
+                    inc required
+                end while
             end if
             inc i
         end while
+        --  Without an explicit carrier the largest written code
+        --  sets the minimum width of a packed field.
+        if item.encoded <> 0 and item.bits == 0 then
+            r.bits = required
+        end if
     else
         fail unsupported
     end if
