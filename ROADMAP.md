@@ -5463,7 +5463,7 @@ held arguments, switch points, recovery and escapes against Ada.
 
 Done: The [flow comparison](roadmap/inputs/semantics.md#flow-origins-and-escape-checks)
 checks assignment, cleanup, effects, reference permissions and
-escapes against Ada in 641 groups at both widths. The Landin checker
+escapes against Ada in 657 groups at both widths. The Landin checker
 joins labelled breaks, follows nested control and recovery arms,
 and tracks each destructured result and lent literal. A final
 control can leave an assigned result intact when no arm supplies
@@ -5473,10 +5473,12 @@ calls preserve it through recovery. A diverging call can end an
 arm, including a concept call, but cannot supply an operand.
 Wrong argument counts still allow an unhandled failure report.
 Copies and joins of multiple results keep each field’s possible
-origins separate. A computed index cannot
-establish a whole array. Named results keep their write permission
-through views. A failed instance leaves no body to check.
-SR-5021 records three more span differences outside these groups.
+origins separate. Destructuring checks even unused names.
+Multiple results cannot supply an inferred array element type.
+A computed index cannot establish a whole array. Named results
+keep their write permission through views. A failed instance
+leaves no body to check.
+SR-5021 records further diagnostic differences outside these groups.
 SR-5090 records the limits of both readers.
 SR-5091 records Ada accepting a read after a nested element was sunk.
 

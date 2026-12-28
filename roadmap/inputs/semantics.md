@@ -702,6 +702,9 @@ where a scalar is required. Two calls can supply the same aggregate
 when the names and types match in order. A copy or control join
 keeps the possible origins of each named field separate. A partial
 write leaves the whole set of possible origins for subsequent reads.
+The checker verifies every named field in a destructuring binding,
+including a field whose value is discarded. An array literal
+cannot infer its element type from a list of named results.
 
 The two readers use the instance records above. A probe must
 parse and resolve before it reaches checking. If either step
@@ -726,10 +729,10 @@ a reference across `compiler.stack_switch`. The switch cases check
 the save and resume operands and the continuation. They do not
 switch a running stack.
 
-At `5b55733c9` the 641 groups gave 260 acceptances and 1,022 refusals
-with 1,256 reports across both widths. The flow answers agreed across
+At `58cb4622b` the 657 groups gave 262 acceptances and 1,052 refusals
+with 1,286 reports across both widths. The flow answers agreed across
 widths. Their digest in driver order was
-`be1b9c4d10839daeec002d0164fe138de961f77259df6e63d8db9cc439370f0f`.
+`cbf11ecb50048e950551956042c4425aaf8073bcf6da0d8a710b933d5edda27c`.
 The groups include 261 negative and 54 runtime fixture sources.
 A runtime source here exercises checking only.
 
