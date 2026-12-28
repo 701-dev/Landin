@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: Variant assignments preserve both limbs of literal and local signed and unsigned payloads
+constructs: 0150, 0300, 0310, 0430, 0470, 0510, 0520, 0550, 0570, 0790, 0830, 1810, 1870, 1880
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

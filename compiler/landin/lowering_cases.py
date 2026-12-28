@@ -116,6 +116,7 @@ def cases():
         runtime/r640-volatile-hole
         runtime/r490-review-generic-distinct-bool
         runtime/wide-integers
+        runtime/wide-variant-payloads
         runtime/wide-integer-fixed-updates
         runtime/wide-integer-products
         runtime/wide-integer-quotients
