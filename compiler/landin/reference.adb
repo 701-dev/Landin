@@ -691,6 +691,9 @@ procedure Reference is
                            Fold (U.Nth_Image (Id, I.Part_Position (K)));
                         elsif K <= U.Field_Count (Id) then
                            Fold (U.Nth_Field_Image (Id, K));
+                        else
+                           Fold (U.Nth_Aggregate_Image_Element
+                             (Id, I.Part_Position (K - U.Field_Count (Id))));
                         end if;
                      end loop;
                   end if;
@@ -719,6 +722,12 @@ procedure Reference is
                               Shape : constant I.Field_Shape :=
                                 U.Nth_Slot_Field_Shape (Id, S, F);
                            begin
+                              if Shape.Packing.Bits > 0 then
+                                 Number (4);
+                                 Number (Natural (Shape.Packing.First));
+                                 Number (Shape.Packing.Bits);
+                                 Number (Shape.Packing.Storage);
+                              end if;
                               Number (I.Field_Shape_Kind'Pos (Shape.Kind));
                               Number (T.Type_Kind'Pos (Shape.Element));
                               for Ch of I.Element_Total'Image (Shape.Length)
@@ -732,6 +741,9 @@ procedure Reference is
                         if U.Is_Address (Id, S) then
                            Number (1);
                         end if;
+                     end if;
+                     if U.Is_Vector_Slot (Id, S) then
+                        Number (1);
                      end if;
                      Site (U.Origin_Of (Id, S));
                   end;
@@ -817,6 +829,14 @@ procedure Reference is
                            if Op in I.Load_Element | I.Store_Element then
                               Path (U.Element_Path_Of (Id, V));
                            end if;
+                           if Op in I.Select_Variant
+                             | I.Load_Variant_Field | I.Store_Variant_Field
+                           then
+                              Number (U.Variant_Case_Of (Id, V));
+                              if Op not in I.Select_Variant then
+                                 Number (U.Variant_Payload_Field_Of (Id, V));
+                              end if;
+                           end if;
                            if Op in I.Fill_Array then
                               for Ch of I.Part_Position'Image
                                 (U.First_Part_Of (Id, V))
@@ -889,6 +909,13 @@ procedure Reference is
                            end if;
                         when others => null;
                      end case;
+                     if U.Is_Vector (Id, V) then
+                        Number (U.Lanes_Of (Id, V));
+                        Number (T.Type_Kind'Pos (U.Lane_Type_Of (Id, V)));
+                        if Op in I.Lanewise then
+                           Number (I.Opcode'Pos (U.Lane_Op_Of (Id, V)));
+                        end if;
+                     end if;
                      for A in 1 .. U.Operand_Count (Id, V) loop
                         Number (Natural (U.Nth_Operand (Id, V, A)));
                      end loop;
