@@ -100,7 +100,7 @@ show_unit: (w: checking.table, t: lowering.table) -> none ! bad_input =
         end if
         location(r.source, r.first, r.limit)
         mut j: usize = 0
-        if r.image_count <> 0 then
+        if r.image_count <> 0 or (r.text_target <> 0 and r.kind == checking.fixed_array) then
             number(5)
             number(r.repeated)
             while j < r.image_count do
@@ -157,6 +157,7 @@ end attempt_code
 --  Reuse dirty storage after a failed fill and an exact fit. The
 --  driver compares each successful projection to the same Ada result.
 show_code: (w: checking.table) -> none ! bad_input =
+    mut text_work: [65536]u8 = zeroed
     mut images: [4096]checking.value = zeroed
     mut items: [512]lowering.item = zeroed
     mut slots: [2048]lowering.slot = zeroed
@@ -174,7 +175,7 @@ show_code: (w: checking.table) -> none ! bad_input =
     mut providers: [4097]usize = zeroed
     mut assembly: [1024]lowering.ops_operand = zeroed
     mut used: [32]usize = zeroed
-    t: lowering.table = (images: images[0..<4096], items: items[0..<512], slots: slots[0..<2048], blocks: blocks[0..<2048], values: values[0..<8192], operands: operands[0..<8192], symbols: symbols[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<8192], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
+    t: lowering.table = (text_work: text_work[0..<65536], images: images[0..<4096], items: items[0..<512], slots: slots[0..<2048], blocks: blocks[0..<2048], values: values[0..<8192], operands: operands[0..<8192], symbols: symbols[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<8192], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
     ok: usize = attempt_code(w, t) else 0
     fail bad_input when ok == 0 or used[3] == 0
     try show_unit(w, t)
@@ -185,7 +186,7 @@ show_code: (w: checking.table) -> none ! bad_input =
     o: usize = used[4]
     mut stop: usize = v - 1
     while stop <= v do
-        exact: lowering.table = (images: images[0..<4096], items: items[0..<a], slots: slots[0..<s], blocks: blocks[0..<p], values: values[0..<stop], operands: operands[0..<o], symbols: symbols[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<8192], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
+        exact: lowering.table = (text_work: text_work[0..<65536], images: images[0..<4096], items: items[0..<a], slots: slots[0..<s], blocks: blocks[0..<p], values: values[0..<stop], operands: operands[0..<o], symbols: symbols[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<8192], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
         built: usize = attempt_code(w, exact) else 0
         fail bad_input when (built == 1) <> (stop == v)
         inc stop

@@ -62,7 +62,7 @@ end measurement
 --  One entry per explicit leaf. A suffix pattern precedes its prefix
 --  so the storage cost never depends on a target-sized repeat count.
 image_leaf: (b: builder, key: usize, id: usize) -> none ! syntax.no_room | unsupported =
-    n: usize = b.code.used[17]
+    n: usize = b.code.used[image_end]
     fail syntax.no_room when n >= lenof b.code.images
     mut v: checking.value = zeroed
     if key <> 0 and b.w.store.items[key - 1].kind <> syntax.k_zeroed_literal then
@@ -70,7 +70,7 @@ image_leaf: (b: builder, key: usize, id: usize) -> none ! syntax.no_room | unsup
         fail unsupported when v.kind == 0
     end if
     b.code.images[n] = v
-    b.code.used[17] = n + 1
+    b.code.used[image_end] = n + 1
 end image_leaf
 
 static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
@@ -79,7 +79,7 @@ static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
     n: syntax.node = checking.node(w, init)
     return when n.kind == syntax.k_zeroed_literal or n.kind == syntax.k_uninit_literal
     mut row: item = b.code.items[b.id - 1]
-    row.image = b.code.used[17]
+    row.image = b.code.used[image_end]
     id: usize = row.shape
     body: usize = try sh_element(b, id)
     if row.kind == checking.fixed_array then
@@ -120,6 +120,6 @@ static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
             inc j
         end while
     end if
-    row.image_count = b.code.used[17] - row.image
+    row.image_count = b.code.used[image_end] - row.image
     b.code.items[b.id - 1] = row
 end static_image

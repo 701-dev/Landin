@@ -486,11 +486,17 @@ end sh_slice
 sh_slice_into: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
     k: usize = w.store.items[key - 1].kind
-    fail unsupported when w.rows[id].kind <> checking.slice or w.rows[id].view <> 0
+    try sh_guard(b, id)
+    fail unsupported when w.rows[id].kind <> checking.slice
+    is_text: bool = w.rows[id].view <> 0
     element: usize = try sh_element(b, id)
     mut start: usize = 0
     mut count: usize = 0
-    if k == syntax.k_empty_slice_literal then
+    if k == syntax.k_text_literal or k == syntax.k_raw_literal then
+        literal: sh_pair = try text_literal(b, key, id)
+        start = literal.lo
+        count = literal.hi
+    elsif k == syntax.k_empty_slice_literal then
         start = try sh_emit(b, key, 8, 16, sh_root(0, 0), 0, element, [])
         count = try put(b, key, number, 16, 0, [])
     elsif k == syntax.k_inclusive_slice or k == syntax.k_half_open_slice then
@@ -501,7 +507,14 @@ sh_slice_into: (b: builder, key: usize, scope: usize, id: usize, into: sh_place)
         saved_lower: usize = try allocate(b, key, 0, 16)
         saved_upper: usize = try allocate(b, key, 0, 16)
         saved_address: usize = try allocate(b, key, 0, 16)
-        if w.rows[base].kind == checking.slice then
+        if is_text then
+            fail unsupported when not checking.text_valid(w, base) or w.rows[base].view <> w.rows[id].view
+            temp: sh_place = try sh_temp(b, key, base)
+            try sh_into(b, parent, scope, base, temp)
+            return when current(b) == 0
+            start = try sh_component(b, key, temp, 1)
+            count = try sh_component(b, key, temp, 2)
+        elsif w.rows[base].kind == checking.slice then
             parts: sh_pair = try sh_slice(b, parent, scope)
             return when current(b) == 0
             start = parts.lo
@@ -529,7 +542,15 @@ sh_slice_into: (b: builder, key: usize, scope: usize, id: usize, into: sh_place)
         address: usize = try sh_emit(b, key, 7, 16, sh_root(0, 0), inclusive, element, [start, count, lower, upper])
         _ = try put(b, key, store, no_type, saved_address, [address])
         mut stop: usize = 0
-        if inclusive <> 0 then
+        if is_text then
+            text_required(b, address)
+            _ = try text_width(b, key, scope, element, saved_base, saved_count, saved_lower, inclusive == 0)
+            width: usize = try text_width(b, key, scope, element, saved_base, saved_count, saved_upper, inclusive == 0)
+            stop = try reload(b, key, saved_upper)
+            if inclusive <> 0 then
+                stop = try put(b, key, add, 16, 0, [stop, width])
+            end if
+        elsif inclusive <> 0 then
             one: usize = try put(b, key, number, 16, 1, [])
             last: usize = try reload(b, key, saved_upper)
             stop = try put(b, key, add, 16, 0, [last, one])
@@ -776,9 +797,13 @@ sh_into: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> no
     try sh_guard(b, id)
     fail unsupported when id == 0 or id >= lenof b.w.rows
     k: usize = b.w.store.items[key - 1].kind
-    if k == syntax.k_if_statement or k == syntax.k_bare_block then
+    if wide_computes(b.w, key) then
+        _ = try wide_compute(b, key, scope, into)
+    elsif k == syntax.k_if_statement or k == syntax.k_bare_block then
         fail unsupported when into.mode <> sh_frame or not sh_whole(into)
         try conditional(b, key, scope, into.root)
+    elsif k == syntax.k_call and b.w.rows[id].kind == checking.slice and b.w.store.items[checking.child(b.w, key, 1) - 1].kind == syntax.k_slice_type then
+        try text_projection(b, key, scope, id, into)
     elsif (k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression) and not sh_constructor(b.w, key) then
         mut call_key: usize = key
         if k == syntax.k_try_expression then
@@ -813,8 +838,8 @@ sh_write: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> n
         return
     elsif k == syntax.k_zeroed_literal then
         _ = try sh_emit(b, key, 24, no_type, into, 0, 0, [])
-    elsif sh_wide(kind) and (k == syntax.k_integer_literal or k == syntax.k_negation) then
-        try sh_literal_pair(b, key, into)
+    elsif wide_computes(w, key) then
+        _ = try wide_compute(b, key, scope, into)
     elsif kind == checking.nominal and sh_constructor(w, key) then
         try sh_struct(b, key, scope, id, into)
     elsif kind == checking.fixed_array and k >= syntax.k_array_literal and k <= syntax.k_mixed_array_repetition then
@@ -974,6 +999,10 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
         return
     end if
     n: syntax.node = checking.node(w, key)
+    if sh_wide(kind) and (n.kind <> syntax.k_assignment or n.assignment <> 0) then
+        try wide_update(b, key, scope, left, id)
+        return
+    end if
     fail unsupported when n.kind <> syntax.k_assignment or n.assignment <> 0
     rhs: usize = checking.child(w, key, 2)
     k: usize = w.store.items[rhs - 1].kind
@@ -994,7 +1023,9 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
     if dynamic then
         into = try sh_addressed(b, key, into, id)
     end if
-    if kind == checking.nominal and k >= syntax.k_name_reference and k <= syntax.k_element_index then
+    if sh_wide(kind) and wide_computes(w, rhs) then
+        _ = try wide_compute(b, rhs, scope, into)
+    elsif kind == checking.nominal and k >= syntax.k_name_reference and k <= syntax.k_element_index then
         try sh_aggregate(b, key, rhs, scope, id, into)
     elsif dynamic and kind == checking.nominal then
         temp: sh_place = try sh_temp(b, rhs, id)
@@ -1041,7 +1072,9 @@ sh_guard: (b: builder, id: usize) -> none ! unsupported =
         child: usize = try sh_element(b, id)
         fail unsupported when child == id
         fail unsupported when w.rows[child].kind < 6 or w.rows[child].kind > 27
-    elsif (r.kind == checking.slice or r.kind == checking.pointer) and r.view == 0 then
+    elsif (r.kind == checking.slice or r.kind == checking.pointer) and r.view <> 0 then
+        fail unsupported when not checking.text_valid(w, id)
+    elsif r.kind == checking.slice or r.kind == checking.pointer then
         target: usize = try sh_element(b, id)
         fail unsupported when w.rows[target].kind < 6 or w.rows[target].kind > 27
     elsif r.kind == checking.nominal then

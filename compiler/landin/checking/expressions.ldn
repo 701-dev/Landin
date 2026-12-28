@@ -113,7 +113,7 @@ hint: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
         --  its siblings. Leave them until the operator is typed.
         return when literal_family(w, key) <> 0
         id = try expression(w, key, 0, key)
-    elsif k <> syntax.k_integer_literal and k <> syntax.k_float_literal and k <> syntax.k_struct_literal and k <> syntax.k_array_literal and k <> syntax.k_zeroed_literal then
+    elsif k <> syntax.k_integer_literal and k <> syntax.k_float_literal and k <> syntax.k_text_literal and k <> syntax.k_raw_literal and k <> syntax.k_struct_literal and k <> syntax.k_array_literal and k <> syntax.k_zeroed_literal then
         id = try expression(w, key, 0, 0)
     end if
 end hint
@@ -511,6 +511,13 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             digit.typed = id
             w.rows[part] = digit
         end if
+    elsif k == syntax.k_character_literal then
+        id = scalar_type(w, key, 8)
+        mut character: row = w.rows[key]
+        character.magnitude = u128(try text_character(w, key))
+        w.rows[key] = character
+    elsif k == syntax.k_text_literal or k == syntax.k_raw_literal then
+        id = try text_type(w, key, want, owner)
     elsif k == syntax.k_float_literal then
         id = want
         if kind <> 18 and kind <> 19 then
@@ -681,6 +688,16 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         else
             index: usize = child(w, key, 2)
             prior: usize = w.count[0]
+            if w.rows[base].kind == slice and w.rows[base].view <> 0 then
+                if w.rows[base].view <> 1 then
+                    try report(w, 301, child(w, key, 1), key, false, false)
+                    return
+                end if
+                position: usize = try persist(w, w.rows[scalar_type(w, key, 16)])
+                _ = try expression(w, index, position, child(w, key, 1))
+                id = scalar_type(w, key, 8)
+                return
+            end if
             checked: usize = try expression(w, index, scalar_type(w, key, 16), child(w, key, 1))
             if checked <> 0 and w.rows[base].kind == fixed_array and w.store.items[index - 1].kind == syntax.k_integer_literal then
                 offset: value = read_digits(w, index, widest)

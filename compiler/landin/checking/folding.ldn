@@ -287,7 +287,9 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> 
         maximum = widest
     end if
     bits: usize = usize(scalar_bytes(kind, w.target.bits)) * 8
-    if k == syntax.k_integer_literal then
+    if k == syntax.k_character_literal then
+        v = positive(integer, u128(try text_character(w, key)))
+    elsif k == syntax.k_integer_literal then
         --  Keep a representable magnitude for subsequent reads even
         --  when this particular binding cannot hold it. An unreadable
         --  literal is different: every fold using it will also fail.

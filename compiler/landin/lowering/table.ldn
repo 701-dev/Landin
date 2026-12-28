@@ -44,6 +44,9 @@ public item: type = struct
     template: usize
     shape: usize
     hidden: usize
+    text_width: usize
+    text_key: usize
+    text_target: usize
 end item
 
 public slot: type = struct
@@ -93,6 +96,7 @@ end instruction
 
 public table: type = struct
     items: []mut item
+    text_work: []mut u8
     images: []mut checking.value
     slots: []mut slot
     blocks: []mut block

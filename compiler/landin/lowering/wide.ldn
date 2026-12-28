@@ -1,0 +1,527 @@
+import compiler/landin/checking
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Shared item ids, then the syntax keys of their first uses.
+wide_unsigned: usize = 26
+wide_signed: usize = 27
+wide_multiply: usize = 28
+wide_first_unsigned: usize = 29
+wide_first_signed: usize = 30
+wide_first_multiply: usize = 31
+
+wide_high: (w: checking.table) -> (yes: bool) =
+    arch: []u8 = scanning.spelling(w.names, w.target.arch) else []
+    yes = modules.among(arch, "x86_64 arm64 rv64")
+end wide_high
+
+wide_n: (b: builder, key: usize, bits: u128) -> (value: usize) ! syntax.no_room | unsupported =
+    value = try emit(b, site(b.w, key), number, 9, bits, 0, [])
+end wide_n
+
+wide_op: (b: builder, key: usize, op: usize, x: usize, y: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    value = try put(b, key, op, 9, 0, [x, y])
+end wide_op
+
+wide_bit: (b: builder, key: usize, op: usize, x: usize, y: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    test: usize = try put(b, key, op, 20, 0, [x, y])
+    value = try put(b, key, conversion, 9, 0, [test])
+end wide_bit
+
+wide_top: (b: builder, key: usize, x: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    value = try wide_op(b, key, 47, x, try wide_n(b, key, 63))
+end wide_top
+
+wide_mask: (b: builder, key: usize, x: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    value = try wide_op(b, key, 45, try wide_n(b, key, 0), x)
+end wide_mask
+
+--  An ordinary range check with both bounds zero.
+wide_check: (b: builder, key: usize, x: usize) -> none ! syntax.no_room | unsupported =
+    _ = try put(b, key, 11, 9, 0, [x])
+end wide_check
+
+wide_below: (b: builder, key: usize, a: sh_pair, d: sh_pair) -> (value: usize) ! syntax.no_room | unsupported =
+    smaller: usize = try wide_bit(b, key, 55, a.hi, d.hi)
+    same: usize = try wide_bit(b, key, equal, a.hi, d.hi)
+    tie: usize = try wide_bit(b, key, 55, a.lo, d.lo)
+    value = try wide_op(b, key, 50, smaller, try wide_op(b, key, 48, same, tie))
+end wide_below
+
+wide_compare: (b: builder, key: usize, op: usize, left: sh_pair, right: sh_pair, signed: bool) -> (value: usize) ! syntax.no_room | unsupported =
+    mut a: sh_pair = left
+    mut d: sh_pair = right
+    z: usize = try wide_n(b, key, 0)
+    if op == equal or op == 54 then
+        high: usize = try wide_op(b, key, 49, a.hi, d.hi)
+        different: usize = try wide_op(b, key, 50, high, try wide_op(b, key, 49, a.lo, d.lo))
+        value = try put(b, key, op, 20, 0, [different, z])
+        return
+    end if
+    if signed then
+        a.hi = try wide_op(b, key, 49, a.hi, try wide_n(b, key, 9223372036854775808))
+        d.hi = try wide_op(b, key, 49, d.hi, try wide_n(b, key, 9223372036854775808))
+    end if
+    mut test: usize = equal
+    if op == 55 or op == 57 then
+        test = 54
+    end if
+    mut less: usize = 0
+    if op == 55 or op == 58 then
+        less = try wide_below(b, key, a, d)
+    else
+        less = try wide_below(b, key, d, a)
+    end if
+    value = try put(b, key, test, 20, 0, [less, z])
+end wide_compare
+
+wide_sum: (b: builder, key: usize, a: sh_pair, d: sh_pair, sub: bool) -> (r: sh_pair) ! syntax.no_room | unsupported =
+    r = zeroed
+    if sub then
+        r.lo = try wide_op(b, key, 45, a.lo, d.lo)
+        r.hi = try wide_op(b, key, 45, a.hi, d.hi)
+        r.hi = try wide_op(b, key, 45, r.hi, try wide_bit(b, key, 55, a.lo, d.lo))
+    else
+        r.lo = try wide_op(b, key, 44, a.lo, d.lo)
+        r.hi = try wide_op(b, key, 44, a.hi, d.hi)
+        r.hi = try wide_op(b, key, 44, r.hi, try wide_bit(b, key, 55, r.lo, a.lo))
+    end if
+end wide_sum
+
+wide_add: (b: builder, key: usize, op: usize, a: sh_pair, d: sh_pair, signed: bool) -> (r: sh_pair) ! syntax.no_room | unsupported =
+    sub: bool = op <> add and op <> 44
+    r = try wide_sum(b, key, a, d, sub)
+    return when b.code.used[region] <> 0 or op == 44 or op == 45
+    if signed then
+        changed: usize = try wide_op(b, key, 49, a.hi, r.hi)
+        mut other: usize = 0
+        if sub then
+            other = try wide_op(b, key, 49, a.hi, d.hi)
+        else
+            other = try wide_op(b, key, 49, d.hi, r.hi)
+        end if
+        try wide_check(b, key, try wide_top(b, key, try wide_op(b, key, 48, changed, other)))
+    elsif sub then
+        try wide_check(b, key, try wide_below(b, key, a, d))
+    else
+        try wide_check(b, key, try wide_below(b, key, r, a))
+    end if
+end wide_add
+
+wide_shift: (b: builder, key: usize, op: usize, left: sh_pair, right: sh_pair, signed: bool) -> (r: sh_pair) ! syntax.no_room | unsupported =
+    k: usize = right.lo
+    back: usize = try wide_op(b, key, 45, try wide_n(b, key, 64), k)
+    past: usize = try wide_op(b, key, 45, k, try wide_n(b, key, 64))
+    keep: usize = try wide_mask(b, key, try wide_bit(b, key, equal, right.hi, try wide_n(b, key, 0)))
+    low: usize = try wide_op(b, key, 48, left.lo, keep)
+    high: usize = try wide_op(b, key, 48, left.hi, keep)
+    r = zeroed
+    if signed then
+        try wide_check(b, key, try wide_top(b, key, right.hi))
+    end if
+    if op == 46 then
+        r.lo = try wide_op(b, key, 46, low, k)
+        r.hi = try wide_op(b, key, 46, high, k)
+        cross: usize = try wide_op(b, key, 47, low, back)
+        r.hi = try wide_op(b, key, 50, r.hi, try wide_op(b, key, 50, cross, try wide_op(b, key, 46, low, past)))
+    else
+        mut fill: usize = 0
+        if signed then
+            fill = try wide_mask(b, key, try wide_top(b, key, high))
+        else
+            fill = try wide_n(b, key, 0)
+        end if
+        valid: usize = try wide_mask(b, key, try wide_bit(b, key, 55, k, try wide_n(b, key, 128)))
+        r.lo = try wide_op(b, key, 47, low, k)
+        r.lo = try wide_op(b, key, 50, r.lo, try wide_op(b, key, 46, high, back))
+        r.lo = try wide_op(b, key, 50, r.lo, try wide_op(b, key, 47, high, past))
+        r.lo = try wide_op(b, key, 50, r.lo, try wide_op(b, key, 46, fill, try wide_op(b, key, 45, try wide_n(b, key, 128), k)))
+        r.lo = try wide_op(b, key, 48, r.lo, valid)
+        r.hi = try wide_op(b, key, 47, high, k)
+        r.hi = try wide_op(b, key, 50, r.hi, try wide_op(b, key, 46, fill, back))
+        r.hi = try wide_op(b, key, 50, r.hi, try wide_op(b, key, 48, fill, try wide_mask(b, key, try wide_bit(b, key, 55, try wide_n(b, key, 63), k))))
+        r.hi = try wide_op(b, key, 48, r.hi, valid)
+    end if
+end wide_shift
+
+wide_is_signed: (kind: usize) -> (yes: bool) =
+    yes = (kind >= 11 and kind <= 15) or kind == 17
+end wide_is_signed
+
+wide_cast: (b: builder, key: usize, left: sh_pair, source: usize, target: usize) -> (r: sh_pair) ! syntax.no_room | unsupported =
+    checked: bool = b.code.used[region] == 0
+    mut x: usize = left.lo
+    high: usize = left.hi
+    r = zeroed
+    if not sh_wide(source) then
+        if wide_is_signed(source) and target == 15 then
+            x = try put(b, key, conversion, 14, 0, [x])
+            z: usize = try put(b, key, number, 14, 0, [])
+            sign: usize = try wide_bit(b, key, 55, x, z)
+            low: usize = try emit(b, site(b.w, key), number, 14, 9223372036854775807, 0, [])
+            x = try put(b, key, 48, 14, 0, [x, low])
+            x = try put(b, key, conversion, 9, 0, [x])
+            r.lo = try wide_op(b, key, 50, x, try wide_op(b, key, 46, sign, try wide_n(b, key, 63)))
+            r.hi = try wide_mask(b, key, sign)
+        elsif wide_is_signed(source) and not checked then
+            x = try put(b, key, conversion, 14, 0, [x])
+            r.lo = try put(b, key, conversion, 9, 0, [x])
+            r.hi = try wide_mask(b, key, try wide_top(b, key, r.lo))
+        else
+            r.lo = try put(b, key, conversion, 9, 0, [x])
+            r.hi = try wide_n(b, key, 0)
+        end if
+    elsif sh_wide(target) then
+        if checked and source <> target then
+            try wide_check(b, key, try wide_top(b, key, high))
+        end if
+        r = left
+    elsif wide_is_signed(target) then
+        if checked then
+            if source == 15 then
+                try wide_check(b, key, try wide_op(b, key, 49, high, try wide_mask(b, key, try wide_top(b, key, x))))
+            else
+                try wide_check(b, key, try wide_op(b, key, 50, high, try wide_top(b, key, x)))
+            end if
+        end if
+        top: usize = try wide_top(b, key, x)
+        bit: usize = try put(b, key, conversion, 14, 0, [top])
+        x = try wide_op(b, key, 48, x, try wide_n(b, key, 9223372036854775807))
+        x = try put(b, key, conversion, 14, 0, [x])
+        least: usize = try emit(b, site(b.w, key), number, 14, 9223372036854775808, 1, [])
+        term: usize = try put(b, key, 41, 14, 0, [bit, least])
+        x = try put(b, key, 44, 14, 0, [x, term])
+        r.lo = try put(b, key, conversion, target, 0, [x])
+    else
+        if checked or target == 20 then
+            try wide_check(b, key, high)
+        end if
+        r.lo = try put(b, key, conversion, target, 0, [x])
+    end if
+end wide_cast
+
+--  Operate and the shared routines use different negation sequences.
+wide_neg: (b: builder, key: usize, a: sh_pair, bit: usize, shared: bool) -> (r: sh_pair) ! syntax.no_room | unsupported =
+    mask: usize = try wide_mask(b, key, bit)
+    mut x: sh_pair = zeroed
+    x.lo = try wide_op(b, key, 49, a.lo, mask)
+    x.hi = try wide_op(b, key, 49, a.hi, mask)
+    if shared then
+        r = zeroed
+        r.lo = try wide_op(b, key, 44, x.lo, bit)
+        r.hi = try wide_op(b, key, 44, x.hi, try wide_bit(b, key, 55, r.lo, x.lo))
+    else
+        mut carry: sh_pair = zeroed
+        carry.lo = bit
+        carry.hi = try wide_n(b, key, 0)
+        r = try wide_sum(b, key, x, carry, false)
+    end if
+end wide_neg
+
+wide_product: (b: builder, key: usize, x: usize, y: usize) -> (r: sh_pair) ! syntax.no_room | unsupported =
+    r = zeroed
+    r.hi = try wide_op(b, key, 52, x, y)
+    r.lo = try wide_op(b, key, 41, x, y)
+end wide_product
+
+wide_cross: (b: builder, key: usize, high: usize, x: usize, y: usize) -> (total: usize) ! syntax.no_room | unsupported =
+    part: sh_pair = try wide_product(b, key, x, y)
+    total = try wide_op(b, key, 44, high, part.lo)
+    try wide_check(b, key, try wide_op(b, key, 50, part.hi, try wide_bit(b, key, 55, total, high)))
+end wide_cross
+
+wide_mul: (b: builder, key: usize, left: sh_pair, right: sh_pair, signed: bool, checked: bool) -> (r: sh_pair) ! syntax.no_room | unsupported =
+    mut a: sh_pair = left
+    mut d: sh_pair = right
+    mut negative: usize = 0
+    if signed and checked then
+        first: usize = try wide_top(b, key, a.hi)
+        second: usize = try wide_top(b, key, d.hi)
+        negative = try wide_op(b, key, 49, first, second)
+        a = try wide_neg(b, key, a, first, false)
+        d = try wide_neg(b, key, d, second, false)
+    end if
+    r = try wide_product(b, key, a.lo, d.lo)
+    if not checked then
+        r.hi = try wide_op(b, key, 44, r.hi, try wide_op(b, key, 41, a.lo, d.hi))
+        r.hi = try wide_op(b, key, 44, r.hi, try wide_op(b, key, 41, a.hi, d.lo))
+        return
+    end if
+    upper: usize = try wide_bit(b, key, 55, try wide_n(b, key, 0), a.hi)
+    try wide_check(b, key, try wide_op(b, key, 48, upper, try wide_bit(b, key, 55, try wide_n(b, key, 0), d.hi)))
+    r.hi = try wide_cross(b, key, r.hi, a.hi, d.lo)
+    r.hi = try wide_cross(b, key, r.hi, a.lo, d.hi)
+    if signed then
+        mut limit: sh_pair = zeroed
+        limit.lo = try wide_op(b, key, 45, negative, try wide_n(b, key, 1))
+        limit.hi = try wide_op(b, key, 44, try wide_n(b, key, 9223372036854775807), negative)
+        try wide_check(b, key, try wide_below(b, key, limit, r))
+        r = try wide_neg(b, key, r, negative, false)
+    end if
+end wide_mul
+
+--  The helper's result descriptor is a fixed array of three or six u64s.
+wide_answer: (b: builder, key: usize, which: usize) -> (local: usize) ! syntax.no_room | unsupported =
+    target: usize = b.code.used[which]
+    fail unsupported when target == 0 or target > b.code.used[entries]
+    row: item = b.code.items[target - 1]
+    try sh_guard(b, row.shape)
+    shape: checking.row = b.w.rows[row.shape]
+    fail unsupported when row.kind <> checking.fixed_array or shape.kind <> checking.fixed_array or b.w.rows[shape.element].kind <> 9
+    fail unsupported when row.result <> row.parameters + 1
+    if which == wide_multiply then
+        fail unsupported when shape.length <> 3 or row.parameters <> 6
+    else
+        fail unsupported when shape.length <> 6 or row.parameters <> 5
+    end if
+    local = try sh_slot(b, key, 0, row.shape, false)
+end wide_answer
+
+wide_shared: (b: builder, key: usize, op: usize, a: sh_pair, d: sh_pair, signed: bool) -> (r: sh_pair) ! syntax.no_room | unsupported =
+    mut which: usize = wide_unsigned
+    mut count: usize = 6
+    mut sign: usize = 0
+    checked: bool = op == multiply and b.code.used[region] == 0
+    if op == multiply or op == 41 then
+        which = wide_multiply
+        count = 3
+        if signed and checked then
+            sign = try wide_n(b, key, 1)
+        else
+            sign = try wide_n(b, key, 0)
+        end if
+    elsif signed then
+        which = wide_signed
+    end if
+    local: usize = try wide_answer(b, key, which)
+    dest: sh_place = sh_root(sh_frame, local)
+    hidden: usize = try sh_emit(b, key, 5, 16, dest, 0, 0, [])
+    target: usize = b.code.used[which]
+    if count == 3 then
+        _ = try put(b, key, call, 3, target, [hidden, a.lo, a.hi, d.lo, d.hi, sign])
+    else
+        _ = try put(b, key, call, 3, target, [hidden, a.lo, a.hi, d.lo, d.hi])
+    end if
+    mut words: [6]usize = zeroed
+    mut i: usize = 0
+    while i < count do
+        part: sh_place = try sh_child(b, dest, i + 1, false)
+        words[i] = try sh_load(b, key, part, 9, 0)
+        inc i
+    end while
+    if checked then
+        try wide_check(b, key, words[2])
+    elsif op == 39 and signed then
+        try wide_check(b, key, try wide_op(b, key, 50, words[4], words[5]))
+    elsif count == 6 then
+        try wide_check(b, key, words[4])
+    end if
+    r = zeroed
+    if op == 40 then
+        r.lo = words[2]
+        r.hi = words[3]
+    else
+        r.lo = words[0]
+        r.hi = words[1]
+    end if
+end wide_shared
+
+wide_operate: (b: builder, key: usize, op: usize, a: sh_pair, d: sh_pair, source: usize, target: usize) -> (r: sh_pair) ! syntax.no_room | unsupported =
+    signed: bool = source == 15
+    r = zeroed
+    if op == conversion then
+        r = try wide_cast(b, key, a, source, target)
+    elsif op >= equal and op <= 58 then
+        r.lo = try wide_compare(b, key, op, a, d, signed)
+    elsif op >= add and op <= 45 then
+        r = try wide_add(b, key, op, a, d, signed)
+    elsif op == negate then
+        z: usize = try wide_n(b, key, 0)
+        zero: sh_pair = (lo: z, hi: z)
+        r = try wide_add(b, key, op, zero, a, signed)
+    elsif (op == multiply or op == 41) and wide_high(b.w) then
+        r = try wide_mul(b, key, a, d, signed, op == multiply and b.code.used[region] == 0)
+    elsif op >= multiply and op <= 41 then
+        r = try wide_shared(b, key, op, a, d, signed)
+    elsif op == 46 or op == 47 then
+        r = try wide_shift(b, key, op, a, d, signed)
+    elsif op >= 48 and op <= 50 then
+        r.lo = try wide_op(b, key, op, a.lo, d.lo)
+        r.hi = try wide_op(b, key, op, a.hi, d.hi)
+    elsif op == 34 then
+        ones: usize = try wide_n(b, key, 18446744073709551615)
+        r.lo = try wide_op(b, key, 49, a.lo, ones)
+        r.hi = try wide_op(b, key, 49, a.hi, ones)
+    else
+        fail unsupported
+    end if
+end wide_operate
+
+wide_conversion: (w: checking.table, key: usize) -> (yes: bool) =
+    n: syntax.node = checking.node(w, key)
+    yes = false
+    return when n.kind <> syntax.k_call or n.slots <> 2
+    decl: usize = w.rows[key].destination
+    head: usize = checking.child(w, key, 1)
+    if decl <> 0 then
+        yes = w.declarations[decl - 1].sort == 2
+    else
+        yes = w.store.items[head - 1].kind <> syntax.k_member_selection and w.rows[head].typed == 0 and ops_builtin(w, key) == 0
+    end if
+end wide_conversion
+
+wide_computes: (w: checking.table, key: usize) -> (yes: bool) =
+    k: usize = w.store.items[key - 1].kind
+    yes = sh_wide(type_at(w, key)) and (k == syntax.k_integer_literal or k == syntax.k_negation or k == syntax.k_complement or (k >= syntax.k_multiply and k <= syntax.k_bitwise_or) or wide_conversion(w, key))
+end wide_computes
+
+wide_scalar: (w: checking.table, key: usize) -> (yes: bool) =
+    k: usize = w.store.items[key - 1].kind
+    yes = false
+    if k >= syntax.k_equal_to and k <= syntax.k_greater_or_equal then
+        yes = sh_wide(type_at(w, checking.child(w, key, 1)))
+    elsif wide_conversion(w, key) and type_at(w, key) >= 6 and type_at(w, key) <= 20 and not sh_wide(type_at(w, key)) then
+        yes = sh_wide(type_at(w, checking.child(w, key, 2)))
+    end if
+end wide_scalar
+
+wide_snapshot: (b: builder, key: usize, arg: usize, scope: usize) -> (local: usize) ! syntax.no_room | unsupported =
+    id: usize = try sh_id(b, arg)
+    fail unsupported when not sh_wide(b.w.rows[id].kind)
+    temp: sh_place = try sh_temp(b, key, id)
+    try sh_into(b, arg, scope, id, temp)
+    local = temp.root
+end wide_snapshot
+
+wide_update_op: (n: syntax.node) -> (op: usize) ! unsupported =
+    ops: [14]usize = [0, add, subtract, multiply, 39, 40, 48, 50, 49, 46, 47, 44, 45, 41]
+    if n.kind == syntax.k_increment then
+        op = add
+    elsif n.kind == syntax.k_decrement then
+        op = subtract
+    else
+        fail unsupported when n.assignment == 0 or n.assignment >= 14
+        op = ops[n.assignment]
+    end if
+end wide_update_op
+
+wide_compute: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    n: syntax.node = checking.node(w, key)
+    k: usize = n.kind
+    value = 0
+    updating: bool = k >= syntax.k_assignment and k <= syntax.k_decrement
+    if not updating then
+        try sh_guard(b, try sh_id(b, key))
+    end if
+    if k == syntax.k_integer_literal or (k == syntax.k_negation and w.store.items[checking.child(w, key, 1) - 1].kind == syntax.k_integer_literal) then
+        try sh_literal_pair(b, key, into)
+        return
+    end if
+    left: usize = checking.child(w, key, 1)
+    mut target: usize = 0
+    mut source: usize = 0
+    if not updating then
+        target = type_at(w, key)
+    end if
+    mut a: sh_pair = zeroed
+    mut d: sh_pair = zeroed
+    mut op: usize = conversion
+    mut saved: usize = 0
+    if k == syntax.k_call then
+        arg: usize = checking.child(w, key, 2)
+        source = type_at(w, arg)
+        if sh_wide(source) then
+            saved = try wide_snapshot(b, key, arg, scope)
+            return when current(b) == 0
+            a = try sh_load_pair(b, key, saved)
+        else
+            a.lo = try expression(b, arg, scope)
+            return when current(b) == 0
+        end if
+    else
+        source = type_at(w, left)
+        if updating then
+            target = source
+            id: usize = try sh_id(b, left)
+            temp: sh_place = try sh_temp(b, key, id)
+            try sh_copy(b, key, into, temp, id)
+            saved = temp.root
+            op = try wide_update_op(n)
+        else
+            saved = try wide_snapshot(b, key, left, scope)
+            return when current(b) == 0
+            if k == syntax.k_negation or k == syntax.k_complement then
+                op = negate + k - syntax.k_negation
+            elsif k >= syntax.k_equal_to then
+                op = equal + k - syntax.k_equal_to
+            else
+                op = multiply + k - syntax.k_multiply
+            end if
+        end if
+        if k == syntax.k_increment or k == syntax.k_decrement then
+            d.lo = try wide_n(b, key, 1)
+            d.hi = try wide_n(b, key, 0)
+        elsif k <> syntax.k_negation and k <> syntax.k_complement then
+            other: usize = try wide_snapshot(b, key, checking.child(w, key, 2), scope)
+            return when current(b) == 0
+            d = try sh_load_pair(b, key, other)
+        end if
+        a = try sh_load_pair(b, key, saved)
+    end if
+    answer: sh_pair = try wide_operate(b, key, op, a, d, source, target)
+    if sh_wide(target) then
+        try sh_write_pair(b, key, into, answer)
+    else
+        value = answer.lo
+    end if
+end wide_compute
+
+wide_update: (b: builder, key: usize, scope: usize, left: usize, id: usize) -> none ! syntax.no_room | unsupported =
+    try sh_guard(b, id)
+    mut into: sh_place = try sh_reach(b, left, scope)
+    return when current(b) == 0
+    if b.w.store.items[key - 1].kind == syntax.k_assignment then
+        into = try sh_addressed(b, key, into, id)
+    end if
+    _ = try wide_compute(b, key, scope, into)
+end wide_update
+
+--  Range bounds occupy slots throughout the loop. Neither test nor
+--  step needs an expression snapshot.
+wide_bounds: (b: builder, key: usize, scope: usize, element: usize, low: usize, high: usize) -> (bound: usize) ! syntax.no_room | unsupported =
+    bound = 0
+    id: usize = try sh_id(b, low)
+    try sh_into(b, low, scope, id, sh_root(sh_frame, element))
+    return when current(b) == 0
+    bound = try wide_snapshot(b, key, high, scope)
+end wide_bounds
+
+wide_range_test: (b: builder, key: usize, element: usize, bound: usize, op: usize, kind: usize) -> (test: usize) ! syntax.no_room | unsupported =
+    a: sh_pair = try sh_load_pair(b, key, element)
+    d: sh_pair = try sh_load_pair(b, key, bound)
+    r: sh_pair = try wide_operate(b, key, op, a, d, kind, 20)
+    test = r.lo
+end wide_range_test
+
+wide_advance: (b: builder, key: usize, element: usize, kind: usize) -> none ! syntax.no_room | unsupported =
+    a: sh_pair = try sh_load_pair(b, key, element)
+    mut one: sh_pair = zeroed
+    one.lo = try wide_n(b, key, 1)
+    one.hi = try wide_n(b, key, 0)
+    r: sh_pair = try wide_operate(b, key, add, a, one, kind, kind)
+    try sh_write_pair(b, key, sh_root(sh_frame, element), r)
+end wide_advance
+
+wide_discard: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
+    id: usize = try sh_id(b, key)
+    try sh_guard(b, id)
+    k: usize = b.w.store.items[key - 1].kind
+    if k >= syntax.k_name_reference and k <= syntax.k_element_index then
+        _ = try sh_reach(b, key, scope)
+    else
+        temp: sh_place = try sh_temp(b, key, id)
+        try sh_into(b, key, scope, id, temp)
+    end if
+end wide_discard

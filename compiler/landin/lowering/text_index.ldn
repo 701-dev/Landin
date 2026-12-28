@@ -1,0 +1,111 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+text_lead: (b: builder, key: usize, element: usize, base: usize, total: usize, offset: usize) -> (address: usize) ! syntax.no_room | unsupported =
+    i: usize = try reload(b, key, offset)
+    a: usize = try reload(b, key, base)
+    n: usize = try reload(b, key, total)
+    address = try sh_emit(b, key, 7, 16, sh_root(0, 0), 1, element, [a, n, i, i])
+    text_required(b, address)
+end text_lead
+
+text_payload: (b: builder, key: usize, slot_id: usize, offset: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    base: usize = try reload(b, key, slot_id)
+    address: usize = try put(b, key, add, 16, 0, [base, offset])
+    byte: usize = try put(b, key, 14, 6, 0, [address])
+    value = try put(b, key, conversion, 8, 0, [byte])
+end text_payload
+
+text_increment: (b: builder, key: usize, local: usize, old: usize) -> none ! syntax.no_room | unsupported =
+    one: usize = try put(b, key, number, 16, 1, [])
+    after: usize = try put(b, key, add, 16, 0, [old, one])
+    _ = try put(b, key, store, no_type, local, [after])
+end text_increment
+
+--  A numeric index counts scalars. Walk lead bytes to the requested
+--  scalar, then fold exactly its continuation bytes.
+text_index: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    parent: usize = checking.child(w, key, 1)
+    index: usize = checking.child(w, key, 2)
+    id: usize = try sh_id(b, parent)
+    fail unsupported when not checking.text_valid(w, id) or w.rows[id].view <> 1
+    element: usize = try sh_element(b, id)
+    fail unsupported when type_at(w, index) <> 16 or type_at(w, key) <> 8
+    value = 0
+    base: usize = try allocate(b, key, 0, 16)
+    total: usize = try allocate(b, key, 0, 16)
+    offset: usize = try allocate(b, key, 0, 16)
+    result: usize = try allocate(b, key, 0, 8)
+    address: usize = try allocate(b, key, 0, 16)
+    mask: usize = try allocate(b, key, 0, 8)
+    cursor: usize = try allocate(b, key, 0, 16)
+    held: usize = try allocate(b, key, 0, 16)
+    parts: sh_pair = try sh_slice(b, parent, scope)
+    return when current(b) == 0
+    _ = try put(b, key, store, no_type, base, [parts.lo])
+    _ = try put(b, key, store, no_type, total, [parts.hi])
+    wanted: usize = try allocate(b, key, 0, 16)
+    count: usize = try allocate(b, key, 0, 16)
+    arg: usize = try expression(b, index, scope)
+    return when current(b) == 0
+    test: usize = try fresh(b, key, scope)
+    advance: usize = try fresh(b, key, scope)
+    found: usize = try fresh(b, key, scope)
+    _ = try put(b, key, store, no_type, wanted, [arg])
+    _ = try put(b, key, store, no_type, count, [try put(b, key, number, 16, 0, [])])
+    _ = try put(b, key, store, no_type, offset, [try put(b, key, number, 16, 0, [])])
+    _ = try put(b, key, jump, no_type, test, [])
+    open(b, test)
+    seen: usize = try reload(b, key, count)
+    goal: usize = try reload(b, key, wanted)
+    try choose(b, key, try put(b, key, equal, 20, 0, [seen, goal]), found, advance)
+    open(b, advance)
+    first: usize = try text_lead(b, key, element, base, total, offset)
+    byte: usize = try put(b, key, 14, 6, 0, [first])
+    saved: usize = try save(b, key, 6, byte)
+    width: usize = try allocate(b, key, 0, 16)
+    try text_classes(b, key, scope, saved, width, 0, 0, 0, base, total, element)
+    step: usize = try reload(b, key, width)
+    old: usize = try reload(b, key, offset)
+    prior: usize = try reload(b, key, count)
+    after: usize = try put(b, key, add, 16, 0, [old, step])
+    _ = try put(b, key, store, no_type, offset, [after])
+    try text_increment(b, key, count, prior)
+    _ = try put(b, key, jump, no_type, test, [])
+    open(b, found)
+    start: usize = try text_lead(b, key, element, base, total, offset)
+    _ = try put(b, key, store, no_type, address, [start])
+    pointer: usize = try reload(b, key, address)
+    lead: usize = try put(b, key, 14, 6, 0, [pointer])
+    local: usize = try save(b, key, 6, lead)
+    length: usize = try allocate(b, key, 0, 16)
+    try text_classes(b, key, scope, local, length, 0, 0, mask, base, total, element)
+    _ = try put(b, key, store, no_type, held, [try reload(b, key, length)])
+    head: usize = try text_payload(b, key, address, try put(b, key, number, 16, 0, []))
+    bits: usize = try reload(b, key, mask)
+    initial: usize = try put(b, key, 48, 8, 0, [head, bits])
+    _ = try put(b, key, store, no_type, result, [initial])
+    _ = try put(b, key, store, no_type, cursor, [try put(b, key, number, 16, 1, [])])
+    check: usize = try fresh(b, key, scope)
+    fold: usize = try fresh(b, key, scope)
+    done: usize = try fresh(b, key, scope)
+    _ = try put(b, key, jump, no_type, check, [])
+    open(b, check)
+    pos: usize = try reload(b, key, cursor)
+    limit: usize = try reload(b, key, held)
+    try choose(b, key, try put(b, key, 55, 20, 0, [pos, limit]), fold, done)
+    open(b, fold)
+    acc: usize = try reload(b, key, result)
+    six: usize = try put(b, key, number, 8, 6, [])
+    shifted: usize = try put(b, key, 46, 8, 0, [acc, six])
+    continuation: usize = try text_payload(b, key, address, try reload(b, key, cursor))
+    low: usize = try put(b, key, number, 8, 63, [])
+    payload: usize = try put(b, key, 48, 8, 0, [continuation, low])
+    combined: usize = try put(b, key, 50, 8, 0, [shifted, payload])
+    _ = try put(b, key, store, no_type, result, [combined])
+    try text_increment(b, key, cursor, try reload(b, key, cursor))
+    _ = try put(b, key, jump, no_type, check, [])
+    open(b, done)
+    value = try reload(b, key, result)
+end text_index

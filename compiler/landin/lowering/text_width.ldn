@@ -1,0 +1,143 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+--  Required slice addresses never lose their bounds check, even in
+--  unchecked code. This includes the deliberate trap in the invalid arm.
+text_required: (b: builder, value: usize) -> none =
+    at: usize = b.code.items[b.id - 1].value_base + value - 1
+    mut ins: instruction = b.code.values[at]
+    ins.loose = 0
+    b.code.values[at] = ins
+end text_required
+
+text_store_width: (b: builder, key: usize, slot_id: usize, n: usize, join: usize) -> none ! syntax.no_room | unsupported =
+    width: usize = try put(b, key, number, 16, n, [])
+    _ = try put(b, key, store, no_type, slot_id, [width])
+    _ = try put(b, key, jump, no_type, join, [])
+end text_store_width
+
+text_test: (b: builder, key: usize, local: usize, kind: usize, op: usize, bound: usize, yes: usize, no: usize) -> none ! syntax.no_room | unsupported =
+    code: usize = try reload(b, key, local)
+    n: usize = try put(b, key, number, kind, bound, [])
+    test: usize = try put(b, key, op, 20, 0, [code, n])
+    try choose(b, key, test, yes, no)
+end text_test
+
+--  Text_Unit_Width. Allocate in the reference order, then open the
+--  optional end arm before the inspection arm.
+text_width: (b: builder, key: usize, scope: usize, element: usize, base_slot: usize, count_slot: usize, offset_slot: usize, allow_end: bool) -> (result: usize) ! syntax.no_room | unsupported =
+    fail unsupported when element == 0 or element >= lenof b.w.rows
+    kind: usize = b.w.rows[element].kind
+    fail unsupported when kind <> 6 and kind <> 7
+    base: usize = try reload(b, key, base_slot)
+    total: usize = try reload(b, key, count_slot)
+    offset: usize = try reload(b, key, offset_slot)
+    kept_base: usize = try save(b, key, 16, base)
+    kept_total: usize = try save(b, key, 16, total)
+    kept_offset: usize = try save(b, key, 16, offset)
+    width: usize = try allocate(b, key, 0, 16)
+    inspect: usize = try fresh(b, key, scope)
+    invalid: usize = try fresh(b, key, scope)
+    mut at_end: usize = invalid
+    if allow_end then
+        at_end = try fresh(b, key, scope)
+    end if
+    join: usize = try fresh(b, key, scope)
+    test: usize = try put(b, key, equal, 20, 0, [offset, total])
+    try choose(b, key, test, at_end, inspect)
+    if allow_end then
+        open(b, at_end)
+        try text_store_width(b, key, width, 0, join)
+    end if
+    open(b, inspect)
+    a: usize = try reload(b, key, kept_base)
+    n: usize = try reload(b, key, kept_total)
+    i: usize = try reload(b, key, kept_offset)
+    address: usize = try sh_emit(b, key, 7, 16, sh_root(0, 0), 1, element, [a, n, i, i])
+    text_required(b, address)
+    unit: usize = try put(b, key, 14, kind, 0, [address])
+    local: usize = try save(b, key, kind, unit)
+    if kind == 6 then
+        try text_classes(b, key, scope, local, width, invalid, join, 0, 0, 0, element)
+    else
+        test_high: usize = try fresh(b, key, scope)
+        test_low: usize = try fresh(b, key, scope)
+        single: usize = try fresh(b, key, scope)
+        pair: usize = try fresh(b, key, scope)
+        try text_test(b, key, local, kind, 55, 55296, single, test_high)
+        open(b, test_high)
+        try text_test(b, key, local, kind, 55, 56320, pair, test_low)
+        open(b, test_low)
+        try text_test(b, key, local, kind, 56, 57343, invalid, single)
+        open(b, single)
+        try text_store_width(b, key, width, 1, join)
+        open(b, pair)
+        try text_store_width(b, key, width, 2, join)
+    end if
+    open(b, invalid)
+    start: usize = try reload(b, key, kept_base)
+    stop: usize = try reload(b, key, kept_total)
+    trap: usize = try sh_emit(b, key, 7, 16, sh_root(0, 0), 1, element, [start, stop, stop, stop])
+    text_required(b, trap)
+    try text_store_width(b, key, width, 0, join)
+    open(b, join)
+    result = try reload(b, key, width)
+end text_width
+
+text_class: (b: builder, key: usize, mask: usize, width: usize, n: usize, join: usize) -> none ! syntax.no_room | unsupported =
+    if mask <> 0 then
+        mut bits: usize = 127
+        if n > 1 then
+            bits = 127 >> n
+        end if
+        value: usize = try put(b, key, number, 8, bits, [])
+        _ = try put(b, key, store, no_type, mask, [value])
+    end if
+    try text_store_width(b, key, width, n, join)
+end text_class
+
+--  Indexing reserves the invalid and join blocks after the width arms.
+--  A subslice already reserved them before the end test.
+text_classes: (b: builder, key: usize, scope: usize, local: usize, width: usize, bad: usize, ready: usize, mask: usize, base: usize, total: usize, element: usize) -> none ! syntax.no_room | unsupported =
+    kind: usize = 6
+    non_ascii: usize = try fresh(b, key, scope)
+    test_two: usize = try fresh(b, key, scope)
+    test_three: usize = try fresh(b, key, scope)
+    test_four: usize = try fresh(b, key, scope)
+    one: usize = try fresh(b, key, scope)
+    two: usize = try fresh(b, key, scope)
+    three: usize = try fresh(b, key, scope)
+    four: usize = try fresh(b, key, scope)
+    mut invalid: usize = bad
+    mut join: usize = ready
+    if bad == 0 then
+        invalid = try fresh(b, key, scope)
+        join = try fresh(b, key, scope)
+    end if
+    try text_test(b, key, local, kind, 55, 128, one, non_ascii)
+    open(b, non_ascii)
+    try text_test(b, key, local, kind, 55, 194, invalid, test_two)
+    open(b, test_two)
+    try text_test(b, key, local, kind, 55, 224, two, test_three)
+    open(b, test_three)
+    try text_test(b, key, local, kind, 55, 240, three, test_four)
+    open(b, test_four)
+    try text_test(b, key, local, kind, 56, 244, four, invalid)
+    open(b, one)
+    try text_class(b, key, mask, width, 1, join)
+    open(b, two)
+    try text_class(b, key, mask, width, 2, join)
+    open(b, three)
+    try text_class(b, key, mask, width, 3, join)
+    open(b, four)
+    try text_class(b, key, mask, width, 4, join)
+    if bad == 0 then
+        open(b, invalid)
+        start: usize = try reload(b, key, base)
+        stop: usize = try reload(b, key, total)
+        trap: usize = try sh_emit(b, key, 7, 16, sh_root(0, 0), 1, element, [start, stop, stop, stop])
+        text_required(b, trap)
+        try text_class(b, key, mask, width, 1, join)
+        open(b, join)
+    end if
+end text_classes

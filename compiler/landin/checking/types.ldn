@@ -41,7 +41,7 @@ carrier: (width: usize) -> (kind: usize) =
     kind = 9
 end carrier
 
-builtin: (w: table, key: usize) -> (r: row) ! unsupported =
+builtin: (w: table, key: usize) -> (r: row) ! syntax.no_room | unsupported =
     text: []u8 = word(w, key)
     r = w.rows[key]
     r.kind = scalar_kind(text)
@@ -61,6 +61,7 @@ builtin: (w: table, key: usize) -> (r: row) ! unsupported =
             r.kind = pointer
             r.view = 3
         end if
+        r.element = try text_element(w, r.view)
     elsif w.store.items[key - 1].kind == syntax.k_type_name then
         stop: usize = lenof text
         n: value = digits(text[1..<stop], 10, narrow)

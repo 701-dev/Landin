@@ -84,6 +84,8 @@ datum: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
     if b.w.rows[b.code.items[b.id - 1].shape].kind == checking.callable then
         fn: usize = try ops_image(b, key)
         _ = try put(b, key, leave, no_type, 0, [fn])
+    elsif b.code.items[b.id - 1].text_target <> 0 and kind == checking.fixed_array then
+        _ = try put(b, key, leave, no_type, 0, [])
     elsif inst_stored(kind) then
         try static_image(b, init)
         _ = try put(b, key, leave, no_type, 0, [])
@@ -157,7 +159,7 @@ enter: (w: checking.table, t: table, decl: usize, key: usize, job: usize) -> non
             end if
         end if
     end if
-    row = try ops_link(w, key, row, 0, false)
+    row = try ops_link(w, key, row, try text_symbol(w, t, key), false)
     if row.foreign <> 0 then
         row.parameters = 0
     end if
@@ -204,6 +206,10 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
         inc i
     end while
     try inst_tables(w, t)
+    try scan_live(w, t, false)
+    try wide_register(w, t)
+    try scan_live(w, t, true)
+    try text_images(w, t)
     mut loops: [128]loop_frame = zeroed
     i = 1
     while i <= t.used[entries] do
@@ -213,7 +219,15 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
         row.block_base = t.used[blocks]
         row.value_base = t.used[values]
         t.items[i - 1] = row
-        if row.datum <> 0 then
+        if i == t.used[wide_unsigned] then
+            try wide_fill(b, t.used[wide_first_unsigned], wide_unsigned)
+        elsif i == t.used[wide_signed] then
+            try wide_fill(b, t.used[wide_first_signed], wide_signed)
+        elsif i == t.used[wide_multiply] then
+            try wide_fill(b, t.used[wide_first_multiply], wide_multiply)
+        elsif row.text_width <> 0 then
+            try text_backing(b, row.text_key)
+        elsif row.datum <> 0 then
             try datum(b, checking.declared(w, row.declaration))
         elsif row.via <> 0 then
             try inst_through(b)

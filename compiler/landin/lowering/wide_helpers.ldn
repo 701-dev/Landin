@@ -1,0 +1,452 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+--  Call for each live node, including each instance's overlaid updates.
+wide_scan: (w: checking.table, t: table, key: usize) -> none ! unsupported =
+    n: syntax.node = checking.node(w, key)
+    mut arg: usize = key
+    mut op: usize = 0
+    if n.kind == syntax.k_assignment and n.assignment <> 0 then
+        op = try wide_update_op(n)
+        arg = checking.child(w, key, 1)
+    elsif n.kind >= syntax.k_multiply and n.kind <= syntax.k_wrapping_multiply then
+        op = multiply + n.kind - syntax.k_multiply
+    end if
+    return when op < multiply or op > 41
+    id: usize = w.rows[arg].typed
+    fail unsupported when id >= lenof w.rows
+    mut kind: usize = w.rows[id].kind
+    if kind == checking.fixed_array then
+        child: usize = w.rows[id].element
+        fail unsupported when child == 0 or child == id or child >= lenof w.rows
+        kind = w.rows[child].kind
+    end if
+    return when not sh_wide(kind)
+    mut first: usize = wide_first_unsigned
+    if op == multiply or op == 41 then
+        return when wide_high(w)
+        first = wide_first_multiply
+    elsif kind == 15 then
+        first = wide_first_signed
+    end if
+    if t.used[first] == 0 then
+        t.used[first] = key
+    end if
+end wide_scan
+
+wide_read: (b: builder, key: usize, local: usize) -> (r: sh_pair) ! syntax.no_room | unsupported =
+    r = zeroed
+    r.lo = try reload(b, key, local)
+    r.hi = try reload(b, key, local + 1)
+end wide_read
+
+wide_save: (b: builder, key: usize, local: usize, x: usize) -> none ! syntax.no_room | unsupported =
+    _ = try put(b, key, store, no_type, local, [x])
+end wide_save
+
+wide_branch: (b: builder, key: usize, x: usize, yes: usize, no: usize) -> none ! syntax.no_room | unsupported =
+    z: usize = try wide_n(b, key, 0)
+    test: usize = try put(b, key, 54, 20, 0, [x, z])
+    try choose(b, key, test, yes, no)
+end wide_branch
+
+wide_give: (b: builder, key: usize, words: []usize) -> none ! syntax.no_room | unsupported =
+    dest: sh_place = sh_root(sh_frame, b.code.items[b.id - 1].result)
+    mut i: usize = 0
+    while i < lenof words do
+        part: sh_place = try sh_child(b, dest, i + 1, false)
+        try sh_store(b, key, part, words[i], 0)
+        inc i
+    end while
+    _ = try put(b, key, leave, no_type, 0, [])
+end wide_give
+
+--  Quotient slots 7..10 hold the magnitudes, 11..13 the signs and overflow.
+wide_finish: (b: builder, key: usize, q: sh_pair, r: sh_pair, signed: bool) -> none ! syntax.no_room | unsupported =
+    if signed then
+        quotient: sh_pair = try wide_neg(b, key, q, try reload(b, key, 11), true)
+        remainder: sh_pair = try wide_neg(b, key, r, try reload(b, key, 12), true)
+        fault: usize = try wide_n(b, key, 0)
+        overflow: usize = try reload(b, key, 13)
+        try wide_give(b, key, [quotient.lo, quotient.hi, remainder.lo, remainder.hi, fault, overflow])
+    else
+        clear: usize = try wide_n(b, key, 0)
+        try wide_give(b, key, [q.lo, q.hi, r.lo, r.hi, clear, clear])
+    end if
+end wide_finish
+
+wide_difference: (b: builder, key: usize, a: sh_pair, d: sh_pair) -> (r: sh_pair) ! syntax.no_room | unsupported =
+    r = zeroed
+    r.lo = try wide_op(b, key, 45, a.lo, d.lo)
+    borrow: usize = try wide_bit(b, key, 55, a.lo, d.lo)
+    high: usize = try wide_op(b, key, 45, a.hi, d.hi)
+    r.hi = try wide_op(b, key, 45, high, borrow)
+end wide_difference
+
+wide_upper: (b: builder, key: usize, x: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    value = try wide_op(b, key, 47, x, try wide_n(b, key, 32))
+end wide_upper
+
+wide_lower: (b: builder, key: usize, x: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    value = try wide_op(b, key, 48, x, try wide_n(b, key, 4294967295))
+end wide_lower
+
+wide_nonzero: (b: builder, key: usize, x: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    value = try wide_bit(b, key, 54, x, try wide_n(b, key, 0))
+end wide_nonzero
+
+--  Return the normalized word in lo and its shift count in hi.
+wide_normalize: (b: builder, key: usize, x: usize) -> (r: sh_pair) ! syntax.no_room | unsupported =
+    r = zeroed
+    r.lo = x
+    r.hi = try wide_n(b, key, 0)
+    mut bits: u128 = 32
+    mut log: u128 = 6
+    while log > 0 do
+        log = log - 1
+        high: usize = try wide_op(b, key, 47, r.lo, try wide_n(b, key, 64 - bits))
+        empty: usize = try wide_bit(b, key, equal, high, try wide_n(b, key, 0))
+        amount: usize = try wide_op(b, key, 46, empty, try wide_n(b, key, log))
+        r.lo = try wide_op(b, key, 46, r.lo, amount)
+        r.hi = try wide_op(b, key, 44, r.hi, amount)
+        bits = bits / 2
+    end while
+end wide_normalize
+
+--  Correct a quotient digit twice, retaining both remainder adjustments.
+wide_digit: (b: builder, key: usize, high: usize, low: usize, vn1: usize, vn0: usize) -> (q: usize) ! syntax.no_room | unsupported =
+    q = try wide_op(b, key, 39, high, vn1)
+    mut rest: usize = try wide_op(b, key, 45, high, try wide_op(b, key, 41, q, vn1))
+    mut i: usize = 0
+    while i < 2 do
+        whole: usize = try wide_nonzero(b, key, try wide_upper(b, key, q))
+        joined: usize = try wide_op(b, key, 50, try wide_op(b, key, 46, rest, try wide_n(b, key, 32)), low)
+        excess: usize = try wide_bit(b, key, 55, joined, try wide_op(b, key, 41, q, vn0))
+        mut large: usize = try wide_op(b, key, 50, whole, excess)
+        if i <> 0 then
+            upper: usize = try wide_upper(b, key, rest)
+            half: usize = try wide_bit(b, key, equal, upper, try wide_n(b, key, 0))
+            large = try wide_op(b, key, 48, large, half)
+        end if
+        q = try wide_op(b, key, 45, q, large)
+        rest = try wide_op(b, key, 44, rest, try wide_op(b, key, 48, try wide_mask(b, key, large), vn1))
+        inc i
+    end while
+end wide_digit
+
+--  Return the quotient in lo and the remainder in hi.
+wide_step: (b: builder, key: usize, u1: usize, u0: usize, divisor: usize) -> (r: sh_pair) ! syntax.no_room | unsupported =
+    norm: sh_pair = try wide_normalize(b, key, divisor)
+    high: usize = try wide_op(b, key, 46, u1, norm.hi)
+    spill: usize = try wide_op(b, key, 45, try wide_n(b, key, 64), norm.hi)
+    un32: usize = try wide_op(b, key, 50, high, try wide_op(b, key, 47, u0, spill))
+    un10: usize = try wide_op(b, key, 46, u0, norm.hi)
+    vn1: usize = try wide_upper(b, key, norm.lo)
+    vn0: usize = try wide_lower(b, key, norm.lo)
+    un1: usize = try wide_upper(b, key, un10)
+    un0: usize = try wide_lower(b, key, un10)
+    q1: usize = try wide_digit(b, key, un32, un1, vn1, vn0)
+    joined: usize = try wide_op(b, key, 44, try wide_op(b, key, 46, un32, try wide_n(b, key, 32)), un1)
+    un21: usize = try wide_op(b, key, 45, joined, try wide_op(b, key, 41, q1, norm.lo))
+    q0: usize = try wide_digit(b, key, un21, un0, vn1, vn0)
+    r = zeroed
+    r.lo = try wide_op(b, key, 50, try wide_op(b, key, 46, q1, try wide_n(b, key, 32)), q0)
+    last: usize = try wide_op(b, key, 44, try wide_op(b, key, 46, un21, try wide_n(b, key, 32)), un0)
+    taken: usize = try wide_op(b, key, 45, last, try wide_op(b, key, 41, q0, norm.lo))
+    r.hi = try wide_op(b, key, 47, taken, norm.hi)
+end wide_step
+
+wide_long: (b: builder, key: usize, single: usize, signed: bool) -> none ! syntax.no_room | unsupported =
+    general: usize = try fresh(b, key, 1)
+    narrow: usize = try fresh(b, key, 1)
+    long_path: usize = try fresh(b, key, 1)
+    under: usize = try fresh(b, key, 1)
+    big: usize = try fresh(b, key, 1)
+    try wide_branch(b, key, try reload(b, key, 10), general, narrow)
+    open(b, narrow)
+    try wide_branch(b, key, try reload(b, key, 8), long_path, single)
+    open(b, long_path)
+    high: usize = try reload(b, key, 8)
+    divisor: usize = try reload(b, key, 9)
+    low: usize = try reload(b, key, 7)
+    q_high: usize = try wide_op(b, key, 39, high, divisor)
+    rest: usize = try wide_op(b, key, 45, high, try wide_op(b, key, 41, q_high, divisor))
+    qr: sh_pair = try wide_step(b, key, rest, low, divisor)
+    r_high: usize = try wide_n(b, key, 0)
+    q: sh_pair = (lo: qr.lo, hi: q_high)
+    r: sh_pair = (lo: qr.hi, hi: r_high)
+    try wide_finish(b, key, q, r, signed)
+    open(b, general)
+    a: sh_pair = try wide_read(b, key, 7)
+    d: sh_pair = try wide_read(b, key, 9)
+    try wide_branch(b, key, try wide_below(b, key, a, d), under, big)
+    open(b, under)
+    small: sh_pair = try wide_read(b, key, 7)
+    z: usize = try wide_n(b, key, 0)
+    nothing: sh_pair = (lo: z, hi: z)
+    try wide_finish(b, key, nothing, small, signed)
+    open(b, big)
+    dividend: sh_pair = try wide_read(b, key, 7)
+    denom: sh_pair = try wide_read(b, key, 9)
+    norm: sh_pair = try wide_normalize(b, key, denom.hi)
+    half_high: usize = try wide_op(b, key, 47, dividend.hi, try wide_n(b, key, 1))
+    low_half: usize = try wide_op(b, key, 47, dividend.lo, try wide_n(b, key, 1))
+    moved: usize = try wide_op(b, key, 46, dividend.hi, try wide_n(b, key, 63))
+    half_low: usize = try wide_op(b, key, 50, low_half, moved)
+    spill: usize = try wide_op(b, key, 45, try wide_n(b, key, 64), norm.hi)
+    taken: usize = try wide_op(b, key, 47, denom.lo, spill)
+    step_divisor: usize = try wide_op(b, key, 50, norm.lo, taken)
+    step: sh_pair = try wide_step(b, key, half_high, half_low, step_divisor)
+    back: usize = try wide_op(b, key, 45, try wide_n(b, key, 63), norm.hi)
+    estimate: usize = try wide_op(b, key, 47, step.lo, back)
+    guess: usize = try wide_op(b, key, 45, estimate, try wide_nonzero(b, key, estimate))
+    mut product: sh_pair = zeroed
+    product.lo = try wide_op(b, key, 41, guess, denom.lo)
+    product.hi = try wide_op(b, key, 52, guess, denom.lo)
+    product.hi = try wide_op(b, key, 44, product.hi, try wide_op(b, key, 41, guess, denom.hi))
+    rem: sh_pair = try wide_difference(b, key, dividend, product)
+    short: usize = try wide_below(b, key, rem, denom)
+    again: usize = try wide_op(b, key, 45, try wide_n(b, key, 1), short)
+    keep: usize = try wide_mask(b, key, again)
+    mut delta: sh_pair = zeroed
+    delta.lo = try wide_op(b, key, 48, denom.lo, keep)
+    delta.hi = try wide_op(b, key, 48, denom.hi, keep)
+    exact: sh_pair = try wide_difference(b, key, rem, delta)
+    mut quotient: sh_pair = zeroed
+    quotient.lo = try wide_op(b, key, 44, guess, again)
+    quotient.hi = try wide_n(b, key, 0)
+    try wide_finish(b, key, quotient, exact, signed)
+end wide_long
+
+--  Restoring division on targets without a high product.
+wide_bits: (b: builder, key: usize, single: usize, signed: bool) -> none ! syntax.no_room | unsupported =
+    r_low: usize = try allocate(b, key, 0, 9)
+    r_high: usize = try allocate(b, key, 0, 9)
+    count: usize = try allocate(b, key, 0, 9)
+    bits: usize = try fresh(b, key, 1)
+    cycle: usize = try fresh(b, key, 1)
+    done: usize = try fresh(b, key, 1)
+    nh: usize = try reload(b, key, 8)
+    dh: usize = try reload(b, key, 10)
+    try wide_branch(b, key, try wide_op(b, key, 50, nh, dh), bits, single)
+    open(b, bits)
+    z: usize = try wide_n(b, key, 0)
+    passes: usize = try wide_n(b, key, 128)
+    try wide_save(b, key, r_low, z)
+    try wide_save(b, key, r_high, z)
+    try wide_save(b, key, count, passes)
+    _ = try put(b, key, jump, no_type, cycle, [])
+    open(b, cycle)
+    one: usize = try wide_n(b, key, 1)
+    q: sh_pair = try wide_read(b, key, 7)
+    old: sh_pair = try wide_read(b, key, r_low)
+    d: sh_pair = try wide_read(b, key, 9)
+    left: usize = try wide_op(b, key, 45, try reload(b, key, count), one)
+    carry: usize = try wide_top(b, key, old.hi)
+    mut shifted: sh_pair = zeroed
+    low: usize = try wide_op(b, key, 46, old.lo, one)
+    shifted.lo = try wide_op(b, key, 50, low, try wide_top(b, key, q.hi))
+    high: usize = try wide_op(b, key, 46, old.hi, one)
+    shifted.hi = try wide_op(b, key, 50, high, try wide_top(b, key, old.lo))
+    short: usize = try wide_below(b, key, shifted, d)
+    fits: usize = try wide_op(b, key, 45, one, short)
+    take: usize = try wide_op(b, key, 50, carry, fits)
+    keep: usize = try wide_mask(b, key, take)
+    mut delta: sh_pair = zeroed
+    delta.lo = try wide_op(b, key, 48, d.lo, keep)
+    delta.hi = try wide_op(b, key, 48, d.hi, keep)
+    r: sh_pair = try wide_difference(b, key, shifted, delta)
+    upper: usize = try wide_op(b, key, 46, q.hi, one)
+    qh: usize = try wide_op(b, key, 50, upper, try wide_top(b, key, q.lo))
+    ql: usize = try wide_op(b, key, 50, try wide_op(b, key, 46, q.lo, one), take)
+    try wide_save(b, key, 8, qh)
+    try wide_save(b, key, 7, ql)
+    try wide_save(b, key, r_low, r.lo)
+    try wide_save(b, key, r_high, r.hi)
+    try wide_save(b, key, count, left)
+    try wide_branch(b, key, left, cycle, done)
+    open(b, done)
+    quotient: sh_pair = try wide_read(b, key, 7)
+    remainder: sh_pair = try wide_read(b, key, r_low)
+    try wide_finish(b, key, quotient, remainder, signed)
+end wide_bits
+
+wide_quotient: (b: builder, key: usize, signed: bool) -> none ! syntax.no_room | unsupported =
+    mut i: usize = 7
+    while i <= 13 do
+        local: usize = try allocate(b, key, 0, 9)
+        fail unsupported when local <> i
+        inc i
+    end while
+    faulted: usize = try fresh(b, key, 1)
+    start: usize = try fresh(b, key, 1)
+    single: usize = try fresh(b, key, 1)
+    mut a: sh_pair = try wide_read(b, key, 2)
+    mut d: sh_pair = try wide_read(b, key, 4)
+    either: usize = try wide_op(b, key, 50, d.lo, d.hi)
+    missing: usize = try wide_bit(b, key, equal, either, try wide_n(b, key, 0))
+    mut ns: usize = 0
+    mut ds: usize = 0
+    mut least: usize = 0
+    mut minus_one: usize = 0
+    if signed then
+        ns = try wide_top(b, key, a.hi)
+        ds = try wide_top(b, key, d.hi)
+        low_zero: usize = try wide_bit(b, key, equal, a.lo, try wide_n(b, key, 0))
+        high_least: usize = try wide_bit(b, key, equal, a.hi, try wide_n(b, key, 9223372036854775808))
+        least = try wide_op(b, key, 48, low_zero, high_least)
+        low_ones: usize = try wide_bit(b, key, equal, d.lo, try wide_n(b, key, 18446744073709551615))
+        high_ones: usize = try wide_bit(b, key, equal, d.hi, try wide_n(b, key, 18446744073709551615))
+        minus_one = try wide_op(b, key, 48, low_ones, high_ones)
+        a = try wide_neg(b, key, a, ns, true)
+        d = try wide_neg(b, key, d, ds, true)
+    end if
+    try wide_save(b, key, 7, a.lo)
+    try wide_save(b, key, 8, a.hi)
+    try wide_save(b, key, 9, d.lo)
+    try wide_save(b, key, 10, d.hi)
+    if signed then
+        try wide_save(b, key, 11, try wide_op(b, key, 49, ns, ds))
+        try wide_save(b, key, 12, ns)
+        try wide_save(b, key, 13, try wide_op(b, key, 48, least, minus_one))
+    end if
+    try wide_branch(b, key, missing, faulted, start)
+    open(b, faulted)
+    z: usize = try wide_n(b, key, 0)
+    fault: usize = try wide_n(b, key, 1)
+    try wide_give(b, key, [z, z, z, z, fault, z])
+    open(b, start)
+    if wide_high(b.w) then
+        try wide_long(b, key, single, signed)
+    else
+        try wide_bits(b, key, single, signed)
+    end if
+    open(b, single)
+    dividend: usize = try reload(b, key, 7)
+    divisor: usize = try reload(b, key, 9)
+    q: usize = try wide_op(b, key, 39, dividend, divisor)
+    r: usize = try wide_op(b, key, 45, dividend, try wide_op(b, key, 41, q, divisor))
+    high: usize = try wide_n(b, key, 0)
+    quotient: sh_pair = (lo: q, hi: high)
+    remainder: sh_pair = (lo: r, hi: high)
+    try wide_finish(b, key, quotient, remainder, signed)
+end wide_quotient
+
+wide_halves: (b: builder, key: usize, a: usize, d: usize) -> (r: sh_pair) ! syntax.no_room | unsupported =
+    x: usize = try wide_lower(b, key, a)
+    y: usize = try wide_lower(b, key, d)
+    u: usize = try wide_upper(b, key, a)
+    v: usize = try wide_upper(b, key, d)
+    base: usize = try wide_op(b, key, 41, x, y)
+    middle: usize = try wide_op(b, key, 41, u, y)
+    first: usize = try wide_op(b, key, 44, middle, try wide_upper(b, key, base))
+    other: usize = try wide_op(b, key, 41, x, v)
+    last: usize = try wide_op(b, key, 44, other, try wide_lower(b, key, first))
+    carry: usize = try wide_upper(b, key, first)
+    carries: usize = try wide_op(b, key, 44, carry, try wide_upper(b, key, last))
+    low: usize = try wide_lower(b, key, base)
+    r = zeroed
+    r.lo = try wide_op(b, key, 50, low, try wide_op(b, key, 46, last, try wide_n(b, key, 32)))
+    r.hi = try wide_op(b, key, 44, try wide_op(b, key, 41, u, v), carries)
+end wide_halves
+
+wide_small_product: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
+    signed: usize = try reload(b, key, 6)
+    left: sh_pair = try wide_read(b, key, 2)
+    right: sh_pair = try wide_read(b, key, 4)
+    first: usize = try wide_op(b, key, 48, try wide_top(b, key, left.hi), signed)
+    second: usize = try wide_op(b, key, 48, try wide_top(b, key, right.hi), signed)
+    negative: usize = try wide_op(b, key, 49, first, second)
+    a: sh_pair = try wide_neg(b, key, left, first, true)
+    d: sh_pair = try wide_neg(b, key, right, second, true)
+    base: sh_pair = try wide_halves(b, key, a.lo, d.lo)
+    ah: usize = try wide_nonzero(b, key, a.hi)
+    dh: usize = try wide_nonzero(b, key, d.hi)
+    mask: usize = try wide_mask(b, key, ah)
+    inverse: usize = try wide_op(b, key, 49, mask, try wide_n(b, key, 18446744073709551615))
+    from_d: usize = try wide_op(b, key, 48, d.lo, mask)
+    from_a: usize = try wide_op(b, key, 48, a.lo, inverse)
+    low: usize = try wide_op(b, key, 50, from_d, from_a)
+    high: usize = try wide_op(b, key, 50, a.hi, d.hi)
+    cross: sh_pair = try wide_halves(b, key, low, high)
+    total: usize = try wide_op(b, key, 44, base.hi, cross.lo)
+    both: usize = try wide_op(b, key, 48, ah, dh)
+    upper: usize = try wide_nonzero(b, key, cross.hi)
+    carry: usize = try wide_bit(b, key, 55, total, base.hi)
+    spilled: usize = try wide_op(b, key, 50, upper, carry)
+    unsigned_fault: usize = try wide_op(b, key, 50, both, spilled)
+    first_cross: usize = try wide_op(b, key, 41, a.lo, d.hi)
+    second_cross: usize = try wide_op(b, key, 41, a.hi, d.lo)
+    crosses: usize = try wide_op(b, key, 44, first_cross, second_cross)
+    mut product: sh_pair = base
+    product.hi = try wide_op(b, key, 44, base.hi, crosses)
+    mut limit: sh_pair = zeroed
+    limit.lo = try wide_op(b, key, 45, negative, try wide_n(b, key, 1))
+    limit.hi = try wide_op(b, key, 44, try wide_n(b, key, 9223372036854775807), negative)
+    excess: usize = try wide_below(b, key, limit, product)
+    fault: usize = try wide_op(b, key, 50, unsigned_fault, try wide_op(b, key, 48, signed, excess))
+    result: sh_pair = try wide_neg(b, key, product, negative, true)
+    try wide_give(b, key, [result.lo, result.hi, fault])
+end wide_small_product
+
+wide_fill: (b: builder, key: usize, which: usize) -> none ! syntax.no_room | unsupported =
+    owner: item = b.code.items[b.id - 1]
+    fail unsupported when which < wide_unsigned or which > wide_multiply or b.code.used[which] <> b.id
+    fail unsupported when owner.parameters <> 5 and owner.parameters <> 6
+    _ = try allocate(b, key, 0, 16)
+    mut i: usize = 1
+    while i < owner.parameters do
+        _ = try allocate(b, key, 0, 9)
+        inc i
+    end while
+    answer: usize = try wide_answer(b, key, which)
+    fail unsupported when answer <> owner.result
+    previous: usize = b.code.used[region]
+    b.code.used[region] = 1
+    open(b, try fresh(b, key, 1))
+    if which == wide_multiply then
+        try wide_small_product(b, key)
+    else
+        try wide_quotient(b, key, which == wide_signed)
+    end if
+    b.code.used[region] = previous
+end wide_fill
+
+--  Synthetic array descriptors live just above the checked high-water
+--  mark. Retries use the same positions and never extend checker state.
+wide_register: (w: checking.table, t: table) -> none ! syntax.no_room =
+    mut which: usize = wide_unsigned
+    base: usize = w.count[checking.high] + 1
+    while which <= wide_multiply do
+        key: usize = t.used[which + 3]
+        if key <> 0 then
+            at: origin = site(w, key)
+            n: usize = t.used[entries]
+            fail syntax.no_room when n >= lenof t.items or base + 3 >= lenof w.rows
+            mut scalar_row: checking.row = zeroed
+            scalar_row.kind = 9
+            w.rows[base] = scalar_row
+            mut r: item = zeroed
+            r.source = at.source
+            r.first = at.first
+            r.limit = at.limit
+            r.kind = checking.fixed_array
+            r.parameters = 5
+            r.shape = base + 1 + which - wide_unsigned
+            mut shape: checking.row = zeroed
+            shape.kind = r.kind
+            shape.element = base
+            shape.length = 6
+            if which == wide_multiply then
+                r.parameters = 6
+                shape.length = 3
+            end if
+            w.rows[r.shape] = shape
+            r.result = r.parameters + 1
+            t.items[n] = r
+            t.used[which] = n + 1
+            t.used[entries] = n + 1
+        end if
+        inc which
+    end while
+end wide_register

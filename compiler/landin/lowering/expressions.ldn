@@ -80,8 +80,21 @@ expression: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no
     if n.recovery <> 0 or k == syntax.k_try_expression then
         value = try recover(b, key, scope)
         return
+    elsif wide_scalar(w, key) then
+        value = try wide_compute(b, key, scope, sh_root(0, 0))
+        return
     elsif k == syntax.k_call or k == syntax.k_labeled_application then
         value = try application(b, key, scope)
+        return
+    elsif k == syntax.k_character_literal then
+        fail unsupported when kind <> 8
+        value = try emit(b, site(w, key), number, 8, w.rows[key].magnitude, 0, [])
+        return
+    elsif k == syntax.k_text_literal or k == syntax.k_raw_literal then
+        value = try text_pointer(b, key)
+        return
+    elsif k == syntax.k_element_index and w.rows[w.rows[checking.child(w, key, 1)].typed].view == 1 then
+        value = try text_index(b, key, scope)
         return
     elsif sh_named(w, key) then
         value = try read(b, key, scope)

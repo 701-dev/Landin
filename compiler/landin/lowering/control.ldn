@@ -153,7 +153,11 @@ repeat: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupp
     open(b, stop)
 end repeat
 
-range_test: (b: builder, key: usize, element: usize, bound: usize, op: usize) -> (test: usize) ! syntax.no_room | unsupported =
+range_test: (b: builder, key: usize, element: usize, bound: usize, op: usize, kind: usize) -> (test: usize) ! syntax.no_room | unsupported =
+    if sh_wide(kind) then
+        test = try wide_range_test(b, key, element, bound, op, kind)
+        return
+    end if
     left: usize = try reload(b, key, element)
     right: usize = try reload(b, key, bound)
     test = try put(b, key, op, 20, 0, [left, right])
