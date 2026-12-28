@@ -5641,7 +5641,7 @@ and short scratch. Production compilation still uses Ada.
 
 ### R37.311 — Specialization and its analyses
 
-Status: planned
+Status: active
 Depends on: R37.310
 
 Port dominance, effects, target shape measurement, specialization policy
