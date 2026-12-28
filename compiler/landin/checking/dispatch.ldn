@@ -129,7 +129,13 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
     operation: usize = entry_at(w, c.concept_id, entry)
     env: instance = entry_env(w, c, operation)
     if dynamic == 0 then
-        provider: cell = w.cells[c.providers + entry - 1]
+        mut provider: cell = w.cells[c.providers + entry - 1]
+        mut depth: usize = 0
+        while provider.site <> 0 do
+            fail unsupported when depth >= w.count[tables] or provider.formal == 0
+            provider = w.cells[w.evidence[provider.formal].providers + entry - 1]
+            inc depth
+        end while
         if provider.target == 0 then
             try schedule(w, declared(w, provider.id))
         end if

@@ -96,6 +96,11 @@ register: (w: table, site: usize, index: usize, represented: usize, family: inst
     c.origin = origin
     c.concept_id = index
     c.represented = try stable(w, represented)
+    if origin == 0 then
+        before: usize = w.count[0]
+        try check_labels(w, site, index)
+        return when w.count[0] <> before
+    end if
     if index <> 0 then
         env: instance = try parameters(w, concept_body(w, index), 1)
         fail unsupported when env.arity == 0
@@ -143,7 +148,14 @@ register: (w: table, site: usize, index: usize, represented: usize, family: inst
         entry: usize = entry_at(w, index, j)
         label: usize = associated(w, site, w.store.items[entry - 1].name)
         if label == 0 then
-            try report(w, 341, site, entry, false, false)
+            last: usize = child(w, site, w.store.items[site - 1].slots)
+            if w.store.items[last - 1].kind == syntax.k_conformance_field then
+                mut provider: cell = zeroed
+                provider.site = last
+                w.cells[c.providers + j - 1] = provider
+            else
+                try report(w, 341, site, entry, false, false)
+            end if
         else
             mut provider: cell = zeroed
             provider.id = w.meanings[child(w, label, 1) - 1].bound
@@ -180,6 +192,10 @@ collect: (w: table, actual: usize) -> none ! syntax.no_room | unsupported =
         if w.store.items[i - 1].kind == syntax.k_conformance_declaration then
             target: usize = child(w, i, 1)
             index: usize = w.meanings[child(w, i, 2) - 1].bound
+            if index == 0 then
+                try report(w, 319, i, 0, false, false)
+                return
+            end if
             n: usize = formals(w, i, 3)
             if actual == 0 and n > 0 and w.store.items[target - 1].kind == syntax.k_type_application and formals(w, concept_body(w, index), 1) == 1 then
                 --  Two whole families with no concept inputs overlap
@@ -207,6 +223,9 @@ collect: (w: table, actual: usize) -> none ! syntax.no_room | unsupported =
         end if
         inc i
     end while
+    if actual <> 0 then
+        try complete_fields(w)
+    end if
 end collect
 
 find_table: (w: table, index: usize, id: usize) -> (found: usize) =
@@ -230,7 +249,7 @@ require_table: (w: table, id: usize, constraint: usize, site: usize, job: usize,
     mut found: usize = find_table(w, index, id)
     if found == 0 then
         empty: instance = zeroed
-        if index == 0 and w.rows[id].kind <> pointer then
+        if index == 0 and zeroable(w, id) then
             found = try register(w, 0, index, id, empty, 1)
         elsif w.rows[id].kind == erased_type and w.rows[id].owner == index then
             found = try register(w, 0, index, id, empty, 2)
@@ -308,3 +327,92 @@ validate_parents: (w: table) -> none ! syntax.no_room | unsupported =
         inc i
     end while
 end validate_parents
+
+type_constraints: (w: table, r: row, site: usize) -> none ! syntax.no_room | unsupported =
+    mut i: usize = 0
+    while i < r.arity do
+        try require_constraint(w, w.cells[r.actuals + i], site, 0, i + 1)
+        inc i
+    end while
+end type_constraints
+
+zeroable: (w: table, id: usize) -> (yes: bool) =
+    r: row = w.rows[id]
+    yes = r.kind >= 6 and r.kind <= 20 or r.kind == slice or (r.kind == pointer and r.empty <> 0)
+    if r.kind == fixed_array then
+        yes = zeroable(w, r.element)
+    elsif r.kind == nominal and r.progress <> 3 then
+        mut i: usize = 1
+        while i <= w.store.items[r.element - 1].slots do
+            field: usize = child(w, r.element, i)
+            return when not zeroable(w, field_type(w, id, field))
+            inc i
+        end while
+        yes = true
+    end if
+end zeroable
+
+check_labels: (w: table, site: usize, index: usize) -> none ! syntax.no_room =
+    body: usize = concept_body(w, index)
+    mut i: usize = 3
+    while i <= w.store.items[site - 1].slots do
+        part: usize = child(w, site, i)
+        if w.store.items[part - 1].kind == syntax.k_conformance_entry then
+            name: usize = w.store.items[part - 1].name
+            first: usize = associated(w, site, name)
+            if first <> part then
+                try report(w, 341, part, first, true, false)
+            else
+                mut known: bool = entry_named(w, index, name) <> 0
+                mut related: usize = index
+                mut j: usize = 2
+                while j <= w.store.items[body - 1].slots do
+                    item: usize = child(w, body, j)
+                    k: usize = w.store.items[item - 1].kind
+                    if k == syntax.k_type_formal and w.store.items[item - 1].name == name then
+                        known = true
+                    elsif k == syntax.k_concept_reference then
+                        parent: usize = w.meanings[item - 1].bound
+                        if entry_named(w, parent, name) <> 0 then
+                            related = parent
+                        end if
+                    end if
+                    inc j
+                end while
+                if not known then
+                    try report(w, 341, part, declared(w, related), true, false)
+                end if
+            end if
+        end if
+        inc i
+    end while
+end check_labels
+
+--  Resolve forwarded entries only after the whole register is visible.
+complete_fields: (w: table) -> none ! syntax.no_room | unsupported =
+    mut i: usize = 1
+    while i <= w.count[tables] do
+        c: conformance = w.evidence[i]
+        mut j: usize = 0
+        while j < c.entries do
+            mut p: cell = w.cells[c.providers + j]
+            if p.site <> 0 and p.formal == 0 then
+                field: usize = field_named(w, c.represented, w.store.items[p.site - 1].name)
+                fail unsupported when field == 0
+                body: usize = w.rows[c.represented].element
+                mut pos: usize = 1
+                while child(w, body, pos) <> field do
+                    inc pos
+                end while
+                p.amount = u64(pos)
+                p.formal = find_table(w, c.concept_id, field_type(w, c.represented, field))
+                if p.formal == 0 then
+                    try report(w, 318, p.site, child(w, c.site, 2), false, false)
+                end if
+                w.cells[c.providers + j] = p
+            end if
+            inc j
+        end while
+        inc i
+    end while
+end complete_fields

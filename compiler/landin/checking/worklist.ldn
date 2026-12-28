@@ -125,6 +125,23 @@ include_errors: (w: table, job: usize, id: usize) -> none ! syntax.no_room | uns
     end if
 end include_errors
 
+--  Recovery can use an error without adding any to its caller.
+--  Only a fail or a propagation makes publication wait on the arm.
+can_fail: (w: table, key: usize) -> (yes: bool) =
+    yes = false
+    return when key == 0
+    item: syntax.node = node(w, key)
+    yes = item.kind == syntax.k_try_expression or item.kind == syntax.k_fail_statement
+    mut i: usize = 1
+    while not yes and i <= item.slots do
+        yes = can_fail(w, child(w, key, i))
+        inc i
+    end while
+    if not yes and item.recovery <> 0 then
+        yes = can_fail(w, w.store.trees[w.rows[key].source - 1].start + item.recovery)
+    end if
+end can_fail
+
 --  An inferred signature cannot be published while a recovery
 --  in its propagation graph can still introduce an unknown callee.
 propagate: (w: table) -> none ! syntax.no_room =
@@ -143,7 +160,7 @@ propagate: (w: table) -> none ! syntax.no_room =
             s: selection = w.selections[i]
             mut task: instance = w.work[s.caller]
             if task.inferred <> 0 then
-                if task.blocked == 0 and (s.pending <> 0 or (s.propagate <> 0 and w.work[s.target].blocked <> 0)) then
+                if task.blocked == 0 and (can_fail(w, s.pending) or (s.propagate <> 0 and w.work[s.target].blocked <> 0)) then
                     task.blocked = 1
                     w.work[s.caller] = task
                     changed = true
@@ -230,6 +247,7 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
         try propagate(w)
         mut i: usize = 1
         mut pending: usize = 0
+        mut recursive: usize = 0
         mut progress: bool = false
         while i <= w.count[calls] do
             mut s: selection = w.selections[i]
@@ -242,12 +260,23 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
                     break
                 end if
                 if blocked_call(w, s.pending) <> 0 then
-                    pending = s.pending
+                    if can_fail(w, s.pending) then
+                        pending = s.pending
+                    end if
+                elsif can_fail(w, s.pending) then
+                    recursive = i
                 end if
             end if
             inc i
         end while
-        if not progress then
+        if not progress and recursive <> 0 then
+            --  A plain rethrow around a cycle is a union edge. No
+            --  instance key depends on a partial error set here.
+            mut edge: selection = w.selections[recursive]
+            try resume_arm(w, edge)
+            edge.pending = 0
+            w.selections[recursive] = edge
+        elsif not progress then
             if pending <> 0 then
                 site: usize = blocked_call(w, pending)
                 fail unsupported when site == 0

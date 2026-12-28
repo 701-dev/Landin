@@ -6,6 +6,24 @@ FIXTURES = Path("compiler/tests/fixtures")
 
 def cases(host):
     for group in (
+        "runtime/generic-explicit-parameterized-actuals",
+        "runtime/generic-direct-descriptor-deduction",
+        "runtime/generic-structural-deduction",
+        "runtime/r490-generic-recovery-alias-chains",
+        "negative/generic-wrong-nominal-template",
+        "negative/r490-generic-error-key-cycle-nested",
+        "negative/r490-generic-error-key-cycle-reordered",
+        "negative/r490-generic-recovery-conflict",
+        "negative/r490-conformance-input-alias-collision",
+        "negative/conformance-duplicate-label",
+        "negative/conformance-label-typo",
+        "negative/nonzeroable-constraint",
+        "negative/nonzeroable-zero-length-constraint",
+        "negative/type-name-entry-is-not-a-value",
+        "negative/generic-explicit-computed-pattern-mismatch",
+        "negative/conformance-label-of-a-parent-concept",
+        "negative/compiler-conformance-reserved",
+        "negative/generic-deduction-conflict-in-one-argument",
         "runtime/generic-composed-evidence",
         "runtime/generic-fixed-array-deduction",
         "runtime/generic-identity-deduction",
@@ -44,7 +62,7 @@ def cases(host):
         main = next(directory.glob("*.ldn"))
         files = {str(f.relative_to(directory)): f.read_text()
                  for f in (directory / "root").rglob("*.ldn")}
-        yield directory.name, host(main.read_text(), files)
+        yield group.replace("/", "-"), host(main.read_text(), files)
 
     identity = "id: (t: type, x: t) -> (y: t) = y = x end id\n"
     yield "nested", host(identity + """
@@ -122,4 +140,23 @@ end main
     yield "width", host("""
 count: (fixed n: usize, a: [n]u8) -> none = end count
 run: (v: [sizeof usize]u8) -> none = count(v) end run
+""")
+    yield "full-direct", host(fixture, {"root/core/bits/bits.ldn": bits})
+    yield "no-witness", host(erased.split("i32 is reader")[0] + """
+run: (x: i32) -> (v: i32) =
+    r: any reader = any(addr x)
+    v = r.read()
+end run
+""")
+    yield "zero", host("""
+ok: (t: type is zeroable, x: t) -> none = end ok
+run: () -> none = ok(42) end run
+""")
+    yield "self", host("""
+bad: atom
+observe: (t: type, x: t) -> none = end observe
+self: (stop: bool) -> none ! ... =
+    fail bad when stop
+    self(true) else (error) observe(error) end
+end self
 """)

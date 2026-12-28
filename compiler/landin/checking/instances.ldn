@@ -59,6 +59,7 @@ public calls: usize = 4
 active_view: usize = 5
 cells_used: usize = 6
 nodes: usize = 7
+registered: usize = 8
 
 reserve: (w: table, n: usize) -> (base: usize) ! syntax.no_room =
     base = w.count[cells_used] + 1
@@ -194,7 +195,33 @@ fixed_input: (w: table, env: instance, key: usize) -> (amount: u64) ! syntax.no_
             amount = u64(w.rows[declared(w, index)].magnitude)
             return
         end if
+        --  A computed pattern can use a fixed argument learned
+        --  elsewhere. Evaluate it without changing the caller's view.
+        base: usize = try reserve(w, env.arity)
+        mut i: usize = 0
+        while i < env.arity do
+            c: cell = w.cells[env.actuals + i]
+            if w.store.items[c.formal - 1].kind == syntax.k_fixed_formal then
+                mut saved: cell = zeroed
+                mut r: row = w.rows[c.formal]
+                saved.amount = u64(r.magnitude)
+                w.cells[base + i] = saved
+                r.magnitude = u128(c.amount)
+                w.rows[c.formal] = r
+            end if
+            inc i
+        end while
         v: value = try fixed_bound(w, key, 0, 0, 0)
+        i = 0
+        while i < env.arity do
+            c: cell = w.cells[env.actuals + i]
+            if w.store.items[c.formal - 1].kind == syntax.k_fixed_formal then
+                mut r: row = w.rows[c.formal]
+                r.magnitude = u128(w.cells[base + i].amount)
+                w.rows[c.formal] = r
+            end if
+            inc i
+        end while
         fail unsupported when v.kind <> integer or v.magnitude > narrow
         amount = u64(v.magnitude)
     end if
@@ -238,6 +265,7 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
         inc i
     end while
     mut r: row = zeroed
+    r.destination = key
     r.kind = nominal
     r.owner = index
     r.element = body
@@ -246,11 +274,9 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
     r.arity = env.arity
     r.fields = try reserve(w, w.store.items[body - 1].slots)
     id = try persist(w, r)
-    i = 0
-    while i < env.arity do
-        try require_constraint(w, w.cells[env.actuals + i], key, 0, i + 1)
-        inc i
-    end while
+    if w.count[registered] <> 0 then
+        try type_constraints(w, r, key)
+    end if
     i = 1
     while i <= w.store.items[body - 1].slots do
         field: usize = child(w, body, i)
@@ -276,3 +302,64 @@ field_type: (w: table, base: usize, field: usize) -> (id: usize) =
         inc i
     end while
 end field_type
+
+atom_at: (w: table, id: usize, n: usize) -> (index: usize) =
+    r: row = w.rows[id]
+    index = r.owner
+    return when index <> 0
+    if r.fields <> 0 then
+        mut at: usize = r.fields
+        mut i: usize = 1
+        while i < n do
+            at = w.cells[at].target
+            inc i
+        end while
+        index = w.cells[at].id
+    else
+        index = w.rows[w.rows[child(w, id, n)].identity].owner
+    end if
+end atom_at
+
+subset: (w: table, a: usize, b: usize) -> (ok: bool) =
+    ok = false
+    mut i: usize = 1
+    while i <= w.rows[a].members do
+        mut j: usize = 1
+        while j <= w.rows[b].members and atom_at(w, a, i) <> atom_at(w, b, j) do
+            inc j
+        end while
+        return when j > w.rows[b].members
+        inc i
+    end while
+    ok = true
+end subset
+
+same_signature: (w: table, a: usize, b: usize) -> (ok: bool) =
+    ok = false
+    return when w.store.items[a - 1].c_abi <> w.store.items[b - 1].c_abi or w.store.items[a - 1].variadic <> w.store.items[b - 1].variadic
+    mut i: usize = 1
+    mut p: usize = runtime_part(w, a, i)
+    mut q: usize = runtime_part(w, b, i)
+    while p <> 0 and q <> 0 do
+        return when w.store.items[p - 1].convention <> w.store.items[q - 1].convention or not agrees(w, w.rows[p].identity, w.rows[q].identity)
+        inc i
+        p = runtime_part(w, a, i)
+        q = runtime_part(w, b, i)
+    end while
+    return when p <> q
+    p = child(w, a, 1)
+    q = child(w, b, 1)
+    if p <> 0 and q <> 0 then
+        return when w.store.items[p - 1].slots <> w.store.items[q - 1].slots
+        i = 1
+        while i <= w.store.items[p - 1].slots do
+            return when not agrees(w, w.rows[child(w, p, i)].identity, w.rows[child(w, q, i)].identity)
+            inc i
+        end while
+    elsif p <> q then
+        return
+    end if
+    p = child(w, a, 2)
+    q = child(w, b, 2)
+    ok = p == q or (p <> 0 and q <> 0 and agrees(w, w.rows[p].identity, w.rows[q].identity))
+end same_signature

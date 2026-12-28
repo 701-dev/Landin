@@ -26,7 +26,14 @@ agrees: (w: table, left: usize, right: usize) -> (ok: bool) =
     if a.kind == erased_type then
         ok = a.owner == b.owner
     elsif a.kind == atoms then
-        ok = a.owner == b.owner and a.members == b.members and a.fields == b.fields
+        ok = a.members == b.members
+        mut i: usize = 1
+        while ok and i <= a.members do
+            ok = atom_at(w, left, i) == atom_at(w, right, i)
+            inc i
+        end while
+    elsif a.kind == callable then
+        ok = same_signature(w, left, right)
     elsif a.kind == fixed_array then
         ok = a.length == b.length and agrees(w, a.element, b.element)
     elsif a.kind == pointer or a.kind == slice then
@@ -283,6 +290,8 @@ expression: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
     if w.rows[id].kind == 3 and owner <> 0 then
         try report(w, 331, key, owner, false, false)
         id = 0
+    elsif w.rows[id].kind == atoms and w.rows[want].kind == atoms and subset(w, id, want) then
+        return
     elsif not agrees(w, id, want) then
         if w.rows[id].kind == fixed_array and w.rows[want].kind <> fixed_array and w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0 then
             try report(w, 334, key, child(w, key, 1), false, false)
@@ -399,6 +408,11 @@ synthesise: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
     elsif k == syntax.k_array_literal or k == syntax.k_array_repetition or k == syntax.k_mixed_array_repetition then
         id = try array_value(w, key, want, owner)
     elsif k == syntax.k_member_selection or k == syntax.k_element_index or k == syntax.k_len_of then
+        root_index: usize = w.meanings[child(w, key, 1) - 1].bound
+        if k == syntax.k_member_selection and root_index <> 0 and w.declarations[root_index - 1].sort == 2 then
+            try report(w, 338, child(w, key, 1), declared(w, root_index), false, false)
+            return
+        end if
         base: usize = try expression(w, child(w, key, 1), 0, key)
         return when base == 0
         if k == syntax.k_member_selection then

@@ -1341,18 +1341,29 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                        check=True, timeout=120)
         programs[arch] = [binary] if arch == "x86_64" else ["qemu-aarch64", binary]
 
-    if instances_only or not (resolution_only or projects_only or types_only or expressions_only):
-        compare_instances(reference, programs, output)
-    if instances_only:
-        return
-    if not (resolution_only or projects_only or types_only):
-        compare_checks(reference, programs, output, bodies=True)
-    if expressions_only:
-        return
-    if not (resolution_only or projects_only):
-        compare_checks(reference, programs, output)
-    if types_only:
-        return
+    # The rooted checker keeps the instance views in caller storage.
+    # Limit the extra stack to those probes. Parser depth controls below
+    # still run at the original stack limit.
+    semantic = dict(programs)
+    semantic["arm64"] = ["qemu-aarch64", "-s", str(32 << 20), output / "arm64"]
+    soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
+    if soft != resource.RLIM_INFINITY and soft < 32 << 20:
+        resource.setrlimit(resource.RLIMIT_STACK, (32 << 20, hard))
+    try:
+        if instances_only or not (resolution_only or projects_only or types_only or expressions_only):
+            compare_instances(reference, semantic, output)
+        if instances_only:
+            return
+        if not (resolution_only or projects_only or types_only):
+            compare_checks(reference, semantic, output, bodies=True)
+        if expressions_only:
+            return
+        if not (resolution_only or projects_only):
+            compare_checks(reference, semantic, output)
+        if types_only:
+            return
+    finally:
+        resource.setrlimit(resource.RLIMIT_STACK, (soft, hard))
     if not resolution_only:
         compare_projects(reference, programs, output)
     if projects_only:
@@ -1413,7 +1424,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
         for invalid in [b"", b"\0\1\0\0\0\2x", b"\0\0x", frame([(b"", b"")] * 258)]:
             if run(command, output / f"{tag}.invalid", invalid, 2):
                 raise ValueError(f"partial output on refusal from {tag}")
-    # Only wide frames borrow the extra stack. Keep nesting-limit
+    # Wide frames need the larger stack. Keep nesting-limit
     # comparisons above on the normal native and emulator stacks.
     programs["arm64"][1:1] = ["-s", str(stack)]
     soft, hard = resource.getrlimit(resource.RLIMIT_STACK)

@@ -414,7 +414,19 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
     try declarations(w, files)
     roots(w, owners)
     try collect(w, 0)
-    try validate_parents(w)
+    w.count[registered] = 1
+    mut cursor: usize = w.count[nodes] + 1
+    while cursor <= w.count[high] do
+        t: row = w.rows[cursor]
+        if t.kind == nominal and t.arity <> 0 then
+            try type_constraints(w, t, t.destination)
+        end if
+        inc cursor
+    end while
+    if w.count[0] == 0 then
+        try complete_fields(w)
+        try validate_parents(w)
+    end if
     return when w.count[0] <> 0 and w.count[tables] <> 0
     mut i: usize = 1
     --  A template has no local bindings outside an instance view.

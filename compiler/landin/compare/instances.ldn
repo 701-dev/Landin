@@ -116,6 +116,10 @@ show_instances: (w: checking.table) -> none =
             p: checking.cell = w.cells[c.providers + j]
             number(p.id)
             routine_key(w, p.target)
+            if p.site <> 0 then
+                wide_number(u128(p.amount))
+                table_key(w, p.formal)
+            end if
             inc j
         end while
         _ = putchar(10)

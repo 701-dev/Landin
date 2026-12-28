@@ -253,8 +253,16 @@ start_layout: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
 end start_layout
 
 declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
-    fail syntax.no_room when lenof w.count == 0 or lenof w.rows == 0
-    w.count[0] = 0
+    fail syntax.no_room when lenof w.count <= registered or lenof w.rows == 0 or lenof w.work == 0 or lenof w.evidence == 0 or lenof w.cells == 0
+    mut slot: usize = 0
+    while slot <= registered do
+        w.count[slot] = 0
+        inc slot
+    end while
+    empty: instance = zeroed
+    w.work[0] = empty
+    none_found: conformance = zeroed
+    w.evidence[0] = none_found
     mut blank: row = zeroed
     w.rows[0] = blank
     mut source: usize = 1
@@ -269,7 +277,9 @@ declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
         end while
         inc source
     end while
-    w.count[nodes] = w.store.trees[files - 1].start + w.store.trees[files - 1].nodes
+    if files <> 0 then
+        w.count[nodes] = w.store.trees[files - 1].start + w.store.trees[files - 1].nodes
+    end if
     w.count[high] = w.count[nodes]
     --  Resolve names through placeholders before demanding storage.
     --  A reference can name an incomplete body, a value cannot.

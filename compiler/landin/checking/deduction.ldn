@@ -6,7 +6,11 @@ bind_actual: (w: table, at: usize, site: usize, id: usize, amount: u64) -> none 
     mut c: cell = w.cells[at]
     if c.site <> 0 then
         if not agrees(w, c.id, id) or c.amount <> amount then
-            try report(w, 340, site, c.site, false, false)
+            if c.site == site then
+                try report(w, 340, site, c.formal, false, false)
+            else
+                try report(w, 340, site, c.site, false, false)
+            end if
         end if
         return
     end if
@@ -80,7 +84,7 @@ project_tuple: (w: table, env: instance, pattern: usize, base: usize, n: usize, 
             try deduce(w, env, part, c.id, site)
         else
             at: usize = lookup(w, env, part)
-            if at <> 0 then
+            if at <> 0 and c.site <> 0 then
                 try bind_actual(w, at, site, 0, c.amount)
             end if
         end if
@@ -190,7 +194,7 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
             at: usize = env.actuals + w.meanings[arg - 1].position - 1
             value_node: usize = child(w, arg, 1)
             if role == 2 then
-                try bind_actual(w, at, arg, try describe(w, value_node), 0)
+                try bind_actual(w, at, arg, try substitute(w, w.work[w.count[active_view]], value_node), 0)
             else
                 try bind_actual(w, at, arg, 0, try fixed_input(w, w.work[w.count[active_view]], value_node))
             end if
@@ -223,7 +227,13 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
                     try deduce(w, env, pattern, actual, part)
                 elsif phase == 1 and w.store.items[pattern - 1].kind <> syntax.k_function_type then
                     want: usize = try substitute(w, env, pattern)
-                    _ = try expression(w, part, want, p)
+                    if w.rows[want].kind == fixed_array and w.rows[part].typed <> 0 and not agrees(w, want, w.rows[part].typed) then
+                        try report(w, 340, part, child(w, pattern, 1), false, false)
+                    elsif explicit and w.rows[want].kind == fixed_array and w.store.items[part - 1].kind == syntax.k_name_reference and not agrees(w, want, try expression(w, part, 0, p)) then
+                        try report(w, 340, part, child(w, pattern, 1), false, false)
+                    else
+                        _ = try expression(w, part, want, p)
+                    end if
                 end if
             end if
             inc i
