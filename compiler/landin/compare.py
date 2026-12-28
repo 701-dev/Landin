@@ -1334,7 +1334,7 @@ def compare_instances(reference, programs, output, *, flow=False):
           flush=True)
 
 
-def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False, scalar_only=False, lowering_only=False, liveness_only=False, layout_only=False):
+def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False, scalar_only=False, lowering_only=False, liveness_only=False, layout_only=False, transport_only=False):
     if vocabulary.REMOVED.read_text() != vocabulary.members():
         raise ValueError("stale removed members, run python3 compiler/landin/vocabulary.py")
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
@@ -1370,6 +1370,22 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
     if soft != resource.RLIM_INFINITY and soft < 32 << 20:
         resource.setrlimit(resource.RLIMIT_STACK, (32 << 20, hard))
     try:
+        if transport_only or not (resolution_only or projects_only or types_only or
+                                  expressions_only or instances_only or flow_only or
+                                  scalar_only or lowering_only or liveness_only or layout_only):
+            # Two independent units keep the original available on a short fill.
+            transport = dict(semantic)
+            transport["arm64"] = ["qemu-aarch64", "-s", str(64 << 20), output / "arm64"]
+            prior = resource.getrlimit(resource.RLIMIT_STACK)
+            if prior[0] != resource.RLIM_INFINITY and prior[0] < 64 << 20:
+                resource.setrlimit(resource.RLIMIT_STACK, (64 << 20, hard))
+            try:
+                lowering_cases.compare(reference, transport, output, host, frame, run,
+                                       transport=True, refine=refine)
+            finally:
+                resource.setrlimit(resource.RLIMIT_STACK, prior)
+        if transport_only:
+            return
         if layout_only or not (resolution_only or projects_only or types_only or
                                expressions_only or instances_only or flow_only or
                                scalar_only or lowering_only or liveness_only):
@@ -1533,6 +1549,7 @@ if __name__ == "__main__":
     mode.add_argument("--semantics-only", action="store_true")
     mode.add_argument("--types-only", action="store_true")
     mode.add_argument("--scalar-only", action="store_true")
+    mode.add_argument("--transport-only", action="store_true")
     mode.add_argument("--layout-only", action="store_true")
     mode.add_argument("--liveness-only", action="store_true")
     mode.add_argument("--lowering-only", action="store_true")
@@ -1540,4 +1557,4 @@ if __name__ == "__main__":
     mode.add_argument("--instances-only", action="store_true")
     mode.add_argument("--expressions-only", action="store_true")
     args = parser.parse_args()
-    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only, args.flow_only, args.scalar_only, args.lowering_only, args.liveness_only, args.layout_only)
+    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only, args.flow_only, args.scalar_only, args.lowering_only, args.liveness_only, args.layout_only, args.transport_only)

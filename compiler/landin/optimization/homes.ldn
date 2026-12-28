@@ -144,6 +144,7 @@ end fold
 --  have been excluded. The output owns its own mutable runs.
 public distinct_scalars: (w: checking.table, old: lowering.table, t: lowering.table, speed: bool, work: transport_work, notes: []mut transport_note) -> (ok: usize) ! syntax.no_room | invalid_rewrite =
     ok = 1
+    defer lowering.inst_end(w, old)
     fail syntax.no_room when lenof t.used < lowering.cursors or lenof t.carriers <> lenof w.rows
     fail syntax.no_room when old.used[0] > lenof t.items or old.used[2] > lenof t.blocks or old.used[25] > lenof t.assembly_parts
     fail syntax.no_room when lenof notes <> 0 and lenof notes < old.used[1]
@@ -182,9 +183,12 @@ public distinct_scalars: (w: checking.table, old: lowering.table, t: lowering.ta
         r: lowering.item = old.items[i]
         fail syntax.no_room when r.slots > lenof work.homes or r.values > lenof work.ids
         b: builder = (old: old, dest: t, index: i, ids: work.ids, homes: work.homes)
+        view_id: usize = lowering.item_view(w, old, r.job) else 0
+        fail invalid_rewrite when view_id == 0
         find_homes(b)
         try make_frame(w, b, notes)
         try rebuild(w, b, speed, work.keep)
+        lowering.inst_end(w, old)
         inc i
     end while
     return when not active

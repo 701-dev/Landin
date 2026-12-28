@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 import layout_cases
+import transport_cases
 
 
 def cases():
@@ -1163,16 +1164,20 @@ public read: () -> (r: i32) ! bad = fail bad end read
 """}), True
 
 
-def compare(reference, programs, output, host, frame, run, analysis=False, layout=False, refine=None):
+def compare(reference, programs, output, host, frame, run, analysis=False, layout=False, refine=None, transport=False):
     stage = "liveness" if analysis else "lowering"
     tag64 = 65518 if analysis else 65520
     if layout:
         stage, tag64 = "layout", 65516
+    if transport:
+        stage, tag64 = "transport", 65512
     groups = [(name, host(source), negative) for name, source, negative in cases()]
     groups.extend(projects(host))
     witnesses = {}
-    if layout:
-        witnesses = layout_cases.witnesses()
+    if transport:
+        groups[0:0] = [(name, host(text), False) for name, text in transport_cases.cases()]
+    if layout or transport:
+        witnesses = transport_cases.witnesses() if transport else layout_cases.witnesses()
         groups.extend((name, host(text), False) for name, (text, _) in witnesses.items())
     if len({name for name, *_ in groups}) != len(groups):
         raise ValueError("duplicate lowering case")
@@ -1191,11 +1196,12 @@ def compare(reference, programs, output, host, frame, run, analysis=False, layou
             raise ValueError(f"{key}: incomplete Ada refusal")
         expected = ada if refused else ada + records
         counts = Counter()
-        if layout and not refused:
+        if (layout or transport) and not refused:
             # One reader request rebuilds each objective with notes on
             # and off. Ada runs the isolated pass on fresh input each time.
             projections = []
-            for objective, offset in zip(layout_cases.OBJECTIVES, (4, 0, -2)):
+            offsets = (0, -2, -4) if transport else (4, 0, -2)
+            for objective, offset in zip(layout_cases.OBJECTIVES, offsets):
                 reply = ada if not offset else run(
                     [reference], output / f"{key}.{objective}.ada",
                     (tag + offset).to_bytes(2, "big") + data[2:])
@@ -1206,8 +1212,9 @@ def compare(reference, programs, output, host, frame, run, analysis=False, layou
         for label, command in programs.items():
             path = output / f"{key}.{label}"
             actual = run(command, path, data)
-            if layout and not refused and expected is None:
-                report, counts, units = layout_cases.reports(actual, projections, path)
+            if (layout or transport) and not refused and expected is None:
+                audit = transport_cases if transport else layout_cases
+                report, counts, units = audit.reports(actual, projections, path)
                 if name in witnesses:
                     layout_cases.behaviour(refine, output / key, width, units, counts,
                                            *witnesses[name])
@@ -1218,7 +1225,7 @@ def compare(reference, programs, output, host, frame, run, analysis=False, layou
                     zip(actual.splitlines(), expected.splitlines()), 1) if a != b),
                     1 + min(actual.count(b"\n"), expected.count(b"\n")))
                 raise ValueError(f"{path} differs from {key} reference at line {line}")
-        return refused, expected if layout else ada, counts
+        return refused, expected if layout or transport else ada, counts
 
     # Every request has its own files. Consume results in source order.
     requests = [(name, source, negative, width, tag)
@@ -1243,3 +1250,8 @@ def compare(reference, programs, output, host, frame, run, analysis=False, layou
         print("layout across objectives", dict(totals), flush=True)
         if not all(totals[k] for k in ("removed", "threaded", "rotated", "traps", "returns")):
             raise ValueError("missing layout transformation")
+    if transport:
+        print("transport across objectives", dict(totals), flush=True)
+        if not all(totals[k] for k in (*transport_cases.REASONS, "pieces", "retained homes",
+                                       "returns", "speed differences")):
+            raise ValueError("missing distinct transport coverage")
