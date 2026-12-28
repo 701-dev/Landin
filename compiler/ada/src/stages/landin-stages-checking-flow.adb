@@ -217,6 +217,7 @@ package body Landin.Stages.Checking.Flow is
    subtype Place_Path is Place_Paths.Vector;
    Empty_Place : constant Place_Path := Place_Paths.Empty_Vector;
 
+   function "<" (Left, Right : Place_Path) return Boolean;
    function "<" (Left, Right : Place_Path) return Boolean is
       Shorter : constant Natural :=
         Natural'Min (Natural (Left.Length), Natural (Right.Length));
@@ -231,6 +232,9 @@ package body Landin.Stages.Checking.Flow is
       return Left.Length < Right.Length;
    end "<";
 
+   function Prefix
+     (Parent, Child : Place_Path; Match_Computed : Boolean := False)
+      return Boolean;
    function Prefix
      (Parent, Child : Place_Path; Match_Computed : Boolean := False)
       return Boolean
@@ -917,6 +921,8 @@ package body Landin.Stages.Checking.Flow is
          return Syn.No_Node;
       end Chain_Index;
 
+      function Nested_Array_Selection
+        (Of_Tree : Syn.Tree; Indexed : Syn.Node_Id) return Boolean;
       function Nested_Array_Selection
         (Of_Tree : Syn.Tree; Indexed : Syn.Node_Id) return Boolean
       is
@@ -1661,7 +1667,8 @@ package body Landin.Stages.Checking.Flow is
                     and then Prefix (Place.Path, Subject.Path)
                   then
                      State.Dead_Places.Include
-                       ((Sink_Subject_Maps.Key (Cursor), Empty_Place), At_Call);
+                       ((Sink_Subject_Maps.Key (Cursor), Empty_Place),
+                        At_Call);
                   end if;
                end;
             end loop;
@@ -1686,7 +1693,7 @@ package body Landin.Stages.Checking.Flow is
             while Dead_Place_Maps.Has_Element (At_Fact) loop
                declare
                   Fact : constant Place_Fact := Dead_Place_Maps.Key (At_Fact);
-                  Previous : constant Dead_Place_Maps.Cursor := At_Fact;
+                  Previous : Dead_Place_Maps.Cursor := At_Fact;
                begin
                   exit when Fact.Declaration /= Place.Declaration
                     or else not Prefix (Place.Path, Fact.Path);
@@ -1706,7 +1713,8 @@ package body Landin.Stages.Checking.Flow is
       begin
          if State.Dead_Places.Is_Empty
            or else Syn.Kind (Of_Tree, Node)
-             not in Syn.Name_Reference | Syn.Member_Selection | Syn.Element_Index
+             not in Syn.Name_Reference | Syn.Member_Selection
+               | Syn.Element_Index
          then
             return True;
          end if;
