@@ -173,7 +173,7 @@ parse_batch: (slots: []sources.record, data: []u8, lines: []usize, used: usize, 
         try project(slots, data, lines, used, names, header, store, work)
         return
     end if
-    if header == 65529 then
+    if header == 65529 or header == 65526 or header == 65525 then
         mut files: usize = 0
         while files < used do
             snap: sources.snapshot = try sources.get(slots, data, lines, used, files + 1)
@@ -181,7 +181,7 @@ parse_batch: (slots: []sources.record, data: []u8, lines: []usize, used: usize, 
             fail bad_input when parsed == 0
             inc files
         end while
-        try show_names(store, used, names)
+        try show_names(store, used, names, slots, data, header)
         return
     end if
     number(parser.nesting_limit)

@@ -1,0 +1,262 @@
+--  One-based keys are tree.start + local node. A nominal body is its
+--  own key. An alias publishes the key of its normalized descriptor.
+import compiler/landin/syntax
+import compiler/landin/sources
+import compiler/landin/resolution
+import compiler/landin/modules
+import core/text/scanning
+
+public unsupported: atom
+
+--  Kind numbers follow Landin.Types.Type_Kind in the reference dump.
+public pointer: usize = 21
+public slice: usize = 22
+public atoms: usize = 23
+public nominal: usize = 24
+public fixed_array: usize = 25
+public callable: usize = 27
+
+public row: type = struct
+    source: usize
+    identity: usize
+    kind: usize
+    owner: usize
+    element: usize
+    length: u64
+    members: usize
+    view: usize
+    writable: usize
+    empty: usize
+    policy: usize
+    flexible: usize
+    extent: u64
+    alignment: u64
+    size: u64
+    offset: u64
+    past: usize
+    low: usize
+    bits: usize
+    storage: usize
+    progress: usize
+    outside: usize
+    oversized: usize
+    skip_right: usize
+    recursive: usize
+    counting: usize
+    active: usize
+    visited: usize
+    invalid: usize
+    reported: usize
+    folded: usize
+    magnitude: u128
+    negative: usize
+end row
+
+public table: type = struct
+    store: syntax.forest
+    slots: []sources.record
+    bytes: []u8
+    names: scanning.table
+    declarations: []resolution.declaration
+    meanings: []resolution.meaning
+    rows: []mut row
+    issues: []mut modules.issue
+    count: []mut usize
+    target: modules.target
+end table
+
+public node: (w: table, key: usize) -> (item: syntax.node) =
+    item = w.store.items[key - 1]
+end node
+
+public child: (w: table, key: usize, position: usize) -> (part: usize) =
+    item: syntax.node = node(w, key)
+    t: syntax.tree = w.store.trees[w.rows[key].source - 1]
+    part = w.store.edges[t.links_at + item.link + position - 1]
+    if part <> 0 then
+        part = part + t.start
+    end if
+end child
+
+public declared: (w: table, index: usize) -> (key: usize) =
+    d: resolution.declaration = w.declarations[index - 1]
+    key = w.store.trees[d.source - 1].start + d.node
+end declared
+
+word: (w: table, key: usize) -> (text: []u8 from w) =
+    text = scanning.spelling(w.names, w.store.items[key - 1].name) else []
+end word
+
+report: (w: table, code: usize, key: usize, other: usize, short: bool, brief: bool) -> none ! syntax.no_room =
+    n: usize = w.count[0]
+    fail syntax.no_room when n >= lenof w.issues
+    mut issue: modules.issue = zeroed
+    mut item: syntax.node = node(w, key)
+    if short then
+        item = modules.anchor(item)
+    end if
+    issue.code = code
+    issue.source = w.rows[key].source
+    issue.first = item.first
+    issue.limit = item.limit
+    if other <> 0 then
+        item = node(w, other)
+        if brief then
+            item = modules.anchor(item)
+        end if
+        issue.related = w.rows[other].source
+        issue.start = item.first
+        issue.stop = item.limit
+    end if
+    --  A forward use may have forced a later declaration first.
+    --  Keep equal sites stable while restoring source order.
+    mut i: usize = n
+    while i > 0 do
+        earlier: modules.issue = w.issues[i - 1]
+        if earlier.source < issue.source or (earlier.source == issue.source and (earlier.first < issue.first or (earlier.first == issue.first and earlier.limit <= issue.limit))) then
+            break
+        end if
+        w.issues[i] = earlier
+        dec i
+    end while
+    w.issues[i] = issue
+    w.count[0] = n + 1
+end report
+
+--  Byte counts and array bounds use the full target range even when
+--  the host has smaller words. Only table indices use host words.
+ceiling: (w: table) -> (limit: u64) =
+    limit = 18446744073709551615
+    if w.target.bits == 32 then
+        limit = 4294967295
+    end if
+end ceiling
+
+--  An alias can request a record's layout through a count even
+--  behind a pointer. Visit those requests in declaration order. The
+--  alias stays active while the measured type is being placed. Check
+--  the count itself only after that walk has returned.
+start_measurements: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
+    return when key == 0
+    item: syntax.node = node(w, key)
+    if item.kind == syntax.k_size_of or item.kind == syntax.k_align_of then
+        try start_layout(w, child(w, key, 1))
+        return
+    elsif item.kind == syntax.k_name_reference then
+        index: usize = w.meanings[key - 1].bound
+        return when index == 0
+        binding: usize = declared(w, index)
+        part: syntax.node = node(w, binding)
+        mut r: row = w.rows[binding]
+        return when part.kind <> syntax.k_binding or part.writable <> 0 or r.active <> 0
+        r.active = 1
+        w.rows[binding] = r
+        try start_measurements(w, child(w, binding, 2))
+        r = w.rows[binding]
+        r.active = 0
+        w.rows[binding] = r
+        return
+    end if
+    mut i: usize = 1
+    while i <= item.slots do
+        try start_measurements(w, child(w, key, i))
+        inc i
+    end while
+end start_measurements
+
+--  Begin by-value layout walks in declaration order. Keep the alias
+--  path active while settling a distinct base so a back edge names
+--  the alias that was entered first. A pointer or signature ends it.
+start_layout: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
+    return when key == 0 or w.rows[key].active <> 0
+    k: usize = w.store.items[key - 1].kind
+    if k == syntax.k_type_declaration then
+        body: usize = child(w, key, 1)
+        shape: usize = w.store.items[body - 1].kind
+        if shape == syntax.k_struct_body or shape == syntax.k_distinct_body then
+            id: usize = try describe(w, key)
+            if id <> 0 then
+                try measure(w, id, key, 0)
+            end if
+        else
+            mut r: row = w.rows[key]
+            r.active = 1
+            if shape == syntax.k_array_type then
+                r.active = 2
+            end if
+            w.rows[key] = r
+            try start_layout(w, body)
+            r = w.rows[key]
+            r.active = 2
+            w.rows[key] = r
+            try start_measurements(w, body)
+            r = w.rows[key]
+            r.active = 0
+            w.rows[key] = r
+        end if
+    elsif k == syntax.k_type_name or k == syntax.k_type_reference then
+        index: usize = w.meanings[key - 1].bound
+        if index <> 0 then
+            try start_layout(w, declared(w, index))
+        end if
+    elsif k == syntax.k_array_type then
+        try start_layout(w, child(w, key, 2))
+    elsif k == syntax.k_binding then
+        try start_layout(w, child(w, key, 1))
+    end if
+end start_layout
+
+public check: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
+    fail syntax.no_room when lenof w.count == 0 or lenof w.rows == 0
+    w.count[0] = 0
+    mut blank: row = zeroed
+    w.rows[0] = blank
+    mut source: usize = 1
+    while source <= files do
+        t: syntax.tree = w.store.trees[source - 1]
+        fail syntax.no_room when t.start + t.nodes >= lenof w.rows
+        blank.source = source
+        mut i: usize = 1
+        while i <= t.nodes do
+            w.rows[t.start + i] = blank
+            inc i
+        end while
+        inc source
+    end while
+    --  Resolve names through placeholders before demanding storage.
+    --  A reference can name an incomplete body, a value cannot.
+    mut index: usize = 1
+    --  A top-level signature sees complete records, but a callback in
+    --  a field can see only the identities of unfinished records.
+    while index <= lenof w.declarations do
+        if w.declarations[index - 1].sort <= 4 then
+            try start_layout(w, declared(w, index))
+        end if
+        inc index
+    end while
+    index = 1
+    while index <= lenof w.declarations do
+        d: resolution.declaration = w.declarations[index - 1]
+        if d.sort <= 4 then
+            key: usize = declared(w, index)
+            id: usize = try describe(w, key)
+            if id <> 0 then
+                try measure(w, id, key, 0)
+            end if
+        end if
+        inc index
+    end while
+    try check_callbacks(w, files)
+    index = 1
+    while index <= lenof w.declarations do
+        if w.declarations[index - 1].sort == 4 then
+            binding: usize = declared(w, index)
+            kind: usize = base_kind(w, w.rows[binding].identity)
+            if (kind >= 6 and kind <= 17) or kind == 20 then
+                _ = try constant_value(w, binding)
+            end if
+        end if
+        inc index
+    end while
+    try check_cycles(w)
+end check

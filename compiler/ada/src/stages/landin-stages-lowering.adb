@@ -14657,6 +14657,18 @@ package body Landin.Stages.Lowering is
                   Into_Steps : constant IR.Path_Step_Array :=
                     Descended_Steps
                       (Destination_Base, Destination_Steps, Field);
+
+                  procedure Copy_Parts;
+
+                  procedure Copy_Parts is
+                  begin
+                     IR.Emit_Array_Copy
+                       (Unit.all, Filling, Source, Destination, Site,
+                        Source_Field       => From_Field,
+                        Source_Nested      => From_Steps,
+                        Destination_Field  => Into_Field,
+                        Destination_Nested => Into_Steps);
+                  end Copy_Parts;
                begin
                   case Landin.Checking.Field_Kind_Of
                     (Types.all, Wrote, Field)
@@ -14674,6 +14686,12 @@ package body Landin.Stages.Lowering is
                               else IR.No_Signature);
                            Taken : IR.Value_Id;
                         begin
+                           --  Wide scalars occupy two limbs in the IR.
+                           --  Copy both at the reached field path.
+                           if Ty.Is_Wide (Held) then
+                              Copy_Parts;
+                              return;
+                           end if;
                            --  D127: a field operation names one part and
                            --  a run below it, so a run that starts at
                            --  whole array storage gives its first step to
@@ -14748,15 +14766,7 @@ package body Landin.Stages.Lowering is
                              (Types.all, Shape.Reference).Kind
                                in Ty.Slice_Value | Ty.Any_Value
                            then
-                              IR.Emit_Array_Copy
-                                (Unit.all, Filling,
-                                 Source => Source,
-                                 Destination => Destination,
-                                 Site => Site,
-                                 Source_Field => From_Field,
-                                 Source_Nested => From_Steps,
-                                 Destination_Field => Into_Field,
-                                 Destination_Nested => Into_Steps);
+                              Copy_Parts;
                            else
                               declare
                                  Taken : IR.Value_Id;
@@ -14822,15 +14832,7 @@ package body Landin.Stages.Lowering is
                         end;
 
                      when Landin.Checking.Fixed_Array_Field =>
-                        IR.Emit_Array_Copy
-                          (Unit.all, Filling,
-                           Source            => Source,
-                           Destination       => Destination,
-                           Site              => Site,
-                           Source_Field      => From_Field,
-                           Source_Nested     => From_Steps,
-                           Destination_Field => Into_Field,
-                           Destination_Nested => Into_Steps);
+                        Copy_Parts;
 
                      when Landin.Checking.Aggregate_Field =>
                         --  D119: a child is copied by copying its own

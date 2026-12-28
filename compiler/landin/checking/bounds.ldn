@@ -1,0 +1,136 @@
+import compiler/landin/syntax
+
+not_fixed: usize = 8
+
+--  A fixed count can be needed before any struct has a layout. Its
+--  permitted operations are narrower than a module initializer's, even
+--  when the latter has already been folded. Keep its walk independent.
+--  A disallowed initializer makes the name at the use site non-fixed.
+fixed_bound: (w: table, key: usize, via: usize, written: usize, body: usize) -> (v: value) ! syntax.no_room | unsupported =
+    item: syntax.node = node(w, key)
+    k: usize = item.kind
+    v = zeroed
+    mut maximum: u128 = narrow
+    if via <> 0 then
+        binding: usize = declared(w, w.meanings[via - 1].bound)
+        kind: usize = w.rows[w.rows[binding].identity].kind
+        if kind == 10 or kind == 15 then
+            maximum = widest
+        end if
+    end if
+    if k == syntax.k_integer_literal then
+        if via == 0 then
+            v = try evaluate(w, key, 0)
+        else
+            --  The initializer owns literal errors. Only a value
+            --  that fits its binding can fail anew at the use.
+            v = read_digits(w, key, maximum)
+        end if
+        return
+    elsif k == syntax.k_size_of or k == syntax.k_align_of then
+        --  Measuring a type requests storage even if the field is a
+        --  pointer. An ill-typed operand has its own diagnostic. A
+        --  named count still needs a refusal at the use of the name.
+        part: usize = child(w, key, 1)
+        mut id: usize = 0
+        if w.rows[part].progress <> 1 then
+            id = try describe_part(w, part, written, body, false)
+            if body <> 0 and id <> 0 then
+                try measure(w, id, written, body)
+            elsif id <> 0 and w.rows[id].kind == fixed_array then
+                try measure(w, id, part, 0)
+            end if
+        end if
+        t: row = w.rows[id]
+        if t.progress == 1 and t.kind == nominal then
+            mut request: row = w.rows[key]
+            request.recursive = 1
+            w.rows[key] = request
+        end if
+        --  A failed distinct base has no type for the measurement.
+        --  A second record still has an identity, even when one of
+        --  its own fields failed. Test this operand independently.
+        distinct_failed: bool = t.kind == nominal and t.progress == 3 and w.store.items[t.element - 1].kind == syntax.k_distinct_body
+        return when via == 0 and (id == 0 or t.progress == 1 or distinct_failed or (t.kind == fixed_array and t.progress == 3))
+        if t.kind >= 6 and t.kind <= 20 then
+            v = positive(integer, u128(t.size))
+            if k == syntax.k_align_of then
+                v.magnitude = u128(t.alignment)
+            end if
+            return
+        end if
+    elsif k == syntax.k_name_reference then
+        index: usize = w.meanings[key - 1].bound
+        fail unsupported when index == 0
+        binding: usize = declared(w, index)
+        part: syntax.node = node(w, binding)
+        if part.kind == syntax.k_binding and part.writable == 0 then
+            if w.rows[binding].counting <> 0 then
+                --  A fresh type in the initializer can itself need
+                --  this same count. Ordinary name cycles are checked
+                --  later by the fold.
+                if via == 0 then
+                    try report(w, 305, key, 0, false, false)
+                end if
+                return
+            end if
+            id: usize = try describe(w, binding)
+            return when id == 0
+            kind: usize = w.rows[id].kind
+            if kind >= 6 and kind <= 17 then
+                mut site: usize = via
+                if site == 0 then
+                    site = key
+                end if
+                mut r: row = w.rows[binding]
+                r.counting = 1
+                w.rows[binding] = r
+                v = try fixed_bound(w, child(w, binding, 2), site, written, body)
+                if v.kind == integer and v.magnitude > narrow and not fits(v, kind, usize(w.rows[id].size) * 8) then
+                    v = zeroed
+                end if
+                if via == 0 and v.kind == not_fixed then
+                    try report(w, 305, key, 0, false, false)
+                    v = zeroed
+                end if
+                r.counting = 0
+                w.rows[binding] = r
+                return
+            end if
+        end if
+    elsif k == syntax.k_negation then
+        v = try fixed_bound(w, child(w, key, 1), via, written, body)
+        if v.magnitude <> 0 then
+            v.negative = 1 - v.negative
+        end if
+        return
+    elsif (k >= syntax.k_multiply and k <= syntax.k_remainder) or k == syntax.k_add or k == syntax.k_subtract then
+        right: usize = child(w, key, 2)
+        a: value = try fixed_bound(w, child(w, key, 1), via, written, body)
+        b: value = try fixed_bound(w, right, via, written, body)
+        if a.kind == not_fixed or b.kind == not_fixed then
+            v.kind = not_fixed
+            return
+        end if
+        return when a.kind == 0 or b.kind == 0
+        if (k == syntax.k_divide or k == syntax.k_remainder) and b.magnitude == 0 then
+            if via == 0 then
+                try report(w, 306, right, 0, false, false)
+            end if
+            return
+        end if
+        v = arithmetic(k, a, b, maximum)
+        if v.kind == 0 and via == 0 then
+            try report(w, 300, key, 0, true, false)
+        end if
+        return
+    elsif via == 0 and (k == syntax.k_true_literal or k == syntax.k_false_literal or k == syntax.k_logical_not or (k >= syntax.k_equal_to and k <= syntax.k_logical_or)) then
+        v = boolean(false)
+        return
+    end if
+    if via == 0 then
+        try report(w, 305, key, 0, false, false)
+    else
+        v.kind = not_fixed
+    end if
+end fixed_bound

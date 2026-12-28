@@ -1,0 +1,106 @@
+import compiler/landin/syntax
+
+--  Two checks can name the same site. A cycle of direct copies has
+--  no initial image. Independently, a scalar fold that enters the
+--  cycle cannot read a value. Start image walks at the declaration
+--  and scalar walks at the initializer, matching Validate_Module_Image
+--  and Enter_Fold. Only failed folds can still contain a back edge.
+copy_binding: (w: table, key: usize) -> (yes: bool) =
+    yes = w.rows[w.rows[key].identity].kind == nominal and w.store.items[child(w, key, 2) - 1].kind == syntax.k_name_reference
+end copy_binding
+
+--  A conversion with an invalid literal makes its enclosing expression
+--  ill-typed before the checker asks for a module fold.
+invalid_call: (w: table, key: usize) -> (yes: bool) =
+    yes = w.rows[key].invalid <> 0
+    return when yes
+    mut i: usize = 1
+    while i <= w.store.items[key - 1].slots do
+        part: usize = child(w, key, i)
+        if part <> 0 and invalid_call(w, part) then
+            yes = true
+            return
+        end if
+        inc i
+    end while
+end invalid_call
+
+follow_binding: (w: table, key: usize, root: usize) -> none ! syntax.no_room =
+    mut r: row = w.rows[key]
+    return when r.folded <> failed
+    if r.active <> 0 then
+        if root == 0 or r.reported == 0 then
+            try report(w, 305, key, 0, true, false)
+            if root <> 0 then
+                r.reported = 1
+                w.rows[key] = r
+            end if
+        end if
+        return
+    end if
+    --  One traversal for images, one per scalar root. A shared
+    --  subexpression cannot cause exponential work within a traversal.
+    return when r.visited == root + 1
+    return when root == 0 and not copy_binding(w, key)
+    r.visited = root + 1
+    r.active = 1
+    w.rows[key] = r
+    try follow_expression(w, child(w, key, 2), root)
+    r = w.rows[key]
+    r.active = 0
+    w.rows[key] = r
+end follow_binding
+
+follow_expression: (w: table, key: usize, root: usize) -> none ! syntax.no_room =
+    item: syntax.node = node(w, key)
+    if item.kind == syntax.k_name_reference then
+        index: usize = w.meanings[key - 1].bound
+        if index <> 0 then
+            --  Each name read in an initializer starts its own fold.
+            --  Two reads can enter the same cycle at different names.
+            mut walk: usize = root
+            if walk == 1 then
+                walk = key + 1
+            end if
+            try follow_binding(w, declared(w, index), walk)
+        end if
+        return
+    end if
+    return when item.kind == syntax.k_size_of or item.kind == syntax.k_align_of or item.kind == syntax.k_offset_of
+    mut i: usize = 1
+    if item.kind == syntax.k_call then
+        i = 2
+    end if
+    while i <= item.slots do
+        part: usize = child(w, key, i)
+        if part <> 0 then
+            try follow_expression(w, part, root)
+        end if
+        return when w.rows[key].skip_right <> 0
+        inc i
+    end while
+end follow_expression
+
+check_cycles: (w: table) -> none ! syntax.no_room =
+    mut walk: usize = 0
+    while walk < 2 do
+        mut index: usize = 1
+        while index <= lenof w.declarations do
+            if w.declarations[index - 1].sort == 4 then
+                key: usize = declared(w, index)
+                if w.rows[key].folded == failed then
+                    if walk == 0 then
+                        try follow_binding(w, key, 0)
+                    elsif not copy_binding(w, key) then
+                        init: usize = child(w, key, 2)
+                        if not invalid_call(w, init) then
+                            try follow_expression(w, init, 1)
+                        end if
+                    end if
+                end if
+            end if
+            inc index
+        end while
+        inc walk
+    end while
+end check_cycles

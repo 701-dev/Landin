@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: Copying a nested record preserves both limbs of signed and unsigned 128-bit fields
+constructs: 0150, 0670, 0750, 1870, 1880
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

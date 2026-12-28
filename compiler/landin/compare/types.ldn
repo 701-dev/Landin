@@ -1,0 +1,203 @@
+import compiler/landin/checking
+import compiler/landin/resolution
+import compiler/landin/modules
+import compiler/landin/syntax
+import compiler/landin/sources
+import core/text/scanning
+
+wide_number: (n: u128) -> none =
+    if n >= 10 then
+        wide_number(n / 10)
+    else
+        _ = putchar(32)
+    end if
+    _ = putchar(i32(48 + (n - n / 10 * 10)))
+end wide_number
+
+show_signature: (w: checking.table, key: usize) -> none =
+    item: syntax.node = checking.node(w, key)
+    number(item.c_abi)
+    number(item.variadic)
+    results: usize = checking.child(w, key, 1)
+    mut count: usize = 0
+    if results <> 0 then
+        count = w.store.items[results - 1].slots
+    end if
+    if results <> 0 and count == 0 then
+        number(1)
+    else
+        number(0)
+    end if
+    mut i: usize = checking.first_parameter(item)
+    number(item.slots + 1 - i)
+    while i <= item.slots do
+        p: usize = checking.child(w, key, i)
+        part: syntax.node = checking.node(w, p)
+        number(part.convention)
+        number(part.escapes)
+        if part.slots > 1 then
+            label: usize = checking.child(w, p, 2)
+            number(w.meanings[label - 1].parameter)
+        else
+            number(0)
+        end if
+        show_type(w, w.rows[p].identity)
+        inc i
+    end while
+    number(count)
+    i = 1
+    while i <= count do
+        ret: usize = checking.child(w, results, i)
+        show_type(w, w.rows[ret].identity)
+        slots: usize = w.store.items[ret - 1].slots
+        number(slots - 1)
+        mut j: usize = 2
+        while j <= slots do
+            source: usize = checking.child(w, ret, j)
+            number(w.meanings[source - 1].parameter)
+            number(w.store.items[source - 1].held)
+            inc j
+        end while
+        inc i
+    end while
+    faults: usize = checking.child(w, key, 2)
+    if faults == 0 then
+        number(0)
+    else
+        number(1)
+        show_type(w, w.rows[faults].identity)
+    end if
+end show_signature
+
+show_type: (w: checking.table, key: usize) -> none =
+    r: checking.row = w.rows[key]
+    number(r.kind)
+    if r.kind == checking.nominal then
+        number(r.owner)
+    elsif r.kind == checking.fixed_array then
+        wide_number(u128(r.length))
+        show_type(w, r.element)
+    elsif r.kind == checking.pointer or r.kind == checking.slice then
+        number(r.view)
+        number(r.writable)
+        number(r.empty)
+        if r.view == 0 then
+            show_type(w, r.element)
+        elsif r.view == 2 then
+            number(7)
+        else
+            number(6)
+        end if
+    elsif r.kind == checking.callable then
+        show_signature(w, key)
+    elsif r.kind == 28 then
+        number(r.element)
+        number(r.members)
+        mut i: usize = 1
+        while i <= r.members do
+            part: usize = checking.child(w, key, i)
+            fields: usize = w.store.items[part - 1].slots
+            number(fields)
+            mut j: usize = 1
+            while j <= fields do
+                field: usize = checking.child(w, part, j)
+                show_type(w, w.rows[field].identity)
+                inc j
+            end while
+            inc i
+        end while
+    elsif r.kind == checking.atoms then
+        number(r.bits)
+        number(r.members)
+        if r.owner <> 0 then
+            number(r.owner)
+        else
+            mut i: usize = 1
+            while i <= w.store.items[key - 1].slots do
+                member: usize = checking.child(w, key, i)
+                number(w.rows[w.rows[member].identity].owner)
+                if r.bits <> 0 then
+                    inc i
+                    code: usize = checking.child(w, key, i)
+                    wide_number(w.rows[code].magnitude)
+                end if
+                inc i
+            end while
+        end if
+    end if
+end show_type
+
+show_layout: (w: checking.table, r: checking.row) -> none =
+    number(r.policy)
+    wide_number(u128(r.extent))
+    wide_number(u128(r.alignment))
+    wide_number(u128(r.size))
+    count: usize = w.store.items[r.element - 1].slots
+    number(count)
+    mut i: usize = 1
+    while i <= count do
+        field: usize = checking.child(w, r.element, i)
+        f: checking.row = w.rows[field]
+        wide_number(u128(f.offset))
+        number(f.low)
+        number(f.bits)
+        number(f.storage)
+        show_type(w, f.identity)
+        inc i
+    end while
+end show_layout
+
+checked: (w: checking.table, files: usize) -> (ok: usize) ! syntax.no_room | checking.unsupported =
+    try checking.check(w, files)
+    ok = 1
+end checked
+
+show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes: []u8, names: scanning.table, header: usize, data: resolution.table, n: resolution.counts) -> none ! bad_input | scanning.full =
+    fail bad_input when n.reports <> 0
+    mut target: modules.target = try modules.linux_x86_64(names)
+    if header == 65525 then
+        target = try modules.rv32(names)
+    end if
+    mut rows: [4097]checking.row = zeroed
+    mut count: [1]usize = zeroed
+    stop: usize = n.declarations
+    w: checking.table = (store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, rows: rows[0..<4097], issues: data.reports, count: count[0..<1], target: target)
+    ok: usize = checked(w, files) else 0
+    fail bad_input when ok == 0
+    number(count[0])
+    _ = putchar(10)
+    mut i: usize = 0
+    while i < count[0] do
+        show_issue(data.reports[i], data, false)
+        inc i
+    end while
+    return when count[0] <> 0
+    i = 1
+    while i <= stop do
+        if w.declarations[i - 1].sort <= 4 then
+            key: usize = checking.declared(w, i)
+            id: usize = rows[key].identity
+            number(i)
+            show_type(w, id)
+            if rows[id].kind == checking.nominal and rows[id].owner == i then
+                show_layout(w, rows[id])
+            end if
+            _ = putchar(10)
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= stop do
+        if w.declarations[i - 1].sort == 4 then
+            r: checking.row = rows[checking.declared(w, i)]
+            kind: usize = rows[r.identity].kind
+            if (kind >= 6 and kind <= 17) or kind == 20 then
+                number(i)
+                number(r.negative)
+                wide_number(r.magnitude)
+                _ = putchar(10)
+            end if
+        end if
+        inc i
+    end while
+end show_types

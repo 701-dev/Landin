@@ -1,3 +1,4 @@
+import compiler/landin/sources
 import compiler/landin/resolution
 import compiler/landin/modules
 import compiler/landin/syntax
@@ -9,7 +10,7 @@ resolve_count: (store: syntax.forest, files: usize, names: scanning.table, data:
     scopes = n.scopes
 end resolve_count
 
-show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none ! bad_input | syntax.invalid_tree | scanning.absent =
+show_names: (store: syntax.forest, files: usize, names: scanning.table, slots: []sources.record, bytes: []u8, header: usize) -> none ! scanning.full | bad_input | syntax.invalid_tree | scanning.absent =
     mut imports: [4096]resolution.binding = zeroed
     mut replacements: [131072]u8 = zeroed
     mut edits: [4096]resolution.edit = zeroed
@@ -33,6 +34,10 @@ show_names: (store: syntax.forest, files: usize, names: scanning.table) -> none 
         fail bad_input when partial <> 0
         retry_count: usize = (resolve_count(store, files, names, data) else 0)
         fail bad_input when retry_count <> n.scopes
+    end if
+    if header <> 65529 then
+        try show_types(store, files, slots, bytes, names, header, data, n)
+        return
     end if
     number(n.scopes)
     number(n.declarations)

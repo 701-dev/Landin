@@ -1,0 +1,386 @@
+import compiler/landin/syntax
+import compiler/landin/modules
+
+scalar_kind: (text: []u8) -> (kind: usize) =
+    words: []u8 = "u8 u16 u32 u64 u128 i8 i16 i32 i64 i128 usize isize f32 f64 bool"
+    kind = 6
+    mut start: usize = 0
+    mut i: usize = 0
+    while i <= lenof words do
+        if i == lenof words or words[i] == 32 then
+            return when modules.same(words[start..<i], text)
+            inc kind
+            start = i + 1
+        end if
+        inc i
+    end while
+    kind = 0
+end scalar_kind
+
+scalar_bytes: (kind: usize, bits: usize) -> (size: u64) =
+    size = 1
+    return when kind == 6 or kind == 11 or kind == 20
+    size = 2
+    return when kind == 7 or kind == 12
+    size = 4
+    return when kind == 8 or kind == 13 or kind == 18
+    size = 8
+    return when kind == 9 or kind == 14 or kind == 19
+    size = 16
+    return when kind == 10 or kind == 15
+    size = u64(bits / 8)
+end scalar_bytes
+
+carrier: (width: usize) -> (kind: usize) =
+    kind = 6
+    return when width <= 8
+    kind = 7
+    return when width <= 16
+    kind = 8
+    return when width <= 32
+    kind = 9
+end carrier
+
+builtin: (w: table, key: usize) -> (r: row) ! unsupported =
+    text: []u8 = word(w, key)
+    r = w.rows[key]
+    r.kind = scalar_kind(text)
+    if r.kind <> 0 then
+        r.size = scalar_bytes(r.kind, w.target.bits)
+        r.alignment = r.size
+        --  Wide integers are pairs of 64-bit limbs.
+        if r.size == 16 then
+            r.alignment = 8
+        end if
+    elsif modules.among(text, "utf8 utf16 cstring") then
+        r.kind = slice
+        r.view = 1
+        if modules.same(text, "utf16") then
+            r.view = 2
+        elsif modules.same(text, "cstring") then
+            r.kind = pointer
+            r.view = 3
+        end if
+    elsif w.store.items[key - 1].kind == syntax.k_type_name then
+        stop: usize = lenof text
+        n: value = digits(text[1..<stop], 10, narrow)
+        fail unsupported when n.kind == 0 or n.magnitude == 0 or n.magnitude > 64
+        r.kind = carrier(usize(n.magnitude))
+        r.bits = usize(n.magnitude)
+        r.size = scalar_bytes(r.kind, w.target.bits)
+        r.alignment = r.size
+    else
+        fail unsupported
+    end if
+end builtin
+
+public first_parameter: (item: syntax.node) -> (first: usize) =
+    first = 3
+    if item.kind == syntax.k_function_declaration then
+        first = 4
+    end if
+end first_parameter
+
+--  A callback occupies one pointer. Its by-value parameters do not
+--  require storage in the enclosing record. Revisit those identities
+--  once every layout has settled, as in the checker's Late_C_Fault.
+c_part: (w: table, key: usize) -> (ok: bool) =
+    id: usize = w.rows[key].identity
+    r: row = w.rows[id]
+    ok = false
+    return when r.kind == fixed_array or w.store.items[key - 1].convention <> 0
+    if r.kind == nominal and r.progress <> 2 then
+        ok = true
+        return
+    end if
+    ok = c_field(w, id) and by_value(w, id)
+end c_part
+
+late_fault: (w: table, key: usize) -> (id: usize) =
+    item: syntax.node = node(w, key)
+    mut i: usize = first_parameter(item)
+    while i <= item.slots do
+        p: usize = child(w, key, i)
+        if not c_part(w, p) then
+            id = w.rows[p].identity
+            return
+        end if
+        inc i
+    end while
+    id = 0
+    results: usize = child(w, key, 1)
+    if results <> 0 and w.store.items[results - 1].slots == 1 then
+        p: usize = child(w, results, 1)
+        if not c_part(w, p) then
+            id = w.rows[p].identity
+        end if
+    end if
+end late_fault
+
+check_callbacks: (w: table, files: usize) -> none ! syntax.no_room =
+    mut source: usize = 1
+    while source <= files do
+        t: syntax.tree = w.store.trees[source - 1]
+        mut key: usize = t.start + 1
+        while key <= t.start + t.nodes do
+            if w.rows[key].identity == key and w.rows[key].kind == callable and w.store.items[key - 1].c_abi <> 0 then
+                fault: usize = late_fault(w, key)
+                if fault <> 0 then
+                    try report(w, 346, key, fault, false, false)
+                end if
+            end if
+            inc key
+        end while
+        inc source
+    end while
+end check_callbacks
+
+--  A routine declaration must store its by-value arguments and
+--  results. Check the array layers even if a surrounding count failed.
+--  A function type alone does not allocate those values.
+routine_storage: (w: table, part: usize) -> none ! syntax.no_room | unsupported =
+    mut key: usize = child(w, part, 1)
+    while key <> 0 and w.store.items[key - 1].kind == syntax.k_array_type do
+        id: usize = w.rows[key].identity
+        if id <> 0 then
+            try measure(w, id, key, 0)
+            return
+        end if
+        key = child(w, key, 2)
+    end while
+end routine_storage
+
+signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: bool) ! syntax.no_room | unsupported =
+    item: syntax.node = node(w, key)
+    first: usize = first_parameter(item)
+    mut i: usize = first
+    valid = true
+    while i <= item.slots do
+        p: usize = child(w, key, i)
+        fail unsupported when w.store.items[p - 1].kind <> syntax.k_parameter
+        if try describe_part(w, p, written, enclosing, true) == 0 then
+            valid = false
+        end if
+        if item.kind == syntax.k_function_declaration then
+            try routine_storage(w, p)
+        end if
+        inc i
+    end while
+    results: usize = child(w, key, 1)
+    mut count: usize = 0
+    if results <> 0 then
+        count = w.store.items[results - 1].slots
+        i = 1
+        while i <= count do
+            result: usize = child(w, results, i)
+            if try describe_part(w, result, written, enclosing, true) == 0 then
+                valid = false
+            end if
+            if item.kind == syntax.k_function_declaration then
+                try routine_storage(w, result)
+            end if
+            inc i
+        end while
+    end if
+    faults: usize = child(w, key, 2)
+    if faults <> 0 then
+        if try describe(w, faults) == 0 then
+            valid = false
+        end if
+    end if
+    return when item.c_abi == 0
+    --  The primary span is the whole signature. Pick the first
+    --  incompatible part in the same order as Validate_C_Signature.
+    mut blame: usize = faults
+    i = first
+    while i <= item.slots and blame == 0 do
+        part: usize = child(w, key, i)
+        return when w.rows[part].identity == 0
+        if not c_part(w, part) then
+            blame = part
+        end if
+        inc i
+    end while
+    if count > 1 and blame == 0 then
+        blame = child(w, results, 2)
+    elsif count == 1 and blame == 0 then
+        part: usize = child(w, results, 1)
+        return when w.rows[part].identity == 0
+        if not c_part(w, part) then
+            blame = part
+        end if
+    end if
+    if blame <> 0 then
+        try report(w, 346, key, blame, false, false)
+        valid = false
+    elsif valid and item.variadic <> 0 and (w.target.riscv <> 0 or first > item.slots) then
+        try report(w, 346, key, key, false, true)
+        valid = false
+    end if
+end signature
+
+--  Alias chains share the destination row. Back edges through a
+--  pointer or a signature can end at a nominal row before placement.
+describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    id = try describe_part(w, key, 0, 0, false)
+end describe
+
+--  An indirection needs only an identity. Keep the enclosing field
+--  for any layout requests in a count, even inside a callback or
+--  pointer. A named alias must establish its own type at declaration.
+describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect: bool) -> (id: usize) ! syntax.no_room | unsupported =
+    fail unsupported when key == 0
+    mut r: row = w.rows[key]
+    id = r.identity
+    return when id <> 0 or r.progress == 3
+    item: syntax.node = node(w, key)
+    k: usize = item.kind
+    if r.progress == 1 or (r.active <> 0 and not indirect and enclosing <> 0 and w.store.items[enclosing - 1].kind == syntax.k_distinct_body) then
+        try report(w, 307, key, 0, true, false)
+        return
+    end if
+    if r.active == 2 and enclosing <> 0 then
+        --  Each use of an alias awaiting this layout closes a field
+        --  cycle. Leave the alias to finish its own count afterwards.
+        try report(w, 313, written, enclosing, false, false)
+        return
+    end if
+    r.progress = 1
+    w.rows[key] = r
+    id = key
+    if k == syntax.k_type_declaration then
+        fail unsupported when item.slots <> 1
+        body: usize = child(w, key, 1)
+        shape: syntax.node = node(w, body)
+        if shape.kind == syntax.k_struct_body or shape.kind == syntax.k_distinct_body then
+            r.kind = nominal
+            r.owner = w.meanings[key - 1].declared
+            r.element = body
+            r.policy = shape.policy
+        else
+            id = try describe_part(w, body, written, enclosing, false)
+            if w.rows[id].kind == fixed_array then
+                try measure(w, id, key, 0)
+            elsif w.rows[id].progress == 1 and enclosing <> 0 and not indirect and r.active == 0 then
+                --  An alias first demanded by this field fails once.
+                --  Later fields see the failed alias, unlike direct
+                --  uses of the same unfinished record.
+                try measure(w, id, written, enclosing)
+                id = 0
+            end if
+            if w.rows[id].bits > 0 and w.rows[id].kind <> atoms then
+                try report(w, 336, body, key, false, false)
+                id = 0
+            end if
+        end if
+    elsif k == syntax.k_named_return or k == syntax.k_parameter then
+        id = try describe_part(w, child(w, key, 1), written, enclosing, true)
+    elsif k == syntax.k_binding or k == syntax.k_field then
+        id = try describe_part(w, child(w, key, 1), written, enclosing, indirect)
+    elsif k == syntax.k_type_reference or k == syntax.k_type_name or k == syntax.k_name_reference then
+        bound: usize = w.meanings[key - 1].bound
+        if bound == 0 then
+            r = try builtin(w, key)
+        else
+            id = try describe_part(w, declared(w, bound), written, enclosing, indirect)
+        end if
+    elsif k == syntax.k_pointer_type or k == syntax.k_slice_type then
+        r.kind = pointer
+        if k == syntax.k_slice_type then
+            r.kind = slice
+        end if
+        r.writable = item.writable
+        r.element = try describe_part(w, child(w, key, 1), written, enclosing, true)
+        if r.element == 0 then
+            id = 0
+        end if
+    elsif k == syntax.k_array_type then
+        r.kind = fixed_array
+        r.element = try describe_part(w, child(w, key, 2), written, enclosing, indirect)
+        storage: bool = enclosing <> 0 and not indirect
+        if r.element <> 0 and (storage or (not indirect and w.rows[r.element].kind == fixed_array)) then
+            try measure(w, r.element, written, enclosing)
+        end if
+        mut n: value = zeroed
+        --  A signature or referent needs an identity, even when the
+        --  named record itself could not be placed.
+        element: row = w.rows[r.element]
+        identity_only: bool = indirect and element.kind == nominal
+        if r.element <> 0 and (identity_only or element.progress <> 3) and (not storage or element.progress == 2) then
+            n = try fixed_bound(w, child(w, key, 1), 0, written, enclosing)
+        end if
+        if n.kind == 0 then
+            id = 0
+        elsif n.kind <> integer then
+            try report(w, 338, child(w, key, 1), key, false, false)
+            id = 0
+        --  The count belongs to the identity. Only placement needs
+        --  its byte extent to fit the target, including on RV32.
+        elsif n.negative <> 0 or n.magnitude > narrow then
+            try report(w, 300, child(w, key, 1), 0, n.negative <> 0, false)
+            id = 0
+        else
+            r.length = u64(n.magnitude)
+        end if
+    elsif k == syntax.k_function_type or k == syntax.k_function_declaration then
+        r.kind = callable
+        if not try signature(w, key, written, enclosing) then
+            id = 0
+        end if
+    elsif k == syntax.k_atom_declaration then
+        r.kind = atoms
+        r.owner = w.meanings[key - 1].declared
+        r.members = 1
+    elsif k == syntax.k_atom_union_type then
+        r.kind = atoms
+        r.members = item.slots
+        if item.encoded <> 0 then
+            r.members = item.slots / 2
+            r.bits = item.bits
+            fail unsupported when r.bits == 0
+        end if
+        mut i: usize = 1
+        while i <= item.slots do
+            part: usize = try describe(w, child(w, key, i))
+            member: row = w.rows[part]
+            if member.kind == pointer then
+                fail unsupported when r.kind == pointer or item.slots <> 2
+                r.kind = pointer
+                r.writable = member.writable
+                r.element = member.element
+            else
+                fail unsupported when member.kind <> atoms or member.owner == 0
+                r.empty = member.owner
+            end if
+            if item.encoded <> 0 then
+                inc i
+                code: usize = child(w, key, i)
+                encoding: value = try fold(w, code)
+                fail unsupported when encoding.kind <> integer or encoding.negative <> 0 or encoding.magnitude >= (u128(1) << u128(r.bits))
+                mut entry: row = w.rows[code]
+                entry.magnitude = encoding.magnitude
+                w.rows[code] = entry
+            end if
+            inc i
+        end while
+    else
+        fail unsupported
+    end if
+    if r.kind == atoms then
+        --  Only a bit-packed field uses the encoded width.
+        r.size = 4
+        r.alignment = 4
+    elsif r.kind == pointer or r.kind == slice or r.kind == callable then
+        r.alignment = u64(w.target.bits / 8)
+        r.size = r.alignment
+        if r.kind == slice then
+            r.size = r.size * 2
+        end if
+    end if
+    r.identity = id
+    r.progress = 0
+    if id == 0 then
+        r.progress = 3
+    end if
+    w.rows[key] = r
+end describe_part

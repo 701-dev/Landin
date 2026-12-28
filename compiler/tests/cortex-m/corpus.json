@@ -7517,6 +7517,9 @@
     "runtime/whole-arrays-copy-between-storage": {
       "mode": "execute"
     },
+    "runtime/wide-field-copy": {
+      "mode": "execute"
+    },
     "runtime/wide-integer-assigned-narrowing-traps": {
       "mode": "execute"
     },

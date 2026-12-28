@@ -1,8 +1,8 @@
 # Comparing semantic stages
 
 Ada still compiles every program. The separate Landin path selects
-modules, evaluates fixed conditions, resolves names and matches
-applications over the published syntax trees. Both selection and lookup use
+modules, evaluates fixed conditions, resolves names, matches
+applications and checks declarations over the published syntax trees. Both selection and lookup use
 the scanner's shared spelling table.
 
 ## Comparison boundaries
@@ -155,7 +155,7 @@ assertions or the native filesystem.
 ## Application matching and repairs
 
 Build the Ada reference as in the [frontend recipe](frontend.md#repeat-from-the-repository-root).
-Run both semantic comparisons with one pair of builds.
+Run all the semantic comparisons with one pair of builds.
 
 ```sh
 python3 compiler/landin/compare.py --semantics-only "$refine" "$out/ada/reference" "$out/semantics"
@@ -242,6 +242,181 @@ the shorter spelling. The tree lookup rewrite has 65,536 bytes of
 scratch space. Each comparison provides 131,072 bytes for replacements.
 The fake host exercises reached library modules and
 sibling imports. It supplies no separate catalogue of unimported modules.
+
+## Types, layout and constant evaluation
+
+At `29596aad0bf2` the checker and table globs above held 70,044
+lines. The main checker body accounted for 47,620 of them.
+`stages/landin-stages-folding.*` added 1,271 lines. The boundaries
+below follow the dependencies between operations in that body.
+
+- `Type_At`, `Signature_At` and `Settled_Type` need declaration
+  identities before they can ask for field storage. The
+  [type pass](../../compiler/landin/checking/types.ldn) gives a nominal
+  declaration its own key. An alias follows its destination. A signature
+  keeps the resolved parameter and result types at their syntax nodes.
+- [Layout](../../compiler/landin/checking/layout.ldn) follows
+  `Measure_Shape` and nominal placement in `landin-checking.adb`.
+  Only a value needs its complete layout. Even a zero-length array
+  requires its element's layout. A pointer back to a named struct needs
+  only the identity. A cycle of aliases has no such identity.
+- [Fixed counts](../../compiler/landin/checking/bounds.ldn) can be
+  needed before layout. They admit scalar measurements and follow
+  immutable module integers back to their initializers. An integer
+  initialized with `sizeof` of a struct is a valid module value, but
+  using its name as an array bound gets L0305 at that name.
+- [Module folding](../../compiler/landin/checking/folding.ldn) can
+  measure completed layouts. A sign and a `u128` magnitude preserve
+  both endpoints of the wide integer range. The Ada probe
+  runs the checker, then uses its
+  [folding package](../../compiler/landin/landin-stages-show_constants.adb)
+  to read back integer and Boolean values.
+
+This comparison starts after name resolution in one module, with
+explicit types. It covers declaration signatures, including return
+sources and concrete errors. It leaves expression inference and routine
+bodies, generic instances, evidence and flow to separate comparisons.
+A folded value alone cannot establish that the initializer has the
+required type. For example, the pass can compute a value for
+`a: u16 = u8(255) + 1` where Ada rejects the operand types. The pass
+covers float storage but does not evaluate floating-point constants.
+It does not check whether a binding can omit its initializer or a
+routine assigns its result.
+The small frames above supply one row per syntax node plus a sentinel.
+Neither the rows nor the numeric dump form a compiler interface.
+
+Build the Ada probe as in the
+[frontend recipe](frontend.md#repeat-from-the-repository-root).
+Run just the [declaration cases](../../compiler/landin/type_cases.py)
+with the following command. `--semantics-only` includes them too.
+
+```sh
+python3 compiler/landin/compare.py --types-only "$refine" "$out/ada/reference" "$out/types"
+```
+
+Each of 431 groups runs with Linux x86-64 and RV32 target facts.
+The host addresses the tables. Target byte counts, array lengths and
+alignment use `u64`. Placement checks a product before multiplying
+and checks padding against the remaining space before adding it.
+
+| Probe | Ada and Landin result |
+|---|---|
+| `padding`, a byte, a `usize` and another byte | RV32 offsets 0, 4, 8 and size 12. Linux x86-64 offsets 0, 8, 16 and size 24. The folded size, alignment and middle offset agree with the layout. |
+| `c` and `c-packed`, a byte followed by `u16` and `u32` | Natural offsets 0, 2, 4 and size 8. Byte-packed offsets 0, 1, 3 and size 7. A flexible `u32` tail after a byte starts at 4 or 1 respectively. |
+| `bits-holes` and `encoded` | The first image holds bits 1 through 3 and bit 8 in 16 bits. The second holds a four-bit atom code, four two-bit elements and bit 31. In `atom-fields` even a three-bit atom set takes four bytes outside a packed image. |
+| `alias-signature` and `mutual` | L0307 on the recursive alias name. L0313 on the recursive value field with the containing body as a related site. |
+| `overflow-usize` and `object64` | Only RV32 refuses 4,294,967,296 as a `usize`. Both refuse an array of 2⁶⁴ − 1 bytes followed by a byte. RV32 fails at the bound, Linux x86-64 at placement. |
+| `before-wrap` and `short-circuit` | Wrapping addition still needs operands that fit. A zero divisor on the right of a false conjunction still gets L0306. |
+
+Review found several places where the order of the checks matters.
+The following results refer to the named probes in this comparison.
+
+- In `alias-to-distinct` the walk starts at an alias and returns to
+  it through a distinct base. L0307 names the alias. In
+  `recursive-count-divide`, a field `x: [1 / 0]s` inside `s` gets
+  L0313 on the recursive type before the count is needed. The pointer
+  case `x: [1 / 0]ptr s` reaches the division. In the Ada dump a
+  pointer to four bytes printed as a pointer to four Booleans until
+  the probe read the separate scalar and nominal element slots.
+- In `signature-element-direct` the parameter type `[1 / 0][2]s`
+  needs only the identity of `s` to check the counts. In
+  `signature-element-array` the inner array has its own declaration.
+  That declaration needs the layout of `s`. A failure there prevents
+  checking the outer count. In `large-inline-result` the routine
+  needs space for the argument and result. Both exceed the RV32
+  address range. The function type in `large-inline-type` needs
+  space only for a pointer.
+- In `extent-word-pointer` even RV32 keeps 4,294,967,296 in the
+  identity of the array behind the pointer. In `extent-word-function`
+  a routine takes that many bytes by value and RV32 reports L0300.
+  In `extent-word-zero-size` each element occupies zero bytes, so the
+  same count fits. Reversing the dimensions in `extent-word-empty`
+  requires the oversized element layout even for a count of zero.
+- A measurement in a count can require the layout of the very record
+  being placed. In `measure-sizeof-callback` the cycle still names the
+  field that contains the callback. In `measure-sizeof-left` the
+  division by zero in the other operand gets its own L0306.
+  In `count-first-array` the alias `t: type = [sizeof s]u8` needs
+  the layout of `s`. Its field of type `t` gets L0313 and the
+  measurement gets L0305. In `record-first-array` the field starts
+  the walk. The recursive request for the active layout gets L0313
+  alone.
+- In `variant-excess-cases`, two payloads overflow on RV32. L0300
+  names the enclosing record once. A field in a later record that
+  needs the failed layout gets L0304. In `variant-excess-invalid`,
+  a bad field type prevents placement altogether.
+- A distinct type with a fixed array base cannot pass by value across
+  a C signature. A field of that distinct type gets L0346 even though
+  a direct array field can succeed. A callback field can refer to an
+  unfinished record by value. Like Ada's `Late_C_Fault`, the pass
+  checks that part again after placement. `callback-self-plain` and
+  `callback-self-natural` show the effect of the record's layout policy.
+- Both dumps print folded values for integer and Boolean bindings.
+  `distinct-constructor` converts back to `u8` to observe the result.
+  In `carrier-conversion`, the inner `u16` fixes the operand width
+  before the outer conversion to `u8`. A literal outside the target
+  range in `u8(256)` gets L0300 on the literal. For the computed
+  operand in `u8(255 + 1)` the same code points at the call.
+- A complement or wrapping operation checks its operands before
+  masking. A shift uses the whole count. In `shift-multiple` a count
+  of `255 + 1` shifts all the bits out of a byte. A negative computed
+  count gets L0306. In `divisor-range` invalid literals get their
+  range errors without a second complaint about division by zero.
+- [Cycle checks](../../compiler/landin/checking/cycles.ldn) start
+  from different sites. In `image-after-second` a pair of copies has
+  no initial image. A separate scalar read enters the cycle at the
+  second binding. In `cycle-operand-right` the failed read and an
+  overflowing conversion on the other side both get a diagnostic.
+  In `short-self` the initializer `false and a` never reads `a`, so
+  the binding has a value.
+- In `overflow-chain` each scalar read of the failed sum gets its own
+  L0300. In `overflow-image-wide` the constructor argument overflows.
+  Two copies of the distinct value add no reports. Converting the
+  last copy back to `u64` requires a scalar read and gets L0300.
+  In `overflow-read-count` the failed module initializers already
+  account for both errors. Neither array use adds another.
+
+The comparison excludes the [out-of-range named count](../register/SR-5001.md)
+that leaves Ada without a layout. The Landin pass rejects that count
+at its use. The Ada probe cannot supply a normalized type for it.
+
+The ordered refusals below cover the recorded groups. Extra probes
+found differences in secondary diagnostics on other rejected inputs.
+For example, after `a: d = d(200 + 100)` with `d` distinct from
+`u8`, the pass reports an extra L0300 on `u16(u8(a))`. It can miss
+a report when reading a failed distinct Boolean, or report a zero
+divisor after the dividend has already overflowed. When two records
+use an alias whose count measures one of them, the pass can name
+the alias with L0307 where Ada names the field with L0313. An earlier
+pointer to that alias can also change whether Ada reports L0305.
+
+At `e07bba98b` both repeatable Python translations and both Linux
+binaries (x86-64 and arm64 under QEMU) agreed byte for byte with Ada.
+Of 862 requests, 212 succeeded and 650 produced 977 diagnostics.
+The refusal records compare ordered codes and primary and related
+source spans. Seventy-four groups changed with the target width.
+The SHA-256 of the Ada outputs in driver order was
+`8770e54a4b9057f9353694c215da00c685ed8fe52ab862b40b9f505af9802dd5`.
+
+The old translator refused an assignment to a record with a wide
+field. To repeat the refusal on the new sources, run
+
+```sh
+git show 29596aad0bf2:compiler/trial/translate.py > "$out/before.py"
+python3 -I -B "$out/before.py" compiler/landin/compare x86_64 > "$out/old.py"
+```
+
+At `e07bba98b` the refusal took 0.92 seconds and 15,308 KiB peak RSS.
+The translator now checks each unsigned field at its declared width.
+It translated 73 files totalling 794,169 bytes in 1.06 seconds with
+16,924 KiB peak RSS. These are single GNU time observations on a shared
+Linux x86-64 host. They establish no native build budget.
+
+The translated comparison worked before the native build did. Copying
+a folded value made Ada lowering load both limbs of a wide field as one
+scalar. Lowering now copies the complete pair along the source and
+destination paths. The [runtime case](../../compiler/tests/fixtures/runtime/wide-field-copy/main.ldn)
+copies nested signed and unsigned fields and returns 42.
 
 ## Bootstrapping the comparison
 

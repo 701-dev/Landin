@@ -1,0 +1,476 @@
+import compiler/landin/syntax
+import compiler/landin/scanner
+
+--  Cache the mathematical value independently of the range check at
+--  each binding. A carrier overflow also prevents each reader from
+--  computing its own initializer, even if the failure is cached.
+failed: usize = 4
+--  Literal checks visit both operands. An overflow during evaluation
+--  stops the fold at its first failing conversion.
+conversion_overflow: usize = 5
+bad_literal: usize = 6
+arithmetic_overflow: usize = 7
+
+--  A distinct constructor checks its argument against the underlying
+--  type. Keep the nominal identity for signatures and the dump.
+base_kind: (w: table, id: usize) -> (kind: usize) =
+    mut key: usize = id
+    while w.rows[key].kind == nominal and w.rows[key].progress == 2 do
+        body: usize = w.rows[key].element
+        if w.store.items[body - 1].kind <> syntax.k_distinct_body then
+            break
+        end if
+        key = w.rows[child(w, body, 1)].identity
+    end while
+    kind = w.rows[key].kind
+end base_kind
+
+conversion: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    callee: usize = child(w, key, 1)
+    id = try describe(w, callee)
+    fail unsupported when id == 0
+end conversion
+
+constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsupported =
+    mut r: row = w.rows[key]
+    v = zeroed
+    --  A back edge supplies no value. Diagnose the dependency graph
+    --  separately, even if a different operand made this fold fail.
+    return when r.folded == failed or r.folded == 1
+    if r.folded > 1 then
+        v.kind = r.folded - 1
+        v.magnitude = r.magnitude
+        v.negative = r.negative
+        return
+    end if
+    fail unsupported when w.store.items[key - 1].kind <> syntax.k_binding
+    id: usize = try describe(w, key)
+    return when id == 0
+    r = w.rows[key]
+    r.folded = 1
+    w.rows[key] = r
+    init: usize = child(w, key, 2)
+    fail unsupported when init == 0
+    kind: usize = base_kind(w, id)
+    v = try evaluate(w, init, kind)
+    mut invalid: bool = false
+    if v.kind <> bad_literal then
+        invalid = try literal_errors(w, init, true)
+    end if
+    if v.kind == arithmetic_overflow then
+        --  Preserve the failed computation for scalar readers, even
+        --  when a literal already has the primary diagnostic. An
+        --  image copy just carries the same failure to the next read.
+        r.outside = 1
+        if not invalid and not copy_binding(w, key) then
+            mut site: usize = init
+            if w.rows[id].kind == nominal and w.store.items[init - 1].kind == syntax.k_call then
+                site = child(w, init, 2)
+            end if
+            try report(w, 300, site, 0, false, false)
+        end if
+        v = zeroed
+    elsif v.kind == conversion_overflow then
+        if v.magnitude <> 0 then
+            try report(w, 300, usize(v.magnitude), 0, false, false)
+        end if
+        v = zeroed
+    elsif v.kind == bad_literal then
+        v = zeroed
+    elsif v.kind == integer then
+        fail unsupported when kind < 6 or kind > 17
+        if w.store.items[init - 1].kind == syntax.k_call and base_kind(w, try conversion(w, init)) <> kind then
+            try report(w, 301, init, key, false, false)
+            v = zeroed
+        elsif not fits(v, kind, usize(w.rows[id].size) * 8) then
+            try report(w, 300, range_site(w, init), 0, false, false)
+        end if
+    end if
+    r.folded = failed
+    if v.kind <> 0 then
+        r.folded = v.kind + 1
+        r.magnitude = v.magnitude
+        r.negative = v.negative
+    end if
+    w.rows[key] = r
+end constant_value
+
+--  Return the reached field's type and its cumulative byte offset.
+path: (w: table, key: usize) -> (r: row) ! syntax.no_room | unsupported =
+    item: syntax.node = node(w, key)
+    if item.kind == syntax.k_name_reference then
+        id: usize = try describe(w, key)
+        fail unsupported when id == 0
+        try measure(w, id, key, 0)
+        r = w.rows[id]
+        return
+    end if
+    fail unsupported when item.kind <> syntax.k_member_selection
+    base: row = try path(w, child(w, key, 1))
+    fail unsupported when base.kind <> nominal or base.policy == 2
+    body: syntax.node = node(w, base.element)
+    mut i: usize = 1
+    while i <= body.slots do
+        field: usize = child(w, base.element, i)
+        if w.store.items[field - 1].name == item.name then
+            f: row = w.rows[field]
+            r = w.rows[f.identity]
+            r.offset = base.offset + f.offset
+            return
+        end if
+        inc i
+    end while
+    fail unsupported
+end path
+
+fold: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsupported =
+    v = try evaluate(w, key, 0)
+end fold
+
+literal: (w: table, key: usize) -> (yes: bool) =
+    k: usize = w.store.items[key - 1].kind
+    yes = k == syntax.k_integer_literal
+    if k == syntax.k_negation then
+        part: usize = child(w, key, 1)
+        yes = w.store.items[part - 1].kind == syntax.k_integer_literal
+    end if
+end literal
+
+--  An adjacent minus belongs to the literal span. With a space or
+--  parentheses the number has its own diagnostic site.
+range_site: (w: table, key: usize) -> (site: usize) =
+    site = key
+    item: syntax.node = node(w, key)
+    if item.kind == syntax.k_negation and literal(w, key) then
+        part: usize = child(w, key, 1)
+        if w.store.items[part - 1].first <> item.first + 1 then
+            site = part
+        end if
+    end if
+end range_site
+
+--  A conversion supplies its own literal context. An invalid one
+--  leaves the surrounding expression untyped. Remember literal sites
+--  until the context is known, without losing independent fold errors.
+literal_errors: (w: table, key: usize, emit: bool) -> (found: bool) ! syntax.no_room =
+    found = w.rows[key].outside <> 0
+    if found then
+        return when not emit
+        try report(w, 300, range_site(w, key), 0, false, false)
+        return
+    end if
+    item: syntax.node = node(w, key)
+    return when emit and item.kind == syntax.k_call
+    mut i: usize = 1
+    while i <= item.slots do
+        part: usize = child(w, key, i)
+        if part <> 0 then
+            if try literal_errors(w, part, emit) then
+                found = true
+            end if
+        end if
+        inc i
+    end while
+end literal_errors
+
+check_literal: (w: table, key: usize, v: value, kind: usize, bits: usize) -> none =
+    return when v.kind <> integer or kind < 6 or kind > 17
+    if literal(w, key) and not fits(v, kind, bits) then
+        mut r: row = w.rows[key]
+        r.outside = 1
+        w.rows[key] = r
+    end if
+end check_literal
+
+--  Width-dependent operations require representable inputs. Stop
+--  at the first computed overflow. A literal already has its own site.
+operand_range: (w: table, key: usize, input: value, kind: usize, bits: usize) -> (v: value) ! syntax.no_room =
+    v = input
+    return when v.kind <> integer or kind < 6 or kind > 17 or fits(v, kind, bits)
+    if try literal_errors(w, key, false) then
+        v = positive(conversion_overflow, 0)
+    else
+        v = positive(conversion_overflow, u128(key))
+    end if
+end operand_range
+
+--  A conversion with a typed operand computes in the operand's
+--  carrier first. A name or an inner conversion fixes that carrier
+--  for the whole arithmetic expression, including literal siblings.
+explicit_kind: (w: table, key: usize) -> (kind: usize) ! syntax.no_room | unsupported =
+    item: syntax.node = node(w, key)
+    kind = 0
+    if item.kind == syntax.k_call then
+        kind = base_kind(w, try conversion(w, key))
+    elsif item.kind == syntax.k_name_reference then
+        index: usize = w.meanings[key - 1].bound
+        if index <> 0 then
+            kind = base_kind(w, w.rows[declared(w, index)].identity)
+        end if
+    elsif item.kind == syntax.k_size_of or item.kind == syntax.k_align_of or item.kind == syntax.k_offset_of then
+        kind = 16
+    elsif item.kind == syntax.k_negation or item.kind == syntax.k_complement then
+        kind = try explicit_kind(w, child(w, key, 1))
+    elsif item.kind >= syntax.k_multiply and item.kind < syntax.k_equal_to then
+        kind = try explicit_kind(w, child(w, key, 1))
+        if kind == 0 then
+            kind = try explicit_kind(w, child(w, key, 2))
+        end if
+    end if
+end explicit_kind
+
+read_digits: (w: table, key: usize, maximum: u128) -> (v: value) =
+    item: syntax.node = node(w, key)
+    start: usize = w.slots[w.rows[key].source - 1].text_at
+    first: usize = start + item.digits
+    limit: usize = start + item.digit_end
+    mut radix: u128 = 10
+    if item.base == scanner.binary then
+        radix = 2
+    elsif item.base == scanner.hexadecimal then
+        radix = 16
+    elsif item.base == scanner.octal then
+        radix = 8
+    end if
+    v = digits(w.bytes[first..<limit], radix, maximum)
+end read_digits
+
+evaluate: (w: table, key: usize, kind: usize) -> (v: value) ! syntax.no_room | unsupported =
+    v = try evaluate_part(w, key, kind, true)
+end evaluate
+
+--  Like Check_Operands, visit the syntax under an initializer's
+--  measurement even if its array element prevented checking the
+--  bound. This is separate from demanding a fixed count for layout.
+measured_operands: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
+    item: syntax.node = node(w, key)
+    if item.kind == syntax.k_divide or item.kind == syntax.k_remainder then
+        right: usize = child(w, key, 2)
+        divisor: value = try evaluate(w, right, 16)
+        if divisor.kind == integer and divisor.magnitude == 0 then
+            try report(w, 306, right, 0, false, false)
+        end if
+        try measured_operands(w, child(w, key, 1))
+        return
+    elsif (item.kind == syntax.k_size_of or item.kind == syntax.k_align_of) and w.rows[key].recursive <> 0 then
+        --  A nominal operand active during layout has since failed.
+        try report(w, 305, key, 0, false, false)
+    end if
+    mut i: usize = 1
+    while i <= item.slots do
+        part: usize = child(w, key, i)
+        if part <> 0 then
+            try measured_operands(w, part)
+        end if
+        inc i
+    end while
+end measured_operands
+
+--  A skipped Boolean operand still has static checks, including
+--  division by zero. Reading another Boolean there would create a
+--  dependency that the short-circuit fold never enters.
+evaluate_part: (w: table, key: usize, kind: usize, needed: bool) -> (v: value) ! syntax.no_room | unsupported =
+    item: syntax.node = node(w, key)
+    k: usize = item.kind
+    mut maximum: u128 = narrow
+    if kind == 10 or kind == 15 then
+        maximum = widest
+    end if
+    bits: usize = usize(scalar_bytes(kind, w.target.bits)) * 8
+    if k == syntax.k_integer_literal then
+        --  Keep a representable magnitude for subsequent reads even
+        --  when this particular binding cannot hold it. An unreadable
+        --  literal is different: every fold using it will also fail.
+        if kind == 0 then
+            v = read_digits(w, key, narrow)
+        else
+            v = read_digits(w, key, widest)
+            if v.kind == 0 then
+                mut entry: row = w.rows[key]
+                entry.outside = 1
+                w.rows[key] = entry
+                v.kind = arithmetic_overflow
+            end if
+        end if
+    elsif k == syntax.k_true_literal or k == syntax.k_false_literal then
+        v = boolean(k == syntax.k_true_literal)
+    elsif k == syntax.k_name_reference then
+        index: usize = w.meanings[key - 1].bound
+        fail unsupported when index == 0
+        binding: usize = declared(w, index)
+        v = zeroed
+        return when not needed and base_kind(w, w.rows[binding].identity) == 20
+        v = try constant_value(w, binding)
+        if w.rows[binding].outside <> 0 then
+            v.kind = arithmetic_overflow
+        end if
+        return
+    elsif k == syntax.k_size_of or k == syntax.k_align_of then
+        part: usize = child(w, key, 1)
+        id: usize = try describe(w, part)
+        try measured_operands(w, part)
+        v = zeroed
+        return when id == 0
+        try measure(w, id, part, 0)
+        r: row = w.rows[id]
+        return when r.progress <> 2
+        v = positive(integer, u128(r.size))
+        if k == syntax.k_align_of then
+            v.magnitude = u128(r.alignment)
+        end if
+    elsif k == syntax.k_offset_of then
+        reached: row = try path(w, child(w, key, 1))
+        v = positive(integer, u128(reached.offset))
+    elsif k == syntax.k_call then
+        fail unsupported when item.slots <> 2
+        id: usize = try conversion(w, key)
+        target: usize = base_kind(w, id)
+        fail unsupported when target < 6 or (target > 17 and target <> 20)
+        operand: usize = child(w, key, 2)
+        mut carrier_kind: usize = try explicit_kind(w, operand)
+        if carrier_kind == 0 then
+            carrier_kind = target
+        end if
+        v = try evaluate_part(w, operand, carrier_kind, needed)
+        mut invalid: bool = false
+        if v.kind <> bad_literal then
+            invalid = try literal_errors(w, operand, true)
+        end if
+        if w.rows[id].kind == nominal then
+            if invalid and v.kind <> conversion_overflow then
+                v = positive(bad_literal, 0)
+            elsif v.kind == integer and not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8) then
+                if literal(w, operand) then
+                    try report(w, 300, range_site(w, operand), 0, false, false)
+                    v = positive(bad_literal, 0)
+                else
+                    v = positive(arithmetic_overflow, 0)
+                end if
+            end if
+        elsif invalid and v.kind <> conversion_overflow then
+            if v.kind == arithmetic_overflow or (v.kind == integer and not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8)) then
+                v = positive(conversion_overflow, 0)
+            end if
+        elsif v.kind == integer and not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8) then
+            --  A literal is checked in the conversion's context. A
+            --  computed value can instead fail at the conversion itself.
+            if literal(w, operand) then
+                try report(w, 300, range_site(w, operand), 0, false, false)
+                if w.store.items[operand - 1].kind == syntax.k_integer_literal then
+                    mut call: row = w.rows[key]
+                    call.invalid = 1
+                    w.rows[key] = call
+                    v = positive(bad_literal, 0)
+                else
+                    v = positive(conversion_overflow, 0)
+                end if
+            else
+                v = positive(conversion_overflow, u128(key))
+            end if
+        end if
+        return
+    elsif k == syntax.k_negation or k == syntax.k_logical_not or k == syntax.k_complement then
+        part: usize = child(w, key, 1)
+        v = try evaluate_part(w, part, kind, needed)
+        if k == syntax.k_negation and literal(w, key) and w.rows[part].outside <> 0 then
+            mut entry: row = w.rows[key]
+            entry.outside = 1
+            w.rows[key] = entry
+        end if
+        return when v.kind == 0 or v.kind > integer
+        if k == syntax.k_logical_not then
+            v = boolean(v.magnitude == 0)
+        elsif k == syntax.k_complement then
+            fail unsupported when kind == 0
+            check_literal(w, part, v, kind, bits)
+            v = try operand_range(w, part, v, kind, bits)
+            return when v.kind <> integer
+            v = bit_operation(k, v, v, kind, bits)
+        else
+            if not literal(w, key) then
+                check_literal(w, part, v, kind, bits)
+            end if
+            if v.magnitude <> 0 then
+                v.negative = 1 - v.negative
+            end if
+        end if
+    else
+        ordinary: bool = (k >= syntax.k_multiply and k <= syntax.k_remainder) or k == syntax.k_add or k == syntax.k_subtract
+        fail unsupported when k < syntax.k_multiply or k > syntax.k_logical_or
+        if not ordinary and k < syntax.k_equal_to and kind == 0 then
+            try report(w, 305, key, 0, false, false)
+            v = zeroed
+            return
+        end if
+        left: usize = child(w, key, 1)
+        right: usize = child(w, key, 2)
+        mut context: usize = kind
+        if k >= syntax.k_equal_to and k < syntax.k_logical_and then
+            context = try explicit_kind(w, left)
+            if context == 0 then
+                context = try explicit_kind(w, right)
+            end if
+            if context == 0 then
+                context = 13
+            end if
+        end if
+        v = try evaluate_part(w, left, context, needed)
+        logical: bool = k == syntax.k_logical_and or k == syntax.k_logical_or
+        skip: bool = logical and (v.kind <> truth or (v.magnitude == 0) == (k == syntax.k_logical_and))
+        if skip then
+            mut op: row = w.rows[key]
+            op.skip_right = 1
+            w.rows[key] = op
+        end if
+        mut b: value = try evaluate_part(w, right, context, needed and not skip)
+        return when skip
+        shift: bool = k == syntax.k_shift_left or k == syntax.k_shift_right
+        if v.kind <> bad_literal and b.kind <> bad_literal then
+            width: usize = usize(scalar_bytes(context, w.target.bits)) * 8
+            check_literal(w, left, v, context, width)
+            check_literal(w, right, b, context, width)
+        end if
+        --  [1950] An ill-typed divisor or count has no value to
+        --  diagnose a second time. A shift amount is a count even
+        --  when its computed value exceeds the left operand's range.
+        if b.kind == integer and (((k == syntax.k_divide or k == syntax.k_remainder) and b.magnitude == 0) or (shift and b.negative <> 0)) then
+            if not try literal_errors(w, right, false) then
+                try report(w, 306, right, 0, false, false)
+            end if
+            b = zeroed
+        end if
+        if b.kind == bad_literal then
+            v = b
+            return
+        end if
+        return when v.kind == bad_literal or v.kind == conversion_overflow or v.kind == arithmetic_overflow
+        if b.kind == conversion_overflow or b.kind == arithmetic_overflow then
+            v = b
+            return
+        end if
+        if v.kind == 0 or b.kind == 0 then
+            v = zeroed
+            return
+        end if
+        if not ordinary and k < syntax.k_equal_to then
+            v = try operand_range(w, left, v, kind, bits)
+            return when v.kind == conversion_overflow
+            if not shift then
+                b = try operand_range(w, right, b, kind, bits)
+                if b.kind == conversion_overflow then
+                    v = b
+                    return
+                end if
+            end if
+            v = bit_operation(k, v, b, kind, bits)
+        else
+            v = arithmetic(k, v, b, maximum)
+            if v.kind == 0 and kind <> 0 then
+                v.kind = arithmetic_overflow
+            end if
+        end if
+    end if
+    if v.kind == 0 then
+        try report(w, 300, key, 0, kind == 0, false)
+    end if
+end evaluate_part
