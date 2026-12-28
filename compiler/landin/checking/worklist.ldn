@@ -354,7 +354,10 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
     end while
     mut caller: usize = 0
     while caller <= w.count[jobs] do
-        i = w.work[caller].first_call
+        mut task: instance = w.work[caller]
+        i = task.first_call
+        task.first_call = 0
+        w.work[caller] = task
         while i <> 0 do
             try check_effect(w, w.selections[i])
             i = w.selections[i].next_call

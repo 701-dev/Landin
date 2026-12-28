@@ -155,6 +155,8 @@ register: (w: table, site: usize, index: usize, represented: usize, family: inst
                 w.cells[c.providers + j - 1] = provider
             else
                 try report(w, 341, site, entry, false, false)
+                c.incomplete = 1
+                w.evidence[number] = c
             end if
         else
             mut provider: cell = zeroed
@@ -174,6 +176,9 @@ register: (w: table, site: usize, index: usize, represented: usize, family: inst
                 provider.target = try enqueue(w, supplied, site)
             end if
             if not try compatible(w, entry_env(w, c, entry), supplied) then
+                --  Calls can still be checked against the concept's
+                --  signature, but not against this refused provider.
+                provider.id = 0
                 if family.arity > 0 then
                     try report(w, 341, site, entry, false, false)
                 else
@@ -192,6 +197,7 @@ validate_families: (w: table) -> none ! syntax.no_room =
     mut i: usize = 1
     while i <= w.count[nodes] do
         if w.store.items[i - 1].kind == syntax.k_conformance_declaration then
+            before: usize = w.count[0]
             n: usize = formals(w, i, 3)
             if n <> 0 then
                 target: usize = child(w, i, 1)
@@ -218,15 +224,45 @@ validate_families: (w: table) -> none ! syntax.no_room =
                     end while
                 end if
             end if
+            if w.count[0] <> before then
+                mut r: row = w.rows[i]
+                r.invalid = 1
+                w.rows[i] = r
+            end if
         end if
         inc i
     end while
 end validate_families
 
+--  A family is a candidate only if the actuals already meet the
+--  binder constraints. Do not select the same family recursively
+--  to prove its own premise, or diagnose a rejected candidate.
+applicable: (w: table, family: instance) -> (yes: bool) ! syntax.no_room | unsupported =
+    yes = false
+    mut i: usize = 0
+    while i < family.arity do
+        c: cell = w.cells[family.actuals + i]
+        return when c.site == 0
+        if w.store.items[c.formal - 1].kind == syntax.k_type_formal then
+            constraint: usize = child(w, c.formal, 1)
+            if constraint <> 0 then
+                index: usize = w.meanings[constraint - 1].bound
+                if index == 0 and zeroable(w, c.id) then
+                    empty: instance = zeroed
+                    _ = try register(w, 0, index, c.id, empty, 1)
+                end if
+                return when find_table(w, index, c.id) == 0
+            end if
+        end if
+        inc i
+    end while
+    yes = true
+end applicable
+
 collect: (w: table, actual: usize) -> none ! syntax.no_room | unsupported =
     mut i: usize = 1
     while i <= w.count[nodes] do
-        if w.store.items[i - 1].kind == syntax.k_conformance_declaration then
+        if w.store.items[i - 1].kind == syntax.k_conformance_declaration and w.rows[i].invalid == 0 then
             target: usize = child(w, i, 1)
             index: usize = w.meanings[child(w, i, 2) - 1].bound
             if index == 0 then
@@ -240,23 +276,28 @@ collect: (w: table, actual: usize) -> none ! syntax.no_room | unsupported =
                 head: usize = w.meanings[child(w, target, 1) - 1].bound
                 mut j: usize = 1
                 while j < i do
-                    if w.store.items[j - 1].kind == syntax.k_conformance_declaration and w.meanings[child(w, j, 2) - 1].bound == index and (n <> 0 or formals(w, j, 3) <> 0) then
+                    if w.store.items[j - 1].kind == syntax.k_conformance_declaration and w.rows[j].invalid == 0 and w.meanings[child(w, j, 2) - 1].bound == index and (n <> 0 or formals(w, j, 3) <> 0) then
                         prior: usize = child(w, j, 1)
                         if w.store.items[prior - 1].kind == syntax.k_type_application and w.meanings[child(w, prior, 1) - 1].bound == head then
                             try report(w, 317, i, j, false, false)
-                            return
+                            mut r: row = w.rows[i]
+                            r.invalid = 1
+                            w.rows[i] = r
+                            break
                         end if
                     end if
                     inc j
                 end while
             end if
-            if actual == 0 and n == 0 then
+            if actual == 0 and n == 0 and w.rows[i].invalid == 0 then
                 env: instance = zeroed
                 _ = try register(w, i, index, try describe(w, target), env, 0)
             elsif n <> 0 and actual <> 0 and w.rows[actual].kind == nominal and w.store.items[target - 1].kind == syntax.k_type_application and w.meanings[child(w, target, 1) - 1].bound == w.rows[actual].owner then
                 family: instance = try parameters(w, i, 3)
                 try deduce(w, family, target, actual, i)
-                _ = try register(w, i, index, actual, family, 0)
+                if try applicable(w, family) then
+                    _ = try register(w, i, index, actual, family, 0)
+                end if
             end if
         end if
         inc i
@@ -306,6 +347,12 @@ require_table: (w: table, id: usize, constraint: usize, site: usize, job: usize,
     end if
     return when job == 0
     mut task: instance = w.work[job]
+    if w.evidence[found].incomplete <> 0 then
+        --  The declaration already reports the absent entry. Do not
+        --  check a specialized body against an incomplete hidden table.
+        task.done = 1
+        w.work[job] = task
+    end if
     mut i: usize = 0
     while i < task.hidden do
         prior: cell = w.cells[task.evidence + i]

@@ -311,7 +311,7 @@ expression: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! s
             try report(w, 334, key, declared(w, w.meanings[key - 1].bound), false, false)
         elsif w.rows[want].kind == nominal and w.store.items[key - 1].kind == syntax.k_call and w.rows[id].kind <> nominal and w.store.items[owner - 1].kind == syntax.k_binding then
             try report(w, 304, owner, 0, false, false)
-        elsif w.rows[want].kind == pointer and w.store.items[owner - 1].kind == syntax.k_binding and child(w, owner, 1) <> 0 then
+        elsif (w.rows[want].kind == pointer or w.rows[want].kind == erased_type) and w.store.items[owner - 1].kind == syntax.k_binding and child(w, owner, 1) <> 0 then
             try report(w, 301, key, child(w, owner, 1), false, false)
         elsif w.store.items[key - 1].kind == syntax.k_negation and literal(w, key) and w.store.items[owner - 1].kind <> syntax.k_float_literal then
             try report(w, 301, child(w, key, 1), owner, false, false)

@@ -275,6 +275,10 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
                 inc n
                 pattern: usize = child(w, p, 1)
                 if phase == 0 and explicit == 0 and dependent(w, env, pattern) then
+                    if w.store.items[pattern - 1].kind == syntax.k_slice_type and w.store.items[part - 1].kind == syntax.k_array_literal then
+                        try report(w, 304, part, 0, false, false)
+                        return
+                    end if
                     actual: usize = try expression(w, part, 0, 0)
                     return when actual == 0
                     try deduce(w, env, pattern, actual, part)

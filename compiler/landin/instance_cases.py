@@ -403,3 +403,61 @@ end run
 use: (t: type, x: []mut t) -> none = end use
 run: (a: [3]i32) -> none = use(a) end run
 """)
+    # A family does not supply evidence until its own binder
+    # requirements are satisfied. Test two actuals in one program.
+    conditional = """
+box: type (t: type) = struct
+    value: t
+end box
+marker: type = concept (t: type)
+end marker
+other: type = concept (t: type)
+end other
+i32 is marker ()
+(t: type is marker) box(t) is other ()
+use: (t: type is other, x: t) -> none = end use
+"""
+    yield "conditional-family", host(conditional + """
+run: (x: box(i32)) -> none = use(x) end run
+""")
+    yield "conditional-family-missing", host(conditional + """
+run: (x: box(i32), y: box(u8)) -> none = use(x) use(y) end run
+""")
+    yield "family-and-body-errors", host(pair + """
+(t: type) pair(t, i32) is marker ()
+i32 is marker ()
+i32 is marker ()
+run: () -> (v: i32) = v = true end run
+""")
+    yield "provider-and-call-errors", host(fallible.replace(
+        " ! oops =\n    fail oops when true", " =") + """
+use: (t: type is reader, x: ptr t) -> (v: i32) = v = t.read(x) end use
+run: (x: i32) -> (v: i32) = v = use(addr x) end run
+""")
+    renamed = """
+reader: type = concept (t: type)
+    read: (self: ptr t, n: i32) -> (v: i32)
+end reader
+a: (arg: ptr i32, k: i32) -> (v: i32) = v = k end a
+i32 is reader (read: a)
+"""
+    yield "entry-labels", host(renamed + """
+use: (t: type is reader, x: ptr t) -> (v: i32) = v = t.read(x, n: 2) end use
+run: (x: i32, y: any reader) -> (v: i32) =
+    v = use(addr x) + i32.read(addr x, n: 2) + y.read(n: 2)
+end run
+""")
+    for name, args in (
+        ("reordered", "n: 2, self: addr x"),
+        ("wrong", "addr x, k: 2"),
+        ("duplicate", "addr x, n: 1, n: 2"),
+        ("missing", "self: addr x"),
+    ):
+        yield "entry-label-" + name, host(renamed + f"""
+run: (x: i32) -> (v: i32) = v = i32.read({args}) end run
+""")
+    for name, pattern in (("read", "[]i32"), ("write", "[]mut i32")):
+        yield "array-literal-" + name, host(f"""
+use: (x: {pattern}) -> none = end use
+run: () -> none = use([1, 2, 3]) end run
+""")

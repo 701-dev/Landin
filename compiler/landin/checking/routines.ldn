@@ -444,9 +444,7 @@ end scalar_image
 public program: (w: table, files: usize, owners: []modules.file) -> none ! syntax.no_room | unsupported =
     try declarations(w, files)
     roots(w, owners)
-    prior: usize = w.count[0]
     try validate_families(w)
-    return when w.count[0] <> prior
     try collect(w, 0)
     w.count[registered] = 1
     mut cursor: usize = w.count[nodes] + 1
@@ -460,7 +458,6 @@ public program: (w: table, files: usize, owners: []modules.file) -> none ! synta
     if w.count[0] == 0 then
         try complete_fields(w)
     end if
-    return when w.count[0] <> 0 and w.count[tables] <> 0
     --  A missing parent leaves the direct entries available. Check
     --  the parent requirement again at each constrained use.
     try validate_parents(w)

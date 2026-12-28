@@ -35,6 +35,7 @@ public conformance: type = struct
     origin: usize
     entries: usize
     providers: usize
+    incomplete: usize
 end conformance
 
 public selection: type = struct
