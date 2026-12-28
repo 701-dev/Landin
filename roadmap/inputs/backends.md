@@ -2,7 +2,8 @@
 
 Ada still builds every shipped command. The separate Landin reader
 now computes the control flow and slot intervals that register
-allocation uses. It stops before rewriting or emitting code.
+allocation uses. It can also run block layout in isolation. The
+production optimizer and all emitters are still in Ada.
 
 ## Comparison boundaries
 
@@ -78,7 +79,7 @@ intervals followed by 32 conservative ones.
 
 ## Bootstrap
 
-The comparison imported 126 files (1,685,931 bytes) before this port
+The interval comparison imported 126 files (1,685,931 bytes) before the interval port
 and 129 (1,697,894 bytes) after it, including the text library.
 To reproduce the earlier translator's refusal of the array of records
 with a Boolean field, use the new sources with the old translator.
@@ -96,3 +97,110 @@ host, including repeat translations and the two binary builds. The
 [stream trial](../../compiler/trial/run.py) rebuilt identical binaries
 for each architecture. Neither measurement establishes a native
 bootstrap budget.
+
+## Block layout
+
+At `fd54d7c73894` the 48 files in the first row above still contained
+26,289 lines. [Pipeline.Run_Passes](../../compiler/ada/src/checking/landin-ir-pipeline.adb)
+calls eleven passes. These are counts of the corresponding Ada bodies
+and specifications, grouped where the passes share an intermediate form.
+
+| Packages | Lines |
+|---|---:|
+| Distinct scalars | 1,228 |
+| Specialization and its policy | 1,009 |
+| Inlining | 2,880 |
+| Vector slots and scalar replacement | 1,961 |
+| Simplification, bit casts and identities | 5,515 |
+| If-conversion and hoisting | 3,310 |
+| Loop and step vectors | 4,131 |
+| In-place reads | 2,750 |
+| Layout | 612 |
+| Pipeline | 127 |
+| Dominance, effects, origins, rewriting, scratch arrays and shape measurement | 2,249 |
+| Control flow and liveness | 517 |
+
+Layout runs last in the production pipeline. It can be compared first
+because [Ada's standalone entry](../../compiler/ada/src/checking/landin-ir-layout.adb)
+takes the same verified unit as the interval analysis. It needs no new
+opcode or signature. Running it here does not change the order in which
+the complete compiler must run the passes.
+
+Using the shell and builds from [Slot intervals](#slot-intervals), run
+
+```sh
+python3 compiler/landin/compare.py --layout-only "$refine" "$out/ada/reference" "$out/layout"
+```
+
+The [reader](../../compiler/landin/compare/optimization.ldn) takes tags
+65,516 and 65,515 for Linux x86-64 and RV32. It runs each of `none`,
+`size` and `speed` twice, rebuilding in dirty storage and verifying
+both input and output. The first run collects one decision per original
+block, the second has no report buffer. Ada answers three separate
+requests per accepted program. The original lowering is the control at
+`none`. At `size` and `speed` the reference calls `Layout.Run` and
+includes the qualified names used in build reports.
+
+The [threading walk](../../compiler/landin/optimization/layout.ldn)
+caches the end of each forwarding chain. A cycle ends at its first
+repeated block. When both branch arms would reach the same block,
+both keep their original destinations. Only a block containing a
+single jump can become unreachable. Its removal discards no operand
+or assembly descriptor. A retained operand and its user share a block,
+so their value numbers decrease by the same amount.
+
+[Placement](../../compiler/landin/optimization/loops.ldn) visits loop
+heads in depth-first postorder. A predecessor inside the head's
+depth-first subtree closes a loop. The backward walk from these
+predecessors stops at the head. For a loop with a suitable step and
+one exit from the test, the step and test follow the body. At hosted
+`speed` a preheader can then move next to its predecessor across a
+call. The block table changes order while the values keep theirs.
+
+Each successful request leaves a `layout-CASE-WIDTH.json` report in
+the output directory. Read it in symbol, item, original block and
+objective order. A zero destination means the block disappeared.
+The report gives threading and rotation decisions, the original and
+retained block counts, the three-block minimum for loop placement
+and whether a preheader moved. A generated item without a declaration
+gets its item number. These reports belong to the comparison build.
+The shipped driver's options are unchanged.
+
+The [audit](../../compiler/landin/layout_cases.py) checks the block
+permutation, both successor paths through forwarding blocks, operation
+order and source origins. It compares each IR projection byte for byte
+with Ada and compares all reports across the four readers. The scalar
+cases also execute one copy of each identical projection against
+machine code from Ada's complete pipeline at the same objective.
+Linux trap locations are checked against the source. RV32 code runs
+under QEMU. The [translated controls](../../compiler/landin/layout_cases.py)
+exercise a forwarding cycle, coincident branch destinations, four
+short buffers and a preheader separated by each call effect and by a
+non-call. The preheader examples use synthetic graphs because the
+isolated pass sees no hoisted computations from earlier passes.
+
+At `2fe3fb082` the four readers agreed with Ada on 366 groups at two
+widths, with 698 units, 34 refusals and 41 differences between widths.
+Across the three objectives the reports covered 140,616 original
+blocks. Threading changed 14,420 terminators and removed 11,184 blocks.
+Placement rotated 376 loops. Of 282 executions, 219 returned and 63
+trapped as expected. The SHA-256 over reader responses in request order
+was `e64268d7ea20f70e0ddd666148c08aa4e0eea517d8bd016cd6a3569a1df83d15`.
+The comparison took 407 seconds with peak child RSS of 564 MiB on a
+shared Linux host. The interval digest remained unchanged. This measures
+the comparison including translation and builds. Production timing,
+size and scaling baselines remain with the
+[migration matrix](production-compiler.md#what-all-three-paths-must-preserve).
+
+The original interval run repeated at `fd54d7c73894` with the same
+digest and 129 imported files (1,697,894 bytes). The layout reader
+imports 131 files (1,715,097 bytes). Its graph, permutation, saved
+blocks and decisions overran the semantic probe's 32 MiB stack on
+the first Linux x86-64 case. Only the layout probe reserves 48 MiB.
+The old translator stops at the conditional break in `resolve`.
+To reproduce it, run
+
+```sh
+git show fd54d7c73894:compiler/trial/translate.py > "$out/before-layout.py"
+python3 -I -B "$out/before-layout.py" compiler/landin/compare x86_64 > "$out/old-reader.py"
+```
