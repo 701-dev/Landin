@@ -5215,16 +5215,42 @@ package body Landin.Stages.Checking is
           else Ty.Folded (Landin.Targets.Bytes
             (Ty.Storage_Size (Held, Facts))));
 
+      --  Counts are needed during declaration discovery. Running general
+      --  inference here could settle a forward reference before its written
+      --  type or signature has been installed. Instead carry the first
+      --  typed operand through the fixed arithmetic. A late operand can
+      --  widen an earlier literal subtree, so check the peak magnitude
+      --  only once the binding's carrier is known.
+      type Count_Context is record
+         Carrier : Ty.Type_Kind := Ty.Not_Typed;
+         Past_Narrow : Boolean := False;
+      end record;
+
+      procedure Observe
+        (Walk : in out Count_Context; Value : Ty.Integer_Value;
+         Carrier : Ty.Type_Kind := Ty.Not_Typed) is
+      begin
+         if Walk.Carrier = Ty.Not_Typed then
+            Walk.Carrier := Carrier;
+         end if;
+         if Value.Absolute > Ty.Pattern (Ty.Magnitude'Last) then
+            Walk.Past_Narrow := True;
+         end if;
+      end Observe;
+
       function Module_Count
-        (Of_Tree : Syn.Tree; Node : Syn.Node_Id; Wide : Boolean;
+        (Of_Tree : Syn.Tree; Node : Syn.Node_Id;
+         Walk    : in out Count_Context;
          Value   : out Ty.Integer_Value)
          return Count_Outcome;
       function Module_Binding_Count
-        (Means : Res.Declaration_Id; Value : out Ty.Integer_Value)
+        (Means : Res.Declaration_Id; Value : out Ty.Integer_Value;
+         Carrier : out Ty.Type_Kind)
          return Count_Outcome;
 
       function Module_Binding_Count
-        (Means : Res.Declaration_Id; Value : out Ty.Integer_Value)
+        (Means : Res.Declaration_Id; Value : out Ty.Integer_Value;
+         Carrier : out Ty.Type_Kind)
          return Count_Outcome
       is
          Their_Tree : constant not null access constant Syn.Tree :=
@@ -5235,8 +5261,10 @@ package body Landin.Stages.Checking is
            Syn.Declared_Type (Their_Tree.all, Declaration);
          Image : constant Syn.Node_Id :=
            Syn.Value_Of (Their_Tree.all, Declaration);
+         Walk : Count_Context;
          Outcome : Count_Outcome;
       begin
+         Carrier := Ty.Not_Typed;
          Value := (0, False);
          if Counting.Contains (Means) then
             return Count_Faulty;
@@ -5246,38 +5274,32 @@ package body Landin.Stages.Checking is
             return Count_Outside;
          end if;
          Counting.Insert (Means);
-         declare
-            --  Inference can pick a wide carrier from either operand.
-            --  A declaration without a written type need not be narrow.
-            Held : constant Ty.Type_Kind :=
-              (if Written = Syn.No_Node then Settled_Type (Means)
-               else Type_At (Their_Tree.all, Written));
-         begin
-            if Held = Ty.Ill_Typed and then Written = Syn.No_Node then
+         if Written /= Syn.No_Node then
+            Walk.Carrier := Type_At (Their_Tree.all, Written);
+         end if;
+         if Written /= Syn.No_Node and then Walk.Carrier not in Ty.Integer_Name
+         then
+            Outcome := Count_Outside;
+         else
+            Outcome := Module_Count (Their_Tree.all, Image, Walk, Value);
+            Carrier := (if Walk.Carrier = Ty.Not_Typed then Ty.Default_Integer
+                        else Walk.Carrier);
+            --  A valid wide integer can still exceed the count range.
+            --  Leave an invalid initializer to its own type check.
+            if Outcome = Count_Admitted and then Walk.Past_Narrow
+              and then (not Ty.Is_Wide (Carrier)
+                        or else not Holds_Integer (Value, Carrier))
+            then
                Outcome := Count_Faulty;
-            elsif Held not in Ty.Integer_Name then
-               Outcome := Count_Outside;
-            else
-               --  Keep the 64-bit intermediate limit for narrow
-               --  initializers even if a later operation shrinks the result.
-               Outcome := Module_Count
-                 (Their_Tree.all, Image, Ty.Is_Wide (Held), Value);
-               --  A valid wide integer can still exceed the count range.
-               --  Leave an invalid initializer to its own type check.
-               if Outcome = Count_Admitted
-                 and then Value.Absolute > Ty.Pattern (Ty.Magnitude'Last)
-                 and then not Holds_Integer (Value, Held)
-               then
-                  Outcome := Count_Faulty;
-               end if;
             end if;
-         end;
+         end if;
          Counting.Delete (Means);
          return Outcome;
       end Module_Binding_Count;
 
       function Module_Count
-        (Of_Tree : Syn.Tree; Node : Syn.Node_Id; Wide : Boolean;
+        (Of_Tree : Syn.Tree; Node : Syn.Node_Id;
+         Walk    : in out Count_Context;
          Value   : out Ty.Integer_Value)
          return Count_Outcome
       is
@@ -5314,12 +5336,10 @@ package body Landin.Stages.Checking is
                   Ty.Evaluate_Wide
                     (Text, Syn.Base (Of_Tree, Node), Value.Absolute,
                      Overflowed);
-                  if Overflowed
-                    or else (not Wide and then
-                             Value.Absolute > Ty.Pattern (Ty.Magnitude'Last))
-                  then
+                  if Overflowed then
                      return Count_Faulty;
                   end if;
+                  Observe (Walk, Value);
                   return Count_Admitted;
                end;
             when Syn.Name_Reference | Syn.Member_Selection =>
@@ -5333,20 +5353,20 @@ package body Landin.Stages.Checking is
                   return Count_Outside;
                end if;
                declare
+                  Carrier : Ty.Type_Kind;
                   Outcome : constant Count_Outcome := Module_Binding_Count
-                    (Res.Bound_To (Meanings.all, Of_Tree, Node), Value);
+                    (Res.Bound_To (Meanings.all, Of_Tree, Node), Value,
+                     Carrier);
                begin
-                  if Outcome = Count_Admitted and then not Wide
-                    and then Value.Absolute > Ty.Pattern (Ty.Magnitude'Last)
-                  then
-                     return Count_Faulty;
+                  if Outcome = Count_Admitted then
+                     Observe (Walk, Value, Carrier);
                   end if;
                   return Outcome;
                end;
             when Syn.Negation =>
                declare
                   Outcome : constant Count_Outcome := Module_Count
-                    (Of_Tree, Syn.Operand_Of (Of_Tree, Node), Wide, Value);
+                    (Of_Tree, Syn.Operand_Of (Of_Tree, Node), Walk, Value);
                begin
                   if Value.Absolute /= 0 then
                      Value.Negative := not Value.Negative;
@@ -5358,9 +5378,9 @@ package body Landin.Stages.Checking is
                declare
                   Left, Right : Ty.Integer_Value;
                   Left_Outcome : constant Count_Outcome := Module_Count
-                    (Of_Tree, Syn.Left_Of (Of_Tree, Node), Wide, Left);
+                    (Of_Tree, Syn.Left_Of (Of_Tree, Node), Walk, Left);
                   Right_Outcome : constant Count_Outcome := Module_Count
-                    (Of_Tree, Syn.Right_Of (Of_Tree, Node), Wide, Right);
+                    (Of_Tree, Syn.Right_Of (Of_Tree, Node), Walk, Right);
                   Status : Ty.Arithmetic_Status;
                   use type Ty.Arithmetic_Status;
                begin
@@ -5382,12 +5402,10 @@ package body Landin.Stages.Checking is
                          when Syn.Divide => Ty.Divide,
                          when others => Ty.Remainder),
                      Value, Status);
-                  if Status /= Ty.Exact
-                    or else (not Wide and then
-                             Value.Absolute > Ty.Pattern (Ty.Magnitude'Last))
-                  then
+                  if Status /= Ty.Exact then
                      return Count_Faulty;
                   end if;
+                  Observe (Walk, Value);
                   return Count_Admitted;
                end;
             when Syn.Size_Of | Syn.Align_Of =>
@@ -5402,6 +5420,7 @@ package body Landin.Stages.Checking is
                      return Count_Outside;
                   end if;
                   Value.Absolute := Ty.Pattern (Scalar_Measure (Kind, Held));
+                  Observe (Walk, Value, Ty.Usize);
                   return Count_Admitted;
                end;
             when others =>
@@ -5691,6 +5710,7 @@ package body Landin.Stages.Checking is
                Means : constant Res.Declaration_Id :=
                  Res.Bound_To (Meanings.all, Of_Tree, Written);
                Count : Ty.Integer_Value;
+               Carrier : Ty.Type_Kind;
             begin
                if Syn.Is_Mutable
                  (Tree_For (Res.Source_Of (Meanings.all, Means)).all,
@@ -5701,7 +5721,7 @@ package body Landin.Stages.Checking is
                               & " program runs, so it is not a fixed count");
                   return 0;
                end if;
-               case Module_Binding_Count (Means, Count) is
+               case Module_Binding_Count (Means, Count, Carrier) is
                   when Count_Admitted =>
                      if Count.Absolute > Ty.Pattern (Ty.Magnitude'Last) then
                         Report_Overflow (Written);
