@@ -134,12 +134,13 @@ images_has_callable: (w: checking.table, id: usize) -> (yes: bool) =
     elsif shape.kind == checking.variant_kind then
         mut i: usize = 1
         while i <= shape.members do
-            case_key: usize = checking.child(w, id, i)
+            case_key: usize = checking.variant_case_node(w, id, i)
+            payload: usize = checking.variant_payload(w, id, i)
             case_node: syntax.node = checking.node(w, case_key)
             mut j: usize = 1
             while j <= case_node.slots do
                 field: usize = checking.child(w, case_key, j)
-                yes = images_has_callable(w, w.rows[field].identity)
+                yes = images_has_callable(w, images_field_type(w, payload, j, field))
                 return when yes
                 inc j
             end while
@@ -240,7 +241,7 @@ images_types_match: (w: checking.table, expected: usize, actual: usize, remainin
     ok = expected == actual
     return when ok
     ok = false
-    return when expected == 0 or actual == 0 or remaining == 0
+    return when remaining == 0 or not images_shape_key(w, expected) or not images_shape_key(w, actual)
     a: checking.row = w.rows[expected]
     b: checking.row = w.rows[actual]
     return when a.kind <> b.kind
@@ -282,11 +283,12 @@ images_types_match: (w: checking.table, expected: usize, actual: usize, remainin
 end images_types_match
 
 images_signatures: (w: checking.table, expected: usize, actual: usize, remaining: usize) -> (ok: bool) =
+    ok = false
+    return when not images_shape(w, expected) or not images_shape(w, actual)
     a: usize = checking.signature_node(w, expected)
     b: usize = checking.signature_node(w, actual)
     left: syntax.node = checking.node(w, a)
     right: syntax.node = checking.node(w, b)
-    ok = false
     return when left.c_abi <> right.c_abi or left.variadic <> right.variadic or left.machine <> right.machine
     mut i: usize = 1
     mut p: usize = checking.runtime_part(w, a, i)
@@ -381,9 +383,14 @@ images_window: (w: checking.table, t: lowering.table, shape: checking.row, targe
         ok = width <> 0 and images_text_target(t, target, width) and first == 0 and count == u128(backing.image_count - 1)
         return
     end if
-    return when not images_shape_key(w, backing.shape)
+    --  Authenticate the referenced item's shape before following any
+    --  checker descriptor. This item may precede the backing in the walk.
+    return when backing.declaration == 0 or backing.declaration > lenof w.declarations
+    return when w.declarations[backing.declaration - 1].sort <> 4
+    decl: usize = checking.declared(w, backing.declaration)
+    return when backing.shape <> w.rows[decl].identity or not images_shape(w, backing.shape)
     array_shape: checking.row = w.rows[backing.shape]
-    return when array_shape.kind <> checking.fixed_array or not images_shape_key(w, array_shape.element)
+    return when array_shape.kind <> checking.fixed_array
     return when not images_types_match(w, shape.element, array_shape.element, images_type_depth)
     length: u128 = u128(array_shape.length)
     ok = first <= length and count <= length - first
@@ -444,7 +451,13 @@ images_descriptor: (w: checking.table, t: lowering.table, run: images_run, at: u
     end if
 
     if d.form == 0 then
-        return when d.count <> 0 or d.offset <> cursor.leaf
+        return when d.count <> 0
+        --  Omitted record and variant images use the descendant cursor.
+        if shape.kind == checking.nominal or shape.kind == checking.variant_kind then
+            return when d.offset <> cursor.child
+        else
+            return when d.offset <> cursor.leaf
+        end if
         if shape.kind == checking.atoms then
             return when d.negative <> 0 or (flat == 0 and not images_member(w, id, d.magnitude))
         elsif images_scalar(shape.kind) or shape.kind == checking.pointer then
@@ -480,9 +493,12 @@ images_descriptor: (w: checking.table, t: lowering.table, run: images_run, at: u
     else
         return when d.offset <> cursor.child or d.count > run.child_count - cursor.child or d.negative <> 0
         mut body: usize = 0
+        mut payload: usize = 0
         if d.form == 4 then
             return when shape.kind <> checking.variant_kind or d.magnitude == 0 or d.magnitude > u128(shape.members)
-            body = checking.child(w, id, usize(d.magnitude))
+            which: usize = usize(d.magnitude)
+            body = checking.variant_case_node(w, id, which)
+            payload = checking.variant_payload(w, id, which)
             case_node: syntax.node = checking.node(w, body)
             return when d.count <> case_node.slots
         elsif d.form == 5 then
@@ -507,7 +523,7 @@ images_descriptor: (w: checking.table, t: lowering.table, run: images_run, at: u
             mut child_bits: usize = bits
             if d.form == 4 then
                 field: usize = checking.child(w, body, i + 1)
-                child_shape = w.rows[field].identity
+                child_shape = images_field_type(w, payload, i + 1, field)
                 child_bits = 0
             elsif d.form == 5 then
                 field: usize = checking.target_result_part(w, shape, i + 1)
@@ -630,7 +646,7 @@ end images_datum
 
 --  The caller proves the outer runs and selects the owner's checker
 --  instance before reading metadata. This check never changes that view.
-metadata: (w: checking.table, t: lowering.table, r: lowering.item) -> (ok: bool) =
+public metadata: (w: checking.table, t: lowering.table, r: lowering.item) -> (ok: bool) =
     ok = false
     mut bundle: bool = false
     if r.datum <> 0 then
