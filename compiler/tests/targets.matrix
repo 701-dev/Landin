@@ -586,6 +586,7 @@ negative/for-iterable-missing-conformance | linux-x86-64, linux-arm64, darwin-ar
 negative/for-range-endpoints-disagree | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/for-range-needs-integer | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/for-source-held-in-outer-loop | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
+negative/for-source-noreturn-call | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/for-source-not-traversable | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/for-source-view-holds-its-source | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/for-takes-only-core-iter-iterable | linux-x86-64
@@ -1032,6 +1033,7 @@ negative/parameterized-alias-unused-unknown | linux-x86-64, linux-arm64, darwin-
 negative/parameterized-c-layout-repeated-invalid | linux-x86-64, darwin-arm64, freebsd-x86-64
 negative/parameterized-conformance-collision | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/parameterized-conformance-entry-signature-mismatch | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
+negative/parameterized-conformance-unknown-head | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/parameterized-packed-repeated-invalid | linux-x86-64, darwin-arm64, freebsd-x86-64
 negative/parameterized-struct-alias-cycle-inner-first | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/parameterized-struct-alias-cycle-outer-first | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
@@ -3651,6 +3653,7 @@ runtime/wide-products-by-constants | linux-x86-64, linux-arm64, darwin-arm64, fr
 runtime/wide-products-of-widened-words | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
 runtime/wide-shift-counts-past-the-width | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
 runtime/wide-shifts-by-constants | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
+runtime/wide-variant-payloads | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/widened-operands-keep-their-homes | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
 runtime/widening-operand-outlives-product | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
 runtime/windows-events-child-wait | windows-x86-64, windows-arm64

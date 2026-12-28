@@ -70621,6 +70621,38 @@ file negative/for-source-held-in-outer-loop/main.ldn tokens 254
   1298 1299 )
   1300 1303 end
   1304 1308 main
+file negative/for-source-noreturn-call/program.ldn tokens 31
+  0 6 public
+  7 11 main
+  11 12 :
+  13 14 (
+  14 15 )
+  16 18 ->
+  19 20 (
+  20 24 code
+  24 25 :
+  26 29 i32
+  29 30 )
+  31 32 =
+  37 40 for
+  41 42 x
+  43 45 in
+  46 54 compiler
+  54 55 .
+  55 66 unreachable
+  66 67 (
+  67 68 )
+  69 71 do
+  72 76 code
+  77 78 =
+  79 80 1
+  81 84 end
+  85 88 for
+  93 97 code
+  98 99 =
+  100 101 2
+  102 105 end
+  106 110 main
 file negative/for-source-not-traversable/program.ldn tokens 32
   0 6 public
   7 11 main
@@ -96780,6 +96812,32 @@ file negative/parameterized-conformance-entry-signature-mismatch/main.ldn tokens
   450 451 )
   452 455 end
   456 460 main
+file negative/parameterized-conformance-unknown-head/program.ldn tokens 25
+  0 6 marker
+  6 7 :
+  8 12 type
+  13 14 =
+  15 22 concept
+  23 24 (
+  24 25 t
+  25 26 :
+  27 31 type
+  31 32 )
+  33 36 end
+  37 43 marker
+  44 45 (
+  45 46 t
+  46 47 :
+  48 52 type
+  52 53 )
+  54 58 nope
+  58 59 (
+  59 60 t
+  60 61 )
+  62 64 is
+  65 71 marker
+  72 73 (
+  73 74 )
 file negative/parameterized-packed-repeated-invalid/program.ldn tokens 47
   0 5 image
   5 6 :
