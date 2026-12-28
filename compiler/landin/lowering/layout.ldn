@@ -1,0 +1,451 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+--  Preserve the type question. A target lays out the fields in the
+--  recorded order. Only the array multiplicity is an integer constant.
+measure_type: (b: builder, key: usize, op: usize, id: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    fail unsupported when id == 0 or id >= lenof b.w.rows
+    r: checking.row = b.w.rows[id]
+    if r.kind == checking.fixed_array or r.kind == checking.slice or r.kind == checking.erased_type then
+        mut length: u64 = 2
+        if r.kind == checking.fixed_array then
+            if r.length == 0 and op == size + 1 then
+                value = try put(b, key, number, 16, 1, [])
+                return
+            end if
+            value = try measure_type(b, key, op, r.element)
+            length = r.length
+        else
+            value = try put(b, key, op, 16, 16, [])
+        end if
+        if op == size then
+            times: usize = try emit(b, site(b.w, key), number, 16, u128(length), 0, [])
+            if r.kind == checking.fixed_array then
+                value = try put(b, key, multiply, 16, 0, [times, value])
+            else
+                value = try put(b, key, multiply, 16, 0, [value, times])
+            end if
+        end if
+    else
+        mut held: usize = sh_carrier(r.kind)
+        if sh_wide(r.kind) then
+            if op == size then
+                value = try put(b, key, number, 16, 16, [])
+                return
+            end if
+            held = 9
+        end if
+        value = try sh_emit(b, key, op, 16, sh_root(0, 0), held, id, [])
+    end if
+end measure_type
+
+measurement: (b: builder, key: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    op: usize = size + w.store.items[key - 1].kind - syntax.k_size_of
+    mut root: usize = checking.child(w, key, 1)
+    if op <> 32 then
+        value = try measure_type(b, key, op, w.rows[root].identity)
+        return
+    end if
+    mut depth: usize = 0
+    while w.meanings[root - 1].bound == 0 do
+        fail unsupported when w.store.items[root - 1].kind <> syntax.k_member_selection
+        root = checking.child(w, root, 1)
+        inc depth
+    end while
+    id: usize = w.rows[checking.declared(w, w.meanings[root - 1].bound)].identity
+    mut shape: usize = id
+    mut p: sh_place = zeroed
+    while depth <> 0 do
+        mut node: usize = checking.child(w, key, 1)
+        mut i: usize = 1
+        while i < depth do
+            node = checking.child(w, node, 1)
+            inc i
+        end while
+        position: usize = try sh_position(b, shape, node)
+        p = try sh_child(b, p, position, true)
+        shape = try sh_field(b, shape, position)
+        dec depth
+    end while
+    value = try sh_emit(b, key, op, 16, p, checking.nominal, id, [])
+end measurement
+
+--  One entry per explicit leaf. A suffix pattern precedes its prefix
+--  so the storage cost never depends on a target-sized repeat count.
+image_fold: (b: builder, key: usize, id: usize) -> (v: checking.value) ! unsupported =
+    v = zeroed
+    if key <> 0 and b.w.store.items[key - 1].kind <> syntax.k_zeroed_literal then
+        kind: usize = b.w.rows[id].kind
+        k: usize = b.w.store.items[key - 1].kind
+        if (kind == 18 or kind == 19) and k == syntax.k_float_literal then
+            v.kind = kind
+            v.magnitude = checking.literal_bits(b.w, key, kind)
+        elsif kind == checking.pointer and k == syntax.k_pointer_conversion then
+            v = checking.image_value(b.w, checking.child(b.w, key, 1), 16)
+        elsif kind == checking.atoms and b.w.meanings[key - 1].bound <> 0 then
+            v.kind = kind
+            v.magnitude = u128(b.w.meanings[key - 1].bound)
+        else
+            v = checking.image_value(b.w, key, kind)
+        end if
+        fail unsupported when v.kind == 0
+    end if
+end image_fold
+
+image_append: (b: builder, v: checking.value) -> none ! syntax.no_room =
+    n: usize = b.code.used[image_end]
+    fail syntax.no_room when n >= lenof b.code.images
+    b.code.images[n] = v
+    b.code.used[image_end] = n + 1
+end image_append
+
+image_leaf: (b: builder, key: usize, id: usize) -> none ! syntax.no_room | unsupported =
+    fold: checking.value = try image_fold(b, key, id)
+    if sh_wide(b.w.rows[id].kind) then
+        mut bits: u128 = fold.magnitude
+        if fold.negative <> 0 then
+            bits = 340282366920938463463374607431768211455 - (bits - 1)
+        end if
+        mut limb: checking.value = zeroed
+        limb.kind = 9
+        limb.magnitude = bits & 18446744073709551615
+        try image_append(b, limb)
+        limb.magnitude = bits >> 64
+        try image_append(b, limb)
+    else
+        try image_append(b, fold)
+    end if
+end image_leaf
+
+image_member: (w: checking.table, source: usize, name: usize) -> (part: usize) =
+    n: syntax.node = checking.node(w, source)
+    mut i: usize = 2
+    part = 0
+    if n.kind == syntax.k_struct_literal then
+        i = 3
+        part = checking.child(w, source, 1)
+    end if
+    while i <= n.slots do
+        label: usize = checking.child(w, source, i)
+        if w.store.items[label - 1].name == name then
+            part = checking.child(w, label, 1)
+            return
+        end if
+        inc i
+    end while
+end image_member
+
+--  Top-level scalar fields live in the flat prefix. Descendants
+--  carry their own fold. Offsets count siblings and never target bytes.
+public image_part: type = struct
+    form: usize
+    offset: usize
+    count: usize
+    negative: usize
+    magnitude: u128
+    target: usize
+    view: usize
+    first: u128
+end image_part
+
+image_next: usize = 18
+
+image_reserve: (b: builder, count: usize) -> (first: usize) ! syntax.no_room =
+    first = b.code.used[image_next]
+    fail syntax.no_room when count > lenof b.code.descriptors - first
+    b.code.used[image_next] = first + count
+end image_reserve
+
+image_fields: (b: builder, source: usize, shape: usize, body: usize, first: usize, roots: usize, elements: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    mut j: usize = 1
+    while j <= w.store.items[body - 1].slots do
+        member: usize = checking.child(w, body, j)
+        name: usize = w.store.items[member - 1].name
+        mut field: usize = w.rows[member].identity
+        if shape <> 0 then
+            field = try sh_field(b, shape, j)
+        end if
+        part: usize = image_member(w, source, name)
+        try image_descriptor(b, part, field, first + j - 1, roots, elements)
+        inc j
+    end while
+end image_fields
+
+image_composite: (w: checking.table, id: usize) -> (yes: bool) =
+    kind: usize = w.rows[id].kind
+    yes = kind == checking.fixed_array or kind == checking.variant_kind or kind == checking.nominal or kind == checking.callable or kind == checking.atoms or kind == checking.slice or sh_wide(kind)
+end image_composite
+
+--  A sequence uses one descriptor per written prefix element and
+--  one for the repeated suffix, with no expansion by target length.
+image_array: (b: builder, source: usize, shape: usize, roots: usize, elements: usize) -> (desc: image_part) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    n: syntax.node = checking.node(w, source)
+    child: usize = try sh_element(b, shape)
+    mut first: usize = 1
+    mut suffix: usize = 0
+    mut prefix: usize = n.slots
+    if n.kind == syntax.k_array_repetition then
+        suffix = checking.child(w, source, 2)
+        prefix = 0
+    elsif n.kind == syntax.k_mixed_array_repetition then
+        suffix = checking.child(w, source, 1)
+        first = 2
+        dec prefix
+    else
+        fail unsupported when n.kind <> syntax.k_array_literal
+    end if
+    desc = zeroed
+    desc.count = prefix
+    if image_composite(w, child) then
+        desc.form = 6
+        if suffix <> 0 then
+            fail unsupported when u64(prefix) > w.rows[shape].length
+            inc desc.count
+            desc.magnitude = u128(w.rows[shape].length - u64(prefix))
+        elsif prefix <> 0 then
+            desc.magnitude = 1
+        end if
+        at: usize = try image_reserve(b, desc.count)
+        desc.offset = at - roots
+        mut i: usize = 0
+        while i < prefix do
+            try image_descriptor(b, checking.child(w, source, first + i), child, at + i, roots, elements)
+            inc i
+        end while
+        if suffix <> 0 then
+            try image_descriptor(b, suffix, child, at + prefix, roots, elements)
+        end if
+    else
+        desc.offset = b.code.used[image_end] - elements
+        if n.kind <> syntax.k_array_repetition then
+            desc.form = 1
+        end if
+        if suffix <> 0 then
+            mut fold: checking.value = zeroed
+            if w.store.items[suffix - 1].kind <> syntax.k_zeroed_literal then
+                fold = checking.image_value(w, suffix, w.rows[child].kind)
+                fail unsupported when fold.kind == 0
+            end if
+            if n.kind == syntax.k_mixed_array_repetition then
+                desc.form = 3
+            elsif fold.magnitude <> 0 then
+                desc.form = 2
+            end if
+            desc.negative = fold.negative
+            desc.magnitude = fold.magnitude
+        end if
+        mut i: usize = 0
+        while i < prefix do
+            try image_leaf(b, checking.child(w, source, first + i), child)
+            inc i
+        end while
+    end if
+end image_array
+
+--  A static slice refers to storage by definition number. Preserve
+--  the lower bound separately from the length, in target elements.
+image_slice: (b: builder, part: usize) -> (desc: image_part) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    k: usize = w.store.items[part - 1].kind
+    desc = zeroed
+    return when k == syntax.k_empty_slice_literal
+    desc.view = 1
+    if k == syntax.k_inclusive_slice or k == syntax.k_half_open_slice then
+        base: usize = checking.child(w, part, 1)
+        decl: usize = w.meanings[base - 1].bound
+        fail unsupported when decl == 0
+        desc.target = b.code.symbols[decl - 1]
+        low: checking.value = checking.image_value(w, checking.child(w, part, 2), 16)
+        high: checking.value = checking.image_value(w, checking.child(w, part, 3), 16)
+        fail unsupported when low.kind == 0 or high.kind == 0 or low.magnitude > high.magnitude
+        desc.first = low.magnitude
+        desc.magnitude = high.magnitude - low.magnitude + u128(syntax.k_half_open_slice - k)
+    else
+        desc.target = try text_pool(w, b.code, part, false)
+        desc.magnitude = u128(b.code.items[desc.target - 1].image_count - 1)
+    end if
+end image_slice
+
+image_descriptor: (b: builder, input: usize, field: usize, position: usize, roots: usize, elements: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    kind: usize = w.rows[field].kind
+    mut part: usize = input
+    if kind == checking.fixed_array or kind == checking.nominal or kind == checking.slice then
+        part = try image_source(w, input, 0)
+    end if
+    mut desc: image_part = zeroed
+    desc.offset = b.code.used[image_end] - elements
+    if part <> 0 and w.store.items[part - 1].kind <> syntax.k_zeroed_literal then
+        if sh_wide(kind) then
+            desc.form = 1
+            desc.count = 2
+            try image_leaf(b, part, field)
+        elsif kind == checking.slice then
+            desc = try image_slice(b, part)
+            desc.offset = b.code.used[image_end] - elements
+        elsif kind == checking.pointer and w.rows[field].view == 3 then
+            desc.target = try text_pool(w, b.code, try image_source(w, part, 0), false)
+        elsif kind == checking.pointer and w.rows[field].empty <> 0 and w.meanings[part - 1].bound == w.rows[field].empty then
+            desc.magnitude = 0
+        elsif kind == checking.callable then
+            desc.target = try image_routine(b, part)
+        elsif kind == checking.variant_kind or kind == checking.nominal then
+            mut inner: usize = field
+            mut child: usize = 0
+            if kind == checking.variant_kind then
+                mut head: usize = part
+                if not sh_named(w, part) then
+                    head = checking.child(w, part, 1)
+                end if
+                which: usize = checking.variant_case(w, field, head)
+                fail unsupported when which == 0
+                desc.form = 4
+                desc.magnitude = u128(which)
+                child = checking.child(w, field, which)
+                inner = 0
+            else
+                desc.form = 5
+                child = try sh_element(b, field)
+                fail unsupported when not sh_constructor(w, part)
+            end if
+            desc.count = w.store.items[child - 1].slots
+            at: usize = try image_reserve(b, desc.count)
+            desc.offset = at - roots
+            if w.store.items[child - 1].kind == syntax.k_distinct_body then
+                try image_descriptor(b, checking.child(w, part, 2), try sh_field(b, field, 1), at, roots, elements)
+            else
+                try image_fields(b, part, inner, child, at, roots, elements)
+            end if
+        elsif kind == checking.fixed_array then
+            desc = try image_array(b, part, field, roots, elements)
+        else
+            fold: checking.value = try image_fold(b, part, field)
+            if position < roots then
+                b.code.images[elements - (roots - position)] = fold
+            else
+                desc.negative = fold.negative
+                desc.magnitude = fold.magnitude
+            end if
+        end if
+    end if
+    b.code.descriptors[position] = desc
+end image_descriptor
+
+--  Resolve immutable initial values even for mutable module places.
+--  Each destination owns its own copy of the selected image.
+image_source: (w: checking.table, key: usize, depth: usize) -> (source: usize) ! unsupported =
+    source = key
+    return when key == 0
+    fail unsupported when depth > lenof w.store.items
+    return when checking.float_special(w, key) <> 0
+    if w.rows[key].distinct_cast <> 0 and w.rows[key].distinct_cast <> w.rows[key].typed then
+        wrapped: usize = try image_source(w, checking.child(w, key, 2), depth + 1)
+        fail unsupported when wrapped == 0 or w.rows[wrapped].distinct_cast == 0
+        source = try image_source(w, checking.child(w, wrapped, 2), depth + 1)
+    elsif sh_named(w, key) then
+        decl: usize = w.meanings[key - 1].bound
+        fail unsupported when decl == 0
+        return when w.declarations[decl - 1].sort == 1
+        fail unsupported when w.declarations[decl - 1].sort <> 4
+        init: usize = checking.child(w, checking.declared(w, decl), 2)
+        source = try image_source(w, init, depth + 1)
+    elsif w.store.items[key - 1].kind == syntax.k_member_selection then
+        holder: usize = try image_source(w, checking.child(w, key, 1), depth + 1)
+        source = 0
+        return when holder == 0 or w.store.items[holder - 1].kind == syntax.k_zeroed_literal
+        fail unsupported when not sh_constructor(w, holder)
+        part: usize = image_member(w, holder, w.store.items[key - 1].name)
+        source = try image_source(w, part, depth + 1)
+    end if
+end image_source
+
+image_selected: (w: checking.table, init: usize) -> (yes: bool) =
+    mut key: usize = init
+    mut depth: usize = 0
+    yes = false
+    while key <> 0 and sh_named(w, key) do
+        decl: usize = w.meanings[key - 1].bound
+        return when decl == 0 or depth >= lenof w.declarations
+        key = checking.child(w, checking.declared(w, decl), 2)
+        inc depth
+    end while
+    yes = key <> 0 and w.store.items[key - 1].kind == syntax.k_member_selection
+end image_selected
+
+static_image: (b: builder, init: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    return when init == 0
+    source: usize = try image_source(w, init, 0)
+    return when source == 0
+    n: syntax.node = checking.node(w, source)
+    return when n.kind == syntax.k_zeroed_literal or n.kind == syntax.k_uninit_literal
+    mut row: item = b.code.items[b.id - 1]
+    row.image = b.code.used[image_end]
+    id: usize = row.shape
+    if w.rows[id].kind == checking.slice then
+        window: image_part = try image_slice(b, source)
+        row.view_present = 1
+        row.text_target = window.target
+        row.view_start = window.first
+        row.view_count = window.magnitude
+        b.code.items[b.id - 1] = row
+        return
+    end if
+    if sh_wide(w.rows[id].kind) then
+        try image_leaf(b, source, id)
+        row.image_count = 2
+        b.code.items[b.id - 1] = row
+        return
+    end if
+    body: usize = try sh_element(b, id)
+    row.descriptors = b.code.used[image_next]
+    if checking.distinct_part(w, id) <> 0 then
+        fail unsupported when w.rows[source].distinct_cast <> id
+        index: usize = try image_reserve(b, 1)
+        try image_leaf(b, 0, id)
+        try image_descriptor(b, checking.child(w, source, 2), try sh_field(b, id, 1), index, index + 1, row.image + 1)
+    elsif row.kind == checking.fixed_array and image_composite(w, body) then
+        first: usize = try image_reserve(b, 1)
+        try image_descriptor(b, source, id, first, first + 1, row.image)
+    elsif row.kind == checking.fixed_array and image_selected(w, init) then
+        desc: image_part = try image_array(b, source, id, 0, row.image)
+        return when desc.form == 0
+        first: usize = try image_reserve(b, 1)
+        b.code.descriptors[first] = desc
+    elsif row.kind == checking.fixed_array then
+        mut i: usize = 1
+        if n.kind == syntax.k_array_repetition then
+            --  A repeated zero needs no cell, even transiently. A
+            --  retry with the final image length must fit exactly.
+            fold: checking.value = try image_fold(b, checking.child(w, source, 2), body)
+            return when fold.magnitude == 0
+            try image_append(b, fold)
+            row.repeated = 1
+            i = 3
+        elsif n.kind == syntax.k_mixed_array_repetition then
+            row.repeated = 1
+        else
+            fail unsupported when n.kind <> syntax.k_array_literal
+        end if
+        while i <= n.slots do
+            try image_leaf(b, checking.child(w, source, i), body)
+            inc i
+        end while
+    else
+        fail unsupported when not sh_constructor(w, source)
+        count: usize = w.store.items[body - 1].slots
+        first: usize = try image_reserve(b, count)
+        mut j: usize = 0
+        while j < count do
+            try image_leaf(b, 0, id)
+            inc j
+        end while
+        try image_fields(b, source, id, body, first, first + count, b.code.used[image_end])
+    end if
+    row.descriptor_count = b.code.used[image_next] - row.descriptors
+    row.image_count = b.code.used[image_end] - row.image
+    b.code.items[b.id - 1] = row
+end static_image

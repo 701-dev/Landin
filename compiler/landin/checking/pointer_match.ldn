@@ -1,0 +1,62 @@
+import compiler/landin/syntax
+
+--  A pointer union has exactly two cases. Use a bit for each one
+--  so the same coverage check handles either order and shared arms.
+pointer_arms: (w: table, key: usize, subject: usize, selector: usize) -> none ! syntax.no_room | unsupported =
+    mut seen: usize = 0
+    total: usize = w.store.items[key - 1].slots
+    mut i: usize = 2
+    while i <= total do
+        arm: usize = child(w, key, i)
+        last: usize = w.store.items[arm - 1].slots
+        mut j: usize = 1
+        while j <= last do
+            label: usize = child(w, arm, j)
+            n: syntax.node = node(w, label)
+            mut mask: usize = 1
+            if n.kind == syntax.k_pointer_case then
+                mask = 2
+            elsif n.name == 0 then
+                fail unsupported when j <> 1 or last <> 2 or i <> total or seen == 3
+                seen = 3
+                break
+            else
+                fail unsupported when w.meanings[label - 1].bound <> w.rows[selector].empty
+            end if
+            fail unsupported when (seen & mask) <> 0
+            seen = seen | mask
+            if j == 1 then
+                j = 3
+            else
+                inc j
+            end if
+            if j <= last then
+                binder: usize = child(w, arm, j)
+                b: syntax.node = node(w, binder)
+                if b.kind == syntax.k_match_binding then
+                    fail unsupported when j <> 3 or last <> 3 or mask <> 2 or b.convention == 1
+                    mut narrowed: row = w.rows[binder]
+                    narrowed.kind = pointer
+                    narrowed.element = w.rows[selector].element
+                    narrowed.writable = w.rows[selector].writable
+                    narrowed.view = w.rows[selector].view
+                    narrowed.size = u64(w.target.bits / 8)
+                    narrowed.alignment = narrowed.size
+                    narrowed.identity = binder
+                    narrowed.typed = binder
+                    if b.convention == 2 then
+                        if not sink_path(w, subject) then
+                            try report(w, 337, binder, subject, false, false)
+                        else
+                            narrowed.sink_subject = subject
+                        end if
+                    end if
+                    w.rows[binder] = narrowed
+                    break
+                end if
+            end if
+        end while
+        inc i
+    end while
+    fail unsupported when seen <> 3
+end pointer_arms

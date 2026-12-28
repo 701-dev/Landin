@@ -264,7 +264,17 @@ def translate(root, arch):
                     blocks.append('if')
                 elif s == 'end' and blocks[-1] == 'handler':
                     blocks.pop()
+                elif s.startswith('defer ') and len(blocks) == 1:
+                    # A single routine-level cleanup. Evaluate its arguments
+                    # at exit, including a failure from the protected body.
+                    cleanup = expression(s[6:])
+                    emit('try:')
+                    blocks.append(None)
                 elif s.startswith('end '):
+                    if blocks[-1] is None and len(blocks) == 2:
+                        blocks.pop()
+                        emit('finally:')
+                        emit('    ' + cleanup)
                     if blocks.pop() != s[4:]:
                         raise ValueError('mismatched end')
                     if s[4:] in structs:

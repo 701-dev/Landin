@@ -1,0 +1,85 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+--  Both operands run in source order. The empty case is represented
+--  by a zero address, independent of the atom's declaration number.
+pointer_test: (b: builder, key: usize, left: usize, right: usize, scope: usize, op: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    value = 0
+    a: usize = try expression(b, left, scope)
+    return when current(b) == 0
+    first: usize = try save(b, key, sh_carrier(type_at(b.w, left)), a)
+    c: usize = try expression(b, right, scope)
+    return when current(b) == 0
+    second: usize = try save(b, key, sh_carrier(type_at(b.w, right)), c)
+    mut carrier: usize = first
+    if type_at(b.w, right) == checking.pointer then
+        carrier = second
+    end if
+    address: usize = try reload(b, key, carrier)
+    zero: usize = try put(b, key, number, 16, 0, [])
+    value = try put(b, key, op, 20, 0, [address, zero])
+end pointer_test
+
+pointer_match: (b: builder, key: usize, scope: usize, destination: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    subject: usize = checking.child(w, key, 1)
+    shape: usize = try sh_id(b, subject)
+    fail unsupported when w.rows[shape].empty == 0
+    saved: usize = try sh_slot(b, key, 0, shape, false)
+    actual: usize = try expression(b, subject, scope)
+    return when current(b) == 0
+    _ = try put(b, key, store, no_type, saved, [actual])
+    total: usize = w.store.items[key - 1].slots
+    mut join: usize = 0
+    mut i: usize = 2
+    while i <= total do
+        arm: usize = checking.child(w, key, i)
+        label: usize = checking.child(w, arm, 1)
+        body: usize = checking.child(w, arm, 2)
+        taken: usize = try fresh(b, body, w.meanings[body - 1].opened)
+        present: bool = w.store.items[label - 1].kind == syntax.k_pointer_case
+        mut next: usize = 0
+        --  The first label tests the pointer. The final label is
+        --  unconditional even when both branches reach the same arm.
+        shared: bool = w.store.items[arm - 1].slots == 3 and w.store.items[checking.child(w, arm, 3) - 1].kind <> syntax.k_match_binding
+        if i == total and not shared then
+            _ = try put(b, key, jump, no_type, taken, [])
+        else
+            next = try fresh(b, key, scope)
+            got: usize = try reload(b, key, saved)
+            zero: usize = try put(b, key, number, 16, 0, [])
+            mut op: usize = equal
+            if present then
+                inc op
+            end if
+            test: usize = try put(b, key, op, 20, 0, [got, zero])
+            try choose(b, key, test, taken, next)
+        end if
+        if shared then
+            open(b, next)
+            _ = try put(b, key, jump, no_type, taken, [])
+            next = 0
+        end if
+        open(b, taken)
+        if present and w.store.items[arm - 1].slots == 3 then
+            binder: usize = checking.child(w, arm, 3)
+            if w.store.items[binder - 1].kind == syntax.k_match_binding then
+                try bind_pointer(b, key, binder, saved)
+            end if
+        end if
+        try statements(b, body, destination)
+        join = try merge(b, key, scope, join)
+        open(b, next)
+        inc i
+    end while
+    open(b, join)
+end pointer_match
+
+bind_pointer: (b: builder, key: usize, binder: usize, saved: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    decl: usize = w.meanings[binder - 1].declared
+    fail unsupported when decl == 0
+    local: usize = try sh_slot(b, binder, decl, w.rows[binder].identity, false)
+    pointer: usize = try reload(b, key, saved)
+    _ = try put(b, key, store, no_type, local, [pointer])
+end bind_pointer

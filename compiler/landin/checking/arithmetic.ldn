@@ -7,7 +7,7 @@ truth: usize = 1
 widest: u128 = 340282366920938463463374607431768211455
 narrow: u128 = 18446744073709551615
 
-value: type = struct
+public value: type = struct
     kind: usize
     magnitude: u128
     negative: usize

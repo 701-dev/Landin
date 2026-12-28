@@ -1,0 +1,890 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+--  work[0] is the module view. A signature-only work record is
+--  useful for checking effects but never owns an executable item.
+inst_active: usize = 20
+
+public witness: type = struct
+    kept: usize
+    built: usize
+    wanted: usize
+    erased: usize
+    plain_id: usize
+    pair_id: usize
+    converted: usize
+end witness
+
+inst_template: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = false
+    mut i: usize = 4
+    while i <= w.store.items[key - 1].slots do
+        if w.store.items[checking.child(w, key, i) - 1].kind <> syntax.k_parameter then
+            yes = true
+            return
+        end if
+        inc i
+    end while
+end inst_template
+
+inst_job: (w: checking.table, key: usize) -> (job: usize) =
+    job = 1
+    while job <= w.count[checking.jobs] do
+        return when w.work[job].routine == key and w.work[job].arity == 0
+        inc job
+    end while
+    job = 0
+end inst_job
+
+inst_swap: (w: checking.table, job: usize) -> none =
+    task: checking.instance = w.work[job]
+    return when task.arity == 0
+    mut i: usize = task.first
+    while i <= task.routine do
+        pos: usize = task.saved + i - task.first
+        old: checking.row = w.rows[i]
+        w.rows[i] = w.rows[pos]
+        w.rows[pos] = old
+        inc i
+    end while
+end inst_swap
+
+--  Validate before moving anything. The outer build always restores
+--  the view, even when a nested operation failed for lack of space.
+inst_begin: (w: checking.table, t: table, job: usize) -> none ! unsupported =
+    fail unsupported when t.used[inst_active] <> 0 or job > w.count[checking.jobs]
+    task: checking.instance = w.work[job]
+    if task.arity <> 0 then
+        fail unsupported when task.done == 0 or task.saved == 0 or task.first == 0 or task.first > task.routine
+        fail unsupported when task.routine >= lenof w.rows or task.saved >= lenof w.rows or task.routine - task.first >= lenof w.rows - task.saved
+        fail unsupported when task.saved <= task.routine
+        inst_swap(w, job)
+        t.used[inst_active] = job
+    end if
+end inst_begin
+
+public inst_end: (w: checking.table, t: table) -> none =
+    if t.used[inst_active] <> 0 then
+        inst_swap(w, t.used[inst_active])
+        t.used[inst_active] = 0
+    end if
+end inst_end
+
+inst_edge: (w: checking.table, job: usize, key: usize) -> (s: checking.selection) =
+    mut i: usize = 1
+    while i <= w.count[checking.calls] do
+        s = w.selections[i]
+        return when s.caller == job and s.site == key
+        inc i
+    end while
+    s = zeroed
+end inst_edge
+
+inst_target: (t: table, job: usize) -> (id: usize) ! unsupported =
+    fail unsupported when job == 0
+    id = 1
+    while id <= t.used[entries] do
+        row: item = t.items[id - 1]
+        return when row.job == job and row.bound_to == 0 and row.via == 0
+        inc id
+    end while
+    fail unsupported
+end inst_target
+
+inst_fixed: (b: builder, key: usize, formal: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    task: checking.instance = w.work[b.code.items[b.id - 1].job]
+    mut i: usize = 0
+    while i < task.arity do
+        c: checking.cell = w.cells[task.actuals + i]
+        if c.formal == formal and c.id == 0 then
+            value = try emit(b, site(w, key), number, type_at(w, key), u128(c.amount), 0, [])
+            return
+        end if
+        inc i
+    end while
+    fail unsupported
+end inst_fixed
+
+inst_need: (w: checking.table, job: usize, pos: usize) -> (yes: bool) =
+    yes = false
+    mut i: usize = 1
+    while i <= w.count[checking.calls] do
+        s: checking.selection = w.selections[i]
+        if s.caller == job and s.position == pos and s.dynamic == 0 and s.entry <> 0 then
+            yes = true
+            return
+        end if
+        inc i
+    end while
+end inst_need
+
+--  Count in the original closure order, including pos if selected.
+inst_rank: (w: checking.table, job: usize, pos: usize) -> (n: usize) =
+    n = 0
+    mut i: usize = 1
+    while i <= pos do
+        if inst_need(w, job, i) then
+            inc n
+        end if
+        inc i
+    end while
+end inst_rank
+
+inst_hidden: (w: checking.table, job: usize) -> (n: usize) =
+    n = inst_rank(w, job, w.work[job].hidden)
+end inst_hidden
+
+inst_stored: (kind: usize) -> (yes: bool) =
+    yes = kind == checking.nominal or kind == checking.fixed_array
+end inst_stored
+
+inst_parameters: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
+    row: item = b.code.items[b.id - 1]
+    return when row.bound_to <> 0
+    task: checking.instance = b.w.work[row.job]
+    mut i: usize = 1
+    while i <= task.hidden do
+        if inst_need(b.w, row.job, i) then
+            source: usize = b.w.cells[task.evidence + i - 1].id
+            fail unsupported when b.code.witnesses[source].plain_id == 0
+            _ = try allocate(b, key, 0, 16)
+        end if
+        inc i
+    end while
+end inst_parameters
+
+inst_arguments: (b: builder, key: usize, job: usize, args: []mut usize, start: usize) -> (past: usize) ! syntax.no_room | unsupported =
+    task: checking.instance = b.w.work[job]
+    past = start
+    mut i: usize = 1
+    while i <= task.hidden do
+        if inst_need(b.w, job, i) then
+            source: usize = b.w.cells[task.evidence + i - 1].id
+            id: usize = b.code.witnesses[source].plain_id
+            fail unsupported when id == 0
+            fail syntax.no_room when past >= lenof args
+            args[past] = try put(b, key, 62, 16, id, [])
+            inc past
+        end if
+        inc i
+    end while
+end inst_arguments
+
+--  A through cell points at the same ordinal in the field's table.
+--  Mark before following chains or entering a recursive generic body.
+inst_mark: (w: checking.table, t: table, source: usize, which: usize, erased: bool) -> none ! unsupported =
+    fail unsupported when source == 0 or source > w.count[checking.tables]
+    c: checking.conformance = w.evidence[source]
+    fail unsupported when c.origin == 2 or which > c.entries
+    mut mark: witness = t.witnesses[source]
+    mark.kept = 1
+    if erased then
+        return when mark.erased <> 0
+        mark.erased = 1
+    end if
+    t.witnesses[source] = mark
+    mut j: usize = 1
+    while j <= c.entries do
+        pos: usize = c.providers + j - 1
+        if (which == 0 or which == j) and t.providers[pos] == 0 then
+            t.providers[pos] = 1
+            p: checking.cell = w.cells[pos]
+            if p.site <> 0 then
+                try inst_mark(w, t, p.formal, j, false)
+            elsif p.target <> 0 and t.live_jobs[p.target] == 0 then
+                t.live_jobs[p.target] = 1
+            elsif p.id <> 0 and p.target == 0 then
+                job: usize = inst_job(w, checking.declared(w, p.id))
+                if job <> 0 and t.live_jobs[job] == 0 then
+                    t.live_jobs[job] = 1
+                end if
+            end if
+        end if
+        inc j
+    end while
+    return when not erased or c.concept_id == 0
+    body: usize = checking.child(w, checking.declared(w, c.concept_id), 1)
+    j = 1
+    while j <= w.store.items[body - 1].slots do
+        mut part: usize = checking.child(w, body, j)
+        if w.store.items[part - 1].kind == syntax.k_type_formal then
+            part = checking.child(w, part, 1)
+        end if
+        --  Compiler constraints have no concept declaration or erased parent.
+        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference and w.meanings[part - 1].bound <> 0 then
+            parent: usize = checking.find_table(w, w.meanings[part - 1].bound, c.represented)
+            try inst_mark(w, t, parent, 0, true)
+        end if
+        inc j
+    end while
+end inst_mark
+
+inst_wanted: (w: checking.table, t: table, source: usize) -> (chosen: usize) =
+    chosen = source
+    return when t.witnesses[source].built <> 0
+    mut i: usize = 1
+    while i <= w.count[checking.tables] do
+        if t.witnesses[i].built <> 0 and w.evidence[i].concept_id == w.evidence[source].concept_id then
+            chosen = i
+            return
+        end if
+        inc i
+    end while
+end inst_wanted
+
+inst_walk: (w: checking.table, t: table, job: usize) -> none ! unsupported =
+    task: checking.instance = w.work[job]
+    mut i: usize = 0
+    while i < task.hidden do
+        source: usize = w.cells[task.evidence + i].id
+        if w.evidence[source].origin <> 2 then
+            mut mark: witness = t.witnesses[source]
+            mark.kept = 1
+            t.witnesses[source] = mark
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= w.count[checking.calls] do
+        s: checking.selection = w.selections[i]
+        if s.caller == job then
+            if s.target <> 0 and w.work[s.target].arity <> 0 and t.live_jobs[s.target] == 0 then
+                t.live_jobs[s.target] = 1
+            end if
+            if s.evidence <> 0 then
+                mut mark: witness = t.witnesses[s.evidence]
+                if s.dynamic <> 0 then
+                    mark.wanted = 1
+                    t.witnesses[s.evidence] = mark
+                elsif w.store.items[s.site - 1].kind == syntax.k_any_construction then
+                    mark.built = 1
+                    t.witnesses[s.evidence] = mark
+                    try inst_mark(w, t, s.evidence, 0, true)
+                else
+                    try inst_mark(w, t, s.evidence, s.entry, false)
+                end if
+            end if
+        end if
+        inc i
+    end while
+end inst_walk
+
+inst_prepare: (w: checking.table, t: table, rooted: bool) -> none ! syntax.no_room | unsupported =
+    fail syntax.no_room when lenof t.witnesses <= w.count[checking.tables] or lenof t.live_jobs <= w.count[checking.jobs] or lenof t.providers < lenof w.cells
+    blank: witness = zeroed
+    mut i: usize = 0
+    while i <= w.count[checking.tables] do
+        t.witnesses[i] = blank
+        c: checking.conformance = w.evidence[i]
+        mut j: usize = 0
+        while j < c.entries do
+            t.providers[c.providers + j] = 0
+            inc j
+        end while
+        inc i
+    end while
+    i = 1
+    while i <= w.count[checking.jobs] do
+        t.live_jobs[i] = 0
+        task: checking.instance = w.work[i]
+        if task.routine <> 0 and w.store.items[task.routine - 1].kind == syntax.k_function_declaration then
+            if not rooted or (task.arity == 0 and w.rows[task.routine].reached <> 0) then
+                t.live_jobs[i] = 1
+            end if
+        end if
+        inc i
+    end while
+    if not rooted then
+        i = 1
+        while i <= w.count[checking.tables] do
+            if w.evidence[i].origin <> 2 then
+                try inst_mark(w, t, i, 0, false)
+            end if
+            inc i
+        end while
+    end if
+    try inst_walk(w, t, 0)
+    mut changed: bool = true
+    while changed do
+        changed = false
+        i = 1
+        while i <= w.count[checking.jobs] do
+            if t.live_jobs[i] == 1 then
+                t.live_jobs[i] = 2
+                try inst_walk(w, t, i)
+                changed = true
+            end if
+            inc i
+        end while
+        if not changed then
+            i = 1
+            while i <= w.count[checking.tables] do
+                mut mark: witness = t.witnesses[i]
+                if mark.wanted <> 0 and mark.built == 0 and inst_wanted(w, t, i) == i then
+                    mark.built = 1
+                    t.witnesses[i] = mark
+                    try inst_mark(w, t, i, 0, true)
+                    changed = true
+                end if
+                inc i
+            end while
+        end if
+    end while
+    try inst_parents(w, t)
+    mut count: usize = 0
+    i = 1
+    while i <= w.count[checking.tables] do
+        mut mark: witness = t.witnesses[i]
+        if mark.kept <> 0 then
+            inc count
+            mark.plain_id = count
+            if mark.built <> 0 then
+                inc count
+                mark.pair_id = count
+            end if
+            t.witnesses[i] = mark
+        end if
+        inc i
+    end while
+end inst_prepare
+
+--  Ordinary and instance items already exist. A through item owns
+--  the holder's signature and a bound provider hides its environment.
+inst_leaf: (w: checking.table, t: table, source: usize, which: usize) -> (target: usize) ! unsupported =
+    target = 0
+    mut at: usize = source
+    mut depth: usize = 0
+    while true do
+        fail unsupported when depth > w.count[checking.tables] or at == 0 or which == 0 or which > w.evidence[at].entries
+        p: checking.cell = w.cells[w.evidence[at].providers + which - 1]
+        if p.site == 0 then
+            if p.target <> 0 then
+                target = try inst_target(t, p.target)
+            else
+                fail unsupported when p.id == 0
+                target = t.symbols[p.id - 1]
+                fail unsupported when target == 0
+            end if
+            return
+        end if
+        at = p.formal
+        inc depth
+    end while
+end inst_leaf
+
+inst_provider: (w: checking.table, t: table, source: usize, which: usize) -> (target: usize) ! syntax.no_room | unsupported =
+    c: checking.conformance = w.evidence[source]
+    p: checking.cell = w.cells[c.providers + which - 1]
+    target = try inst_leaf(w, t, source, which)
+    mut row: item = t.items[target - 1]
+    n: usize = inst_hidden(w, row.job)
+    return when p.site == 0 and n == 0
+    if p.site == 0 then
+        mut i: usize = 1
+        while i <= t.used[entries] do
+            if t.items[i - 1].bound_to == target then
+                target = i
+                return
+            end if
+            inc i
+        end while
+        row.bound_to = target
+    else
+        at: origin = site(w, c.site)
+        row.source = at.source
+        row.first = at.first
+        row.limit = at.limit
+        row.via = source
+    end if
+    row.declaration = 0
+    row.foreign = 0
+    row.template = 0
+    row.hidden = 0
+    row.c_abi = 0
+    row.link_name = 0
+    row.exposed = 0
+    fail unsupported when n > row.parameters
+    row.parameters = row.parameters - n
+    if row.result <> 0 then
+        row.result = row.result - n
+    end if
+    target = t.used[entries] + 1
+    fail syntax.no_room when target > lenof t.items
+    t.items[target - 1] = row
+    t.used[entries] = target
+end inst_provider
+
+inst_tables: (w: checking.table, t: table) -> none ! syntax.no_room | unsupported =
+    mut i: usize = 1
+    while i <= w.count[checking.tables] do
+        c: checking.conformance = w.evidence[i]
+        mut j: usize = 0
+        while j < c.entries do
+            if t.providers[c.providers + j] <> 0 then
+                t.providers[c.providers + j] = try inst_provider(w, t, i, j + 1)
+            end if
+            inc j
+        end while
+        inc i
+    end while
+end inst_tables
+
+inst_direct: (w: checking.table, t: table, source: usize, which: usize) -> (target: usize) ! unsupported =
+    c: checking.conformance = w.evidence[source]
+    fail unsupported when which == 0 or which > c.entries
+    target = t.providers[c.providers + which - 1]
+    fail unsupported when target == 0
+end inst_direct
+
+--  Find the operation for named actuals by its checked unique name.
+--  The checker already flattened the ordinal for dispatch.
+inst_visit: (w: checking.table, t: table, index: usize, name: usize, depth: usize) -> (operation: usize) ! unsupported =
+    operation = 0
+    return when index == 0
+    fail unsupported when depth > lenof w.declarations
+    body: usize = checking.child(w, checking.declared(w, index), 1)
+    mut i: usize = 1
+    while i <= w.store.items[body - 1].slots do
+        part: usize = checking.child(w, body, i)
+        if w.store.items[part - 1].kind == syntax.k_concept_entry and w.store.items[part - 1].name == name then
+            operation = part
+            return
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= w.store.items[body - 1].slots do
+        mut part: usize = checking.child(w, body, i)
+        if w.store.items[part - 1].kind == syntax.k_type_formal then
+            part = checking.child(w, part, 1)
+        end if
+        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference and w.meanings[part - 1].bound <> 0 then
+            operation = try inst_visit(w, t, w.meanings[part - 1].bound, name, depth + 1)
+            return when operation <> 0
+        end if
+        inc i
+    end while
+end inst_visit
+
+inst_operation: (b: builder, s: checking.selection) -> (operation: usize) ! unsupported =
+    mut index: usize = s.dynamic
+    if index == 0 then
+        index = b.w.evidence[s.evidence].concept_id
+    end if
+    operation = try inst_visit(b.w, b.code, index, b.w.store.items[s.site - 1].name, 0)
+    fail unsupported when operation == 0
+end inst_operation
+
+inst_position: (w: checking.table, operation: usize, raw: usize, written: usize, offset: usize) -> (pos: usize) ! unsupported =
+    pos = written + offset
+    return when w.store.items[raw - 1].kind <> syntax.k_call_argument
+    label: usize = w.store.items[raw - 1].name
+    return when label == 0
+    pos = 1 + offset
+    while pos + 2 <= w.store.items[operation - 1].slots do
+        p: usize = checking.child(w, operation, pos + 2)
+        return when w.store.items[p - 1].name == label
+        inc pos
+    end while
+    fail unsupported
+end inst_position
+
+--  Static entries are indirect calls too. Evaluate the function at
+--  the member site, but save and restore it at the application site.
+inst_callee: (b: builder, key: usize, s: checking.selection) -> (saved: usize) ! syntax.no_room | unsupported =
+    fail unsupported when s.dynamic <> 0 or s.evidence == 0
+    saved = try allocate(b, key, 0, 16)
+    mut fn: usize = 0
+    if s.position == 0 then
+        target: usize = try inst_direct(b.w, b.code, s.evidence, s.entry)
+        fn = try put(b, s.site, 60, 16, target, [])
+    else
+        owner: item = b.code.items[b.id - 1]
+        fail unsupported when not inst_need(b.w, owner.job, s.position)
+        mut slot_id: usize = inst_rank(b.w, owner.job, s.position)
+        if inst_stored(owner.kind) then
+            inc slot_id
+        end if
+        carried: usize = try reload(b, s.site, slot_id)
+        id: usize = b.code.witnesses[s.evidence].plain_id
+        fail unsupported when id == 0
+        fn = try emit(b, site(b.w, s.site), 63, 16, u128(id), s.entry, [carried])
+    end if
+    _ = try put(b, key, store, no_type, saved, [fn])
+end inst_callee
+
+--  Receiver_saved is the pair copied before the written arguments.
+--  A forwarded entry instead reads the first argument at dispatch.
+inst_dispatch: (b: builder, key: usize, s: checking.selection, receiver_saved: usize, pointer_self: bool, args: []mut usize, first: usize) -> (fn: usize) ! syntax.no_room | unsupported =
+    fail unsupported when s.dynamic == 0 or s.evidence == 0 or first >= lenof args
+    source: usize = inst_wanted(b.w, b.code, s.evidence)
+    id: usize = b.code.witnesses[source].pair_id
+    fail unsupported when id == 0 or s.entry == 0
+    mut receiver: usize = args[first]
+    if s.erased == 0 then
+        fail unsupported when receiver_saved == 0
+        receiver = try inst_storage(b, key, 5, 16, 1, receiver_saved, 0, [])
+    elsif pointer_self then
+        receiver = try put(b, key, 12, 16, 0, [receiver])
+    end if
+    fn = try emit(b, site(b.w, key), 63, 16, u128(id), s.entry, [receiver])
+    args[first] = try put(b, key, 64, 16, 0, [fn])
+end inst_dispatch
+
+inst_pair: (b: builder, key: usize, dest: usize, data: usize, address: usize) -> none ! syntax.no_room | unsupported =
+    _ = try inst_storage(b, key, 19, no_type, 1, dest, 1, [data])
+    _ = try inst_storage(b, key, 19, no_type, 1, dest, 2, [address])
+end inst_pair
+
+inst_any: (b: builder, key: usize, scope: usize, dest: usize) -> none ! syntax.no_room | unsupported =
+    s: checking.selection = inst_edge(b.w, b.code.items[b.id - 1].job, key)
+    data: usize = try expression(b, checking.child(b.w, key, 1), scope)
+    return when current(b) == 0
+    id: usize = b.code.witnesses[s.evidence].pair_id
+    fail unsupported when id == 0
+    address: usize = try put(b, key, 62, 16, id, [])
+    try inst_pair(b, key, dest, data, address)
+end inst_any
+
+inst_parent: (b: builder, key: usize, temp: usize, dest: usize, id: usize, which: usize) -> none ! syntax.no_room | unsupported =
+    return when current(b) == 0
+    if id == 0 then
+        _ = try put(b, key, halt, no_type, 0, [])
+        return
+    end if
+    fail unsupported when which == 0
+    at: origin = site(b.w, key)
+    data: usize = try inst_storage(b, key, 18, 16, 1, temp, 1, [])
+    address: usize = try inst_storage(b, key, 18, 16, 1, temp, 2, [])
+    parent: usize = try emit(b, at, 65, 16, u128(id), which, [address])
+    try inst_pair(b, key, dest, data, parent)
+end inst_parent
+
+inst_storage: (b: builder, key: usize, op: usize, kind: usize, mode: usize, root: usize, field: usize, args: []usize) -> (value: usize) ! syntax.no_room | unsupported =
+    mut p: sh_place = sh_root(mode, root)
+    p.base = field
+    value = try sh_emit(b, key, op, kind, p, 0, 0, args)
+end inst_storage
+
+inst_kind: (w: checking.table, shape: usize) -> (kind: usize) =
+    kind = sh_carrier(w.rows[shape].kind)
+end inst_kind
+
+inst_slot: (b: builder, key: usize, shape: usize, address: bool) -> (id: usize) ! syntax.no_room | unsupported =
+    id = try sh_slot(b, key, 0, shape, address)
+end inst_slot
+
+inst_pass: (b: builder, key: usize, id: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    part: slot = b.code.slots[b.code.items[b.id - 1].slot_base + id - 1]
+    if part.address <> 0 then
+        value = try inst_storage(b, key, 6, 16, 2, id, 0, [])
+    elsif inst_stored(part.kind) then
+        value = try inst_storage(b, key, 5, 16, 1, id, 0, [])
+    else
+        value = try reload(b, key, id)
+    end if
+end inst_pass
+
+--  Both synthetic routines forward failure without recovery. Only
+--  the bound routine uses the template body and scope for its blocks.
+inst_tail: (b: builder, key: usize, body: usize, scope: usize, target: usize, args: []usize) -> none ! syntax.no_room | unsupported =
+    row: item = b.code.items[b.id - 1]
+    at: origin = site(b.w, key)
+    mut failure: usize = 0
+    if row.faults <> 0 then
+        failure = try allocate(b, key, 0, 8)
+    end if
+    mut kind: usize = row.kind
+    if inst_stored(kind) then
+        kind = 3
+    end if
+    made: usize = try emit(b, at, call, kind, u128(target), failure, args)
+    if row.result <> 0 and not inst_stored(row.kind) then
+        _ = try put(b, key, store, no_type, row.result, [made])
+    end if
+    if failure <> 0 then
+        error: usize = try reload(b, key, failure)
+        test: usize = try put(b, key, 59, 20, 0, [error])
+        failed: usize = try fresh(b, body, scope)
+        success: usize = try fresh(b, body, scope)
+        _ = try emit(b, at, branch, no_type, u128(failed), success, [test])
+        open(b, failed)
+        carried: usize = try reload(b, key, failure)
+        _ = try put(b, key, 79, no_type, 0, [carried])
+        open(b, success)
+    end if
+    if inst_stored(row.kind) then
+        _ = try put(b, key, leave, no_type, 0, [])
+    else
+        try finish(b, at)
+    end if
+end inst_tail
+
+--  Run after the ordinary parameter and result allocations, with
+--  the instance view active and no evidence slots in the wrapper.
+inst_bound: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
+    row: item = b.code.items[b.id - 1]
+    body: usize = checking.child(b.w, key, 3)
+    scope: usize = b.w.meanings[key - 1].opened
+    open(b, try fresh(b, body, scope))
+    mut args: [256]usize = zeroed
+    mut n: usize = 0
+    mut i: usize = 1
+    if inst_stored(row.kind) then
+        args[0] = try inst_storage(b, key, 5, 16, 1, row.result, 0, [])
+        inc n
+        inc i
+    end if
+    n = try inst_arguments(b, key, row.job, args[0..<256], n)
+    while i <= row.parameters do
+        fail syntax.no_room when n >= lenof args
+        args[n] = try inst_pass(b, key, i)
+        inc n
+        inc i
+    end while
+    try inst_tail(b, key, body, scope, row.bound_to, args[0..<n])
+end inst_bound
+
+inst_project: (b: builder, key: usize, id: usize, holder: usize, field: usize, shape: usize, pointer_self: bool) -> (value: usize) ! syntax.no_room | unsupported =
+    part: slot = b.code.slots[b.code.items[b.id - 1].slot_base + id - 1]
+    if pointer_self then
+        address: usize = try inst_slot(b, key, holder, true)
+        loaded: usize = try reload(b, key, id)
+        base: usize = try put(b, key, 12, 16, 0, [loaded])
+        _ = try put(b, key, store, no_type, address, [base])
+        value = try inst_storage(b, key, 6, 16, 2, address, field, [])
+    elsif part.address <> 0 then
+        value = try inst_storage(b, key, 6, 16, 2, id, field, [])
+    elsif inst_stored(inst_kind(b.w, shape)) then
+        value = try inst_storage(b, key, 5, 16, 1, id, field, [])
+    else
+        value = try inst_storage(b, key, 18, inst_kind(b.w, shape), 1, id, field, [])
+    end if
+end inst_project
+
+--  w.work[row.job] is the terminal provider. Its unprojected
+--  parameter descriptors are already substituted in the active view.
+inst_through: (b: builder) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    row: item = b.code.items[b.id - 1]
+    activate: bool = b.code.used[inst_active] == 0 and w.work[row.job].arity <> 0
+    if activate then
+        try inst_begin(w, b.code, row.job)
+    end if
+    c: checking.conformance = w.evidence[row.via]
+    key: usize = c.site
+    mut which: usize = 1
+    while which <= c.entries and b.code.providers[c.providers + which - 1] <> b.id do
+        inc which
+    end while
+    fail unsupported when which > c.entries
+    p: checking.cell = w.cells[c.providers + which - 1]
+    target: usize = try inst_direct(w, b.code, p.formal, which)
+    field: usize = usize(p.amount)
+    field_shape: usize = w.evidence[p.formal].represented
+    fail unsupported when field == 0 or w.rows[field_shape].kind == checking.erased_type
+    body: usize = checking.child(w, checking.declared(w, c.concept_id), 1)
+    formal: usize = w.meanings[w.cells[c.inputs].formal - 1].declared
+    mut operation: usize = 0
+    mut j: usize = 1
+    mut count: usize = 0
+    while j <= w.store.items[body - 1].slots do
+        part: usize = checking.child(w, body, j)
+        if w.store.items[part - 1].kind == syntax.k_concept_entry then
+            inc count
+            if count == which then
+                operation = part
+                break
+            end if
+        end if
+        inc j
+    end while
+    fail unsupported when operation == 0 or formal == 0 or row.job == 0
+    routine_key: usize = w.work[row.job].routine
+    mut args: [256]usize = zeroed
+    mut projection: [256]usize = zeroed
+    fail syntax.no_room when row.parameters > lenof args
+    mut offset: usize = 0
+    if inst_stored(row.kind) then
+        _ = try allocate(b, key, 0, 16)
+        offset = 1
+    end if
+    j = 4
+    mut i: usize = offset
+    while i < row.parameters do
+        param: usize = checking.child(w, operation, i - offset + 3)
+        written: usize = checking.child(w, param, 1)
+        mut base: usize = written
+        pointer_self: bool = w.store.items[written - 1].kind == syntax.k_pointer_type
+        if pointer_self then
+            base = checking.child(w, written, 1)
+        end if
+        while j <= w.store.items[routine_key - 1].slots and w.store.items[checking.child(w, routine_key, j) - 1].kind <> syntax.k_parameter do
+            inc j
+        end while
+        fail unsupported when j > w.store.items[routine_key - 1].slots
+        mut shape: usize = w.rows[checking.child(w, routine_key, j)].identity
+        if w.meanings[base - 1].bound == formal then
+            projection[i] = 1
+            if pointer_self then
+                projection[i] = 2
+            else
+                shape = c.represented
+            end if
+        end if
+        _ = try inst_slot(b, key, shape, w.store.items[param - 1].convention == 1)
+        inc i
+        inc j
+    end while
+    if row.result <> 0 then
+        fail unsupported when row.result <> row.parameters + 1
+        results: usize = checking.child(w, routine_key, 1)
+        if results <> 0 and w.store.items[results - 1].slots > 1 then
+            _ = try allocate(b, key, 0, checking.nominal)
+            at: usize = b.code.used[slots] - 1
+            mut bundle: slot = b.code.slots[at]
+            bundle.shape = results
+            b.code.slots[at] = bundle
+        elsif inst_stored(row.kind) then
+            _ = try inst_slot(b, key, row.shape, false)
+        else
+            _ = try allocate(b, key, 0, row.kind)
+        end if
+    end if
+    open(b, try fresh(b, key, 1))
+    i = offset
+    while i < row.parameters do
+        if projection[i] == 0 then
+            args[i] = try inst_pass(b, key, i + 1)
+        else
+            args[i] = try inst_project(b, key, i + 1, c.represented, field, field_shape, projection[i] == 2)
+        end if
+        inc i
+    end while
+    if offset <> 0 then
+        args[0] = try inst_storage(b, key, 5, 16, 1, row.result, 0, [])
+    end if
+    try inst_tail(b, key, key, 1, target, args[0..<i])
+    if activate then
+        inst_end(w, b.code)
+    end if
+end inst_through
+
+--  Read a view-local descriptor after restoring the checker. A
+--  nested reference needs the same translation at each lookup.
+public inst_view_key: (w: checking.table, t: table, job: usize, key: usize) -> (pos: usize) =
+    pos = key
+    task: checking.instance = w.work[job]
+    if task.arity <> 0 and t.used[inst_active] <> job and key >= task.first and key <= task.routine then
+        pos = task.saved + key - task.first
+    end if
+end inst_view_key
+
+--  Read a filled unit with the type bindings of its instantiation.
+public item_view: (w: checking.table, t: table, job: usize) -> (ok: usize) ! unsupported =
+    try inst_begin(w, t, job)
+    ok = 1
+end item_view
+
+--  Erased parent cells follow the first visit in the concept graph.
+--  A diamond has one cell for the common ancestor.
+ancestors: (w: checking.table, index: usize, names: []mut usize, start: usize) -> (count: usize) ! syntax.no_room | unsupported =
+    count = start
+    fail unsupported when index == 0 or index > lenof w.declarations
+    body: usize = checking.child(w, checking.declared(w, index), 1)
+    mut j: usize = 1
+    while j <= w.store.items[body - 1].slots do
+        mut part: usize = checking.child(w, body, j)
+        if w.store.items[part - 1].kind == syntax.k_type_formal then
+            part = checking.child(w, part, 1)
+        end if
+        --  Compiler constraints have no concept declaration or erased parent.
+        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference and w.meanings[part - 1].bound <> 0 then
+            parent: usize = w.meanings[part - 1].bound
+            mut i: usize = 0
+            while i < count and names[i] <> parent do
+                inc i
+            end while
+            if i == count then
+                fail syntax.no_room when count >= lenof names
+                names[count] = parent
+                count = try ancestors(w, parent, names, count + 1)
+            end if
+        end if
+        inc j
+    end while
+end ancestors
+
+inst_parents: (w: checking.table, t: table) -> none ! syntax.no_room | unsupported =
+    mut job: usize = 0
+    while job <= w.count[checking.jobs] do
+        if job == 0 or (w.work[job].arity <> 0 and t.live_jobs[job] <> 0) then
+            mut k: usize = 1
+            mut last: usize = checking.text_nodes(w)
+            if job <> 0 then
+                k = w.work[job].first
+                last = w.work[job].routine
+            end if
+            while k <= last do
+                r: checking.row = w.rows[inst_view_key(w, t, job, k)]
+                if r.reached <> 0 and r.parent_concept <> 0 then
+                    mut i: usize = 1
+                    while i <= w.count[checking.tables] do
+                        if w.evidence[i].concept_id == w.rows[r.typed].owner then
+                            mut mark: witness = t.witnesses[i]
+                            mark.converted = 1
+                            t.witnesses[i] = mark
+                        end if
+                        inc i
+                    end while
+                end if
+                inc k
+            end while
+        end if
+        inc job
+    end while
+    mut names: [256]usize = zeroed
+    mut i: usize = 1
+    while i <= w.count[checking.tables] do
+        if t.witnesses[i].converted <> 0 and t.witnesses[i].built <> 0 then
+            c: checking.conformance = w.evidence[i]
+            n: usize = try ancestors(w, c.concept_id, names[0..<256], 0)
+            mut j: usize = 0
+            while j < n do
+                parent: usize = checking.find_table(w, names[j], c.represented)
+                fail unsupported when parent == 0 or t.witnesses[parent].kept == 0
+                mut mark: witness = t.witnesses[parent]
+                mark.built = 1
+                t.witnesses[parent] = mark
+                inc j
+            end while
+        end if
+        inc i
+    end while
+end inst_parents
+
+parent_into: (b: builder, key: usize, scope: usize, dest: usize) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    r: checking.row = w.rows[key]
+    temp: sh_place = try sh_temp(b, key, r.typed)
+    try sh_unconverted(b, key, scope, r.typed, temp)
+    return when current(b) == 0
+    concept_id: usize = w.rows[r.typed].owner
+    mut names: [256]usize = zeroed
+    count: usize = try ancestors(w, concept_id, names[0..<256], 0)
+    mut i: usize = 0
+    while i < count and names[i] <> r.parent_concept do
+        inc i
+    end while
+    fail unsupported when i == count
+    mut j: usize = 1
+    mut id: usize = 0
+    while j <= w.count[checking.tables] and id == 0 do
+        if w.evidence[j].concept_id == concept_id then
+            id = b.code.witnesses[j].pair_id
+        end if
+        inc j
+    end while
+    try inst_parent(b, key, temp.root, dest, id, i + 1)
+end parent_into

@@ -19,7 +19,7 @@ stays: (w: checking.table, key: usize) -> (yes: bool) =
     yes = true
     return when key == 0
     n: syntax.node = checking.node(w, key)
-    yes = n.kind <> syntax.k_if_statement and n.kind <> syntax.k_bare_block
+    yes = n.kind < syntax.k_loop_statement or n.kind > syntax.k_bare_block
     mut i: usize = 1
     while yes and i <= n.slots do
         yes = stays(w, checking.child(w, key, i))
@@ -96,16 +96,28 @@ end merge
 conditional: (b: builder, key: usize, scope: usize, destination: usize) -> none ! syntax.no_room | unsupported =
     w: checking.table = b.w
     if w.store.items[key - 1].kind == syntax.k_bare_block then
-        fail unsupported when w.store.items[key - 1].name <> 0
+        labelled: bool = w.store.items[key - 1].name <> 0
         runs: usize = checking.child(w, key, 1)
         start: usize = try fresh(b, runs, w.meanings[runs - 1].opened)
         _ = try put(b, key, jump, no_type, start, [])
         open(b, start)
         depth: usize = b.code.used[region]
         b.code.used[region] = depth + w.store.items[key - 1].unsafe_region
+        count: usize = b.code.used[loop_depth]
+        mut stop: usize = 0
+        if labelled then
+            fail syntax.no_room when count >= lenof b.loops
+            frame: loop_frame = (key: key, scope: scope, step: 0, stop: 0, base: b.code.used[cleanup_count])
+            b.loops[count] = frame
+            b.code.used[loop_depth] = count + 1
+        end if
         try statements(b, runs, destination)
+        if labelled then
+            stop = b.loops[count].stop
+            b.code.used[loop_depth] = count
+        end if
         b.code.used[region] = depth
-        open(b, try merge(b, key, scope, 0))
+        open(b, try merge(b, key, scope, stop))
         return
     end if
     mut join: usize = 0
@@ -134,9 +146,6 @@ conditional: (b: builder, key: usize, scope: usize, destination: usize) -> none 
     open(b, join)
 end conditional
 
-head: usize = 6
-exit_block: usize = 7
-
 repeat: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
     n: syntax.node = checking.node(b.w, key)
     body: usize = checking.child(b.w, key, n.slots)
@@ -152,22 +161,16 @@ repeat: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupp
         _ = try put(b, key, jump, no_type, start, [])
         open(b, start)
     end if
-    parent: usize = b.code.used[loop_node]
-    outside: usize = b.code.used[loop_scope]
-    b.code.used[loop_node] = key
-    b.code.used[loop_scope] = scope
-    outer: usize = b.code.used[head]
-    after: usize = b.code.used[exit_block]
-    b.code.used[head] = top
-    b.code.used[exit_block] = stop
-    try statements(b, body, 0)
-    stop = b.code.used[exit_block]
-    b.code.used[loop_node] = parent
-    b.code.used[loop_scope] = outside
-    b.code.used[head] = outer
-    b.code.used[exit_block] = after
-    if current(b) <> 0 then
-        _ = try put(b, key, jump, no_type, top, [])
-    end if
+    stop = try loop_body(b, key, scope, body, top, stop)
     open(b, stop)
 end repeat
+
+range_test: (b: builder, key: usize, element: usize, bound: usize, op: usize, kind: usize) -> (test: usize) ! syntax.no_room | unsupported =
+    if sh_wide(kind) then
+        test = try wide_range_test(b, key, element, bound, op, kind)
+        return
+    end if
+    left: usize = try reload(b, key, element)
+    right: usize = try reload(b, key, bound)
+    test = try put(b, key, op, 20, 0, [left, right])
+end range_test

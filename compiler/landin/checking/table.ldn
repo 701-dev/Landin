@@ -25,12 +25,16 @@ public row: type = struct
     diverges: usize
     refused_write: usize
     recovery_type: usize
+    sink_subject: usize
     lent: usize
     reached: usize
     initializer: usize
+    target_fault: usize
+    parent_concept: usize
     failed_operand: usize
     inferring: usize
     destination: usize
+    distinct_cast: usize
     identity: usize
     kind: usize
     owner: usize
@@ -82,6 +86,7 @@ public table: type = struct
     bytes: []u8
     names: scanning.table
     declarations: []resolution.declaration
+    imports: []resolution.binding
     meanings: []resolution.meaning
     facts: []mut fact
     work: []mut instance

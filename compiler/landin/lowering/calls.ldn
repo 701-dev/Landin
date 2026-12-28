@@ -1,0 +1,267 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+--  A direct name, a function value and an evidence entry all use
+--  the same written argument order and the same two return channels.
+invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize) ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    n: syntax.node = checking.node(w, key)
+    head_key: usize = checking.child(w, key, 1)
+    job: usize = b.code.items[b.id - 1].job
+    edge: checking.selection = inst_edge(w, job, key)
+    dispatch: checking.selection = inst_edge(w, job, head_key)
+    decl: usize = w.rows[key].destination
+    mut target: usize = 0
+    mut routine_key: usize = 0
+    mut kind: usize = sh_carrier(type_at(w, key))
+    mut diverges: usize = w.rows[key].diverges
+    mut faults: usize = w.work[edge.target].errors
+    mut sig: usize = 0
+    mut hidden: usize = 0
+    mut offset: usize = 0
+    value = 0
+    if dispatch.entry <> 0 then
+        if dispatch.dynamic <> 0 and dispatch.evidence == 0 then
+            _ = try put(b, key, halt, no_type, 0, [])
+            return
+        end if
+        routine_key = try inst_operation(b, dispatch)
+        if dispatch.dynamic <> 0 and dispatch.erased == 0 then
+            offset = 1
+        end if
+    elsif decl <> 0 and w.declarations[decl - 1].sort == 0 then
+        routine_key = checking.declared(w, decl)
+        target = b.code.symbols[decl - 1]
+        if target == 0 then
+            target = try inst_target(b.code, edge.target)
+        end if
+        row: item = b.code.items[target - 1]
+        kind = row.kind
+        diverges = row.diverges
+        faults = row.faults
+        hidden = row.hidden
+    else
+        sig = try ops_signature(w, key)
+        routine_key = checking.signature_node(w, sig)
+    end if
+    if kind < 6 or inst_stored(kind) then
+        kind = 3
+    end if
+    pair: error_slots = try prepare_errors(b, key, faults)
+    mut saved: usize = 0
+    mut receiver: usize = 0
+    if dispatch.entry <> 0 then
+        if offset <> 0 then
+            self: usize = checking.child(w, head_key, 1)
+            shape: usize = w.rows[self].typed
+            receiver = try sh_slot(b, key, 0, shape, false)
+            try sh_into(b, self, scope, shape, sh_root(sh_frame, receiver))
+        elsif dispatch.dynamic == 0 then
+            saved = try inst_callee(b, key, dispatch)
+        end if
+    elsif target == 0 then
+        saved = try ops_capture(b, key, scope, sig)
+    end if
+    return when current(b) == 0
+    mut args: [258]usize = zeroed
+    mut count: usize = 0
+    mut i: usize = 2
+    while i <= n.slots do
+        raw: usize = checking.child(w, key, i)
+        if n.kind <> syntax.k_labeled_application or w.meanings[raw - 1].role < 2 then
+            inc count
+        end if
+        inc i
+    end while
+    mut start: usize = 0
+    if target == 0 then
+        start = 1
+    end if
+    first: usize = start + hidden
+    mut base: usize = first
+    if into.root <> 0 then
+        inc base
+    end if
+    past: usize = base + offset + count
+    fail syntax.no_room when past > lenof args
+    mut actuals: [258]usize = zeroed
+    mut modes: [258]usize = zeroed
+    mut written: usize = 0
+    mut pointer_self: bool = false
+    i = 2
+    while i <= n.slots do
+        raw: usize = checking.child(w, key, i)
+        if n.kind <> syntax.k_labeled_application or w.meanings[raw - 1].role < 2 then
+            inc written
+            mut pos: usize = written + offset
+            mut arg: usize = raw
+            if w.store.items[raw - 1].kind == syntax.k_call_argument then
+                if dispatch.entry <> 0 then
+                    pos = try inst_position(w, routine_key, raw, written, offset)
+                else
+                    pos = w.meanings[raw - 1].position
+                end if
+                arg = checking.child(w, raw, 1)
+            end if
+            fail unsupported when pos <= offset or pos > count + offset
+            index: usize = base + pos - 1
+            fail unsupported when actuals[index] <> 0
+            actuals[index] = arg
+            formal: usize = checking.runtime_part(w, routine_key, pos)
+            shape: usize = w.rows[arg].typed
+            held: usize = w.rows[shape].kind
+            if pos == 1 then
+                pointer_self = held == checking.pointer
+            end if
+            if formal <> 0 and w.store.items[formal - 1].convention == 1 then
+                p: sh_place = try sh_reach(b, arg, scope)
+                return when current(b) == 0
+                if p.mode == sh_runtime and sh_whole(p) then
+                    args[index] = try reload(b, arg, p.root)
+                else
+                    args[index] = try sh_emit(b, arg, 6, 16, p, 0, shape, [])
+                end if
+            elsif sh_stored(held) then
+                form: usize = w.store.items[arg - 1].kind
+                if form == syntax.k_zeroed_literal and w.store.items[routine_key - 1].c_abi == 0 then
+                    modes[index] = 2
+                else
+                    mut p: sh_place = zeroed
+                    if w.rows[arg].lent <> 0 then
+                        fail unsupported when formal == 0
+                        p = try lend(b, arg, scope, w.rows[arg].lent, shape)
+                    elsif held == checking.slice or held == checking.erased_type then
+                        p = try sh_temp(b, arg, shape)
+                        try sh_into(b, arg, scope, shape, p)
+                    elsif (held == checking.nominal or held == checking.fixed_array) and form >= syntax.k_name_reference and form <= syntax.k_element_index and not sh_constructor(w, arg) and writes_after(w, key, i) then
+                        p = try sh_argument_snapshot(b, arg, scope, shape)
+                    else
+                        p = try sh_reach(b, arg, scope)
+                        if current(b) <> 0 and sh_dynamic(w, arg, true) then
+                            p = try sh_addressed(b, arg, p, shape)
+                        end if
+                    end if
+                    return when current(b) == 0
+                    args[index] = try sh_emit(b, arg, 5, 16, p, 0, shape, [])
+                end if
+            else
+                args[index] = try expression(b, arg, scope)
+                return when current(b) == 0
+                if formal == 0 and w.store.items[routine_key - 1].variadic <> 0 then
+                    args[index] = try ops_promote(b, arg, args[index])
+                end if
+            end if
+            if written < count and modes[index] == 0 then
+                carrier: usize = b.code.values[b.code.items[b.id - 1].value_base + args[index] - 1].kind
+                if sh_stored(held) or (formal <> 0 and w.store.items[formal - 1].convention == 1) then
+                    saved_place: sh_place = try sh_capture(b, arg, shape, args[index])
+                    args[index] = saved_place.root
+                else
+                    args[index] = try save(b, arg, carrier, args[index])
+                end if
+                modes[index] = 1
+            end if
+        end if
+        inc i
+    end while
+    i = base + offset
+    while i < past do
+        if modes[i] == 2 then
+            args[i] = try put(b, actuals[i], number, 16, 0, [])
+        end if
+        inc i
+    end while
+    i = base + offset
+    while i < past do
+        if modes[i] == 1 then
+            args[i] = try reload(b, key, args[i])
+        end if
+        inc i
+    end while
+    if into.root <> 0 then
+        args[start] = try sh_emit(b, key, 5, 16, into, 0, 0, [])
+        inc start
+    end if
+    if hidden <> 0 then
+        _ = try inst_arguments(b, key, edge.target, args[0..<258], start)
+    end if
+    mut op: usize = call
+    mut payload: usize = target
+    if target == 0 then
+        op = 67
+        payload = sig
+        if dispatch.dynamic <> 0 then
+            args[0] = try inst_dispatch(b, key, dispatch, receiver, pointer_self, args[0..<258], base)
+        else
+            args[0] = try reload(b, key, saved)
+        end if
+    end if
+    made: usize = try emit(b, site(w, key), op, kind, u128(payload), pair.failure, args[0..<past])
+    value = try after_call(b, key, scope, made, pair, diverges, into.root)
+end invoke
+
+--  A discarded result still owns the hidden destination of the call.
+drop_value: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
+    mut operand: usize = key
+    if b.w.store.items[key - 1].kind == syntax.k_try_expression then
+        operand = checking.child(b.w, key, 1)
+    end if
+    kind: usize = type_at(b.w, operand)
+    if operand <> key and sh_stored(kind) then
+        shape: usize = try sh_id(b, operand)
+        temp: sh_place = try sh_temp(b, operand, shape)
+        try sh_into(b, key, scope, shape, temp)
+    elsif sh_wide(kind) then
+        try wide_discard(b, key, scope)
+    elsif sh_stored(kind) then
+        _ = try sh_reach(b, key, scope)
+    else
+        _ = try expression(b, key, scope)
+    end if
+end drop_value
+
+may_write: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = false
+    return when key == 0
+    n: syntax.node = checking.node(w, key)
+    k: usize = n.kind
+    if k == syntax.k_call then
+        head_key: usize = checking.child(w, key, 1)
+        head_kind: usize = w.store.items[head_key - 1].kind
+        binding: usize = w.meanings[head_key - 1].bound
+        yes = n.slots <> 2 or type_at(w, key) < 6 or type_at(w, key) > 20
+        if not yes and head_kind <> syntax.k_type_name then
+            yes = (head_kind <> syntax.k_name_reference and head_kind <> syntax.k_member_selection) or (binding <> 0 and w.declarations[binding - 1].sort <> 2) or ops_builtin(w, key) <> 0
+        end if
+    else
+        yes = not ((k >= syntax.k_name_reference and k <= syntax.k_offset_of) or (k >= syntax.k_len_of and k <= syntax.k_call_argument) or (k >= syntax.k_type_name and k <= syntax.k_function_type))
+    end if
+    return when yes
+    mut i: usize = 1
+    while i <= n.slots do
+        yes = may_write(w, checking.child(w, key, i))
+        return when yes
+        inc i
+    end while
+end may_write
+
+writes_after: (w: checking.table, key: usize, position: usize) -> (yes: bool) =
+    yes = false
+    mut i: usize = position + 1
+    while i <= w.store.items[key - 1].slots do
+        yes = may_write(w, checking.child(w, key, i))
+        return when yes
+        inc i
+    end while
+end writes_after
+
+lend: (b: builder, key: usize, scope: usize, id: usize, source: usize) -> (into: sh_place) ! syntax.no_room | unsupported =
+    fail unsupported when b.w.rows[id].kind <> checking.slice or b.w.rows[source].kind <> checking.fixed_array
+    into = try sh_temp(b, key, id)
+    p: sh_place = try sh_reach(b, key, scope)
+    return when current(b) == 0
+    address: usize = try sh_emit(b, key, 5, 16, p, 0, source, [])
+    try sh_store(b, key, try sh_child(b, into, 1, false), address, 0)
+    count: usize = try emit(b, site(b.w, key), number, 16, u128(b.w.rows[source].length), 0, [])
+    try sh_store(b, key, try sh_child(b, into, 2, false), count, 0)
+end lend

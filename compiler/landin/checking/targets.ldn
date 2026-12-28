@@ -1,0 +1,469 @@
+import compiler/landin/syntax
+import compiler/landin/modules
+import compiler/landin/resolution
+
+--  Only the direct tool selection denotes a contract keyword.
+target_member: (w: table, key: usize, tool: []u8) -> (name: []u8 from w) =
+    name = w.bytes[0..<0]
+    return when w.store.items[key - 1].kind <> syntax.k_member_selection
+    base: usize = child(w, key, 1)
+    return when w.store.items[base - 1].kind <> syntax.k_name_reference
+    if modules.same(word(w, base), tool) then
+        name = word(w, key)
+    end if
+end target_member
+
+target_recovery: (w: table, key: usize) -> (part: usize) =
+    part = w.store.items[key - 1].recovery
+    if part <> 0 then
+        part = part + w.store.trees[w.rows[key].source - 1].start
+    end if
+end target_recovery
+
+--  Landin.Memory.Legal. The last order owns an illegal pair.
+target_order: (w: table, key: usize, op: []u8, slot: usize) -> (ok: bool) =
+    order: []u8 = target_member(w, child(w, key, slot), "compiler")
+    ok = modules.among(order, "relaxed acquire release acq_rel seq_cst")
+    return when not ok
+    if modules.same(op, "atomic_load") then
+        ok = modules.among(order, "relaxed acquire seq_cst")
+    elsif modules.same(op, "atomic_store") then
+        ok = modules.among(order, "relaxed release seq_cst")
+    elsif modules.same(op, "thread_fence") then
+        ok = modules.among(order, "acquire release acq_rel seq_cst")
+    elsif modules.same(op, "atomic_compare_exchange") then
+        other: []u8 = target_member(w, child(w, key, slot + 1), "compiler")
+        ok = modules.same(other, "relaxed")
+        if modules.same(other, "acquire") then
+            ok = modules.among(order, "acquire acq_rel seq_cst")
+        elsif modules.same(other, "seq_cst") then
+            ok = modules.same(order, "seq_cst")
+        end if
+    end if
+end target_order
+
+target_entry: (w: table, id: usize) -> (ok: bool) =
+    ok = false
+    return when w.rows[id].kind <> callable
+    key: usize = signature_node(w, id)
+    n: syntax.node = node(w, key)
+    return when n.slots <> first_parameter(n) or n.machine <> 0 or n.c_abi <> 0 or n.variadic <> 0
+    results: usize = child(w, key, 1)
+    return when results == 0 or w.store.items[results - 1].slots <> 0 or child(w, key, 2) <> 0
+    param: usize = child(w, key, n.slots)
+    p: syntax.node = node(w, param)
+    ok = p.kind == syntax.k_parameter and p.site == 0 and p.convention == 0 and w.rows[signature_part(w, id, param)].kind == 16
+end target_entry
+
+target_stack: (w: table, key: usize, prepare: bool) -> (id: usize) ! syntax.no_room | unsupported =
+    id = 0
+    mut count: usize = 3
+    if prepare then
+        count = 4
+    end if
+    if w.store.items[key - 1].slots <> count then
+        try report(w, 344, child(w, key, 1), key, false, false)
+        return
+    elsif target_recovery(w, key) <> 0 then
+        try report(w, 344, target_recovery(w, key), key, false, false)
+        return
+    end if
+    first: usize = child(w, key, 2)
+    ref: row = w.rows[try expression(w, first, 0, key)]
+    mut ok: bool = ref.kind == pointer and ref.empty == 0 and w.rows[ref.element].kind == 16
+    if prepare then
+        ok = ref.kind == slice and w.rows[ref.element].kind == 6 and w.rows[ref.element].bits == 0
+    end if
+    if not ok or ref.writable == 0 or ref.view <> 0 then
+        try report(w, 344, first, key, false, false)
+        return
+    end if
+    if prepare then
+        entry: usize = child(w, key, 3)
+        sig: usize = try expression(w, entry, 0, key)
+        if not target_entry(w, sig) then
+            try report(w, 344, entry, key, false, false)
+            return
+        end if
+    end if
+    id = scalar_type(w, child(w, key, 1), 16)
+    _ = try expression(w, child(w, key, count), id, key)
+    if prepare then
+        id = scalar_type(w, key, 16)
+    else
+        id = scalar_type(w, key, 3)
+    end if
+end target_stack
+
+--  Return the offending node, zero for an admissible image access.
+target_register: (w: table, key: usize, scalar: usize, read: bool) -> (bad: usize) ! syntax.no_room | unsupported =
+    bad = 0
+    if read then
+        mode_site: usize = child(w, key, 3)
+        reading: []u8 = target_member(w, mode_site, "compiler")
+        allowed: bool = modules.among(reading, "normal_read clear_on_read")
+        if not allowed then
+            bad = mode_site
+        end if
+        return
+    end if
+    mode: []u8 = target_member(w, child(w, key, 4), "compiler")
+    policy: []u8 = target_member(w, child(w, key, 5), "compiler")
+    known_mode: bool = modules.among(mode, "normal_write one_clears")
+    known_policy: bool = modules.among(policy, "preserve write_zero write_one")
+    clears: bool = modules.same(mode, "one_clears")
+    zero: bool = modules.same(policy, "write_zero")
+    if not known_mode then
+        bad = child(w, key, 4)
+    elsif not known_policy then
+        bad = child(w, key, 5)
+    else
+        part: usize = child(w, key, 6)
+        _ = try expression(w, part, scalar, key)
+        v: value = try fixed_bound(w, part, 0, 0, 0)
+        kind: usize = w.rows[scalar].kind
+        if v.kind <> integer or not fits(v, kind, usize(scalar_bytes(kind, w.target.bits)) * 8) then
+            mut r: row = w.rows[part]
+            r.invalid = 1
+            w.rows[part] = r
+            bad = part
+        elsif clears and not zero then
+            bad = child(w, key, 1)
+        end if
+    end if
+end target_register
+
+target_memory: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room | unsupported =
+    id = 0
+    head: usize = child(w, key, 1)
+    read: bool = modules.same(op, "register_read")
+    write: bool = modules.same(op, "register_write")
+    load: bool = modules.among(op, "atomic_load volatile_load register_read")
+    rmw: bool = modules.among(op, "atomic_exchange atomic_add atomic_compare_exchange")
+    store_op: bool = modules.among(op, "atomic_store volatile_store register_write")
+    ordered: bool = modules.among(op, "atomic_load atomic_store thread_fence")
+    mut last: usize = 1
+    mut extra: usize = 0
+    if load then
+        last = 2
+    elsif modules.same(op, "atomic_compare_exchange") then
+        last = 4
+    elsif rmw or store_op then
+        last = 3
+    end if
+    if write then
+        extra = 3
+    elsif last == 4 then
+        extra = 2
+    elsif read or rmw or ordered then
+        extra = 1
+    end if
+    if w.store.items[key - 1].slots <> last + extra then
+        try report(w, 344, head, key, false, false)
+        return
+    elsif target_recovery(w, key) <> 0 then
+        try report(w, 344, target_recovery(w, key), key, false, false)
+        return
+    elsif extra <> 0 and not read and not write and not target_order(w, key, op, last + 1) then
+        try report(w, 344, child(w, key, last + extra), key, false, false)
+        return
+    end if
+    if last == 1 then
+        id = scalar_type(w, key, 3)
+        return
+    end if
+    first: usize = child(w, key, 2)
+    ref: row = w.rows[try expression(w, first, 0, key)]
+    return when ref.kind == 0
+    scalar: usize = ref.element
+    if ref.kind <> pointer or ref.empty <> 0 or ref.view <> 0 or (not load and ref.writable == 0) then
+        try report(w, 344, first, key, false, false)
+        return
+    end if
+    kind: usize = w.rows[scalar].kind
+    if kind < 6 or kind > 9 or w.rows[scalar].bits <> 0 then
+        try report(w, 344, first, key, false, false)
+        return
+    end if
+    --  RV32IMC has no A extension. Width restrictions are target
+    --  diagnostics and leave the operation's result type intact.
+    if w.target.riscv <> 0 and (kind == 9 or rmw) then
+        mut held: row = w.rows[key]
+        held.target_fault = 344
+        w.rows[key] = held
+    end if
+    if read or write then
+        bad: usize = try target_register(w, key, scalar, read)
+        if bad <> 0 then
+            try report(w, 344, bad, key, false, false)
+            return
+        end if
+    end if
+    mut i: usize = 3
+    while i <= last do
+        _ = try expression(w, child(w, key, i), scalar, key)
+        inc i
+    end while
+    if load or rmw then
+        id = scalar_type(w, key, kind)
+    else
+        id = scalar_type(w, key, 3)
+    end if
+end target_memory
+
+--  The two target constructors represent the default feature levels,
+--  x86-64-v3 and RV32IMC. A half conversion always passes through f32.
+target_float: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room | unsupported =
+    id = 0
+    first: usize = child(w, key, 2)
+    got: usize = try expression(w, first, 0, 0)
+    return when got == 0
+    t: row = w.rows[got]
+    fma: bool = modules.same(op, "fused_multiply_add")
+    widen: bool = modules.same(op, "widen_half")
+    root: bool = modules.same(op, "square_root")
+    half: bool = modules.same(op, "narrow_half")
+    lanes: bool = fma and t.kind == fixed_array
+    mut kind: usize = t.kind
+    if lanes then
+        kind = w.rows[t.element].kind
+    end if
+    if (widen and kind <> 7) or (not widen and kind <> 18 and kind <> 19) then
+        try report(w, 301, first, child(w, key, 1), false, false)
+        return
+    end if
+    if fma then
+        mut i: usize = 3
+        while i <= 4 do
+            part: usize = child(w, key, i)
+            other: usize = try expression(w, part, 0, 0)
+            return when other == 0
+            b: row = w.rows[other]
+            if b.kind <> t.kind or (lanes and (b.length <> t.length or w.rows[b.element].kind <> kind)) then
+                try report(w, 301, part, first, false, false)
+                return
+            end if
+            inc i
+        end while
+    end if
+    if fma and w.target.riscv <> 0 then
+        try report(w, 700, key, 0, false, false)
+    elsif root and w.target.riscv <> 0 then
+        try report(w, 698, key, 0, false, false)
+    elsif widen or half then
+        if w.target.riscv <> 0 or kind == 19 then
+            try report(w, 710, key, 0, false, false)
+        elsif widen then
+            id = scalar_type(w, key, 18)
+        else
+            id = scalar_type(w, key, 7)
+        end if
+    elsif lanes then
+        id = got
+    else
+        id = scalar_type(w, key, kind)
+    end if
+end target_float
+
+--  Postorder puts the innermost enclosing declaration first.
+target_region: (w: table, key: usize, naked: bool) -> (yes: bool) =
+    yes = false
+    t: syntax.tree = w.store.trees[w.rows[key].source - 1]
+    n: syntax.node = node(w, key)
+    mut i: usize = key
+    while i < t.start + t.nodes do
+        outer: syntax.node = w.store.items[i]
+        if outer.first <= n.first and outer.limit >= n.limit then
+            if outer.kind == syntax.k_function_declaration then
+                yes = naked and outer.machine == 2
+                return
+            elsif not naked and outer.kind == syntax.k_bare_block and outer.unsafe_region <> 0 then
+                yes = true
+                return
+            end if
+        end if
+        inc i
+    end while
+end target_region
+
+target_text: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room | unsupported =
+    id = 0
+    part: usize = child(w, key, 2)
+    mut element: usize = 0
+    mut encoding: usize = 1
+    if modules.among(op, "name summary") then
+        k: usize = w.store.items[part - 1].kind
+        index: usize = w.meanings[part - 1].bound
+        mut named: bool = false
+        if index <> 0 then
+            sort: usize = w.declarations[index - 1].sort
+            named = sort <= 3 or sort == 6
+        elsif k == syntax.k_name_reference then
+            named = scalar_kind(word(w, part)) <> 0
+            mut i: usize = 0
+            while not named and i < lenof w.imports do
+                b: resolution.binding = w.imports[i]
+                named = b.source == w.rows[part].source and b.name == w.store.items[part - 1].name and b.refused == 0 and b.target <> 0
+                inc i
+            end while
+            fail unsupported when not named
+        end if
+        if not named then
+            got: usize = try expression(w, part, 0, 0)
+            return when got == 0
+            if index == 0 and w.rows[got].kind <> atoms and k <> syntax.k_member_selection then
+                try report(w, 699, part, 0, false, false)
+                return
+            end if
+        end if
+    else
+        if not target_region(w, key, false) then
+            try report(w, 600, key, 0, false, false)
+            return
+        end if
+        if modules.same(op, "utf16_unvalidated") then
+            encoding = 2
+        end if
+        got: usize = try expression(w, part, 0, 0)
+        return when got == 0
+        ref: row = w.rows[got]
+        element = ref.element
+        if ref.kind <> slice or ref.view <> 0 or w.rows[ref.element].kind <> encoding + 5 then
+            try report(w, 301, part, child(w, key, 1), false, false)
+            return
+        end if
+    end if
+    mut r: row = w.rows[key]
+    r.kind = slice
+    r.view = encoding
+    r.element = element
+    r.alignment = u64(w.target.bits / 8)
+    r.size = r.alignment * 2
+    w.rows[key] = r
+    id = key
+end target_text
+
+target_builtin: (w: table, key: usize) -> (yes: bool) =
+    head: usize = child(w, key, 1)
+    op: []u8 = target_member(w, head, "compiler")
+    yes = modules.same(op, "unreachable")
+    return when yes or w.store.items[key - 1].kind <> syntax.k_call
+    assembly: []u8 = target_member(w, head, "assembler")
+    yes = modules.same(assembly, "block")
+    return when yes
+    yes = modules.among(op, "name summary utf8_unvalidated utf16_unvalidated square_root fused_multiply_add widen_half narrow_half")
+    return when yes
+    yes = modules.among(op, "atomic_load atomic_store atomic_exchange atomic_add atomic_compare_exchange volatile_load volatile_store register_read register_write compiler_barrier thread_fence device_barrier completion_barrier stack_prepare stack_switch")
+end target_builtin
+
+target_call: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    id = 0
+    head: usize = child(w, key, 1)
+    op: []u8 = target_member(w, head, "compiler")
+    call: syntax.node = node(w, key)
+    assembly: []u8 = target_member(w, head, "assembler")
+    ordinary: bool = modules.among(op, "name summary utf8_unvalidated utf16_unvalidated square_root fused_multiply_add widen_half narrow_half")
+    if modules.same(assembly, "block") then
+        id = try target_assembly(w, key)
+        return
+    end if
+    return when try target_misplaced(w, key)
+    if modules.among(op, "stack_prepare stack_switch") then
+        prepare: bool = modules.same(op, "stack_prepare")
+        id = try target_stack(w, key, prepare)
+        return
+    elsif modules.same(op, "unreachable") then
+        if call.slots == 2 and call.kind == syntax.k_call then
+            arg: usize = child(w, key, 2)
+            index: usize = w.meanings[arg - 1].bound
+            if w.store.items[arg - 1].kind == syntax.k_name_reference and index <> 0 and w.declarations[index - 1].sort == 8 and w.store.items[declared(w, index) - 1].site <> 0 then
+                _ = try expression(w, arg, 0, 0)
+            else
+                try report(w, 327, key, head, false, false)
+                return
+            end if
+        elsif call.slots <> 1 then
+            try report(w, 327, key, head, false, false)
+            return
+        elsif call.recovery <> 0 then
+            try report(w, 329, target_recovery(w, key), key, false, false)
+            return
+        end if
+        id = scalar_type(w, key, 3)
+        mut r: row = w.rows[key]
+        r.diverges = 1
+        w.rows[key] = r
+        return
+    elsif not ordinary then
+        id = try target_memory(w, key, op)
+        return
+    end if
+    mut slots: usize = 2
+    if modules.same(op, "fused_multiply_add") then
+        slots = 4
+    end if
+    if call.slots <> slots then
+        try report(w, 327, key, head, false, false)
+    elsif call.recovery <> 0 then
+        try report(w, 329, target_recovery(w, key), key, false, false)
+    elsif modules.among(op, "name summary utf8_unvalidated utf16_unvalidated") then
+        id = try target_text(w, key, op)
+    else
+        id = try target_float(w, key, op)
+    end if
+end target_call
+
+--  Invoke once per live call in the active instance, before emitting
+--  any routine. Checking alone never publishes this refusal.
+public release_target: (w: table, key: usize) -> none ! syntax.no_room =
+    code: usize = w.rows[key].target_fault
+    if code <> 0 then
+        try report(w, code, child(w, key, 1), key, false, false)
+    end if
+end release_target
+
+target_misplaced: (w: table, key: usize) -> (bad: bool) ! syntax.no_room =
+    bad = false
+    mut i: usize = 2
+    while i <= w.store.items[key - 1].slots do
+        part: usize = child(w, key, i)
+        if part <> 0 and w.store.items[part - 1].kind == syntax.k_assembly_operand then
+            try report(w, 330, part, key, false, false)
+            bad = true
+            return
+        end if
+        inc i
+    end while
+end target_misplaced
+
+--  Construct a code address only for C signatures. A known zero is
+--  rejected even in unchecked code. Other addresses keep a runtime guard.
+code_address: (w: table, key: usize, target: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    callee: usize = child(w, key, 1)
+    id = 0
+    if w.store.items[key - 1].slots <> 2 then
+        try report(w, 327, key, callee, false, false)
+        return
+    end if
+    arg: usize = child(w, key, 2)
+    mut context: usize = 0
+    if try hint(w, arg) == 0 then
+        context = try persist(w, w.rows[scalar_type(w, key, 16)])
+    end if
+    actual: usize = try expression(w, arg, context, callee)
+    return when actual == 0
+    if w.store.items[signature_node(w, target) - 1].c_abi == 0 then
+        try report(w, 301, key, callee, false, false)
+    elsif w.rows[actual].kind <> 16 then
+        try report(w, 301, arg, callee, false, false)
+    else
+        if w.store.items[arg - 1].kind <> syntax.k_name_reference or w.declarations[w.meanings[arg - 1].bound - 1].sort == 4 then
+            v: value = image_value(w, arg, 16)
+            if v.kind == integer and v.magnitude % (u128(1) << u128(w.target.bits)) == 0 then
+                try report(w, 335, key, callee, false, false)
+                return
+            end if
+        end if
+        id = target
+    end if
+end code_address

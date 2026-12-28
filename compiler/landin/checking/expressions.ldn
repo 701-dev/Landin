@@ -25,12 +25,12 @@ agrees: (w: table, left: usize, right: usize) -> (ok: bool) =
     return when a.kind <> b.kind
     if a.kind == nominal then
         return when not multiple_results(w, left) or not multiple_results(w, right)
-        n: usize = w.store.items[a.element - 1].slots
-        return when n <> w.store.items[b.element - 1].slots
+        n: usize = target_result_count(w, a)
+        return when n <> target_result_count(w, b)
         mut i: usize = 1
         while i <= n do
-            x: usize = child(w, a.element, i)
-            y: usize = child(w, b.element, i)
+            x: usize = target_result_part(w, a, i)
+            y: usize = target_result_part(w, b, i)
             return when w.store.items[x - 1].name <> w.store.items[y - 1].name or not agrees(w, field_type(w, left, x), field_type(w, right, y))
             inc i
         end while
@@ -52,6 +52,8 @@ agrees: (w: table, left: usize, right: usize) -> (ok: bool) =
         ok = a.length == b.length and agrees(w, a.element, b.element)
     elsif a.kind == pointer or a.kind == slice then
         ok = a.empty == b.empty and a.writable == b.writable and a.view == b.view and agrees(w, a.element, b.element)
+    elsif a.kind == variant_kind then
+        ok = a.identity == b.identity
     else
         ok = a.kind <= 20
     end if
@@ -113,7 +115,7 @@ hint: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
         --  its siblings. Leave them until the operator is typed.
         return when literal_family(w, key) <> 0
         id = try expression(w, key, 0, key)
-    elsif k <> syntax.k_integer_literal and k <> syntax.k_float_literal and k <> syntax.k_struct_literal and k <> syntax.k_array_literal and k <> syntax.k_zeroed_literal then
+    elsif k <> syntax.k_integer_literal and k <> syntax.k_float_literal and k <> syntax.k_text_literal and k <> syntax.k_raw_literal and k <> syntax.k_struct_literal and k <> syntax.k_array_literal and k <> syntax.k_zeroed_literal then
         id = try expression(w, key, 0, 0)
     end if
 end hint
@@ -141,7 +143,7 @@ float_operator: (k: usize) -> (allowed: bool) =
 end float_operator
 
 storage_field: (w: table, key: usize) -> (yes: bool) =
-    yes = w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0
+    yes = w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0 and float_special(w, key) == 0
 end storage_field
 
 --  [0590] An array supplies both the shape of the result and the
@@ -152,10 +154,9 @@ aggregate: (w: table, id: usize) -> (yes: bool) =
     yes = t.kind == fixed_array or (t.kind == nominal and w.store.items[t.element - 1].kind == syntax.k_struct_body)
 end aggregate
 
-lifted: (w: table, key: usize, a: usize, b: usize) -> (id: usize) ! syntax.no_room | unsupported =
+lifted: (w: table, key: usize, k: usize, a: usize, b: usize) -> (id: usize) ! syntax.no_room | unsupported =
     left: usize = child(w, key, 1)
     right: usize = child(w, key, 2)
-    k: usize = w.store.items[key - 1].kind
     mut array_site: usize = left
     mut scalar_site: usize = right
     mut shape: usize = a
@@ -169,8 +170,25 @@ lifted: (w: table, key: usize, a: usize, b: usize) -> (id: usize) ! syntax.no_ro
     element: usize = w.rows[shape].element
     kind: usize = w.rows[element].kind
     id = 0
-    floating: bool = w.store.items[scalar_site - 1].kind == syntax.k_float_literal
-    if kind < 6 or kind > 19 or (kind <= 17 and floating) or k > syntax.k_wrapping_subtract or (kind >= 18 and not float_operator(k)) or (other <> 0 and not agrees(w, other, element) and not agrees(w, other, shape)) then
+    written: usize = w.store.items[scalar_site - 1].kind
+    if written == syntax.k_array_literal or written == syntax.k_array_repetition or written == syntax.k_mixed_array_repetition then
+        try report(w, 304, scalar_site, 0, false, false)
+        return
+    elsif written == syntax.k_struct_literal or written == syntax.k_zeroed_literal then
+        _ = try expression(w, scalar_site, 0, key)
+        return
+    end if
+    mut matching: bool = other == 0
+    if w.rows[other].kind == fixed_array then
+        matching = w.rows[other].length == w.rows[shape].length and w.rows[w.rows[other].element].kind == kind
+    elsif other <> 0 then
+        matching = w.rows[other].kind == kind
+    end if
+    mut floating: bool = literal_family(w, scalar_site) == 5
+    if written == syntax.k_negation then
+        floating = literal_family(w, child(w, scalar_site, 1)) == 5
+    end if
+    if kind < 6 or kind > 19 or (kind <= 17 and floating) or k > syntax.k_wrapping_subtract or (kind >= 18 and not float_operator(k)) or not matching then
         try report(w, 301, key, array_site, true, false)
         return
     end if
@@ -223,7 +241,10 @@ operand_failed: (w: table, key: usize) -> (failed: bool) ! syntax.no_room | unsu
 end operand_failed
 
 multiple_results: (w: table, id: usize) -> (yes: bool) =
-    yes = w.rows[id].kind == nominal and w.store.items[w.rows[id].element - 1].kind == syntax.k_return_list
+    yes = false
+    return when w.rows[id].kind <> nominal
+    k: usize = w.store.items[w.rows[id].element - 1].kind
+    yes = k == syntax.k_return_list or k == syntax.k_call
 end multiple_results
 
 --  A control whose first arm has a numeric literal can still be
@@ -309,6 +330,34 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             try report(w, 301, right, left, false, false)
             return
         end if
+        if first <> 0 and second <> 0 and (distinct_part(w, first) <> 0 or distinct_part(w, second) <> 0) then
+            if first <> second then
+                try report_types(w, 301, right, left, false, false, second, first)
+                return
+            end if
+            --  A hint can see through a bitwise expression without
+            --  having checked the operation itself.
+            _ = try expression(w, left, first, key)
+            _ = try expression(w, right, first, key)
+            held: usize = w.rows[distinct_part(w, first)].kind
+            equality: bool = k == syntax.k_equal_to or k == syntax.k_not_equal_to
+            if (comparison and held >= 6 and held <= 20) or (equality and (held == atoms or held == pointer or held == callable)) then
+                id = scalar_type(w, key, 20)
+            elsif k >= syntax.k_bitwise_and and k <= syntax.k_bitwise_or and distinct_flags(w, first) then
+                id = first
+            else
+                try report_types(w, 301, key, key, true, false, first, 0)
+            end if
+            return
+        end if
+        if k == syntax.k_equal_to or k == syntax.k_not_equal_to then
+            if (w.rows[first].kind == pointer and w.rows[second].kind == atoms and w.rows[first].empty == w.rows[second].owner and w.rows[first].empty <> 0) or (w.rows[second].kind == pointer and w.rows[first].kind == atoms and w.rows[second].empty == w.rows[first].owner and w.rows[second].empty <> 0) then
+                _ = try expression(w, left, first, key)
+                _ = try expression(w, right, second, key)
+                id = scalar_type(w, key, 20)
+                return
+            end if
+        end if
         if (k == syntax.k_equal_to or k == syntax.k_not_equal_to) and w.rows[first].kind == atoms and w.rows[second].kind == atoms then
             id = scalar_type(w, key, 20)
             return
@@ -328,7 +377,7 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             try report_types(w, 301, blame, key, false, false, w.rows[blame].typed, 0)
             return
         elsif w.rows[first].kind == fixed_array or w.rows[second].kind == fixed_array then
-            id = try lifted(w, key, first, second)
+            id = try lifted(w, key, k, first, second)
             return
         end if
         context = first
@@ -340,6 +389,16 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
         if context == 0 and not comparison and want <> 0 and w.rows[want].kind <> pointer then
             context = want
             site = owner
+        end if
+        if context == 0 and literal_family(w, left) == 0 then
+            --  The right literal can supply a carrier even when the
+            --  left operand transfers before producing a value.
+            family: usize = literal_family(w, right)
+            if family == 4 then
+                context = scalar_type(w, key, 13)
+            elsif family == 5 then
+                context = scalar_type(w, key, 18)
+            end if
         end if
         if site == key and not comparison and (w.rows[context].kind == 18 or w.rows[context].kind == 19) and not float_operator(k) then
             try report_types(w, 301, key, key, true, false, context, 0)
@@ -435,6 +494,11 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             return
         end if
     end if
+    if id == 0 and want <> 0 and k == syntax.k_bare_block and owner <> 0 and w.store.items[owner - 1].kind <> syntax.k_return_list then
+        id = want
+        r.typed = id
+        w.rows[key] = r
+    end if
     return when r.invalid <> 0 and id == 0
     if id == 0 and owner <> 0 and owner <> key and (k == syntax.k_if_statement or k == syntax.k_match_statement) and w.store.items[owner - 1].kind == syntax.k_negation then
         try report(w, 331, key, owner, false, false)
@@ -451,7 +515,7 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         return
     elsif parameter and w.rows[id].kind == fixed_array and w.rows[want].kind == slice then
         --  Retain the closed parameter's shape for the later flow pass.
-        r.lent = 1
+        r.lent = want
         w.rows[key] = r
         if not agrees(w, w.rows[id].element, w.rows[want].element) or (w.rows[want].writable <> 0 and writable_place(w, key) == 0) then
             try report(w, 301, key, owner, false, false)
@@ -459,8 +523,18 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         end if
         return
     elsif w.rows[id].kind == erased_type and w.rows[want].kind == erased_type and inherits(w, w.rows[id].owner, w.rows[want].owner, 0) then
+        if w.rows[id].owner <> w.rows[want].owner then
+            r.parent_concept = w.rows[want].owner
+            w.rows[key] = r
+        end if
         return
     elsif w.rows[want].kind == pointer and w.rows[want].empty <> 0 and w.rows[id].kind == atoms and w.rows[id].owner == w.rows[want].empty and (not parameter or w.store.items[owner - 1].convention <> 1) then
+        --  A declared atom is represented by zero in this context.
+        if w.meanings[key - 1].bound == w.rows[want].empty then
+            id = want
+            r.typed = want
+            w.rows[key] = r
+        end if
         return
     elsif (w.rows[id].kind == pointer or w.rows[id].kind == slice) and w.rows[want].kind == w.rows[id].kind and (not parameter or w.store.items[owner - 1].convention <> 1) and compatible_view(w, id, want) then
         return
@@ -487,6 +561,10 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     k: usize = item.kind
     kind: usize = w.rows[want].kind
     id = 0
+    if kind == variant_kind then
+        id = try variant_value(w, key, want)
+        return
+    end if
     if w.rows[key].initializer <> 0 and kind == fixed_array and (k == syntax.k_element_index or k == syntax.k_negation or (k >= syntax.k_multiply and k <= syntax.k_wrapping_subtract)) then
         try report(w, 304, owner, 0, false, false)
         return
@@ -511,6 +589,13 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             digit.typed = id
             w.rows[part] = digit
         end if
+    elsif k == syntax.k_character_literal then
+        id = scalar_type(w, key, 8)
+        mut character: row = w.rows[key]
+        character.magnitude = u128(try text_character(w, key))
+        w.rows[key] = character
+    elsif k == syntax.k_text_literal or k == syntax.k_raw_literal then
+        id = try text_type(w, key, want, owner)
     elsif k == syntax.k_float_literal then
         id = want
         if kind <> 18 and kind <> 19 then
@@ -537,6 +622,8 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             return when k == syntax.k_negation and element >= 6 and element <= 19
             try report(w, 301, key, part, true, false)
             id = 0
+        elsif k == syntax.k_complement and distinct_flags(w, id) then
+            return
         elsif w.rows[id].kind >= 20 or (k == syntax.k_complement and w.rows[id].kind >= 18) then
             try report_types(w, 301, key, key, true, false, id, 0)
             id = 0
@@ -565,11 +652,14 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     elsif k == syntax.k_inclusive_slice or k == syntax.k_half_open_slice then
         part: usize = child(w, key, 1)
         base: usize = try expression(w, part, 0, key)
+        if try packed_address_error(w, part, key) then
+            return
+        end if
         if w.rows[base].kind <> slice and w.rows[base].kind <> fixed_array then
             try report(w, 301, part, key, false, false)
             return
         end if
-        index_type: usize = scalar_type(w, key, 16)
+        index_type: usize = try persist(w, w.rows[scalar_type(w, key, 16)])
         _ = try expression(w, child(w, key, 2), index_type, part)
         _ = try expression(w, child(w, key, 3), index_type, part)
         mut r: row = w.rows[key]
@@ -591,6 +681,9 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         mut r: row = w.rows[key]
         r.kind = pointer
         r.element = try expression(w, part, 0, key)
+        if try packed_address_error(w, part, key) then
+            return
+        end if
         if w.store.items[part - 1].kind == syntax.k_element_index and w.rows[w.rows[child(w, part, 1)].typed].view <> 0 then
             try report(w, 337, part, key, false, false)
             return
@@ -609,7 +702,12 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     elsif k == syntax.k_member_selection or k == syntax.k_element_index or k == syntax.k_len_of then
         root_index: usize = w.meanings[child(w, key, 1) - 1].bound
         if k == syntax.k_member_selection and w.store.items[child(w, key, 1) - 1].kind == syntax.k_type_name then
-            try report(w, 301, key, child(w, key, 1), true, false)
+            special: usize = float_special(w, key)
+            if special <> 0 then
+                id = scalar_type(w, key, special)
+            else
+                try report(w, 301, key, child(w, key, 1), true, false)
+            end if
             return
         end if
         if k == syntax.k_member_selection and root_index <> 0 and w.declarations[root_index - 1].sort == 2 then
@@ -622,6 +720,10 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             if w.rows[base].kind <> nominal and w.rows[base].kind <> erased_type then
                 if w.rows[base].kind == pointer then
                     if modules.same(word(w, key), "val") then
+                        if w.rows[base].empty <> 0 then
+                            try report(w, 301, key, child(w, key, 1), false, false)
+                            return
+                        end if
                         id = w.rows[base].element
                         return
                     end if
@@ -681,6 +783,16 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         else
             index: usize = child(w, key, 2)
             prior: usize = w.count[0]
+            if w.rows[base].kind == slice and w.rows[base].view <> 0 then
+                if w.rows[base].view <> 1 then
+                    try report(w, 301, child(w, key, 1), key, false, false)
+                    return
+                end if
+                position: usize = try persist(w, w.rows[scalar_type(w, key, 16)])
+                _ = try expression(w, index, position, child(w, key, 1))
+                id = scalar_type(w, key, 8)
+                return
+            end if
             checked: usize = try expression(w, index, scalar_type(w, key, 16), child(w, key, 1))
             if checked <> 0 and w.rows[base].kind == fixed_array and w.store.items[index - 1].kind == syntax.k_integer_literal then
                 offset: value = read_digits(w, index, widest)
@@ -743,7 +855,9 @@ writable_place: (w: table, key: usize) -> (permission: usize) =
     index: usize = w.meanings[key - 1].bound
     if index <> 0 then
         binding: syntax.node = node(w, declared(w, index))
-        if binding.kind == syntax.k_named_return or binding.writable <> 0 or binding.convention <> 0 then
+        if w.declarations[index - 1].traversal <> 0 then
+            permission = w.rows[declared(w, index)].writable
+        elsif binding.kind == syntax.k_named_return or binding.writable <> 0 or (binding.kind == syntax.k_parameter and binding.convention == 1) then
             permission = 1
         end if
     elsif w.store.items[key - 1].kind == syntax.k_member_selection or w.store.items[key - 1].kind == syntax.k_element_index then

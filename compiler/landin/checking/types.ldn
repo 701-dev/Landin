@@ -41,7 +41,7 @@ carrier: (width: usize) -> (kind: usize) =
     kind = 9
 end carrier
 
-builtin: (w: table, key: usize) -> (r: row) ! unsupported =
+builtin: (w: table, key: usize) -> (r: row) ! syntax.no_room | unsupported =
     text: []u8 = word(w, key)
     r = w.rows[key]
     r.kind = scalar_kind(text)
@@ -61,6 +61,7 @@ builtin: (w: table, key: usize) -> (r: row) ! unsupported =
             r.kind = pointer
             r.view = 3
         end if
+        r.element = try text_element(w, r.view)
     elsif w.store.items[key - 1].kind == syntax.k_type_name then
         stop: usize = lenof text
         n: value = digits(text[1..<stop], 10, narrow)
@@ -300,6 +301,29 @@ end signature
 
 --  Alias chains share the destination row. Back edges through a
 --  pointer or a signature can end at a nominal row before placement.
+public distinct_part: (w: table, id: usize) -> (part: usize) =
+    part = 0
+    return when id == 0 or id >= lenof w.rows or w.rows[id].kind <> nominal
+    r: row = w.rows[id]
+    body: usize = r.element
+    return when body == 0 or body > lenof w.store.items
+    return when w.store.items[body - 1].kind <> syntax.k_distinct_body or w.store.items[body - 1].slots <> 1
+    field: usize = child(w, body, 1)
+    return when field == 0 or field > lenof w.store.items
+    part = w.rows[field].identity
+    if r.fields <> 0 and r.fields < lenof w.cells then
+        part = w.cells[r.fields].id
+    end if
+    if part >= lenof w.rows then
+        part = 0
+    end if
+end distinct_part
+
+distinct_flags: (w: table, id: usize) -> (yes: bool) =
+    kind: usize = w.rows[distinct_part(w, id)].kind
+    yes = (kind >= 6 and kind <= 10) or kind == 16
+end distinct_flags
+
 describe: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     id = try describe_part(w, key, 0, 0, false)
 end describe
@@ -438,8 +462,11 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         if item.encoded <> 0 then
             r.members = item.slots / 2
             r.bits = item.bits
-            fail unsupported when r.bits == 0
+            if r.bits == 0 then
+                r.bits = 32
+            end if
         end if
+        mut required: usize = 1
         mut i: usize = 1
         while i <= item.slots do
             part: usize = try describe(w, child(w, key, i))
@@ -451,6 +478,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
                 fail unsupported when r.kind == pointer or item.slots <> 2
                 r.kind = pointer
                 r.writable = member.writable
+                r.view = member.view
                 r.element = member.element
             else
                 fail unsupported when member.kind <> atoms or member.owner == 0
@@ -464,9 +492,17 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
                 mut entry: row = w.rows[code]
                 entry.magnitude = encoding.magnitude
                 w.rows[code] = entry
+                while encoding.magnitude >= (u128(1) << u128(required)) do
+                    inc required
+                end while
             end if
             inc i
         end while
+        --  Without an explicit carrier the largest written code
+        --  sets the minimum width of a packed field.
+        if item.encoded <> 0 and item.bits == 0 then
+            r.bits = required
+        end if
     else
         fail unsupported
     end if

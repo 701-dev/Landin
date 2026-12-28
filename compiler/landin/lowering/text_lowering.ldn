@@ -1,0 +1,236 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Shared with image_leaf and static_image in layout.ldn.
+image_end: usize = 17
+
+--  Scratch bytes use the byte order of Text_Key, independent
+--  of the target. For a wide datum each pair denotes one numeric u16.
+text_append: (data: []mut u8, pos: usize, code: usize, wide: bool, octet: bool) -> (stop: usize) ! syntax.no_room =
+    stop = pos
+    if wide then
+        mut v: usize = code
+        if code > 65535 then
+            high: usize = 55296 + (code - 65536) / 1024
+            fail syntax.no_room when stop + 2 > lenof data
+            data[stop] = u8(high / 256)
+            data[stop + 1] = u8(high % 256)
+            stop = stop + 2
+            v = 56320 + (code - 65536) % 1024
+        end if
+        fail syntax.no_room when stop + 2 > lenof data
+        data[stop] = u8(v / 256)
+        data[stop + 1] = u8(v % 256)
+        stop = stop + 2
+    elsif octet or code < 128 then
+        fail syntax.no_room when stop >= lenof data
+        data[stop] = u8(code)
+        inc stop
+    else
+        mut divisor: usize = 64
+        mut lead: usize = 192
+        if code >= 65536 then
+            divisor = 262144
+            lead = 240
+        elsif code >= 2048 then
+            divisor = 4096
+            lead = 224
+        end if
+        fail syntax.no_room when stop >= lenof data
+        data[stop] = u8(lead + code / divisor)
+        inc stop
+        while divisor > 1 do
+            divisor = divisor / 64
+            fail syntax.no_room when stop >= lenof data
+            data[stop] = u8(128 + (code / divisor) % 64)
+            inc stop
+        end while
+    end if
+end text_append
+
+text_decode: (w: checking.table, t: table, start: checking.text_cursor, encoding: usize) -> (n: usize) ! syntax.no_room | unsupported =
+    mut p: checking.text_cursor = start
+    fail unsupported when p.fault <> 0 or encoding > 3
+    n = 0
+    while p.pos < p.stop do
+        p = checking.text_next(w.bytes, p)
+        fail unsupported when p.fault <> 0
+        fail unsupported when (p.escape == 117 and encoding == 0) or (p.escape == 120 and encoding <> 0)
+        if p.scalar <= 1114111 then
+            n = try text_append(t.text_work, n, p.scalar, encoding == 2, p.escape == 120)
+        end if
+    end while
+end text_decode
+
+text_symbol: (w: checking.table, t: table, key: usize) -> (name: usize) ! syntax.no_room | unsupported =
+    n: syntax.node = checking.node(w, key)
+    name = 0
+    return when n.symbol_end == 0
+    base: usize = w.slots[w.rows[key].source - 1].text_at
+    start: checking.text_cursor = checking.text_open(w.bytes, base + n.symbol, base + n.symbol_end, false)
+    stop: usize = try text_decode(w, t, start, 0)
+    fail unsupported when stop == 0
+    mut i: usize = 0
+    while i < stop do
+        c: u8 = t.text_work[i]
+        letter: bool = (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
+        digit: bool = i > 0 and c >= 48 and c <= 57
+        fail unsupported when not letter and not digit and c <> 95 and c <> 46 and c <> 36
+        inc i
+    end while
+    name = scanning.intern(w.names, t.text_work[0..<stop]) else 0
+    fail syntax.no_room when name == 0
+end text_symbol
+
+text_unit: (data: []u8, index: usize, width: usize) -> (unit: u128) =
+    unit = u128(data[index * width])
+    if width == 2 then
+        unit = unit * 256 + u128(data[index * width + 1])
+    end if
+end text_unit
+
+--  Compare the exact run, including embedded zeroes. A byte view,
+--  UTF-8 and a cstring can all share one read-only array.
+text_pool: (w: checking.table, t: table, key: usize, create: bool) -> (id: usize) ! syntax.no_room | unsupported =
+    fail unsupported when key == 0 or key > lenof w.store.items or key >= lenof w.rows
+    k: usize = w.store.items[key - 1].kind
+    fail unsupported when k <> syntax.k_text_literal and k <> syntax.k_raw_literal
+    shape: usize = w.rows[key].typed
+    fail unsupported when not checking.text_valid(w, shape)
+    encoding: usize = w.rows[shape].view
+    mut width: usize = 1
+    if encoding == 2 then
+        width = 2
+    end if
+    n: usize = try text_decode(w, t, checking.text_token(w, key), encoding)
+    stop: usize = try text_append(t.text_work, n, 0, width == 2, false)
+    units: usize = stop / width
+    id = 1
+    while id <= t.used[entries] do
+        old: item = t.items[id - 1]
+        if old.text_width == width and old.image_count == units then
+            fail unsupported when old.image > t.used[image_end] or units > t.used[image_end] - old.image
+            mut i: usize = 0
+            while i < units and t.images[old.image + i].magnitude == text_unit(t.text_work, i, width) do
+                inc i
+            end while
+            return when i == units
+        end if
+        inc id
+    end while
+    fail unsupported when not create
+    first: usize = t.used[image_end]
+    fail syntax.no_room when id > lenof t.items or units > lenof t.images - first
+    mut j: usize = 0
+    while j < units do
+        magnitude: u128 = text_unit(t.text_work, j, width)
+        part: checking.value = (kind: 2, magnitude: magnitude, negative: 0)
+        t.images[first + j] = part
+        inc j
+    end while
+    at: origin = site(w, key)
+    mut made: item = zeroed
+    made.source = at.source
+    made.first = at.first
+    made.limit = at.limit
+    made.datum = 1
+    made.kind = checking.fixed_array
+    made.text_width = width
+    made.image = first
+    made.image_count = units
+    made.text_key = key
+    t.items[id - 1] = made
+    t.used[image_end] = first + units
+    t.used[entries] = id
+end text_pool
+
+scan_range: (w: checking.table, t: table, first: usize, last: usize, literals: bool) -> none ! syntax.no_room | unsupported =
+    fail unsupported when last > lenof w.store.items or last >= lenof w.rows
+    mut key: usize = first
+    while key <= last do
+        k: usize = w.store.items[key - 1].kind
+        if not literals and w.rows[key].reached <> 0 then
+            if k == syntax.k_call then
+                try checking.release_target(w, key)
+            end if
+            try wide_scan(w, t, key)
+        end if
+        if literals and w.rows[key].reached <> 0 and (k == syntax.k_text_literal or k == syntax.k_raw_literal) and w.rows[key].typed <> 0 then
+            _ = try text_pool(w, t, key, true)
+        end if
+        inc key
+    end while
+end scan_range
+
+scan_live: (w: checking.table, t: table, literals: bool) -> none ! syntax.no_room | unsupported =
+    try scan_range(w, t, 1, checking.text_nodes(w), literals)
+    last: usize = t.used[entries]
+    mut i: usize = 0
+    while i < last do
+        r: item = t.items[i]
+        if r.template <> 0 and r.via == 0 and r.bound_to == 0 then
+            try inst_begin(w, t, r.job)
+            task: checking.instance = w.work[r.job]
+            try scan_range(w, t, task.first, task.routine, literals)
+            inst_end(w, t)
+        end if
+        inc i
+    end while
+end scan_live
+
+text_backing: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
+    open(b, try fresh(b, key, 1))
+    _ = try put(b, key, leave, no_type, 0, [])
+end text_backing
+
+text_pointer: (b: builder, key: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    target: usize = try text_pool(b.w, b.code, key, false)
+    fail unsupported when type_at(b.w, key) <> checking.pointer
+    p: sh_place = try sh_child(b, sh_root(sh_module, target), 1, false)
+    value = try sh_emit(b, key, 6, 16, p, 0, 0, [])
+end text_pointer
+
+text_literal: (b: builder, key: usize, id: usize) -> (parts: sh_pair) ! syntax.no_room | unsupported =
+    parts = zeroed
+    target: usize = try text_pool(b.w, b.code, key, false)
+    fail unsupported when not checking.text_valid(b.w, id) or b.w.rows[id].kind <> checking.slice
+    fail unsupported when b.w.rows[id].view <> b.w.rows[b.w.rows[key].typed].view
+    parts.lo = try sh_emit(b, key, 5, 16, sh_root(sh_module, target), 0, 0, [])
+    parts.hi = try put(b, key, number, 16, b.code.items[target - 1].image_count - 1, [])
+end text_literal
+
+--  Resolve forward aliases independently of emission order. Other
+--  static shapes, including computed subslices, stay with static_image.
+text_images: (w: checking.table, t: table) -> none ! syntax.no_room | unsupported =
+    mut i: usize = 0
+    while i < t.used[entries] do
+        mut r: item = t.items[i]
+        if r.datum <> 0 and r.declaration <> 0 and r.shape <> 0 then
+            fail unsupported when r.shape >= lenof w.rows
+            if checking.text_valid(w, r.shape) then
+                mut key: usize = checking.child(w, checking.declared(w, r.declaration), 2)
+                mut left: usize = t.used[entries]
+                while key <> 0 do
+                    fail unsupported when left == 0
+                    dec left
+                    k: usize = w.store.items[key - 1].kind
+                    if k == syntax.k_text_literal or k == syntax.k_raw_literal then
+                        r.text_target = try text_pool(w, t, key, false)
+                        t.items[i] = r
+                        break
+                    end if
+                    if not sh_named(w, key) then
+                        break
+                    end if
+                    decl: usize = w.meanings[key - 1].bound
+                    if decl == 0 or w.declarations[decl - 1].sort <> 4 then
+                        break
+                    end if
+                    key = checking.child(w, checking.declared(w, decl), 2)
+                end while
+            end if
+        end if
+        inc i
+    end while
+end text_images

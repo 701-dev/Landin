@@ -54,7 +54,11 @@ consumed: (w: table, state: usize, part: usize) -> (site: usize) =
     site = 0
     --  Reading an unknown index may select any consumed element.
     mut path: usize = part
-    mut p: usize = part
+    root: usize = place_root(w, part)
+    if root <> 0 and w.rows[root].sink_subject <> 0 then
+        path = w.rows[root].sink_subject
+    end if
+    mut p: usize = path
     while path_parent(w, p) <> 0 do
         if w.store.items[p - 1].kind == syntax.k_element_index and w.store.items[child(w, p, 2) - 1].kind <> syntax.k_integer_literal then
             path = path_parent(w, p)
@@ -146,7 +150,9 @@ hold: (w: table, held: usize, refs: usize, site: usize) -> (set: usize) ! syntax
     mut i: usize = refs
     while i > 1 do
         f: fact = w.facts[i]
-        if f.tag == loan_ref then
+        --  A transient call result already captured the slice
+        --  descriptor. A later argument may replace the original.
+        if f.tag == loan_ref and (f.site == 0 or f.place <> 0) then
             set = try push_fact(w, set, loan_ref, 0, f.source, site)
         end if
         i = f.next

@@ -93,8 +93,19 @@ branches: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     e.state = 0
     item: syntax.node = node(w, key)
     matching: bool = item.kind == syntax.k_match_statement
+    mut variant: usize = 0
+    mut subject: usize = 0
     if matching then
-        rest = try flow_node(w, rest, child(w, key, 1))
+        subject = child(w, key, 1)
+        if w.rows[w.rows[subject].typed].kind == variant_kind then
+            --  Keep the place the tag was read from. In particular a
+            --  computed index into a slice must run exactly once.
+            variant = subject
+            rest = try locate(w, rest, subject)
+            try read_place(w, rest, subject)
+        else
+            rest = try flow_node(w, rest, subject)
+        end if
     end if
     mut i: usize = 2
     while i <= item.slots and rest.state <> 0 do
@@ -107,7 +118,37 @@ branches: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         end if
         if test <> syntax.k_false_literal then
             body: usize = child(w, arm, 2)
-            arrival: edge = try flow_block(w, rest, body)
+            mut entry: edge = rest
+            if variant <> 0 then
+                mut j: usize = 3
+                while j <= w.store.items[arm - 1].slots do
+                    binder: usize = child(w, arm, j)
+                    if w.store.items[binder - 1].kind == syntax.k_match_binding then
+                        id: usize = w.rows[binder].identity
+                        mut refs: usize = rest.value
+                        if w.rows[id].kind == fixed_array or not carries(w, id, false, 0) then
+                            refs = try backing(w, variant, refs)
+                        elsif place_root(w, variant) <> 0 then
+                            refs = try origins(w, rest.state, place_root(w, variant))
+                        end if
+                        if carries(w, id, false, 0) then
+                            --  A copied reference is still a view into
+                            --  this case. Replacing the variant can
+                            --  invalidate a later use of that view.
+                            refs = try push_fact(w, refs, loan_ref, 0, variant, 0)
+                        end if
+                        entry.state = try write_place(w, entry.state, binder, refs, binder, false)
+                    end if
+                    inc j
+                end while
+            end if
+            if subject <> 0 and w.rows[w.rows[subject].typed].kind == pointer and w.rows[w.rows[subject].typed].empty <> 0 and w.store.items[arm - 1].slots == 3 then
+                binder: usize = child(w, arm, 3)
+                if binder <> 0 and w.store.items[binder - 1].kind == syntax.k_match_binding then
+                    entry.state = try write_place(w, entry.state, binder, rest.value, binder, false)
+                end if
+            end if
+            arrival: edge = try flow_block(w, entry, body)
             if arrival.state <> 0 and rest.quiet == 0 and w.rows[key].typed <> 0 then
                 try check_arm_value(w, key, body)
             end if
@@ -154,6 +195,10 @@ flow_loop: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             entry = try flow_node(w, entry, child(w, key, 2))
         end if
         entry.state = try write_place(w, entry.state, binder, refs, binder, false)
+        index: usize = child(w, key, 4)
+        if index <> 0 then
+            entry.state = try write_place(w, entry.state, index, 0, index, false)
+        end if
     end if
     mut head: edge = entry
     loop_id: usize = try push_fact(w, entry.loop_id, key, entry.cleanup, 0, 0)
@@ -198,7 +243,13 @@ locate: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     e = before
     e.value = 0
     parent: usize = path_parent(w, key)
-    return when parent == 0
+    if parent == 0 then
+        root: usize = place_root(w, key)
+        if root <> 0 and w.store.items[root - 1].kind == syntax.k_match_binding then
+            e.value = try origins(w, e.state, root)
+        end if
+        return
+    end if
     if through_view(w, key) then
         e = try flow_node(w, e, parent)
     else
@@ -316,7 +367,7 @@ flow_node: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             --  A failed lookup supplies no evidence for or against
             --  the declared origins of a result.
             e.value = try push_fact(w, 0, invalid_ref, 0, 0, 0)
-        elsif w.rows[w.rows[key].typed].kind == atoms then
+        elsif w.rows[w.rows[key].typed].kind == atoms or (place_root(w, key) <> 0 and w.store.items[place_root(w, key) - 1].kind == syntax.k_atom_declaration) then
             e.value = try push_fact(w, 0, absent_ref, 0, 0, 0)
         elsif not carries(w, w.rows[key].typed, false, 0) then
             e.value = 0
@@ -395,7 +446,7 @@ check_flows: (w: table) -> none ! syntax.no_room =
     mut job: usize = 1
     while job <= w.count[jobs] do
         routine: usize = w.work[job].routine
-        if routine <> 0 and w.store.items[routine - 1].kind == syntax.k_function_declaration and w.rows[routine].invalid == 0 and child(w, routine, 3) <> 0 then
+        if routine <> 0 and w.store.items[routine - 1].kind == syntax.k_function_declaration and w.store.items[routine - 1].external == 0 and w.rows[routine].invalid == 0 and child(w, routine, 3) <> 0 then
             w.count[active_view] = job
             try exchange(w, job)
             mut cursor: fact = zeroed

@@ -869,16 +869,14 @@ gave different results at the two widths. The SHA-256 of one Ada reply
 per target per group in driver order was
 `2e6c1984c4ceede0930c6ad782c44da480868ec46b45f0d982e96aeacde3d0fb`.
 
-The scope is ordinary scalar slots and module data, by-value direct
+The scalar run covers ordinary scalar slots and module data, by-value direct
 calls, conversions, arithmetic, comparisons, conditions, blocks, returns,
 `while` and unconditional loops with unlabelled transfers. Floating-point
 examples compare IR only. The reader has room for 512 items, 2,048
 slots and blocks each, 8,192 instructions and operands each, and 256
 arguments per call. This is a subset comparison. In particular Ada
-lowers 128-bit integer values through array slots. They belong with
-aggregate storage. References, generic instances, evidence, erased and
-indirect calls, errors, cleanup and foreign or target operations also
-need further lowering work.
+lowers 128-bit integer values through array slots. The [next comparison](#lowering-across-target-widths) covers these
+with the other forms of aggregate storage.
 
 At `736490732047`, `wc -l` on the two Ada IR files and the four
 lowering files listed [above](#comparison-boundaries) gave 10,834
@@ -895,6 +893,105 @@ and nested routines.
 | `Lower_Loop` | 1,649 | Traversal, iteration state and exits |
 | `Lower_Statements` | 2,990 | Assignments, result storage and cleanup edges |
 | `Lower_Through` | 519 | Forwarding through evidence |
+
+## Lowering across target widths
+
+Use a fresh output directory with the [same Ada reader](#ir-construction-and-scalar-lowering).
+
+```sh
+python3 compiler/landin/compare.py --lowering-only "$refine" "$out/ada/reference" "$out/lowered"
+```
+
+[The cases](../../compiler/landin/lowering_cases.py) include complete
+runtime and negative fixture sources, smaller programs that isolate one
+operation, and imports in the fake filesystem. Requests 65520 and 65519
+select the 64-bit and 32-bit descriptions. The reader prints the count
+of errors first. A refusal gives each code and the primary and related
+source numbers and byte ranges, in report order. One case calls an
+imported fallible routine without handling its error. The two ranges
+must then belong to different sources.
+
+On success the driver compares the ordered projection of the two units
+before optimization. It includes definitions, slots, block scopes,
+instruction kinds and operands, destinations, storage paths and source
+spans. Static images carry scalar folds, compact repetitions, nested
+descriptors, variant tags and function targets. A run that fills the
+instruction array one instruction short must fail. A retry in the same
+storage with the measured lengths for items, slots, blocks, instructions,
+operands, paths, image cells, descriptors and assembly operands must
+give the same projection. The driver checks the two translations and
+the two Linux binaries described above. It saves the request, Ada answer
+and four actual answers under the group name and target width.
+
+The following observations distinguish programs with similar results.
+
+- The alias and view assignments read the old destination before the
+  first overlapping write. A computed destination is reached once.
+  A match through an inout argument, pointer or slice keeps the holder's
+  address. A computed index into an array value takes a copy. Array
+  payloads retain the case and field along the path.
+- On a transfer, cleanups run in reverse registration order down to the
+  destination's scope. Failure runs both deferred and undo actions.
+  Recovery has its own continuation. A trap has no cleanup successor.
+- A call captures its function or erased receiver before evaluating the
+  arguments. The callee can come from an indexed local or module
+  array, a slice, a parameter or a dereferenced pointer. A later
+  argument can replace the original descriptor.
+  The failure slot is separate from the result. A generic instance
+  gets its number on first use, including a use from a provider or
+  from the tail checked for an implicit result.
+- Layout questions retain the declared shape. The comparison observes
+  size, alignment and offsets, the lanes of array operations, and the
+  register and memory operations each target accepts. A wide integer
+  uses two 64-bit limbs even when a pointer occupies four bytes.
+  Comparisons of distinct wide integers save the wrapper before
+  extracting its two limbs. A stored conversion assigned to a module
+  datum builds the result in a temporary before copying it into place.
+  A flag update through a slice retains the selected element across
+  the right operand and stores through the address of the flag field.
+  A bitwise expression can write straight to that field.
+  Slice size multiplies the target word size by two. An array asks
+  for the count times the element size. The operand order is visible
+  even where multiplication would give the same answer.
+
+At `d4cac1080`, the 318 groups gave 602 units and 34 refusals.
+Forty-one groups gave different records at the two widths. The SHA-256
+of the ordered Ada replies, one per group and target, was
+`8bf2d56050c76a864bca86a6f8cbc44edeb960b60fc7601e7654b9f8bf223984`.
+
+The [wider audit](../../compiler/landin/lowering_audit.py) uses the
+same requests and the native Linux x86-64 reader. Run it from the
+repository root after the comparison above.
+
+```sh
+python3 compiler/landin/lowering_audit.py "$out/ada/reference" "$out/lowered/x86_64" "$out/survey"
+```
+
+It takes each runtime fixture with just one Landin file, directly in
+the fixture directory, up to 60,000 bytes. It supplies that file alone
+to the fake host. The 1,586 fixtures include the runtime fixtures used
+in the fixed comparison. The table counts a missing Ada reply separately.
+For example, an import can require library files outside this request.
+The audit writes each outcome to `results.tsv` and keeps the inputs
+and both replies for disagreements. Its exit status tells whether the
+survey finished. The counts tell where the readers agree.
+
+| Target bits | No Ada reply | Ada replies | Equal | No Landin header | Different diagnostic or other response | Stopped after success header | Different units |
+|---|---|---|---|---|---|---|---|
+| 64 | 933 | 653 | 608 | 16 | 29 | 0 | 0 |
+| 32 | 935 | 651 | 606 | 16 | 29 | 0 | 0 |
+
+At `905d2b0f4` the same survey gave 48 stops after the success
+header and 22 differing units at each width. At `b13a5f490`
+the remaining differences are [listed by fixture](../register/SR-5111.md).
+They include a placement accepted at 64 bits that Ada rejects and
+a different order of reports on memory operations at 32 bits.
+
+The projection leaves out private table identities and some signature
+and type metadata. Equal projections establish agreement on these
+examples. They do not prove that every source reaches lowering, or
+that the units pass an independent verifier. The comparison is a
+manual check and does not change the compiler used by the gate.
 
 ## Bootstrapping the comparison
 

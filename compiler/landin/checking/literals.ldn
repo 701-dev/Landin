@@ -1,0 +1,214 @@
+import compiler/landin/syntax
+import core/text/scanning
+
+--  The scanner has already checked delimiters, indentation, scalar
+--  ranges and the number of characters. Keep byte escapes distinct
+--  until the contextual view is known.
+public text_cursor: type = struct
+    pos: usize
+    stop: usize
+    raw: usize
+    strip: usize
+    indent: usize
+    line: usize
+    scalar: usize
+    escape: usize
+    fault: usize
+end text_cursor
+
+text_blank: (c: u8) -> (yes: bool) =
+    yes = c == 32 or c == 9
+end text_blank
+
+text_break: (c: u8) -> (yes: bool) =
+    yes = c == 10 or c == 13
+end text_break
+
+public text_open: (data: []u8, first: usize, limit: usize, raw: bool) -> (p: text_cursor) =
+    p = zeroed
+    p.fault = 1
+    return when first >= limit or limit > lenof data or limit - first < 2
+    p.pos = first + 1
+    p.stop = limit - 1
+    if raw then
+        p.raw = 1
+        while p.pos < limit and data[p.pos] == 34 do
+            inc p.pos
+        end while
+        width: usize = p.pos - first
+        return when width < 3 or width > limit - p.pos
+        p.stop = limit - width
+        mut line: usize = p.stop
+        while line > p.pos and not text_break(data[line - 1]) do
+            dec line
+        end while
+        if line > p.pos then
+            mut i: usize = line
+            while i < p.stop and text_blank(data[i]) do
+                inc i
+            end while
+            if i == p.stop then
+                p.strip = 1
+                p.indent = p.stop - line
+            end if
+        end if
+    end if
+    p.fault = 0
+end text_open
+
+public text_token: (w: table, key: usize) -> (p: text_cursor) =
+    n: syntax.node = node(w, key)
+    base: usize = w.slots[w.rows[key].source - 1].text_at
+    if n.kind == syntax.k_character_literal then
+        p = text_open(w.bytes, base + n.anchor, base + n.after, false)
+    else
+        p = text_open(w.bytes, base + n.first, base + n.limit, n.kind == syntax.k_raw_literal)
+    end if
+end text_token
+
+--  A scalar beyond Unicode marks the end, including an indentation-only
+--  last line. The escape field records x or u for contextual validation.
+public text_next: (data: []u8, prior: text_cursor) -> (p: text_cursor) =
+    p = prior
+    p.scalar = 1114112
+    p.escape = 0
+    return when p.fault <> 0 or p.pos >= p.stop
+    p.fault = 1
+    if p.line <> 0 and p.strip <> 0 then
+        mut j: usize = p.pos
+        while j < p.stop and text_blank(data[j]) do
+            inc j
+        end while
+        if j == p.stop or text_break(data[j]) then
+            p.pos = j
+        else
+            return when j - p.pos < p.indent
+            p.pos = p.pos + p.indent
+        end if
+    end if
+    if p.pos == p.stop then
+        p.fault = 0
+        return
+    end if
+    p.line = 0
+    c: u8 = data[p.pos]
+    if p.raw == 0 and c == 92 then
+        return when p.stop - p.pos < 2
+        e: u8 = data[p.pos + 1]
+        p.pos = p.pos + 2
+        p.scalar = usize(e)
+        if e == 110 then
+            p.scalar = 10
+        elsif e == 114 then
+            p.scalar = 13
+        elsif e == 116 then
+            p.scalar = 9
+        elsif e == 101 then
+            p.scalar = 27
+        elsif e == 120 or e == 117 then
+            p.escape = usize(e)
+            mut stop: usize = p.pos + 2
+            if e == 117 then
+                return when p.pos == p.stop or data[p.pos] <> 123
+                inc p.pos
+                stop = p.pos
+                while stop < p.stop and data[stop] <> 125 do
+                    inc stop
+                end while
+                return when stop == p.stop
+            end if
+            return when stop > p.stop
+            start: usize = p.pos
+            v: value = digits(data[start..<stop], 16, 1114111)
+            return when v.kind == 0
+            p.scalar = usize(v.magnitude)
+            p.pos = stop
+            if e == 117 then
+                inc p.pos
+            end if
+        else
+            return when e <> 34 and e <> 39 and e <> 92
+        end if
+    else
+        width: usize = scanning.width(data, p.pos)
+        return when width == 0 or width > p.stop - p.pos
+        if text_break(c) then
+            p.line = 1
+        end if
+        p.scalar = usize(c)
+        if width > 1 then
+            p.scalar = p.scalar % (128 >> width)
+        end if
+        end_at: usize = p.pos + width
+        inc p.pos
+        while p.pos < end_at do
+            p.scalar = p.scalar * 64 + usize(data[p.pos]) - 128
+            inc p.pos
+        end while
+    end if
+    p.fault = 0
+end text_next
+
+text_element: (w: table, encoding: usize) -> (id: usize) ! syntax.no_room =
+    mut part: row = zeroed
+    part.kind = 6
+    if encoding == 2 then
+        part.kind = 7
+    end if
+    part.size = scalar_bytes(part.kind, w.target.bits)
+    part.alignment = part.size
+    id = try persist(w, part)
+end text_element
+
+public text_valid: (w: table, id: usize) -> (ok: bool) =
+    ok = false
+    return when id == 0 or id >= lenof w.rows
+    r: row = w.rows[id]
+    return when r.element == 0 or r.element >= lenof w.rows or r.writable <> 0
+    kind: usize = w.rows[r.element].kind
+    if r.view == 3 then
+        ok = r.kind == pointer and kind == 6
+    elsif r.kind == slice then
+        ok = (r.view <= 1 and kind == 6) or (r.view == 2 and kind == 7)
+    end if
+end text_valid
+
+text_type: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    id = want
+    if w.rows[want].kind <> slice and w.rows[want].kind <> pointer then
+        mut r: row = w.rows[key]
+        r.kind = slice
+        r.view = 1
+        r.element = try text_element(w, 1)
+        r.alignment = u64(w.target.bits / 8)
+        r.size = r.alignment * 2
+        w.rows[key] = r
+        id = key
+    end if
+    if not text_valid(w, id) then
+        try report(w, 301, key, owner, false, false)
+        id = 0
+        return
+    end if
+    mut p: text_cursor = text_token(w, key)
+    fail unsupported when p.fault <> 0
+    while p.pos < p.stop do
+        p = text_next(w.bytes, p)
+        fail unsupported when p.fault <> 0
+        if (p.escape == 117 and w.rows[id].view == 0) or (p.escape == 120 and w.rows[id].view <> 0) then
+            try report(w, 301, key, owner, false, false)
+            id = 0
+            return
+        end if
+    end while
+end text_type
+
+text_character: (w: table, key: usize) -> (code: usize) ! unsupported =
+    p: text_cursor = text_next(w.bytes, text_token(w, key))
+    fail unsupported when p.fault <> 0 or p.scalar > 1114111 or p.pos <> p.stop or p.escape == 120
+    code = p.scalar
+end text_character
+
+public text_nodes: (w: table) -> (last: usize) =
+    last = w.count[nodes]
+end text_nodes

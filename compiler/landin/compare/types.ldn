@@ -168,9 +168,14 @@ show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes:
     mut contexts: [4096]checking.issue_context = zeroed
     mut count: [9]usize = zeroed
     stop: usize = n.declarations
-    w: checking.table = (facts: facts[0..<16385], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<257], evidence: tables[0..<257], selections: selections[0..<1025], cells: cells[0..<4097], rows: rows[0..<6145], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<9], target: target)
+    imported_count: usize = n.imports
+    w: checking.table = (imports: data.imports[0..<imported_count], facts: facts[0..<16385], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<257], evidence: tables[0..<257], selections: selections[0..<1025], cells: cells[0..<4097], rows: rows[0..<6145], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<9], target: target)
     ok: usize = checked(w, files, owners) else 0
     fail bad_input when ok == 0
+    if header <= 65520 and count[0] == 0 then
+        try show_code(w, data)
+        return
+    end if
     number(count[0])
     _ = putchar(10)
     mut i: usize = 0
@@ -179,10 +184,6 @@ show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes:
         inc i
     end while
     return when count[0] <> 0
-    if header <= 65520 then
-        try show_code(w)
-        return
-    end if
     if header <= 65522 then
         show_instances(w)
         return
@@ -251,7 +252,7 @@ show_expressions: (w: checking.table, files: usize) -> none =
         while i <= t.nodes do
             key: usize = t.start + i
             r: checking.row = w.rows[key]
-            if r.typed <> 0 then
+            if r.typed <> 0 and w.store.items[key - 1].kind >= syntax.k_if_statement and w.store.items[key - 1].kind <= syntax.k_logical_or then
                 number(source)
                 number(i)
                 k: usize = w.store.items[key - 1].kind

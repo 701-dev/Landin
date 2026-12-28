@@ -1,0 +1,309 @@
+import compiler/landin/checking
+import compiler/landin/modules
+import compiler/landin/syntax
+
+text_argument: (w: checking.table, key: usize) -> (arg: usize) =
+    arg = checking.child(w, key, 2)
+    if w.store.items[arg - 1].kind == syntax.k_call_argument then
+        arg = checking.child(w, arg, 1)
+    end if
+end text_argument
+
+text_unvalidated: (w: checking.table, head: usize) -> (yes: bool) =
+    yes = false
+    return when w.store.items[head - 1].kind <> syntax.k_member_selection or w.meanings[head - 1].bound <> 0
+    parent: usize = checking.child(w, head, 1)
+    return when w.store.items[parent - 1].kind <> syntax.k_name_reference
+    compiler_head: bool = modules.same(ops_word(w, parent), "compiler")
+    return when not compiler_head
+    yes = modules.among(ops_word(w, head), "utf8_unvalidated utf16_unvalidated")
+end text_unvalidated
+
+--  Only conversion heads and the two compiler intrinsics interpret a
+--  slice descriptor as another view of the same storage.
+text_cast: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = false
+    n: syntax.node = w.store.items[key - 1]
+    return when n.kind <> syntax.k_call or n.slots <> 2
+    id: usize = w.rows[key].typed
+    return when id == 0 or w.rows[id].kind <> checking.slice
+    element: usize = w.rows[id].element
+    return when element == 0 or w.rows[id].writable <> 0
+    unit: usize = w.rows[element].kind
+    dst_view: usize = w.rows[id].view
+    arg: usize = text_argument(w, key)
+    source: usize = w.rows[arg].typed
+    from_view: usize = w.rows[source].view
+    if dst_view == 0 then
+        return when from_view == 0
+    elsif dst_view == 1 then
+        return when unit <> 6 or (from_view <> 0 and from_view <> 3)
+    elsif dst_view == 2 then
+        return when unit <> 7 or from_view <> 0
+    else
+        return
+    end if
+    head: usize = checking.child(w, key, 1)
+    decl: usize = w.meanings[head - 1].bound
+    kind: usize = w.store.items[head - 1].kind
+    if decl <> 0 and w.declarations[decl - 1].sort == 2 then
+        yes = true
+    elsif kind == syntax.k_slice_type then
+        yes = true
+    elsif decl == 0 and kind == syntax.k_name_reference then
+        yes = modules.among(ops_word(w, head), "utf8 utf16")
+    else
+        yes = text_unvalidated(w, head)
+    end if
+end text_cast
+
+text_at: (b: builder, key: usize, element: usize, base: usize, total: usize, cursor: usize, relative: usize) -> (unit: usize) ! syntax.no_room | unsupported =
+    mut position: usize = try reload(b, key, cursor)
+    if relative <> 0 then
+        step: usize = try put(b, key, number, 16, relative, [])
+        position = try put(b, key, add, 16, 0, [position, step])
+    end if
+    start: usize = try reload(b, key, base)
+    mut address: usize = 0
+    if total == 0 then
+        address = try put(b, key, add, 16, 0, [start, position])
+    else
+        count: usize = try reload(b, key, total)
+        address = try sh_emit(b, key, 7, 16, sh_root(0, 0), 1, element, [start, count, position, position])
+    end if
+    if total <> 0 then
+        text_required(b, address)
+    end if
+    unit = try put(b, key, 14, b.w.rows[element].kind, 0, [address])
+end text_at
+
+text_advance: (b: builder, key: usize, cursor: usize, amount: usize, head: usize) -> none ! syntax.no_room | unsupported =
+    old: usize = try reload(b, key, cursor)
+    step: usize = try put(b, key, number, 16, amount, [])
+    next: usize = try put(b, key, add, 16, 0, [old, step])
+    _ = try put(b, key, store, no_type, cursor, [next])
+    _ = try put(b, key, jump, no_type, head, [])
+end text_advance
+
+text_done: (b: builder, key: usize, cursor: usize, total: usize, done: usize, inspect: usize) -> none ! syntax.no_room | unsupported =
+    position: usize = try reload(b, key, cursor)
+    count: usize = try reload(b, key, total)
+    try choose(b, key, try put(b, key, equal, 20, 0, [position, count]), done, inspect)
+end text_done
+
+text_invalid: (b: builder, key: usize, done: usize) -> none ! syntax.no_room | unsupported =
+    one: usize = try put(b, key, number, 6, 1, [])
+    _ = try ops_guard(b, key, one, 6, 0, 0)
+    _ = try put(b, key, jump, no_type, done, [])
+end text_invalid
+
+text_validate16: (b: builder, key: usize, scope: usize, element: usize, base: usize, total: usize) -> none ! syntax.no_room | unsupported =
+    cursor: usize = try allocate(b, key, 0, 16)
+    lead: usize = try allocate(b, key, 0, 7)
+    head: usize = try fresh(b, key, scope)
+    inspect: usize = try fresh(b, key, scope)
+    test_high: usize = try fresh(b, key, scope)
+    test_low: usize = try fresh(b, key, scope)
+    one: usize = try fresh(b, key, scope)
+    high: usize = try fresh(b, key, scope)
+    pair: usize = try fresh(b, key, scope)
+    pair_upper: usize = try fresh(b, key, scope)
+    two: usize = try fresh(b, key, scope)
+    invalid: usize = try fresh(b, key, scope)
+    done: usize = try fresh(b, key, scope)
+    _ = try put(b, key, store, no_type, cursor, [try put(b, key, number, 16, 0, [])])
+    _ = try put(b, key, jump, no_type, head, [])
+    open(b, head)
+    try text_done(b, key, cursor, total, done, inspect)
+    open(b, inspect)
+    _ = try put(b, key, store, no_type, lead, [try text_at(b, key, element, base, total, cursor, 0)])
+    try text_test(b, key, lead, 7, 55, 55296, one, test_high)
+    open(b, test_high)
+    try text_test(b, key, lead, 7, 55, 56320, high, test_low)
+    open(b, test_low)
+    try text_test(b, key, lead, 7, 56, 57343, invalid, one)
+    open(b, one)
+    try text_advance(b, key, cursor, 1, head)
+    open(b, high)
+    position: usize = try reload(b, key, cursor)
+    step: usize = try put(b, key, number, 16, 1, [])
+    next: usize = try put(b, key, add, 16, 0, [position, step])
+    count: usize = try reload(b, key, total)
+    try choose(b, key, try put(b, key, equal, 20, 0, [next, count]), invalid, pair)
+    open(b, pair)
+    _ = try put(b, key, store, no_type, lead, [try text_at(b, key, element, base, total, cursor, 1)])
+    try text_test(b, key, lead, 7, 58, 56320, pair_upper, invalid)
+    open(b, pair_upper)
+    try text_test(b, key, lead, 7, 56, 57343, two, invalid)
+    open(b, two)
+    try text_advance(b, key, cursor, 2, head)
+    open(b, invalid)
+    try text_invalid(b, key, done)
+    open(b, done)
+end text_validate16
+
+text_continuation: (b: builder, key: usize, scope: usize, unit: usize, low: usize, high: usize, good: usize, invalid: usize) -> none ! syntax.no_room | unsupported =
+    saved: usize = try allocate(b, key, 0, 6)
+    upper: usize = try fresh(b, key, scope)
+    _ = try put(b, key, store, no_type, saved, [unit])
+    try text_test(b, key, saved, 6, 58, low, upper, invalid)
+    open(b, upper)
+    try text_test(b, key, saved, 6, 56, high, good, invalid)
+end text_continuation
+
+text_validate8: (b: builder, key: usize, scope: usize, element: usize, base: usize, total: usize, cstring_source: bool) -> none ! syntax.no_room | unsupported =
+    cursor: usize = try allocate(b, key, 0, 16)
+    lead: usize = try allocate(b, key, 0, 6)
+    head: usize = try fresh(b, key, scope)
+    inspect: usize = try fresh(b, key, scope)
+    one: usize = try fresh(b, key, scope)
+    non_ascii: usize = try fresh(b, key, scope)
+    class_two: usize = try fresh(b, key, scope)
+    two: usize = try fresh(b, key, scope)
+    two_advance: usize = try fresh(b, key, scope)
+    class_three: usize = try fresh(b, key, scope)
+    three: usize = try fresh(b, key, scope)
+    three_not_e0: usize = try fresh(b, key, scope)
+    three_e0: usize = try fresh(b, key, scope)
+    three_ed: usize = try fresh(b, key, scope)
+    three_normal: usize = try fresh(b, key, scope)
+    three_tail: usize = try fresh(b, key, scope)
+    three_advance: usize = try fresh(b, key, scope)
+    four: usize = try fresh(b, key, scope)
+    four_not_f0: usize = try fresh(b, key, scope)
+    four_f0: usize = try fresh(b, key, scope)
+    four_f4: usize = try fresh(b, key, scope)
+    four_normal: usize = try fresh(b, key, scope)
+    four_tail_one: usize = try fresh(b, key, scope)
+    four_tail_two: usize = try fresh(b, key, scope)
+    four_advance: usize = try fresh(b, key, scope)
+    four_complete: usize = try fresh(b, key, scope)
+    invalid: usize = try fresh(b, key, scope)
+    done: usize = try fresh(b, key, scope)
+    _ = try put(b, key, store, no_type, cursor, [try put(b, key, number, 16, 0, [])])
+    _ = try put(b, key, jump, no_type, head, [])
+    open(b, head)
+    mut extent: usize = total
+    if cstring_source then
+        extent = 0
+        _ = try put(b, key, jump, no_type, inspect, [])
+    else
+        try text_done(b, key, cursor, total, done, inspect)
+    end if
+    open(b, inspect)
+    _ = try put(b, key, store, no_type, lead, [try text_at(b, key, element, base, extent, cursor, 0)])
+    if cstring_source then
+        ready: usize = try fresh(b, key, scope)
+        try text_test(b, key, lead, 6, equal, 0, done, ready)
+        open(b, ready)
+    end if
+    try text_test(b, key, lead, 6, 55, 128, one, non_ascii)
+    open(b, one)
+    try text_advance(b, key, cursor, 1, head)
+    open(b, non_ascii)
+    try text_test(b, key, lead, 6, 55, 194, invalid, class_two)
+    open(b, class_two)
+    try text_test(b, key, lead, 6, 55, 224, two, class_three)
+    open(b, two)
+    try text_continuation(b, key, scope, try text_at(b, key, element, base, extent, cursor, 1), 128, 191, two_advance, invalid)
+    open(b, two_advance)
+    try text_advance(b, key, cursor, 2, head)
+    open(b, class_three)
+    try text_test(b, key, lead, 6, 55, 240, three, four)
+    open(b, three)
+    try text_test(b, key, lead, 6, equal, 224, three_e0, three_not_e0)
+    open(b, three_e0)
+    try text_continuation(b, key, scope, try text_at(b, key, element, base, extent, cursor, 1), 160, 191, three_tail, invalid)
+    open(b, three_not_e0)
+    try text_test(b, key, lead, 6, equal, 237, three_ed, three_normal)
+    open(b, three_ed)
+    try text_continuation(b, key, scope, try text_at(b, key, element, base, extent, cursor, 1), 128, 159, three_tail, invalid)
+    open(b, three_normal)
+    try text_continuation(b, key, scope, try text_at(b, key, element, base, extent, cursor, 1), 128, 191, three_tail, invalid)
+    open(b, three_tail)
+    try text_continuation(b, key, scope, try text_at(b, key, element, base, extent, cursor, 2), 128, 191, three_advance, invalid)
+    open(b, three_advance)
+    try text_advance(b, key, cursor, 3, head)
+    open(b, four)
+    try text_test(b, key, lead, 6, 56, 244, four_not_f0, invalid)
+    open(b, four_not_f0)
+    try text_test(b, key, lead, 6, equal, 240, four_f0, four_tail_one)
+    open(b, four_tail_one)
+    try text_test(b, key, lead, 6, equal, 244, four_f4, four_normal)
+    open(b, four_f0)
+    try text_continuation(b, key, scope, try text_at(b, key, element, base, extent, cursor, 1), 144, 191, four_tail_two, invalid)
+    open(b, four_f4)
+    try text_continuation(b, key, scope, try text_at(b, key, element, base, extent, cursor, 1), 128, 143, four_tail_two, invalid)
+    open(b, four_normal)
+    try text_continuation(b, key, scope, try text_at(b, key, element, base, extent, cursor, 1), 128, 191, four_tail_two, invalid)
+    open(b, four_tail_two)
+    try text_continuation(b, key, scope, try text_at(b, key, element, base, extent, cursor, 2), 128, 191, four_advance, invalid)
+    open(b, four_advance)
+    try text_continuation(b, key, scope, try text_at(b, key, element, base, extent, cursor, 3), 128, 191, four_complete, invalid)
+    open(b, four_complete)
+    try text_advance(b, key, cursor, 4, head)
+    open(b, invalid)
+    try text_invalid(b, key, done)
+    open(b, done)
+    if cstring_source then
+        _ = try put(b, key, store, no_type, total, [try reload(b, key, cursor)])
+    end if
+end text_validate8
+
+text_scan_c: (b: builder, key: usize, scope: usize, element: usize, base: usize, total: usize) -> none ! syntax.no_room | unsupported =
+    cursor: usize = try allocate(b, key, 0, 16)
+    head: usize = try fresh(b, key, scope)
+    advance: usize = try fresh(b, key, scope)
+    done: usize = try fresh(b, key, scope)
+    _ = try put(b, key, store, no_type, cursor, [try put(b, key, number, 16, 0, [])])
+    _ = try put(b, key, jump, no_type, head, [])
+    open(b, head)
+    byte: usize = try text_at(b, key, element, base, 0, cursor, 0)
+    zero: usize = try put(b, key, number, 6, 0, [])
+    try choose(b, key, try put(b, key, equal, 20, 0, [byte, zero]), done, advance)
+    open(b, advance)
+    try text_advance(b, key, cursor, 1, head)
+    open(b, done)
+    _ = try put(b, key, store, no_type, total, [try reload(b, key, cursor)])
+end text_scan_c
+
+text_conversion_into: (b: builder, key: usize, scope: usize, id: usize, into: sh_place) -> none ! syntax.no_room | unsupported =
+    w: checking.table = b.w
+    arg: usize = text_argument(w, key)
+    source: usize = try sh_id(b, arg)
+    element: usize = try sh_element(b, id)
+    dst_view: usize = w.rows[id].view
+    from_view: usize = w.rows[source].view
+    cstring_source: bool = from_view == 3
+    kind: usize = w.rows[element].kind
+    unchecked_view: bool = text_unvalidated(w, checking.child(w, key, 1))
+    fail unsupported when kind <> 6 and kind <> 7
+    fail unsupported when cstring_source and (kind <> 6 or w.rows[source].empty <> 0)
+    fail unsupported when w.rows[source].writable <> 0 and not unchecked_view
+    base: usize = try allocate(b, key, 0, 16)
+    total: usize = try allocate(b, key, 0, 16)
+    if cstring_source then
+        pointer: usize = try expression(b, arg, scope)
+        return when current(b) == 0
+        _ = try put(b, key, store, no_type, base, [pointer])
+    else
+        fail unsupported when w.rows[source].kind <> checking.slice
+        source_element: usize = try sh_element(b, source)
+        fail unsupported when w.rows[source_element].kind <> kind
+        parts: sh_pair = try sh_slice(b, arg, scope)
+        return when current(b) == 0
+        _ = try put(b, key, store, no_type, base, [parts.lo])
+        _ = try put(b, key, store, no_type, total, [parts.hi])
+    end if
+    if dst_view == 1 and not unchecked_view then
+        try text_validate8(b, key, scope, element, base, total, cstring_source)
+    elsif dst_view == 2 and not unchecked_view then
+        try text_validate16(b, key, scope, element, base, total)
+    elsif cstring_source then
+        try text_scan_c(b, key, scope, element, base, total)
+    end if
+    first: usize = try reload(b, key, base)
+    try sh_store(b, key, try sh_child(b, into, 1, false), first, 0)
+    second: usize = try reload(b, key, total)
+    try sh_store(b, key, try sh_child(b, into, 2, false), second, 0)
+end text_conversion_into
