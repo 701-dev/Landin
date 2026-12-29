@@ -199,20 +199,23 @@ def session(directory, tools, rv, ram, debug, prepared, hard):
                          "set $sp = *(unsigned*)0x20000000",
                          "set $pc = *(unsigned*)0x20000004 & ~1",
                          "set $xpsr = 0x01000000"]
+    source = (directory / "app/main.ldn").read_text().splitlines()
+    callback = source.index("    r = n + counted") + 1
+    irq = next(i for i, line in enumerate(source, 1) if "extern(interrupt)" in line)
     value = "counted" if debug else "*(unsigned*)&counted"
     commands += [
         "break *start", "continue", "delete breakpoints",
         "python", "top = v('$sp')", f"assert v('{value}') == 1", "end",
-        "break app/main.ldn:5" if debug else "break *callback",
+        f"break app/main.ldn:{callback}" if debug else "break *callback",
         "continue", "delete breakpoints",
     ]
     if debug:
-        commands += ["bt", "python", "frame('callback', 'main.ldn', 5)",
+        commands += ["bt", "python", f"frame('callback', 'main.ldn', {callback})",
                      "chain(['callback', 'peer', 'start', '_landin_firmware_reset'])", "end"]
     commands += ["break *irq", "continue", "delete breakpoints", "python",
                  f"assert v('{value}') == 46", "assert v('$sp') % 8 == 0"]
     if debug:
-        commands += ["frame('irq', 'main.ldn', 7)"]
+        commands += [f"frame('irq', 'main.ldn', {irq})"]
         if rv:
             commands += ["chain(['irq', '_landin_firmware_interrupt', 'start', '_landin_firmware_reset'])"]
     if rv:
