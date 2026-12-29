@@ -120,3 +120,43 @@ def compare(output, refine, selectors, writers, rv, profile, level, objective, d
         raise ValueError(key + " limits differ")
     print(key, "code", report["code_used"], "static", report["static_ram_used"], flush=True)
     return landin
+
+
+def session(directory, tools, rv):
+    from source_debug import PRELUDE
+
+    elf = directory / "core.elf"
+    commands = [
+        "directory " + str(directory), *PRELUDE,
+        "break *start", "continue", "delete breakpoints",
+        "python", "top = v('$sp')", "assert v('counted') == 1", "end",
+        "break app/main.ldn:5", "continue", "delete breakpoints", "bt",
+        "python", "frame('callback', 'main.ldn', 5)",
+        "chain(['callback', 'peer', 'start', '_landin_firmware_reset'])", "end",
+        "break *irq",
+    ]
+    if rv:
+        # Machine software interrupt. Withdraw before mret.
+        commands.append("set *(unsigned*)0x02000000 = 1")
+    commands += ["continue", "delete breakpoints", "bt", "python",
+                 "frame('irq', 'main.ldn', 7)", "assert v('counted') == 46",
+                 "assert v('$sp') % 8 == 0"]
+    if rv:
+        commands += ["assert v('$mcause') == 0x80000003", "end",
+                     "set *(unsigned*)0x02000000 = 0"]
+    else:
+        commands += ["assert v('$xpsr') & 511 == 11",
+                     "assert v('$lr') == 0xfffffff9", "end"]
+    commands += ["break *_landin_firmware_returned", "continue", "delete breakpoints",
+                 "python", "assert v('$sp') == top and v('counted') == 56",
+                 "trap = v('$pc')", "end",
+                 "break *_landin_firmware_unhandled", "continue", "python"]
+    if rv:
+        commands += ["assert v('$mcause') == 2 and v('$mepc') == trap"]
+    else:
+        commands += ["assert v('$xpsr') & 511 == 3",
+                     "assert v('*(unsigned*)($sp+24)') == trap"]
+    commands += ["print('FIRMWARE_EXECUTION_PASS')", "end"]
+    execute(Run(directory, tools), elf, commands, "FIRMWARE_EXECUTION_PASS",
+            machine="sifive_e" if rv else "microbit", rv32=rv)
+    print(directory.name, "GDB passed", flush=True)
