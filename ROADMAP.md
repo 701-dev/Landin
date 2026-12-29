@@ -5794,7 +5794,7 @@ nested loops, conflicting writes and a preheader that moves across a call.
 
 ### R37.316 — Loop and step vectorization
 
-Status: active
+Status: complete
 Depends on: R37.315
 
 Port both vector rewrites and their target feature checks.
@@ -5802,6 +5802,13 @@ Port both vector rewrites and their target feature checks.
 Exit evidence: compare verified IR, decisions and behaviour against Ada
 on supported and unsupported levels, including tails, overlap, alignment,
 traps and exhausted budgets.
+
+Done: The [vector comparison](roadmap/inputs/backends.md#loop-and-step-vectorization)
+matched Ada on 280 requests. Both passes keep the scalar loop for
+tails. Packed loads retain the address slot of the first scalar lane,
+and inlined generic slices resolve their element type in the original
+instance. The interpreter checked 1,020 executions, including overlapping
+copies, unaligned vectors and traps after partial writes.
 
 ### R37.317 — Aggregate origins and in-place reads
 
