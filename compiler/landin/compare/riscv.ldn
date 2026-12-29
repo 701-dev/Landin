@@ -169,7 +169,7 @@ rv_show_frame: (c: riscv.context, id: usize, area: usize, homes: usize) -> none 
     end while
 end rv_show_frame
 
-show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize, units: []modules.unit, scopes: []resolution.scope, symbols_on: bool, program: bool) -> none ! syntax.no_room | bad_input =
+show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize, units: []modules.unit, scopes: []resolution.scope, symbols_on: bool, program: bool, firmware: bool) -> none ! syntax.no_room | bad_input =
     defer lowering.inst_end(w, t)
     mut compacted: [4194304]u8 = zeroed
     mut serial: [2]usize = zeroed
@@ -207,6 +207,20 @@ show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.nod
         if w.target.bits == 32 then
             last = try description_files(d, directory)
         end if
+    end if
+    mut near: bool = false
+    if firmware then
+        count: usize = try size()
+        near = count > 0
+        mut region: usize = 0
+        while region < count do
+            high: usize = try size()
+            low: usize = try size()
+            if high > 16 or (high == 16 and low <> 0) then
+                near = false
+            end if
+            inc region
+        end while
     end if
     mut spans: [16384]optimization.interval = zeroed
     mut mentions: [131072]optimization.mention = zeroed
@@ -278,7 +292,7 @@ show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.nod
                         area = try rv_calls(c, args, parts)
                     end if
                     entry: bool = program and r.c_abi == 0 and symbols[i - 1].path == 0 and modules.same(hosted.name(h, i), "main")
-                    homes: usize = try rvemit.emit(c, d, reports, entry, i, stacks == 2, serial, args, parts, compacted)
+                    homes: usize = try rvemit.emit(c, d, reports, entry, near, i, stacks == 2, serial, args, parts, compacted)
                     if bare then
                         number(84)
                         number(i)

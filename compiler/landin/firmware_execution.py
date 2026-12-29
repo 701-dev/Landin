@@ -93,7 +93,7 @@ def compare(output, refine, selectors, writers, rv, profile, level, objective, d
     ada.parent.mkdir(exist_ok=True)
     work.rename(ada)
     compile_peer(work, args, rv)
-    tag = ((64105 if rv else 64120) if debug else (64279 if rv else 64165))
+    tag = ((64105 if rv else 64120) if debug else (64096 if rv else 64165))
     data = struct.pack(">H", tag - profile * 3 - objective) + frame(host(
         source.replace("import descriptions/mps2_an500", ""), entry="app"))
     if debug:
@@ -101,6 +101,11 @@ def compare(output, refine, selectors, writers, rv, profile, level, objective, d
         data += string(str(work)) + struct.pack(">H", len(files))
         for file in files:
             data += string(str(file) if hard else "/landin-library/" + str(file.relative_to(ROOT)))
+    if rv:
+        regions = description(path)["regions"]
+        data += struct.pack(">H", len(regions))
+        for _, _, length, _ in regions:
+            data += struct.pack(">I", length)
     trace = emit(work, selectors, data, "selector")
     header, _, asm = trace.partition(b"\n\n")
     if not header.startswith(b" 0\n 27\n") or not asm:

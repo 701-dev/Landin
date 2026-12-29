@@ -197,7 +197,7 @@ fits: (text: []u8) -> (yes: bool) =
     yes = bytes < 1048576
 end fits
 
-attempt: (p: riscv.context, d: debug.context, reports: report_table, entry: bool, item: usize, prepared: bool, serial: []mut usize, args: []mut riscv.carrier, parts: []mut abi.target_part, homes: usize, start: usize, first: usize) -> (names: u64) ! syntax.no_room =
+attempt: (p: riscv.context, d: debug.context, reports: report_table, entry: bool, near: bool, item: usize, prepared: bool, serial: []mut usize, args: []mut riscv.carrier, parts: []mut abi.target_part, homes: usize, start: usize, first: usize) -> (names: u64) ! syntax.no_room =
     h: hosted.context = d.h
     f: frames.frame = try riscv.layout(p, homes, riscv.maximum)
     mut exits: usize = 0
@@ -225,7 +225,10 @@ attempt: (p: riscv.context, d: debug.context, reports: report_table, entry: bool
         try body(c)
         names = masks[0]
         end_pos: usize = h.o.used[0]
-        if not far and (p.info.has_assembly or not fits(h.o.bytes[start..<end_pos])) then
+        --  Each routine occupies one input section. If every possible
+        --  destination region fits JAL, even inline assembly cannot put
+        --  a local target out of reach in a successful link.
+        if not near and not far and (p.info.has_assembly or not fits(h.o.bytes[start..<end_pos])) then
             last = serial[0]
             far = true
         elsif p.pairs and (masks[1] & names) <> masks[1] then
@@ -242,7 +245,7 @@ end attempt
 --  Every retry replaces just this routine and restarts its label counter.
 --  Allocation sees the first pass's writes. Verify them again after
 --  placement and once more after reducing the set of saved registers.
-public emit: (p: riscv.context, d: debug.context, reports: report_table, entry: bool, item: usize, prepared: bool, serial: []mut usize, args: []mut riscv.carrier, parts: []mut abi.target_part, temp: []mut u8) -> (homes: usize) ! syntax.no_room =
+public emit: (p: riscv.context, d: debug.context, reports: report_table, entry: bool, near: bool, item: usize, prepared: bool, serial: []mut usize, args: []mut riscv.carrier, parts: []mut abi.target_part, temp: []mut u8) -> (homes: usize) ! syntax.no_room =
     h: hosted.context = d.h
     fail syntax.no_room when lenof serial < 2
     try hosted.append(h.o, "\t.section .text.landin_routine_")
@@ -251,24 +254,24 @@ public emit: (p: riscv.context, d: debug.context, reports: report_table, entry: 
     start: usize = h.o.used[0]
     first: usize = serial[0]
     homes = try riscv.homes_for(p, p.plan.reference, false)
-    mut names: u64 = try attempt(p, d, reports, entry, item, prepared, serial, args, parts, homes, start, first)
+    mut names: u64 = try attempt(p, d, reports, entry, near, item, prepared, serial, args, parts, homes, start, first)
     return when p.info.has_assembly or naked(h.w, p.plan.r)
     if not p.plan.reference then
         homes = try riscv.allocate(p)
         if riscv.held(p) then
-            names = try attempt(p, d, reports, entry, item, prepared, serial, args, parts, homes, start, first)
+            names = try attempt(p, d, reports, entry, near, item, prepared, serial, args, parts, homes, start, first)
         end if
         if not riscv.held(p) or not riscv.holds(p) then
             homes = try riscv.homes_for(p, false, true)
-            names = try attempt(p, d, reports, entry, item, prepared, serial, args, parts, homes, start, first)
+            names = try attempt(p, d, reports, entry, near, item, prepared, serial, args, parts, homes, start, first)
         end if
     end if
     original: u64 = riscv.saves(p)
     if riscv.narrow(p, names) then
-        again: u64 = try attempt(p, d, reports, entry, item, prepared, serial, args, parts, homes, start, first)
+        again: u64 = try attempt(p, d, reports, entry, near, item, prepared, serial, args, parts, homes, start, first)
         riscv.confirm(p, original, again)
         if riscv.saves(p) == original then
-            _ = try attempt(p, d, reports, entry, item, prepared, serial, args, parts, homes, start, first)
+            _ = try attempt(p, d, reports, entry, near, item, prepared, serial, args, parts, homes, start, first)
         end if
     end if
     finish: usize = h.o.used[0]

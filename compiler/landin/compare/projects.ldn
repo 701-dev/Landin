@@ -232,7 +232,7 @@ project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, name
         target = try modules.rv32(names)
     end if
     if header < 64106 then
-        target.riscv = 7 + (64105 - header) / 3
+        target.riscv = 7 + (64105 - header) / 3 % 3
     elsif header >= 64196 and header < 64244 then
         target.riscv = 1 + (64243 - header) / 8
     elsif header >= 64244 and header <= 64297 then
