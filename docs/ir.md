@@ -74,8 +74,9 @@ terms describe its executable structure:
 | slot | Typed storage belonging to a routine, used for parameters, named results, locals and lowering's temporary storage. |
 
 A terminator jumps to another block, chooses between two blocks, returns
-successfully, exits with a declared failure, or traps with `Halt`. A loop is represented with
-blocks and a backward edge. There is no separate loop instruction for the
+successfully, exits with a declared failure, or traps with `Halt`. A loop
+is represented with blocks and a backward edge. There is no separate loop
+instruction for the
 backend to interpret.
 
 A signature records whether its routine returns at all (infallible
@@ -84,8 +85,9 @@ and branch. Its impossible success edge ends in `Halt` (D6304).
 A direct or indirect call of one that does not is followed at once by `Halt`,
 its block's terminator, which reports `unreachable` if a faulty callee
 returns after all (D232). That `Halt` has control and trap effects, and the
-verifier refuses a returning body with a nonreturning signature. Generic and erased evidence signatures retain
-the same flag; it never becomes an ordinary IR value type.
+verifier refuses a returning body with a nonreturning signature. Generic
+and erased evidence signatures retain the same flag; it never becomes an
+ordinary IR value type.
 
 An erased call of a concept that no conformance in the program answers has
 no evidence table to load its function from, because no value of that `any`
@@ -109,7 +111,8 @@ representation does not make that placement decision.
 
 The positive fixture
 [`arm-scopes-are-siblings`](../compiler/tests/fixtures/positive/arm-scopes-are-siblings/program.ldn)
-contains this routine. It returns `1` when `c` is true and `2` otherwise:
+contains this routine. It returns `1` when `c` is true and `2`
+otherwise:
 
 ```landin
 f: (c: bool) -> (r: u32) =
@@ -264,8 +267,9 @@ exception: a compiler temporary that nothing but loads, stores and the call
 whose failure it carries names, which the verifier enforces, so it can only
 read back a value of its set or a call's zero status. An atom
 `match` keeps its subject in one, so the subject is tested once where it is
-read and each arm only compares; every call's failure slot is one (D3176). A signed right shift describes
-the language's shift semantics; the x86 emitter is responsible for handling
+read and each arm only compares; every call's failure slot is one
+(D3176). A signed right shift describes the language's shift semantics;
+the x86 emitter is responsible for handling
 counts that the hardware would otherwise mask.
 
 Instructions in an `unchecked` region retain the flag needed to omit the
@@ -516,8 +520,9 @@ counter and each stepped slot by a vector. When it ends, or a search's
 lanes find a match, it jumps to the original head, and the original loop
 runs what remains. A vector is the level's widest register, but a
 search's is 16 bytes at every level, since the original loop reads the
-matching vector's elements again (D5159). The copy's blocks and slots come after the routine's
-own, so no identity the routine had changes; layout then places them.
+matching vector's elements again (D5159). The copy's blocks and slots
+come after the routine's own, so no identity the routine had changes;
+layout then places them.
 
 ```text
 preheader -> guard -> guard -> ... -> broadcasts -> copy head <-----+
@@ -726,8 +731,9 @@ instance entries and the working indirect fallback for unknown or exposed
 entries. Once every dispatch through a proven instance's table is direct,
 nothing in the instance reads the table. Specialization then removes the
 table's hidden parameter, and every call of the instance stops passing it
-(D6957). With `--specialize=off`, nothing is dropped. Specialization creates no new semantic instances: generics and
-dynamic dispatch must already work without it. Its profitability policy,
+(D6957). With `--specialize=off`, nothing is dropped. Specialization
+creates no new semantic instances: generics and dynamic dispatch must
+already work without it. Its profitability policy,
 D211's, charges an instance's weighted operations as growth under size and
 none, where unspecialized instances can share one body; under speed a
 rewrite inside an existing instance counts no growth. An instance is not an
@@ -752,8 +758,9 @@ to a small routine with a copy of its body (D339). First, a call of a
 routine that only hands its parameters on to one other routine and returns
 what that returns, as a generic routine's instance often does, becomes a
 call of that other routine (D3197); at `--optimize size` that is all the
-pass does, and a forwarder no call reaches is not emitted (D3218). The routine must have a body, the
-ordinary convention and Landin's own transport, and weigh no more than a fixed bound of those weighted
+pass does, and a forwarder no call reaches is not emitted (D3218). The
+routine must have a body, the ordinary convention and Landin's own
+transport, and weigh no more than a fixed bound of those weighted
 operations, where a load or store of a scalar slot nothing addresses
 weighs nothing, since allocation keeps such a slot in a register, a loop
 or not (D2100, D3216). Its address may be taken: the routine
@@ -764,8 +771,9 @@ so `mem.length` inside a copied `mem.get` is copied too, a routine that
 already has copies of its own is copied with them, and a call of a
 routine inside that routine's own copy stays a call. A caller
 grows by at most the larger of a fixed floor and its own weight, across
-all the rounds, and calls inside loops are copied first. The call's block ends by storing each argument into the copy of its
-parameter, copying or clearing a by-value aggregate as the routine's entry
+all the rounds, and calls inside loops are copied first. The call's block
+ends by storing each argument into the copy of its parameter, copying or
+clearing a by-value aggregate as the routine's entry
 would, or reading it where the caller keeps it when the routine only reads
 it and nothing can write that storage while the copy runs: in the slot
 itself when the caller kept only that whole slot's address for the call,
@@ -801,8 +809,9 @@ its `Inline_Site` — the routine, the call's origin, the call's scope and,
 for a copy made inside another, that copy's site as its parent — and every
 copied instruction keeps its own origin, so its traps and line rows are
 the routine's. Debug emission turns a site into DWARF's inlined
-subroutine, nested inside its parent's. Firmware targets, Cortex-M, RV32 and Xtensa, are left alone:
-no firmware debugging contract describes an inlined frame. Every direct
+subroutine, nested inside its parent's. Firmware targets, Cortex-M, RV32
+and Xtensa, are left alone: no firmware debugging contract describes an
+inlined frame. Every direct
 call the pass considers goes into the build report's `copies`, copied or
 kept, with the rule that decided it and, for a call inside a copy, the
 routine whose copy it stands in (D4541).
@@ -1024,8 +1033,9 @@ leave room for its constant. A slot stepped instead by its own content
 less a constant counts down and is never above its first value, so when
 that is a slice's length, `at = lenof s` and then `while at > 0 do dec
 at` reading `s[at]`, the element is within the slice (D2491); x86-64
-then makes no load of a length only proved checks name (D2492). A `u8` widened to `usize` is always inside a `[256]`
-array, and an index that passed a fixed array's check in a block passes any
+then makes no load of a length only proved checks name (D2492). A `u8`
+widened to `usize` is always inside a `[256]` array, and an index that
+passed a fixed array's check in a block passes any
 at least as long later in that block and is at most that length less one,
 so `line[width]` then `inc width` cannot carry (D2816). Of two slots
 counted up from one block, one is at most the other before its own step
@@ -1069,8 +1079,9 @@ would have. So `if a < b then inc n end if` becomes a comparison, a choice of
 one or zero and an addition, with no branch. A check, a call, a memory access
 or a division in an arm keeps the branch, and so does a condition computed
 from a slot an arm stores, such as `inc at if at == n then at = 0 end if` in
-a loop, where each choice would wait on the one before it. Each arm is held to six operations
-besides constants, loads and stores, and the work is linear in the routine.
+a loop, where each choice would wait on the one before it. Each arm is
+held to six operations besides constants, loads and stores, and the work
+is linear in the routine.
 x86-64 selects a choice as `cmov` or `setcc` and arm64 as `csel`, `fcsel` or
 `cset`, each on the flags a comparison right before it leaves when that is
 the comparison's only use. A wrapping `u64` sum below either addend
@@ -1109,8 +1120,9 @@ trap, call or touch memory: bitwise, wrapping, compared or chosen integers,
 `unchecked` integer arithmetic, unsigned shifts, float arithmetic, which
 never traps, and a conversion that cannot trap and changes the
 representation, an integer to a float, an f32 to an f64 or an integer to a
-wider one holding every value of its type (D4713). An invariant number that something staying in the loop reads
-is made again at the end of the preheader, before its jump, and stored in a
+wider one holding every value of its type (D4713). An invariant number
+that something staying in the loop reads is made again at the end of the
+preheader, before its jump, and stored in a
 new private slot; the loop loads that slot where it made the value, and
 what made it there and nothing else reads is dropped. Nothing that moved
 can trap, so a loop entered and left at its test has only made a value it
@@ -1118,8 +1130,9 @@ did not use. A held value takes a register over the whole loop, so each
 loop moves values only while the slots it reads before writing, with the
 values already moved, number fewer than the target's budget: four integer
 and thirteen float registers on x86-64, twelve and sixteen on arm64, ten and
-sixteen on RV64, which offers its floats eighteen float registers (D3696). x86-64 moves no float out of a loop
-that calls, since SysV preserves no XMM register across a call. An integer
+sixteen on RV64, which offers its floats eighteen float registers
+(D3696). x86-64 moves no float out of a loop that calls, since SysV
+preserves no XMM register across a call. An integer
 constant a backend takes as an immediate stays, except on RV64, whose
 branches compare two registers: there a constant other than zero that a
 loop compares with is moved too. Equal constants moved out of one loop
@@ -1134,8 +1147,9 @@ itself; RV64 measured no better with either. An element's address,
 an unchecked `Storage_Address` with an index and no path below the
 element, is invariant too when its index is and its base is a frame or
 module array or an address slot that nothing but its own stores changes
-and the loop, which makes no call, does not store; it moves when the value fills a compiler
-temporary that is an address slot, whose shape its new slot takes, and
+and the loop, which makes no call, does not store; it moves when the
+value fills a compiler temporary that is an address slot, whose shape its
+new slot takes, and
 equal addresses moved out of one loop share it (D6100). n-body's pair
 loop so makes body i's address once for each i. The same pass then reads
 an element address that a straight run of blocks, each the only way into
@@ -1145,8 +1159,9 @@ while neither its index slot nor its base was stored and no call lies between: b
 which an inlined square root's block separates from its second use. An
 undeclared address temporary that one store fills with such an address,
 and that only accesses later in its block reach through, is then read as
-that slot itself, its store dropped. A field read is an invariant value too when its slot is named by nothing
-but whole and field loads and stores and no block of the loop writes it,
+that slot itself, its store dropped. A field read is an invariant value
+too when its slot is named by nothing but whole and field loads and
+stores and no block of the loop writes it,
 as a slice parameter's pointer and length are; a place address of the
 slot, which lowering forms to read an atom field, leaves it so when the
 address is stored once to a slot whose loads only address indirect loads
@@ -1338,8 +1353,9 @@ for the proved access right after it, is that value's register with the
 constant in the access's displacement (D2252). A field at a constant
 offset from the address an address slot's register holds is read and
 written back at its displacement from that register, rather than through
-an address formed for the pair of accesses (D4097). At size and speed (D1625), eligible float slots and
-values in routines without inline assembly, among them a float an element,
+an address formed for the pair of accesses (D4097). At size and speed
+(D1625), eligible float slots and values in routines without inline
+assembly, among them a float an element,
 field, indirect or datum load produces, use XMM8..XMM15 wherever no call
 falls inside their interval, since SysV preserves no XMM register across
 one; XMM0 remains instruction scratch. A float slot may also take one of
@@ -1391,8 +1407,9 @@ scalar homes and run the same allocator; size counts each reference once
 rather than by the loops around it, and holds a source variable it gives a
 register there for the whole routine, as x86-64's size does. Slots and
 values whose interval no call or assembly crosses take x0-x7 or, for
-floats, d18-d31, neither of which costs a save; a parameter keeps the argument register it arrives in.
-A whole vector can occupy v0-v6 or v18-v31 between calls, or v8-v15
+floats, d18-d31, neither of which costs a save; a parameter keeps the
+argument register it arrives in. A whole vector can occupy v0-v6 or
+v18-v31 between calls, or v8-v15
 when the routine saves and restores the low halves. A call may overwrite
 all the upper halves. For a lanewise fused multiply-add, the allocator
 extends a broadcast lane's source vector through the product so `fmla`
@@ -1510,8 +1527,9 @@ adds the physical result address before the signature's evidence and
 parameter run; the emitter consumes the same plans, and external C and
 internal Landin transport stay separate. Eight source controls compare
 detailed IR, pointer metadata included, against synthetic-32. The
-[target guide](target-cortex-m.md#cortex-m-assembly-implementation) records the
-physical choices and [the planning section](target-cortex-m.md#cortex-m-layout-and-abi-planning)
+[target guide](target-cortex-m.md#cortex-m-assembly-implementation)
+records the physical choices and
+[the planning section](target-cortex-m.md#cortex-m-layout-and-abi-planning)
 the ABI.
 
 The shared `Backend.Dwarf` encoder uses neutral source identities and
@@ -1622,8 +1640,9 @@ effects invalidate memory knowledge and preserve ordering through
 optimization and specialization, and simplification never forwards a store
 across it into an output slot. Specialization also forgets any local
 store-to-load evidence alias for each output slot; a later store can
-establish a new alias. It is not a hardware barrier. Cortex emission reads live values from their
-compiler stack homes after ordinary low-register-clobbering text; ordinary
+establish a new alias. It is not a hardware barrier. Cortex emission
+reads live values from their compiler stack homes after ordinary
+low-register-clobbering text; ordinary
 text cannot name SP, LR, r9, r11 or other high registers. Naked text owns all
 machine state and receives no frame. Ordinary and interrupt routines retain
 the eight-byte previous-r11/incoming-LR record when framed; eligible leaves
@@ -1643,8 +1662,9 @@ input moves straight into its register and each output straight to its slot.
 
 `Landin.Backend.Firmware` constructs reset and the selected memory script;
 `Landin.Targets.Firmware` owns board limits and which Cortex-M instructions
-an `assembler.block` may use at each level. Startup copies initialized data and RAM code, clears BSS and transfers to the selected
-source entry. Neither module-image lowering nor startup executes user module
+an `assembler.block` may use at each level. Startup copies initialized
+data and RAM code, clears BSS and transfers to the selected source entry.
+Neither module-image lowering nor startup executes user module
 initializers. Target ELF relocations distinguish Thumb code pointers from data
 addresses. The generated firmware probes test these boundaries through actual
 QEMU execution, with synthetic devices on the same QEMU; source-level Cortex

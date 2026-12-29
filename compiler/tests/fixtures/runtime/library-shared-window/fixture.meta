@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Replay pointer and text input at two densities and guard the clipped surface
+summary: Replay window frames, modifiers, native messages and deadlines and guard the clipped surface at two densities
 program: main.ldn
 root: ../../../../..
 status: 42

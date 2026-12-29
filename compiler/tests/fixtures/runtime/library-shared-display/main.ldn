@@ -56,6 +56,8 @@ public main: () -> (code: i32) =
         return when panel[i] <> u8(i + 1)
     end for
     return when not painting()
+    code = 2
+    return when not rectangles()
     code = 42
 end main
 
@@ -117,3 +119,42 @@ painting: () -> (ok: bool) =
     display.paint(hardware, display.gray, 3, 2, 0, 255, a) else begin refused = true end
     ok = refused and calls == 8 and accepted == 2
 end painting
+
+rectangles: () -> (ok: bool) =
+    ok = false
+    strip: display.rect = (x: 5, y: 7, width: 19, height: 3)
+    mut bytes: [10]u8 = zeroed
+    for start in usize(0)..<26 do
+        for width in usize(1)..<26 do
+            for pass in 0..<2 do
+                ink := pass == 1
+                for i in usize(0)..<10 do
+                    bytes[i] = if ink then u8(0) else u8(255) end if
+                end for
+                area: display.rect = (x: start, y: 8, width: width, height: 1)
+                display.mono_rect(strip, area, ink, bytes) else begin return end
+                for i in usize(0)..<80 do
+                    x := 5 + i % 24
+                    hit := i / 24 == 1 and x < 24 and x >= start and x < start + width
+                    bit := (bytes[i / 8] & u8(128 >> u32(i % 8))) <> 0
+                    return when bit <> (hit == ink)
+                end for
+            end for
+        end for
+    end for
+    bytes = zeroed
+    display.mono_rect(strip, (x: 0, y: 0, width: 30, height: 11), true, bytes) else begin return end
+    for i in usize(0)..<9 do
+        return when bytes[i] <> (if i % 3 == 2 then u8(224) else u8(255) end if)
+    end for
+    mut refused: bool = false
+    display.mono_rect(strip, strip, false, bytes[0..<8]) else begin refused = true end
+    return when not refused or bytes[0] <> 255
+    maximum: usize = 0 -% 1
+    edge: display.rect = (x: maximum, y: maximum, width: 1, height: 1)
+    display.mono_rect(edge, edge, false, bytes) else begin return end
+    return when bytes[0] <> 127
+    refused = false
+    display.mono_rect(edge, (x: maximum, y: maximum, width: 2, height: 1), true, bytes) else begin refused = true end
+    ok = refused and bytes[0] == 127 and bytes[9] == 0
+end rectangles

@@ -5634,6 +5634,78 @@ package body Landin.Tests.Parser_Suite is
       Check ("[]u8", False);
    end Named_Slice_Arguments_Keep_Permissions;
 
+   procedure Recovered_Import_Moves
+     (Item : in out Landin.Testing.Context);
+
+   procedure Recovered_Import_Moves
+     (Item : in out Landin.Testing.Context)
+   is
+      LF : constant Character := ASCII.LF;
+      Bad : constant String := "import ""a""";
+      Decl : constant String := "x: atom" & LF;
+      Late : constant String := "import b" & LF;
+
+      procedure Check (Before, After : String; Shared : Boolean);
+      procedure Check (Before, After : String; Shared : Boolean) is
+         Prelude : constant String :=
+           Before & Bad & (if Shared then ' ' else LF) & After;
+         Text : constant String := Prelude & Decl & Late;
+         Sources : Landin.Source.Sets.Source_Set;
+         Names : Landin.Source.Names.Table;
+         Stream : Landin.Tokens.Token_Stream;
+         Found : Landin.Diagnostics.Diagnostic_List;
+         Id : constant Landin.Source.Source_Id :=
+           Sources.Add ("imports", Text);
+         Clashed : Boolean;
+         Mixed : constant Boolean := Before /= "";
+      begin
+         Landin.Tokens.Lexer.Lex (Sources.Get (Id), Names, Stream);
+         declare
+            use Landin.Syntax;
+            Parsed : constant Tree :=
+              Landin.Syntax.Parser.Parse (Stream, Names, Found);
+            Reports : constant Landin.Diagnostics.Diagnostic_List :=
+              Landin.Syntax.Repairs.Restated (Sources.Get (Id), Parsed, Found);
+            Fixed : constant String := Landin.Testing.Fixes.Applied
+              (Reports, Id, Text, Clashed);
+         begin
+            Landin.Testing.Check
+              (Item, Import_Count (Parsed) = (if Mixed then 3 else 1)
+               and then Kind (Parsed, Nth_Prelude_Item
+                 (Parsed, (if Mixed then 2 else 1))) = Error_Declaration
+               and then Declaration_Count (Parsed) = 2
+               and then Kind (Parsed, Nth_Declaration (Parsed, 2))
+                 = Error_Declaration,
+               "a damaged path keeps its slot before the declarations");
+            if Mixed then
+               Landin.Testing.Check
+                 (Item, Import_Segment_Count
+                    (Parsed, Nth_Import (Parsed, 1)) = 1
+                  and then Import_Segment_Count
+                    (Parsed, Nth_Import (Parsed, 3)) = 1,
+                  "both surrounding imports remain accessible");
+            end if;
+            Landin.Testing.Check
+              (Item, Reports.Count = 2
+               and then Contains (Landin.Diagnostics.Message
+                 (Landin.Diagnostics.Primary (Reports.Get (1))),
+                  "without quotes")
+               and then Contains (Landin.Diagnostics.Message
+                 (Landin.Diagnostics.Primary (Reports.Get (2))),
+                 "before every declaration"),
+               "both import diagnostics survive recovery");
+            Landin.Testing.Check
+              (Item, not Clashed and then Fixed =
+                 (if Shared then Text else Prelude & Late & Decl),
+               "move only at a clean line boundary after the whole prelude");
+         end;
+      end Check;
+   begin
+      Check ("", "", False);
+      Check ("import first" & LF, "import last" & LF, False);
+      Check ("", "", True);
+   end Recovered_Import_Moves;
+
    procedure Late_Import_Moves_Preserve_Bytes
      (Item : in out Landin.Testing.Context);
 
@@ -5977,6 +6049,9 @@ package body Landin.Tests.Parser_Suite is
       Landin.Testing.Register
         (Into, "parser", "named slice arguments keep permissions",
          Named_Slice_Arguments_Keep_Permissions'Access);
+      Landin.Testing.Register
+        (Into, "parser", "recovered import moves",
+         Recovered_Import_Moves'Access);
       Landin.Testing.Register
         (Into, "parser", "late import moves preserve bytes",
          Late_Import_Moves_Preserve_Bytes'Access);
