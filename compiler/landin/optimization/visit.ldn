@@ -1,0 +1,275 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+proof_load: (p: proof_body, id: usize, v: lowering.instruction) -> none =
+    b: local_body = p.b
+    slot: usize = usize(v.payload)
+    s: proof_slot = p.slots[slot - 1]
+    numeric: bool = local_integer(v.kind)
+    mut term: usize = 0
+    mut high: i128 = p.values[id - 1].upper
+    if s.frozen then
+        term = id
+    elsif b.slots[slot - 1].eligible and s.stored_in <> v.inside then
+        term = b.r.values + slot
+        if proof_dominates(p, slot, v.inside) then
+            copied: usize = proof_entry(p, s.single_term)
+            if s.single_term <> 0 and (copied == 0 or proof_dominates(p, copied, s.store_block)) then
+                term = s.single_term
+            end if
+            if numeric then
+                high = proof_minimum(high, s.single_upper)
+            end if
+        end if
+    end if
+    p.values[id - 1].term = term
+    return when not numeric
+    mut low: i128 = -proof_max
+    mut origin: usize = 0
+    if s.counted and not s.down and s.started then
+        first: usize = b.t.values[b.r.value_base + s.first_store - 1].inside
+        if first <> v.inside and dominates(p.tree, first, v.inside) then
+            low = s.counted_low
+            origin = slot
+        end if
+    end if
+    high = proof_limit(p, term, v.inside, high)
+    if not s.parameter and proof_dominates(p, slot, v.inside) then
+        high = proof_minimum(high, s.length)
+    end if
+    if b.slots[slot - 1].eligible and not s.parameter and s.total <> 0 then
+        if s.seen == s.total then
+            high = proof_minimum(high, s.stored_high)
+            if s.stored_low > low then
+                low = s.stored_low
+                origin = 0
+            end if
+        end if
+        high = proof_minimum(high, s.shaped_high)
+        if s.shaped_low > low then
+            low = s.shaped_low
+            origin = 0
+        end if
+    end if
+    p.values[id - 1].upper = high
+    p.values[id - 1].lower = low
+    p.values[id - 1].origin = origin
+end proof_load
+
+proof_store: (p: proof_body, id: usize, v: lowering.instruction) -> none =
+    b: local_body = p.b
+    k: usize = usize(v.payload) - 1
+    return when not b.slots[k].eligible
+    s: proof_slot = p.slots[k]
+    x: usize = local_arg(b, v, 0)
+    if s.counted then
+        if s.first_store == id then
+            p.slots[k].counted_low = proof_lower(p, x, true)
+            p.slots[k].started = p.state[proof_source] == 0
+            if p.values[x - 1].term <= b.r.values then
+                p.slots[k].down_term = p.values[x - 1].term
+            end if
+        elsif s.step_store == id then
+            step: lowering.instruction = local_code(b, x)
+            mut count: usize = local_arg(b, step, 0)
+            mut other: usize = local_arg(b, step, 1)
+            if b.t.values[b.r.value_base + count - 1].op <> lowering.load then
+                count = other
+                other = local_arg(b, step, 0)
+            end if
+            amount: i128 = proof_number(b, other)
+            if s.down then
+                p.slots[k].step_holds = step.loose == 0 or proof_lower(p, count, true) >= proof_low(b, x) + amount
+            else
+                p.slots[k].step_holds = step.loose == 0 or proof_upper(p, count) <= proof_high(b, x) - amount
+            end if
+        end if
+        p.state[proof_source] = 0
+    end if
+    if s.stored_in <> v.inside then
+        p.slots[k].stored_in = v.inside
+        at: usize = p.state[proof_stores]
+        p.slots[at].stored_at = k + 1
+        p.state[proof_stores] = at + 1
+    end if
+    p.slots[k].last_stored = x
+    numeric: bool = local_integer(b.t.values[b.r.value_base + x - 1].kind)
+    if s.total == 1 then
+        p.slots[k].single_term = p.values[x - 1].term
+        p.slots[k].single_under = p.values[x - 1].under
+        if numeric then
+            p.slots[k].single_upper = proof_upper(p, x)
+        end if
+    end if
+    if not s.parameter and numeric then
+        p.slots[k].seen = s.seen + 1
+        p.slots[k].stored_high = proof_maximum(s.stored_high, proof_upper(p, x))
+        p.slots[k].stored_low = proof_minimum(s.stored_low, proof_lower(p, x, false))
+    end if
+end proof_store
+
+proof_reduction: (p: proof_body, id: usize, v: lowering.instruction) -> none =
+    return when v.count <> 2
+    x: usize = local_arg(p.b, v, 0)
+    y: usize = local_arg(p.b, v, 1)
+    right: usize = p.values[y - 1].term
+    constant_right: bool = proof_constant(p, right)
+    mut count: i128 = 0
+    if constant_right then
+        count = proof_number(p.b, right)
+    end if
+    mut high: i128 = p.values[id - 1].upper
+    if proof_unsigned(v.kind) then
+        high = proof_minimum(high, proof_upper(p, x))
+        if v.op == 48 then
+            high = proof_minimum(high, proof_upper(p, y))
+        elsif v.op == 40 and count > 0 then
+            high = proof_minimum(high, count - 1)
+        elsif v.op == 39 and count > 0 then
+            high = high / count
+        elsif v.op == 47 and constant_right and count >= 0 and count <= 63 then
+            high = i128(u128(high) >> u128(count))
+        end if
+    elsif v.op == 39 and count > 0 then
+        high = proof_minimum(high, proof_quotient(proof_upper(p, x), count))
+        p.values[id - 1].lower = proof_quotient(proof_lower(p, x, true), count)
+    end if
+    p.values[id - 1].upper = high
+end proof_reduction
+
+--  Only the lower endpoint can depend on an unconfirmed step.
+--  A waived operation can wrap unless the entire interval fits.
+proof_arithmetic: (p: proof_body, id: usize, v: lowering.instruction) -> none =
+    plain: proof_span = proof_operation(p, id, v, false)
+    if plain.exact and (plain.fits or v.loose == 0) then
+        p.values[id - 1].upper = proof_minimum(p.values[id - 1].upper, plain.high)
+        p.values[id - 1].lower = plain.low
+    end if
+    counted: proof_span = proof_operation(p, id, v, true)
+    if counted.exact and (counted.fits or v.loose == 0) and counted.low > p.values[id - 1].lower then
+        p.values[id - 1].lower = counted.low
+    else
+        p.state[proof_source] = 0
+    end if
+    if v.op == 43 and v.loose == 0 and v.count == 2 then
+        term: usize = p.values[local_arg(p.b, v, 1) - 1].term
+        if proof_constant(p, term) and proof_number(p.b, term) > 0 then
+            p.values[id - 1].under = local_arg(p.b, v, 0)
+        end if
+    end if
+end proof_arithmetic
+
+proof_safe: (p: proof_body, id: usize, v: lowering.instruction) -> (yes: bool) =
+    b: local_body = p.b
+    yes = false
+    return when check_is_waived(v) or not check_is_removable(b, v)
+    if v.op == 42 or v.op == 43 or v.op == 38 or v.op == 33 then
+        plain: proof_span = proof_operation(p, id, v, false)
+        yes = plain.fits
+        return when yes
+        counted: proof_span = proof_operation(p, id, v, true)
+        yes = counted.fits
+        return when yes
+        p.state[proof_source] = 0
+        return when v.op <> 42 and v.op <> 43
+        mut x: usize = local_arg(b, v, 0)
+        mut term: usize = p.values[local_arg(b, v, 1) - 1].term
+        if not proof_constant(p, term) then
+            return when v.op == 43
+            term = p.values[x - 1].term
+            return when not proof_constant(p, term)
+            x = local_arg(b, v, 1)
+        end if
+        mut amount: i128 = proof_number(b, term)
+        if v.op == 43 then
+            amount = -amount
+        end if
+        yes = amount >= 0 and proof_partner_high(p, x, v.inside) <= proof_high(b, id) - amount
+    elsif v.op == 20 or v.op == 21 or v.op == 5 then
+        length: i128 = i128(verifier.static_length(b.w, b.t, b.r, v))
+        index: usize = local_arg(b, v, 0)
+        return when length == 0 or not proof_unsigned(b.t.values[b.r.value_base + index - 1].kind)
+        key: usize = b.values[index - 1].leader - 1
+        yes = proof_upper(p, index) < length
+        if p.values[key].checked_in <> v.inside or length < p.values[key].checked then
+            p.values[key].checked_in = v.inside
+            p.values[key].checked = length
+        end if
+    elsif v.op == 9 then
+        x: usize = local_arg(b, v, 0)
+        yes = proof_upper(p, x) <= proof_high(b, id) and proof_lower(p, x, true) >= proof_low(b, id)
+    elsif v.op == 7 and v.count == 4 and v.payload <> 0 and local_arg(b, v, 2) == local_arg(b, v, 3) then
+        yes = proof_below(p, local_arg(b, v, 2), local_arg(b, v, 1), v.inside)
+    end if
+end proof_safe
+
+proof_visit: (p: proof_body, id: usize) -> none ! syntax.no_room =
+    b: local_body = p.b
+    at: usize = b.r.value_base + id - 1
+    v: lowering.instruction = b.t.values[at]
+    p.state[proof_source] = 0
+    numeric: bool = local_integer(v.kind)
+    if numeric then
+        p.values[id - 1].upper = proof_high(b, id)
+    end if
+    if local_constant(b, id) then
+        p.values[id - 1].term = id
+        p.values[id - 1].upper = proof_number(b, id)
+    elsif v.op == 3 then
+        proof_load(p, id, v)
+    elsif v.op == 18 and v.mode <> 0 and p.slots[v.root - 1].frozen and local_plain(b, v) and v.path == 0 and v.from_path == 0 then
+        p.values[id - 1].term = id
+        if numeric then
+            p.values[id - 1].upper = proof_limit(p, id, v.inside, proof_high(b, id))
+        end if
+    elsif v.op == 9 and numeric then
+        x: usize = local_arg(b, v, 0)
+        if local_integer(b.t.values[b.r.value_base + x - 1].kind) then
+            high: i128 = proof_upper(p, x)
+            low: i128 = proof_lower(p, x, true)
+            if v.loose == 0 or (low >= proof_low(b, id) and high <= proof_high(b, id)) then
+                p.values[id - 1].upper = proof_minimum(proof_high(b, id), high)
+                p.values[id - 1].lower = low
+            end if
+        end if
+    elsif numeric and (v.op == 48 or v.op == 40 or v.op == 39 or v.op == 47) then
+        proof_reduction(p, id, v)
+    elsif numeric and (v.op == 42 or v.op == 43 or v.op == 38 or v.op == 33) then
+        proof_arithmetic(p, id, v)
+    elsif v.op == 4 then
+        proof_store(p, id, v)
+    elsif v.op == 66 and v.payload <> 0 then
+        callee: usize = usize(v.payload) - 1
+        required: usize = p.items[callee].required
+        if required <> 0 and required <= v.count and v.count == b.t.items[callee].parameters then
+            try proof_requirement(p, v.inside, local_arg(b, v, required - 1))
+        end if
+    end if
+    if numeric then
+        if p.state[proof_source] > b.r.slots then
+            p.values[id - 1].lower = -proof_max
+        elsif p.values[id - 1].origin == 0 then
+            p.values[id - 1].origin = p.state[proof_source]
+        end if
+        if p.values[id - 1].lower <= proof_low(b, id) then
+            p.values[id - 1].origin = 0
+        end if
+    end if
+    p.state[proof_source] = 0
+    if proof_safe(p, id, v) then
+        consulted: usize = p.state[proof_source]
+        if consulted == 0 then
+            b.t.values[at].loose = 1
+        elsif consulted <= b.r.slots then
+            p.values[id - 1].pending = consulted
+        end if
+    end if
+    if (v.op == 46 or v.op == 47) and numeric and v.count == 2 then
+        shift: usize = local_arg(b, v, 1)
+        arg: lowering.instruction = local_code(b, shift)
+        if arg.op <> 0 and local_integer(arg.kind) and proof_lower(p, shift, false) >= 0 and proof_upper(p, shift) < i128(local_width(v.kind, b.bits)) then
+            b.t.values[at].within_width = true
+        end if
+    end if
+end proof_visit

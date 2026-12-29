@@ -1,0 +1,329 @@
+--  Numbers here have Ada's Folded range, from -u64'Last to u64'Last.
+--  A wider signed carrier lets us compare mixed signs directly. Decline
+--  an out-of-range span before it can become a premise of another proof.
+import compiler/landin/lowering
+
+proof_max: i128 = 18446744073709551615
+
+proof_number: (b: local_body, id: usize) -> (n: i128) =
+    v: lowering.instruction = local_code(b, id)
+    n = i128(v.payload)
+    if v.extra <> 0 then
+        n = -n
+    end if
+end proof_number
+
+proof_minimum: (x: i128, y: i128) -> (n: i128) =
+    n = x
+    if y < x then
+        n = y
+    end if
+end proof_minimum
+
+proof_maximum: (x: i128, y: i128) -> (n: i128) =
+    n = x
+    if y > x then
+        n = y
+    end if
+end proof_maximum
+
+proof_low: (b: local_body, id: usize) -> (n: i128) =
+    kind: usize = b.t.values[b.r.value_base + id - 1].kind
+    n = 0
+    if fold_signed(kind) then
+        n = -i128(u128(1) << u128(local_width(kind, b.bits) - 1))
+    end if
+end proof_low
+
+proof_high: (b: local_body, id: usize) -> (n: i128) =
+    kind: usize = b.t.values[b.r.value_base + id - 1].kind
+    mut width: usize = local_width(kind, b.bits)
+    if fold_signed(kind) then
+        dec width
+    end if
+    n = i128(fold_mask(width))
+end proof_high
+
+proof_unsigned: (kind: usize) -> (yes: bool) =
+    yes = local_integer(kind) and not fold_signed(kind)
+end proof_unsigned
+
+proof_span: type = struct
+    low: i128
+    high: i128
+    exact: bool
+    fits: bool
+end proof_span
+
+proof_shaped: (b: local_body, id: usize, depth: usize) -> (s: proof_span) =
+    s = zeroed
+    s.low = proof_low(b, id)
+    s.high = proof_high(b, id)
+    return when depth == 0
+    v: lowering.instruction = local_code(b, id)
+    if local_constant(b, id) then
+        s.low = proof_number(b, id)
+        s.high = s.low
+    elsif (v.op == 9 or v.op == 33) and v.count == 1 then
+        x: usize = local_arg(b, v, 0)
+        return when not local_integer(b.t.values[b.r.value_base + x - 1].kind)
+        inner: proof_span = proof_shaped(b, x, depth - 1)
+        mut low: i128 = inner.low
+        mut high: i128 = inner.high
+        if v.op == 33 then
+            low = -inner.high
+            high = -inner.low
+        end if
+        if v.loose == 0 or (low >= s.low and high <= s.high) then
+            s.low = proof_maximum(s.low, low)
+            s.high = proof_minimum(s.high, high)
+        end if
+    elsif v.op == 48 and v.count == 2 and s.low == 0 then
+        left: proof_span = proof_shaped(b, local_arg(b, v, 0), depth - 1)
+        right: proof_span = proof_shaped(b, local_arg(b, v, 1), depth - 1)
+        s.high = proof_minimum(s.high, proof_minimum(left.high, right.high))
+    end if
+end proof_shaped
+
+--  A term is the id of a constant or frozen load, or values + slot
+--  for the content on entry. Zero names no term. Copied terms retain
+--  their original instruction, even when read in a different block.
+proof_entry: (p: proof_body, term: usize) -> (slot: usize) =
+    slot = 0
+    if term > p.b.r.values then
+        slot = term - p.b.r.values
+    end if
+end proof_entry
+
+proof_subject: (p: proof_body, term: usize) -> (slot: usize) =
+    slot = proof_entry(p, term)
+    return when slot <> 0 or term == 0
+    v: lowering.instruction = local_code(p.b, term)
+    if v.op == lowering.load then
+        slot = usize(v.payload)
+    end if
+end proof_subject
+
+proof_constant: (p: proof_body, term: usize) -> (yes: bool) =
+    yes = term <> 0 and term <= p.b.r.values and p.b.t.values[p.b.r.value_base + term - 1].op == lowering.number
+end proof_constant
+
+proof_same: (p: proof_body, left: usize, right: usize) -> (yes: bool) =
+    yes = left <> 0 and left == right
+    return when yes or left == 0 or right == 0 or left > p.b.r.values or right > p.b.r.values
+    a: lowering.instruction = local_code(p.b, left)
+    c: lowering.instruction = local_code(p.b, right)
+    yes = a.op == c.op and a.payload == c.payload and a.extra == c.extra and a.root == c.root and a.base == c.base
+end proof_same
+
+proof_dominates: (p: proof_body, slot: usize, block: usize) -> (yes: bool) =
+    s: proof_slot = p.slots[slot - 1]
+    yes = s.total == 1 and s.store_block <> block and dominates(p.tree, s.store_block, block)
+end proof_dominates
+
+proof_limit: (p: proof_body, term: usize, block: usize, fallback: i128) -> (n: i128) =
+    n = fallback
+    return when term == 0
+    slot: usize = proof_entry(p, term)
+    if slot <> 0 then
+        s: proof_slot = p.slots[slot - 1]
+        if not s.parameter and proof_dominates(p, slot, block) then
+            n = proof_minimum(n, proof_minimum(s.single_upper, s.length))
+        end if
+    elsif proof_constant(p, term) then
+        n = proof_number(p.b, term)
+    else
+        v: lowering.instruction = local_code(p.b, term)
+        mut at: usize = p.slots[local_target(v) - 1].lengths
+        while at <> 0 do
+            if p.b.t.values[p.b.r.value_base + at - 1].base == v.base then
+                n = proof_minimum(n, p.values[at - 1].length)
+                return
+            end if
+            at = p.values[at - 1].next_length
+        end while
+    end if
+end proof_limit
+
+proof_upper: (p: proof_body, id: usize) -> (n: i128) =
+    v: lowering.instruction = local_code(p.b, id)
+    n = p.values[id - 1].upper
+    slot: usize = proof_subject(p, p.values[id - 1].term)
+    if slot <> 0 and p.slots[slot - 1].upper <> 0 then
+        bound: proof_bound = p.history[p.slots[slot - 1].upper - 1]
+        mut limit: i128 = proof_limit(p, bound.term, v.inside, proof_high(p.b, id))
+        if bound.strict and limit > proof_low(p.b, id) then
+            limit = limit - 1
+        end if
+        n = proof_minimum(n, limit)
+    end if
+    key: usize = p.b.values[id - 1].leader
+    if proof_unsigned(v.kind) and p.values[key - 1].checked_in == v.inside and p.values[key - 1].checked_in == p.state[proof_current] then
+        n = proof_minimum(n, p.values[key - 1].checked - 1)
+    end if
+    n = proof_maximum(n, proof_low(p.b, id))
+end proof_upper
+
+--  A deferred proof may depend on one counted slot. A second source
+--  invalidates it. A zero source needs no later confirmation.
+proof_consult: (p: proof_body, slot: usize) -> none =
+    return when slot == 0
+    if p.state[proof_source] == 0 then
+        p.state[proof_source] = slot
+    elsif p.state[proof_source] <> slot then
+        p.state[proof_source] = p.b.r.slots + 1
+    end if
+end proof_consult
+
+proof_lower: (p: proof_body, id: usize, counted: bool) -> (n: i128) =
+    info: proof_value = p.values[id - 1]
+    n = proof_low(p.b, id)
+    if proof_constant(p, info.term) then
+        n = proof_number(p.b, info.term)
+    end if
+    slot: usize = proof_subject(p, info.term)
+    if slot <> 0 and p.slots[slot - 1].lower <> 0 then
+        bound: proof_bound = p.history[p.slots[slot - 1].lower - 1]
+        mut limit: i128 = proof_low(p.b, id)
+        if proof_constant(p, bound.term) then
+            limit = proof_number(p.b, bound.term)
+        end if
+        if bound.strict and limit < proof_high(p.b, id) then
+            limit = limit + 1
+        end if
+        n = proof_maximum(n, limit)
+    end if
+    if info.lower > n and (counted or info.origin == 0) then
+        n = info.lower
+        proof_consult(p, info.origin)
+    end if
+    n = proof_minimum(n, proof_high(p.b, id))
+end proof_lower
+
+proof_equal: (p: proof_body, x: usize, y: usize) -> (yes: bool) =
+    yes = product_same(p.b, x, y) or proof_same(p, p.values[x - 1].term, p.values[y - 1].term)
+end proof_equal
+
+proof_not_above: (p: proof_body, y: usize, x: usize, depth: usize) -> (yes: bool) =
+    yes = proof_equal(p, y, x)
+    return when yes or depth == 0
+    v: lowering.instruction = local_code(p.b, y)
+    return when v.count <> 2 or not proof_unsigned(v.kind) or v.kind <> p.b.t.values[p.b.r.value_base + x - 1].kind
+    if v.op == 48 or v.op == 47 or v.op == 39 or v.op == 40 then
+        yes = proof_not_above(p, local_arg(p.b, v, 0), x, depth - 1) or (v.op == 48 and proof_not_above(p, local_arg(p.b, v, 1), x, depth - 1))
+    end if
+end proof_not_above
+
+proof_magnitude: (n: i128) -> (m: i128) =
+    m = n
+    if n < 0 then
+        m = -n
+    end if
+end proof_magnitude
+
+--  Both the target and the bootstrap translation truncate toward zero.
+proof_quotient: (n: i128, divisor: i128) -> (q: i128) =
+    q = proof_magnitude(n) / divisor
+    if n < 0 then
+        q = -q
+    end if
+end proof_quotient
+
+proof_operation: (p: proof_body, id: usize, v: lowering.instruction, counted: bool) -> (s: proof_span) =
+    b: local_body = p.b
+    s = zeroed
+    return when not local_integer(v.kind) or v.count == 0
+    x: usize = local_arg(b, v, 0)
+    return when not local_integer(b.t.values[b.r.value_base + x - 1].kind)
+    if v.op == 33 and v.count == 1 then
+        s.low = -proof_upper(p, x)
+        s.high = -proof_lower(p, x, counted)
+    elsif v.count == 2 then
+        y: usize = local_arg(b, v, 1)
+        return when not local_integer(b.t.values[b.r.value_base + y - 1].kind)
+        a: i128 = proof_lower(p, x, counted)
+        c: i128 = proof_lower(p, y, counted)
+        z: i128 = proof_upper(p, x)
+        d: i128 = proof_upper(p, y)
+        if a <= z and c <= d then
+            if v.op == 42 then
+                s.low = a + c
+                s.high = z + d
+            elsif v.op == 43 then
+                s.low = a - d
+                s.high = z - c
+            elsif v.op == 38 then
+                left: i128 = proof_maximum(proof_magnitude(a), proof_magnitude(z))
+                right: i128 = proof_maximum(proof_magnitude(c), proof_magnitude(d))
+                return when right <> 0 and left > proof_max / right
+                s.low = proof_minimum(proof_minimum(a * c, a * d), proof_minimum(z * c, z * d))
+                s.high = proof_maximum(proof_maximum(a * c, a * d), proof_maximum(z * c, z * d))
+            else
+                return
+            end if
+        else
+            s.low = -proof_max - 1
+        end if
+        if v.op == 43 and proof_unsigned(v.kind) and (s.low < 0 or s.high > proof_high(b, id)) and proof_not_above(p, y, x, 4) then
+            s.low = 0
+            s.high = z
+        end if
+    else
+        return
+    end if
+    s.exact = s.low >= -proof_max and s.high <= proof_max
+    s.fits = s.exact and s.low >= proof_low(b, id) and s.high <= proof_high(b, id)
+end proof_operation
+
+proof_below: (p: proof_body, left: usize, right: usize, block: usize) -> (yes: bool) =
+    yes = true
+    slot: usize = proof_subject(p, p.values[left - 1].term)
+    target: usize = p.values[right - 1].term
+    if slot <> 0 and p.slots[slot - 1].upper <> 0 then
+        fact: proof_bound = p.history[p.slots[slot - 1].upper - 1]
+        return when fact.strict and proof_same(p, fact.term, target)
+        limit: usize = proof_entry(p, fact.term)
+        if limit <> 0 and proof_dominates(p, limit, block) then
+            x: usize = p.slots[limit - 1].single_under
+            return when x <> 0 and target <= p.b.r.values and proof_same(p, p.values[x - 1].term, target)
+        end if
+    end if
+    above: usize = p.values[left - 1].under
+    if above <> 0 then
+        return when proof_equal(p, above, right)
+        v: lowering.instruction = local_code(p.b, above)
+        if v.op == lowering.load then
+            s: proof_slot = p.slots[usize(v.payload) - 1]
+            if s.counted and s.down and s.started and proof_same(p, s.down_term, target) then
+                first: usize = p.b.t.values[p.b.r.value_base + s.first_store - 1].inside
+                if first <> v.inside and dominates(p.tree, first, v.inside) then
+                    proof_consult(p, usize(v.payload))
+                    return
+                end if
+            end if
+        end if
+    end if
+    yes = proof_upper(p, left) < proof_lower(p, right, true)
+end proof_below
+
+proof_partner_high: (p: proof_body, id: usize, block: usize) -> (n: i128) =
+    v: lowering.instruction = local_code(p.b, id)
+    n = proof_high(p.b, id)
+    return when v.op <> lowering.load or v.inside <> block or not local_integer(v.kind)
+    s: proof_slot = p.slots[usize(v.payload) - 1]
+    return when s.partner == 0 or id > s.step_store or p.b.t.values[p.b.r.value_base + s.step_store - 1].inside <> block
+    other: proof_slot = p.slots[s.partner - 1]
+    return when other.stored_in == block
+    proof_consult(p, s.partner)
+    return when other.upper == 0
+    fact: proof_bound = p.history[other.upper - 1]
+    mut limit: i128 = n
+    if proof_constant(p, fact.term) then
+        limit = proof_number(p.b, fact.term)
+    end if
+    low: i128 = proof_low(p.b, id)
+    if fact.strict and limit > low then
+        limit = limit - 1
+    end if
+    n = proof_maximum(low, proof_minimum(n, limit))
+end proof_partner_high

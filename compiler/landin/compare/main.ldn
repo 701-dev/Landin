@@ -17,6 +17,7 @@
 --  Tags 65488 through 65483 compare isolated inlining at all objectives.
 --  Tags 65470 through 65457 compare bit casts and identities.
 --  Tags 65456 through 65447 stop simplification before proofs.
+--  Tags 65446 through 65437 compare the complete simplifier.
 import compiler/landin/diagnostics
 import compiler/landin/syntax
 import compiler/landin/sources
@@ -102,7 +103,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
     mut slots: [257]sources.record = zeroed
     mut name: [65535]u8 = zeroed
     mut count: usize = header
-    if header >= 65531 or header >= 65447 and header <= 65529 then
+    if header >= 65531 or header >= 65437 and header <= 65529 then
         count = try size()
     end if
     mut used: usize = 0
@@ -113,7 +114,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
     end while
     fail bad_input when getchar() >= 0
     --  All input buffers have been reused before the first lookup.
-    if (header >= 65532 and header <= 65534) or header >= 65447 and header <= 65529 then
+    if (header >= 65532 and header <= 65534) or header >= 65437 and header <= 65529 then
         --  These frames have at most 4,096 nodes and 4,096 tokens
         --  per source. Leave room for deeply nested production calls.
         mut small: [8192]scanning.entry = zeroed

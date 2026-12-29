@@ -295,3 +295,29 @@ storage: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.in
         end if
     end if
 end storage
+
+--  A u32 carrier alone cannot distinguish an atom set from an
+--  ordinary integer. Its load can trap even when the value is dead.
+public load_checks_atom: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction) -> (yes: bool) =
+    yes = false
+    return when v.kind <> 8
+    mut reached: storage_shape = zeroed
+    if v.op == 18 then
+        reached = storage_place(w, t, r, v.mode, v.root, v.base, v.path)
+    elsif v.op == lowering.read_datum then
+        reached = storage_root(w, t, r, 0, usize(v.payload))
+    elsif v.op == 14 and v.payload <> 0 then
+        reached = storage_root(w, t, r, 2, usize(v.payload))
+    end if
+    yes = reached.descriptor <> 0 and w.rows[reached.descriptor].kind == checking.atoms
+end load_checks_atom
+
+--  Only an index into the root array has this static limit.
+public static_length: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction) -> (length: u64) =
+    length = 0
+    return when v.base <> 0 or v.path <> 0 or v.payload <> 0 or v.extra <> 0
+    place: storage_shape = storage_root(w, t, r, v.mode, v.root)
+    if place.kind == checking.fixed_array then
+        length = place.length
+    end if
+end static_length

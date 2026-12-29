@@ -1,0 +1,131 @@
+--  Close demand over the rewritten operand runs and the surviving
+--  stores to temporary slots. Run after proofs and before compaction.
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+--  Membership in the set of checks that can be removed. The carrier
+--  of a pointer source is usize, so its integer conversion qualifies.
+check_is_removable: (b: local_body, v: lowering.instruction) -> (yes: bool) =
+    op: usize = v.op
+    yes = false
+    if op == 33 or op == 38 or op == 42 or op == 43 then
+        yes = local_integer(v.kind)
+    elsif op == 9 then
+        yes = local_integer(v.kind) and local_integer(b.t.values[b.r.value_base + local_arg(b, v, 0) - 1].kind)
+    elsif op == 5 then
+        yes = v.count <> 0
+    elsif op == 7 or op == 20 or op == 21 then
+        yes = true
+    end if
+end check_is_removable
+
+--  Read at entry to a proof visit, before recording a new proof.
+--  Lowering, the local sweep and earlier proofs share this IR flag.
+check_is_waived: (v: lowering.instruction) -> (yes: bool) =
+    yes = v.loose <> 0
+end check_is_waived
+
+demand_removable: (b: local_body, v: lowering.instruction) -> (yes: bool) =
+    op: usize = v.op
+    if op == lowering.load then
+        k: usize = usize(v.payload) - 1
+        --  Addressed slots have a usize carrier. The shape attached
+        --  to it describes the referent, even for an aggregate.
+        yes = b.slots[k].eligible or b.t.slots[b.r.slot_base + k].address <> 0
+        return
+    end if
+    if (op == 46 or op == 47) and v.count == 2 and local_integer(v.kind) and local_plain(b, v) then
+        if not fold_signed(v.kind) then
+            yes = true
+            return
+        end if
+        amount: usize = local_arg(b, v, 1)
+        if local_constant(b, amount) then
+            n: lowering.instruction = local_code(b, amount)
+            --  Sign and magnitude suffice, even for the minimum
+            --  signed value or a shift at or beyond the type width.
+            yes = n.extra == 0 or n.payload == 0
+            return
+        end if
+    end if
+    if op == 14 or op == lowering.read_datum or op == 18 then
+        yes = not verifier.load_checks_atom(b.w, b.t, b.r, v)
+        return
+    end if
+    mask: usize = effects(op)
+    yes = mask == 0
+    if (op == 5 or op == 7 or op == 9 or op == 33 or op == 38 or op == 42 or op == 43) and (mask & 15) == 8 then
+        if check_is_waived(v) or (op == 5 and v.count == 0) then
+            yes = op == 5 or op == 7 or check_is_removable(b, v)
+        end if
+    end if
+end demand_removable
+
+demand_temporary: (b: local_body, slot: usize) -> (yes: bool) =
+    yes = slot <> b.r.result and b.slots[slot - 1].eligible and not b.slots[slot - 1].watched
+end demand_temporary
+
+demand_push: (b: local_body, stack: []mut usize, top: usize, id: usize) -> (next: usize) =
+    next = top
+    if b.values[id - 1].head == 0 then
+        b.values[id - 1].head = 1
+        stack[top] = id
+        next = top + 1
+    end if
+end demand_push
+
+final_demand: (b: local_body, stack: []mut usize) -> none ! syntax.no_room =
+    fail syntax.no_room when b.r.values > lenof stack
+    mut i: usize = 0
+    while i < b.r.slots do
+        b.slots[i].first = 0
+        inc i
+    end while
+    i = 0
+    while i < b.r.values do
+        b.values[i].head = 0
+        inc i
+    end while
+    mut top: usize = 0
+    i = 0
+    while i < b.r.values do
+        inc i
+        if b.keep[i - 1] <> 0 then
+            v: lowering.instruction = local_code(b, i)
+            if v.op == lowering.store and demand_temporary(b, usize(v.payload)) then
+                k: usize = usize(v.payload) - 1
+                b.values[i - 1].link = b.slots[k].first
+                b.slots[k].first = i
+            elsif not demand_removable(b, v) then
+                top = demand_push(b, stack, top, i)
+            end if
+        end if
+    end while
+    while top <> 0 do
+        dec top
+        v: lowering.instruction = local_code(b, stack[top])
+        mut a: usize = 0
+        while a < v.count do
+            top = demand_push(b, stack, top, local_arg(b, v, a))
+            inc a
+        end while
+        if v.op == lowering.load and demand_temporary(b, usize(v.payload)) then
+            k: usize = usize(v.payload) - 1
+            mut writer: usize = b.slots[k].first
+            --  Detach the list so another load never walks it again.
+            b.slots[k].first = 0
+            while writer <> 0 do
+                top = demand_push(b, stack, top, writer)
+                writer = b.values[writer - 1].link
+            end while
+        end if
+    end while
+    i = 0
+    while i < b.r.values do
+        if b.values[i].head == 0 then
+            b.keep[i] = 0
+        end if
+        inc i
+    end while
+end final_demand

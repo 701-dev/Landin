@@ -425,7 +425,6 @@ local_fold: (b: local_body, id: usize) -> none ! syntax.no_room =
         answer.boolean = v.kind == 20
         --  Ada includes the truth field in instruction equality even
         --  on a Number folded from a nonzero datum.
-        b.values[id - 1].image_truth = answer.known and answer.magnitude <> 0
     end if
     if v.count <> 0 then
         left: usize = local_arg(b, v, 0)
@@ -461,6 +460,7 @@ local_fold: (b: local_body, id: usize) -> none ! syntax.no_room =
         made.first = v.first
         made.limit = v.limit
         made.payload = answer.magnitude
+        made.image_truth = op == lowering.read_datum and answer.magnitude <> 0
         if answer.negative then
             made.extra = 1
         end if

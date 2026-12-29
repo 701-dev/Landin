@@ -173,6 +173,8 @@ instruction: (w: checking.table, t: lowering.table, r: lowering.item, v: lowerin
     return when v.lanes == 0 and (v.lane_type <> 0 or v.lane_op <> 0)
     return when v.lanes <> 0 and op <> 3 and op <> 4 and op <> 14 and op <> 15 and (op < 69 or op > 73)
     return when v.lane_op <> 0 and op <> 70
+    return when v.within_width and (r.datum <> 0 or (op <> 46 and op <> 47))
+    return when v.image_truth and v.op <> 0 and v.op <> 1
     return when v.loose > 1 or (v.loose <> 0 and op <> 5 and op <> 7 and op <> 9 and op <> 20 and op <> 21 and op <> 33 and op <> 38 and op <> 42 and op <> 43)
     if op == 3 or op == 4 or op == 16 or op == 17 then
         ok = transfer(w, t, r, v)

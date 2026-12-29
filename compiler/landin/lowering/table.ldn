@@ -122,6 +122,8 @@ public instruction: type = struct
     op: usize
     kind: usize
     loose: usize
+    within_width: bool
+    image_truth: bool
     payload: u128
     extra: usize
     start: usize

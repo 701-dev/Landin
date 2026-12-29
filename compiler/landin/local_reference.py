@@ -1,4 +1,4 @@
-"""Build an observation point before Simplify's proof walk, for tests only.
+"""Build an observation point before proofs or after demand, for tests only.
 
 Keep the production package and driver untouched. The extended project
 shadows just the comparison driver and compiles a private copy of the
@@ -69,7 +69,7 @@ DISPATCH = """         if Header <= 65_456 then
          elsif Header <= 65_470 then"""
 
 
-def build(output, reference):
+def build(output, reference, proofs=False):
     output.mkdir()
     project = output / "local.gpr"
     project.write_text(f'''project Local extends "{HERE / 'reference.gpr'}" is
@@ -108,19 +108,46 @@ end Local;
    end New_Line;
 
 """)
-            source = insert(source, "         --  D211 removes a check", TRACE)
-            source = insert(source, "      if (for some Again of Revisit", """      if Observe then
+            if proofs:
+                trace = TRACE.replace("            return;\n", "").replace(
+                    "               for A in 1 .. Code_At",
+                    """               Report (Boolean'Pos (Code_At (Value_Id (V)).Unchecked));
+               Report (Boolean'Pos (Code_At (Value_Id (V)).Within_Width));
+               for A in 1 .. Code_At""")
+                source = insert(source, "      end Simplify;", trace)
+            else:
+                source = insert(source, "         --  D211 removes a check", TRACE)
+                source = insert(source, "      if (for some Again of Revisit", """      if Observe then
          return;
       end if;
 """)
         (output / f"landin-ir-local_reference.{ext}").write_text(source)
     main = (HERE / "reference.adb").read_text()
     main = main.replace("65_457", "65_447").replace("65_458", "65_448")
+    dispatch = DISPATCH
+    if proofs:
+        main = main.replace("65_447", "65_437").replace("65_448", "65_438")
+        dispatch = dispatch.replace("65_456", "65_446")
+        dispatch = dispatch.replace("               Origins;", """               for J in 1 .. U.Item_Count loop
+                  declare
+                     Id : constant I.Item_Id := I.Item_Id (J);
+                  begin
+                     for K in 1 .. U.Value_Count (Id) loop
+                        if U.Is_Within_Width (Id, I.Value_Id (K)) then
+                           Number (20);
+                           Number (J);
+                           Number (K);
+                           Put (ASCII.LF);
+                        end if;
+                     end loop;
+                  end;
+               end loop;
+               Origins;""")
     seam = "         if Header <= 65_470 then"
     if main.count(seam) != 1:
         raise ValueError("missing local comparison dispatch")
     (output / "reference.adb").write_text("with Landin.IR.Local_Reference;\n"
-                                         + main.replace(seam, DISPATCH))
+                                         + main.replace(seam, dispatch))
     subprocess.run(["gprbuild", "-p", "-P", project], check=True,
                    env=dict(os.environ, REFERENCE_OUTPUT=str(reference.parent)))
     return output / "obj/reference"

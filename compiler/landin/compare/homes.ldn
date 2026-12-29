@@ -43,7 +43,11 @@ show_homes: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []m
     if profile > 2 then
         objective = 2
     end if
-    if profile >= 6 then
+    if profile >= 11 then
+        if profile < 13 then
+            objective = profile - 11
+        end if
+    elsif profile >= 6 then
         if profile < 8 then
             objective = profile - 6
         end if
@@ -61,7 +65,9 @@ run_slots: (w: checking.table, t: lowering.table, dest: lowering.table, objectiv
     try optimization.vector_slots(w, t, dest, objective, profile == 4, work)
     sound: bool = try verifier.check(w, dest, seen, queue)
     fail bad_input when not sound
-    if profile == 4 then
+    if profile >= 11 then
+        try show_local(w, dest, seen, queue, objective, profile == 14, work, t, true)
+    elsif profile == 4 then
         show_marks(dest, 16)
         try show_origins(w, dest, true)
     else
@@ -69,7 +75,7 @@ run_slots: (w: checking.table, t: lowering.table, dest: lowering.table, objectiv
         valid: bool = try verifier.check(w, t, seen, queue)
         fail bad_input when not valid
         if profile >= 6 then
-            try show_local(w, t, seen, queue, objective, profile == 9, work.ids)
+            try show_local(w, t, seen, queue, objective, profile == 9, work, dest, false)
             done = 1
             return
         end if

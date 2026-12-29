@@ -1,0 +1,79 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+show_proofs: (report: optimization.simplification_report) -> none =
+    mut i: usize = 0
+    while i < report.used[0] do
+        note: optimization.simplification_note = report.notes[i]
+        if note.id <> 0 then
+            number(19)
+            number(note.id)
+            number(note.alias)
+            number(note.leader)
+            local_flag(note.proof)
+            number(note.keep)
+            number(note.op)
+            number(note.loose)
+            local_flag(note.within_width)
+            mut k: usize = 0
+            while k < note.count do
+                number(report.operands[note.start + k])
+                inc k
+            end while
+        elsif note.slot <> 0 then
+            number(18)
+            number(note.slot)
+            local_flag(note.eligible)
+            local_flag(note.watched)
+            number(note.total)
+        else
+            number(17)
+            number(note.item)
+            number(note.required)
+            local_flag(note.revisit)
+        end if
+        _ = putchar(10)
+        inc i
+    end while
+end show_proofs
+
+show_simplification: (w: checking.table, t: lowering.table, dest: lowering.table, seen: []mut usize, queue: []mut usize, objective: usize, debug: bool, scratch: optimization.slot_work, local: optimization.local_work) -> none ! syntax.no_room | optimization.invalid_rewrite | bad_input =
+    mut slots: [16384]optimization.proof_slot = zeroed
+    mut values: [73728]optimization.proof_value = zeroed
+    mut blocks: [32768]optimization.proof_block = zeroed
+    mut history: [73728]optimization.proof_bound = zeroed
+    mut bad: [147456]usize = zeroed
+    proofs: optimization.proof_work = (slots: slots[0..<16384], values: values[0..<73728], blocks: blocks[0..<32768], history: history[0..<73728], bad: bad[0..<147456])
+    mut bit_slots: [16384]optimization.bit_slot = zeroed
+    mut insertions: [8192]optimization.addition = zeroed
+    bits: optimization.bit_work = (keep: local.keep, uses: scratch.uses, slots: bit_slots[0..<16384], insertions: insertions[0..<8192], nodes: scratch.nodes, ids: scratch.ids)
+    work: optimization.simplification_work = (slots: scratch, local: local, proofs: proofs, bits: bits, seen: seen, queue: queue)
+    mut notes: [181248]optimization.simplification_note = zeroed
+    mut args: [131072]usize = zeroed
+    mut used: [2]usize = zeroed
+    report: optimization.simplification_report = (notes: notes[0..<181248], operands: args[0..<131072], used: used[0..<2])
+    changed: bool = try optimization.simplify(w, t, dest, objective, debug, work, report)
+    show_proofs(report)
+    mut result: lowering.table = t
+    if changed then
+        result = dest
+    end if
+    mut i: usize = 0
+    while i < result.used[0] do
+        r: lowering.item = result.items[i]
+        mut k: usize = 0
+        while k < r.values do
+            if result.values[r.value_base + k].within_width then
+                number(20)
+                number(i + 1)
+                number(k + 1)
+                _ = putchar(10)
+            end if
+            inc k
+        end while
+        inc i
+    end while
+    try show_origins(w, result, true)
+end show_simplification

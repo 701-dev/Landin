@@ -1,0 +1,187 @@
+--  Each comparison yields a strict or non-strict bound, or both
+--  directions of equality. A bound links back to the one it hides.
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+proof_less: usize = 1
+proof_at_most: usize = 2
+proof_both: usize = 3
+
+proof_push: (p: proof_body, fact: proof_bound) -> none ! syntax.no_room =
+    top: usize = p.state[proof_top]
+    fail syntax.no_room when top == lenof p.history
+    k: usize = fact.slot - 1
+    p.history[top] = fact
+    if fact.upper then
+        p.history[top].previous = p.slots[k].upper
+        p.slots[k].upper = top + 1
+    else
+        p.history[top].previous = p.slots[k].lower
+        p.slots[k].lower = top + 1
+    end if
+    p.state[proof_top] = top + 1
+end proof_push
+
+proof_pop: (p: proof_body, mark: usize) -> none =
+    mut top: usize = p.state[proof_top]
+    while top > mark do
+        dec top
+        fact: proof_bound = p.history[top]
+        if fact.upper then
+            p.slots[fact.slot - 1].upper = fact.previous
+        else
+            p.slots[fact.slot - 1].lower = fact.previous
+        end if
+    end while
+    p.state[proof_top] = mark
+end proof_pop
+
+proof_assume: (p: proof_body, left: usize, right: usize, strict: bool, persistent: bool) -> none ! syntax.no_room =
+    x: usize = proof_subject(p, left)
+    y: usize = proof_subject(p, right)
+    if x <> 0 then
+        high: proof_bound = (slot: x, upper: true, term: right, strict: strict, persistent: persistent, previous: 0)
+        try proof_push(p, high)
+    end if
+    if y <> 0 then
+        low: proof_bound = (slot: y, upper: false, term: left, strict: strict, persistent: persistent, previous: 0)
+        try proof_push(p, low)
+    end if
+end proof_assume
+
+proof_take: (p: proof_body, edge: proof_block, call: bool, fixed_only: bool) -> none ! syntax.no_room =
+    return when edge.relation == 0
+    return when call and (edge.left == 0 or edge.right == 0)
+    fixed_terms: bool = edge.left <= p.b.r.values and edge.right <= p.b.r.values
+    return when fixed_only and not fixed_terms
+    try proof_assume(p, edge.left, edge.right, edge.relation == proof_less, call and fixed_terms)
+    if edge.relation == proof_both then
+        try proof_assume(p, edge.right, edge.left, false, call and fixed_terms)
+    end if
+end proof_take
+
+--  A store overtakes an entry term. A forwarded operand with no
+--  term of its own can still name the last content of a slot.
+proof_leaving: (p: proof_body, id: usize) -> (term: usize) =
+    term = p.values[id - 1].term
+    slot: usize = proof_entry(p, term)
+    if slot <> 0 and p.slots[slot - 1].stored_in == p.state[proof_current] then
+        term = 0
+    end if
+    return when term <> 0
+    mut k: usize = 0
+    while k < p.state[proof_stores] do
+        s: usize = p.slots[k].stored_at
+        if p.slots[s - 1].last_stored == id then
+            term = p.b.r.values + s
+            return
+        end if
+        inc k
+    end while
+end proof_leaving
+
+proof_comparison: (p: proof_body, test: lowering.instruction, holds: bool, leaving: bool) -> (edge: proof_block) =
+    edge = zeroed
+    mut op: usize = test.op
+    return when op < 53 or op > 58 or test.count <> 2 or not local_plain(p.b, test)
+    x: usize = local_arg(p.b, test, 0)
+    y: usize = local_arg(p.b, test, 1)
+    kind: usize = p.b.t.values[p.b.r.value_base + x - 1].kind
+    return when not local_integer(kind) or kind <> p.b.t.values[p.b.r.value_base + y - 1].kind
+    mut a: usize = p.values[x - 1].term
+    mut c: usize = p.values[y - 1].term
+    if leaving then
+        a = proof_leaving(p, x)
+        c = proof_leaving(p, y)
+    end if
+    if not holds then
+        if op <= 54 then
+            op = 107 - op
+        else
+            op = 113 - op
+        end if
+    end if
+    edge.left = a
+    edge.right = c
+    if op == 53 then
+        edge.relation = proof_both
+    elsif op == 54 then
+        return when not proof_unsigned(kind)
+        if proof_constant(p, c) and proof_number(p.b, c) == 0 then
+            edge.left = c
+            edge.right = a
+        elsif not proof_constant(p, a) or proof_number(p.b, a) <> 0 then
+            return
+        end if
+        edge.relation = proof_less
+    else
+        if op >= 57 then
+            edge.left = c
+            edge.right = a
+        end if
+        edge.relation = proof_at_most
+        if op == 55 or op == 57 then
+            edge.relation = proof_less
+        end if
+    end if
+end proof_comparison
+
+proof_single_way: (p: proof_body, block: usize) -> (yes: bool) =
+    first: usize = p.nodes[block - 1].incoming
+    yes = block <> 1 and first <> 0 and previous(p.nodes, first) == 0
+end proof_single_way
+
+proof_edge: (p: proof_body, test: lowering.instruction, target: usize, holds: bool) -> none =
+    return when not proof_single_way(p, target)
+    edge: proof_block = proof_comparison(p, test, holds, true)
+    p.blocks[target - 1].left = edge.left
+    p.blocks[target - 1].right = edge.right
+    p.blocks[target - 1].relation = edge.relation
+end proof_edge
+
+--  For require(a and b), eliminate incoming edges known to store
+--  false. Only one remaining way can supply facts after the join.
+proof_requirement: (p: proof_body, block: usize, id: usize) -> none ! syntax.no_room =
+    b: local_body = p.b
+    v: lowering.instruction = local_code(b, id)
+    if v.op >= 53 and v.op <= 58 then
+        try proof_take(p, proof_comparison(p, v, true, false), true, false)
+        return
+    end if
+    return when v.op <> lowering.load or v.kind <> 20 or v.inside <> block
+    slot: usize = usize(v.payload)
+    return when not b.slots[slot - 1].eligible or p.slots[slot - 1].stored_in == block
+    mut edge: usize = p.nodes[block - 1].incoming
+    mut way: usize = 0
+    mut value: usize = 0
+    while edge <> 0 do
+        pred: usize = source(edge)
+        part: lowering.block = b.t.blocks[b.r.block_base + pred - 1]
+        mut at: usize = part.start + part.count - 1
+        ending: lowering.instruction = local_code(b, at)
+        mut stored: usize = 0
+        while at >= part.start do
+            code: lowering.instruction = local_code(b, at)
+            if b.keep[at - 1] <> 0 and code.op == lowering.store and code.payload == v.payload then
+                stored = local_arg(b, code, 0)
+                break
+            end if
+            dec at
+        end while
+        return when stored == 0
+        arg: lowering.instruction = local_code(b, stored)
+        known: bool = arg.op == lowering.truth and arg.payload == 0
+        alternate: bool = ending.op == lowering.branch and local_arg(b, ending, 0) == stored and ending.extra == block and ending.payload <> u128(block)
+        if not known and not alternate then
+            return when way <> 0
+            way = pred
+            value = stored
+        end if
+        edge = previous(p.nodes, edge)
+    end while
+    return when way == 0
+    try proof_take(p, proof_comparison(p, local_code(b, value), true, false), true, true)
+    if proof_single_way(p, way) then
+        try proof_take(p, p.blocks[way - 1], true, true)
+    end if
+end proof_requirement

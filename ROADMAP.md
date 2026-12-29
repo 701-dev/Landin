@@ -5905,7 +5905,7 @@ demand inputs before compaction.
 
 ### R37.3141 — Check proofs and demand
 
-Status: planned
+Status: complete
 Depends on: R37.3140
 
 Port the dominator walk, range and induction proofs and final demand.
@@ -5916,6 +5916,14 @@ Exit evidence: compare the complete simplifier's verified IR, decisions
 and behaviour against Ada across profiles and widths. Include trap sites,
 joins, dead code, retained locals, observable effects, inline origins
 and exhausted proof budgets. Check that a waived check proves nothing.
+
+Done: The [simplifier comparison](roadmap/inputs/backends.md#check-proofs-and-demand)
+matched Ada on 1,226 requests across five profiles and two widths.
+A folded constant keeps its truth flag when an indexed read triggers
+another pass. Slice bounds use the element size of the generic
+instance, including after inlining. A waived check supplies no proof,
+and a loop that exhausts the search for a second counter keeps its
+increment check.
 
 ### R37.315 — Conditional selection and loop invariants
 

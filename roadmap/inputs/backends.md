@@ -666,3 +666,63 @@ Of 211,123 instruction decisions, 16,482 redirected a value and
 37,269 cleared its keep flag. The two counts overlap. The SHA-256
 over the Ada responses in request order was
 `8439d0c573d22cacd05d15b0ef85faa2f0b234baa44f608b298aabd66adda7bd`.
+
+## Check proofs and demand
+
+Use the [slot comparison builds](#slot-intervals) and a fresh output
+directory.
+
+```sh
+python3 compiler/landin/compare.py --proof-only "$refine" "$out/ada/reference" "$out/proofs"
+```
+
+[The simplifier](../../compiler/landin/optimization/simplification.ldn)
+takes a verified unit after vector slot selection. Scalar replacement
+and local rewrites run first. A folded branch may have removed an edge,
+so the [proof walk](../../compiler/landin/optimization/proofs.ldn)
+rebuilds the dominator tree. It groups stores by slot and records where
+their effects can reach a descendant. A comparison can bound a slot
+throughout a subtree only if those stores leave the fact intact.
+
+A proof that depends on a loop counter waits until the walk confirms
+that its step cannot wrap. Two probes use the same conditional increment
+inside a counted loop. Adding 64 earlier loops exhausts the search for
+a second counter that bounds the first. The increment then keeps its
+check. An unchecked subtraction from a slice length gives no evidence
+that the result indexes the slice. A waived array access likewise gives
+no evidence for the next access.
+
+[Demand](../../compiler/landin/optimization/demand.ldn) starts from
+observable instructions, including possible traps. A needed load keeps
+the remaining writers of its temporary slot. After compaction, a
+constant index into a vector slot can become a lane read. Only routines
+that requested this revisit run through the local rewrites, proofs and
+demand again. A folded nonzero module constant keeps its truth flag
+through both rounds, so it remains distinct from an equal literal during
+value numbering. Bit casts and identities run last.
+
+[The comparison](../../compiler/landin/proof_cases.py) uses tags 65446
+through 65437 for the same five profile pairs as the local comparison.
+It records the slot and value decisions after demand in each round,
+including the unchecked and shift width flags. It compares the final
+verified unit with its source spans, inline sites and debugger homes.
+The [execution probes](../../compiler/landin/proof_behavior.py) check
+that discarding a widened sum leaves a call's increment visible and
+that an unused overflowing addition still traps at its source expression.
+
+A generic routine reads the first element of a slice and adds one to
+its length. The addition can overflow for a slice of bytes. For a slice
+of eight-byte integers, the address space bounds the length tightly
+enough to remove that check. The comparison checks both instances
+and, on x86-64, both inlined copies. Both translations also exhaust
+each of the five proof work arrays and verify a fresh run without
+observations. The verifier rejects a shift width proof on a non-shift.
+
+At `abc64527c135` the two Python translations, the Linux x86-64 binary
+and the Linux arm64 binary under QEMU matched Ada byte for byte on
+1,226 requests with default target features. The comparison counted
+222,763 instruction decisions, 53,377 cleared keep flags and seven
+routine revisits. The two execution probes returned ten times and
+trapped ten times at the expected expression. The SHA-256 over the
+Ada responses in request order was
+`329f96b2a2a8a608878327cebc4fa04bf1f10dab6f86a7a96a2b24c5c521ef06`.
