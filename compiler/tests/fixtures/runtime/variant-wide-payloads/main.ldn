@@ -1,0 +1,31 @@
+event: type = struct
+    kind: variant
+        idle |
+        big: (value: u128, low: i128)
+    end kind
+end event
+
+public main: () -> (code: i32) =
+    mut e: event = zeroed
+    a: u128 = 36893488147419103239
+    b: i128 = -18446744073709551627
+    mut score: i32 = 0
+
+    e.kind = big(value: 18446744073709551619, low: -36893488147419103237)
+    match e.kind
+        idle: score = 1
+        big(value, low): if value == 18446744073709551619
+          and low == -36893488147419103237 then
+                             score = 20
+                         end if
+    end match
+
+    e.kind = big(low: b, value: a)
+    match e.kind
+        idle: score = 2
+        big(value, low): if value == a and low == b then
+                             score += 22
+                         end if
+    end match
+    code = score
+end main

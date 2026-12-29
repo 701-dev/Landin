@@ -4302,6 +4302,9 @@
     "runtime/library-shared-glyphs": {
       "mode": "execute"
     },
+    "runtime/library-shared-glyphs-bitmap": {
+      "mode": "execute"
+    },
     "runtime/library-shared-graphics": {
       "mode": "execute"
     },
@@ -7454,6 +7457,9 @@
       "mode": "execute"
     },
     "runtime/variant-whole-copy-is-distinct": {
+      "mode": "execute"
+    },
+    "runtime/variant-wide-payloads": {
       "mode": "execute"
     },
     "runtime/variant-zeroed-storage-is-distinct": {

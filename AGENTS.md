@@ -5,12 +5,12 @@ symlink to this file, so Claude Code and any harness that reads `AGENTS.md`
 see the same text; edit this one.
 
 Read [the current development loop](docs/process.md#the-loop-that-runs-now)
-for implementation work, and its closing checklist before declaring an
-item complete. Load subsystem references for the task at hand; the gate
-matrix and historical process are reference material, not startup reading.
-Host-local notes and skills can supply paths and access details, but check
-their operational claims against the current checkout and tools. A request
-to evaluate or review should produce a reviewable result; publication and
+for implementation work and its closing checklist before declaring an item
+complete. Load subsystem references for the task; the gate matrix and
+historical process are reference material, not startup reading. Host-local
+notes and skills can supply paths and access details, but check their
+operational claims against the current checkout and tools. A request to
+evaluate or review should produce a reviewable result; publication and
 promotion follow the user's authorized scope.
 
 `check.py` limits this file to 24 KiB of UTF-8, leaving room below Codex's
@@ -19,11 +19,12 @@ alias. Move detail to its maintained reference when the guide grows. Local
 or ancestor instructions can consume that remaining room; verify the
 loaded guidance when changing a host's agent configuration.
 
-For implementing or preparing a candidate, the
+To implement or prepare a candidate, the
 [landin-change skill](.agents/skills/landin-change/SKILL.md) connects the
 current recipes, and `scripts/item.py` runs its mechanical steps and keeps
 an item's state on disk for a reopened session. Its source is shared with
-Claude Code through a project skill alias. The rules here also apply when no skill is selected.
+Claude Code through a project skill alias. The rules here also apply when no
+skill is selected.
 
 ## Repository state
 
@@ -32,9 +33,9 @@ Landin is a language specification with a working Ada bootstrap compiler.
 of language, library, targets, execution and debugging coverage, and the
 [README's current compiler capabilities](README.md#current-compiler-capabilities)
 summarise it. Update the inventory when a capability changes, editing the
-entry it changes rather than appending to it, and the summary when the
-change is one a newcomer would notice; this file describes the repository
-and the commands used to work on it.
+entry it changes, not appending to it, and the summary when a newcomer would
+notice the change; this file describes the repository and the commands used
+to work on it.
 
 Under `compiler/ada/` are the Ada 2022 GPRbuild projects, the `refine`
 executable, source and diagnostic foundations, host adapters, target facts,
@@ -64,58 +65,61 @@ python3 scripts/item.py resume ITEM
 ```
 
 Choose the exact suites, cases and fixtures for the change, combining the
-selectors in one invocation; `--base=REV` prints those the gate's lane
-table and what the tests read give for the change since REV, and `--run` runs them. A filtered run is visibly `FILTERED` and is
-not complete-suite evidence. The [command reference](docs/process.md#command-reference)
-holds clean builds, generation, release/scaling, cross-target and Mac
-examples, site rendering and flake builds. Toolchain pins and the warning
-policy are in `compiler/ada/TOOLCHAIN.md`.
+selectors in one invocation; `--base=REV` prints the selectors the gate's
+lane table and what the tests read give for the change since REV, and
+`--run` runs them. A filtered run is visibly `FILTERED`, not complete-suite
+evidence. The [command reference](docs/process.md#command-reference) holds
+clean builds, generation, release/scaling, cross-target and Mac examples,
+site rendering and flake builds. Toolchain pins and the warning policy are
+in `compiler/ada/TOOLCHAIN.md`.
 
 ## Agent feedback without unnecessary round trips
 
-Batch independent searches and file reads in one tool response, inspect every
-result, then choose the next step. Keep edits, dependent operations and checks
-over shared mutable build outputs ordered. A shell command that gathers several
-independent facts avoids a model round trip per fact.
+Batch independent searches and file reads in one tool response, inspect
+every result, then choose the next step. Keep edits, dependent operations
+and checks over shared mutable build outputs ordered. A shell command that
+gathers several independent facts avoids a model round trip per fact.
 
 The tools hold the host's memory rules
 ([what they select and limit](docs/process.md#what-the-tools-select-and-limit)):
-a build, a test run, a logged run, a manifest or a measurement waits for
-one of the host's few heavy-job slots and names their holders, and a
-detached run gets a systemd scope with a memory cap of its own. No complete
-local suite precedes a push. Use one `dev-test.sh` invocation with all
-affected exact `--suite`, `--case` and `--fixture` selectors, and one with every `--record=` a change needs,
-rather than a shell loop invoking it once per selector. It already
-checks the build; run `dev-build.sh` separately when compilation feedback is
-needed. Enter `nix develop` once around related commands, or source the file
-`scripts/agent_env.sh` names, the same environment at no cost per command
-([the local feedback recipe](docs/process.md#local-agent-feedback) says how a
-harness takes it). Keep the existing host, worker, target and verification
-requirements.
+a build, a test run, a logged run, a manifest or a measurement waits for one
+of the host's few heavy-job slots and names their holders, and a detached
+run gets a systemd scope with a memory cap of its own. No complete local
+suite precedes a push. Use one `dev-test.sh` invocation with all affected
+exact `--suite`, `--case` and `--fixture` selectors, and one with every
+`--record=` a change needs, not a shell loop invoking it once per selector.
+It already checks the build; run `dev-build.sh` separately for compilation
+feedback. Enter `nix develop` once around related commands, or source the
+file `scripts/agent_env.sh` names, the same environment at no cost per
+command ([the local feedback recipe](docs/process.md#local-agent-feedback)
+says how a harness takes it). Keep the existing host, worker, target and
+verification requirements.
 
-A session refresh, an account move, an update or a restart, ends the
-agent's process and every background command, watch and subagent in it,
-without a word. Start a command that can take over ten minutes, a suite or
-a gate watch, in that environment with `scripts/run_logged.py --detach
---limit SECONDS`, which outlives it, and do independent work meanwhile. Wait with `python3 scripts/run_logged.py --wait DIR`:
-in Claude Code in the background, with `item.py run`'s `--timeout`; in
-Antigravity (`agy`) via `run_command` backgrounding; in
-Codex resumed with the native process continuation tool, keeping the turn
-open while the result is needed; otherwise with a wait shorter than the
-calling tool's timeout, repeated on exit 124, its 270-second default
-keeping a subagent inside its five-minute prompt cache. Long helper work
-runs as a Paseo agent or a detached run, not an in-process subagent.
-Claude Code takes hooks from the checked-in `.claude/settings.json`, no
-install step: they refuse a longer background command, tell a resumed
-session what survived, and name a session outside its item's worktree or
-branch. Without them (`agy`, Codex or any other), check at the start that `pwd` and the branch are
-the brief's. Never wait in a `sleep` loop, nor on
-`pgrep -f`, whose pattern matches the waiting shell's own command line, so
-the wait never ends; `pkill -f` kills its own shell for the same reason,
-and `run_logged.py --stop DIR` ends a run. Then inspect `result.json` and the retained log, and
-report the command's scope and status, `FILTERED` or `HOST-ONLY` included;
-an exit-zero summary alone is not full-suite evidence. Never pipe a check
-through a filter that hides its failure status.
+A session refresh, an account move, an update or a restart ends the agent's
+process and every background command, watch and subagent in it, without a
+word. Start a command that can take over ten minutes, a suite or a gate
+watch, in that environment with
+`scripts/run_logged.py --detach --limit SECONDS`, which outlives it, and do
+independent work meanwhile. Wait with
+`python3 scripts/run_logged.py --wait DIR`: in Claude Code in the
+background, with `item.py run`'s `--timeout`; in Antigravity (`agy`) via
+`run_command` backgrounding; in Codex resumed with the native process
+continuation tool, keeping the turn open while the result is needed;
+otherwise with a wait shorter than the calling tool's timeout, repeated on
+exit 124, its 270-second default keeping a subagent inside its five-minute
+prompt cache. Long helper work runs as a Paseo agent or a detached run, not
+an in-process subagent. Claude Code takes hooks from the checked-in
+`.claude/settings.json`, no install step: they refuse a longer background
+command, tell a resumed session what survived, and name a session outside
+its item's worktree or branch. Without them (`agy`, Codex or any other),
+check at the start that `pwd` and the branch are the brief's. Never wait in
+a `sleep` loop, nor on `pgrep -f`, whose pattern matches the waiting shell's
+own command line, so the wait never ends; `pkill -f` kills its own shell for
+the same reason, and `run_logged.py --stop DIR` ends a run. Then inspect
+`result.json` and the retained log, and report the command's scope and
+status, `FILTERED` or `HOST-ONLY` included; an exit-zero summary alone is
+not full-suite evidence. Never pipe a check through a filter that hides its
+failure status.
 
 An item does not push or gate alone. Check it with the exact selectors
 for what it touches, commit it complete on its branch, its closing commit
@@ -132,28 +136,28 @@ change, and say which answer you would take by default. A stated default is
 not approval for an action that needs the user's answer.
 
 A brief to a subagent or a parallel stream carries these rules itself:
-streams not told them polled their logs and ran complete suites. The brief
-names the exact selectors for what the stream changes, leaves the complete
-suite to the integrated tree or the gate, names the harness's completion
-method with `run_logged.py --wait` as fallback, and leaves the build's
-worker count and CPU placement at their defaults, with no `-j` or
-`taskset`: a full build at `-j4` took 2.6 times as long as the default.
+streams that were not told them polled their logs and ran complete suites.
+The brief names the exact selectors for what the stream changes, leaves the
+complete suite to the integrated tree or the gate, names the harness's
+completion method with `run_logged.py --wait` as fallback, and leaves the
+build's worker count and CPU placement at their defaults, with no `-j` or
+`taskset`: a full build at `-j4` took 2.6x as long as the default.
 
 For parallel sessions, follow the
 [ownership and integration rules](docs/process.md#parallel-sessions-and-shared-resources).
 Each writer gets its own worktree and branch from an explicit base; a new
-chat in Paseo, the tool that runs agents on the project's networked hosts, does not
-isolate a checkout. Name the integrator and who may push, rebase or promote.
-Coordinate overlaps and shared resources with their owner before using them.
-Hardware work on the rig, the host wired to the development boards, uses
-the board tools and its common lock; another board, or another slot of its
-shared probe, still shares the USB hubs' switched power, so power
-operations are never independent. Existing authorization carries into the brief;
-silence or an idle agent is not permission to take its resources.
+chat in Paseo, the tool that runs agents on the project's networked hosts,
+does not isolate a checkout. Name the integrator and who may push, rebase or
+promote. Coordinate overlaps and shared resources with their owner before
+using them. Hardware work on the rig, the host wired to the development
+boards, uses the board tools and its common lock; another board, or another
+slot of its shared probe, still shares the USB hubs' switched power, so
+power operations are never independent. Existing authorization carries into
+the brief; silence or an idle agent is not permission to take its resources.
 
-Reduce repeated orchestration, not reasoning effort, model capability, required
-checks or review depth. Keep relevant design context; return concise results
-and log paths instead of repeatedly pasting complete transcripts.
+Reduce repeated orchestration, not reasoning effort, model capability,
+required checks or review depth. Keep relevant design context; return
+concise results and log paths instead of pasting complete transcripts.
 
 ## The mechanical gate
 
@@ -194,9 +198,9 @@ full Darwin lanes belong to the candidate's gate.
 
 Landin is meant to be used by people who have not read its source, and
 everyone working here works inside the checkout with the roots, toolchain
-and conventions already in hand, which is exactly where usability problems
-go unseen. So whoever works on the repository, a person or an agent, records
-a finding whenever they meet one of these:
+and conventions in hand, which is exactly where usability problems go
+unseen. So whoever works on the repository, a person or an agent, records a
+finding whenever they meet one of these:
 
 - something a newcomer could not guess: a flag, an environment variable, a
   path or an order of steps the documentation does not lead to;
@@ -219,12 +223,45 @@ as it is made rather than when the register is next read.
 
 Use the repository documents in this order:
 
-1. `spec.md` is the normative specification; where it and `tour.md` could be read differently, it decides. Its ten chapters by subject hold the grammar and rules of what the compiler accepts today, [1740]-[2000]; `spec-targets.md`, its normative companion, holds what a rule leaves to the target, C ABI or toolchain; and its decision register records every rule that was a decision, with the alternative and the fixture that pins it.
-2. `tour.md` explains the language, [0010]-[1730]. It teaches by example, which is why it omits what a reader supplies for themselves — every implementation item so far has found more of what it left unsaid, and the answer is to write the rule into `spec.md` rather than to attribute one to a paragraph that does not state it. Its four-digit construct IDs (`[NNNN]`) are stable citation anchors, spaced in increments of ten so new constructs can be inserted without renumbering existing decisions, and no ID is defined in both documents. Both documents are arranged by subject and their numbers therefore do not ascend down the page; that is the numbering working, not drift to be tidied up. `docs/documents.md` says where a new rule goes.
-3. `ROADMAP.md` is the sole authority for open work: the current roadmap's phases, lanes, items, dependencies and gates, and the positions an outside review challenged and the project kept. Its register of work that waits for a trigger is one file a row under `roadmap/register/`, the maintainer's open decisions one file each under `roadmap/questions/`, and the inputs its decision items cite are under `roadmap/inputs/`. The first two roadmaps are closed and their text is in the history. Do not create a parallel TODO list in the specification, the tour, the prototypes, or issue files. The evidence registers, which record what the compiler's evidence is rather than what is left to do, are in `compiler/tests/registers.md`.
-4. `prototype-{1..5}-*.md` are specification tests, not illustrative samples. Each deliberately stressed the design, and its ending findings record both obsolete wording and the resulting resolution.
-5. `handoff.md` summarizes the inherited design principles and decisions that should not be reversed without new evidence.
-6. `check.py` enforces cheap textual invariants across the specification, roadmap, prototypes, and the other live documents — including that the container recipe, `compiler/ada/TOOLCHAIN.md` and `flake.nix` pin the same toolchain, the flake by reading `environments/pins.sh` rather than naming a version of its own. Extend it when a new mechanically checkable invariant is introduced or when it misses a textual defect.
+1. `spec.md` is the normative specification; where it and `tour.md` could be
+   read differently, it decides. Its ten chapters by subject hold the
+   grammar and rules of what the compiler accepts today, [1740]-[2000];
+   `spec-targets.md`, its normative companion, holds what a rule leaves to
+   the target, C ABI or toolchain; and its decision register records every
+   rule that was a decision, with the alternative and the fixture that pins
+   it.
+2. `tour.md` explains the language, [0010]-[1730]. It teaches by example, so
+   it omits what a reader supplies for themselves — every implementation
+   item so far has found more of what it left unsaid, and the answer is to
+   write the rule into `spec.md`, not attribute one to a paragraph that does
+   not state it. Its four-digit construct IDs (`[NNNN]`) are stable citation
+   anchors, spaced ten apart so new constructs fit without renumbering
+   existing decisions, and no ID is defined in both documents. Both
+   documents are arranged by subject, so their numbers do not ascend down
+   the page; that is the numbering working, not drift to be tidied up.
+   `docs/documents.md` says where a new rule goes.
+3. `ROADMAP.md` is the sole authority for open work: the current roadmap's
+   phases, lanes, items, dependencies and gates, and the positions an
+   outside review challenged and the project kept. Its register of work that
+   waits for a trigger is one file a row under `roadmap/register/`, the
+   maintainer's open decisions one file each under `roadmap/questions/`, and
+   the inputs its decision items cite are under `roadmap/inputs/`. The first
+   two roadmaps are closed and their text is in the history. Do not create a
+   parallel TODO list in the specification, the tour, the prototypes, or
+   issue files. The evidence registers, which record what the compiler's
+   evidence is rather than what is left to do, are in
+   `compiler/tests/registers.md`.
+4. `prototype-{1..5}-*.md` are specification tests, not illustrative
+   samples. Each deliberately stressed the design, and its ending findings
+   record both obsolete wording and the resulting resolution.
+5. `handoff.md` summarizes the inherited design principles and decisions
+   that should not be reversed without new evidence.
+6. `check.py` enforces cheap textual invariants across the specification,
+   roadmap, prototypes, and the other live documents — including that the
+   container recipe, `compiler/ada/TOOLCHAIN.md` and `flake.nix` pin the
+   same toolchain, the flake by reading `environments/pins.sh` rather than
+   naming a version of its own. Extend it when a new mechanically checkable
+   invariant appears or it misses a textual defect.
 
 The [document ownership and checks](docs/documents.md#mechanical-document-checks)
 reference explains the grammar/fixture agreement, transcription tables,
@@ -233,29 +270,67 @@ the affected part when editing those sources.
 
 ## Prototype coverage
 
-The prototypes jointly define the implementation pressure on the specification:
+The prototypes jointly define the implementation pressure on the
+specification:
 
-- Prototype 1 covers freestanding hardware: generated SVD modules, packed registers, volatile access, DMA, interrupts, and vector placement.
-- Prototype 2 covers a recovering parser and distinguishes foreseeable syntax diagnostics from failures such as allocation failure.
-- Prototype 3 develops the conceptual `core/mem`, `core/vec`, `core/small`, `core/map`, `core/tree` and `core/sort` layers and stresses generics, allocators, evidence tables, origins, and raw storage.
-- Prototype 4 builds on prototypes 2 and 3, adds hosted I/O, and exercises heterogeneous runtime dispatch through `any C`.
-- Prototype 5 builds on prototypes 1 and 4: a server with two requests in flight and a Cortex-M0 counterpart answering them on one core. It stresses fibres over caller-supplied stacks, started only as a group the caller joins, concurrency as a provider's answer rather than a function's, switch points, origins across a switch, interrupts waking fibres without read-modify-write atomics, and stopping without cancellation. The concurrency phase implemented its findings, decided as D444-D449.
+- Prototype 1 covers freestanding hardware: generated SVD modules, packed
+  registers, volatile access, DMA, interrupts, and vector placement.
+- Prototype 2 covers a recovering parser and distinguishes foreseeable
+  syntax diagnostics from failures such as allocation failure.
+- Prototype 3 develops the conceptual `core/mem`, `core/vec`, `core/small`,
+  `core/map`, `core/tree` and `core/sort` layers and stresses generics,
+  allocators, evidence tables, origins, and raw storage.
+- Prototype 4 builds on prototypes 2 and 3, adds hosted I/O, and exercises
+  heterogeneous runtime dispatch through `any C`.
+- Prototype 5 builds on prototypes 1 and 4: a server with two requests in
+  flight and a Cortex-M0 counterpart answering them on one core. It stresses
+  fibres over caller-supplied stacks, started only as a group the caller
+  joins, concurrency as a provider's answer rather than a function's, switch
+  points, origins across a switch, interrupts waking fibres without
+  read-modify-write atomics, and stopping without cancellation. The
+  concurrency phase implemented its findings, decided as D444-D449.
 
-Repeated module names describe shared future subsystems, not separately checked source dependencies. Prototypes 1 and 4 cover the freestanding and hosted authority roots respectively, and prototype 5 both at once; capabilities below those roots are passed as ordinary arguments.
+Repeated module names describe shared future subsystems, not separately
+checked source dependencies. Prototypes 1 and 4 cover the freestanding and
+hosted authority roots respectively, and prototype 5 both at once;
+capabilities below those roots are passed as ordinary arguments.
 
 ## Implementation architecture
 
-The bootstrap compiler implements the enabled pre-v1 Landin slice in Ada 2022. It uses pinned GNAT/GPRbuild, minimal dependencies, no SPARK, and a repository-owned compiler test harness. The README describes its current capabilities; the ROADMAP records outstanding driver and backend mutation evidence and maintainer decisions for production claims. Its direct executable is `refine`, and Landin source files use the `.ldn` suffix. `compiler/ada/README.md` records the current package layout and what each package may and may not own; `compiler/ada/TOOLCHAIN.md` records the pinned versions and the warning policy; `compiler/tests/README.md` records the fixture format.
+The bootstrap compiler implements the enabled pre-v1 Landin slice in Ada
+2022. It uses pinned GNAT/GPRbuild, minimal dependencies, no SPARK, and a
+repository-owned compiler test harness. The README describes its current
+capabilities; the ROADMAP records outstanding driver and backend mutation
+evidence and maintainer decisions for production claims. Its direct
+executable is `refine`, and Landin source files use the `.ldn` suffix.
+`compiler/ada/README.md` records the current package layout and what each
+package may and may not own; `compiler/ada/TOOLCHAIN.md` records the pinned
+versions and the warning policy; `compiler/tests/README.md` records the
+fixture format.
 
-Two rules already hold in the chassis and must keep holding. Every host effect the compiler needs goes through a `Landin.Platform` interface, so every driver and stage case runs against a fake filesystem; the cases that exercise the native adapter, run the recorded fixtures, or read the real fixture tree are the deliberate exceptions, and each one names the real host in its own comment. Nothing outside `Landin.Targets` may ask the host how wide a pointer is: a 32-bit target description stays 32-bit on a 64-bit host, and layout arithmetic counts target bytes in `Landin.Targets.Byte_Count` rather than in the host compiler's `Natural`.
+Two rules already hold in the chassis and must keep holding. Every host
+effect the compiler needs goes through a `Landin.Platform` interface, so
+every driver and stage case runs against a fake filesystem; the cases that
+exercise the native adapter, run the recorded fixtures, or read the real
+fixture tree are the deliberate exceptions, and each one names the real host
+in its own comment. Nothing outside `Landin.Targets` may ask the host how
+wide a pointer is: a 32-bit target description stays 32-bit on a 64-bit
+host, and layout arithmetic counts target bytes in
+`Landin.Targets.Byte_Count` rather than in the host compiler's `Natural`.
 
-The compiler checks whole programs and may use private caches. Its verified target-neutral IR is allowed to evolve from implementation evidence rather than being frozen as one flat or serialized form. Landin retains its own native backends, which emit assembly for platform assembler/linker tooling. The first targets came in the order Linux x86-64, native macOS arm64, then emulator-first Cortex-M; [what refine does today](docs/capabilities.md) lists the current ones. C and LLVM remain rejected backend alternatives.
+The compiler checks whole programs and may use private caches. Its verified
+target-neutral IR may evolve from implementation evidence rather than stay
+frozen as one flat or serialized form. Landin retains its own native
+backends, which emit assembly for platform assembler/linker tooling. The
+first targets came in the order Linux x86-64, native macOS arm64, then
+emulator-first Cortex-M; [what refine does today](docs/capabilities.md)
+lists the current ones. C and LLVM remain rejected backend alternatives.
 
-[`docs/ir.md`](docs/ir.md) explains the IR and its rationale for readers new to
-the project. Keep it current when the representation, verification boundary
-or optimization pipeline changes. It is derived from implementation and
-tests, never an authority for semantics, implementation decisions or work.
-Nine more are derived the same way:
+[`docs/ir.md`](docs/ir.md) explains the IR and its rationale for readers new
+to the project. Keep it current when the representation, verification
+boundary or optimization pipeline changes. It is derived from implementation
+and tests, never an authority for semantics, implementation decisions or
+work. Nine more are derived the same way:
 
 | document | what it holds |
 |---|---|
@@ -271,7 +346,8 @@ Nine more are derived the same way:
 
 All ten are derived; none decides anything.
 
-Compiler stages are Ada packages behind tested seams for the self-hosting trial. No serialized stage protocol is frozen.
+Compiler stages are Ada packages behind tested seams for the self-hosting
+trial. No serialized stage protocol is frozen.
 
 The standard library uses `core/*` for shared modules, `hosted/*` for hosted
 services and `platform/*` for modules with a declared target scope. Target
@@ -282,18 +358,19 @@ toolchain modules. A program may contain only one version of a package name;
 central registries and publishing stay outside the compiler.
 
 Implementation proceeds without waiting for every unresolved foundation.
-`ROADMAP.md` assigns each question to the first vertical slice that needs it.
-The first two roadmaps are complete. The first built the bootstrap chassis,
-the executable kernel, hosted Linux, native macOS and Cortex-M firmware, and
-audited every construct; the second took the compiler to an editor, more
-hosted targets, the microcontrollers people buy, the library split,
-concurrency and the start of measured optimization.
+`ROADMAP.md` assigns each question to the first vertical slice that needs
+it. The first two roadmaps are complete. The first built the bootstrap
+chassis, the executable kernel, hosted Linux, native macOS and Cortex-M
+firmware, and audited every construct; the second took the compiler to an
+editor, more hosted targets, the microcontrollers people buy, the library
+split, concurrency and the start of measured optimization.
 
-What each item contributed is not re-narrated here, and the current roadmap
-does not narrate either: the first grew to 13,000 lines doing it,
-the second to half a megabyte. A completed item gets a short `Done:` paragraph, and the reasoning goes in
-the commit and in `spec.md`'s register of decisions. For current compiler
-capabilities, see [what refine does today](docs/capabilities.md).
+This file does not retell what each item contributed, and the current
+roadmap does not either: the first grew to 13,000 lines doing it, the second
+to half a megabyte. A completed item gets a short `Done:` paragraph, and the
+reasoning goes in the commit and in `spec.md`'s register of decisions. For
+current compiler capabilities, see
+[what refine does today](docs/capabilities.md).
 
 The fifth roadmap expands the library and language, tests a Debian
 source bootstrap and makes self-hosting conditional on a measured trial.
@@ -314,18 +391,42 @@ except the status pointer `README.md` and `handoff.md` carry.
 
 ## Design constraints
 
-Changes must preserve the range from a 32 KB microcontroller to a hosted application. The stated 32 TB hosted endpoint is an unverified goal: what it measures and its proof criterion remain open, and current hosted support establishes no 32 TB bound. The central design choices are:
+Changes must preserve the range from a 32 KB microcontroller to a hosted
+application. The stated 32 TB hosted endpoint is an unverified goal: what it
+measures and its proof criterion remain open, and current hosted support
+establishes no 32 TB bound. The central design choices are:
 
-- Manual memory with arenas as the idiom; no GC, reference counting, or destructors. Allocators are threaded as capabilities rather than stored in containers.
-- Reference permission and binding mutability are separate. Lifetime checks use local origin/escape analysis, not ownership or a borrow checker. The language is deliberately unsafe with useful local checks rather than claiming memory or resource safety.
-- Declared atom-set errors use `fail`/`try` and call-site `else`; foreseeable conditions should generally be represented and recovered from directly.
-- Concepts and evidence tables support both static generics and `any` runtime dispatch; specialization is an optimization rather than the semantic basis.
-- There is no compile-time execution or macro system. Source generators belong in the future build design.
+- Manual memory with arenas as the idiom; no GC, reference counting, or
+  destructors. Allocators are threaded as capabilities rather than stored in
+  containers.
+- Reference permission and binding mutability are separate. Lifetime checks
+  use local origin/escape analysis, not ownership or a borrow checker. The
+  language is deliberately unsafe with useful local checks rather than
+  claiming memory or resource safety.
+- Declared atom-set errors use `fail`/`try` and call-site `else`;
+  foreseeable conditions should generally be represented and recovered from
+  directly.
+- Concepts and evidence tables support both static generics and `any`
+  runtime dispatch; specialization is an optimization rather than the
+  semantic basis.
+- There is no compile-time execution or macro system. Source generators
+  belong in the future build design.
 
-Before reviving a previously rejected idea, read `ROADMAP.md`'s retained positions, the register under `roadmap/register/`, and `tour.md`'s `WHAT WAS TRIED AND DROPPED` section.
+Before reviving a previously rejected idea, read `ROADMAP.md`'s retained
+positions, the register under `roadmap/register/`, and `tour.md`'s
+`WHAT WAS TRIED AND DROPPED` section.
 
 ## Editing the specification
 
-When implementation requires a semantic change, update `tour.md`, the affected prototype-derived tests, and `ROADMAP.md` together. Trace the construct's citations, reread all affected prototypes including cross-prototype interactions, and then run `python3 check.py`. Per-file reasoning has previously missed contradictions found only by comparing prototypes.
+When implementation requires a semantic change, update `tour.md`, the
+affected prototype-derived tests, and `ROADMAP.md` together. Trace the
+construct's citations, reread all affected prototypes including
+cross-prototype interactions, and then run `python3 check.py`. Per-file
+reasoning has previously missed contradictions found only by comparing
+prototypes.
 
-Do not modernize obsolete syntax inside prototype finding sections (`Xn`, `Yn`, `Zn`, `Wn`, `Vn`) or the tour's `WHAT WAS TRIED AND DROPPED` section. Those passages intentionally preserve rejected wording next to its resolution, and `check.py` deliberately excludes them from some retired-spelling checks.
+Do not modernize obsolete syntax inside prototype finding sections (`Xn`,
+`Yn`, `Zn`, `Wn`, `Vn`) or the tour's `WHAT WAS TRIED AND DROPPED` section.
+Those passages intentionally preserve rejected wording next to its
+resolution, and `check.py` deliberately excludes them from some
+retired-spelling checks.
