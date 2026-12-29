@@ -1,0 +1,384 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/placement
+
+--  Scalar type and opcode numbers follow Landin.Types and Landin.IR.
+rewrite_integer: (kind: usize) -> (yes: bool) =
+    yes = kind >= 6 and kind <= 17
+end rewrite_integer
+
+rewrite_unsigned: (kind: usize) -> (yes: bool) =
+    yes = (kind >= 6 and kind <= 10) or kind == 16
+end rewrite_unsigned
+
+rewrite_float: (kind: usize) -> (yes: bool) =
+    yes = kind == 18 or kind == 19
+end rewrite_float
+
+rewrite_caller_saved: (reg: usize) -> (yes: bool) =
+    yes = reg >= 6 and reg <= 11
+end rewrite_caller_saved
+
+
+widens: (c: context, id: usize) -> (yes: bool) =
+    v: lowering.instruction = inst(c, id)
+    yes = false
+    return when v.op <> 9 or not rewrite_integer(v.kind)
+    source: lowering.instruction = inst(c, operand(c, id, 1))
+    yes = source.kind == 6 or source.kind == 7
+end widens
+
+--  The left operand can hand over its register at its last use.
+inherited: (c: context, id: usize) -> (source: usize) =
+    v: lowering.instruction = inst(c, id)
+    op: usize = v.op
+    source = 0
+    if op == 9 or op == 12 or (op >= 33 and op <= 36) or op == 38 or (op >= 41 and op <= 51) or (op == 39 and rewrite_float(v.kind)) or unsigned_power_division(c, id) then
+        left: usize = operand(c, id, 1)
+        if last(c, left) == start(c, id) then
+            source = left
+        end if
+    end if
+end inherited
+
+--  D4716. A commutative integer operation can also continue on the right.
+continues: (c: context, id: usize, current: usize) -> (yes: bool) =
+    yes = inherited(c, id) == current
+    return when yes
+    v: lowering.instruction = inst(c, id)
+    yes = (v.op == 42 or v.op == 44 or (v.op >= 48 and v.op <= 50)) and rewrite_integer(v.kind) and v.count == 2 and operand(c, id, 2) == current and operand(c, id, 1) <> current and last(c, current) == start(c, id)
+end continues
+
+slot_read: (c: context, id: usize) -> (home: usize) =
+    v: lowering.instruction = inst(c, id)
+    home = usize(v.payload)
+end slot_read
+
+stored_into: (c: context, id: usize) -> (home: usize) =
+    pos: usize = last(c, id)
+    user: lowering.instruction = inst(c, at_pos(c, pos))
+    home = 0
+    return when user.op <> lowering.store
+    target: usize = usize(user.payload)
+    if c.slots[target - 1].placed and c.s.live.spans[target - 1].first == pos then
+        home = target
+    end if
+end stored_into
+
+second_operand_in: (c: context, id: usize, reg: usize) -> (yes: bool) =
+    v: lowering.instruction = inst(c, id)
+    yes = false
+    return when (v.op <> 70 and v.op <> 72) or v.count < 2
+    second: location = c.values[operand(c, id, 2) - 1]
+    yes = second.kind == 3 and second.reg == reg
+end second_operand_in
+
+sse_slot: (c: context, id: usize) -> (yes: bool) =
+    cell: lowering.slot = slot(c, id)
+    if cell.kind == checking.fixed_array then
+        yes = cell.vector <> 0
+    else
+        yes = rewrite_float(cell.kind)
+    end if
+end sse_slot
+
+described: (c: context, id: usize) -> (yes: bool) =
+    cell: lowering.slot = slot(c, id)
+    yes = c.speed and cell.declaration <> 0
+end described
+
+holds_variable: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    return when v.op <> lowering.load
+    home: usize = slot_read(c, id)
+    held: location = c.slots[home - 1]
+    yes = described(c, home) and held.kind == 2 and c.values[id - 1].reg == held.reg
+end holds_variable
+
+--  Deferred slots can hold a register through their last reference.
+rewrite_held_through: (c: context, id: usize) -> (pos: usize) =
+    if c.slots[id - 1].placed then
+        pos = c.s.live.spans[id - 1].last
+    else
+        pos = c.s.slots[id - 1].last
+    end if
+end rewrite_held_through
+
+read_in_place: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    return when c.info.has_assembly or c.values[id - 1].address_required or v.op <> lowering.load
+    home: usize = slot_read(c, id)
+    kind: usize = c.slots[home - 1].kind
+    pos: usize = last(c, id)
+    yes = (kind == 2 or (kind == 3 and c.values[id - 1].float_eligible)) and pos <= c.s.values[id - 1].written_after and pos <= rewrite_held_through(c, home)
+end read_in_place
+
+--  The scan's next reservation is a slot id, or zero. The final read may
+--  share an opening store to that slot at the same layout position.
+rewrite_reservation_clear: (c: context, reg: usize, pos: usize) -> (yes: bool) =
+    upcoming: usize = c.regs[reg].upcoming
+    yes = true
+    return when upcoming == 0
+    first: usize = c.s.live.spans[upcoming - 1].first
+    yes = pos < first
+    if pos == first and pos <> 0 then
+        user: lowering.instruction = inst(c, at_pos(c, pos))
+        yes = user.op == lowering.store and usize(user.payload) == upcoming
+    end if
+end rewrite_reservation_clear
+
+rewrite_touches: (v: lowering.instruction, home: usize) -> (yes: bool) =
+    yes = (v.op == lowering.load or v.op == lowering.store) and usize(v.payload) == home
+end rewrite_touches
+
+--  No other simple load or store to the slot may intervene.
+rewrite_slot_clear: (c: context, home: usize, first: usize, through: usize, ignored: usize) -> (yes: bool) =
+    yes = false
+    mut p: usize = first
+    while p <= through do
+        return when p <> ignored and rewrite_touches(inst(c, at_pos(c, p)), home)
+        inc p
+    end while
+    yes = true
+end rewrite_slot_clear
+
+--  The slot's old contents die in the first operation. Follow the
+--  inherited register through to its store or undo all chain marks.
+rewrites: (c: context, id: usize, left: usize) -> (home: usize) =
+    home = 0
+    return when left == 0 or c.info.has_assembly
+    read: lowering.instruction = inst(c, left)
+    return when read.op <> lowering.load
+    source: location = c.values[left - 1]
+    return when source.kind <> 2
+    target: usize = slot_read(c, left)
+    held: location = c.slots[target - 1]
+    reg: usize = source.reg
+    pos: usize = start(c, id)
+    cell: lowering.slot = slot(c, target)
+    return when held.kind <> 2 or held.reg <> reg or cell.address <> 0
+    return when held.read_until > pos or c.regs[reg].value_until > pos
+    v: lowering.instruction = inst(c, id)
+    mut which: usize = 2
+    while which <= v.count do
+        other: location = c.values[operand(c, id, which) - 1]
+        return when other.kind == 2 and other.reg == reg
+        inc which
+    end while
+
+    mut current: usize = id
+    mut next_store: usize = c.s.values[left - 1].written_after
+    next_load: usize = source.loaded_after
+    c.values[current - 1].chained = target
+    while true do
+        finish: usize = last(c, current)
+        --  D4716. The store can precede the value's final read when
+        --  neither a slot access nor a register clobber intervenes.
+        if next_store <> 0 and next_store <> placement.infinity and next_store < finish and operand(c, at_pos(c, next_store), 1) == current and next_load > next_store and rewrite_reservation_clear(c, reg, finish) and (not rewrite_caller_saved(reg) or untouched(c, reg, next_store, finish)) and rewrite_slot_clear(c, target, next_store + 1, finish, 0) then
+            home = target
+            return
+        end if
+        user: usize = at_pos(c, finish)
+        use_at: lowering.instruction = inst(c, user)
+        break when use_at.op == lowering.store and usize(use_at.payload) == target
+        if not continues(c, user, current) or c.values[user - 1].kind <> 1 or c.values[user - 1].address_required or is_sse(use_at.kind) then
+            next_store = 0
+            break
+        end if
+        current = user
+        c.values[current - 1].chained = target
+    end while
+
+    finish: usize = last(c, current)
+    --  All intermediate stores must themselves store a chain member.
+    while next_store <> 0 and next_store < finish do
+        store_id: usize = at_pos(c, next_store)
+        stored: usize = operand(c, store_id, 1)
+        if c.values[stored - 1].chained == target then
+            next_store = c.s.values[store_id - 1].written_after
+        else
+            next_store = 0
+        end if
+    end while
+    if next_store == finish and next_load > finish then
+        home = target
+        return
+    end if
+
+    current = id
+    while c.values[current - 1].chained == target do
+        c.values[current - 1].chained = 0
+        user: usize = at_pos(c, last(c, current))
+        break when not continues(c, user, current)
+        current = user
+    end while
+end rewrites
+
+released_by: (c: context, id: usize) -> (home: usize) =
+    home = 0
+    v: lowering.instruction = inst(c, id)
+    return when v.op <> lowering.load
+    source: usize = slot_read(c, id)
+    kind: usize = c.slots[source - 1].kind
+    if (kind == 2 or (kind == 3 and c.values[id - 1].float_eligible)) and rewrite_held_through(c, source) == start(c, id) then
+        home = source
+    end if
+end released_by
+
+rewrite_first_store: (c: context, id: usize) -> (pos: usize) =
+    pos = 0
+    mut p: usize = start(c, id) + 1
+    finish: usize = last(c, id)
+    while p <= finish do
+        user: usize = at_pos(c, p)
+        v: lowering.instruction = inst(c, user)
+        if v.op == lowering.store and operand(c, user, 1) == id then
+            pos = p
+            return
+        end if
+        inc p
+    end while
+end rewrite_first_store
+
+--  D2157. Compute into a slot whose old value is already dead and whose
+--  register is held throughout the chain and all reads of its result.
+overwrites: (c: context, id: usize) -> (home: usize) =
+    home = 0
+    return when c.info.has_assembly
+    pos: usize = start(c, id)
+    mut store_at: usize = 0
+    mut current: usize = id
+    while store_at == 0 do
+        finish: usize = last(c, current)
+        return when finish <= start(c, current) or finish - pos > 32
+        store_at = rewrite_first_store(c, current)
+        if store_at == 0 then
+            user: usize = at_pos(c, finish)
+            return when inherited(c, user) <> current or c.values[current - 1].address_required
+            current = user
+        end if
+    end while
+
+    target: usize = slot_read(c, at_pos(c, store_at))
+    held: location = c.slots[target - 1]
+    span: optimization.interval = c.s.live.spans[target - 1]
+    finish: usize = last(c, current)
+    cell: lowering.slot = slot(c, target)
+    return when not held.placed or (held.kind <> 2 and held.kind <> 3) or cell.address <> 0
+    return when span.first > pos or span.last < finish or held.read_until > pos
+    v: lowering.instruction = inst(c, id)
+    --  A lanewise FMA can read any of its operands in the destination.
+    if v.op <> 70 or v.lane_op <> 74 then
+        mut which: usize = 2
+        while which <= v.count do
+            other: location = c.values[operand(c, id, which) - 1]
+            return when other.kind == held.kind and other.reg == held.reg
+            inc which
+        end while
+    end if
+    if rewrite_slot_clear(c, target, pos + 1, finish, store_at) then
+        home = target
+    end if
+end overwrites
+
+--  D2654 and D4712. Start computing in the next reserved slot's
+--  register while it is still free, before the slot opens.
+opens_at_store: (c: context, id: usize, position: usize) -> (home: usize) =
+    home = 0
+    pos: usize = start(c, id)
+    finish: usize = last(c, id)
+    return when c.info.has_assembly or finish <= pos or finish - pos > 32 or c.values[id - 1].address_required
+    store_at: usize = rewrite_first_store(c, id)
+    return when store_at == 0
+    target: usize = slot_read(c, at_pos(c, store_at))
+    held: location = c.slots[target - 1]
+    span: optimization.interval = c.s.live.spans[target - 1]
+    cell: lowering.slot = slot(c, target)
+    return when not held.placed or cell.address <> 0
+    return when span.first <= pos or span.first > store_at or span.last < finish
+    return when held.kind <> 2 and held.kind <> 3
+    reg: register_state = c.regs[held.reg]
+    return when reg.upcoming <> target or reg.busy > position or reg.value_until > position
+    if held.kind == 2 then
+        return when reg.named or (rewrite_caller_saved(held.reg) and not untouched(c, held.reg, position, span.first))
+    else
+        return when not c.values[id - 1].float_eligible
+    end if
+    v: lowering.instruction = inst(c, id)
+    mut which: usize = 2
+    while which <= v.count do
+        other: location = c.values[operand(c, id, which) - 1]
+        return when other.kind == held.kind and other.reg == held.reg
+        inc which
+    end while
+    if rewrite_slot_clear(c, target, pos + 1, finish, store_at) then
+        home = target
+    end if
+end opens_at_store
+
+--  D4714. The narrowed result reads the source register's low part.
+--  Neither a slot store nor another rewrite may change it in between.
+narrows_in_place: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    pos: usize = start(c, id)
+    finish: usize = last(c, id)
+    return when c.info.has_assembly or v.op <> 9 or v.loose == 0 or c.values[id - 1].address_required
+    return when finish <= pos or finish - pos > 8 or not rewrite_integer(v.kind)
+    return when c.s.values[at_pos(c, finish) - 1].block <> c.s.values[id - 1].block
+    source: usize = operand(c, id, 1)
+    input: lowering.instruction = inst(c, source)
+    held: location = c.values[source - 1]
+    return when not rewrite_integer(input.kind) or held.kind <> 2 or size(v.kind) >= size(input.kind)
+    reg: usize = held.reg
+    return when not rewrite_reservation_clear(c, reg, finish)
+    return when rewrite_caller_saved(reg) and not untouched(c, reg, pos, finish)
+    mut p: usize = pos + 1
+    while p < finish do
+        between: usize = at_pos(c, p)
+        use_at: lowering.instruction = inst(c, between)
+        if use_at.op == lowering.store then
+            target: location = c.slots[usize(use_at.payload) - 1]
+            return when target.kind == 2 and target.reg == reg
+        end if
+        chain: usize = c.values[between - 1].chained
+        if chain <> 0 then
+            target: location = c.slots[chain - 1]
+            return when target.kind == 2 and target.reg == reg
+        end if
+        inc p
+    end while
+    yes = true
+end narrows_in_place
+
+--  D4715. Moving an unchanged four-byte parameter into a GP register
+--  clears the upper half, except when entry leaves it where it arrived.
+parameter_extended: (c: context, id: usize) -> (yes: bool) =
+    held: location = c.slots[id - 1]
+    yes = c.s.slots[id - 1].parameter <> 0 and not c.info.c_entry and not c.info.has_assembly and held.stores == 0 and held.kind == 2 and held.size == 4 and held.reg >= 1 and held.reg <= 11 and (not rewrite_caller_saved(held.reg) or c.regs[held.reg].arriving <> id)
+end parameter_extended
+
+widens_in_place: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    return when v.op <> 9 or c.values[id - 1].address_required or not rewrite_unsigned(v.kind) or size(v.kind) <> 8
+    source: usize = operand(c, id, 1)
+    input: lowering.instruction = inst(c, source)
+    return when input.op <> lowering.load or not rewrite_unsigned(input.kind)
+    home: usize = usize(input.payload)
+    read: location = c.values[source - 1]
+    held: location = c.slots[home - 1]
+    yes = parameter_extended(c, home) and read.kind == 2 and read.reg == held.reg and held.placed and last(c, id) <= c.s.live.spans[home - 1].last
+end widens_in_place
+
+holds_right: (c: context, id: usize, reg: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    return when (v.op <> 38 and v.op <> 39 and v.op <> 42 and v.op <> 43) or not rewrite_float(v.kind)
+    right: location = c.values[operand(c, id, 2) - 1]
+    left: location = c.values[operand(c, id, 1) - 1]
+    yes = right.kind == 3 and right.reg == reg and not (left.kind == 3 and left.reg == reg)
+end holds_right

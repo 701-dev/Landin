@@ -1,0 +1,422 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/text/scanning
+
+selection_integer: (kind: usize) -> (yes: bool) =
+    yes = kind >= 6 and kind <= 17 and kind <> 10 and kind <> 15
+end selection_integer
+
+selection_signed: (kind: usize) -> (yes: bool) =
+    yes = (kind >= 11 and kind <= 15) or kind == 17
+end selection_signed
+
+selection_float: (kind: usize) -> (yes: bool) =
+    yes = kind == 18 or kind == 19
+end selection_float
+
+selection_comparison: (op: usize) -> (yes: bool) =
+    yes = op >= 53 and op <= 58
+end selection_comparison
+
+public is_switch: (c: context, id: usize) -> (yes: bool) =
+    v: lowering.instruction = inst(c, id)
+    yes = v.op == 13 and v.payload == 13
+end is_switch
+
+selection_part: type = struct
+    shape: usize
+    packed: bool
+end selection_part
+
+selection_field: (c: context, shape: usize, position: usize) -> (part: selection_part) =
+    part = zeroed
+    return when shape == 0
+    row: checking.row = c.w.rows[shape]
+    if row.kind == checking.fixed_array then
+        part.shape = row.element
+    elsif row.kind == checking.nominal then
+        --  A multiple-result slot carries the result list itself.
+        mut record_shape: checking.row = row
+        if shape <= lenof c.w.store.items and c.w.store.items[shape - 1].kind == syntax.k_return_list then
+            record_shape.element = shape
+        end if
+        field: usize = checking.target_result_part(c.w, record_shape, position)
+        part.shape = checking.field_type(c.w, shape, field)
+        part.packed = row.policy == 2 and c.w.rows[field].bits <> 0
+    end if
+end selection_field
+
+selection_variant_field: (c: context, variant: usize, which: usize, position: usize) -> (part: selection_part) =
+    key: usize = checking.variant_case_node(c.w, variant, which)
+    shape: usize = checking.variant_payload(c.w, variant, which)
+    field: usize = checking.child(c.w, key, position)
+    part = (shape: c.w.rows[field].identity, packed: false)
+    if shape <> 0 then
+        part.shape = checking.field_type(c.w, shape, field)
+    end if
+end selection_variant_field
+
+--  Lowering's paths are persistent tails. Follow the predecessor first
+--  so each step is interpreted in the shape selected by its parent.
+selection_path: (c: context, root: selection_part, path: usize) -> (part: selection_part) =
+    part = root
+    return when path == 0
+    step: lowering.sh_step = c.t.paths[path - 1]
+    prior: selection_part = selection_path(c, root, step.previous)
+    if step.variant == 0 then
+        part = selection_field(c, prior.shape, step.field)
+    else
+        part = selection_variant_field(c, prior.shape, step.variant, step.field)
+    end if
+end selection_path
+
+public packed_part: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    return when v.op < 18 or v.op > 21
+    mut root: selection_part = zeroed
+    if v.mode == 0 then
+        root.shape = c.t.items[v.root - 1].shape
+    else
+        cell: lowering.slot = slot(c, v.root)
+        root.shape = cell.shape
+        --  The address of a packed array retains the field's geometry.
+        if cell.packed_field <> 0 then
+            root.packed = c.w.rows[cell.packed_field].bits <> 0
+        end if
+    end if
+    if v.base <> 0 then
+        root = selection_field(c, root.shape, v.base)
+    end if
+    mut part: selection_part = selection_path(c, root, v.path)
+    if v.op == 20 or v.op == 21 then
+        --  A single variant step can be stored in the element operation.
+        if v.payload <> 0 and v.extra <> 0 then
+            part = selection_variant_field(c, part.shape, usize(v.payload), v.extra)
+        end if
+        if v.below <> 0 then
+            element: selection_part = selection_field(c, part.shape, 1)
+            part = selection_path(c, element, v.below)
+        end if
+    end if
+    yes = part.packed
+end packed_part
+
+public touches: (c: context, id: usize, reg: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    op: usize = v.op
+    scratch: bool = reg == 10 or reg == 11
+    pair: bool = reg == 8 or reg == 9
+    if (op >= 66 and op <= 68) or (op >= 22 and op <= 25) or op == 28 then
+        yes = true
+    elsif op == 13 then
+        yes = is_switch(c, id) or (scratch and v.payload == 12)
+    elsif op == 79 then
+        yes = reg == 10
+    elsif op == 78 then
+        yes = (c.r.kind <> 3 and (c.r.kind < 6 or c.r.kind > 20)) or c.r.c_abi <> 0 or (reg == 10 and c.r.faults <> 0)
+    elsif op == 9 then
+        yes = pair and selection_integer(v.kind) and selection_float(c.t.values[c.r.value_base + operand(c, id, 1) - 1].kind)
+    elsif op == 18 or op == 20 then
+        yes = (pair and (v.kind == 8 or v.kind == checking.atoms)) or (scratch and packed_part(c, id))
+    elsif op == 19 or op == 21 then
+        mut position: usize = 1
+        if op == 21 then
+            position = 2
+        end if
+        kind: usize = c.t.values[c.r.value_base + operand(c, id, position) - 1].kind
+        yes = (pair and (kind == 8 or kind == checking.atoms)) or (scratch and packed_part(c, id))
+    end if
+end touches
+
+selection_saved: (name: []u8) -> (reg: usize) =
+    reg = 0
+    if modules.same(name, "rbx") then
+        reg = 1
+    elsif modules.same(name, "r12") then
+        reg = 2
+    elsif modules.same(name, "r13") then
+        reg = 3
+    elsif modules.same(name, "r14") then
+        reg = 4
+    elsif modules.same(name, "r15") then
+        reg = 5
+    end if
+end selection_saved
+
+saved_operand: (c: context, key: usize) -> (reg: usize) =
+    name: []u8 = scanning.spelling(c.w.names, key) else []
+    reg = selection_saved(name)
+end saved_operand
+
+declared: (c: context) -> none =
+    mut i: usize = 0
+    while i < c.r.values do
+        inc i
+        v: lowering.instruction = inst(c, i)
+        if v.op == 68 then
+            mut j: usize = 0
+            while j < v.assembly_count do
+                part: lowering.ops_operand = c.t.assembly_parts[v.extra + j]
+                if part.register <> 0 then
+                    reg: usize = saved_operand(c, part.register)
+                    if reg <> 0 then
+                        c.regs[reg].permanent = true
+                        c.regs[reg].used = true
+                    end if
+                end if
+                inc j
+            end while
+        end if
+    end while
+end declared
+
+--  Allocation needs the existence of an immediate. Every narrower
+--  integer pattern fits, while a 64-bit instruction sign-extends imm32.
+public immediate: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    return when v.op <> lowering.number or not selection_integer(v.kind)
+    yes = true
+    return when size(v.kind) <> 8
+    whole: u128 = u128(1) << u128(64)
+    mut pattern: u128 = v.payload
+    if v.extra <> 0 and pattern <> 0 then
+        pattern = whole - pattern
+    end if
+    yes = pattern < 2147483648 or pattern >= whole - 2147483648
+end immediate
+
+unsigned_power_division: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    return when (v.op <> 39 and v.op <> 40) or not selection_integer(v.kind) or selection_signed(v.kind)
+    divisor: lowering.instruction = inst(c, operand(c, id, 2))
+    return when divisor.op <> lowering.number or divisor.extra <> 0 or divisor.payload < 2
+    mut magnitude: u128 = divisor.payload
+    while magnitude % 2 == 0 do
+        magnitude = magnitude / 2
+    end while
+    yes = magnitude == 1
+end unsigned_power_division
+
+takes_immediate: (c: context, id: usize, position: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    op: usize = v.op
+    if op == lowering.store or op == 19 or op == lowering.write_datum then
+        yes = position == 1
+    elsif op == 75 then
+        yes = position == 2 or position == 3
+    elsif position == 2 then
+        if op == 42 or op == 43 then
+            yes = selection_integer(v.kind)
+        elsif op == 38 or op == 41 then
+            yes = selection_integer(v.kind) and size(v.kind) <> 1 and (op == 41 or selection_signed(v.kind) or v.loose <> 0)
+        elsif op == 39 or op == 40 then
+            yes = unsigned_power_division(c, id)
+        elsif op == 46 or op == 47 then
+            amount: lowering.instruction = inst(c, operand(c, id, 2))
+            yes = amount.op == lowering.number and amount.extra == 0
+        else
+            yes = op == 44 or op == 45 or (op >= 48 and op <= 51) or selection_comparison(op) or op == 21 or op == 15
+        end if
+    end if
+end takes_immediate
+
+public pooled: (c: context, id: usize) -> (yes: bool) =
+    v: lowering.instruction = inst(c, id)
+    yes = v.op == lowering.number and selection_float(v.kind)
+end pooled
+
+stores_operand: (op: usize, position: usize) -> (yes: bool) =
+    yes = ((op == 15 or op == 21) and position == 2) or ((op == 19 or op == lowering.write_datum) and position == 1)
+end stores_operand
+
+takes_memory: (c: context, id: usize, position: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    op: usize = v.op
+    if op == 36 then
+        yes = position == 1
+    elsif op == 69 then
+        yes = position == 1 and selection_float(v.lane_type)
+    elsif op == 72 then
+        yes = position == 2 and selection_float(v.lane_type)
+    elsif position == 1 or position == 2 then
+        if op == 38 or op == 39 or op == 42 or op == 43 then
+            yes = selection_float(v.kind)
+        elsif selection_comparison(op) then
+            yes = selection_float(c.t.values[c.r.value_base + operand(c, id, 1) - 1].kind)
+        end if
+    end if
+end takes_memory
+
+public flags_choice: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    return when not selection_comparison(v.op) or id == c.r.values
+    if v.op == 53 or v.op == 54 then
+        return when selection_float(c.t.values[c.r.value_base + operand(c, id, 1) - 1].kind)
+    end if
+    following: usize = id + 1
+    user: lowering.instruction = inst(c, following)
+    return when user.inside <> v.inside or user.op <> 75
+    yes = operand(c, following, 1) == id and operand(c, following, 2) <> id and operand(c, following, 3) <> id
+end flags_choice
+
+--  Bit one means some use needs a location for an integer literal.
+--  Bit two means some use must load a float literal out of its pool.
+omit_immediates: (c: context) -> none =
+    mut i: usize = 0
+    while i < c.r.values do
+        c.immediate_uses[i] = 0
+        inc i
+    end while
+    i = 0
+    while i < c.r.values do
+        inc i
+        v: lowering.instruction = inst(c, i)
+        mut position: usize = 0
+        while position < v.count do
+            inc position
+            arg: usize = operand(c, i, position) - 1
+            mut uses: usize = c.immediate_uses[arg]
+            if not takes_immediate(c, i, position) then
+                uses = uses | 1
+            end if
+            if not takes_memory(c, i, position) then
+                uses = uses | 2
+            end if
+            c.immediate_uses[arg] = uses
+        end while
+    end while
+    i = 0
+    while i < c.r.values do
+        uses: usize = c.immediate_uses[i]
+        if (uses & 1) == 0 and immediate(c, i + 1) then
+            c.values[i].kind = 0
+            c.values[i].rule = rule_immediate
+        elsif (uses & 2) == 0 and pooled(c, i + 1) then
+            c.values[i].kind = 0
+            c.values[i].rule = rule_constant_pool
+        end if
+        inc i
+    end while
+end omit_immediates
+
+public vector_size: (c: context, id: usize) -> (bytes: usize) =
+    v: lowering.instruction = inst(c, id)
+    bytes = 16
+    if v.lanes <> 0 and v.lanes * size(v.lane_type) == 32 then
+        bytes = 32
+    end if
+end vector_size
+
+public slot_vector_size: (c: context, id: usize) -> (bytes: usize) =
+    cell: lowering.slot = slot(c, id)
+    shape: checking.row = c.w.rows[cell.shape]
+    bytes = 16
+    if shape.length * u64(size(c.w.rows[shape.element].kind)) == 32 then
+        bytes = 32
+    end if
+end slot_vector_size
+
+selection_load: (op: usize) -> (yes: bool) =
+    yes = op == lowering.load or op == lowering.read_datum or op == 14 or op == 18 or op == 20
+end selection_load
+
+selection_integer_binary: (op: usize) -> (yes: bool) =
+    yes = (op >= 42 and op <= 45) or (op >= 48 and op <= 50)
+end selection_integer_binary
+
+selection_first_only: (op: usize) -> (yes: bool) =
+    yes = op == lowering.store or op == 51 or op == 34
+end selection_first_only
+
+forwardable: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    op: usize = v.op
+    return when c.info.has_assembly or c.values[id - 1].address_required or not selection_integer(v.kind)
+    return when last(c, id) <> start(c, id) + 1
+    return when not (selection_load(op) or selection_integer_binary(op) or op == 51 or op == 34)
+    return when (op == 18 or op == 20) and packed_part(c, id)
+    user: usize = at_pos(c, last(c, id))
+    use_at: lowering.instruction = inst(c, user)
+    return when use_at.inside <> v.inside
+    mut reads: usize = 0
+    mut position: usize = 0
+    while position < use_at.count do
+        inc position
+        if operand(c, user, position) == id then
+            inc reads
+            return when position <> 1 and selection_first_only(use_at.op)
+        end if
+    end while
+    return when reads <> 1
+    if use_at.op == lowering.store then
+        yes = true
+    elsif selection_integer_binary(use_at.op) or use_at.op == 51 or use_at.op == 34 then
+        yes = selection_integer(use_at.kind)
+    elsif use_at.op == 38 or use_at.op == 41 then
+        yes = selection_integer(use_at.kind) and size(use_at.kind) <> 1 and (use_at.op == 41 or selection_signed(use_at.kind) or use_at.loose <> 0)
+    end if
+end forwardable
+
+folds: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    return when not selection_load(v.op) or v.kind == checking.fixed_array
+    if v.op == lowering.load then
+        return when c.slots[usize(v.payload) - 1].kind <> 1
+    end if
+    return when not forwardable(c, id)
+    user: usize = at_pos(c, last(c, id))
+    use_at: lowering.instruction = inst(c, user)
+    yes = not selection_first_only(use_at.op) and operand(c, user, 2) == id
+end folds
+
+float_forwardable: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    op: usize = v.op
+    vector: bool = op == 14 and v.lanes <> 0
+    return when c.info.has_assembly or c.values[id - 1].address_required
+    return when not vector and not selection_float(v.kind)
+    stop: usize = last(c, id)
+    return when stop <= start(c, id) or not selection_load(op)
+    if op == lowering.load then
+        return when c.slots[usize(v.payload) - 1].kind <> 1
+    end if
+    return when (op == 18 or op == 20) and packed_part(c, id)
+    user: usize = at_pos(c, stop)
+    use_at: lowering.instruction = inst(c, user)
+    return when use_at.inside <> v.inside
+    mut position: usize = start(c, id) + 1
+    while position < stop do
+        between: usize = at_pos(c, position)
+        omitted: bool = c.t.values[c.r.value_base + between - 1].op == lowering.number and c.values[between - 1].kind == 0
+        return when not omitted and not read_in_place(c, between)
+        inc position
+    end while
+    mut reads: usize = 0
+    mut read_at: usize = 0
+    position = 0
+    while position < use_at.count do
+        inc position
+        if operand(c, user, position) == id then
+            inc reads
+            read_at = position
+        end if
+    end while
+    return when reads <> 1
+    if vector then
+        yes = (read_at == 1 or read_at == 2) and use_at.op == 70 and use_at.lane_op == 74
+    else
+        yes = takes_memory(c, user, read_at)
+    end if
+end float_forwardable

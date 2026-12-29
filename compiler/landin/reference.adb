@@ -36,6 +36,7 @@ with Landin.Memory;
 with Landin.Backend;
 with Landin.Backend.C_ABI;
 with Landin.Backend.Placement;
+with Landin.Backend.X86_64.Allocation;
 with Landin.Backend.AAPCS64_ABI;
 with Landin.Targets.Layouts;
 with Landin.Provenance;
@@ -466,7 +467,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_364 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_304 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    procedure Show_Types
@@ -1092,7 +1093,7 @@ procedure Reference is
                      Number (Natural (U.Generic_Template_Of (Id)));
                   end if;
                   Site (U.Origin_Of (Id));
-                  if Header in 65_364 .. 65_512 then
+                  if Header in 65_304 .. 65_512 then
                      Number (9);
                      for K in 1 .. U.Parameter_Count (Id) loop
                         Number (Natural (U.Nth_Parameter (Id, K)));
@@ -1188,7 +1189,7 @@ procedure Reference is
                         if U.Is_Vector_Slot (Id, S) then
                            Number (1);
                         end if;
-                        if Header in 65_364 .. 65_512 then
+                        if Header in 65_304 .. 65_512 then
                            Number (Natural (U.First_Piece (Id, S)));
                         end if;
                         Site (U.Origin_Of (Id, S));
@@ -1530,10 +1531,104 @@ procedure Reference is
             end loop;
          end Placement;
 
+         procedure Allocation (Options : Landin.Optimization.Options);
+         procedure Allocation (Options : Landin.Optimization.Options) is
+            package X renames Landin.Backend.X86_64.Allocation;
+            package B renames Landin.Backend;
+            use type X.Location_Kind;
+            Facts : constant Landin.Targets.Target_Facts := P.Target (Work);
+
+            procedure Show
+              (Loc : X.Location; Offset : Landin.Targets.Byte_Count);
+            procedure Show
+              (Loc : X.Location; Offset : Landin.Targets.Byte_Count)
+            is
+            begin
+               Number (X.Location_Kind'Pos (Loc.Kind));
+               Number (Landin.Targets.Bytes (Loc.Size));
+               Number (if Loc.Kind = X.SSE
+                       then 12 + X.SSE_Register'Pos (Loc.Float_Register)
+                       else X.Register_Id'Pos (Loc.Register));
+               Number (Loc.Home);
+               Number (Natural (Loc.From));
+               Number (Natural (Loc.Through));
+               Number (Boolean'Pos (Loc.Address_Required));
+               Number (Boolean'Pos (Loc.Forwarded));
+               Number (Boolean'Pos (Loc.Zero_Extended));
+               Wide (Offset);
+               Put (ASCII.LF);
+            end Show;
+         begin
+            for J in 1 .. U.Item_Count loop
+               if U.Block_Count (I.Item_Id (J)) > 0 then
+                  declare
+                     Id : constant I.Item_Id := I.Item_Id (J);
+                     Plan : constant X.Plan := X.Make (U, Id, Facts, Options);
+                     F : constant B.Frame :=
+                       X.Frame_For (U, Id, Facts, Plan, Options);
+                  begin
+                     Number (45);
+                     Number (J);
+                     Number (Plan.Slots);
+                     Number (Plan.Values);
+                     Number (Plan.Spill_Homes);
+                     Wide (B.Spill_Bytes (F));
+                     Number (X.Save_Count (Plan));
+                     Wide (B.Save_Bytes (F));
+                     Wide (B.Extent (F));
+                     for Reg in X.Saved_Register loop
+                        if Plan.Used (Reg) then
+                           Wide (B.Save_Offset (F, X.Save_Index (Plan, Reg)));
+                        else
+                           Number (0);
+                        end if;
+                     end loop;
+                     for Reg in X.SSE_Register loop
+                        Number (Boolean'Pos (Plan.Used_SSE (Reg)));
+                     end loop;
+                     Put (ASCII.LF);
+                     for K in 1 .. Plan.Slots loop
+                        Number (46);
+                        Show (Plan.Slot (K), B.Slot_Offset (F, I.Slot_Id (K)));
+                     end loop;
+                     for K in 1 .. Plan.Slots loop
+                        declare
+                           S : constant I.Slot_Id := I.Slot_Id (K);
+                           Count : constant Natural :=
+                             (if not B.Has_Slot_Home (F, S) then 0
+                              elsif U.Is_Aggregate (Id, S)
+                              then U.Slot_Field_Count (Id, S)
+                              elsif U.Is_Array (Id, S) then Natural
+                                (I.Element_Total'Min
+                                   (2, U.Slot_Array_Length (Id, S)))
+                              else 0);
+                        begin
+                           for Field in 1 .. Count loop
+                              Number (50);
+                              Number (K);
+                              Number (Field);
+                              Wide (B.Field_Offset
+                                (U, Id, F, S, I.Part_Position (Field), Facts));
+                              Put (ASCII.LF);
+                           end loop;
+                        end;
+                     end loop;
+                     for K in 1 .. Plan.Values loop
+                        Number (47);
+                        Show
+                          (Plan.Value (K), B.Value_Offset (F, I.Value_Id (K)));
+                     end loop;
+                  end;
+               end if;
+            end loop;
+         end Allocation;
+
          procedure Pipeline;
          procedure Pipeline is
             package R renames Landin.Build_Reports;
             package O renames Landin.Optimization;
+            package L renames Landin.Targets.Levels;
+            Allocating : constant Boolean := Header < 65_364;
             Placing : constant Boolean := Header <= 65_371;
             Profile : constant Natural :=
               (if not Placing then (65_409 - Header) / 4
@@ -1547,18 +1642,30 @@ procedure Reference is
                      when 4 => O.All_Eligible,
                      when others => O.Auto));
             Facts : constant Landin.Targets.Target_Facts := P.Target (Work);
+            Level : constant L.Feature_Level :=
+              (if not Allocating then L.Default_Level (Facts)
+               else (case (65_363 - Header) / 4 mod 5 is
+                       when 0 => L.Level_Named (Facts, "x86-64-v1"),
+                       when 1 => L.Level_Named (Facts, "x86-64-v2"),
+                       when 2 => L.Level_Named (Facts, "x86-64-v3"),
+                       when 3 => L.Level_Named (Facts, "x86-64-v4"),
+                       when others =>
+                          L.Level_Named (Facts, "x86-64-v3-crypto")));
             Report : R.Report;
          begin
             if not Placing then
                Snapshot (26);
             end if;
             I.Pipeline.Run_Passes
-              (U, Facts, Landin.Targets.Levels.Default_Level (Facts),
-               Options, Report, Keep_Locals => Profile = 5);
+              (U, Facts, Level, Options, Report, Keep_Locals => Profile = 5);
             I.Pipeline.Verify_Passes (U, Facts);
             if Placing then
                Snapshot (27);
-               Placement (Profile >= 2);
+               if Allocating then
+                  Allocation (Options);
+               else
+                  Placement (Profile >= 2);
+               end if;
                return;
             end if;
             for K in 1 .. Report.Specialization_Count loop
@@ -2154,7 +2261,7 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
-      if Header in 65_364 .. 65_520 and then not P.Failed (Work) then
+      if Header in 65_304 .. 65_520 and then not P.Failed (Work) then
          Lowered_Code;
          return;
       end if;
@@ -2648,8 +2755,11 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_364 .. 65_524 then
-      Project ((if Header < 65_368 then Landin.Targets.Linux_Arm64
+   if Header in 65_304 .. 65_524 then
+      Project ((if Header < 65_324 then Landin.Targets.Windows_X86_64
+                elsif Header < 65_344 then Landin.Targets.FreeBSD_X86_64
+                elsif Header < 65_364 then Landin.Targets.Linux_X86_64
+                elsif Header < 65_368 then Landin.Targets.Linux_Arm64
                 elsif Header <= 65_371 or Header = 65_385
                 then Landin.Targets.Linux_X86_64
                 elsif Header = 65_384 then Landin.Targets.FreeBSD_X86_64

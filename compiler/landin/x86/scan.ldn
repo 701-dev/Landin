@@ -1,0 +1,304 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/placement
+
+--  A slot held only from its opening store may share the stored
+--  value's location. Whole-interval assignments take precedence.
+open_store: (c: context, id: usize, pos: usize) -> none =
+    target: usize = c.values[id - 1].opening
+    return when target == 0 or c.slots[target - 1].kind <> 1
+    finish: usize = c.s.slots[target - 1].last
+    fp: bool = sse_slot(c, target)
+    if fp and not sse_enabled(c) then
+        c.slots[target - 1].rule = rule_sse_disabled
+        return
+    elsif fp and crosses_call(c, pos, finish) then
+        c.slots[target - 1].rule = rule_sse_call_crossing
+        return
+    end if
+    mut bank: usize = 2
+    if fp then
+        bank = 3
+    end if
+    stored: location = c.values[operand(c, id, 1) - 1]
+    mut reg: usize = 0
+    if stored.kind == bank and (c.slots[target - 1].alias or clear(c, stored.reg, pos, finish)) then
+        reg = stored.reg
+        c.slots[target - 1].rule = rule_share_stored_value
+    else
+        c.slots[target - 1].rule = rule_no_free_interval
+        mut n: usize = 1
+        while n <= 15 do
+            if fp then
+                reg = n + 11
+                return when reg >= 20 and placement.calls_in(c.s, pos, finish)
+            else
+                return when n > 11
+                reg = gp_order(n)
+            end if
+            break when clear(c, reg, pos, finish)
+            inc n
+        end while
+        return when n > 15
+        c.slots[target - 1].rule = rule_open_at_store
+    end if
+    c.slots[target - 1].kind = bank
+    c.slots[target - 1].reg = reg
+    c.slots[target - 1].home = 0
+    c.slots[target - 1].first = id
+    c.slots[target - 1].last = at_pos(c, finish)
+    c.regs[reg].busy = later(c.regs[reg].busy, finish)
+    if fp then
+        c.regs[reg].span_until = later(c.regs[reg].span_until, finish)
+    else
+        c.regs[reg].variable_held = described(c, target)
+    end if
+    if reg <= 5 or fp then
+        c.regs[reg].used = true
+    end if
+end open_store
+
+--  A forwarded memory operand still needs its address registers while
+--  this instruction writes its destination.
+protect_address: (c: context, id: usize, pos: usize) -> none =
+    mut reg: usize = 1
+    while reg <= 11 do
+        c.regs[reg].named = false
+        inc reg
+    end while
+    return when c.t.values[c.r.value_base + id - 1].count < 2
+    load: usize = operand(c, id, 2)
+    return when not c.values[load - 1].forwarded
+    mut i: usize = 0
+    while i < c.t.values[c.r.value_base + load - 1].count do
+        inc i
+        held: location = c.values[operand(c, load, i) - 1]
+        if held.kind == 2 then
+            c.regs[held.reg].named = true
+            c.regs[held.reg].busy = later(c.regs[held.reg].busy, pos + 1)
+        end if
+    end while
+end protect_address
+
+assign: (c: context, id: usize, reg: usize, rule: usize) -> none =
+    c.values[id - 1].kind = 2
+    if reg >= 12 then
+        c.values[id - 1].kind = 3
+    end if
+    c.values[id - 1].reg = reg
+    c.values[id - 1].rule = rule
+    --  Reads, widening and overwrites use an already reserved lifetime.
+    if rule <> rule_read_in_place and rule <> rule_zero_extended_parameter and rule <> rule_overwrite_slot then
+        c.regs[reg].busy = later(c.regs[reg].busy, last(c, id))
+    end if
+end assign
+
+reuse_released: (c: context, id: usize, bank: usize) -> (yes: bool) =
+    target: usize = released_by(c, id)
+    yes = false
+    return when target == 0 or c.slots[target - 1].kind <> bank
+    reg: usize = c.slots[target - 1].reg
+    if clear(c, reg, start(c, id), last(c, id)) then
+        assign(c, id, reg, rule_last_slot_read)
+        yes = true
+    end if
+end reuse_released
+
+reuse: (c: context, id: usize, left: usize, bank: usize) -> none =
+    pos: usize = start(c, id)
+    finish: usize = last(c, id)
+    if bank == 2 then
+        if c.values[id - 1].chained <> 0 or rewrites(c, id, left) <> 0 then
+            assign(c, id, c.slots[c.values[id - 1].chained - 1].reg, rule_rewrite_chain)
+            return
+        elsif widens_in_place(c, id) then
+            assign(c, id, c.values[operand(c, id, 1) - 1].reg, rule_zero_extended_parameter)
+            return
+        elsif narrows_in_place(c, id) then
+            assign(c, id, c.values[operand(c, id, 1) - 1].reg, rule_narrow_in_place)
+            return
+        end if
+    end if
+    target: usize = overwrites(c, id)
+    if target <> 0 and c.slots[target - 1].kind == bank then
+        dest: usize = c.slots[target - 1].reg
+        if not c.regs[dest].named and c.regs[dest].value_until <= pos then
+            assign(c, id, dest, rule_overwrite_slot)
+            return
+        end if
+    end if
+    opening: usize = opens_at_store(c, id, pos)
+    if opening <> 0 and c.slots[opening - 1].kind == bank then
+        assign(c, id, c.slots[opening - 1].reg, rule_compute_before_store)
+        return
+    end if
+    return when bank == 3 and reuse_released(c, id, bank)
+    if left <> 0 and c.values[left - 1].kind == bank then
+        reg: usize = c.values[left - 1].reg
+        if (not holds_variable(c, left) or c.t.values[c.r.value_base + id - 1].op == 12 or widens(c, id)) and clear(c, reg, pos, finish) and (reg < 20 or not placement.calls_in(c.s, pos, finish)) then
+            assign(c, id, reg, rule_inherit_left)
+            return
+        end if
+    end if
+    into: usize = stored_into(c, id)
+    if into <> 0 and c.slots[into - 1].kind == bank then
+        dest: usize = c.slots[into - 1].reg
+        if clear(c, dest, pos, finish) then
+            assign(c, id, dest, rule_stored_into)
+            return
+        end if
+    end if
+    if bank == 2 then
+        _ = reuse_released(c, id, bank)
+    end if
+end reuse
+
+place_gp: (c: context, id: usize, left: usize) -> none =
+    reuse(c, id, left, 2)
+    mut round: usize = 1
+    while round <= 2 and c.values[id - 1].kind == 1 do
+        mut n: usize = 1
+        while n <= 11 do
+            reg: usize = gp_order(n)
+            if (round == 2 or not c.regs[reg].variable_held) and clear(c, reg, start(c, id), last(c, id)) then
+                assign(c, id, reg, rule_free_gp)
+                if reg <= 5 then
+                    c.regs[reg].used = true
+                end if
+                break
+            end if
+            inc n
+        end while
+        inc round
+    end while
+    if c.values[id - 1].kind == 2 and c.values[id - 1].chained == 0 then
+        c.regs[c.values[id - 1].reg].variable_held = false
+    end if
+end place_gp
+
+--  Each bucket lists values whose spill homes become free just
+--  before its position. The final bucket never needs to be opened.
+release_later: (c: context, id: usize) -> none =
+    p: usize = last(c, id)
+    if p < c.r.values then
+        c.values[id - 1].next_release = c.values[p].release
+        c.values[p].release = id
+    end if
+end release_later
+
+--  Only a scalar chosen by the scan itself can be evicted. Do not
+--  trade a value in a deeper loop for a shorter-lived outer value.
+place_sse: (c: context, id: usize, left: usize, spills: usize) -> (count: usize) =
+    count = spills
+    reuse(c, id, left, 3)
+    if c.values[id - 1].kind == 3 then
+        c.regs[c.values[id - 1].reg].holder = 0
+        return
+    end if
+    pos: usize = start(c, id)
+    finish: usize = last(c, id)
+    no_call: bool = not placement.calls_in(c.s, pos, finish)
+    mut reg: usize = 12
+    mut victim: usize = 0
+    while reg <= 26 and (reg < 20 or no_call) do
+        state: register_state = c.regs[reg]
+        held: usize = state.holder
+        if not second_operand_in(c, id, reg) and not holds_right(c, id, reg) then
+            if clear(c, reg, pos, finish) then
+                assign(c, id, reg, rule_free_sse)
+                c.regs[reg].holder = id
+                c.regs[reg].used = true
+                return
+            end if
+            if held <> 0 and state.span_until < pos and start(c, held) < pos and state.busy == last(c, held) and last(c, held) > finish and rewrite_float(c.t.values[c.r.value_base + held - 1].kind) and c.values[held - 1].use_depth <= c.values[id - 1].use_depth and rewrite_reservation_clear(c, reg, finish) and (victim == 0 or last(c, held) > last(c, victim)) then
+                victim = held
+            end if
+        end if
+        inc reg
+    end while
+    return when victim == 0 or finish <= pos or not rewrite_float(c.t.values[c.r.value_base + id - 1].kind)
+    reg = c.values[victim - 1].reg
+    inc count
+    c.values[victim - 1].kind = 1
+    c.values[victim - 1].reg = 0
+    c.values[victim - 1].home = count
+    c.values[victim - 1].rule = rule_evicted
+    release_later(c, victim)
+    assign(c, id, reg, rule_shorter_interval)
+    c.regs[reg].busy = finish
+    c.regs[reg].holder = id
+end place_sse
+
+forward: (c: context, id: usize, rule: usize) -> none =
+    c.values[id - 1].kind = 0
+    c.values[id - 1].forwarded = true
+    c.values[id - 1].rule = rule
+end forward
+
+place_value: (c: context, id: usize, pos: usize, spills: usize) -> (count: usize) =
+    count = spills
+    protect_address(c, id, pos)
+    left: usize = inherited(c, id)
+    if read_in_place(c, id) then
+        home: usize = slot_read(c, id)
+        assign(c, id, c.slots[home - 1].reg, rule_read_in_place)
+        c.slots[home - 1].read_until = later(c.slots[home - 1].read_until, last(c, id))
+    elsif folds(c, id) then
+        forward(c, id, rule_fold_load)
+    elsif not c.values[id - 1].address_required and not is_sse(c.t.values[c.r.value_base + id - 1].kind) then
+        place_gp(c, id, left)
+    elsif sse_enabled(c) and float_forwardable(c, id) then
+        forward(c, id, rule_float_memory_operand)
+    elsif sse_enabled(c) and c.values[id - 1].float_eligible and not c.values[id - 1].address_required and not crosses_call(c, pos, last(c, id)) then
+        count = place_sse(c, id, left, count)
+    end if
+    reg: usize = c.values[id - 1].reg
+    if reg <> 0 then
+        c.regs[reg].value_until = later(c.regs[reg].value_until, last(c, id))
+    elsif c.values[id - 1].kind == 1 and forwardable(c, id) then
+        forward(c, id, rule_forward_to_next)
+    end if
+end place_value
+
+scan: (c: context) -> (spills: usize) =
+    mut free: [33]usize = zeroed
+    spills = 0
+    open_intervals(c, 0)
+    mut pos: usize = 0
+    while pos < c.r.values do
+        mut old: usize = c.values[pos].release
+        while old <> 0 do
+            loc: location = c.values[old - 1]
+            c.values[loc.home - 1].next_free = free[loc.size]
+            free[loc.size] = loc.home
+            old = loc.next_release
+        end while
+        inc pos
+        id: usize = at_pos(c, pos)
+        open_intervals(c, pos)
+        open_store(c, id, pos)
+        if c.values[id - 1].kind <> 0 then
+            spills = place_value(c, id, pos, spills)
+            if c.values[id - 1].kind == 1 then
+                bytes: usize = c.values[id - 1].size
+                mut home: usize = free[bytes]
+                if home <> 0 then
+                    free[bytes] = c.values[home - 1].next_free
+                else
+                    inc spills
+                    home = spills
+                end if
+                c.values[id - 1].home = home
+                c.values[id - 1].rule = rule_register_pressure
+                if c.values[id - 1].address_required then
+                    c.values[id - 1].rule = rule_abi_address
+                elsif crosses_call(c, pos, last(c, id)) then
+                    c.values[id - 1].rule = rule_live_across_call
+                elsif is_sse(c.t.values[c.r.value_base + id - 1].kind) and (not c.values[id - 1].float_eligible or not sse_enabled(c)) then
+                    c.values[id - 1].rule = rule_sse_ineligible
+                end if
+                release_later(c, id)
+            end if
+        end if
+    end while
+end scan

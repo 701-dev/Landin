@@ -1,0 +1,241 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/placement
+
+--  Entry clobbers belong to intervals starting at position zero.
+touch_count: (c: context, reg: usize, p: usize) -> (n: usize) =
+    n = 0
+    return when p == 0
+    row: location = c.values[at_pos(c, p) - 1]
+    if reg <= 7 then
+        n = row.args
+    elsif reg <= 9 then
+        n = row.wide
+    elsif reg == 10 then
+        n = row.ten
+    else
+        n = row.eleven
+    end if
+end touch_count
+
+untouched: (c: context, reg: usize, first: usize, finish: usize) -> (yes: bool) =
+    yes = false
+    return when c.info.has_assembly
+    mut before: usize = 0
+    if first == 0 then
+        return when c.info.c_entry and reg >= 10
+        mut i: usize = 0
+        while i < c.r.parameters and reg <= 7 do
+            inc i
+            arg: lowering.slot = slot(c, lowering.parameter(c.t, c.r, i))
+            return when arg.kind == checking.nominal or arg.kind == checking.fixed_array or (reg == 7 and arg.home <> 0)
+        end while
+    else
+        before = first - 1
+    end if
+    yes = touch_count(c, reg, finish) == touch_count(c, reg, before)
+end untouched
+
+available: (c: context, reg: usize, first: usize, finish: usize) -> (yes: bool) =
+    if reg >= 12 then
+        yes = true
+    elsif reg >= 6 then
+        yes = untouched(c, reg, first, finish)
+    else
+        yes = c.regs[0].used and not c.regs[reg].permanent
+    end if
+end available
+
+clear: (c: context, reg: usize, first: usize, finish: usize) -> (yes: bool) =
+    yes = c.regs[reg].busy <= first and rewrite_reservation_clear(c, reg, finish) and available(c, reg, first, finish)
+end clear
+
+gp_order: (n: usize) -> (reg: usize) =
+    if n <= 6 then
+        reg = n + 5
+    else
+        reg = n - 6
+    end if
+end gp_order
+
+within_depth: (c: context, id: usize) -> (yes: bool) =
+    cell: placement.slot_use = c.s.slots[id - 1]
+    mut p: usize = cell.first
+    yes = false
+    return when cell.last - p > 4096
+    while p <= cell.last do
+        b: usize = c.s.values[at_pos(c, p) - 1].block
+        return when c.s.live.nodes[b - 1].depth > c.slots[id - 1].ref_depth
+        inc p
+    end while
+    yes = true
+end within_depth
+
+defer_store: (c: context, id: usize) -> none =
+    cell: placement.slot_use = c.s.slots[id - 1]
+    span: optimization.interval = c.s.live.spans[id - 1]
+    return when c.info.has_assembly or not cell.eligible or cell.parameter <> 0 or cell.first == 0
+    return when not c.speed and c.t.slots[c.r.slot_base + id - 1].declaration <> 0
+    return when cell.across_blocks and (not c.speed or span.first > span.last or span.first < cell.first or span.last > cell.last or not within_depth(c, id))
+    store: usize = at_pos(c, cell.first)
+    return when c.t.values[c.r.value_base + store - 1].op <> lowering.store
+    c.values[store - 1].opening = id
+    finish: usize = last(c, operand(c, store, 1))
+    if c.slots[id - 1].stores == 1 then
+        c.slots[id - 1].alias = finish >= cell.last
+        c.slots[id - 1].deferred = finish >= cell.last or finish == cell.first
+    end if
+end defer_store
+
+--  Insert only on success. A register's list is in layout order,
+--  independently of the order in which the allocator chose the slots.
+reserve: (c: context, id: usize, reg: usize) -> (yes: bool) =
+    span: optimization.interval = c.s.live.spans[id - 1]
+    yes = false
+    return when not available(c, reg, span.first, span.last)
+    mut next: usize = c.regs[reg].upcoming
+    mut prev: usize = 0
+    while next <> 0 and c.s.live.spans[next - 1].first <= span.last do
+        return when c.s.live.spans[next - 1].last >= span.first
+        prev = next
+        next = c.slots[prev - 1].next
+    end while
+    if prev == 0 then
+        c.regs[reg].upcoming = id
+    else
+        c.slots[prev - 1].next = id
+    end if
+    c.slots[id - 1].next = next
+    c.slots[id - 1].placed = true
+    c.slots[id - 1].home = 0
+    c.slots[id - 1].reg = reg
+    c.slots[id - 1].kind = 2
+    if reg >= 12 then
+        c.slots[id - 1].kind = 3
+    end if
+    if reg <= 5 or reg >= 12 then
+        c.regs[reg].used = true
+    end if
+    c.slots[id - 1].rule = rule_weighted_interval
+    if c.regs[reg].arriving == id then
+        c.slots[id - 1].rule = rule_incoming_register
+    end if
+    c.s.slots[id - 1].eligible = false
+    if span.first > 0 or span.last < c.r.values then
+        if span.first <> 0 then
+            c.slots[id - 1].first = at_pos(c, span.first)
+        end if
+        c.slots[id - 1].last = at_pos(c, span.last)
+    end if
+    yes = true
+end reserve
+
+place_interval: (c: context, id: usize) -> none =
+    span: optimization.interval = c.s.live.spans[id - 1]
+    c.slots[id - 1].rule = rule_no_free_interval
+    if sse_slot(c, id) then
+        mut reg: usize = 12
+        while reg <= 26 do
+            return when reg >= 20 and placement.calls_in(c.s, span.first, later(1, span.last))
+            return when reserve(c, id, reg)
+            inc reg
+            if reg == 18 then
+                reg = 20
+            end if
+        end while
+        return
+    end if
+    mut i: usize = 6
+    while i <= 11 do
+        return when c.regs[i].arriving == id and reserve(c, id, i)
+        inc i
+    end while
+    mut round: usize = 1
+    while round <= 2 do
+        i = 1
+        while i <= 10 do
+            reg: usize = gp_order(i)
+            other: usize = c.regs[reg].arriving
+            if other == 0 or other == id or (c.s.slots[id - 1].parameter == 0 and (round == 2 or not c.s.slots[other - 1].eligible)) then
+                return when reserve(c, id, reg)
+            end if
+            inc i
+        end while
+        inc round
+    end while
+end place_interval
+
+candidate: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    cell: placement.slot_use = c.s.slots[id - 1]
+    s: lowering.slot = slot(c, id)
+    if not cell.eligible then
+        return when c.slots[id - 1].rule == rule_pinned_alias or c.slots[id - 1].rule == rule_failure_slot
+        if c.info.c_entry and (cell.parameter <> 0 or c.r.result == id) then
+            c.slots[id - 1].rule = rule_c_boundary
+        elsif s.kind == checking.nominal or (s.kind == checking.fixed_array and s.vector == 0) then
+            c.slots[id - 1].rule = rule_aggregate_home
+        else
+            c.slots[id - 1].rule = rule_address_required
+        end if
+        return
+    end if
+    defer_store(c, id)
+    span: optimization.interval = c.s.live.spans[id - 1]
+    if not c.info.has_assembly and not c.debug and cell.uses == 0 and cell.parameter == 0 and span.first > span.last and id <> c.r.result and s.declaration <> 0 and s.address == 0 and s.kind <> checking.fixed_array and s.kind <> checking.nominal then
+        c.slots[id - 1].kind = 0
+        c.slots[id - 1].home = 0
+        c.slots[id - 1].rule = rule_unused_local
+        return
+    end if
+    c.slots[id - 1].rule = rule_too_few_references
+    return when cell.uses == 0 or (cell.parameter == 0 and cell.uses < 2) or span.first > span.last or c.slots[id - 1].deferred
+    if sse_slot(c, id) then
+        c.slots[id - 1].rule = rule_sse_disabled
+        return when not sse_enabled(c)
+        c.slots[id - 1].rule = rule_sse_call_crossing
+        return when span.last > 1 and placement.calls_in(c.s, span.first, span.last - 1)
+    end if
+    yes = true
+end candidate
+
+place_intervals: (c: context) -> none =
+    --  Stable by slot identity for equal weights.
+    mut count: usize = 0
+    mut i: usize = 0
+    while i < c.r.slots do
+        inc i
+        if candidate(c, i) then
+            mut j: usize = count
+            while j > 0 do
+                prior: usize = c.slots[j - 1].order
+                break when c.s.slots[prior - 1].weight >= c.s.slots[i - 1].weight
+                c.slots[j].order = prior
+                dec j
+            end while
+            c.slots[j].order = i
+            inc count
+        end if
+    end while
+    i = 0
+    while i < count do
+        place_interval(c, c.slots[i].order)
+        inc i
+    end while
+end place_intervals
+
+open_intervals: (c: context, p: usize) -> none =
+    mut reg: usize = 1
+    while reg <= 26 do
+        id: usize = c.regs[reg].upcoming
+        if id <> 0 and c.s.live.spans[id - 1].first == p then
+            c.regs[reg].busy = c.s.live.spans[id - 1].last
+            c.regs[reg].upcoming = c.slots[id - 1].next
+            if reg <= 11 then
+                c.regs[reg].variable_held = described(c, id)
+            end if
+        end if
+        inc reg
+    end while
+end open_intervals
