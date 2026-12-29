@@ -121,6 +121,12 @@ body: (c: context) -> none ! syntax.no_room =
     try binary(c, ".type", name, "@function")
     try raw(c, try cat(c, name, ":"))
     try debug.start(c.d, c.item)
+    if naked(c.h.w, c.plan.r) then
+        try process_entry(c)
+        try debug.finish(c.d, c.item)
+        try binary(c, ".size", name, try cat(c, ".-", name))
+        return
+    end if
     try enter(c)
     mut block: usize = 0
     i = 0
@@ -241,7 +247,7 @@ public emit: (p: riscv.context, d: debug.context, reports: report_table, entry: 
     first: usize = serial[0]
     homes = try riscv.homes_for(p, p.plan.reference, false)
     mut names: u64 = try attempt(p, d, reports, entry, item, prepared, serial, args, parts, homes, start, first)
-    return when p.info.has_assembly
+    return when p.info.has_assembly or naked(h.w, p.plan.r)
     if not p.plan.reference then
         homes = try riscv.allocate(p)
         if riscv.held(p) then

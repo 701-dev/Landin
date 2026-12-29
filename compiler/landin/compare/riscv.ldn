@@ -262,11 +262,27 @@ show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.nod
                     number(chain.previous)
                     number(chain.link)
                     _ = putchar(10)
-                    area: usize = try rv_calls(c, args, parts)
+                    bare: bool = rvemit.naked(w, r)
+                    mut area: usize = 0
+                    if not bare then
+                        area = try rv_calls(c, args, parts)
+                    end if
                     entry: bool = program and r.c_abi == 0 and symbols[i - 1].path == 0 and modules.same(hosted.name(h, i), "main")
                     homes: usize = try rvemit.emit(c, d, reports, entry, i, stacks == 2, serial, args, parts, compacted)
-                    try rv_show_frame(c, i, area, homes)
-                    if symbols_on then
+                    if bare then
+                        number(84)
+                        number(i)
+                        mut field: usize = 0
+                        while field < 11 do
+                            number(0)
+                            inc field
+                        end while
+                        number(riscv.margin)
+                        _ = putchar(10)
+                    else
+                        try rv_show_frame(c, i, area, homes)
+                    end if
+                    if symbols_on and not bare then
                         try rvemit.remember(c, d, i, homes)
                     end if
                 end if

@@ -259,7 +259,18 @@ def instrument(body):
         ("                  if Recording /= null then\n                     declare\n                        Placed", """                  First_Pass := False;
 """),
         ("                  Landin.Build_Reports.Append (Report, Pending);",
-         "                  Observe_Plan (Item, Chosen, Pending.Stack_Bytes);\n"),
+         """                  if Pending.Naked then
+                     Trace (84);
+                     Trace (Index);
+                     for Field in 1 .. 11 loop
+                        Trace (0);
+                     end loop;
+                     Trace (Natural (Limit_Margin));
+                     EOL (ASCII.LF);
+                  else
+                     Observe_Plan (Item, Chosen, Pending.Stack_Bytes);
+                  end if;
+"""),
     ):
         body = insert(body, marker, code)
     return insert(body, "\n            case Op is", """

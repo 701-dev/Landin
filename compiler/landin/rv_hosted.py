@@ -26,6 +26,25 @@ TRAPS = {
     "compiler-unreachable-in-unchecked-traps": "main.ldn:8:13: trap: unreachable",
     "stack-prepare-too-small-traps": "main.ldn:15:18: trap: stack_exhausted",
 }
+STARTUP = {
+    "hooks": r"""mut result: i32 = 0
+public extern(c) link(symbol: "_landin_host_check_level") check_level: () -> none =
+    result = 41
+end check_level
+public extern(c) _landin_host_initialize_arguments:
+    (count: i32, escaping values: ptr ptr u8, escaping environment: ptr ptr u8) -> none =
+    if usize(values) <> 0 and usize(environment) <> 0 then
+        result = result + count
+    end if
+end _landin_host_initialize_arguments
+public main: () -> (code: i32) = code = result end main
+""",
+    "process": r"""public extern(naked) _landin_start: () -> none =
+    assembler.block("li x8, 0\nli ra, 0\nandi sp, sp, -16\ncall main\nli a7, 93\necall")
+end _landin_start
+public main: () -> (code: i32) = code = 42 end main
+""",
+}
 SWITCH = "stack-switch-frames"
 CC = "riscv64-linux-gnu-gcc"
 
@@ -39,7 +58,7 @@ def cases():
                 yield cpu, profile, name, False
             for name in sorted(LANE["ABI_REQUIRED"]):
                 yield cpu, profile, name, False
-            for name in ("debug", SWITCH):
+            for name in ("debug", SWITCH, *STARTUP):
                 yield cpu, profile, name, True
             for name in TRAPS:
                 yield cpu, profile, name, profile % 2 == 0
@@ -123,6 +142,11 @@ def check(task, observer, programs, output, host, frame, run):
         source = (FIXTURES.parent / "rv64/debug.ldn").read_text()
         files = [(b"entry/debug.ldn" if k == b"entry/main.ldn" else k, v)
                  for k, v in host(source)]
+    elif name in STARTUP:
+        source = STARTUP[name]
+        files = host(source)
+        if name == "process":
+            flags = ["-nostdlib", "-static", "-Wl,-e,_landin_start"]
     else:
         base = FIXTURES / ("abi" if name in LANE["ABI_REQUIRED"] else "runtime") / name
         meta = LANE["metadata"](base / "fixture.meta")
@@ -151,6 +175,8 @@ def check(task, observer, programs, output, host, frame, run):
     frames = [r for r in rows if r[0] == 84]
     if rows[:2] != [[0], [27]] or not assembly or not frames:
         raise ValueError(f"{directory}: missing verified, emitted program")
+    if name == "process" and (b".cfi_undefined ra" not in assembly or any(frames[0][2:-1])):
+        raise ValueError(f"{directory}: unexpected frame at process entry")
     for label, reader in programs.items():
         actual = run(reader, directory / label, data)
         if actual != ada:
