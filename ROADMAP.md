@@ -5777,7 +5777,7 @@ increment check.
 
 ### R37.315 — Conditional selection and loop invariants
 
-Status: planned
+Status: active
 Depends on: R37.3141
 
 Port if-conversion and hoisting, including the creation of preheaders.
