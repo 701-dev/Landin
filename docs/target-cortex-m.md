@@ -24,33 +24,37 @@ Each core is listed at its own level. For the M3, `refine` also accepts
 lets the compiler use; layout and calling conventions are the same at
 every level.
 
-- **The program** has no hosted `main` convention and no exit status.
-  The examples here use an entry `start: () -> none`, named on the
-  command line with `--firmware-entry`, and the compiler supplies the
-  vector table and the reset code that calls it. The entry is a defined,
-  nongeneric routine of the entry module, not a C one, and need not be
-  public: an ordinary `() -> none` or `() -> noreturn` routine or a naked
-  `() -> none` one, declaring no failures, as [firmware images and
-  reset](../spec-targets.md#firmware-images-and-reset) states in full.
-- **The library:** `core`, `numeric` and `strings`, and
-  `platform/cortex_m` for the core's own registers. The `hosted` modules
-  need an operating system and are refused.
-- **The memory map** is the device description's that the program
-  imports. With none, the image has the reference profile: 32 KiB of
-  flash and 16 KiB of RAM, the top 4 KiB of it for the stack. The
-  repository's `devices/descriptions` describes the RP2040, the RP2350 and
-  the STM32H753.
-- **A float unit** is a fact of the description: the STM32H753's
-  Cortex-M7 builds hard-float at `armv7e-m`.
-- **C** follows AAPCS32 at every level: `layout(c)` records, C function
-  types, `extern(c)` imports and `public extern(c)` definitions, and C
-  archives linked with `linker.library`. A variadic C call is refused.
-- **Debugging:** `--debug=lines` gives a debugger line tables, functions
-  and module bindings; `--debug=none` is the default and `--debug=full`
-  is refused.
-- **The link** needs Arm's GCC: unless `--toolchain` names one, `refine`
-  tries `arm-eabi-gcc`, then `arm-none-eabi-gcc`. Checking and
-  `--emit=asm` need no GCC.
+A firmware program has no hosted `main` convention and no exit status.
+The examples here use an entry `start: () -> none`, named on the command
+line with `--firmware-entry`, and the compiler supplies the vector table
+and the reset code that calls it. The entry is a defined, nongeneric
+routine of the entry module, not a C one, and need not be public: an
+ordinary `() -> none` or `() -> noreturn` routine or a naked `() -> none`
+one, declaring no failures, as [firmware images and
+reset](../spec-targets.md#firmware-images-and-reset) states in full.
+
+The library available is `core`, `numeric` and `strings`, and
+`platform/cortex_m` for the core's own registers. The `hosted` modules
+need an operating system and are refused.
+
+The memory map is the device description's that the program imports.
+With none, the image has the reference profile: 32 KiB of flash and
+16 KiB of RAM, the top 4 KiB of it for the stack. The repository's
+`devices/descriptions` describes the RP2040, the RP2350 and the
+STM32H753. A float unit is a fact of the description: the STM32H753's
+Cortex-M7 builds hard-float at `armv7e-m`.
+
+C follows AAPCS32 at every level: `layout(c)` records, C function types,
+`extern(c)` imports and `public extern(c)` definitions, and C archives
+linked with `linker.library`. A variadic C call is refused.
+
+For debugging, `--debug=lines` gives a debugger line tables, functions
+and module bindings; `--debug=none` is the default and `--debug=full` is
+refused.
+
+The link needs Arm's GCC: unless `--toolchain` names one, `refine` tries
+`arm-eabi-gcc`, then `arm-none-eabi-gcc`. Checking and `--emit=asm` need
+no GCC.
 
 ## Running a firmware image under QEMU
 
@@ -152,8 +156,9 @@ D542` and `refine explain --full '[1640]'` print them.
 ### Cortex-M environment boundary
 
 The [execution profile](../environments/cortex-m/README.md) pins QEMU's
-Cortex-M0 micro:bit CPU lane and a synthetic peripheral lane on the same QEMU. C/assembly
-probes establish the environment. Layout and ABI planning follow below, then
+Cortex-M0 micro:bit CPU lane and a synthetic peripheral lane on the same
+QEMU. C/assembly probes establish the environment. Layout and ABI planning
+follow below, then
 compiler-generated execution and compiler-owned firmware startup and linking.
 
 ### Cortex-M layout and ABI planning
@@ -170,8 +175,9 @@ with a float unit, a Cortex-M7's `compiler.float_unit("fpv5-d16")`, makes the
 build hard-float at `armv7e-m` with AAPCS32's VFP variant (D615, D616),
 below. `refine compile --target=cortex-m0 --emit=asm`
 emits ARMv6-M assembly at the default `armv6-m` level;
-selecting `armv7-m`, `armv7e-m` or `armv8-m.main` permits instructions from that higher level
-while retaining the same layout and ABI. The toolchain identity is
+selecting `armv7-m`, `armv7e-m` or `armv8-m.main` permits instructions
+from that higher level while retaining the same layout and ABI. The
+toolchain identity is
 `arm-eabi`, the locked nix-packages compiler's; with no `--toolchain`, a
 link tries `arm-eabi-gcc` and then `arm-none-eabi-gcc`, the name the
 distributions and Arm's own releases give the same GCC (D532). Executable
@@ -211,8 +217,9 @@ Distinct wrappers retain their base representation. Caller coordinates retain
 D192's three `u32` fields (12 bytes), rather than turning into pointer-sized
 integers. The 32-bit maximum object extent is 4294967295 bytes; it is a layout
 arithmetic limit, not an available-RAM promise. The selected probe image still
-has 32 KiB flash, 16 KiB RAM and a 4 KiB stack reservation. D228 packed images use the same target facts;
-over-aligned source types and deferred scalar widths remain unavailable.
+has 32 KiB flash, 16 KiB RAM and a 4 KiB stack reservation. D228 packed
+images use the same target facts; over-aligned source types and deferred
+scalar widths remain unavailable.
 
 `Backend.Arm32_ABI` derives placement from neutral signature parts, including
 entry signatures and direct/indirect call operands. It selects the convention
@@ -276,8 +283,9 @@ and checks framed construction through instruction stepping, including nested
 calls. Eligible leaves have separate SP-based unwind evidence, including selection
 of the interrupted hardware context. Ordinary unwinding still stops at
 interrupt entry. The earlier
-handwritten witness remains independent evidence. GCC's C routines may use r7 as a local frame base; no continuous mixed-C
-r11 chain or foreign-exception unwinding is promised. Code addresses retain
+handwritten witness remains independent evidence. GCC's C routines may
+use r7 as a local frame base; no continuous mixed-C r11 chain or
+foreign-exception unwinding is promised. Code addresses retain
 the Thumb low bit for tables and indirect calls; data pointers gain no such bit.
 [Arm ELF32](https://github.com/ARM-software/abi-aa/blob/2025Q4/aaelf32/aaelf32.rst),
 [GNU Arm directives](https://sourceware.org/binutils/docs/as/ARM-Directives.html)
@@ -348,8 +356,9 @@ halfword to the whole register, and emits the text one instruction a line.
 Each output is then stored through a low register no output still waiting
 holds; a block whose outputs hold all of r0-r7 moves its first aside into r12,
 which no block may name and every block may overwrite, and stores it last. A
-branch then skips the literal pool the text may have used. With a float unit, d0-d15 are float operand
-registers and `float` chooses from d0-d7: a float input is loaded first by
+branch then skips the literal pool the text may have used. With a float
+unit, d0-d15 are float operand registers and `float` chooses from d0-d7:
+a float input is loaded first by
 `vldr` through r6, before any integer input holds it, and a float output is
 stored by `vstr` through a free low register, as `s(2n)` for an `f32` and
 `d(n)` for an `f64`; a routine with a block already keeps d8-d15 (D617), so a
@@ -388,8 +397,9 @@ their headers carry GPLv3 with GCC Runtime Library Exception 3.1. Every image
 retains requested helper names, archive path/hash, ELF/map/disassembly and an
 empty undefined-symbol inventory. This links no libc, allocator, scheduler or
 atomic emulation. Division guards prevent entering the archive's divide-zero
-fallback; dependency members remain visible in the map. The firmware linker explicitly selects the pinned thumb/v6-m/nofp archive
-with `-lgcc`. Runtime and CPU-library packaging belong to the freestanding
+fallback; dependency members remain visible in the map. The firmware
+linker explicitly selects the pinned thumb/v6-m/nofp archive with
+`-lgcc`. Runtime and CPU-library packaging belong to the freestanding
 `core` slice.
 
 At `armv7-m` (D255) the emitter names `.arch armv7-m` instead of `.cpu
@@ -471,8 +481,8 @@ core's exceptions and 16 + IRQ for each interrupt the description names, and
 every other slot is zero (D544). There is no VTOR relocation or
 exclusive-access implementation; with a float unit reset grants CP10 and
 CP11 in CPACR, then DSB and ISB, before the copies, and an exception
-interrupting a float context stacks the extended frame lazily (D618). D229 owns the typed handlers and
-ordinary/naked obligations.
+interrupting a float context stacks the extended frame lazily (D618).
+D229 owns the typed handlers and ordinary/naked obligations.
 
 `Backend.Firmware` derives the reset source and the linker script from the
 profile: a MEMORY region for each of the description's, each part of the image
@@ -560,8 +570,9 @@ Startup copies every load image and clears BSS before source entry. GNU ARM
 veneers handle out-of-range calls between flash and RAM. Link assertions bound
 physical images; before emission L0505 independently holds every image the
 compilation lowers, before GC, to the profile's 32 KiB flash, and the mutable
-ones to its 16 KiB RAM (D537). Explicit symbol/section collisions and alignment/convention violations
-refuse rather than silently changing requested placement. Section retention
+ones to its 16 KiB RAM (D537). Explicit symbol/section collisions and
+alignment/convention violations refuse rather than silently changing
+requested placement. Section retention
 is independent of calling convention, and a kept vector image retains its
 referenced handlers. Linker symbols are private fixed assembly inputs, not
 user-code module initialization or general static address arithmetic.
@@ -654,8 +665,9 @@ allocate storage nor overlap load payloads. No debugger helper dereferences a
 source device pointer or reads destructive registers to display a value.
 
 A debugger session meets the symbol spellings of D415 and D417, which
-[the package boundaries](targets.md#the-package-boundaries) describe. A module binding of the entry module that
-shares its name with an imported routine, `mut geometry` beside
+[the package boundaries](targets.md#the-package-boundaries) describe. A
+module binding of the entry module that shares its name with an imported
+routine, `mut geometry` beside
 `l1.geometry`, is neither's export, so the image holds
 `main.geometry` and `platform.cortex_m.l1.geometry` and no `geometry`.
 With `--debug=lines` the debugging information names the binding by its

@@ -808,10 +808,20 @@ package Landin.Syntax is
 
    --  `source_file ::= import_declaration* declaration*` [1740].  Imports
    --  are a file-local ordered prelude; declarations form their module set.
+   --  Recovery keeps a rejected path in its original prelude slot.
+   --  Count those slots too, so declarations still start after them.
    function Import_Count (Of_Tree : Tree) return Natural;
 
-   function Nth_Import (Of_Tree : Tree; Index : Positive) return Node_Id
+   function Nth_Prelude_Item (Of_Tree : Tree; Index : Positive) return Node_Id
      with Pre  => Index <= Import_Count (Of_Tree),
+          Post => Contains (Of_Tree, Nth_Prelude_Item'Result)
+                  and then Kind (Of_Tree, Nth_Prelude_Item'Result)
+                    in Import_Declaration | Error_Declaration;
+
+   function Nth_Import (Of_Tree : Tree; Index : Positive) return Node_Id
+     with Pre  => Index <= Import_Count (Of_Tree)
+                  and then Kind (Of_Tree, Nth_Prelude_Item (Of_Tree, Index))
+                             = Import_Declaration,
           Post => Contains (Of_Tree, Nth_Import'Result)
                   and then Kind (Of_Tree, Nth_Import'Result)
                              = Import_Declaration;

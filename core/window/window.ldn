@@ -2,7 +2,7 @@
 public resize: i32 = 1
 --- Position in 1/256 points from top left, then primary button state.
 public pointer: i32 = 2
---- Provider key code and down flag. Text arrives separately.
+--- Provider key code, down flag and modifiers. Text arrives separately.
 public key: i32 = 3
 --- One committed Unicode scalar.
 public text: i32 = 4
@@ -47,3 +47,73 @@ public pixel: (view: surface, position: i32, delta: i32) -> (coordinate: i64) =
     coordinate = scaled / 65536
     if coordinate * 65536 > scaled then coordinate = coordinate - 1 end if
 end pixel
+
+--- Bits in key.c and button.c.
+public shift: i32 = 1
+--- Control modifier.
+public ctrl: i32 = 2
+--- Alt modifier.
+public alt: i32 = 4
+--- Meta modifier.
+public meta: i32 = 8
+
+--- Button identity, down flag and modifiers. Follows the pointer sample.
+public button: i32 = 8
+--- The button tracked in pointer.c.
+public primary: i32 = 1
+--- Middle button.
+public middle: i32 = 2
+--- Secondary button.
+public secondary: i32 = 3
+--- Provider message without a portable translation, including IME traffic.
+public message: i32 = 9
+--- The requested monotonic deadline arrived.
+public wake: i32 = 10
+--- The user requested that the window close.
+public close: i32 = 11
+
+--- Borrowed platform values. A zero value means absent. The message
+--- address is valid only for this call, including on translated events.
+public native: type = struct
+    display: usize
+    handle: usize
+    view: usize
+    raw: usize
+end native
+
+--- One outstanding deadline in provider monotonic milliseconds.
+public timer: type = struct
+    armed: bool
+    deadline: u64
+end timer
+
+--- Replace any pending request. Assign zeroed to cancel it.
+public wake_at: (inout alarm: timer, deadline: u64) -> none =
+    alarm.deadline = deadline
+    alarm.armed = true
+end wake_at
+
+--- Milliseconds to wait, capped for a signed poll timeout. -1 waits
+--- indefinitely. Recheck after every wait, including a capped one.
+public timeout: (alarm: timer, now: u64) -> (delay: i32) =
+    delay = -1
+    return when not alarm.armed
+    delay = 0
+    return when now >= alarm.deadline
+    remaining := alarm.deadline - now
+    delay = 2147483647
+    if remaining < 2147483647 then delay = i32(remaining) end if
+end timeout
+
+--- Consume a due request before the callback so it can rearm itself.
+public due: (inout alarm: timer, now: u64) -> (ready: bool) =
+    ready = timeout(alarm, now) == 0
+    if ready then alarm = zeroed end if
+end due
+
+--- The platform calls frame once per event. Paint requests presentation
+--- of the current extent from pixels. Stop returns control to the caller.
+public client: type = concept (application: type)
+    frame: (self: application, host: native, input: event, now: u64,
+            inout alarm: timer, pixels: []mut u8) -> (paint: bool, stop: bool)
+end client

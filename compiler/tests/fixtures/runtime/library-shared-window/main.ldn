@@ -2,6 +2,7 @@ import core/window
 
 public main: () -> (code: i32) =
     code = 1
+    return when not replay()
     mut pixels: [129]u8 = zeroed
     mut e: window.event = zeroed
     e.kind = window.resize
@@ -32,3 +33,64 @@ public main: () -> (code: i32) =
     end for
     _ = window.fit(e, 127) else begin code = 42 end
 end main
+
+fake: type = struct
+    count: ptr mut i32
+end fake
+
+step: (self: fake, host: window.native, input: window.event, now: u64,
+       inout alarm: window.timer, pixels: []mut u8) -> (paint: bool, stop: bool) =
+    paint = false
+    stop = false
+    return when host.handle <> 17 or host.view <> 18 or host.display <> 19
+    if input.kind == window.key and input.c == 15 then
+        window.wake_at(alarm, now + 5)
+    elsif input.kind == window.button and input.a == window.secondary and input.b == 1 then
+        pixels[0] = u8(input.c)
+        paint = true
+    elsif input.kind == window.message and host.raw == 20 then
+        window.wake_at(alarm, now + 2)
+    elsif input.kind == window.wake and not alarm.armed then
+        stop = true
+    else
+        return
+    end if
+    self.count.val = self.count.val + 1
+end step
+
+fake is window.client (frame: step)
+
+drive: (app: type is window.client, receiver: app) -> (ok: bool) =
+    ok = false
+    mut alarm: window.timer = zeroed
+    return when window.timeout(alarm, 0) <> -1 or window.due(alarm, 0)
+    window.wake_at(alarm, 0)
+    return when not window.due(alarm, 0) or window.due(alarm, 0)
+    window.wake_at(alarm, 0xffffffffffffffff)
+    return when window.timeout(alarm, 0) <> 2147483647
+    mut pixels: [4]u8 = zeroed
+    mut host: window.native = (display: 19, handle: 17, view: 18, raw: 0)
+    times: [4]u64 = [10, 11, 12, 14]
+    events: [4]window.event = [
+        (kind: window.key, a: 12, b: 1, c: window.shift | window.ctrl | window.alt | window.meta),
+        (kind: window.button, a: window.secondary, b: 1, c: window.ctrl),
+        (kind: window.message, a: 0, b: 0, c: 0),
+        (kind: window.wake, a: 0, b: 0, c: 0)]
+    for i in usize(0)..<4 do
+        if i == 2 then host.raw = 20 end if
+        if i == 3 then
+            host.raw = 0
+            return when window.due(alarm, 13) or not window.due(alarm, 14)
+        end if
+        (paint: drawn, stop: done) := app.frame(receiver, host, events[i], times[i], alarm, pixels)
+        return when drawn <> (i == 1) or done <> (i == 3)
+        if i == 0 then return when window.timeout(alarm, 11) <> 4 end if
+    end for
+    ok = pixels[0] == u8(window.ctrl) and not alarm.armed
+end drive
+
+replay: () -> (ok: bool) =
+    mut count: i32 = 0
+    receiver: fake = (count: addr count)
+    ok = drive(receiver) and count == 4
+end replay

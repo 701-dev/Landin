@@ -15104,8 +15104,7 @@ package body Landin.Stages.Lowering is
                      begin
                         case Shape.Kind is
                            when Landin.Checking.Scalar_Field =>
-                              --  A wide integer occupies two array elements
-                              --  in the IR, even inside a case payload.
+                              --  Wide scalars occupy two u64 elements in IR.
                               if Ty.Is_Wide (Shape.Element) then
                                  Write_Array_Value
                                    (Construction_Field_Value

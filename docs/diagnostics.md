@@ -3388,8 +3388,8 @@ the arguments in it (D2180). Where the kinds do not show it, the call is
 refused at the argument out of place, as before. A conformance that
 supplies `make_temporary` with a function whose parameters are in the old
 order is refused with no fix, since swapping that function's parameters
-would put every direct call of it out of order. Three more forms are
-refused with a fix. A call's `entries:` label on `stacks.round_over` or
+would put every direct call of it out of order. Three further forms
+are refused with a fix. A call's `entries:` label on `stacks.round_over` or
 `events.over` becomes `fibres:` (D2034). `io.variable` written as a type
 becomes `text.os_variable` (D2033), and the fix imports `core/text` if the
 file does not. A call of a removed `words` routine, `failure.words`,
