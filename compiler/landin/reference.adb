@@ -18,6 +18,7 @@ with Landin.IR.Specialization;
 with Landin.IR.Inlining;
 with Landin.IR.Vector_Slots;
 with Landin.IR.Scalar_Replacement;
+with Landin.IR.Compare_Bits;
 with Landin.Build_Reports;
 with Landin.IR.Distinct_Scalars;
 with Landin.IR.Verifier;
@@ -453,7 +454,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_471 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_457 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    procedure Show_Types
@@ -926,7 +927,20 @@ procedure Reference is
             Show_Issues (P.Report (Work), False);
             return;
          end if;
-         if Header <= 65_482 then
+         if Header <= 65_470 then
+            declare
+               Profile : constant Natural := (65_470 - Header) / 2;
+            begin
+               if Profile = 6 then
+                  Inline_Calls (2);
+               end if;
+               I.Compare_Bits
+                 (U, P.Target (Work), Landin.Optimization.Objective'Val
+                    (if Profile = 6 then 2 else Profile mod 3),
+                  Profile in 3 .. 5);
+               Origins;
+            end;
+         elsif Header <= 65_482 then
             Homes;
          elsif Header <= 65_488 then
             Inline_Calls ((65_488 - Header) / 2);
@@ -1002,7 +1016,7 @@ procedure Reference is
                   Number (Natural (U.Generic_Template_Of (Id)));
                end if;
                Site (U.Origin_Of (Id));
-               if Header in 65_471 .. 65_512 then
+               if Header in 65_457 .. 65_512 then
                   Number (9);
                   for K in 1 .. U.Parameter_Count (Id) loop
                      Number (Natural (U.Nth_Parameter (Id, K)));
@@ -1097,7 +1111,7 @@ procedure Reference is
                      if U.Is_Vector_Slot (Id, S) then
                         Number (1);
                      end if;
-                     if Header in 65_471 .. 65_512 then
+                     if Header in 65_457 .. 65_512 then
                         Number (Natural (U.First_Piece (Id, S)));
                      end if;
                      Site (U.Origin_Of (Id, S));
@@ -1680,7 +1694,7 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
-      if Header in 65_471 .. 65_520 and then not P.Failed (Work) then
+      if Header in 65_457 .. 65_520 and then not P.Failed (Work) then
          Lowered_Code;
          return;
       end if;
@@ -2174,8 +2188,8 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_471 .. 65_524 then
-      Project ((if Header in 65_472 .. 65_524 and then Header mod 2 = 0
+   if Header in 65_457 .. 65_524 then
+      Project ((if Header in 65_458 .. 65_524 and then Header mod 2 = 0
                 then Landin.Targets.Linux_X86_64
                 else Landin.Targets.RV32), True);
       return;

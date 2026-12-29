@@ -1,0 +1,238 @@
+--  D2447 and D2448. Values are one-based within the routine. Inserted
+--  definitions have ids beyond the original run and cannot match again.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+bit_and: usize = 48
+bit_xor: usize = 49
+bit_or: usize = 50
+bit_rotate: usize = 51
+
+bit_kept: (b: bit_body, id: usize) -> (yes: bool) =
+    yes = id <> 0 and id <= b.r.values and b.work.keep[b.r.value_base + id - 1] <> 0
+end bit_kept
+
+bit_binary: (b: bit_body, id: usize, op: usize) -> (yes: bool) =
+    yes = false
+    return when not bit_kept(b, id)
+    v: lowering.instruction = bit_code(b, id)
+    yes = v.op == op and v.count == 2 and v.kind >= 6 and v.kind <= 17 and v.kind <> 10 and v.kind <> 15 and v.shape == 0 and v.assembly_count == 0
+end bit_binary
+
+bit_same: (b: bit_body, x: usize, y: usize) -> (yes: bool) =
+    yes = true
+    return when x == y
+    yes = false
+    return when not bit_kept(b, x) or not bit_kept(b, y)
+    a: lowering.instruction = bit_code(b, x)
+    z: lowering.instruction = bit_code(b, y)
+    return when a.op <> lowering.load or z.op <> lowering.load or a.payload <> z.payload or a.inside <> z.inside
+    return when a.kind <> z.kind or a.lanes <> 0 or z.lanes <> 0 or a.shape <> 0 or z.shape <> 0
+    slot: lowering.slot = b.t.slots[b.r.slot_base + usize(a.payload) - 1]
+    return when slot.signature <> 0 or slot.address <> 0 or slot.sealed <> 0
+    mut i: usize = x
+    mut stop: usize = y
+    if y < x then
+        i = y
+        stop = x
+    end if
+    inc i
+    while i < stop do
+        if bit_kept(b, i) then
+            v: lowering.instruction = bit_code(b, i)
+            --  Writes, calls, control and adjacency are barriers.
+            return when (effects(v.op) & 54) <> 0 or v.assembly_count <> 0
+        end if
+        inc i
+    end while
+    yes = true
+end bit_same
+
+bit_use: (b: bit_body, id: usize, add: bool) -> none =
+    return when id > b.r.values
+    if add then
+        b.work.uses[id - 1] = b.work.uses[id - 1] + 1
+    else
+        b.work.uses[id - 1] = b.work.uses[id - 1] - 1
+    end if
+end bit_use
+
+bit_drop: (b: bit_body, id: usize) -> none =
+    b.work.keep[b.r.value_base + id - 1] = 0
+    mut i: usize = 0
+    while i < bit_code(b, id).count do
+        bit_use(b, bit_arg(b, id, i), false)
+        inc i
+    end while
+end bit_drop
+
+bit_set: (b: bit_body, id: usize, op: usize, x: usize, y: usize) -> none =
+    at: usize = b.r.value_base + id - 1
+    start: usize = b.t.values[at].start
+    bit_use(b, bit_arg(b, id, 0), false)
+    bit_use(b, bit_arg(b, id, 1), false)
+    b.t.values[at].op = op
+    b.t.operands[start] = x
+    b.t.operands[start + 1] = y
+    bit_use(b, x, true)
+    bit_use(b, y, true)
+end bit_set
+
+--  First try distribution in operand order. Only XOR also admits a
+--  complemented common operand, in either order of the two products.
+bit_factor: (b: bit_body, id: usize, p: usize, q: usize, choice: bool, next: usize) -> (yes: bool) ! syntax.no_room =
+    yes = false
+    mut outer: usize = 0
+    while outer < 2 do
+        mut inner: usize = 0
+        while inner < 2 do
+            mut i: usize = outer
+            mut j: usize = inner
+            if choice then
+                i = inner
+                j = outer
+            end if
+            x: usize = bit_arg(b, p, i)
+            n: usize = bit_arg(b, q, j)
+            mut copy: usize = n
+            if choice then
+                copy = 0
+                if bit_kept(b, n) and b.work.uses[n - 1] == 1 then
+                    neg: lowering.instruction = bit_code(b, n)
+                    if neg.op == 34 and neg.count == 1 and neg.kind == bit_code(b, q).kind and neg.shape == 0 and neg.assembly_count == 0 then
+                        copy = bit_arg(b, n, 0)
+                    end if
+                end if
+            end if
+            if copy <> 0 and bit_same(b, x, copy) then
+                y: usize = bit_arg(b, p, 1 - i)
+                z: usize = bit_arg(b, q, 1 - j)
+                mut early: usize = p
+                mut late: usize = q
+                mut common: usize = copy
+                mut freed: usize = x
+                if q < p then
+                    early = q
+                    late = p
+                    common = x
+                    freed = copy
+                end if
+                bit_drop(b, early)
+                bit_set(b, late, bit_code(b, id).op, y, z)
+                if choice then
+                    fail syntax.no_room when next >= lenof b.work.insertions
+                    bit_drop(b, n)
+                    mut made: lowering.instruction = bit_code(b, id)
+                    made.op = bit_and
+                    entry: addition = (before: b.r.value_base + id, code: made, left: x, right: late)
+                    b.work.insertions[next] = entry
+                    bit_use(b, x, true)
+                    bit_use(b, late, true)
+                    bit_set(b, id, bit_xor, b.r.values + (next - b.first) + 1, z)
+                    freed = copy
+                else
+                    bit_set(b, id, bit_and, common, late)
+                end if
+                if bit_kept(b, freed) and b.work.uses[freed - 1] == 0 and bit_code(b, freed).op == lowering.load then
+                    bit_drop(b, freed)
+                end if
+                yes = true
+                return
+            end if
+            inc inner
+        end while
+        inc outer
+    end while
+end bit_factor
+
+--  Rotate the earlier input by the difference, then rotate the result.
+--  A shared count may be dropped from one use but never changed in place.
+bit_turn: (b: bit_body, id: usize, early: usize, late: usize, bits: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = bit_code(b, id)
+    return when bit_code(b, early).kind <> v.kind or bit_code(b, late).kind <> v.kind
+    mut width: usize = bits
+    if v.kind >= 6 and v.kind <= 9 then
+        width = usize(8) << (v.kind - 6)
+    end if
+    a: usize = bit_arg(b, early, 1)
+    z: usize = bit_arg(b, late, 1)
+    return when not bit_kept(b, a) or not bit_kept(b, z)
+    m: lowering.instruction = bit_code(b, a)
+    n: lowering.instruction = bit_code(b, z)
+    return when m.op <> lowering.number or n.op <> lowering.number or m.extra <> 0 or n.extra <> 0
+    return when m.payload == 0 or m.payload >= u128(width) or n.payload == 0 or n.payload >= u128(width)
+    right: usize = bit_arg(b, late, 0)
+    if m.payload == n.payload then
+        left: usize = bit_arg(b, early, 0)
+        bit_drop(b, early)
+        bit_set(b, late, v.op, left, right)
+        if b.work.uses[a - 1] == 0 then
+            bit_drop(b, a)
+        end if
+    else
+        return when b.work.uses[a - 1] <> 1
+        b.t.values[b.r.value_base + a - 1].payload = (u128(width) + m.payload - n.payload) % u128(width)
+        bit_set(b, late, v.op, early, right)
+    end if
+    bit_set(b, id, bit_rotate, late, z)
+    yes = true
+end bit_turn
+
+bit_identity: (b: bit_body, id: usize, next: usize, bits: usize) -> (edit: usize) ! syntax.no_room =
+    edit = 0
+    op: usize = bit_code(b, id).op
+    return when op < bit_and or op > bit_or or not bit_binary(b, id, op)
+    p: usize = bit_arg(b, id, 0)
+    q: usize = bit_arg(b, id, 1)
+    return when not bit_kept(b, p) or not bit_kept(b, q) or b.work.uses[p - 1] <> 1 or b.work.uses[q - 1] <> 1
+    if op <> bit_and and bit_binary(b, p, bit_and) and bit_binary(b, q, bit_and) then
+        distributed: bool = try bit_factor(b, id, p, q, false, next)
+        if distributed then
+            edit = 1
+        elsif op == bit_xor then
+            mut chose: bool = try bit_factor(b, id, p, q, true, next)
+            if not chose then
+                chose = try bit_factor(b, id, q, p, true, next)
+            end if
+            if chose then
+                edit = 2
+            end if
+        end if
+    elsif bit_binary(b, p, bit_rotate) and bit_binary(b, q, bit_rotate) then
+        if (p < q and bit_turn(b, id, p, q, bits)) or (q < p and bit_turn(b, id, q, p, bits)) then
+            edit = 1
+        end if
+    end if
+end bit_identity
+
+public identities: (w: checking.table, t: lowering.table, objective: usize, work: bit_work) -> none ! syntax.no_room | invalid_rewrite =
+    return when objective == 0
+    mut next: usize = 0
+    mut changed: bool = false
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        b: bit_body = (t: t, r: r, work: work, first: next)
+        try bit_count(b, false)
+        if r.datum == 0 and r.foreign == 0 then
+            mut id: usize = 1
+            while id <= r.values do
+                edit: usize = try bit_identity(b, id, next, w.target.bits)
+                if edit <> 0 then
+                    changed = true
+                    if edit == 2 then
+                        inc next
+                    end if
+                end if
+                inc id
+            end while
+        end if
+        inc i
+    end while
+    if changed then
+        total: usize = t.used[3]
+        try rewrite(t, work.keep[0..<total], work.insertions[0..<next], work.nodes, work.ids)
+    end if
+end identities
