@@ -513,8 +513,8 @@ that runs zero times need never touch the record. The comparison
 checks two exits, separate first visits, a possible trap, an unknown
 write, a second record, a call and a write before the first read.
 For a byte-packed C record, the cache would lose the field address
-that tells the backend the access may be unaligned. Both reads and
-writes keep their indirect accesses.
+that tells the backend the access may be unaligned. The `packed-read`
+and `packed-write` cases check that the indirect accesses survive.
 
 The probe uses the inlining reader's 96 MiB stack allowance. The passes
 alternate between two units with separate slot, instruction, operand,
