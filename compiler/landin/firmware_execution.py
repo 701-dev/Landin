@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from compare_images import Image
 from firmware import execute
 from run import Run
+from setup import installed_tools, inventory, supported_host
 
 PEER = """extern unsigned callback(unsigned);
 unsigned peer(unsigned a, unsigned b, unsigned c, unsigned d, unsigned e,
@@ -71,6 +72,22 @@ def emit(output, probes, data, name):
     return traces[0]
 
 
+def check_frames(key, header, ada, rv):
+    report = json.loads((ada / "stack.json").read_text())
+    expected = {r["item"]: (r["frame_bytes"], r["stack_bytes"], report["margin_bytes"])
+                for r in report["routines"]}
+    selected = {}
+    for line in header.splitlines():
+        if line.startswith(b" 84 "):
+            row = list(map(int, line.split()))
+            if rv:
+                selected[row[1]] = row[6], row[8] * 65536 + row[9], row[-1]
+            else:
+                selected[row[1]] = row[2] * 65536 + row[3], row[4] * 65536 + row[5], row[6]
+    if selected != expected or not selected:
+        raise ValueError(f"{key} frame, stack and margin {selected} != {expected}")
+
+
 def compare(output, refine, selectors, writers, rv, profile, level, objective, debug, ram):
     path = ROOT / "platform" / ("riscv" if rv else "cortex_m") / "reference"
     source = application(rv)
@@ -110,6 +127,8 @@ def compare(output, refine, selectors, writers, rv, profile, level, objective, d
     header, _, asm = trace.partition(b"\n\n")
     if not header.startswith(b" 0\n 27\n") or not asm:
         raise ValueError(f"{key} missing verified unit or assembly")
+    if debug:
+        check_frames(key, header, ada, rv)
     handlers = {7 if rv else 11: ("irq", False, "", False)}
     facts = request(description(path), ram, handlers, [], debug, archives=True)
     result = emit(work, writers, facts, "writer")
@@ -158,7 +177,9 @@ def session(directory, tools, rv):
                  "frame('irq', 'main.ldn', 7)", "assert v('counted') == 46",
                  "assert v('$sp') % 8 == 0"]
     if rv:
-        commands += ["assert v('$mcause') == 0x80000007", "end"]
+        commands += ["assert v('$mcause') == 0x80000007",
+                     "chain(['irq', '_landin_firmware_interrupt', 'start', '_landin_firmware_reset'])",
+                     "end"]
     else:
         commands += ["assert v('$xpsr') & 511 == 11",
                      "assert v('$lr') == 0xfffffff9", "end"]
@@ -175,3 +196,47 @@ def session(directory, tools, rv):
     execute(Run(directory, tools), elf, commands, "FIRMWARE_EXECUTION_PASS",
             machine="sifive_e" if rv else "microbit", rv32=rv)
     print(directory.name, "GDB passed", flush=True)
+
+
+def matrix(output, refine, selectors, writers, tools):
+    levels = (("armv6-m", "armv7-m", "armv7e-m", "armv7e-m+fpv5-d16", "armv8-m.main"),
+              ("rv32imc", "rv32imac", "rv32imac_zbb_zbkb"))
+    for rv, names in enumerate(levels):
+        for profile, level in enumerate(names):
+            for objective in range(3):
+                for ram in (False, True):
+                    plain, lines = [compare(output, refine, selectors, writers, rv, profile,
+                                            level, objective, debug, ram)
+                                    for debug in (False, True)]
+                    if not Image(plain / "core.elf").same_load(Image(lines / "core.elf")):
+                        raise ValueError(f"{lines.name} debug changed loaded bytes or layout")
+                    if not ram and level in ("armv6-m", "rv32imac"):
+                        session(lines, tools, rv)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("refine", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--tools", type=Path, required=True)
+    args = parser.parse_args()
+    output, refine = args.output.resolve(), args.refine.resolve()
+    supported_host(output)
+    tools = installed_tools(args.tools)
+    before = inventory(tools)
+    output.mkdir()
+    (output / "tools.json").write_text(json.dumps(before, indent=2))
+    writers = readers(refine, output, "compiler/landin/firmware_probe")
+    root = output / "selectors"
+    root.mkdir()
+    programs = readers(refine, root, "compiler/landin/compare")
+    with probe_stack(programs, root, 512) as probes:
+        matrix(output, refine, probes, writers, tools)
+    if inventory(tools) != before:
+        raise ValueError("embedded tool drift")
+    subprocess.run([sys.executable, ROOT / "scripts/compare_images.py", output / "ada",
+                    output / "landin"], check=True)
+
+
+if __name__ == "__main__":
+    main()
