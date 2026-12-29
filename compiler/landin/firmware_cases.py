@@ -354,12 +354,20 @@ def compare(output, refine, programs, key, path, ram, *, debug=False, extra="",
     if refusal:
         print(key, "refused", refusal, flush=True)
         return
-    for artifact in ("core.elf.s", "core.elf.o", "core.elf", "core.elf.map", "symbols", "stack.json",
-                     "core.elf.bin", "core.elf.ld"):
-        if artifact == "core.elf.ld" and custom is not None:
-            continue
-        if artifact == "core.elf.bin" and (p["boot"] != 3 or ram):
-            continue
+    extra = []
+    if custom is None:
+        extra.append("core.elf.ld")
+    if p["boot"] == 3 and not ram:
+        extra.append("core.elf.bin")
+    check_link(key, ada, landin, run.stdout.split(b"\0", 1)[0], debug, extra)
+
+
+def check_link(key, ada, landin, limits, debug, extra):
+    """Check the linked products and the writer's independent capacity figures."""
+    files = ["core.elf.s", "core.elf.o", "core.elf", "core.elf.map", "symbols", "stack.json"]
+    if debug:
+        files.append("core.elf.sources.json")
+    for artifact in files + extra:
         same(key + "/" + artifact, (ada / artifact).read_bytes(), (landin / artifact).read_bytes())
     report = json.loads((ada / "build.json").read_text())["firmware"]
     if report != json.loads((landin / "build.json").read_text())["firmware"]:
@@ -369,7 +377,7 @@ def compare(output, refine, programs, key, path, ram, *, debug=False, extra="",
     expected = [report[k] for k in ("code_limit", "static_ram_limit", "ram_layout_limit")]
     expected += [symbols["_landin_firmware_stack_top"], symbols["_landin_firmware_stack_bottom"],
                  report["vector_address"]]
-    actual = list(map(int, run.stdout.split(b"\0", 1)[0].split()))
+    actual = list(map(int, limits.split()))
     if actual != expected:
         raise ValueError(f"{key} limits {actual} != {expected}")
     print(key, "code", report["code_used"], "static", report["static_ram_used"], "limits", actual, flush=True)

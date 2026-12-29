@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from compare import frame, host, probe_stack, run
-from firmware_cases import LANES, ROOT, build, description, gcc_tool, readers, request, same, string
+from firmware_cases import LANES, ROOT, build, check_link, description, gcc_tool, readers, request, same, string
 
 sys.path.insert(0, str(ROOT / "environments/cortex-m"))
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -92,7 +92,7 @@ def compile_peer(directory, args, rv):
     subprocess.run([gcc_tool(args, "gcc"), *flags, "-ffreestanding", "-O1", "-g",
                     "-fno-omit-frame-pointer", "-c", "peer.c", "-o", "peer.o"],
                    cwd=directory, check=True)
-    subprocess.run([gcc_tool(args, "ar"), "rcs", "libpeer.a", "peer.o"],
+    subprocess.run([gcc_tool(args, "ar"), "rcsD", "libpeer.a", "peer.o"],
                    cwd=directory, check=True)
 
 
@@ -176,23 +176,10 @@ def compare(output, refine, selectors, writers, rv, profile, level, objective, d
     build(work, refine, args, source, gcc, True, None, "")
     landin.parent.mkdir(exist_ok=True)
     work.rename(landin)
-    for artifact in ("assembled.s", "linked.ld"):
-        if not (landin / artifact).exists():
-            raise ValueError(f"{key} did not reach {artifact}")
-    for name in ("core.elf.s", "core.elf.o", "core.elf", "core.elf.map",
-                 "core.elf.ld", "symbols", "stack.json"):
-        same(key + "/" + name, (ada / name).read_bytes(), (landin / name).read_bytes())
-    report = json.loads((ada / "build.json").read_text())["firmware"]
-    if report != json.loads((landin / "build.json").read_text())["firmware"]:
-        raise ValueError(key + " firmware report differs")
-    symbols = {row.split()[-1]: int(row.split()[1], 16)
-               for row in (ada / "symbols").read_text().splitlines() if "_landin_firmware_stack_" in row}
-    expected = [report[k] for k in ("code_limit", "static_ram_limit", "ram_layout_limit")]
-    expected += [symbols["_landin_firmware_stack_top"], symbols["_landin_firmware_stack_bottom"],
-                 report["vector_address"]]
-    if list(map(int, limits.split())) != expected:
-        raise ValueError(key + " limits differ")
-    print(key, "code", report["code_used"], "static", report["static_ram_used"], flush=True)
+    same(key + "/assembler input", (landin / "assembled.s").read_bytes(),
+         (landin / "core.elf.s").read_bytes())
+    same(key + "/linker input", (landin / "linked.ld").read_bytes(), script)
+    check_link(key, ada, landin, limits, debug, ["core.elf.ld", "peer.o", "libpeer.a"])
     return landin
 
 
