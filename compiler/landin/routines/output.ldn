@@ -15,6 +15,7 @@ public context: type = struct
     regs: []x86.register_state
     item: usize
     level: usize
+    checks: bool
     args: []mut abi.location
     traps: hosted.output
     state: []mut usize

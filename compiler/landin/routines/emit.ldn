@@ -2,6 +2,7 @@ import compiler/landin/abi
 import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
+import compiler/landin/modules
 import compiler/landin/syntax
 import compiler/landin/x86
 
@@ -81,14 +82,16 @@ end instruction
 
 --  Entry and exit both use the same laid-out frame. The reference
 --  profile gives every scalar definition a distinct home.
-public emit: (h: hosted.context, plan: frames.context, frame: frames.frame, regs: []x86.register_state, args: []mut abi.location, item: usize, level: usize) -> none ! syntax.no_room =
-    mut state: [3]usize = zeroed
+public emit: (h: hosted.context, plan: frames.context, frame: frames.frame, regs: []x86.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool) -> none ! syntax.no_room =
+    name: []u8 = hosted.name(h, item)
+    --  Linux startup runs before the thread pointer is installed.
+    early: bool = modules.same(hosted.word(h, h.w.target.system), "linux") and lenof name >= 13 and modules.same(name[0..<13], "_landin_start")
+    mut state: [4]usize = zeroed
     mut bytes: [1048576]u8 = zeroed
-    traps: hosted.output = (bytes: bytes[0..<1048576], used: state[2..<3])
-    c: context = (h: h, plan: plan, frame: frame, regs: regs, args: args, item: item, level: level, traps: traps, state: state[0..<2])
+    traps: hosted.output = (bytes: bytes[0..<1048576], used: state[3..<4])
+    c: context = (h: h, plan: plan, frame: frame, regs: regs, args: args, item: item, level: level, checks: prepares_stack and not early, traps: traps, state: state[0..<3])
     h.names.scratch.used[0] = 0
     return when try shared_body(c)
-    name: []u8 = sym(c, item)
     if h.coff then
         try ins(c, try join(c, ".section .text$landin_routine_", try num(c, item), ",\"xr\""))
     else
@@ -112,6 +115,9 @@ public emit: (h: hosted.context, plan: frames.context, frame: frames.frame, regs
     if h.coff then
         try ins(c, ".seh_setframe %rbp, 0")
         try ins(c, ".seh_endprologue")
+    end if
+    if c.checks and (frame.size > 64 or calls_out(c)) then
+        try check_limit(c, frame.size)
     end if
     try reserve_area(c, frame.size, "frame", false)
     try windows(c, false)
@@ -151,8 +157,13 @@ public emit: (h: hosted.context, plan: frames.context, frame: frames.frame, regs
         try raw(c, try cat(c, try label(c, 1), "_epilogue:"))
         try epilogue(c)
     end if
-    count: usize = state[2]
+    count: usize = state[3]
     try hosted.append(h.o, bytes[0..<count])
+    if state[2] <> 0 then
+        try raw(c, try cat(c, try label(c, 1), "_stack_limit:"))
+        try ins(c, "movq %rbp, %rsp")
+        try ins(c, "ud2")
+    end if
     if h.coff then
         try ins(c, ".seh_endproc")
     else

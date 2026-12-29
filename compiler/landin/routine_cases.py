@@ -38,6 +38,9 @@ end main
         yield level, "ops-callback", sources["ops-callback"], 42
         yield level, "ops-sqrt", sources["ops-sqrt"], 42
     level = LEVELS[2]
+    for name, status in (("stack-switch-round-trip", 0), ("stack-switch-frames", 42),
+                         ("stack-prepare-too-small-traps", -signal.SIGILL)):
+        yield level, name, (FIXTURES / "runtime" / name / "main.ldn").read_text(), status
     for name in PEERS:
         yield level, name, (FIXTURES / "abi" / name / "program.ldn").read_text(), 42
     for name in ("ops-switch", "targets-atomic", "packed-fields", "lift-fma-vector",
