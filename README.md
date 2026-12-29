@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.313 — Vector slots and scalar replacement.**
+**Next roadmap item: R37.314 — Simplification and proofs (planned).**
 
 ## Questions, bugs and ideas
 

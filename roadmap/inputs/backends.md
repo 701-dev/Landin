@@ -3,7 +3,8 @@
 Ada still builds every shipped command. The separate Landin reader
 computes control flow, slot intervals and dominance. It can run
 block layout, distinct scalar transport, specialization and inlining
-separately.
+separately. It also runs vector slot rewriting followed by scalar
+replacement, with or without inlining first.
 The production optimizer and all emitters are still in Ada.
 
 ## Comparison boundaries
@@ -466,3 +467,68 @@ tree. The Ada reference did not finish seven requests. The Landin
 reader exited with status 2 on 23, rejected three inputs Ada accepted
 and gave a different refusal on one probe. SR-5170 records the
 lowering differences and reader limits outside the comparison.
+
+## Vector slots and scalar replacement
+
+Run the [slot comparison](../../compiler/landin/slot_cases.py) with
+the reference built above and a fresh output directory.
+
+```sh
+python3 compiler/landin/compare.py --slots-only "$refine" "$out/ada/reference" "$out/slots"
+```
+
+[The reader](../../compiler/landin/compare/homes.ldn) starts from verified
+lowering. Tags 65482 through 65471 come in pairs, even for Linux x86-64
+and odd for RV32. In descending order the pairs select `none`, `size`,
+`speed`, speed with the full debugger's `Keep_Locals` setting, the
+indexed-read revisit alone, and speed after inlining. Each pass has its
+output verified before the next pass reads it. Rows 15 and 16 give the
+vector mark and first piece of each slot before and after the requested
+slot passes. The comparison includes parameter homes, source aliases,
+inline origins, lane indices and indirect address slots.
+
+[Vector marks](../../compiler/landin/optimization/vector_slots.ldn)
+spread across copies and back through broadcasts from another array's
+lane. The comparison checks both directions of an indirect copy and
+the individual lane numbers in a four-element literal and its updates.
+A variable index keeps its check. In the addressed literal fixture a
+call or pointer can observe an earlier store, so both sequences keep
+all four updates. RV32 starts and finishes without vector marks.
+
+[Scalar replacement](../../compiler/landin/optimization/scalar_replacement.ldn)
+gives a split local one consecutive scalar slot per part. Its declaration
+still names the old slot. A copied parameter that reads the local in
+place can use the same pieces, while pieces of a copied local carry the
+copy's site. An erased pair's second piece can supply its parent table.
+At size a declared variable keeps its home. At speed a parameter can
+supply just the parts read on a cycle, copied once on entry.
+
+Only hosted speed without `Keep_Locals` promotes a loop's result or
+[caches fields of an inout record](../../compiler/landin/optimization/reference_slots.ldn).
+The result keeps its ABI slot and receives its fields at every leave.
+An inout field is first read on entry to the block that needs it.
+Fields first read in the same block share a flag. If the block writes
+one of them, that flag also guards the store at each exit. A loop
+that runs zero times need never touch the record. The comparison
+checks two exits, separate first visits, a possible trap, an unknown
+write, a second record, a call and a write before the first read.
+
+The probe uses the inlining reader's 96 MiB stack allowance. The passes
+alternate between two units with separate slot, instruction, operand,
+block and item runs and separate cursors. They share unchanged pools
+including paths and assembly operands. Scratch includes four part
+records per slot. Both translations check short scratch, corrupt piece
+and alias metadata and change a verified variable index into 0, 3, 4
+and 100 for the indexed-read revisit. Only the first two become lane
+extractions. These mutations run in the translations alone.
+
+At `719b1cfc1`, both Python translations, the Linux x86-64 binary
+and the Linux arm64 binary under QEMU matched Ada byte for byte
+on 914 requests in 342 groups. The 319 lowering groups ran at speed.
+The other 23 groups ran under all six settings. RV32 gave 437 verified
+units and 20 expected refusals, Linux x86-64 443 and 14. Across both
+targets the passes added 2,387 slots and split 1,155 homes. On Linux
+x86-64 the vector mark spread to 12 slots and the output contained
+52 lane extractions and 42 insertions. The SHA-256 over Ada responses
+in request order was
+`6692cbda5c8f01d7f326be7c5da0c0ae1ea99e570a41f4aace9cbab9e1c4bb30`.

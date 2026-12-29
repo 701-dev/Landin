@@ -5692,7 +5692,7 @@ Production compilation still uses Ada.
 
 ### R37.313 — Vector slots and scalar replacement
 
-Status: active
+Status: complete
 Depends on: R37.312
 
 Port whole vector operations on slots and scalar replacement of small
@@ -5701,6 +5701,13 @@ aggregates, including the debugger's pieces and homes.
 Exit evidence: compare verified IR and decisions on both widths with Ada.
 Vary lane indices, partial, escaping and aliased writes, parameter and
 result slots, optimization and debug settings.
+
+Done: The [slot comparison](roadmap/inputs/backends.md#vector-slots-and-scalar-replacement)
+matched Ada on 880 verified units and 34 refusals across both widths.
+It checks lane numbers, observable stores, guarded inout updates and
+debugger homes after inlining. The verifier now accepts a parent table
+read from the second piece of an `any` pair and rejects a stray piece
+after a gap.
 
 ### R37.314 — Simplification and proofs
 
