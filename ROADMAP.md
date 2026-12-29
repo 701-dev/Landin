@@ -5963,7 +5963,7 @@ onto one hash chain left the symbols and assembly unchanged.
 
 ### R37.324 — Hosted x86-64 routine emission
 
-Status: planned
+Status: active
 Depends on: R37.323
 
 Port x86-64 routine entry, return, calls, instruction selection and
