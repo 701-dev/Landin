@@ -6193,7 +6193,7 @@ assignments inside strings and repeated records with slice fields.
 
 ### R37.336 — RV32 and Cortex-M debugging and execution
 
-Status: planned
+Status: active
 Depends on: R37.335
 
 Complete firmware debug and unwind emission and run both targets
