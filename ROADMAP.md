@@ -5984,7 +5984,7 @@ now handles nested calls with byte literals.
 
 ### R37.325 — Hosted arm64 routine emission
 
-Status: planned
+Status: active
 Depends on: R37.324
 
 Port arm64 routine entry, return, calls, instruction selection and
