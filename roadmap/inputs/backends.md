@@ -841,3 +841,51 @@ rejected 13 undersized scratch arrays, two packed loads with the wrong
 lane type for the address slot and a whole-array transfer with the
 wrong length. The SHA-256 over the Ada responses in request order was
 `683b0e7632c811417d08492659041a6d26a80e478159af1fd91e9de9c463eb9e`.
+
+## Aggregate origins and in-place reads
+
+Build the readers as in [Slot intervals](#slot-intervals), then run
+
+```sh
+python3 compiler/landin/compare.py --aggregates-only "$refine" "$out/ada/reference" "$out/aggregates"
+```
+
+[These probes](../../compiler/landin/aggregate_cases.py) compare the
+verified input and output of the parameter rewrite. Tags 65416 through
+65411 pair x86-64 and RV32 at each objective, starting with optimization
+off. Tag 65410 first inlines at speed on x86-64. One inlined source
+binding moves from a frame slot to the address held in that slot.
+
+On the input, both readers report which address parameters escape, which
+frame slots stay private, the possible sources of each argument and
+whether a write can reach it. A relay with sixteen distinct private
+frame slots can pass any of them to a reader that writes a module variable.
+A seventeenth source widens the set and the reader keeps its copy.
+A cycle without an incoming argument supplies no proof of privacy,
+even if another call to the same reader supplies a private slot.
+
+The [rewrite](../../compiler/landin/optimization/in_place.ldn) forwards
+temporary copies of arguments where intervening operations allow it.
+At speed it recomputes origins on that unit. An address parameter
+introduced by the rewrite still takes a by-value argument. Its new
+anonymous home holds the cleared value if the caller passes zero.
+The comparison includes all the home links, including absent ones.
+It covers parameters and argument forwarding. Ada's separate speed
+optimization for whole copies into local variables remains outside
+this comparison.
+
+The [interpreter](../../compiler/landin/aggregate_execution.py) executes
+the common projection before and after the pass on the pair probes.
+It compares the return value and writes through addresses. The foreign
+call has a model that writes the first field. When the two arguments
+overlap and a write comes first, the callee must read the old field
+value from its copy. A write after the last read allows the callee to
+read through the incoming address even with overlap.
+
+Both compiled readers (Linux x86-64 and arm64 under QEMU) and both
+Python translations matched Ada byte for byte on 201 requests. They
+reported 80 new homes. The interpreter compared 110 pairs of executions,
+including cases where the copy stayed. Each translation rejected nine
+short scratch arrays, a slot arena without space for the homes and four
+malformed home links. The SHA-256 of the concatenated responses was
+`967f2357d50da53dd43d8d7d5dd0573076510e5142df513583efaa02c9a6cf2b`.

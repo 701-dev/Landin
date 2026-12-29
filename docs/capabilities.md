@@ -2472,6 +2472,11 @@ The [vector comparison](../compiler/landin/vector_cases.py) checks when
 a whole loop can run on lanes and when only independent steps can share
 a division instruction. It compares verified IR on x86-64, arm64 and
 RV32 and interprets selected loops to check tails, overlap and traps.
+The [aggregate comparison](../compiler/landin/aggregate_cases.py) follows
+addresses through calls, including recursion, and checks when a callee
+can read a by-value parameter directly from its caller's storage. It
+compares the slots reserved for zero arguments and runs overlapping
+reads and writes in an IR interpreter.
 `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
