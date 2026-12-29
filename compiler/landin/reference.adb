@@ -34,6 +34,8 @@ with Landin.IR.Verifier;
 with Landin.Optimization;
 with Landin.Memory;
 with Landin.Backend;
+with Landin.Backend.C_ABI;
+with Landin.Backend.AAPCS64_ABI;
 with Landin.Targets.Layouts;
 with Landin.Provenance;
 with Landin.Stages.Lowering;
@@ -463,7 +465,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_386 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_379 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    procedure Show_Types
@@ -601,6 +603,133 @@ procedure Reference is
          package I renames Landin.IR;
          U : I.Unit renames P.Code (Work).all;
          Lower : P.Lowering.Instance;
+         procedure Hosted_Plans;
+         procedure Hosted_Plans is
+            package A renames Landin.Backend.AAPCS64_ABI;
+            package X64 renames Landin.Backend.C_ABI;
+            use type I.Signature_Id;
+            use type I.Opcode;
+
+            procedure Show
+              (J, K : Natural; Sig : I.Signature_Id);
+            procedure Show
+              (J, K : Natural; Sig : I.Signature_Id)
+            is
+               Id : constant I.Item_Id := I.Item_Id (J);
+               procedure Start
+                 (Count, GP, FP : Natural; Stack : Landin.Targets.Byte_Count);
+               procedure Start
+                 (Count, GP, FP : Natural; Stack : Landin.Targets.Byte_Count) is
+               begin
+                  Number (1);
+                  Number (J);
+                  Number (K);
+                  Number (Count);
+                  Number (GP);
+                  Number (FP);
+                  Wide (Stack);
+                  Put (ASCII.LF);
+               end Start;
+               procedure X_Part (N : Natural; L : X64.Location);
+               procedure X_Part (N : Natural; L : X64.Location) is
+               begin
+                  Number (2);
+                  Number (N);
+                  Wide (L.Shape.Size);
+                  Number (Natural (L.Shape.Alignment));
+                  Number (Boolean'Pos (L.Shape.Aggregate));
+                  Number (Boolean'Pos (L.Shape.Memory));
+                  Number (Boolean'Pos (L.Indirect));
+                  Number (0);
+                  Number (L.Shape.Count);
+                  Number (Boolean'Pos (L.On_Stack));
+                  Wide (L.Stack_At);
+                  Number (0);
+                  Wide (L.Copy_At);
+                  for C in 1 .. 2 loop
+                     Number (X64.Eightbyte_Class'Pos (L.Shape.Classes (C)));
+                     Number (L.Registers (C));
+                  end loop;
+                  Put (ASCII.LF);
+               end X_Part;
+               procedure A_Part (N : Natural; L : A.Location);
+               procedure A_Part (N : Natural; L : A.Location) is
+               begin
+                  Number (2);
+                  Number (N);
+                  Wide (L.Shape.Size);
+                  Number (Natural (L.Shape.Alignment));
+                  Number (Boolean'Pos (L.Shape.Aggregate));
+                  Number (0);
+                  Number (Boolean'Pos (L.Shape.Indirect));
+                  Wide (L.Shape.Float_Bytes);
+                  Number (L.Shape.Count);
+                  Number (Boolean'Pos (L.On_Stack));
+                  Wide (L.Stack_At);
+                  Number (Boolean'Pos (L.Split));
+                  Number (0);
+                  for C in 1 .. 4 loop
+                     Number (A.Carrier_Class'Pos (L.Shape.Classes (C)));
+                     Number (L.Registers (C));
+                  end loop;
+                  Put (ASCII.LF);
+               end A_Part;
+            begin
+               if Sig = I.No_Signature or else not U.Signature_Uses_C_ABI (Sig)
+               then
+                  return;
+               end if;
+               if Header >= 65_383 then
+                  declare
+                     Plan : constant X64.Plan :=
+                       (if K = 0 then X64.Signature_Plan (U, Sig, Facts)
+                        else X64.Call_Plan (U, Id, I.Value_Id (K), Facts));
+                  begin
+                     Start (Plan.Count, Plan.GP_Used, Plan.SSE_Used,
+                            Plan.Stack_Bytes);
+                     X_Part (0, Plan.Result);
+                     for N in Plan.Arguments'Range loop
+                        X_Part (N, Plan.Arguments (N));
+                     end loop;
+                  end;
+               else
+                  declare
+                     Plan : constant A.Plan :=
+                       (if K = 0 then A.Signature_Plan (U, Sig, Facts)
+                        else A.Call_Plan (U, Id, I.Value_Id (K), Facts));
+                  begin
+                     Start (Plan.Count, Plan.GP_Used, Plan.FP_Used,
+                            Plan.Stack_Bytes);
+                     A_Part (0, Plan.Result);
+                     for N in Plan.Arguments'Range loop
+                        A_Part (N, Plan.Arguments (N));
+                     end loop;
+                  end;
+               end if;
+            end Show;
+         begin
+            I.Verifier.Verify_Pass (U, Facts);
+            for J in 1 .. U.Item_Count loop
+               declare
+                  Id : constant I.Item_Id := I.Item_Id (J);
+               begin
+                  if U.Kind_Of (Id) in I.Routine then
+                     Show (J, 0, U.Signature_Of (Id));
+                  end if;
+                  for K in 1 .. U.Value_Count (Id) loop
+                     declare
+                        V : constant I.Value_Id := I.Value_Id (K);
+                     begin
+                        if U.Op_Of (Id, V) = I.Call then
+                           Show (J, K, U.Signature_Of (U.Callee_Of (Id, V)));
+                        elsif U.Op_Of (Id, V) = I.Indirect_Call then
+                           Show (J, K, U.Call_Signature (Id, V));
+                        end if;
+                     end;
+                  end loop;
+               end;
+            end loop;
+         end Hosted_Plans;
          procedure Specialize;
          procedure Specialize is
             package D renames I.Dominance;
@@ -960,7 +1089,7 @@ procedure Reference is
                      Number (Natural (U.Generic_Template_Of (Id)));
                   end if;
                   Site (U.Origin_Of (Id));
-                  if Header in 65_386 .. 65_512 then
+                  if Header in 65_379 .. 65_512 then
                      Number (9);
                      for K in 1 .. U.Parameter_Count (Id) loop
                         Number (Natural (U.Nth_Parameter (Id, K)));
@@ -1056,7 +1185,7 @@ procedure Reference is
                         if U.Is_Vector_Slot (Id, S) then
                            Number (1);
                         end if;
-                        if Header in 65_386 .. 65_512 then
+                        if Header in 65_379 .. 65_512 then
                            Number (Natural (U.First_Piece (Id, S)));
                         end if;
                         Site (U.Origin_Of (Id, S));
@@ -1393,6 +1522,10 @@ procedure Reference is
          Put (ASCII.LF);
          if P.Failed (Work) then
             Show_Issues (P.Report (Work), False);
+            return;
+         end if;
+         if Header <= 65_385 then
+            Hosted_Plans;
             return;
          end if;
          if Header <= 65_409 then
@@ -1918,7 +2051,7 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
-      if Header in 65_386 .. 65_520 and then not P.Failed (Work) then
+      if Header in 65_379 .. 65_520 and then not P.Failed (Work) then
          Lowered_Code;
          return;
       end if;
@@ -2412,8 +2545,15 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_386 .. 65_524 then
-      Project ((if Header = 65_421 then Landin.Targets.Linux_Arm64
+   if Header in 65_379 .. 65_524 then
+      Project ((if Header = 65_385 then Landin.Targets.Linux_X86_64
+                elsif Header = 65_384 then Landin.Targets.FreeBSD_X86_64
+                elsif Header = 65_383 then Landin.Targets.Windows_X86_64
+                elsif Header = 65_382 then Landin.Targets.Linux_Arm64
+                elsif Header = 65_381 then Landin.Targets.FreeBSD_Arm64
+                elsif Header = 65_380 then Landin.Targets.Darwin_Arm64
+                elsif Header = 65_379 then Landin.Targets.Windows_Arm64
+                elsif Header = 65_421 then Landin.Targets.Linux_Arm64
                 elsif Header = 65_420 then Landin.Targets.RV32
                 elsif Header in 65_417 .. 65_426 or else Header mod 2 = 0
                 then Landin.Targets.Linux_X86_64

@@ -68,9 +68,9 @@ public make: (w: checking.table, t: lowering.table, routine: lowering.item, valu
         end if
         inc i
     end while
-    fixed: usize = count
+    fixed_count: usize = count
     if value <> 0 then
-        fail invalid when site.count < offset + fixed or (not variadic and site.count <> offset + fixed)
+        fail invalid when site.count < offset + fixed_count or (not variadic and site.count <> offset + fixed_count)
         while count + offset < site.count do
             operand: usize = t.operands[site.start + offset + count]
             kind: usize = t.values[routine.value_base + operand - 1].kind
@@ -87,6 +87,6 @@ public make: (w: checking.table, t: lowering.table, routine: lowering.item, valu
             end if
         end while
     end if
-    p = try assign(abi, places[0..<count + 1], fixed, variadic, maximum)
+    p = try assign(abi, places[0..<count + 1], fixed_count, variadic, maximum)
     p.present = true
 end make

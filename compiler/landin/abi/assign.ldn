@@ -43,7 +43,7 @@ end registers
 
 --  The caller supplies freshly classified locations, result first.
 --  A failed assignment discards the entire scratch run.
-assign: (abi: usize, places: []mut location, fixed: usize, variadic: bool, maximum: u64) -> (p: plan) ! stack_limit =
+assign: (abi: usize, places: []mut location, fixed_count: usize, variadic: bool, maximum: u64) -> (p: plan) ! stack_limit =
     p = zeroed
     p.count = lenof places - 1
     mut result: location = places[0]
@@ -106,7 +106,7 @@ assign: (abi: usize, places: []mut location, fixed: usize, variadic: bool, maxim
                 bytes = 8
                 boundary = 8
             end if
-            if abi == apple and i > fixed then
+            if abi == apple and i > fixed_count then
                 loc.on_stack = true
             else
                 round = abi <> apple or (loc.aggregate and not loc.indirect and loc.float_bytes == 0)
@@ -158,3 +158,16 @@ assign: (abi: usize, places: []mut location, fixed: usize, variadic: bool, maxim
         end while
     end if
 end assign
+
+--  Only homogeneous arm64 values use a third or fourth register.
+public register_at: (loc: location, index: usize) -> (reg: usize) =
+    reg = 0
+    return when index == 0 or index > 4
+    if index == 1 then
+        reg = loc.reg1
+    elsif index == 2 then
+        reg = loc.reg2
+    elsif index <= loc.chunks and loc.reg1 <> 0 then
+        reg = loc.reg1 + index - 1
+    end if
+end register_at
