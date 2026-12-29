@@ -840,8 +840,9 @@ valid_pieces: (w: checking.table, t: lowering.table, r: lowering.item, s: loweri
         return when not storage_scalar(part.kind) or part.kind <> piece.kind or piece.address <> 0 or piece.piece_owner <> id
         inc i
     end while
-    if s.piece + count <= r.slots then
-        return when t.slots[r.slot_base + s.piece + count - 1].piece_owner == id
-    end if
+    while i < 4 and s.piece + i <= r.slots do
+        return when t.slots[r.slot_base + s.piece + i - 1].piece_owner == id
+        inc i
+    end while
     ok = true
 end valid_pieces

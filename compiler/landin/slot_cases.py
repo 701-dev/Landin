@@ -272,6 +272,20 @@ def controls(reader, host, frame):
             if valid(w, dest):
                 raise ValueError(f"accepted corrupt piece {change}")
             pool[index] = saved
+        # A fourth piece after a gap must not acquire the inline site
+        # of a two-field home. First check the two spare slots alone.
+        end = r.slot_base + r.slots
+        dest.items[1] = r._replace(slots=r.slots + 2)
+        dest.used[1] += 2
+        spare = dest.slots[end - 1]._replace(inlined=0, piece_owner=0)
+        dest.slots[end] = dest.slots[end + 1] = spare
+        if not valid(w, dest):
+            raise ValueError("invalid spare slots")
+        dest.slots[end + 1] = dest.slots[end - 1]
+        if valid(w, dest):
+            raise ValueError("accepted a discontiguous piece")
+        dest.items[1] = r
+        dest.used[1] -= 2
         tested.append(True)
 
     def exercise(name, profile):
