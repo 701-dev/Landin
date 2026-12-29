@@ -5813,7 +5813,7 @@ Production compilation still uses Ada.
 
 ### R37.312 — Inlining
 
-Status: planned
+Status: complete
 Depends on: R37.311
 
 Port call selection, cloning, argument and result transport and inline
@@ -5821,6 +5821,24 @@ site provenance.
 
 Exit evidence: compare retained and inlined calls, reasons, growth
 limits, verified IR, traps and inline origins against Ada across profiles.
+
+Done: The [inlining comparison](roadmap/inputs/backends.md#inlining)
+matched Ada on 889 verified units and 37 refusals. It checks 6,074
+decisions, growth limits, the trapping addition and 5,575 inline sites.
+Anonymous result bundles stay calls. Copies respect `escaping into`.
+The checker tracks when a recovery binding acquires its type, including
+when a generic call delays error propagation. Lowering uses the same
+order to number specializations. The comparison checks which recovery
+supplies a shared instance's atom set and which caller slots it can read.
+Tests check provider order for `any` arguments in ordinary and generic
+initializers and the choice of evidence table when a conformance goes
+unused. They cover aliases and generic calls with and without atom sets.
+Copied generic slots now use their original instance. Scalar forwarding
+distinguishes sealed failure codes and reloads fresh assembly outputs.
+The comparison reserves space for the expanded cleanup stress case.
+SR-5170 records earlier lowering differences and the Ada compiler
+failure on a recovery in a traversal bound (merged SR-5171).
+Production compilation still uses Ada.
 
 ### R37.313 — Vector slots and scalar replacement
 

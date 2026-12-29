@@ -1,0 +1,376 @@
+--  Error propagation decides when an arm can be checked. Generic
+--  discovery decides which of several equal sets supplies storage.
+--  Walk the resolved calls so a concrete arm inside a deferred one
+--  is visible even before the outer binding has a type.
+import compiler/landin/syntax
+
+instance_atoms: (w: table, env: instance) -> (base: usize) ! syntax.no_room =
+    base = env.actuals
+    mut i: usize = 0
+    while i < env.arity do
+        mut c: cell = w.cells[env.actuals + i]
+        mut r: row = w.rows[c.id]
+        if r.kind == atoms and r.bits == 0 then
+            if base == env.actuals then
+                base = try reserve(w, env.arity)
+                mut n: usize = 0
+                while n < env.arity do
+                    w.cells[base + n] = w.cells[env.actuals + n]
+                    inc n
+                end while
+            end if
+            --  A persistent descriptor has no syntax children. Keep
+            --  written unions in the same list form as recovered sets.
+            if r.owner == 0 and r.fields == 0 and r.members <> 0 then
+                r.fields = try reserve(w, r.members)
+                mut n: usize = 0
+                while n < r.members do
+                    mut part: cell = zeroed
+                    part.id = atom_at(w, c.id, n + 1)
+                    if n + 1 < r.members then
+                        part.target = r.fields + n + 1
+                    end if
+                    w.cells[r.fields + n] = part
+                    inc n
+                end while
+            end if
+            r.atom_source = c.id
+            c.id = try persist(w, r)
+            w.cells[base + i] = c
+        end if
+        inc i
+    end while
+end instance_atoms
+
+--  A result may itself supply another instance's actual. Each step
+--  follows one formal back to the deduction that introduced it.
+public atom_origin: (w: table, id: usize) -> (source: usize) =
+    source = id
+    mut steps: usize = 0
+    while w.rows[source].atom_source <> 0 and steps < w.count[jobs] do
+        source = w.rows[source].atom_source
+        inc steps
+    end while
+end atom_origin
+
+--  A binding can wait for a generic target as well as for the
+--  target's effect graph. A recovery is separate from the successful
+--  arguments, so an independent call inside it may still be ready.
+waits_for_error: (w: table, job: usize, key: usize, initial: bool) -> (waits: bool) =
+    waits = false
+    mut i: usize = w.work[job].first_call
+    while i <> 0 do
+        s: selection = w.selections[i]
+        local: usize = w.store.items[s.site - 1].recovery
+        target: instance = w.work[s.target]
+        if local <> 0 and (initial or (s.deduction <> 0 and s.resolved == 0) or (target.inferred <> 0 and target.settled == 0)) then
+            arm: usize = w.store.trees[w.rows[s.site].source - 1].start + local
+            waits = depends_on_error(w, key, arm)
+            return when waits
+        end if
+        i = s.next_call
+    end while
+end waits_for_error
+
+--  An unresolved propagating call keeps its caller's inferred set
+--  open. Close over those edges before publishing any set this round.
+settle_errors: (w: table) -> (progress: bool) =
+    progress = false
+    mut i: usize = 1
+    while i <= w.count[jobs] do
+        mut task: instance = w.work[i]
+        task.blocked = 0
+        if task.arity <> 0 and task.discovery == 0 then
+            task.blocked = 1
+        end if
+        w.work[i] = task
+        inc i
+    end while
+    mut changed: bool = true
+    while changed do
+        changed = false
+        i = 1
+        while i <= w.count[calls] do
+            s: selection = w.selections[i]
+            if s.propagate <> 0 and w.work[s.caller].blocked == 0 then
+                target: instance = w.work[s.target]
+                if (s.deduction <> 0 and s.resolved == 0) or (target.inferred <> 0 and target.blocked <> 0) then
+                    mut task: instance = w.work[s.caller]
+                    task.blocked = 1
+                    w.work[s.caller] = task
+                    changed = true
+                end if
+            end if
+            inc i
+        end while
+    end while
+    i = 1
+    while i <= w.count[jobs] do
+        mut task: instance = w.work[i]
+        if task.blocked == 0 and task.inferred <> 0 and task.settled == 0 then
+            task.settled = 1
+            w.work[i] = task
+            progress = true
+        end if
+        inc i
+    end while
+end settle_errors
+
+--  A constraint needs its evidence before the constrained instance
+--  exists. A forwarded entry keeps its ordinal in the parent table.
+discover_providers: (w: table, source: usize, prior: usize) -> (last: usize) =
+    last = prior
+    mut c: conformance = w.evidence[source]
+    return when c.origin <> 0 or c.discovery <> 0
+    --  Ordinary conformances already have a declaration order. A
+    --  family gets its concrete table when first requested, even if
+    --  the checking queue finished another recovery first.
+    if c.site <> 0 and formals(w, c.site, 3) <> 0 then
+        w.count[discovered_tables] = w.count[discovered_tables] + 1
+        c.discovery = w.count[discovered_tables]
+        w.evidence[source] = c
+    end if
+    mut j: usize = 0
+    while j < c.entries do
+        mut entry: cell = w.cells[c.providers + j]
+        while entry.site <> 0 do
+            entry = w.cells[w.evidence[entry.formal].providers + j]
+        end while
+        if entry.target <> 0 then
+            last = discover_instance(w, entry.target, 0, last)
+        end if
+        inc j
+    end while
+end discover_providers
+
+discover_instance: (w: table, job: usize, deduction: usize, prior: usize) -> (last: usize) =
+    last = prior
+    mut task: instance = w.work[job]
+    return when task.discovery <> 0 or task.arity == 0
+    --  Mark before following constraints back through the same instance.
+    task.discovery = w.count[jobs] + 1
+    w.work[job] = task
+    mut n: usize = 0
+    while n < task.hidden do
+        last = discover_providers(w, w.cells[task.evidence + n].id, last)
+        inc n
+    end while
+    inc last
+    task.discovery = last
+    w.work[job] = task
+    n = 0
+    while deduction <> 0 and n < task.arity do
+        id: usize = w.cells[task.actuals + n].id
+        if w.rows[id].atom_source <> 0 then
+            mut r: row = w.rows[id]
+            r.atom_source = w.cells[deduction + n].id
+            w.rows[id] = r
+        end if
+        inc n
+    end while
+    last = discover_calls(w, job, child(w, task.routine, 3), search_calls, last)
+end discover_instance
+
+--  Deduction needs only the successful type of an argument. Inferring
+--  an ordinary local checks its whole successful initializer, including
+--  contextual arguments. The final statement walk also visits recoveries.
+search_calls: usize = 0
+deduce_actual: usize = 1
+infer_local: usize = 2
+check_context: usize = 3
+
+discover_construction: (w: table, job: usize, value: usize, prior: usize) -> (last: usize) =
+    last = prior
+    mut n: usize = 1
+    while n <= w.count[calls] do
+        edge: selection = w.selections[n]
+        if edge.caller == job and edge.site == value and edge.evidence <> 0 then
+            last = discover_providers(w, edge.evidence, last)
+            return
+        end if
+        inc n
+    end while
+end discover_construction
+
+--  An alias chain may reach the same local through both operands.
+--  Remember the visit in the instance's saved view, never in a
+--  different specialization of the same declaration.
+discover_local: (w: table, job: usize, decl: usize, prior: usize) -> (last: usize) =
+    last = prior
+    mut key: usize = decl
+    task: instance = w.work[job]
+    if task.saved <> 0 and decl >= task.first and decl <= task.routine then
+        key = task.saved + decl - task.first
+    end if
+    mut r: row = w.rows[key]
+    return when r.initializer_seen <> 0
+    r.initializer_seen = 1
+    w.rows[key] = r
+    last = discover_calls(w, job, child(w, decl, 2), infer_local, last)
+end discover_local
+
+--  Deducing a call may itself need the successful result of another
+--  generic call. Visit those actuals first, without their recoveries.
+--  Enter the selected body before walking the ordinary syntax slots.
+discover_calls: (w: table, job: usize, key: usize, mode: usize, prior: usize) -> (last: usize) =
+    last = prior
+    return when key == 0
+    item: syntax.node = node(w, key)
+    if (mode == deduce_actual or mode == infer_local) and item.kind == syntax.k_name_reference then
+        index: usize = w.meanings[key - 1].bound
+        if index <> 0 then
+            decl: usize = declared(w, index)
+            if decl <> 0 and decl < key and w.declarations[index - 1].traversal == 0 and w.store.items[decl - 1].kind == syntax.k_binding and child(w, decl, 1) == 0 then
+                last = discover_local(w, job, decl, last)
+            end if
+        end if
+        return
+    end if
+    if item.kind == syntax.k_for_statement then
+        return when waits_for_error(w, job, child(w, key, 1), false) or waits_for_error(w, job, child(w, key, 2), false)
+    elsif item.kind == syntax.k_any_construction then
+        return when mode == deduce_actual
+        if mode == infer_local or mode == check_context then
+            last = discover_slots(w, job, key, mode, last)
+            last = discover_construction(w, job, key, last)
+            return
+        end if
+    elsif item.kind == syntax.k_binding and item.slots >= 2 then
+        value: usize = child(w, key, 2)
+        --  A checked construction in a typed binding has an erased
+        --  destination even when the declared type is an alias.
+        if child(w, key, 1) <> 0 and value <> 0 and w.store.items[value - 1].kind == syntax.k_any_construction then
+            return when waits_for_error(w, job, value, false)
+            last = discover_slots(w, job, value, infer_local, last)
+            last = discover_construction(w, job, value, last)
+        end if
+    end if
+    mut i: usize = 1
+    if item.kind == syntax.k_call or item.kind == syntax.k_labeled_application then
+        i = w.work[job].first_call
+        while i <> 0 do
+            mut s: selection = w.selections[i]
+            if s.site == key and s.deduction <> 0 and s.resolved == 0 and not waits_for_error(w, job, key, false) then
+                s.resolved = 1
+                w.selections[i] = s
+                last = discover_slots(w, job, key, deduce_actual, last)
+                last = discover_instance(w, s.target, s.deduction, last)
+                return when mode == deduce_actual
+            end if
+            i = s.next_call
+        end while
+    end if
+    last = discover_slots(w, job, key, mode, last)
+    if (mode == search_calls or mode == check_context) and item.recovery <> 0 then
+        arm: usize = w.store.trees[w.rows[key].source - 1].start + item.recovery
+        last = discover_calls(w, job, arm, mode, last)
+    end if
+end discover_calls
+
+discover_slots: (w: table, job: usize, key: usize, mode: usize, prior: usize) -> (last: usize) =
+    last = prior
+    tail: bool = mode == check_context and w.store.items[key - 1].kind == syntax.k_block
+    mut i: usize = 1
+    if tail then
+        i = 2
+    end if
+    while i <= w.store.items[key - 1].slots do
+        last = discover_calls(w, job, child(w, key, i), mode, last)
+        inc i
+    end while
+    if tail then
+        last = discover_calls(w, job, child(w, key, 1), mode, last)
+    end if
+end discover_slots
+
+--  Ordinary inferred locals demand the type of their initializer
+--  before the first body walk. Recovery arms do not supply that type.
+discover_initializers: (w: table) -> (last: usize) =
+    last = 0
+    mut i: usize = 1
+    while i <= lenof w.declarations do
+        if w.declarations[i - 1].sort == 10 and w.declarations[i - 1].traversal == 0 then
+            key: usize = declared(w, i)
+            item: syntax.node = node(w, key)
+            if item.kind == syntax.k_binding and child(w, key, 1) == 0 then
+                value: usize = child(w, key, 2)
+                mut job: usize = 1
+                while job <= w.count[jobs] do
+                    t: instance = w.work[job]
+                    if t.arity == 0 and t.routine <> 0 and w.rows[t.routine].source == w.rows[key].source then
+                        owner: syntax.node = node(w, t.routine)
+                        if owner.first <= item.first and owner.limit >= item.limit then
+                            if not waits_for_error(w, job, value, true) then
+                                last = discover_local(w, job, key, last)
+                            end if
+                            break
+                        end if
+                    end if
+                    inc job
+                end while
+            end if
+        end if
+        inc i
+    end while
+end discover_initializers
+
+--  Check the instances already discovered before ordinary bodies.
+--  A contextual argument can introduce a new provider in either pass.
+--  An open limit then drains those late instances in discovery order.
+discover_contexts: (w: table, first: usize, limit: usize, prior: usize) -> (last: usize) =
+    last = prior
+    mut position: usize = first
+    while position <= last and (limit == 0 or position <= limit) do
+        mut i: usize = 1
+        while i <= w.count[jobs] and w.work[i].discovery <> position do
+            inc i
+        end while
+        last = discover_calls(w, i, child(w, w.work[i].routine, 3), check_context, last)
+        inc position
+    end while
+end discover_contexts
+
+discover_order: (w: table) -> none =
+    return when w.count[calls] == 0
+    mut first: usize = 1
+    while first <= w.count[jobs] and w.work[first].arity == 0 do
+        inc first
+    end while
+    return when first > w.count[jobs]
+    mut last: usize = discover_initializers(w)
+    while true do
+        prior: usize = last
+        mut job: usize = 1
+        while job <= w.count[jobs] do
+            task: instance = w.work[job]
+            if task.arity == 0 and task.routine <> 0 and w.store.items[task.routine - 1].kind == syntax.k_function_declaration then
+                last = discover_calls(w, job, child(w, task.routine, 3), search_calls, last)
+            end if
+            inc job
+        end while
+        --  Deferred arms of specialized bodies follow instance order.
+        mut position: usize = 1
+        while position <= prior do
+            job = 1
+            while job <= w.count[jobs] and w.work[job].discovery <> position do
+                inc job
+            end while
+            last = discover_calls(w, job, child(w, w.work[job].routine, 3), search_calls, last)
+            inc position
+        end while
+        if not settle_errors(w) then
+            break
+        end if
+    end while
+    frontier: usize = last
+    last = discover_contexts(w, 1, frontier, last)
+    mut i: usize = 1
+    while i <= w.count[jobs] do
+        task: instance = w.work[i]
+        if task.arity == 0 and task.routine <> 0 and w.store.items[task.routine - 1].kind == syntax.k_function_declaration then
+            last = discover_calls(w, i, child(w, task.routine, 3), check_context, last)
+        end if
+        inc i
+    end while
+    last = discover_contexts(w, frontier + 1, 0, last)
+end discover_order

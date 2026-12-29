@@ -1,0 +1,183 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+forwarding_parameter_index: (t: lowering.table, r: lowering.item, slot: usize) -> (position: usize) =
+    position = 1
+    while position <= r.parameters do
+        return when lowering.parameter(t, r, position) == slot
+        inc position
+    end while
+    position = 0
+end forwarding_parameter_index
+
+--  Follow spills only while every store leads to the same parameter.
+forwarding_parameter: (t: lowering.table, r: lowering.item, id: usize, depth: usize) -> (position: usize) =
+    position = 0
+    code: lowering.instruction = t.values[r.value_base + id - 1]
+    return when code.op <> lowering.load
+    --  Addressed slots carry a storage proof that a scalar spill lacks.
+    return when t.slots[r.slot_base + usize(code.payload) - 1].address <> 0
+    position = forwarding_parameter_index(t, r, usize(code.payload))
+    return when position <> 0 or depth == 0
+    mut i: usize = 0
+    while i < r.values do
+        saved: lowering.instruction = t.values[r.value_base + i]
+        if saved.op == lowering.store and saved.payload == code.payload then
+            from_parameter: usize = forwarding_parameter(t, r, t.operands[saved.start], depth - 1)
+            if from_parameter == 0 or (position <> 0 and from_parameter <> position) then
+                position = 0
+                return
+            end if
+            position = from_parameter
+        end if
+        inc i
+    end while
+end forwarding_parameter
+
+--  The result may make the same bounded trip through local slots.
+forwarding_result: (t: lowering.table, r: lowering.item, found: usize, slot: u128, depth: usize) -> (yes: bool) =
+    yes = false
+    mut stores: usize = 0
+    mut i: usize = 0
+    while i < r.values do
+        code: lowering.instruction = t.values[r.value_base + i]
+        if code.op == lowering.store and code.payload == slot then
+            stored: usize = t.operands[code.start]
+            if stored <> found then
+                given: lowering.instruction = t.values[r.value_base + stored - 1]
+                return when depth == 0 or given.op <> lowering.load or given.payload == slot
+                return when not forwarding_result(t, r, found, given.payload, depth - 1)
+            end if
+            inc stores
+        end if
+        inc i
+    end while
+    yes = stores <> 0
+end forwarding_result
+
+--  Direct calls carry the item symbol. Its checker job supplies the
+--  declaration flags that Ada stores in the call's signature.
+forwarding_header: (w: checking.table, r: lowering.item) -> (key: usize) =
+    key = 0
+    return when r.job == 0 or r.job > w.count[checking.jobs]
+    routine: usize = w.work[r.job].routine
+    return when routine == 0
+    if w.store.items[routine - 1].kind == syntax.k_function_declaration then
+        key = routine
+    end if
+end forwarding_header
+
+forwarding_call: (w: checking.table, t: lowering.table, i: usize) -> (found: usize) =
+    found = 0
+    r: lowering.item = t.items[i]
+    return when r.datum <> 0 or r.foreign <> 0 or r.blocks <> 1 or r.sites <> 0
+    return when r.faults <> 0 or forwarding_header(w, r) == 0
+    return when r.kind <> 3 and (r.kind < 6 or r.kind > 20)
+    mut p: usize = 1
+    while p <= r.parameters do
+        s: lowering.slot = t.slots[r.slot_base + lowering.parameter(t, r, p) - 1]
+        return when s.address <> 0 or shaped(s)
+        inc p
+    end while
+    mut candidate: usize = 0
+    mut j: usize = 0
+    while j < r.values do
+        code: lowering.instruction = t.values[r.value_base + j]
+        if code.op == lowering.call then
+            return when candidate <> 0 or code.payload == u128(i + 1) or code.extra <> 0 or code.kind <> r.kind
+            callee: lowering.item = t.items[usize(code.payload) - 1]
+            header: usize = forwarding_header(w, callee)
+            return when header == 0 or callee.faults <> 0 or callee.c_abi <> 0 or callee.diverges <> 0
+            proto: syntax.node = checking.node(w, header)
+            return when proto.machine <> 0 or proto.variadic <> 0
+            candidate = j + 1
+        elsif code.op == lowering.store then
+            return when forwarding_parameter_index(t, r, usize(code.payload)) <> 0
+        else
+            --  Load, number, truth, atom, function or evidence address, leave.
+            return when code.op > lowering.load and code.op <> 60 and code.op <> 62 and code.op <> 78
+        end if
+        inc j
+    end while
+    return when candidate == 0
+    inner: lowering.instruction = t.values[r.value_base + candidate - 1]
+    callee: lowering.item = t.items[usize(inner.payload) - 1]
+    j = 0
+    while j < inner.count do
+        position: usize = forwarding_parameter(t, r, t.operands[inner.start + j], 4)
+        return when position == 0
+        --  Only the caller's corresponding evidence prefix guarantees
+        --  an operand admissible as a direct call's hidden argument.
+        return when j < callee.hidden and position > r.hidden
+        inc j
+    end while
+    last: lowering.instruction = t.values[r.value_base + r.values - 1]
+    return when last.op <> 78
+    if r.kind == 3 then
+        return when last.count <> 0
+    else
+        return when last.count <> 1
+        result: usize = t.operands[last.start]
+        if result <> candidate then
+            given: lowering.instruction = t.values[r.value_base + result - 1]
+            return when given.op <> lowering.load
+            return when not forwarding_result(t, r, candidate, given.payload, 4)
+        end if
+    end if
+    found = candidate
+end forwarding_call
+
+--  Scratch word zero records whether a call changed. The next word
+--  per item holds its forwarding call's local id, or zero. Appended
+--  operands stay live until the inlining rebuild packs every item.
+forward_calls: (w: checking.table, t: lowering.table, s: copy_work) -> none ! syntax.no_room =
+    items: usize = t.used[lowering.entries]
+    fail syntax.no_room when items >= lenof s.scratch
+    s.scratch[0] = 0
+    mut i: usize = 0
+    while i < items do
+        s.scratch[i + 1] = forwarding_call(w, t, i)
+        inc i
+    end while
+    mut again: bool = true
+    mut rounds: usize = 0
+    while again and rounds < 8 do
+        again = false
+        inc rounds
+        i = 0
+        while i < items do
+            r: lowering.item = t.items[i]
+            mut j: usize = 0
+            while r.datum == 0 and j < r.values do
+                at: usize = r.value_base + j
+                mut code: lowering.instruction = t.values[at]
+                if code.op == lowering.call and code.payload <> u128(i + 1) then
+                    target: usize = usize(code.payload)
+                    callee: lowering.item = t.items[target - 1]
+                    selected: usize = s.scratch[target]
+                    if selected <> 0 and code.count == callee.parameters then
+                        inner: lowering.instruction = t.values[callee.value_base + selected - 1]
+                        first: usize = t.used[4]
+                        fail syntax.no_room when inner.count > lenof t.operands - first
+                        mut a: usize = 0
+                        while a < inner.count do
+                            p: usize = forwarding_parameter(t, callee, t.operands[inner.start + a], 4)
+                            t.operands[first + a] = t.operands[code.start + p - 1]
+                            inc a
+                        end while
+                        t.used[4] = first + inner.count
+                        code.start = first
+                        code.count = inner.count
+                        code.payload = inner.payload
+                        t.values[at] = code
+                        again = true
+                        s.scratch[0] = 1
+                    end if
+                end if
+                inc j
+            end while
+            inc i
+        end while
+    end while
+end forward_calls

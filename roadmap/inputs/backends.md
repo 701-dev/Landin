@@ -2,7 +2,8 @@
 
 Ada still builds every shipped command. The separate Landin reader
 computes control flow, slot intervals and dominance. It can run
-block layout, distinct scalar transport and specialization separately.
+block layout, distinct scalar transport, specialization and inlining
+separately.
 The production optimizer and all emitters are still in Ada.
 
 ## Comparison boundaries
@@ -334,3 +335,134 @@ refusals. At each width the comparison covered 25,672 reached blocks,
 changed 91 signatures and left indirect calls in 103 instances per width.
 The SHA-256 over Ada responses in request order was
 `5c152020fba609719ef1a7aa22918c9a20c4465f27ac27e0a1f89ac7127e5b3c`.
+
+## Inlining
+
+Build `refine` and the Ada reference as in [Slot intervals](#slot-intervals), then run
+
+```sh
+python3 compiler/landin/compare.py --inlining-only "$refine" "$out/ada/reference" "$out/inline"
+```
+
+The [comparison](../../compiler/landin/inlining_cases.py) starts each
+request with fresh lowering and verifies the unit before and after the
+pass. Tags 65,488 through 65,483 pair Linux x86-64 and RV32 for each of
+`none`, `size` and `speed`. Every lowering input runs at speed. Forty-eight
+additional groups run all three ways. RV32 keeps every call. On Linux,
+size and speed both redirect calls through simple forwarding routines.
+Only speed copies bodies.
+
+Row 10 gives the caller, callee, decision reason, weight, loop depth,
+enclosing callee and call location. Row 11 records the inline site,
+its parent and the scope at the call. Row 12 describes a source alias,
+including its original alias or parameter, storage path and location.
+Rows 13 and 14 map slots and blocks to sites. Each copied slot names its
+original slot. The verified IR projection follows, including live parameter
+numbers, operands, branch destinations and source spans.
+
+The [planner](../../compiler/landin/optimization/planning.ldn) prefers
+calls deeper in loops, then lighter bodies, then earlier calls. A body
+of weight 64 fits and one of weight 65 stays a call. The budget for each caller
+is the larger of 512 and its starting weight, shared across at most
+three rounds.
+A test with 100 straight-line calls followed by one in a loop copies 44,
+including the last, and keeps 57. Copying an expanded callee imports its
+existing inline sites under the new site.
+
+The [rewrite](../../compiler/landin/optimization/cloning.ldn) preserves
+the callee's frame and redirects reads to the caller's storage when the
+argument stays unchanged. A copied generic slot uses its original type
+bindings. A routine with several named results stays a call because
+the result bundle has no nominal type. An `escaping into` parameter
+can retain an argument, so the copy must respect that escape.
+The comparison starts from fresh lowering. Ada also refuses to copy
+a routine after an in-place parameter transformation has paired an
+address parameter with a local fallback slot (`Home`). The Landin
+reader has no such transformation or field. A scalar piece alone
+does not prevent copying.
+
+A sealed failure status and the ordinary atom bound by a recovery arm
+occupy different slots. Two atom sets can have the same members and
+still need separate storage. The [checker](../../compiler/landin/checking/discovery.ldn)
+keeps each call's deduction until the error sets and call targets
+have settled. It then traces the storage identity of shared atom
+parameters and results through the resolved calls.
+
+The checker first visits inferred locals in ordinary routines in
+declaration order. When a generic call is ready, it visits the arguments
+needed for deduction and enters the selected body before walking the
+arguments' recovery arms. A block's final expression occupies its first
+syntax slot. Lowering uses the order in which the checker first reached
+these specializations to assign routine numbers.
+
+An unresolved `try` call can keep the caller's inferred error set open.
+The checker follows those edges and revisits the bodies as sets become
+available. An independent call inside a recovery can proceed while
+the error binding waits. A loop whose bound needs that binding has to
+wait as a whole. The comparison checks which caller, site and slot
+supply an argument read in place. It varies the order of recovery arms,
+the number of rounds needed to settle a set and the position of a
+competing call in an argument, a generic body or a local initializer.
+
+The comparison asks when a call needs the providers for an `any`
+value. Inferring an ordinary local checks its initializer, including
+an `any` argument. A binding declared with an interface type, even
+through an alias, needs its providers during discovery. So does
+a constraint on a generic call.
+
+For the remaining contextual arguments, the checker visits known
+instances first, then ordinary bodies, then any instances those
+checks introduced. One case places an inferred local in a generic
+body and a second construction in its caller. The comparison checks
+the evidence table in the initializer, its copy and the caller.
+
+A test uses a type with two conformances. Requesting one must leave
+a dynamic call through the other unanswered when no value of that
+interface exists. Another test uses both and checks the order of the
+evidence tables. The static constraint gets the first table even
+though the contextual argument appears earlier in the source. This
+case runs with and without atom sets. When two implementations of
+one interface compete, the comparison also checks which table
+witnesses the shape of the dynamic call. If the checked witness has
+no table because its implementation went unused, lowering takes the
+first available table in discovery order.
+
+A fresh assembly output can be reloaded after a copy. The cleanup
+stress case grows past 65,536 instructions. The driver
+allows 96 MiB of stack for the two units and scratch during this comparison.
+Discard both units on workspace exhaustion or an invalid rewrite.
+
+The trap witness compares the checked byte addition and its span in the
+original and both copies. Following the projected instructions in `main`
+gives 250 at the first site and an overflow at the second, where the sum
+would be 450. This checks IR. The separate runtime fixture executes code
+from the Ada compiler.
+
+Nine decision reasons occur in the source comparison. For the remaining
+reason, a translated control moves an address definition ahead of an
+intervening call and verifies the input. The call must stay in place
+because the address cannot cross a copy. Both translations also exercise
+short workspaces and corrupt site, slot, block and alias origins. Ada
+does not see those mutations.
+
+At `858644a19`, both Python translations, the Linux x86-64 binary
+and the Linux arm64 binary under QEMU matched Ada byte for byte
+on 926 requests in 367 groups. The reference returned 889 verified
+units and 37 expected refusals. It reported 5,567 decisions to copy
+and 507 to keep a call. Eight existing sites came along with their
+enclosing bodies, giving 5,575 sites in all, 207 of them nested.
+The comparison covers 15,176 copied slots, 7,999 copied blocks and
+4,917 inline aliases. The SHA-256 over Ada responses in request
+order was
+`4ce3c36216f2589b98cab3805f04bf4d73b5c7dd4d00d0398ff8be7491345a35`.
+
+A separate Linux x86-64 survey compared 750 single-file runtime
+and positive fixtures and 15 probes at each objective. It found
+eight differences at speed involving anonymous results, retention
+and recovered atoms. All eight inputs now run in the comparison above.
+After the fixes, 728 of 765 requests matched per objective. Three
+gave different verified IR even with plain lowering on the starting
+tree. The Ada reference did not finish seven requests. The Landin
+reader exited with status 2 on 23, rejected three inputs Ada accepted
+and gave a different refusal on one probe. SR-5170 records the
+lowering differences and reader limits outside the comparison.

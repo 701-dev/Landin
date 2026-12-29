@@ -22,6 +22,8 @@ public instance: type = struct
     errors: usize
     inferred: usize
     first_call: usize
+    discovery: usize
+    settled: usize
     blocked: usize
     done: usize
 end instance
@@ -35,6 +37,7 @@ public conformance: type = struct
     origin: usize
     entries: usize
     providers: usize
+    discovery: usize
     incomplete: usize
 end conformance
 
@@ -51,6 +54,8 @@ public selection: type = struct
     related: usize
     propagate: usize
     pending: usize
+    deduction: usize
+    resolved: usize
 end selection
 
 public erased_type: usize = 26
@@ -67,7 +72,8 @@ nodes: usize = 7
 registered: usize = 8
 inferring_binding: usize = 9
 held_reports: usize = 10
-public count_slots: usize = 11
+public discovered_tables: usize = 11
+public count_slots: usize = 12
 
 reserve: (w: table, n: usize) -> (base: usize) ! syntax.no_room =
     base = w.count[cells_used] + 1

@@ -265,7 +265,11 @@ applicable: (w: table, family: instance) -> (yes: bool) ! syntax.no_room | unsup
     yes = true
 end applicable
 
-collect: (w: table, actual: usize) -> none ! syntax.no_room | unsupported =
+--  A constraint or contextual conversion asks for one concept and
+--  its parents. Creating every family of the represented type would
+--  give unrelated dynamic selections a witness they cannot use.
+--  An unqualified entry lookup still needs all candidates.
+collect: (w: table, actual: usize, requested: usize) -> none ! syntax.no_room | unsupported =
     mut i: usize = 1
     while i <= w.count[nodes] do
         if w.store.items[i - 1].kind == syntax.k_conformance_declaration and w.rows[i].invalid == 0 then
@@ -298,7 +302,7 @@ collect: (w: table, actual: usize) -> none ! syntax.no_room | unsupported =
             if actual == 0 and n == 0 and w.rows[i].invalid == 0 then
                 env: instance = zeroed
                 _ = try register(w, i, index, try describe(w, target), env, 0)
-            elsif n <> 0 and actual <> 0 and w.rows[actual].kind == nominal and w.store.items[target - 1].kind == syntax.k_type_application and w.meanings[child(w, target, 1) - 1].bound == w.rows[actual].owner then
+            elsif n <> 0 and actual <> 0 and (requested == 0 or index == requested or inherits(w, requested, index, 0)) and w.rows[actual].kind == nominal and w.store.items[target - 1].kind == syntax.k_type_application and w.meanings[child(w, target, 1) - 1].bound == w.rows[actual].owner then
                 family: instance = try parameters(w, i, 3)
                 try deduce(w, family, target, actual, i)
                 if try applicable(w, family) then
@@ -343,7 +347,7 @@ require_table: (w: table, id: usize, constraint: usize, site: usize, job: usize,
         elsif w.rows[id].kind == erased_type and inherits(w, w.rows[id].owner, index, 0) then
             found = try register(w, 0, index, id, empty, 2)
         elsif w.rows[id].arity > 0 then
-            try collect(w, id)
+            try collect(w, id, index)
             found = find_table(w, index, id)
         end if
     end if

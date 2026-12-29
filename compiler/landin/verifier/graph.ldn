@@ -57,7 +57,9 @@ verify_item: (w: checking.table, t: lowering.table, r: lowering.item, id: usize,
     return when not metadata(w, t, r, id)
     mut i: usize = 0
     while i < r.values do
-        return when not instruction(w, t, r, t.values[r.value_base + i], i + 1)
+        v: lowering.instruction = t.values[r.value_base + i]
+        return when not lowering.origin_view(w, t, r, t.blocks[r.block_base + v.inside - 1].inlined)
+        return when not instruction(w, t, r, v, i + 1)
         inc i
     end while
     if r.foreign == 0 then
@@ -78,7 +80,7 @@ end verify_item
 --  of the largest routine. Neither carries state between calls.
 public check: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut usize) -> (ok: bool) ! syntax.no_room =
     ok = false
-    return when not prepared(t)
+    return when not prepared(t) or not origins(t)
     if lenof t.carriers <> 0 then
         return when lenof t.carriers <> lenof w.rows
         mut shape: usize = 0

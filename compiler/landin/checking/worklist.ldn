@@ -232,8 +232,27 @@ depends_on_error: (w: table, key: usize, arm: usize) -> (yes: bool) =
     if index <> 0 then
         decl: usize = declared(w, index)
         yes = decl == arm
-        if decl < key and w.store.items[decl - 1].kind == syntax.k_binding and child(w, decl, 1) == 0 then
-            yes = depends_on_error(w, child(w, decl, 2), arm)
+        if not yes and decl <> 0 and decl < key then
+            traversal: usize = w.declarations[index - 1].traversal
+            if traversal <> 0 then
+                owner: usize = w.store.trees[w.rows[decl].source - 1].start + traversal
+                yes = depends_on_error(w, child(w, owner, 1), arm) or depends_on_error(w, child(w, owner, 2), arm)
+            elsif w.store.items[decl - 1].kind == syntax.k_binding and child(w, decl, 1) == 0 then
+                yes = depends_on_error(w, child(w, decl, 2), arm)
+            elsif w.store.items[decl - 1].kind == syntax.k_match_binding then
+                --  Pattern bindings take their type from the enclosing
+                --  subject. Unrelated calls in the same arm can proceed.
+                tree: syntax.tree = w.store.trees[w.rows[decl].source - 1]
+                mut parent: usize = key + 1
+                while parent <= tree.start + tree.nodes do
+                    item: syntax.node = node(w, parent)
+                    if item.kind == syntax.k_match_statement and item.first <= w.store.items[decl - 1].first then
+                        yes = depends_on_error(w, child(w, parent, 1), arm)
+                        break
+                    end if
+                    inc parent
+                end while
+            end if
         end if
     end if
     mut i: usize = 1
@@ -282,6 +301,51 @@ signature_call: (w: table, key: usize, routine: usize, faults: usize) -> none ! 
     try record_call(w, key, job, 0, 0, 0, 0)
 end signature_call
 
+--  Discovery walks syntax slots, whereas statement checking visits a
+--  block's final expression last. Find the first distinct child on
+--  the two paths. A call's recovery follows its argument slots.
+earlier_arm: (w: table, a: selection, b: selection) -> (yes: bool) =
+    --  Written sets participate in generic discovery immediately.
+    --  Only inferred sets have to wait for error propagation.
+    if w.work[a.target].inferred <> w.work[b.target].inferred then
+        yes = w.work[a.target].inferred == 0
+        return
+    end if
+    yes = true
+    if a.caller <> b.caller then
+        yes = a.caller < b.caller
+        return
+    end if
+    return when a.caller == 0
+    mut key: usize = child(w, w.work[a.caller].routine, 3)
+    x: usize = w.store.items[a.pending - 1].first
+    y: usize = w.store.items[b.pending - 1].first
+    while key <> 0 do
+        item: syntax.node = node(w, key)
+        mut next: usize = 0
+        mut i: usize = 1
+        while i <= item.slots and next == 0 do
+            part: usize = child(w, key, i)
+            if part <> 0 then
+                n: syntax.node = node(w, part)
+                left: bool = x >= n.first and x < n.limit
+                right: bool = y >= n.first and y < n.limit
+                if left <> right then
+                    yes = left
+                    return
+                elsif left then
+                    next = part
+                end if
+            end if
+            inc i
+        end while
+        if next == 0 and item.recovery <> 0 then
+            next = w.store.trees[w.rows[key].source - 1].start + item.recovery
+        end if
+        key = next
+    end while
+end earlier_arm
+
 close: (w: table) -> none ! syntax.no_room | unsupported =
     mut next: usize = 1
     while true do
@@ -303,23 +367,20 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
             inc next
         end while
         try propagate(w)
-        --  Drain ready arms as a stack. This also fixes which concrete
-        --  table first supplies the shape for an erased selection.
+        --  Process ready bodies in a stable order for diagnostics
+        --  and evidence. Storage identities use the completed graph.
         mut i: usize = w.count[calls]
         mut pending: usize = 0
         mut recursive: usize = 0
-        mut progress: bool = false
+        mut ready: usize = 0
         while i <> 0 do
-            mut s: selection = w.selections[i]
+            s: selection = w.selections[i]
             if s.pending <> 0 then
                 if w.work[s.target].blocked == 0 then
-                    try resume_arm(w, s)
-                    s.pending = 0
-                    w.selections[i] = s
-                    progress = true
-                    break
-                end if
-                if blocked_call(w, s.pending, s.pending) <> 0 then
+                    if ready == 0 or earlier_arm(w, s, w.selections[ready]) then
+                        ready = i
+                    end if
+                elsif blocked_call(w, s.pending, s.pending) <> 0 then
                     if can_fail(w, s.pending) then
                         pending = s.pending
                     end if
@@ -329,14 +390,19 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
             end if
             dec i
         end while
-        if not progress and recursive <> 0 then
+        if ready <> 0 then
+            mut s: selection = w.selections[ready]
+            try resume_arm(w, s)
+            s.pending = 0
+            w.selections[ready] = s
+        elsif recursive <> 0 then
             --  A plain rethrow around a cycle is a union edge. No
             --  instance key depends on a partial error set here.
             mut edge: selection = w.selections[recursive]
             try resume_arm(w, edge)
             edge.pending = 0
             w.selections[recursive] = edge
-        elsif not progress then
+        else
             if pending <> 0 then
                 site: usize = blocked_call(w, pending, pending)
                 fail unsupported when site == 0
@@ -363,6 +429,20 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
         w.selections[i] = s
         dec i
     end while
+    if w.count[0] == 0 then
+        discover_order(w)
+        --  Dynamic selections use the first concrete witness of the
+        --  concept, which can differ from the first one checked.
+        i = 1
+        while i <= w.count[calls] do
+            mut s: selection = w.selections[i]
+            if s.dynamic <> 0 then
+                s.evidence = witness(w, s.dynamic)
+                w.selections[i] = s
+            end if
+            inc i
+        end while
+    end if
     mut caller: usize = 0
     while caller <= w.count[jobs] do
         mut task: instance = w.work[caller]

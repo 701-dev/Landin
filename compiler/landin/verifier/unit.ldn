@@ -209,3 +209,81 @@ operand_kind: (t: lowering.table, r: lowering.item, v: lowering.instruction, ind
     source: lowering.instruction = operand(t, r, v, index)
     kind = source.kind
 end operand_kind
+
+--  Check the runs before following a callee's local slot or alias.
+--  A parent must already exist, so even corrupt input cannot make
+--  the recursion guard follow a cycle.
+origins: (t: lowering.table) -> (ok: bool) =
+    ok = false
+    mut sites: usize = 0
+    mut aliases: usize = 0
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        return when r.site_base <> sites or r.alias_base <> aliases
+        return when not fits(sites, r.sites, lenof t.sites) or not fits(aliases, r.bindings, lenof t.bindings)
+        sites = sites + r.sites
+        aliases = aliases + r.bindings
+        inc i
+    end while
+    return when sites <> t.used[lowering.site_count] or aliases <> t.used[lowering.binding_count]
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        mut j: usize = 0
+        while j < r.sites do
+            site: lowering.copy_site = t.sites[r.site_base + j]
+            return when site.parent > j or site.callee == 0 or site.callee > t.used[0]
+            target: lowering.item = t.items[site.callee - 1]
+            return when target.foreign <> 0 or target.datum <> 0 or site.scope == 0 or site.first > site.limit
+            inc j
+        end while
+        j = 0
+        while j < r.blocks do
+            return when t.blocks[r.block_base + j].inlined > r.sites
+            inc j
+        end while
+        j = 0
+        while j < r.slots do
+            cell: lowering.slot = t.slots[r.slot_base + j]
+            return when cell.inlined > r.sites or (cell.inlined == 0) <> (cell.original == 0)
+            if cell.inlined <> 0 then
+                target: lowering.item = t.items[t.sites[r.site_base + cell.inlined - 1].callee - 1]
+                return when cell.original > target.slots
+                old: lowering.slot = t.slots[target.slot_base + cell.original - 1]
+                return when old.inlined <> 0 or cell.kind <> old.kind or cell.shape <> old.shape or cell.address <> old.address
+                return when cell.source <> old.source or cell.first <> old.first or cell.limit <> old.limit
+                return when cell.declaration <> 0 and cell.declaration <> old.declaration
+            end if
+            inc j
+        end while
+        j = 0
+        while j < r.bindings do
+            a: lowering.source_binding = t.bindings[r.alias_base + j]
+            return when a.mode > 2 or a.root == 0 or a.path > t.used[16] or a.initialized > 1
+            if a.mode == 0 then
+                return when a.root > t.used[0] or t.items[a.root - 1].datum == 0
+            else
+                return when a.root > r.slots or (a.mode == 2) <> (t.slots[r.slot_base + a.root - 1].address <> 0)
+            end if
+            return when a.inlined > r.sites
+            if a.inlined == 0 then
+                return when a.original <> 0 or a.parameter <> 0
+            else
+                target: lowering.item = t.items[t.sites[r.site_base + a.inlined - 1].callee - 1]
+                if a.parameter <> 0 then
+                    return when a.original <> 0 or a.parameter > target.slots
+                    return when not lowering.is_parameter(t, target, a.parameter)
+                    return when a.declaration <> t.slots[target.slot_base + a.parameter - 1].declaration
+                else
+                    return when a.original == 0 or a.original > target.bindings
+                    old: lowering.source_binding = t.bindings[target.alias_base + a.original - 1]
+                    return when old.inlined <> 0 or old.declaration <> a.declaration
+                end if
+            end if
+            inc j
+        end while
+        inc i
+    end while
+    ok = true
+end origins

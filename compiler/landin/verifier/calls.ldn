@@ -415,7 +415,7 @@ calls_direct: (w: checking.table, t: lowering.table, r: lowering.item, v: loweri
             --  A forwarded table must itself come from the evidence
             --  prefix. Specialization separately proves its identity.
             return when evidence.payload == 0 or evidence.payload > u128(r.slots)
-            return when t.slots[r.slot_base + usize(evidence.payload) - 1].evidence == 0
+            return when not evidence_home(t, r, usize(evidence.payload))
         else
             return
         end if
@@ -556,12 +556,7 @@ calls_invocation: (w: checking.table, t: lowering.table, r: lowering.item, v: lo
             end if
         else
             return when input.op <> lowering.load or input.payload == 0 or input.payload > u128(r.slots)
-            mut first: usize = 1
-            if calls_stored(r.kind) or r.result_home <> 0 then
-                inc first
-            end if
-            local: usize = usize(input.payload)
-            return when local < first or local - first >= r.hidden + r.removed or t.slots[r.slot_base + local - 1].omitted <> 0
+            return when not evidence_home(t, r, usize(input.payload))
         end if
         ok = true
     elsif v.op == 64 then
@@ -611,3 +606,21 @@ fail_exit: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.
     end if
     ok = true
 end fail_exit
+
+--  In a copy the caller initializes the former evidence parameter.
+--  It is no longer an incoming proof for specialization. Follow its
+--  verified origin to check that it really was a live table home.
+evidence_home: (t: lowering.table, r: lowering.item, id: usize) -> (ok: bool) =
+    mut owner: lowering.item = r
+    mut local: usize = id
+    cell: lowering.slot = t.slots[r.slot_base + id - 1]
+    if cell.inlined <> 0 then
+        owner = t.items[t.sites[r.site_base + cell.inlined - 1].callee - 1]
+        local = cell.original
+    end if
+    mut first: usize = 1
+    if calls_stored(owner.kind) or owner.result_home <> 0 then
+        inc first
+    end if
+    ok = local >= first and local - first < owner.hidden + owner.removed and t.slots[owner.slot_base + local - 1].evidence <> 0
+end evidence_home

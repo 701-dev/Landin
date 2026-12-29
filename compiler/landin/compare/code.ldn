@@ -179,6 +179,7 @@ show_projection: (w: checking.table, t: lowering.table, parameters: bool) -> non
         end if
         while j < r.slots do
             s: lowering.slot = t.slots[r.slot_base + j]
+            fail bad_input when not lowering.origin_view(w, t, r, s.inlined)
             number(2)
             number(s.declaration)
             number(s.kind)
@@ -213,6 +214,7 @@ show_projection: (w: checking.table, t: lowering.table, parameters: bool) -> non
             part: lowering.block = t.blocks[r.block_base + v.inside - 1]
             fail bad_input when j + 1 < part.start or j + 1 >= part.start + part.count
             fail bad_input when (v.op >= lowering.jump) <> (j + 2 == part.start + part.count)
+            fail bad_input when not lowering.origin_view(w, t, r, part.inlined)
             show_instruction(w, t, v)
             inc j
         end while
@@ -241,18 +243,34 @@ end lower_program
 --  Reuse dirty storage after a failed fill and an exact fit. The
 --  driver compares each successful projection to the same Ada result.
 show_code: (w: checking.table, data: resolution.table, header: usize, units: []modules.unit) -> none ! bad_input | syntax.no_room =
+    if header <= 65488 then
+        try inline_capacity(w, data, header, units)
+        return
+    end if
+    mut slots: [8192]lowering.slot = zeroed
+    mut values: [49152]lowering.instruction = zeroed
+    mut operands: [32768]usize = zeroed
+    try code_in(w, data, header, units, slots[0..<8192], values[0..<49152], operands[0..<32768])
+end show_code
+
+--  Only the inliner grows the cleanup stress unit past 65,536 values.
+inline_capacity: (w: checking.table, data: resolution.table, header: usize, units: []modules.unit) -> none ! bad_input | syntax.no_room =
+    mut slots: [16384]lowering.slot = zeroed
+    mut values: [73728]lowering.instruction = zeroed
+    mut operands: [65536]usize = zeroed
+    try code_in(w, data, header, units, slots[0..<16384], values[0..<73728], operands[0..<65536])
+end inline_capacity
+
+code_in: (w: checking.table, data: resolution.table, header: usize, units: []modules.unit, slots: []mut lowering.slot, values: []mut lowering.instruction, operands: []mut usize) -> none ! bad_input | syntax.no_room =
     mut text_work: [65536]u8 = zeroed
     mut descriptors: [4096]lowering.image_part = zeroed
     mut images: [4096]checking.value = zeroed
     mut items: [512]lowering.item = zeroed
-    --  Cleanup arguments that transfer control can duplicate the
-    --  remaining pending actions across many edges.
-    mut slots: [8192]lowering.slot = zeroed
     mut blocks: [32768]lowering.block = zeroed
-    mut values: [49152]lowering.instruction = zeroed
-    mut operands: [32768]usize = zeroed
     mut symbols: [4096]usize = zeroed
     mut variants: [4096]lowering.variant_alias = zeroed
+    mut bindings: [4096]lowering.source_binding = zeroed
+    mut sites: [4096]lowering.copy_site = zeroed
     mut aliases: [4096]usize = zeroed
     mut locals: [4096]usize = zeroed
     mut rests: [4096]usize = zeroed
@@ -263,7 +281,7 @@ show_code: (w: checking.table, data: resolution.table, header: usize, units: []m
     mut providers: [4097]usize = zeroed
     mut assembly: [1024]lowering.ops_operand = zeroed
     mut used: [32]usize = zeroed
-    t: lowering.table = (carriers: used[0..<0], text_work: text_work[0..<65536], images: images[0..<4096], descriptors: descriptors[0..<4096], items: items[0..<512], slots: slots[0..<8192], blocks: blocks[0..<32768], values: values[0..<49152], operands: operands[0..<32768], symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<16384], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
+    t: lowering.table = (sites: sites[0..<4096], bindings: bindings[0..<4096], carriers: used[0..<0], text_work: text_work[0..<65536], images: images[0..<4096], descriptors: descriptors[0..<4096], items: items[0..<512], slots: slots, blocks: blocks[0..<32768], values: values, operands: operands, symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<16384], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
     mut seen: [32768]usize = zeroed
     mut queue: [32768]usize = zeroed
     ok: usize = try lower_program(w, t)
@@ -280,6 +298,10 @@ show_code: (w: checking.table, data: resolution.table, header: usize, units: []m
     fail bad_input when ok == 0 or used[3] == 0
     sound: bool = try verifier.check(w, t, seen, queue)
     fail bad_input when not sound
+    if header <= 65488 then
+        try show_inlining(w, t, seen, queue, (65488 - header) / 2, header % 2 == 1)
+        return
+    end if
     if header <= 65506 then
         try show_specialization(w, t, seen, queue, (65506 - header) / 2)
         return
@@ -308,7 +330,7 @@ show_code: (w: checking.table, data: resolution.table, header: usize, units: []m
     fields: usize = used[25]
     mut stop: usize = v - 1
     while stop <= v do
-        exact: lowering.table = (carriers: used[0..<0], text_work: text_work[0..<65536], images: images[0..<folds], descriptors: descriptors[0..<parts], items: items[0..<a], slots: slots[0..<s], blocks: blocks[0..<p], values: values[0..<stop], operands: operands[0..<o], symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<paths_used], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<fields], providers: providers[0..<4097], used: used[0..<32])
+        exact: lowering.table = (sites: sites[0..<4096], bindings: bindings[0..<4096], carriers: used[0..<0], text_work: text_work[0..<65536], images: images[0..<folds], descriptors: descriptors[0..<parts], items: items[0..<a], slots: slots[0..<s], blocks: blocks[0..<p], values: values[0..<stop], operands: operands[0..<o], symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<paths_used], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<fields], providers: providers[0..<4097], used: used[0..<32])
         built: usize = attempt_code(w, exact) else 0
         fail bad_input when (built == 1) <> (stop == v) or used[3] <> stop
         if built == 1 then
@@ -322,7 +344,7 @@ show_code: (w: checking.table, data: resolution.table, header: usize, units: []m
         end if
         inc stop
     end while
-end show_code
+end code_in
 
 path_steps: (t: lowering.table, path: usize) -> none =
     if path == 0 then

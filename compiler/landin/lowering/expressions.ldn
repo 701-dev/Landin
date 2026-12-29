@@ -198,6 +198,7 @@ expression: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no
             held = sh_carrier(type_at(w, left))
         end if
         saved: usize = try save(b, left, held, a)
+        spill_type(b, saved, w.rows[left].typed)
         right: usize = try expression(b, checking.child(w, key, 2), scope)
         return when current(b) == 0
         try scalar(kind)
@@ -213,6 +214,7 @@ expression: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no
         mut answer: usize = 0
         if kind >= 6 then
             answer = try allocate(b, key, 0, kind)
+            spill_type(b, answer, w.rows[key].typed)
         end if
         try atom_match(b, key, scope, answer)
         return when current(b) == 0
@@ -222,6 +224,7 @@ expression: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no
         mut answer: usize = 0
         if kind >= 6 then
             answer = try allocate(b, key, 0, kind)
+            spill_type(b, answer, w.rows[key].typed)
         end if
         try conditional(b, key, scope, answer)
         return when current(b) == 0

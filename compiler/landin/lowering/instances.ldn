@@ -232,8 +232,11 @@ inst_wanted: (w: checking.table, t: table, source: usize) -> (chosen: usize) =
     mut i: usize = 1
     while i <= w.count[checking.tables] do
         if t.witnesses[i].built <> 0 and w.evidence[i].concept_id == w.evidence[source].concept_id then
-            chosen = i
-            return
+            --  An unused conformance can supply the checked shape
+            --  without a lowered table. Take the earliest built witness.
+            if chosen == source or w.evidence[i].discovery < w.evidence[chosen].discovery then
+                chosen = i
+            end if
         end if
         inc i
     end while
@@ -339,19 +342,25 @@ inst_prepare: (w: checking.table, t: table, rooted: bool) -> none ! syntax.no_ro
     end while
     try inst_parents(w, t)
     mut count: usize = 0
-    i = 1
-    while i <= w.count[checking.tables] do
-        mut mark: witness = t.witnesses[i]
-        if mark.kept <> 0 then
-            inc count
-            mark.plain_id = count
-            if mark.built <> 0 then
+    --  Keep fixed tables in declaration order. Number the remaining
+    --  concrete tables in the same order as their generic providers.
+    mut position: usize = 0
+    while position <= w.count[checking.discovered_tables] do
+        i = 1
+        while i <= w.count[checking.tables] do
+            mut mark: witness = t.witnesses[i]
+            if mark.kept <> 0 and w.evidence[i].discovery == position then
                 inc count
-                mark.pair_id = count
+                mark.plain_id = count
+                if mark.built <> 0 then
+                    inc count
+                    mark.pair_id = count
+                end if
+                t.witnesses[i] = mark
             end if
-            t.witnesses[i] = mark
-        end if
-        inc i
+            inc i
+        end while
+        inc position
     end while
 end inst_prepare
 
@@ -943,3 +952,19 @@ inst_through_tail: (b: builder, key: usize, target: usize, dynamic: usize, opera
         try inst_tail(b, key, key, 1, 0, passed[0..<i], failure)
     end if
 end inst_through_tail
+
+--  A copied declaration and its operations still use the type bindings
+--  of the originating instance, even inside another copy of the template.
+public origin_view: (w: checking.table, t: table, r: item, inlined: usize) -> (ok: bool) =
+    mut job: usize = r.job
+    if inlined <> 0 then
+        job = t.items[t.sites[r.site_base + inlined - 1].callee - 1].job
+    end if
+    ok = job <= w.count[checking.jobs]
+    return when not ok
+    if job <> t.used[inst_active] then
+        inst_end(w, t)
+        active: usize = (item_view(w, t, job) else 0)
+        ok = active <> 0
+    end if
+end origin_view

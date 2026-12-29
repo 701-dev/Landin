@@ -130,6 +130,11 @@ variant_pattern: (b: builder, key: usize, p: sh_place, which: usize, field: usiz
             fail unsupported when decl == 0
             a: variant_alias = (mode: p.mode, root: p.root, base: p.base, path: p.path, which: which, field: field)
             b.code.variant_aliases[decl - 1] = a
+            mut bound: sh_place = p
+            if which <> 0 then
+                bound = try variant_step(b, p, which, field)
+            end if
+            try note_binding(b, key, decl, bound, 1)
             if a.mode <> 0 then
                 b.code.slots[b.code.items[b.id - 1].slot_base + a.root - 1].has_alias = 1
             end if

@@ -16,7 +16,7 @@ scalar_type: (w: table, key: usize, kind: usize) -> (id: usize) =
     id = key
 end scalar_type
 
-agrees: (w: table, left: usize, right: usize) -> (ok: bool) =
+public agrees: (w: table, left: usize, right: usize) -> (ok: bool) =
     ok = true
     return when left == right or left == 0 or right == 0
     a: row = w.rows[left]

@@ -67,6 +67,9 @@ end statements_into
 propagate: (b: builder, key: usize, error: usize) -> none ! syntax.no_room | unsupported =
     return when current(b) == 0
     saved: usize = try save(b, key, 8, error)
+    if b.w.store.items[key - 1].kind == syntax.k_fail_statement then
+        spill_type(b, saved, b.w.rows[checking.child(b.w, key, 1)].typed)
+    end if
     try unwind(b, 0, true)
     return when current(b) == 0
     carried: usize = try reload(b, key, saved)
@@ -110,6 +113,7 @@ prepare_errors: (b: builder, key: usize, faults: usize) -> (pair: error_slots) !
     pair = zeroed
     return when faults == 0
     pair.failure = try allocate(b, key, 0, 8)
+    b.code.slots[b.code.items[b.id - 1].slot_base + pair.failure - 1].sealed = 1
     mut kind: usize = type_at(b.w, key)
     if kind == checking.atoms then
         kind = 8
@@ -118,6 +122,7 @@ prepare_errors: (b: builder, key: usize, faults: usize) -> (pair: error_slots) !
     end if
     if kind >= 6 and kind <= 20 and kind <> 10 and kind <> 15 then
         pair.success = try allocate(b, key, 0, kind)
+        spill_type(b, pair.success, b.w.rows[key].typed)
     end if
 end prepare_errors
 
@@ -144,6 +149,7 @@ recover_body: (b: builder, key: usize, arm: usize, failure: usize, destination: 
         mut id: usize = b.code.locals[decl - 1]
         if id == 0 then
             id = try allocate(b, arm, decl, 8)
+            b.code.slots[b.code.items[b.id - 1].slot_base + id - 1].shape = w.rows[arm].identity
         end if
         _ = try put(b, key, store, no_type, id, [error])
     end if
@@ -238,6 +244,8 @@ atom_match: (b: builder, key: usize, scope: usize, destination: usize) -> none !
     end if
     fail unsupported when type_at(w, subject) <> checking.atoms
     saved: usize = try allocate(b, key, 0, 8)
+    spill_type(b, saved, w.rows[subject].typed)
+    b.code.slots[b.code.items[b.id - 1].slot_base + saved - 1].sealed = 1
     actual: usize = try expression(b, subject, scope)
     return when current(b) == 0
     _ = try put(b, key, store, no_type, saved, [actual])

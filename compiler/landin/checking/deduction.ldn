@@ -177,6 +177,10 @@ enqueue: (w: table, env: instance, site: usize) -> (job: usize) ! syntax.no_room
     fail syntax.no_room when job >= lenof w.work
     mut task: instance = env
     task.parent = w.count[active_view]
+    --  Keep a separate descriptor for each atom formal. The instance
+    --  key compares members, but the original set used for storage is
+    --  chosen in discovery order once all calls have been resolved.
+    task.actuals = try instance_atoms(w, env)
     if faults <> 0 and w.store.items[faults - 1].kind == syntax.k_inferred_error_set then
         task.inferred = 1
     end if
@@ -253,6 +257,7 @@ end result_type
 generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_room | unsupported =
     id = 0
     env: instance = try parameters(w, routine, 4)
+    mut chosen: usize = 0
     labeled: bool = w.store.items[key - 1].kind == syntax.k_labeled_application
     before: usize = w.count[0]
     mut i: usize = 2
@@ -365,9 +370,12 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
             return
         end if
         if phase == 1 then
-            target: usize = try enqueue(w, env, key)
-            return when target == 0 or w.count[0] <> before
-            try record_call(w, key, target, 0, 0, 0, 0)
+            chosen = try enqueue(w, env, key)
+            return when chosen == 0 or w.count[0] <> before
+            try record_call(w, key, chosen, 0, 0, 0, 0)
+            mut selected: selection = w.selections[w.count[calls]]
+            selected.deduction = env.actuals
+            w.selections[w.count[calls]] = selected
         end if
         inc phase
     end while
@@ -391,7 +399,9 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
         inc pos
         param = runtime_part(w, routine, pos)
     end while
-    id = try result_type(w, key, env)
+    --  A reused instance returns its original descriptor, even if
+    --  the new deduction supplied an equivalent atom set.
+    id = try result_type(w, key, w.work[chosen])
 end generic_call
 
 --  Closed parameters supply context before deduction. A pattern

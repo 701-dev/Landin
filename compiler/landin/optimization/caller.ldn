@@ -1,0 +1,232 @@
+import compiler/landin/lowering
+import compiler/landin/checking
+import compiler/landin/syntax
+
+open_part: (b: builder, old: lowering.block, site: usize) -> none ! syntax.no_room =
+    t: lowering.table = b.dest
+    n: usize = t.used[2]
+    fail syntax.no_room when n >= lenof t.blocks
+    mut part: lowering.block = old
+    part.count = 0
+    part.inlined = site
+    t.blocks[n] = part
+    t.used[2] = n + 1
+    t.items[b.index].blocks = n + 1 - t.items[b.index].block_base
+end open_part
+
+add_site: (b: builder, row: lowering.copy_site) -> none ! syntax.no_room =
+    t: lowering.table = b.dest
+    pos: usize = t.used[lowering.site_count]
+    fail syntax.no_room when pos >= lenof t.sites
+    t.sites[pos] = row
+    t.used[lowering.site_count] = pos + 1
+    t.items[b.index].sites = pos + 1 - t.items[b.index].site_base
+end add_site
+
+add_binding: (b: builder, row: lowering.source_binding) -> none ! syntax.no_room =
+    t: lowering.table = b.dest
+    pos: usize = t.used[lowering.binding_count]
+    fail syntax.no_room when pos >= lenof t.bindings
+    t.bindings[pos] = row
+    t.used[lowering.binding_count] = pos + 1
+    t.items[b.index].bindings = pos + 1 - t.items[b.index].alias_base
+end add_binding
+
+copy_caller: (w: checking.table, b: builder, s: copy_work) -> none ! syntax.no_room | invalid_rewrite =
+    t: lowering.table = b.old
+    dest: lowering.table = b.dest
+    r: lowering.item = t.items[b.index]
+    mut made: lowering.item = r
+    made.slot_base = dest.used[1]
+    made.block_base = dest.used[2]
+    made.value_base = dest.used[3]
+    made.site_base = dest.used[lowering.site_count]
+    made.alias_base = dest.used[lowering.binding_count]
+    made.slots = 0
+    made.blocks = 0
+    made.values = 0
+    made.sites = 0
+    made.bindings = 0
+    dest.items[b.index] = made
+    mut i: usize = 0
+    while i < r.slots do
+        _ = try new_slot(b, t.slots[r.slot_base + i])
+        inc i
+    end while
+    i = 0
+    while i < r.sites do
+        try add_site(b, t.sites[r.site_base + i])
+        inc i
+    end while
+    i = 0
+    while i < r.bindings do
+        try add_binding(b, t.bindings[r.alias_base + i])
+        inc i
+    end while
+    if s.facts[b.index].changed == 0 then
+        --  Blocks can be numbered in a different order than their code.
+        i = 0
+        while i < r.blocks do
+            part: lowering.block = t.blocks[r.block_base + i]
+            try open_part(b, part, part.inlined)
+            inc i
+        end while
+        i = 0
+        while i < r.values do
+            v: lowering.instruction = t.values[r.value_base + i]
+            first: usize = dest.used[4]
+            mut j: usize = 0
+            while j < v.count do
+                try push_arg(dest, t.operands[v.start + j])
+                inc j
+            end while
+            _ = try append_code(b, v, first)
+            inc i
+        end while
+        return
+    end if
+    fail syntax.no_room when r.values > lenof s.live or r.values > lenof s.reads or r.values > lenof s.dropped or r.slots > lenof s.plain or r.blocks > lenof s.blocks
+    fail syntax.no_room when t.used[4] > lenof s.there or t.used[4] > lenof s.fields
+    try prepare_reads(w, t, r, s)
+    --  Number all continuation and copied blocks before fixing edges.
+    mut total: usize = 0
+    i = 0
+    while i < r.blocks do
+        part: lowering.block = t.blocks[r.block_base + i]
+        inc total
+        s.blocks[i] = total
+        mut id: usize = part.start
+        while id < part.start + part.count do
+            at: usize = r.value_base + id - 1
+            v: lowering.instruction = t.values[at]
+            empty: live_value = zeroed
+            s.live[id - 1] = empty
+            mut j: usize = 0
+            while j < v.count do
+                s.live[t.operands[v.start + j] - 1].last = id
+                inc j
+            end while
+            if s.plans[at] <> 0 then
+                total = total + t.items[usize(v.payload) - 1].blocks
+                if s.plans[at] == 1 then
+                    inc total
+                end if
+            end if
+            inc id
+        end while
+        inc i
+    end while
+    i = 0
+    while i < r.blocks do
+        part: lowering.block = t.blocks[r.block_base + i]
+        try open_part(b, part, part.inlined)
+        mut id: usize = part.start
+        mut start: usize = id
+        while id < part.start + part.count do
+            at: usize = r.value_base + id - 1
+            mut v: lowering.instruction = t.values[at]
+            v.inside = dest.items[b.index].blocks
+            if s.plans[at] <> 0 then
+                try expand_call(b, s, part, start, id, v, s.plans[at])
+                break when s.plans[at] == 2
+                start = id + 1
+            elsif s.dropped[id - 1] == 0 then
+                if v.op == lowering.load and s.reads[id - 1] <> 0 then
+                    v.payload = u128(s.reads[id - 1])
+                elsif v.op == lowering.jump or v.op == lowering.branch then
+                    v.payload = u128(s.blocks[usize(v.payload) - 1])
+                    if v.op == lowering.branch then
+                        v.extra = s.blocks[v.extra - 1]
+                    end if
+                end if
+                --  Materialize every operand before starting its argument run.
+                mut j: usize = 0
+                while j < v.count do
+                    _ = try resolve_value(b, s, t.operands[v.start + j], v)
+                    inc j
+                end while
+                first: usize = dest.used[4]
+                j = 0
+                while j < v.count do
+                    try push_arg(dest, s.live[t.operands[v.start + j] - 1].id)
+                    inc j
+                end while
+                s.live[id - 1].id = try append_code(b, v, first)
+                s.live[id - 1].segment = v.inside
+            end if
+            inc id
+        end while
+        inc i
+    end while
+    fail invalid_rewrite when dest.items[b.index].blocks <> total
+end copy_caller
+
+resolve_value: (b: builder, s: copy_work, id: usize, at: lowering.instruction) -> (value: usize) ! syntax.no_room | invalid_rewrite =
+    state: live_value = s.live[id - 1]
+    value = state.id
+    return when state.segment == at.inside
+    if state.remake <> 0 then
+        mut again: lowering.instruction = b.old.values[b.old.items[b.index].value_base + id - 1]
+        if again.op == lowering.load and s.reads[id - 1] <> 0 then
+            again.payload = u128(s.reads[id - 1])
+        end if
+        again.inside = at.inside
+        again.source = at.source
+        again.first = at.first
+        again.limit = at.limit
+        value = try append_code(b, again, b.dest.used[4])
+    else
+        fail invalid_rewrite when state.waits == 0
+        kind: usize = b.dest.slots[b.dest.items[b.index].slot_base + state.waits - 1].kind
+        value = try glue(b, at, lowering.load, kind, state.waits, 0)
+    end if
+    s.live[id - 1].id = value
+    s.live[id - 1].segment = at.inside
+end resolve_value
+
+reloadable: (b: builder, s: copy_work, id: usize, v: lowering.instruction) -> (yes: bool) =
+    yes = false
+    return when v.op <> lowering.load
+    mut slot: usize = s.reads[id - 1]
+    if slot == 0 then
+        slot = usize(v.payload)
+    end if
+    return when s.plain[slot - 1] == 0
+    mut i: usize = id
+    while i < s.live[id - 1].last do
+        next: lowering.instruction = b.old.values[b.old.items[b.index].value_base + i]
+        return when next.op == lowering.store and next.payload == u128(slot)
+        inc i
+    end while
+    yes = true
+end reloadable
+
+--  Only the definitions since the previous split need a new home.
+carry_across: (b: builder, s: copy_work, start: usize, call_id: usize) -> none ! syntax.no_room =
+    mut i: usize = start
+    while i < call_id do
+        state: live_value = s.live[i - 1]
+        if state.last > call_id and state.id <> 0 then
+            mut v: lowering.instruction = b.old.values[b.old.items[b.index].value_base + i - 1]
+            v.inside = b.dest.items[b.index].blocks
+            if is_constant(v) or reloadable(b, s, i, v) then
+                s.live[i - 1].remake = 1
+            else
+                mut cell: lowering.slot = zeroed
+                cell.kind = v.kind
+                cell.source = v.source
+                cell.first = v.first
+                cell.limit = v.limit
+                if v.op == lowering.load then
+                    original: lowering.slot = b.old.slots[b.old.items[b.index].slot_base + usize(v.payload) - 1]
+                    cell.shape = original.shape
+                    cell.signature = original.signature
+                end if
+                home_id: usize = try new_slot(b, cell)
+                s.live[i - 1].waits = home_id
+                _ = try glue(b, v, lowering.store, 1, home_id, state.id)
+            end if
+        end if
+        inc i
+    end while
+end carry_across
