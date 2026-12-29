@@ -1788,11 +1788,13 @@ The processor level follows the program from checking through
 selection. RV32IMC refuses compare-exchange. The two RV32IMAC
 levels and all six RV64 levels emit a reservation loop. A shift
 and add becomes `sh2add` with Zba or `th.addsl` with XTheadBa.
-The rotate probe uses `roriw` on RV64 with Zkn and `rori` on RV32
-with Zbb and Zbkb at size and speed. Three inline blocks place
-2,160 instructions between a conditional transfer and its target,
-beyond 4 KiB even when every instruction compresses. The branch
-skips a load of the destination into x26 and a jump through it.
+At size and speed the 32-bit rotate uses `roriw` on RV64 with Zkn
+and `rori` on RV32 with Zbb and Zbkb. The 64-bit rotate uses
+`rori` on RV64 with Zkn. RV32 keeps both shifts at every level.
+Three inline blocks place 2,160 instructions between a conditional
+transfer and its target, beyond 4 KiB even when every instruction
+compresses. The branch skips a load of the destination into x26
+and a jump through it.
 
 The literal probes include a UTF-16 surrogate pair, a slice with
 an eight-byte addend and function addresses. The aggregate probes
@@ -1801,17 +1803,25 @@ call, just as Ada does. A call has a signature even when its
 result is a plain integer. The Landin simplifier now checks the
 operation as well as the result shape before applying an identity.
 
-At `72d34db6a` the two compiled readers and two translated readers
-agreed with Ada on 617 requests. Nine frames exceeded the addressing
-limit. Eighteen RV32 requests produced the expected diagnostics for
-floating-point operations, assembly operands, data symbols or
-compare-exchange. Each of the remaining 590 requests produced a
-byte-identical pair of relocatable objects.
+On RV32, `la t0, f1` and `la t0, fs0` produce relocations for the
+named symbols. A fixed operand at `f8` requires a floating register
+bank. On RV64, a template that names the preserved register `fs0`
+must declare it. Both widths reject a data symbol starting with a
+digit. A lowered 128-bit integer occupies two 64-bit fields aligned
+to eight bytes. The identity routine places its two wide slots at
+offsets 24 and 40 on both widths.
+
+At `98044eb19` the two compiled readers and two translated readers
+agreed with Ada on 713 requests. Nine frames exceeded the addressing
+limit. Twelve RV64 and 24 RV32 requests produced the expected
+diagnostics for floating-point operations, assembly constraints,
+data symbols or compare-exchange. Each of the remaining 668
+requests produced a byte-identical pair of relocatable objects.
 
 | Target | Requests | Object pairs | Routine frames | Relocations | Trap sites |
 |---|---:|---:|---:|---:|---:|
-| RV64 | 379 | 373 | 537 | 1,451 | 547 |
-| RV32 | 238 | 217 | 351 | 3,535 | 361 |
+| RV64 | 442 | 424 | 588 | 1,475 | 598 |
+| RV32 | 271 | 244 | 378 | 3,633 | 388 |
 
 These are object comparisons for the private reader's verified
 routines and data. The reader reserves 4 MiB for assembly and the

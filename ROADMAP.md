@@ -6099,11 +6099,12 @@ and object bytes with Ada at each level and optimization objective.
 Exercise long branches, literal data and inline assembly.
 
 Done: The [RISC-V selector and compactor](roadmap/inputs/backends.md#risc-v-selection-and-compaction)
-matched Ada on 590 object pairs across nine levels and three
+matched Ada on 668 object pairs across nine levels and three
 objectives. The reader now derives its own register effects, keeps
 the selected level through checking and retains the zero addition
-after a call at both aggregate thresholds. The comparisons also
-caught RV32 symbol and wide-field errors and RV64 float constraints.
+after a call at both aggregate thresholds. Review probes caught
+errors in rotate width, assembly names, data symbols and the
+alignment of 128-bit slots.
 
 ### R37.332 — Linux RV64 integration and debugging
 
