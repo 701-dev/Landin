@@ -5712,7 +5712,7 @@ after a gap.
 
 ### R37.314 — Simplification and proofs
 
-Status: planned
+Status: active
 Depends on: R37.313
 
 Port the simplifier, bit casts and identities. Preserve checked operations,
