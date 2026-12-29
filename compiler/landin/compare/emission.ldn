@@ -1,0 +1,15 @@
+--  Map a complete-unit request to the same system and CPU as the
+--  original routine comparison, without losing the profile flags.
+routine_tag: (header: usize) -> (tag: usize) =
+    tag = header
+    if header <= 64801 then
+        tag = 64853 - (64801 - header) / 8
+    elsif header <= 64822 then
+        system: usize = (64822 - header) / 3
+        if system < 3 then
+            tag = 64851 - 5 * system
+        else
+            tag = 64838 - 4 * (system - 3)
+        end if
+    end if
+end routine_tag

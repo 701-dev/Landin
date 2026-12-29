@@ -469,13 +469,19 @@ procedure Reference is
    end Show_Issues;
 
    Tag : constant Natural := Size;
-   Debug_Unit : constant Boolean := Tag in 64_802 .. 64_822;
+   Integrated : constant Boolean := Tag in 64_554 .. 64_801;
+   Flags : constant Natural :=
+     (if Integrated then (64_801 - Tag) mod 8 else 0);
+   Debug_Unit : constant Boolean :=
+     Tag in 64_802 .. 64_822 or else (Flags / 2) mod 2 = 1;
    Goal : constant Natural :=
-     (if Debug_Unit then (64_822 - Tag) mod 3 else 0);
+     (if Integrated then 1 + Flags mod 2
+      elsif Debug_Unit then (64_822 - Tag) mod 3 else 0);
    System_Index : constant Natural :=
-     (if Debug_Unit then (64_822 - Tag) / 3 else 0);
+     (if Tag in 64_802 .. 64_822 then (64_822 - Tag) / 3 else 0);
    Request : constant Natural :=
-     (if not Debug_Unit then Tag
+     (if Integrated then 64_853 - (64_801 - Tag) / 8
+      elsif not Debug_Unit then Tag
       elsif System_Index < 3 then 64_851 - 5 * System_Index
       else 64_838 - 4 * (System_Index - 3));
    Arm_Routines : constant Boolean := Request in 64_823 .. 64_838;
@@ -1824,6 +1830,35 @@ procedure Reference is
                      end if;
                   end;
                end loop;
+               if Header >= 65_383 then
+                  Landin.Backend.X86_64.Emit
+                    (U, Data, P.Identities (Work).all, Facts, Options,
+                     Text, Report, Main, Level => Level,
+                     Debug => (if Debug_Unit then Info'Access else null));
+               else
+                  Landin.Backend.Arm64.Emit
+                    (U, Data, P.Identities (Work).all, Facts, Options,
+                     Text, Report, Main, Level => Level,
+                     Debug => (if Debug_Unit then Info'Access else null));
+               end if;
+               if Flags >= 4 then
+                  for J in 1 .. Report.Routine_Count loop
+                     declare
+                        Stat : constant Landin.Build_Reports.Routine_Statistics
+                          := Report.Nth_Routine (J);
+                     begin
+                        Number (52);
+                        Number (Natural (Stat.Item));
+                        Wide (Stat.Stack_Bytes);
+                        Wide (Stat.Frame_Bytes);
+                        Number (Stat.Spill_Count);
+                        Wide (Stat.Spill_Bytes);
+                        Wide (Stat.Save_Bytes);
+                        Number (Natural (Stat.Shared_With));
+                        Put (ASCII.LF);
+                     end;
+                  end loop;
+               end if;
                --  Check the complete routine list independently of the
                --  spellings observed in the assembly and the object.
                for J in 1 .. U.Item_Count loop
@@ -1840,17 +1875,6 @@ procedure Reference is
                   end;
                end loop;
                Put (ASCII.LF);
-               if Header >= 65_383 then
-                  Landin.Backend.X86_64.Emit
-                    (U, Data, P.Identities (Work).all, Facts, Options,
-                     Text, Report, Main, Level => Level,
-                     Debug => (if Debug_Unit then Info'Access else null));
-               else
-                  Landin.Backend.Arm64.Emit
-                    (U, Data, P.Identities (Work).all, Facts, Options,
-                     Text, Report, Main, Level => Level,
-                     Debug => (if Debug_Unit then Info'Access else null));
-               end if;
                declare
                   Rendered : constant String :=
                     Ada.Strings.Unbounded.To_String (Text);

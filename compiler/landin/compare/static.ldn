@@ -12,7 +12,7 @@ import compiler/landin/resolution
 import compiler/landin/routines
 import compiler/landin/syntax
 
-show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes: []mut optimization.node, cpu: usize, scopes: []resolution.scope, symbols_on: bool, objective: usize) -> none ! syntax.no_room | bad_input =
+show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes: []mut optimization.node, cpu: usize, scopes: []resolution.scope, symbols_on: bool, objective: usize, report: bool) -> none ! syntax.no_room | bad_input =
     mut bytes: [4194304]u8 = zeroed
     mut scratch: [131072]u8 = zeroed
     mut used: [2]usize = zeroed
@@ -32,6 +32,7 @@ show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes
     mut homes: [16384]frames.location = zeroed
     mut layouts: [512]frames.frame = zeroed
     mut trapped: [73728]bool = zeroed
+    mut pooled: [73728]bool = zeroed
     mut d: debug.context = debug.disabled(c)
     if symbols_on then
         d = (h: c, homes: homes[0..<16384], layouts: layouts[0..<512], trapped: trapped[0..<73728], scopes: scopes, stack: false)
@@ -50,13 +51,13 @@ show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes
         if symbols_on and c.arm then
             try debug.preamble(d)
         end if
-        if objective <> 0 then
-            try trap_edges(d)
+        if not c.arm and objective <> 0 and not symbols_on then
+            routines.exposures(c)
         end if
         hosted.rank_atoms(c)
-        try show_allocation(w, t, units, nodes, objective, symbols_on, c.arm, false, d, cpu)
+        try show_allocation(w, t, units, nodes, objective, symbols_on, c.arm, report, d, cpu, pooled[0..<73728])
         if not c.arm then
-            stack = try routines.support(c, symbols_on)
+            stack = try routines.support(c, symbols_on, objective, pooled[0..<73728])
         end if
     end if
     thread := hosted.append_data(c, work[0..<512]) else (reason)

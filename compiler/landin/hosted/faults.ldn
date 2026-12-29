@@ -1,0 +1,50 @@
+import compiler/landin/lowering
+
+--  A checked call writes zero or an error code. A separate copy saved
+--  across cleanup needs a check on reload against the original callee's
+--  error set, which may be narrower than the caller's.
+public saved_faults: (t: lowering.table, r: lowering.item, id: usize) -> (faults: usize) =
+    faults = 0
+    return when id == r.values
+    after: lowering.instruction = t.values[r.value_base + id]
+    if after.op == lowering.store then
+        --  A copied failure returns into its caller's status slot.
+        return when t.slots[r.slot_base + usize(after.payload) - 1].sealed == 0
+    else
+        return when after.op <> 79
+    end if
+    return when t.operands[after.start] <> id
+    current: lowering.instruction = t.values[r.value_base + id - 1]
+    mut source: usize = 0
+    mut i: usize = id
+    while i > 1 do
+        dec i
+        v: lowering.instruction = t.values[r.value_base + i - 1]
+        if source == 0 then
+            if v.op == lowering.store and v.payload == current.payload then
+                --  A store in a nested copy delivers a call result
+                --  directly, even when the status cell is unsealed.
+                return when t.blocks[r.block_base + v.inside - 1].inlined <> t.slots[r.slot_base + usize(current.payload) - 1].inlined
+                saved: lowering.instruction = t.values[r.value_base + t.operands[v.start] - 1]
+                return when saved.op <> lowering.load
+                source = usize(saved.payload)
+                return when t.slots[r.slot_base + source - 1].sealed == 0
+            end if
+        elsif v.op == lowering.store and usize(v.payload) == source then
+            --  Inlining replaces the call with a store in the copy.
+            site: usize = t.blocks[r.block_base + v.inside - 1].inlined
+            if site <> 0 then
+                faults = t.items[t.sites[r.site_base + site - 1].callee - 1].faults
+            end if
+            return
+        elsif v.extra == source then
+            if v.op == lowering.call then
+                faults = t.items[usize(v.payload) - 1].faults
+                return
+            elsif v.op == 67 then
+                faults = r.faults
+                return
+            end if
+        end if
+    end while
+end saved_faults

@@ -103,7 +103,8 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, alloc
     traps: hosted.output = (bytes: bytes[0..<1048576], used: state[3..<4])
     c: context = (d: d, h: h, plan: plan, frame: frame, allocation: allocation, item: item, level: level, checks: prepares_stack and not early, traps: traps, forward: forward, pooled: pooled, depth: depth, uses: uses[0..<plan.r.values], addresses: addresses, reached: reached[0..<plan.r.values], refs: refs[0..<plan.r.slots], state: state[0..<11])
     h.names.scratch.used[0] = 0
-    if not debug.enabled(d) then
+    first: usize = h.o.used[0]
+    if plan.reference and not debug.enabled(d) then
         return when try shared_body(c)
     end if
     if h.coff then
@@ -125,6 +126,7 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, alloc
     if h.coff then
         try unary(c, ".seh_proc", name)
     end if
+    h.names.symbols[item - 1].code_start = h.o.used[0]
     try debug.row(d, h.o, item, 0)
     try ins(c, "pushq %rbp")
     if debug.enabled(d) and not h.coff then
@@ -222,10 +224,14 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, alloc
     if h.coff and plan.r.c_abi <> 0 and plan.r.diverges == 0 then
         depth[0] = depth[0] + 176
     end if
+    h.names.symbols[item - 1].code_end = h.o.used[0]
     try debug.finish(d, item)
     if h.coff then
         try ins(c, ".seh_endproc")
     else
         try binary(c, ".size", name, try cat(c, ".-", name))
+    end if
+    if not plan.reference and not debug.enabled(d) then
+        try combine(c, first)
     end if
 end emit

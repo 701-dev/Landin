@@ -104,12 +104,12 @@ pool_entry: (h: hosted.context, single: bool, bits: u128) -> none ! syntax.no_ro
         op = ":\n\t.long "
     end if
     if h.coff then
-        try hosted.append(o, "\t.section .rdata$cst")
+        try hosted.append(o, "\t.section .rdata$")
     else
         try hosted.append(o, "\t.section .rodata.cst")
+        try hosted.append(o, size)
+        try hosted.append(o, ".")
     end if
-    try hosted.append(o, size)
-    try hosted.append(o, ".")
     try hosted.append(o, name)
     try hosted.decimal(o, bits)
     if h.coff then

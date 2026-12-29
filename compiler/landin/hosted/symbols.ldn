@@ -13,6 +13,10 @@ public symbol: type = struct
     forced: bool
     visible: bool
     substitute: bool
+    address_taken: bool
+    code_start: usize
+    code_end: usize
+    shared_with: usize
 end symbol
 
 public namespace: type = struct
