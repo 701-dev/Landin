@@ -90,5 +90,5 @@ show_specialization: (w: checking.table, t: lowering.table, seen: []mut usize, q
         end if
         inc i
     end while
-    try show_projection(w, t, true)
+    try show_projection(w, t, true, false)
 end show_specialization

@@ -1,0 +1,138 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+part_access: (b: builder, like: lowering.instruction, slot: usize, field: usize, kind: usize, arg: usize) -> (id: usize) ! syntax.no_room =
+    mut v: lowering.instruction = fresh_code(like, 18, kind)
+    if arg <> 0 then
+        v.op = 19
+        v.kind = 1
+    end if
+    v.mode = 1
+    v.root = slot
+    v.base = field
+    id = try slot_emit(b, v, arg, 0)
+end part_access
+
+--  Entry and exit copies keep the original ABI home. A whole move
+--  can have a split slot at either end or at both ends.
+copy_parts: (b: builder, v: lowering.instruction, fields: []slot_part, p: []slot_plan, src: usize, dest: usize, entry: bool) -> none ! syntax.no_room =
+    mut j: usize = 0
+    while j < p[src - 1].parts do
+        kind: usize = fields[(src - 1) * 4 + j].kind
+        piece: usize = fields[(src - 1) * 4 + j].piece
+        if not entry or piece <> 0 then
+            mut value: usize = 0
+            if entry or piece == 0 then
+                value = try part_access(b, v, src, j + 1, kind, 0)
+            else
+                value = try glue(b, v, 3, kind, piece, 0)
+            end if
+            if entry or p[dest - 1].form == split_local then
+                _ = try glue(b, v, 4, 1, fields[(dest - 1) * 4 + j].piece, value)
+            else
+                _ = try part_access(b, v, dest, j + 1, kind, value)
+            end if
+        end if
+        inc j
+    end while
+end copy_parts
+
+scalar_edit: (b: builder, work: slot_work, plan: reference_plan, i: usize) -> (id: usize) ! syntax.no_room | invalid_rewrite =
+    r: lowering.item = b.old.items[b.index]
+    mut v: lowering.instruction = b.old.values[r.value_base + i]
+    p: []slot_plan = work.plans
+    id = 0
+    if i + 1 == b.old.blocks[r.block_base].start then
+        mut j: usize = 0
+        while j < 4 do
+            if first_flag(work.refs, j) then
+                try set_flag(b, v, work.refs[j].flag, 0)
+            end if
+            inc j
+        end while
+        j = 0
+        while j < r.slots do
+            if p[j].form == entry_copy then
+                try copy_parts(b, v, work.fields, p, j + 1, j + 1, true)
+            end if
+            inc j
+        end while
+    end if
+    return when work.edits[i] <> 0
+    if v.op == 78 then
+        if r.result <> 0 and p[r.result - 1].form == exit_copy then
+            try copy_parts(b, v, work.fields, p, r.result, r.result, false)
+        end if
+        if plan.dirty <> 0 then
+            v = try flush_field(b, work.refs, v, plan)
+        end if
+    elsif (v.op == 14 or v.op == 15) and v.payload <> 0 and p[usize(v.payload) - 1].cache <> 0 then
+        slot: usize = p[usize(v.payload) - 1].cache
+        if v.op == 14 then
+            id = try glue(b, v, 3, v.kind, slot, 0)
+        else
+            value: usize = try mapped(b.ids, b.old.operands[v.start + 1])
+            id = try glue(b, v, 4, 1, slot, value)
+            try set_flag(b, v, plan.dirty, 1)
+        end if
+        return
+    elsif (v.op == 18 or v.op == 19) and v.mode == 1 and v.path == 0 and v.base > 0 and v.base <= p[v.root - 1].parts then
+        slot: usize = work.fields[(v.root - 1) * 4 + v.base - 1].piece
+        if slot <> 0 then
+            mut arg: usize = 0
+            if v.op == 19 then
+                arg = try mapped(b.ids, b.old.operands[v.start])
+            end if
+            id = try glue(b, v, v.op - 15, v.kind, slot, arg)
+            return
+        end if
+    elsif v.op == 22 and v.mode == 1 and v.from_mode == 1 and (p[v.root - 1].form == split_local or p[v.from_root - 1].form == split_local) then
+        try copy_parts(b, v, work.fields, p, v.from_root, v.root, false)
+        return
+    elsif v.op == 24 and v.mode == 1 and p[v.root - 1].form == split_local then
+        mut j: usize = 0
+        while j < p[v.root - 1].parts do
+            value: usize = try zero_value(b, v, work.fields[(v.root - 1) * 4 + j].kind)
+            _ = try glue(b, v, 4, 1, work.fields[(v.root - 1) * 4 + j].piece, value)
+            inc j
+        end while
+        return
+    end if
+    id = try slot_copy(b, v)
+end scalar_edit
+
+public scalar_replacement: (w: checking.table, t: lowering.table, d: lowering.table, objective: usize, keep_locals: bool, work: slot_work) -> none ! syntax.no_room | invalid_rewrite =
+    defer lowering.inst_end(w, t)
+    try begin_slots(t, d)
+    speed: bool = objective == 2
+    --  Of the comparison targets only x86-64 permits promotion.
+    promote: bool = speed and not keep_locals and w.target.bits == 64
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        try slot_item(w, t, d, i, work)
+        b: builder = (old: t, dest: d, index: i, ids: work.ids, homes: [])
+        blank: reference_field = zeroed
+        mut k: usize = 0
+        while k < 4 do
+            work.refs[k] = blank
+            inc k
+        end while
+        mut plan: reference_plan = zeroed
+        key: usize = w.work[r.job].routine
+        if objective <> 0 and r.datum == 0 and r.foreign == 0 and (key == 0 or w.store.items[key - 1].machine == 0) then
+            try classify_slots(b, work, speed, promote)
+            if promote then
+                plan = try reference_slots(b, work)
+            end if
+        end if
+        mut j: usize = 0
+        while j < r.values do
+            b.ids[j] = try scalar_edit(b, work, plan, j)
+            inc j
+        end while
+        try guard_fields(b, work.refs, plan)
+        inc i
+    end while
+end scalar_replacement

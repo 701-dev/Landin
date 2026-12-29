@@ -1,0 +1,69 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/verifier
+import compiler/landin/syntax
+
+show_marks: (t: lowering.table, tag: usize) -> none =
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        mut j: usize = 0
+        while j < r.slots do
+            s: lowering.slot = t.slots[r.slot_base + j]
+            number(tag)
+            number(i + 1)
+            number(j + 1)
+            number(s.vector)
+            number(s.piece)
+            _ = putchar(10)
+            inc j
+        end while
+        inc i
+    end while
+end show_marks
+
+show_homes: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut usize, profile: usize) -> none ! syntax.no_room | bad_input =
+    mut items: [512]lowering.item = zeroed
+    mut slots: [16384]lowering.slot = zeroed
+    mut blocks: [32768]lowering.block = zeroed
+    mut values: [73728]lowering.instruction = zeroed
+    mut operands: [65536]usize = zeroed
+    mut used: [32]usize = zeroed
+    dest: lowering.table = (sites: t.sites, bindings: t.bindings, carriers: t.carriers, items: items[0..<512], slots: slots[0..<16384], blocks: blocks[0..<32768], values: values[0..<73728], operands: operands[0..<65536], assembly_parts: t.assembly_parts, used: used[0..<32], text_work: t.text_work, images: t.images, descriptors: t.descriptors, symbols: t.symbols, variant_aliases: t.variant_aliases, aliases: t.aliases, locals: t.locals, rests: t.rests, paths: t.paths, cleanups: t.cleanups, witnesses: t.witnesses, live_jobs: t.live_jobs, providers: t.providers)
+    mut ids: [73728]usize = zeroed
+    mut uses: [73728]usize = zeroed
+    mut edits: [73728]usize = zeroed
+    mut plans: [16384]optimization.slot_plan = zeroed
+    mut fields: [65536]optimization.slot_part = zeroed
+    mut refs: [4]optimization.reference_field = zeroed
+    mut nodes: [32768]optimization.node = zeroed
+    work: optimization.slot_work = (ids: ids[0..<73728], uses: uses[0..<73728], edits: edits[0..<73728], plans: plans[0..<16384], fields: fields[0..<65536], refs: refs[0..<4], nodes: nodes[0..<32768])
+    mut objective: usize = profile
+    if profile > 2 then
+        objective = 2
+    end if
+    show_marks(t, 15)
+    done := run_slots(w, t, dest, objective, profile, work, seen, queue) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail bad_input
+    end
+    fail bad_input when done == 0
+end show_homes
+
+run_slots: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, profile: usize, work: optimization.slot_work, seen: []mut usize, queue: []mut usize) -> (done: usize) ! syntax.no_room | optimization.invalid_rewrite | bad_input =
+    try optimization.vector_slots(w, t, dest, objective, profile == 4, work)
+    sound: bool = try verifier.check(w, dest, seen, queue)
+    fail bad_input when not sound
+    if profile == 4 then
+        show_marks(dest, 16)
+        try show_origins(w, dest, true)
+    else
+        try optimization.scalar_replacement(w, dest, t, objective, profile == 3, work)
+        valid: bool = try verifier.check(w, t, seen, queue)
+        fail bad_input when not valid
+        show_marks(t, 16)
+        try show_origins(w, t, true)
+    end if
+    done = 1
+end run_slots

@@ -798,6 +798,9 @@ metadata: (w: checking.table, t: lowering.table, r: lowering.item, id: usize) ->
         return when result_bundle and s.shape <> r.shape
         return when not lowering.origin_view(w, t, r, s.inlined)
         return when not images_slot(w, s, result_bundle)
+        if s.piece <> 0 and s.carrier == 0 then
+            return when not valid_pieces(w, t, r, s, i + 1)
+        end if
         mut kind: usize = 0
         if r.datum == 0 and r.c_abi == 0 and s.kind == checking.nominal and s.convention == 0 and (i < last or (i == last and r.result <> 0 and r.faults == 0)) then
             kind = lowering.transported(t, s.shape)
@@ -814,3 +817,32 @@ metadata: (w: checking.table, t: lowering.table, r: lowering.item, id: usize) ->
     end while
     ok = true
 end metadata
+
+--  A split advertises a contiguous, typed debugger location. Transport
+--  has a separate one-word carrier checked against the signature above.
+valid_pieces: (w: checking.table, t: lowering.table, r: lowering.item, s: lowering.slot, id: usize) -> (ok: bool) =
+    ok = false
+    return when s.address <> 0 or s.piece <= id or s.vector <> 0 or id == r.result or lowering.is_parameter(t, r, id)
+    place: storage_shape = storage_typed(w, s.shape)
+    mut count: usize = 0
+    if place.kind == checking.fixed_array and place.length <= 4 then
+        count = usize(place.length)
+    elsif place.kind == checking.nominal then
+        row: checking.row = w.rows[s.shape]
+        return when row.element == 0 or row.element > lenof w.store.items
+        count = checking.target_result_count(w, row)
+    end if
+    return when count == 0 or count > 4 or count > r.slots - s.piece + 1
+    mut i: usize = 0
+    while i < count do
+        part: storage_shape = storage_child(w, place, i + 1, 0)
+        piece: lowering.slot = t.slots[r.slot_base + s.piece - 1 + i]
+        return when not storage_scalar(part.kind) or part.kind <> piece.kind or piece.address <> 0 or piece.piece_owner <> id
+        inc i
+    end while
+    while i < 4 and s.piece + i <= r.slots do
+        return when t.slots[r.slot_base + s.piece + i - 1].piece_owner == id
+        inc i
+    end while
+    ok = true
+end valid_pieces

@@ -565,11 +565,16 @@ calls_invocation: (w: checking.table, t: lowering.table, r: lowering.item, v: lo
     elsif v.op == 65 then
         return when v.kind <> 16 or v.count <> 1
         input: lowering.instruction = operand(t, r, v, 0)
-        return when input.op <> 18 or input.kind <> 16 or input.mode <> 1 or input.base <> 2 or input.path <> 0
+        return when input.kind <> 16
         source: usize = calls_witness(w, t, v.payload)
         return when not calls_parent(w, t, v, source)
-        place: storage_shape = storage_root(w, t, r, input.mode, input.root)
-        ok = calls_pair(w, place.descriptor, w.evidence[source].concept_id)
+        if input.op == 18 then
+            return when input.mode <> 1 or input.base <> 2 or input.path <> 0
+            place: storage_shape = storage_root(w, t, r, input.mode, input.root)
+            ok = calls_pair(w, place.descriptor, w.evidence[source].concept_id)
+        elsif input.op == lowering.load then
+            ok = parent_piece(w, t, r, input.payload, w.evidence[source].concept_id)
+        end if
     elsif v.op == 66 then
         ok = r.datum == 0 and calls_direct(w, t, r, v, id, v.payload, 0, 0)
     elsif v.op == 67 then
@@ -624,3 +629,33 @@ evidence_home: (t: lowering.table, r: lowering.item, id: usize) -> (ok: bool) =
     end if
     ok = local >= first and local - first < owner.hidden + owner.removed and t.slots[owner.slot_base + local - 1].evidence <> 0
 end evidence_home
+
+--  The table of an erased pair can travel in its second scalar piece
+--  or in a copy of the parameter field taken once at entry.
+parent_piece: (w: checking.table, t: lowering.table, r: lowering.item, slot: u128, concept_id: usize) -> (ok: bool) =
+    ok = false
+    return when slot == 0 or slot > u128(r.slots)
+    cell: lowering.slot = t.slots[r.slot_base + usize(slot) - 1]
+    if cell.piece_owner <> 0 then
+        owner: lowering.slot = t.slots[r.slot_base + cell.piece_owner - 1]
+        return when owner.piece + 1 <> usize(slot)
+        ok = calls_pair(w, owner.shape, concept_id)
+        return
+    end if
+    return when cell.declaration <> 0 or cell.address <> 0 or cell.shape <> 0 or lowering.is_parameter(t, r, usize(slot))
+    mut i: usize = 0
+    mut found: bool = false
+    while i < r.values do
+        v: lowering.instruction = t.values[r.value_base + i]
+        if v.op == lowering.store and v.payload == slot then
+            return when found or v.inside <> 1 or v.count <> 1
+            read: lowering.instruction = operand(t, r, v, 0)
+            return when read.op <> 18 or read.mode <> 1 or read.base <> 2 or read.path <> 0 or not lowering.is_parameter(t, r, read.root)
+            place: storage_shape = storage_root(w, t, r, 1, read.root)
+            return when not calls_pair(w, place.descriptor, concept_id)
+            found = true
+        end if
+        inc i
+    end while
+    ok = found
+end parent_piece
