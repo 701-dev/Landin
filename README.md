@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.330 — RISC-V native transport and frames.**
+**Next roadmap item: R37.331 — RISC-V selection and compaction (planned).**
 
 ## Questions, bugs and ideas
 

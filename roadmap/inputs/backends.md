@@ -1698,3 +1698,70 @@ RISC-V targets. It now consults the C convention. The translator
 also stopped on an assignment inside a nested plan record. It now
 initializes nested records and rebuilds the path to the updated
 field, leaving copies held in other locations intact.
+
+## RISC-V native transport and frames
+
+The [native planner](../../compiler/landin/riscv/transport.ldn)
+assigns arguments in source order. The hidden result address takes a
+place in the bank. The function address of an indirect call goes in
+x30. A pair on RV32 cannot start in a7, so after seven single words a
+double word goes at stack offset zero and the next argument at eight.
+The same call on RV64 uses a7 for the double word. Both widths round
+the outgoing area up to 16 bytes. Successful scalar results start in
+a0, aggregate results go to the hidden destination and x31 carries
+the error on failure.
+
+The 16-byte record ends at the incoming stack pointer held in x8.
+The previous x8 and return address occupy the last two words. Below
+the record the [frame layout](../../compiler/landin/frames/frame.ldn)
+uses target words for pointers and saved registers. The allocator
+can share a register between a slot and its last read, reuse dead
+spill homes and lend a register to an inner loop between a save
+and restore. It checks writes again after placement and after
+reducing the set of saves.
+
+Run the build steps in [the C comparison](#risc-v-and-cortex-m-c-abi-plans)
+above, then run this from the same shell.
+
+```sh
+LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --riscv-only \
+    "$refine" "$out/ada/reference" "$out/native"
+```
+
+The [comparison](../../compiler/landin/rv_cases.py) sends the sources
+to a [private copy of the Ada emitter](../../compiler/landin/rv_reference.py).
+The Landin reader gets the sources and two observations from instruction
+selection, the registers written at each position and the registers
+named outside the saves. It computes its own locations and frame sizes.
+The comparison includes the verified IR before placement so a difference
+in the optimizer is visible. Tags 64297 down to 64271 select the six
+RV64 and three RV32 levels in order, each at none, size and speed.
+Subtract 27 to put all spellings on one hash chain. The level selects
+the Ada instructions that supply the observations. The probes use the
+same source features within each word width.
+
+The stack probes distinguish three questions. Can the compiler address
+the frame up to the signed 32-bit offset limit? Does the reference
+frame with its record fit a supplied 4,096-byte firmware budget? Does
+a prepared stack need a runtime check? With the fixed saves, a local
+byte array of 4,000 bytes on RV64 or 4,036 on RV32 exactly fills that
+budget. One more byte exceeds it. An optimized unsigned 64-bit divide
+fits in a small frame on both targets but needs a helper and therefore
+a check on RV32. A call with twenty single words needs a separate
+check for its 96 outgoing bytes.
+
+At `8b0d9c951` both translated readers and both compiled readers
+matched Ada on 339 requests. The six RV32 diagnostics cover square
+root and fused multiply-add, which the private checker previously
+refused on RV64 too. Nine requests exceeded the address limit.
+The table counts native entries and calls, including 62 indirect
+calls. Frames also include C routines. A spill here counts a value
+that wanted a register and could not get one.
+
+| Target | Requests | Frames | Entries | Calls | Saves | Spills |
+|---|---:|---:|---:|---:|---:|---:|
+| RV64 | 207 | 303 | 300 | 104 | 608 | 152 |
+| RV32 | 132 | 195 | 192 | 81 | 417 | 259 |
+
+These comparisons stop at the plan. R37.331 covers selection,
+emission and compaction.
