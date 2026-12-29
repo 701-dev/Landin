@@ -21,6 +21,7 @@ public local_slot: type = struct
     loaded: bool
     total: usize
     writer: usize
+    literal: usize
     late: usize
     pending: usize
     stored: usize
@@ -204,6 +205,10 @@ local_stores: (b: local_body, tree: []dominator) -> none =
             k: usize = usize(v.payload) - 1
             b.slots[k].total = b.slots[k].total + 1
             b.slots[k].writer = i
+            arg: usize = local_arg(b, v, 0)
+            if local_literal(b, local_code(b, arg)) then
+                b.slots[k].literal = arg
+            end if
         end if
     end while
     mut barrier: usize = 0
@@ -222,12 +227,10 @@ local_stores: (b: local_body, tree: []dominator) -> none =
             slot: usize = usize(v.payload)
             cell: local_slot = b.slots[slot - 1]
             b.slots[slot - 1].pending = 0
-            if cell.total == 1 and local_dominates(b, tree, slot, v.inside) then
-                arg: usize = local_arg(b, local_code(b, cell.writer), 0)
-                c: lowering.instruction = local_code(b, arg)
-                if local_literal(b, c) then
-                    b.t.values[b.r.value_base + i - 1] = local_copy(v, c)
-                end if
+            --  Use the initial store operand. Replacing a load here
+            --  must not feed another round of propagation.
+            if cell.total == 1 and cell.literal <> 0 and local_dominates(b, tree, slot, v.inside) then
+                b.t.values[b.r.value_base + i - 1] = local_copy(v, local_code(b, cell.literal))
             end if
         elsif (effects(v.op) & 4) <> 0 then
             barrier = i
