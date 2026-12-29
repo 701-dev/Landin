@@ -33,13 +33,13 @@ second = ""            # another provider's model, for reviews
 # scripts/build_host.py reads this in the main checkout. On the build
 # host put the same table in ~/landin-worker/process.local.toml.
 # [build]
-# ssh = "builder"                  # SSH alias, also used by git and rsync
+# ssh = "builder"                  # SSH alias for Git and file transfers
 # checkout = "~/src/project"       # receiving Git checkout on the build host
 # address = "100.64.0.2"           # worker's tailnet address
 # peer = "100.64.0.1"              # only this agent host may connect
 # port = 8431
 # token = "~/.config/landin/build-token"  # same random token, mode 0600 on both
-# git_bin = "~/.nix-profile/bin"   # contains the Nix git on the build host
+# git_bin = "~/landin-worker/git/bin"  # directory containing Nix Git on the worker
 # try_dir = "~/.local/state/landin/heavy-jobs-try"
 # full_dir = "~/.local/state/landin/heavy-jobs"
 # try_jobs = 32

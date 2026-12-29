@@ -812,7 +812,7 @@ def remote_result(path):
             if record.get("outcome") == "finished" and type(record.get("exit_status")) is int:
                 return record["exit_status"], ""
             reason = record.get("reason") or "client ended without a verdict"
-            if record.get("id"):
+            if record.get("id") and not reason.startswith("cancelled"):
                 reason += f"; python3 scripts/build_host.py attach {record['id']}"
             return None, reason
     except (OSError, ValueError):

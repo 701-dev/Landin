@@ -81,10 +81,21 @@ def read(path):
 
 
 @contextlib.contextmanager
-def lock(path, blocking=True):
-    with path.open("a") as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
-        yield
+def lock(path, blocking=True, *, remove=False):
+    while True:
+        with path.open("a") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+            # A close may have unlinked the lock while we waited. Never
+            # enter on the old inode alongside a holder of the new one.
+            try:
+                if not os.path.samefile(path, stream.fileno()):
+                    continue
+            except FileNotFoundError:
+                continue
+            yield
+            if remove:
+                path.unlink()
+            return
 
 
 def execute(args, cwd, *, env=None, deadline=None):
@@ -177,42 +188,78 @@ def prepare(repo, wt, request, deadline):
 
 
 def files(directory, request, log):
-    names = ["changes.patch", *request.get("artifacts", [])]
+    names = list(request.get("artifacts", []))
+    if request.get("patch", True):
+        names.insert(0, "changes.patch")
     if log or any(arg.endswith("firmware_limits.py") for arg in request["cmd"]):
         names.append("command.log")
     for name in names:
-        path = inside(directory, name)
-        if path.stat().st_size > INLINE:
-            yield {"event": "file", "name": name, "rsync": str(path)}
-        else:
-            yield {"event": "file", "name": name, "data": base64.b64encode(path.read_bytes()).decode()}
+        try:
+            path = inside(directory, name)
+            if path.stat().st_size > INLINE:
+                yield {"event": "file", "name": name, "rsync": str(path)}
+            else:
+                yield {"event": "file", "name": name, "data": base64.b64encode(path.read_bytes()).decode()}
+        except (OSError, ValueError, RuntimeError) as error:
+            yield {"event": "file", "name": name, "error": str(error)}
 
 
-def collect(wt, directory, request):
+def collect_patch(wt, directory, request):
     after = local_selection.working_tree(wt)
     if not after:
         raise ValueError("cannot compute the result tree")
     patch = execute(["git", "diff", "--binary", "--no-ext-diff", request["tree"], after,
                      "--", ".", *[f":(exclude){path}" for path in SECRET_PATHS]], wt)
     write(directory / "changes.patch", patch)
-    artifacts = []
-    for relative in request["fetch"]:
-        source = inside(wt, relative)
-        if source != wt / relative or not source.exists():
-            raise ValueError(f"missing or indirect artifact {relative}")
-        for path in source.rglob("*") if source.is_dir() else [source]:
-            if path.is_symlink() or not (path.is_dir() or path.is_file()):
-                raise ValueError(f"refusing special artifact {path}")
-            if path.is_file():
-                name = str(path.relative_to(wt))
-                if name in SECRET_PATHS or name.startswith(".git/"):
-                    raise ValueError(f"private artifact {name}")
-                git(wt, "check-ignore", "-q", "--", name)
-                target = directory / "artifacts" / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(path, target)
-                artifacts.append(str(target.relative_to(directory)))
-    request["artifacts"] = artifacts
+
+
+def collect_artifacts(wt, directory, relative):
+    source = inside(wt, relative)
+    if source != wt / relative or not source.exists():
+        raise ValueError(f"missing or indirect artifact {relative}")
+    for path in source.rglob("*") if source.is_dir() else [source]:
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            raise ValueError(f"refusing special artifact {path}")
+        if path.is_file():
+            name = str(path.relative_to(wt))
+            if name in SECRET_PATHS or name.startswith(".git/"):
+                raise ValueError(f"private artifact {name}")
+            ignored = subprocess.run(["git", "check-ignore", "-q", "--", name],
+                                     cwd=wt, capture_output=True, timeout=60)
+            if ignored.returncode:
+                detail = ignored.stderr.decode(errors="replace").strip()
+                raise ValueError(detail or f"{name} is tracked or not ignored. Fetch ignored files only")
+            target = directory / "artifacts" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+            yield str(target.relative_to(directory))
+
+
+def collect(wt, directory, job):
+    job.update(artifacts=[], file_errors=[], patch=False)
+    try:
+        collect_patch(wt, directory, job)
+        job["patch"] = True
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        job["file_errors"].append(f"changes.patch: {error}")
+    for relative in job["fetch"]:
+        try:
+            job["artifacts"].extend(collect_artifacts(wt, directory, relative))
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            job["file_errors"].append(f"--fetch {relative}: {error}")
+
+
+def log_summary(path):
+    """Keep the tail bounded even when a command prints a single long line."""
+    tags = ("FILTERED", "HOST-ONLY")
+    found = set()
+    tail = b""
+    with path.open("rb") as stream:
+        while chunk := stream.read(65536):
+            block = tail + chunk
+            found.update(tag for tag in tags if tag.encode() in block)
+            tail = block[-3500:]
+    return tail.decode(errors="replace"), [tag for tag in tags if tag in found]
 
 
 class Worker:
@@ -285,7 +332,7 @@ class Worker:
         for path, job in self.tickets():
             if str(path) in protected or "outcome" not in job or path.stat().st_mtime >= cutoff:
                 continue
-            with lock(self.runs / (job["name"] + ".sessions")):
+            with lock(self.runs / (job["name"] + ".sessions"), remove=True):
                 directory = path.with_suffix("")
                 if directory.is_dir():
                     shutil.rmtree(directory)
@@ -349,13 +396,11 @@ class Worker:
                     prepare(self.repo, wt, job, deadline)
                     env = self.environment(wt, job["pool"], job["env"], deadline, update)
                     cwd = inside(wt, job["cwd"])
-                    execute(["systemd-run", "--user", "--scope", "--quiet", "--", "true"],
-                            wt, env=env, deadline=deadline)
                     if cancel.exists():
                         raise ValueError("cancelled before launch")
                     update("launching", launched=time.time())
                     cmd = ["python3", str(SCRIPTS / "run_logged.py"), "--output", str(directory),
-                           "--detach", "--limit", str(job["limit"])]
+                           "--detach", "--require-scope", "--limit", str(job["limit"])]
                     cmd += ["--lane=" + lane for lane in job["lanes"]]
                     # Start at the root so run_logged records the entire tree.
                     command = job["cmd"]
@@ -410,8 +455,11 @@ class Worker:
                         if attempt == 9:
                             raise
                         TICK.wait(.2)
+                # The wrapper's result is durable. Keep the ticket detached
+                # until files are ready so restart can repeat collection only.
+                update("detached", status=result["exit_status"])
                 collect(wt, directory, job)
-                update("result", outcome="finished", status=result["exit_status"])
+                update("result", outcome="finished")
         except Exception as error:
             update("mismatch" if isinstance(error, Mismatch) else "error",
                    outcome="no-result", reason=str(error))
@@ -470,7 +518,7 @@ class Worker:
         if any("outcome" not in job for _, job in self.tickets(name)):
             raise ValueError(f"{name} still has a run, cancel or wait first")
         for path in (wt, self.work / (name + ".full")):
-            with lock(self.work / (path.name + ".lock")):
+            with lock(self.work / (path.name + ".lock"), remove=True):
                 idle(path)
                 self.remove(path)
         git(self.repo, "update-ref", "-d", "refs/build/" + name)
@@ -513,12 +561,14 @@ class Worker:
                 if job["outcome"] == "finished":
                     result = read(directory / "result.json")
                     yield from files(directory, job, request.get("log"))
-                    log = directory / "command.log"
-                    with log.open("rb") as stream:
-                        stream.seek(max(0, log.stat().st_size - 3500))
-                        tail = stream.read().decode(errors="replace")
+                    errors = list(job.get("file_errors", []))
+                    try:
+                        tail, tags = log_summary(directory / "command.log")
+                    except OSError as error:
+                        tail, tags = "", []
+                        errors.append(f"cannot read command.log: {error}")
                     yield dict(event="result", outcome="finished", id=run, name=job["name"],
-                               pool=job["pool"], result=result, tail=tail,
+                               pool=job["pool"], result=result, tail=tail, tags=tags, file_errors=errors,
                                queued=job["preparing"] - job["created"] + result.get("slot_wait_seconds", 0))
                 else:
                     yield dict(event=job["phase"], outcome="no-result", id=run, reason=job["reason"])
@@ -526,7 +576,9 @@ class Worker:
             phase = job["phase"]
             if phase == "detached" and (directory / "running.json").exists():
                 pid = read(directory / "running.json")["pid"]
-                phase = "started" if (self.pool(job["pool"]) / f"holder-{pid}").exists() else "queued"
+                started = (last == "started" or (self.pool(job["pool"]) / f"holder-{pid}").exists()
+                           or (directory / "result.json").exists())
+                phase = "started" if started else "queued"
             if phase != last or time.monotonic() >= heartbeat:
                 heartbeat = time.monotonic() + 30
                 message = dict(event="progress", id=run, phase=phase)
@@ -566,7 +618,7 @@ class Worker:
         if operation in ("open", "close", "submit"):
             checked(request["name"], r"[a-z0-9][a-z0-9-]*")
         if operation in ("open", "close"):
-            with lock(self.runs / (request["name"] + ".sessions")):
+            with lock(self.runs / (request["name"] + ".sessions"), remove=True):
                 self.session(request)
             yield dict(event="result", session=request["name"], operation=operation)
             return
@@ -576,7 +628,7 @@ class Worker:
                     or not all(isinstance(arg, str) for arg in request["cmd"])
                     or type(request["limit"]) is not int or request["limit"] <= 0):
                 raise ValueError("a command and positive limit are required")
-            with lock(self.runs / (request["name"] + ".sessions")):
+            with lock(self.runs / (request["name"] + ".sessions"), remove=True):
                 path = self.submit(request)
         elif operation in ("attach", "cancel"):
             path = next(self.runs.glob(f"*/{run}.ticket"), None)
