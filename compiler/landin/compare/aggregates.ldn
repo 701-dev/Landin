@@ -47,7 +47,12 @@ compare_aggregates: (w: checking.table, t: lowering.table, header: usize, seen: 
     end while
     try optimization.in_place(w, t, objective, s, seen, queue)
     try snapshot(w, t, seen, queue, 27)
-    i = 0
+    show_parameter_homes(t)
+    done = 1
+end compare_aggregates
+
+show_parameter_homes: (t: lowering.table) -> none =
+    mut i: usize = 0
     while i < t.used[0] do
         r: lowering.item = t.items[i]
         mut p: usize = 1
@@ -62,5 +67,4 @@ compare_aggregates: (w: checking.table, t: lowering.table, header: usize, seen: 
         end while
         inc i
     end while
-    done = 1
-end compare_aggregates
+end show_parameter_homes

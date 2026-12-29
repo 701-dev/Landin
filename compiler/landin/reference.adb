@@ -11,6 +11,7 @@ with Landin.IR;
 with Landin.IR.Control_Flow;
 with Landin.IR.Liveness;
 with Landin.IR.Layout;
+with Landin.IR.Pipeline;
 with Landin.IR.Dominance;
 with Landin.IR.Effects;
 with Landin.IR.Shape_Measurement;
@@ -462,7 +463,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_410 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_386 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    procedure Show_Types
@@ -959,7 +960,7 @@ procedure Reference is
                      Number (Natural (U.Generic_Template_Of (Id)));
                   end if;
                   Site (U.Origin_Of (Id));
-                  if Header in 65_410 .. 65_512 then
+                  if Header in 65_386 .. 65_512 then
                      Number (9);
                      for K in 1 .. U.Parameter_Count (Id) loop
                         Number (Natural (U.Nth_Parameter (Id, K)));
@@ -1055,7 +1056,7 @@ procedure Reference is
                         if U.Is_Vector_Slot (Id, S) then
                            Number (1);
                         end if;
-                        if Header in 65_410 .. 65_512 then
+                        if Header in 65_386 .. 65_512 then
                            Number (Natural (U.First_Piece (Id, S)));
                         end if;
                         Site (U.Origin_Of (Id, S));
@@ -1285,24 +1286,10 @@ procedure Reference is
             Origins;
             Projection;
          end Snapshot;
-      begin
-         Lower.Run (Work, Outcome);
-         Number (if P.Failed (Work) then P.Report (Work).Count else 0);
-         Put (ASCII.LF);
-         if P.Failed (Work) then
-            Show_Issues (P.Report (Work), False);
-            return;
-         end if;
-         if Header <= 65_416 then
-            if Header = 65_410 then
-               Inline_Calls (2);
-            end if;
-            Snapshot (26);
-            I.Compare_Origins (U, Number'Access, Put'Access);
-            I.In_Place.Run_On_Verified
-              (U, P.Target (Work), Landin.Optimization.Objective'Val
-                 (Natural'Min (2, (65_416 - Header) / 2)));
-            Snapshot (27);
+
+         procedure Show_Homes;
+         procedure Show_Homes is
+         begin
             for J in 1 .. U.Item_Count loop
                declare
                   Id : constant I.Item_Id := I.Item_Id (J);
@@ -1320,6 +1307,90 @@ procedure Reference is
                   end loop;
                end;
             end loop;
+         end Show_Homes;
+
+         procedure Pipeline;
+         procedure Pipeline is
+            package R renames Landin.Build_Reports;
+            package O renames Landin.Optimization;
+            Profile : constant Natural := (65_409 - Header) / 4;
+            Options : constant O.Options :=
+              (Optimize => O.Objective'Val (Natural'Min (Profile, 2)),
+               Specialize =>
+                 (case Profile is
+                     when 0 | 3 => O.Off,
+                     when 4 => O.All_Eligible,
+                     when others => O.Auto));
+            Facts : constant Landin.Targets.Target_Facts := P.Target (Work);
+            Report : R.Report;
+         begin
+            Snapshot (26);
+            I.Pipeline.Run_Passes
+              (U, Facts, Landin.Targets.Levels.Default_Level (Facts),
+               Options, Report, Keep_Locals => Profile = 5);
+            I.Pipeline.Verify_Passes (U, Facts);
+            for K in 1 .. Report.Specialization_Count loop
+               declare
+                  A : constant R.Specialization_Decision :=
+                    Report.Nth_Specialization (K);
+               begin
+                  Number (15);
+                  Number (Natural (A.Item));
+                  Number (Natural (A.Template));
+                  Number (Natural (U.Item_For_Instance (A.Instance_Position)));
+                  Number (R.Specialization_Action'Pos (A.Action));
+                  Number (R.Decision_Reason'Pos (A.Reason));
+                  Number (A.Entry_Calls);
+                  Number (A.Loop_Depth);
+                  Wide (A.Represented_Bytes);
+                  Number (A.Benefit);
+                  Number (A.Estimated_Growth);
+                  Number (A.Direct_Calls_Made);
+                  Number (Boolean'Pos (A.Retains_Evidence_ABI));
+                  Number (Boolean'Pos (A.Retains_Fallback));
+                  Put (ASCII.LF);
+               end;
+            end loop;
+            for K in 1 .. Report.Copy_Count loop
+               declare
+                  D : constant R.Copy_Decision := Report.Nth_Copy (K);
+               begin
+                  Number (10);
+                  Number (Natural (D.Caller));
+                  Number (Natural (D.Callee));
+                  Number (R.Copy_Reason'Pos (D.Reason));
+                  Number (D.Weight);
+                  Number (D.Depth);
+                  Number (Natural (D.Within));
+                  Site (D.Site);
+               end;
+            end loop;
+            Snapshot (27);
+            Show_Homes;
+         end Pipeline;
+      begin
+         Lower.Run (Work, Outcome);
+         Number (if P.Failed (Work) then P.Report (Work).Count else 0);
+         Put (ASCII.LF);
+         if P.Failed (Work) then
+            Show_Issues (P.Report (Work), False);
+            return;
+         end if;
+         if Header <= 65_409 then
+            Pipeline;
+            return;
+         end if;
+         if Header <= 65_416 then
+            if Header = 65_410 then
+               Inline_Calls (2);
+            end if;
+            Snapshot (26);
+            I.Compare_Origins (U, Number'Access, Put'Access);
+            I.In_Place.Run_On_Verified
+              (U, P.Target (Work), Landin.Optimization.Objective'Val
+                 (Natural'Min (2, (65_416 - Header) / 2)));
+            Snapshot (27);
+            Show_Homes;
             return;
          end if;
          if Header <= 65_436 then
@@ -1828,7 +1899,7 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
-      if Header in 65_410 .. 65_520 and then not P.Failed (Work) then
+      if Header in 65_386 .. 65_520 and then not P.Failed (Work) then
          Lowered_Code;
          return;
       end if;
@@ -2322,7 +2393,7 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_410 .. 65_524 then
+   if Header in 65_386 .. 65_524 then
       Project ((if Header = 65_421 then Landin.Targets.Linux_Arm64
                 elsif Header = 65_420 then Landin.Targets.RV32
                 elsif Header in 65_417 .. 65_426 or else Header mod 2 = 0

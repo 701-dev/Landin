@@ -1,0 +1,29 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Append in pass, item and header order. Site ids refer to the input
+--  of this pass, before layout threads and renumbers the unit.
+public vector_note: type = struct
+    item: usize
+    head: usize
+    stage: usize
+    reason: usize
+    lanes: usize
+    metric: usize
+    ceiling: usize
+    source: usize
+    first: usize
+    limit: usize
+end vector_note
+
+public vector_report: type = struct
+    rows: []mut vector_note
+    used: []mut usize
+end vector_report
+
+record_vector: (report: vector_report, item: usize, head: usize, stage: usize, reason: usize, lanes: usize, metric: usize, ceiling: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    return when lenof report.rows == 0
+    fail syntax.no_room when lenof report.used == 0 or report.used[0] >= lenof report.rows
+    report.rows[report.used[0]] = (item: item, head: head, stage: stage, reason: reason, lanes: lanes, metric: metric, ceiling: ceiling, source: v.source, first: v.first, limit: v.limit)
+    report.used[0] = report.used[0] + 1
+end record_vector

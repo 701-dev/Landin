@@ -25,6 +25,7 @@ public copy_decision: type = struct
     cost: usize
     depth: usize
     within: usize
+    allowance: usize
 end copy_decision
 
 --  Local maps for one caller and one copy respectively. Values are

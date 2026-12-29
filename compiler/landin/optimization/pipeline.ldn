@@ -1,0 +1,118 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+public pipeline_options: type = struct
+    objective: usize
+    mode: usize
+    keep_locals: bool
+    level: vector_level
+end pipeline_options
+
+public pipeline_work: type = struct
+    transport: transport_work
+    instances: specialization_work
+    copies: copy_work
+    simplify_work: simplification_work
+    selection: selection_work
+    motion: motion_work
+    loops: loop_work
+    steps: step_work
+    aggregates: aggregate_work
+    layout_working: layout_work
+end pipeline_work
+
+public pass_size: type = struct
+    slots: usize
+    blocks: usize
+    values: usize
+end pass_size
+
+--  One row per item per boundary, starting with the input. The pass
+--  number is the outer index. An empty slice disables the observation.
+public pipeline_report: type = struct
+    sizes: []mut pass_size
+    instances: []mut specialization
+    transport: []mut transport_note
+    layout_notes: []mut decision
+    vectors: vector_report
+end pipeline_report
+
+boundary: (w: checking.table, t: lowering.table, work: simplification_work, report: pipeline_report, stage: usize) -> none ! syntax.no_room | invalid_rewrite =
+    try simplification_check(w, t, work)
+    return when lenof report.sizes == 0
+    count: usize = t.used[0]
+    fail syntax.no_room when count > lenof report.sizes / (stage + 1)
+    mut i: usize = 0
+    while i < count do
+        r: lowering.item = t.items[i]
+        report.sizes[stage * count + i] = (slots: r.slots, blocks: r.blocks, values: r.values)
+        inc i
+    end while
+end boundary
+
+--  old is a freshly lowered unit. dest supplies disjoint mutable pools
+--  for transport and inlining, including carriers, sites and bindings.
+--  Later passes share these three pools and the assembly descriptors.
+--  Discard both units on failure. On success dest owns the final IR.
+public optimize: (w: checking.table, old: lowering.table, dest: lowering.table, options: pipeline_options, work: pipeline_work, report: pipeline_report) -> none ! syntax.no_room | invalid_rewrite =
+    objective: usize = options.objective
+    fail invalid_rewrite when objective > 2 or options.mode > 2
+    s: simplification_work = work.simplify_work
+    seen: []mut usize = s.seen
+    queue: []mut usize = s.queue
+    if lenof report.vectors.used <> 0 then
+        report.vectors.used[0] = 0
+    end if
+    try boundary(w, old, s, report, 0)
+    _ = try distinct_scalars(w, old, dest, objective == 2, work.transport, report.transport)
+    try boundary(w, dest, s, report, 1)
+    _ = try specialize(w, dest, objective == 2, options.mode, work.instances, report.instances)
+    try boundary(w, dest, s, report, 2)
+    _ = try inline_calls(w, dest, old, objective, w.target.hosted == 0, work.copies)
+    try boundary(w, dest, s, report, 3)
+
+    mut current: lowering.table = old
+    current.carriers = dest.carriers
+    current.sites = dest.sites
+    current.bindings = dest.bindings
+    current.assembly_parts = dest.assembly_parts
+    mut spare: lowering.table = dest
+    try vector_slots(w, dest, current, objective, false, s.slots)
+    try boundary(w, current, s, report, 4)
+    quiet: simplification_report = (notes: [], operands: [], used: [])
+    if try simplify(w, current, spare, objective, options.keep_locals, s, quiet) then
+        previous_unit: lowering.table = current
+        current = spare
+        spare = previous_unit
+    end if
+    try boundary(w, current, s, report, 5)
+    if try if_conversion(w, current, spare, objective, work.selection, seen, queue) then
+        previous_unit: lowering.table = current
+        current = spare
+        spare = previous_unit
+    end if
+    try boundary(w, current, s, report, 6)
+    if try hoist(w, current, spare, objective, work.motion, seen, queue) then
+        previous_unit: lowering.table = current
+        current = spare
+        spare = previous_unit
+    end if
+    try boundary(w, current, s, report, 7)
+    if try reported_loops(w, current, spare, objective, options.level, work.loops, seen, queue, report.vectors) then
+        previous_unit: lowering.table = current
+        current = spare
+        spare = previous_unit
+    end if
+    try boundary(w, current, s, report, 8)
+    if try reported_steps(w, current, spare, objective, options.level, work.steps, seen, queue, report.vectors) then
+        current = spare
+    end if
+    try boundary(w, current, s, report, 9)
+    try in_place(w, current, objective, work.aggregates, seen, queue)
+    try boundary(w, current, s, report, 10)
+    try layout(current, objective <> 0, objective == 2 and w.target.hosted <> 0, work.layout_working, report.layout_notes)
+    try publish_round(current, dest)
+    try boundary(w, dest, s, report, 11)
+end optimize
