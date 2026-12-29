@@ -5900,7 +5900,7 @@ so traversal aliases survive verification in a fresh table.
 
 ### R37.321 — Hosted x86-64 allocation and frames
 
-Status: planned
+Status: active
 Depends on: R37.320
 
 Port x86-64 allocation and frame layout. Take the x86-64 part of

@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.321 — Hosted x86-64 allocation and frames (planned).**
+**Current roadmap work: R37.321 — Hosted x86-64 allocation and frames.**
 
 ## Questions, bugs and ideas
 
