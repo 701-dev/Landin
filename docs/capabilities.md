@@ -2375,7 +2375,8 @@ Add `--target=darwin-arm64` for native macOS output, then open
   llvm-mingw's LLDB for Windows reads, for the same stops, frames, locals
   and steps (D2287-D2292); and line and function debugging on Cortex-M0.
   Under `--debug=lines` a firmware image also names its module
-  bindings with their types, so GDB prints one as it is (D1291). FreeBSD's
+  bindings with their types (D1291). GDB can [read their values](target-cortex-m.md#cortex-source-debugging)
+  when the linked image keeps their storage. FreeBSD's
   LLDB sessions also run against Linux images with the
   development shell's LLDB, `compiler/tests/debugging/lldb_linux.py`, as
   feedback before the VM lanes run them.
