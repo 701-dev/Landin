@@ -5,7 +5,7 @@ import compiler/landin/syntax
 local_copy_walk_bound: usize = 1000000
 
 public local_copy_slot: type = struct
-    fixed: bool
+    pinned: bool
     candidate: bool
     lost: bool
     was_lost: bool
@@ -119,7 +119,7 @@ lc_fills: (b: local_copy_body, v: lowering.instruction) -> (c: usize) =
     return when v.op <> 22 or not lc_whole(v) or v.from_base <> 0 or v.from_path <> 0
     dest: usize = lc_frame(b, v.mode, v.root)
     src: usize = lc_frame(b, v.from_mode, v.from_root)
-    if (v.from_mode == 2 and src == 0) or (src <> 0 and src <> dest and lc_slot(b, src).address == 0) then
+    if (v.from_mode == 2 and src == 0) or (src <> 0 and src <> dest and b.t.slots[b.r.slot_base + src - 1].address == 0) then
         c = lc_candidate(b, dest)
     end if
 end lc_fills
@@ -165,7 +165,7 @@ lc_read_candidate: (b: local_copy_body, id: usize, v: lowering.instruction) -> (
 end lc_read_candidate
 
 lc_reaches: (b: local_copy_body, id: usize) -> (yes: bool) =
-    yes = id == 0 or lc_slot(b, id).address <> 0 or b.work.slots[id - 1].exposed or b.work.slots[id - 1].root
+    yes = id == 0 or b.t.slots[b.r.slot_base + id - 1].address <> 0 or b.work.slots[id - 1].exposed or b.work.slots[id - 1].root
 end lc_reaches
 
 lc_has_body: (r: lowering.item) -> (yes: bool) =
@@ -193,7 +193,7 @@ end lc_hazard
 
 lc_fix: (b: local_copy_body, id: usize) -> none =
     if id <> 0 then
-        b.work.slots[id - 1].fixed = true
+        b.work.slots[id - 1].pinned = true
     end if
 end lc_fix
 
@@ -226,7 +226,7 @@ lc_candidates: (w: checking.table, b: local_copy_body) -> (found: bool) =
     end while
     i = 1
     while i <= r.slots do
-        lc_fix(b, lc_slot(b, i).home)
+        lc_fix(b, b.t.slots[b.r.slot_base + i - 1].home)
         inc i
     end while
     i = 1
@@ -244,7 +244,7 @@ lc_candidates: (w: checking.table, b: local_copy_body) -> (found: bool) =
     i = 1
     while i <= r.slots do
         cell: lowering.slot = lc_slot(b, i)
-        if not b.work.slots[i - 1].fixed and shaped(cell) and cell.vector == 0 and cell.evidence == 0 and cell.carrier == 0 and cell.piece == 0 and cell.omitted == 0 then
+        if not b.work.slots[i - 1].pinned and shaped(cell) and cell.vector == 0 and cell.evidence == 0 and cell.carrier == 0 and cell.piece == 0 and cell.omitted == 0 then
             mut eligible: bool = cell.kind == checking.fixed_array
             if not eligible and cell.shape <> 0 then
                 mut job: usize = r.job
@@ -285,7 +285,7 @@ lc_carrier_use: (b: local_copy_body, v: lowering.instruction, id: usize) -> none
         slot: usize = usize(v.payload)
         value: lowering.instruction = lc_code(b, lc_arg(b, v, 0))
         old: usize = lc_carried(b, slot)
-        if value.op == 5 and value.mode == 1 and value.root <> 0 and value.root <> slot and lc_whole(value) and value.count == 0 and lc_slot(b, value.root).address == 0 and (old == 0 or old == value.root) then
+        if value.op == 5 and value.mode == 1 and value.root <> 0 and value.root <> slot and lc_whole(value) and value.count == 0 and b.t.slots[b.r.slot_base + value.root - 1].address == 0 and (old == 0 or old == value.root) then
             b.work.slots[slot - 1].target = value.root
         else
             b.work.slots[slot - 1].not_carrier = true
@@ -350,7 +350,7 @@ lc_carriers: (b: local_copy_body) -> none =
     i = 1
     while i <= r.slots do
         cell: lowering.slot = lc_slot(b, i)
-        if b.work.slots[i - 1].fixed or cell.address == 0 or cell.declaration <> 0 then
+        if b.work.slots[i - 1].pinned or cell.address == 0 or cell.declaration <> 0 then
             lc_spoil(b, i, true)
         end if
         inc i
@@ -804,8 +804,8 @@ lc_number: (b: local_copy_body, reached: usize, fills_too: bool) -> none =
 end lc_number
 
 lc_before: (b: local_copy_body, upper: usize, lower: usize) -> (yes: bool) =
-    up: usize = lc_code(b, upper).inside
-    down: usize = lc_code(b, lower).inside
+    up: usize = b.t.values[b.r.value_base + upper - 1].inside
+    down: usize = b.t.values[b.r.value_base + lower - 1].inside
     if up == down then
         yes = upper < lower
     else
@@ -826,7 +826,7 @@ lc_clean_at: (b: local_copy_body, c: usize, id: usize) -> (yes: bool) =
             else
                 cell: local_copy_slot = b.work.slots[src - 1]
                 mut lost: bool = cell.was_lost
-                if copy.inside == lc_code(b, id).inside then
+                if copy.inside == b.t.values[b.r.value_base + id - 1].inside then
                     lost = cell.lost
                 end if
                 yes = lost or lc_clean_at(b, src, fill)
@@ -863,7 +863,7 @@ lc_epoch_reads: (b: local_copy_body, id: usize, v: lowering.instruction) -> (los
                 mut e: usize = b.work.slots[c - 1].fill_first
                 while e < b.work.slots[c - 1].fill_limit do
                     fill: usize = b.work.fills[e]
-                    if fill > taken and fill < id and lc_code(b, fill).inside == v.inside then
+                    if fill > taken and fill < id and b.t.values[b.r.value_base + fill - 1].inside == v.inside then
                         lost = lc_lose(b, c) or lost
                     end if
                     inc e
