@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.326 — Hosted debug locations and unwind records (planned).**
+**Current roadmap work: R37.326 — Hosted debug locations and unwind records.**
 
 ## Questions, bugs and ideas
 

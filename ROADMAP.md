@@ -6004,7 +6004,7 @@ the reader's 2 MiB assembly buffer, now 4 MiB.
 
 ### R37.326 — Hosted debug locations and unwind records
 
-Status: planned
+Status: active
 Depends on: R37.325
 
 Port shared debug locations, line tables, DWARF, CodeView and unwind
