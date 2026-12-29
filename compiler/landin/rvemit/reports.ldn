@@ -94,7 +94,8 @@ file_name: (d: debug.context, r: report_table, source: usize) -> none ! syntax.n
         try hosted.append(o, hosted.word(d.h, r.units[unit - 1].logical))
         try hosted.append(o, "/")
     end if
-    try hosted.append(o, path[first..<lenof path])
+    stop: usize = lenof path
+    try hosted.append(o, path[first..<stop])
 end file_name
 
 --  A call leaves ra pointing at two halfwords of line/column and a

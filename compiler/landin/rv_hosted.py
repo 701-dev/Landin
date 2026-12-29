@@ -140,8 +140,9 @@ def check(task, observer, programs, output, host, frame, run):
     status, expected, peers, flags = 42, b"", [], []
     if name == "debug":
         source = (FIXTURES.parent / "rv64/debug.ldn").read_text()
-        files = [(b"entry/debug.ldn" if k == b"entry/main.ldn" else k, v)
-                 for k, v in host(source)]
+        entry = "compiler/tests/rv64"
+        files = [(k.replace(b"/main.ldn", b"/debug.ldn"), v)
+                 for k, v in host(source, entry=entry)]
     elif name in STARTUP:
         source = STARTUP[name]
         files = host(source)
@@ -153,7 +154,7 @@ def check(task, observer, programs, output, host, frame, run):
         if not meta.applies_to("linux-rv64"):
             raise ValueError(f"{base}: not an RV64 fixture")
         source = (base / meta["program"]).read_text()
-        files = host(source)
+        files = host(source, entry=str(base.relative_to(FIXTURES.parents[2])))
         status = -signal.SIGILL if meta.traps else meta.status_at(level)
         if name == "rv64-feature-fact" and cpu == 3:
             status = 43  # Also present on the combined Zba/XTheadBa level.
@@ -175,6 +176,10 @@ def check(task, observer, programs, output, host, frame, run):
     frames = [r for r in rows if r[0] == 84]
     if rows[:2] != [[0], [27]] or not assembly or not frames:
         raise ValueError(f"{directory}: missing verified, emitted program")
+    if name == "rv64-indexed-address":
+        operation = {1: b"sh3add", 2: b"th.addsl", 3: b"sh3add"}.get(cpu, b"slli")
+        if b"\t" + operation + b" " not in assembly.split(b".size", 1)[0]:
+            raise ValueError(f"{directory}: wrong indexed address for {level}")
     if name == "process" and (b".cfi_undefined ra" not in assembly or any(frames[0][2:-1])):
         raise ValueError(f"{directory}: unexpected frame at process entry")
     for label, reader in programs.items():
