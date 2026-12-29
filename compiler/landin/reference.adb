@@ -607,6 +607,7 @@ procedure Reference is
          procedure Hosted_Plans is
             package A renames Landin.Backend.AAPCS64_ABI;
             package X64 renames Landin.Backend.C_ABI;
+            Facts : constant Landin.Targets.Target_Facts := P.Target (Work);
             use type I.Signature_Id;
             use type I.Opcode;
 
@@ -619,7 +620,8 @@ procedure Reference is
                procedure Start
                  (Count, GP, FP : Natural; Stack : Landin.Targets.Byte_Count);
                procedure Start
-                 (Count, GP, FP : Natural; Stack : Landin.Targets.Byte_Count) is
+                 (Count, GP, FP : Natural; Stack : Landin.Targets.Byte_Count)
+               is
                begin
                   Number (1);
                   Number (J);
