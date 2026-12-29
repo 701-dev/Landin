@@ -378,7 +378,14 @@ def survives(words):
     if not words or words[0] in SETUP:
         return True
     names = [Path(word).name for word in words]
-    if "item.py" in names or "build_host.py" in names:
+    # Inspect the launcher, never an argument after --. Plain SSH "run"
+    # serves hosts without a worker (e.g. macOS) and dies with the client.
+    if "--" in words:
+        names = names[:words.index("--")]
+    if "build_host.py" in names:
+        verb = names.index("build_host.py") + 1
+        return verb < len(names) and names[verb] in ("try", "full", "attach")
+    if "item.py" in names:
         return True
     if "run_logged.py" in names:
         after = words[names.index("run_logged.py") + 1:]
@@ -401,7 +408,7 @@ REFUSAL = (
     " COMMAND\n"
     "  python3 scripts/run_logged.py --wait DIR --timeout 7000   (this one with"
     " run_in_background and a timeout of 7200000)\n"
-    "or, for an item, `python3 scripts/item.py run ITEM NAME -- COMMAND`."
+    "or, for an item, `python3 scripts/item.py run ITEM NAME --limit SECONDS -- COMMAND`."
     " A command the harness stops within ten minutes may run in the background"
     " as it is: give it a timeout of at most 600000. docs/process.md, \"Local"
     " agent feedback\", says why.")

@@ -151,6 +151,7 @@ class Hooks(unittest.TestCase):
     def test_a_long_background_command_is_refused_with_the_detached_form(self):
         for command, timeout in (
                 ("sleep 900", None),
+                ("python3 scripts/build_host.py run mac --sync -- python3 scripts/item.py status", None),
                 ("./scripts/dev-test.sh --suite=parser", 1800000),
                 ("python3 scripts/run_logged.py --output /tmp/x -- make", None),
                 ("python3 scripts/gate_watch.py --all", None),
@@ -178,6 +179,11 @@ class Hooks(unittest.TestCase):
     def test_short_or_surviving_background_commands_and_foreground_ones_pass(self):
         for command, extra in (
                 ("sleep 30", {"timeout": 600000}),
+                ("python3 scripts/build_host.py try -- make", {}),
+                ("python3 scripts/build_host.py full --wait 0 -- make", {}),
+                ("python3 scripts/build_host.py attach id", {}),
+                ("python3 scripts/run_logged.py --output /tmp/x --detach --limit 7200"
+                 " -- python3 scripts/build_host.py run mac -- make", {}),
                 ("./scripts/dev-build.sh", {"timeout": 120000}),
                 ('. "$(./scripts/agent_env.sh)" && python3 scripts/run_logged.py'
                  " --output /tmp/x --detach --limit 7200 -- ./scripts/dev-test.sh"

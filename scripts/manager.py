@@ -33,7 +33,8 @@ import sharedstate  # noqa: E402
 
 HANDOFF_PARTS = ("RUNNING:", "NEXT:", "OWED:", "WATCH:", "NOT VERIFIED:")
 DEFAULTS = {"events": 40, "ledger_lines": 150, "handoff_bytes": 6000, "launch": "",
-            "publish": False, "agents": "paseo ls -g --json", "archive": "paseo archive {id} {force}"}
+            "publish": False, "agents": "paseo ls -g --json", "archive": "paseo archive {id} {force}",
+            "workspace_archive": "paseo workspace archive {id}"}
 LEDGER = """# Ledger
 
 What the session that runs the roadmap must know and no tool already
@@ -454,6 +455,11 @@ def claim(manager, agent, token):
 
 def archive(manager, target, force):
     command = manager.settings["archive"].format(id=shlex.quote(target), force=force)
+    return subprocess.run(command, shell=True, cwd=manager.main_checkout).returncode == 0
+
+
+def archive_workspace(manager, workspace):
+    command = manager.settings["workspace_archive"].format(id=shlex.quote(workspace))
     return subprocess.run(command, shell=True, cwd=manager.main_checkout).returncode == 0
 
 

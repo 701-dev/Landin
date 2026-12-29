@@ -219,7 +219,8 @@ remote checkout using Git's delta transfer, checks it out detached in a
 sibling worktree there (`<checkout>-remote-<tag>`), verifies that the
 remote `HEAD` matches the local commit, runs the command inside it, and
 returns the remote exit status unchanged. The remote host's own main
-branch and working tree are left untouched.
+branch and working tree are left untouched. This SSH command runs in
+the foreground. For a long run, use the [detached wrapper](process.md#local-agent-feedback).
 
 For a Linux build worker, copy the example's `[build]` table into
 `process.local.toml` in the **main checkout**, even for calls from linked
@@ -255,7 +256,7 @@ The client refuses private files such as `.env` and `docs/secrets.md`.
 It contacts the worker over TCP and falls back to SSH (`--via=ssh` to
 force it). A failed connection never starts a local build.
 
-`try` and `full` open the item's session on first use. Supply a name
+`try` and `full` open the session if `item.py start` has not already done so. Supply a name
 after the verb for other work. Each pool reuses its own checkout,
 retaining ignored objects and unchanged source timestamps. Use
 `--fresh` to replace it. The command limit defaults to 1800 seconds
@@ -270,7 +271,27 @@ or in `box-runs/RUN/` outside an item. Use `--apply` to apply the
 patch while the local tree still matches, `--fetch PATH` for an
 ignored file or directory under `artifacts/`, and `--log` for
 `command.log` (automatic for firmware limits). Files over 4 MiB need
-rsync on both hosts.
+rsync on both hosts. Check `apply_outcome` in `--result FILE` for
+`applied`, `unchanged` or `refused`. A refusal leaves the patch on disk
+and preserves the command's exit status.
+
+### Item commands with a build host
+
+With `[build]` configured, `start` opens a session. If the host is down,
+the first build can open it later. `finish` closes the session before
+archiving the item's agents and workspaces. Check its notes for any cleanup to retry.
+
+`item.py run` starts a detached local client for `build_host.py full`.
+Use `--here` to run locally or `--light` for a local wait. If the client
+ends without a result, `resume` prints the attach command when it has a
+run ID. The worker can still be running.
+
+`push` sends the selected tests, script checks and firmware limits to
+the worker with `--wait 0 --reuse`. Repeat the push after a lost connection
+to join a matching run or use its passing result. The full `check.py` runs
+locally with `--lane documents` so the local `--uncovered` check counts it
+on either architecture. For a long push, wrap `item.py push` in
+`run_logged.py --detach --light --output DIR --limit SECONDS --`.
 
 ## Models on this host
 
