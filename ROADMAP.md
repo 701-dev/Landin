@@ -6047,7 +6047,7 @@ Ada remains in production.
 
 ### R37.33 — RISC-V and Cortex-M emission
 
-Status: planned
+Status: active
 Depends on: R37.327
 
 Port hosted RV64, RV32 and Cortex-M emission, firmware startup,
