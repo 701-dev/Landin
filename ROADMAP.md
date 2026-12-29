@@ -5879,7 +5879,7 @@ debug data and the integrated evidence. Ada still emits every program.
 
 ### R37.320 — Hosted placement analysis
 
-Status: planned
+Status: active
 Depends on: R37.32
 
 Port shared placement analysis over verified, optimized IR. Preserve
