@@ -493,6 +493,13 @@ calls_indirect: (w: checking.table, t: lowering.table, r: lowering.item, v: lowe
         producer: lowering.item = t.items[usize(fn.payload) - 1]
         result: usize = lowering.inst_view_key(w, t, producer.job, producer.shape)
         return when not images_types_match(w, sig, result, images_type_depth)
+    elsif fn.op == 67 then
+        return when not calls_signature(w, fn.payload)
+        factory: usize = usize(fn.payload)
+        outputs: usize = checking.child(w, checking.signature_node(w, factory), 1)
+        return when outputs == 0 or w.store.items[outputs - 1].slots <> 1
+        product: usize = calls_parameter(w, t, 0, factory, checking.child(w, outputs, 1))
+        return when not images_types_match(w, sig, product, images_type_depth)
     elsif fn.op == 18 or fn.op == 20 or fn.op == 27 then
         mut place: storage_shape = storage_place(w, t, r, fn.mode, fn.root, fn.base, fn.path)
         if fn.op == 27 or (fn.op == 20 and fn.payload <> 0) then

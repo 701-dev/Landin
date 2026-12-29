@@ -20,6 +20,16 @@ public f: (a: u32) -> (r: u32) =
     end if
 end f
 """
+    yield "factory", """handler: type = (x: i32) -> (r: i32)
+maker: type = () -> (r: handler)
+inc_one: (x: i32) -> (r: i32) = x + 1 end inc_one
+make: () -> (r: handler) = inc_one end make
+call: (f: maker, x: i32) -> (r: i32) =
+    g: handler = f()
+    r = g(x)
+end call
+public main: () -> (code: i32) = call(make, 41) end main
+"""
     yield "checked", """public f: (a: u32) -> (r: u32) =
     x: u32 = 4294967295
     mut z: u32 = x + 1
@@ -141,6 +151,9 @@ def coverage(name, width, profile, rows):
         require(not ops[77] and not ops[39] and [r[5] for r in code if r[2] == 16] == [1, 4])
         require(any(r[2] == 0 and r[5] == 38 for r in code))
         require(any(r[6] == 39 for r in choices))
+    elif name == "factory" and enabled:
+        calls = [r for r in choices if r[6] == 67]
+        require(ops[67] == len(calls) == 2 and calls[1][7] == calls[0][1])
     elif name == "repeat" and enabled:
         require(ops[38] == 1 and ops[42] == 1 and not ops[50])
         require(any(r[2] == 42 and r[5] == r[6] for r in code))
@@ -246,3 +259,55 @@ def controls(reader, host, frame):
     if exercise("late_nodes") or exercise("fold"):
         raise ValueError("retry with fresh storage failed")
     print("short local work", len(tested), flush=True)
+
+    # Mutate producers only after forwarding has exposed them. Each
+    # replacement is well formed in isolation but invalid for its use.
+    verify = ns["verifier"].check
+    packed = False
+    rejected = []
+
+    def mark(w, t, objective, debug, work):
+        nonlocal packed
+        original(w, t, objective, debug, work)
+        packed = True
+
+    def mutate(w, t, seen, queue):
+        if not packed:
+            return verify(w, t, seen, queue)
+        if not verify(w, t, seen, queue):
+            raise ValueError(f"{name}: invalid before mutation")
+        for i in range(t.used[0]):
+            r = t.items[i]
+            for j in range(r.value_base, r.value_base + r.values):
+                call = t.values[j]
+                if not call.count:
+                    continue
+                at = r.value_base + t.operands[call.start] - 1
+                source = t.values[at]
+                if call.op == 61 and source.op == 0:
+                    t.values[at] = source._replace(payload=0)
+                elif call.op == source.op == 65:
+                    t.values[at] = source._replace(extra=2)
+                elif call.op == source.op == 67:
+                    # Use the factory itself where its result is required.
+                    t.operands[call.start] = t.operands[source.start]
+                else:
+                    continue
+                if verify(w, t, seen, queue):
+                    raise ValueError(f"{name}: accepted wrong producer")
+                rejected.append((name, width))
+                return False
+        raise ValueError(f"{name}: no forwarded producer")
+
+    opt.local_rewrites = mark
+    ns["verifier"].check = mutate
+    for name, width, profile, _, data in requests(host, frame):
+        if profile == 2 and name in ("code-address", "any-converts-to-parents", "factory"):
+            packed = False
+            stream = io.BytesIO(data)
+            ns.update(getchar=lambda: next(iter(stream.read(1)), -1), putchar=lambda n: n)
+            if ns["main"]() != 2 or not rejected or rejected[-1] != (name, width):
+                raise ValueError(f"{name}: missed mutation on {width}")
+    if len(rejected) != 6:
+        raise ValueError("missing forwarded producer cases")
+    print("malformed local inputs rejected", len(rejected), flush=True)
