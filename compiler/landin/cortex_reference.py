@@ -174,7 +174,7 @@ FRAME = """            if Recording /= null then
                Trace (Natural (High_Save));
                Trace (Natural (Deepest_Below));
                Trace (Natural (Counts.Save_Bytes));
-               Trace (Natural (Counts.Spill_Count));
+               Trace (Counts.Spill_Count);
                Trace (Natural (Counts.Spill_Bytes));
                Bytes (Extent (Layout));
                Bytes (Counts.Frame_Bytes);
