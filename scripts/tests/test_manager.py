@@ -41,8 +41,11 @@ launch = "cp {prompt} prompt-{generation} && test ! -f fail"
         self.fail_file = self.clone / "fail"
 
     def command(self, *args, agent="old"):
+        env = environment(PASEO_AGENT_ID=agent)
+        if agent is None:
+            del env["PASEO_AGENT_ID"]
         return subprocess.Popen([sys.executable, manager.__file__, *args], cwd=self.clone,
-                                env=environment(PASEO_AGENT_ID=agent), text=True,
+                                env=env, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     def call(self, *args, agent="old", ok=True):
@@ -97,18 +100,52 @@ launch = "cp {prompt} prompt-{generation} && test ! -f fail"
         self.assertEqual(before, self.refs())
 
     def test_adoption(self):
-        args = ("begin", "--generation", "2", "--ledger", "ledger")
+        args = ("begin", "--generation", "2", "--ledger", "ledger", "--handoff", "form")
         ledger = self.clone / "ledger"
         ledger.write_text("entry\n" * 151)
         self.call(*args, ok=False)
         self.assertFalse(self.home.exists())
         ledger.write_text("entry\n" * 150)
-        self.assertIn("generation 2", self.call(*args))
+        brief = self.call(*args)
+        self.assertIn("generation 2", brief)
+        self.assertIn("manager.py started", brief)
+        self.assertIn(self.form, self.call("brief"))
         self.assertEqual((self.home / "ledger.md").read_text(), ledger.read_text())
         self.call("started", agent="", ok=False)
         self.call("started", agent="old", ok=False)
         self.call("started", agent="new")
         self.assertFalse(self.pending.exists())
+
+    def test_owner_recovery_and_first_generation(self):
+        self.assertNotIn("manager.py started", self.call("begin"))
+        self.call("handoff", "form", "--launch")
+        cancel = ("handoff", "--cancel", "--owner", "lost manager")
+        self.call(*cancel, ok=False)
+        self.call("handoff", "--retry", "--owner", "retry", agent=None, ok=False)
+        self.call("handoff", "--cancel", agent=None, ok=False)
+        self.call(*cancel, agent=None)
+        self.call("end", agent=None, ok=False)
+        self.call("end", "--owner", "rollback", agent="", ok=False)
+        self.call("end", "--owner", "rollback", agent=None)
+        ledger = next(self.home.parent.glob("manager-ended-*/ledger.md")).read_text()
+        self.assertIn("Z owner handoff --cancel: lost manager", ledger)
+        self.assertIn("Z owner end: rollback", ledger)
+
+    def test_cancelled_successor_cannot_claim_relaunch(self):
+        self.call("begin")
+        launch = ("handoff", "form", "--launch")
+        self.call(*launch)
+        first = json.loads(self.pending.read_text())["token"]
+        self.assertIn("started --token " + first, (self.clone / "prompt-2").read_text())
+        self.call("handoff", "--cancel")
+        self.assertEqual(set((self.clone / "archived").read_text().split()), {"new", "other"})
+        self.call(*launch)
+        second = json.loads(self.pending.read_text())["token"]
+        self.assertNotEqual(first, second)
+        self.call("started", agent="other", ok=False)
+        self.call("started", "--token", first, agent="other", ok=False)
+        self.call("started", "--token", second, agent="new")
+        self.assertNotIn("manager.py started", self.call("brief"))
 
     def test_no_handoff_if_ledger_or_brief_fails(self):
         self.call("begin")
@@ -167,11 +204,13 @@ launch = "cp {prompt} prompt-{generation} && test ! -f fail"
         self.call("begin")
         self.call("handoff", "form", "--launch")
         self.refused()
+        token = json.loads(self.pending.read_text())["token"]
         self.call("handoff", "--retry")
+        self.assertEqual(token, json.loads(self.pending.read_text())["token"])
         self.assertEqual([a["id"] for a in json.loads(self.call("agents"))],
                          ["old", "new", "other", "coder"])
         self.fail_file.touch()
-        children = [self.command("started", agent=name) for name in ("new", "other")]
+        children = [self.command("started", "--token", token, agent=name) for name in ("new", "other")]
         outputs = [child.communicate(timeout=90)[0] for child in children]
         self.assertEqual(sum("archive failed" in out for out in outputs), 1, outputs)
         self.assertEqual(sum("stop" in out for out in outputs), 1, outputs)

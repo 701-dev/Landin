@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """The roadmap manager's memory, kept outside any one session.
 
-    manager.py begin [--generation N --ledger FILE]
+    manager.py begin [--generation N --ledger FILE [--handoff FILE]]
     manager.py brief | status | agents
     manager.py event TEXT | read NAME ... | wait [--timeout S]
-    manager.py handoff FILE --launch | handoff --retry | handoff --cancel
-    manager.py started             claim the generation and retire other managers
-    manager.py end
+    manager.py handoff FILE --launch | handoff --retry | handoff --cancel [--owner REASON]
+    manager.py started [--token TOKEN]  claim the generation and retire other managers
+    manager.py end [--owner REASON]
 
 Nothing here depends on one agent's identity surviving.  What a successor
 needs is on disk: each item's state and report under the clone's Git
@@ -19,6 +19,7 @@ import argparse
 import datetime
 import json
 import os
+import secrets
 import shlex
 import subprocess
 import sys
@@ -208,11 +209,13 @@ def run_tool(manager: Manager, *args: str) -> str:
     return result.stdout.strip()
 
 
-def brief(manager: Manager, incoming=None) -> str:
+def brief(manager: Manager, incoming=None, token=None) -> str:
     generation = manager.generation + int(incoming is not None)
     if incoming is None:
         handoff = manager.last_handoff()
         incoming = handoff.read_text() if handoff else None
+    claim_needed = token is not None or manager.pending.get("generation") == generation
+    claim_command = "manager.py started" + (f" --token {token}" if token else "")
     reports = manager.reports()
     register = manager.main_checkout / lib.REGISTER_PAGE
     questions = register.read_text().split("## Open questions", 1)[-1].strip() if register.exists() else ""
@@ -235,14 +238,15 @@ def brief(manager: Manager, incoming=None) -> str:
         f"Main checkout: {manager.main_checkout}\nManager state: {manager.home}\n"
         f"Hand over after {manager.settings['events']} events (`manager.py event TEXT` counts them); "
         f"{len(manager.events(generation))} so far.",
-        "If you are the incoming manager, run manager.py agents and subscribe_agent for each listed agent. "
+        ("Run manager.py agents and subscribe_agent for each listed agent. "
         "Then for each agent that is not running read its status, last activity and saved report.md. "
-        "Create your own heartbeat, then call take_over_questions, then run manager.py started. "
+        f"Create your own heartbeat, then call take_over_questions, then run {claim_command}. "
         "Stop if another agent won. Retry started if archiving failed. "
+        if claim_needed else "Create your own heartbeat. ") +
         "The heartbeat should check manager.py status and after 15 minutes pending run "
         "manager.py handoff --retry or --cancel.",
         "## Handoff from generation " + str(generation - 1) + "\n\n" + incoming.strip()
-        if incoming else "## Handoff\n\nNone: this is the first generation.",
+        if incoming else "## Handoff\n\nNo handoff supplied.",
         "## Ledger\n\n" + (manager.home / "ledger.md").read_text().strip(),
         "## What is running (`item.py status`)\n\n" + run_tool(manager, "status"),
         "## Reports not yet read (`manager.py read NAME` once you have acted on one)\n\n"
@@ -253,6 +257,9 @@ def brief(manager: Manager, incoming=None) -> str:
 
 
 def cmd_begin(manager: Manager, args) -> None:
+    if args.handoff and not args.generation:
+        raise SystemExit("manager.py: --handoff requires --generation")
+    handoff = args.handoff.read_text() if args.handoff else None
     ledger = args.ledger.read_text() if args.ledger else LEDGER
     if len(ledger.splitlines()) > manager.settings["ledger_lines"]:
         raise SystemExit(f"manager.py: ledger over {manager.settings['ledger_lines']} lines")
@@ -276,6 +283,8 @@ def cmd_begin(manager: Manager, args) -> None:
     (manager.home / "handoffs").mkdir(parents=True, exist_ok=True)
     (manager.home / "ledger.md").write_text(ledger)
     (manager.home / "generation").write_text(f"{args.generation or 1}\n")
+    if handoff is not None:
+        (manager.home / "handoffs" / f"{args.generation - 1}.md").write_text(handoff)
     if args.generation:
         manager.record("pending", {"generation": args.generation or 1, "old": None, "since": now()})
     elif agent := os.environ.get("PASEO_AGENT_ID"):
@@ -332,19 +341,32 @@ def cmd_handoff(manager: Manager, args) -> None:
     manager.require()
     pending = manager.pending
     if args.retry or args.cancel:
-        if pending and pending.get("old") != os.environ.get("PASEO_AGENT_ID"):
+        if pending and not args.owner and pending.get("old") != os.environ.get("PASEO_AGENT_ID"):
             raise SystemExit("manager.py: only the outgoing manager may retry or cancel")
         if args.file or not pending.get("old"):
             raise SystemExit("manager.py: retry or cancel needs a pending handover and no file")
         if args.cancel:
+            try:
+                agents = live_agents(manager)
+            except (OSError, ValueError, subprocess.CalledProcessError) as error:
+                print(f"manager.py: cannot list agents to archive: {error}", file=sys.stderr)
+                agents = []
+            targets = [row for row in agents
+                       if row["labels"]["landin-role"] == "manager"
+                       and row["labels"].get("landin-manager-generation") == str(pending["generation"])
+                       and row["id"] != pending["old"]]
+            record_owner(manager, args)
             (manager.home / "pending.json").unlink()
+            for row in targets:
+                if not archive(manager, row["id"], ""):
+                    print(f"manager.py: cancelled, but could not archive {row['id']}", file=sys.stderr)
             print("handover cancelled; continue this generation")
             return
     elif not args.file:
         raise SystemExit("manager.py: supply a handoff file with --launch")
     agent = os.environ.get("PASEO_AGENT_ID")
     if not agent or manager.holder.get("id") != agent:
-        raise SystemExit("manager.py: handoff requires the holder's PASEO_AGENT_ID")
+        raise SystemExit("manager.py: handoff requires the holder's PASEO_AGENT_ID; outside Paseo, end and begin again under Paseo")
     if manager.holder.get("archiving"):
         raise SystemExit("manager.py: repeat started to finish archiving first")
     generation = manager.generation
@@ -363,14 +385,15 @@ def cmd_handoff(manager: Manager, args) -> None:
     launch = manager.settings["launch"]
     if not launch:
         raise SystemExit("manager.py: set [manager] launch in process.local.toml")
-    prompt = manager.home / f"brief-{generation + 1}.md"
+    token = pending["token"] if args.retry else secrets.token_hex(16)
+    prompt = manager.home / f"brief-{generation + 1}-{token}.md"
     _, model, effort = lib.role_model(lib.load_config(manager.main_checkout), "manager")
     command = launch.format(prompt=shlex.quote(str(prompt)), cwd=shlex.quote(str(manager.main_checkout)),
                             generation=generation + 1, model=shlex.quote(model), effort=shlex.quote(effort))
-    message = brief(manager, text)
+    message = brief(manager, text, token)
     path.write_text(text.rstrip("\n") + "\n")
     prompt.write_text(message)
-    manager.record("pending", {"generation": generation + 1, "old": agent, "since": now()})
+    manager.record("pending", {"generation": generation + 1, "old": agent, "token": token, "since": now()})
     try:
         subprocess.run(command, shell=True, cwd=manager.main_checkout, check=True)
     except (OSError, subprocess.CalledProcessError) as error:
@@ -382,24 +405,30 @@ def cmd_handoff(manager: Manager, args) -> None:
     print("successor launched; end this turn now")
 
 
-def live_agents(manager):
+def active_agents(manager):
     result = subprocess.run(manager.settings["agents"], shell=True, cwd=manager.main_checkout,
                             text=True, stdout=subprocess.PIPE, check=True)
     return [row for row in json.loads(result.stdout)
-            if not row.get("archivedAt") and (row.get("labels") or {}).get("landin-role")]
+            if not row.get("archivedAt")]
+
+
+def live_agents(manager):
+    return [row for row in active_agents(manager) if (row.get("labels") or {}).get("landin-role")]
 
 
 def cmd_agents(manager, args):
     print(json.dumps(live_agents(manager), indent=2))
 
 
-def claim(manager, agent):
+def claim(manager, agent, token):
     manager.require()
     pending, holder = manager.pending, manager.holder
     if not pending:
         if holder.get("id") == agent and holder.get("archiving"):
             return
         raise SystemExit("manager.py: no claim available; stop")
+    if pending.get("token") != token:
+        raise SystemExit("manager.py: stale or missing handover token; stop")
     # The holder record commits the claim. If interrupted after that
     # rename, only its winner can finish advancing the generation.
     if holder.get("generation") == pending["generation"]:
@@ -423,6 +452,11 @@ def claim(manager, agent):
     (manager.home / "pending.json").unlink()
 
 
+def archive(manager, target, force):
+    command = manager.settings["archive"].format(id=shlex.quote(target), force=force)
+    return subprocess.run(command, shell=True, cwd=manager.main_checkout).returncode == 0
+
+
 def archive_others(manager, agent):
     failed = []
     for row in live_agents(manager):
@@ -435,8 +469,7 @@ def archive_others(manager, agent):
             row = next((a for a in live_agents(manager) if a["id"] == target), None)
         if row:
             force = "--force" if row["status"] == "running" else ""
-            command = manager.settings["archive"].format(id=shlex.quote(target), force=force)
-            if subprocess.run(command, shell=True, cwd=manager.main_checkout).returncode:
+            if not archive(manager, target, force):
                 failed.append(target)
     if failed:
         raise SystemExit(f"manager.py: archive failed for {failed}; repeat started")
@@ -447,7 +480,7 @@ def cmd_started(manager, args):
     if not agent:
         raise SystemExit("manager.py: started requires PASEO_AGENT_ID")
     with lib.locked(manager.common):
-        claim(manager, agent)
+        claim(manager, agent, args.token)
     # Do not keep item agents waiting for the old manager to settle.
     try:
         archive_others(manager, agent)
@@ -471,8 +504,16 @@ def cmd_status(manager: Manager, args) -> None:
           f"{len(manager.reports())} report(s) unread")
 
 
+def record_owner(manager, args):
+    if args.owner:
+        action = "handoff --cancel" if args.command == "handoff" else "end"
+        with (manager.home / "ledger.md").open("a") as ledger:
+            ledger.write(f"\n{now()} owner {action}: {args.owner}\n")
+
+
 def cmd_end(manager: Manager, args) -> None:
     manager.require()
+    record_owner(manager, args)
     ended = manager.home.with_name(f"manager-ended-{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}")
     manager.home.rename(ended)
     print(f"managing ended; its ledger and handoffs are kept in {ended}")
@@ -484,20 +525,28 @@ def main() -> int:
     p = sub.add_parser("begin")
     p.add_argument("--generation", type=int)
     p.add_argument("--ledger", type=Path)
+    p.add_argument("--handoff", type=Path)
     sub.add_parser("agents")
-    sub.add_parser("started")
+    sub.add_parser("started").add_argument("--token")
     sub.add_parser("brief")
     p = sub.add_parser("event"); p.add_argument("text", nargs="+")
     p = sub.add_parser("read"); p.add_argument("names", nargs="+")
     p = sub.add_parser("wait"); p.add_argument("--timeout", type=float, default=270)
     p.add_argument("--forever", action="store_true")
     p = sub.add_parser("handoff"); p.add_argument("file", nargs="?")
+    p.add_argument("--owner", metavar="REASON")
     mode = p.add_mutually_exclusive_group(required=True)
     for option in ("--launch", "--retry", "--cancel"):
         mode.add_argument(option, action="store_true")
     sub.add_parser("status")
-    sub.add_parser("end")
+    sub.add_parser("end").add_argument("--owner", metavar="REASON")
     args = parser.parse_args()
+    owner = getattr(args, "owner", None)
+    if owner is not None:
+        if "PASEO_AGENT_ID" in os.environ or not owner.strip() or len(owner.splitlines()) != 1:
+            parser.error("--owner needs a one-line reason and PASEO_AGENT_ID unset")
+        if args.command == "handoff" and not args.cancel:
+            parser.error("--owner applies only to end or handoff --cancel")
     try:
         manager = Manager(Path.cwd())
     except (lib.GitError, lib.ConfigError) as error:
@@ -510,7 +559,8 @@ def main() -> int:
         else:
             with lib.locked(manager.common):
                 recovery = args.command == "handoff" and (args.retry or args.cancel)
-                manager.check_writer(recovery)
+                if not owner:
+                    manager.check_writer(recovery)
                 handler(manager, args)
                 if args.command != "end":
                     manager.publish()

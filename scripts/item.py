@@ -143,6 +143,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+import manager  # noqa: E402
 import projectlib  # noqa: E402
 
 #  The clone the item runs in; --repo names another, as the tests do.
@@ -586,7 +587,7 @@ def mark_active(worktree, item, entry):
     return changed
 
 
-def launch_notes(worktree):
+def launch_notes(worktree, item):
     """What `start` says about the session an item's agent runs in: the
     checked-in hooks a worktree cut before them lacks, and the directory
     to give the agent."""
@@ -602,11 +603,11 @@ def launch_notes(worktree):
             " branch left main before them; `git -C %s merge origin/main`"
             " gives them" % (worktree, worktree))
     notes.append(
-        "start its agent in %s; from inside a Paseo agent, `env -u"
-        " PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run"
-        " --cwd %s ...`,"
-        " since without that paseo run starts it in the caller's directory"
-        % (worktree, worktree))
+        f'create_agent with workspaceId for {worktree}, detached: true, subscribe: true, '
+        f'labels: {{"landin-item": "{item}", "landin-role": "coder"}} and the brief as prompt. '
+        'Shell: `env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run'
+        f' --cwd {shlex.quote(str(worktree))} --label landin-item={shlex.quote(item)}'
+        ' --label landin-role=coder --no-wait ...`, then `subscribe_agent ID`')
     return notes
 
 
@@ -763,7 +764,7 @@ def start(arguments):
     if target != MAIN:
         print("it lands on %s, its phase's breaking window" % target)
     print("brief: %s" % (item_directory(item, cwd) / "brief.md"))
-    for note in launch_notes(worktree):
+    for note in launch_notes(worktree, item):
         print(note)
     if reservation:
         print("reserved: D%d-D%d, SR-%d-%d, Q-%d-%d" % (
@@ -4076,6 +4077,38 @@ def unique_done_path(done, item):
     return candidate
 
 
+def archive_item_agents(item, home):
+    """Leave a workspace open if anyone in it still needs it."""
+    try:
+        session = manager.Manager(home)
+        workspaces, keep = set(), {os.environ.get("PASEO_WORKSPACE_ID")}
+        for row in manager.active_agents(session):
+            workspace = row.get("workspaceId")
+            if (row.get("labels") or {}).get("landin-item") != item:
+                keep.add(workspace)
+                continue
+            agent = row["id"]
+            if workspace:
+                workspaces.add(workspace)
+            if agent == os.environ.get("PASEO_AGENT_ID"):
+                reason = "caller"
+            elif row.get("status") not in ("idle", "closed"):
+                reason = row.get("status") or "unknown status"
+            elif not manager.archive(session, agent, ""):
+                reason = "archive failed"
+            else:
+                continue
+            print(f"skipped agent {agent}: {reason}")
+            keep.add(workspace)
+        for workspace in sorted(workspaces):
+            if workspace in keep:
+                print(f"skipped workspace {workspace}: still in use")
+            elif subprocess.run(["paseo", "workspace", "archive", workspace], cwd=home).returncode:
+                print(f"could not archive workspace {workspace}")
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
+        print(f"note: Paseo cleanup incomplete for {item}: {error}")
+
+
 def finish(arguments):
     item = arguments.item
     if not alive(item):
@@ -4113,6 +4146,8 @@ def finish(arguments):
     if Path(home).resolve() == worktree.resolve():
         raise Refused("%s is the clone's main checkout, not an item's"
                       " worktree" % worktree)
+    if worktree.resolve() in (Path.cwd(), *Path.cwd().parents):
+        print(f"your shell is inside the worktree being removed; change directory to {home}")
     REPOSITORY[0] = home
     os.chdir(home)
     descendant_gate = None
@@ -4203,6 +4238,7 @@ def finish(arguments):
     done.mkdir(parents=True, exist_ok=True)
     destination = unique_done_path(done, item)
     os.replace(item_directory(item), destination)
+    archive_item_agents(item, home)
     print("finished %s; its state is kept in %s" % (item, destination))
     if removed_fixes:
         print("removed fix branches: %s" % ", ".join(removed_fixes))
