@@ -20,6 +20,8 @@ import specialization_cases
 import inlining_cases
 import slot_cases
 import bit_cases
+import local_cases
+import local_reference
 import type_cases
 import vocabulary
 
@@ -1358,7 +1360,7 @@ def probe_stack(programs, output, mib):
         resource.setrlimit(resource.RLIMIT_STACK, (soft, hard))
 
 
-def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False, scalar_only=False, lowering_only=False, liveness_only=False, layout_only=False, transport_only=False, specialization_only=False, inlining_only=False, slots_only=False, bits_only=False):
+def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False, scalar_only=False, lowering_only=False, liveness_only=False, layout_only=False, transport_only=False, specialization_only=False, inlining_only=False, slots_only=False, bits_only=False, local_only=False):
     if vocabulary.REMOVED.read_text() != vocabulary.members():
         raise ValueError("stale removed members, run python3 compiler/landin/vocabulary.py")
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
@@ -1394,6 +1396,17 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
     if soft != resource.RLIM_INFINITY and soft < 32 << 20:
         resource.setrlimit(resource.RLIMIT_STACK, (32 << 20, hard))
     try:
+        if local_only or not any((
+                resolution_only, projects_only, types_only, expressions_only, instances_only,
+                flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
+                specialization_only, inlining_only, slots_only, bits_only)):
+            observed = local_reference.build(output / "observation", reference)
+            for arch in ("x86_64", "arm64"):
+                local_cases.controls(output / f"{arch}.py", host, frame)
+            with probe_stack(semantic, output, 160) as probes:
+                local_cases.compare(observed, probes, output, host, frame, run)
+        if local_only:
+            return
         if bits_only or not any((
                 resolution_only, projects_only, types_only, expressions_only, instances_only,
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
@@ -1604,6 +1617,7 @@ if __name__ == "__main__":
     mode.add_argument("--types-only", action="store_true")
     mode.add_argument("--scalar-only", action="store_true")
     mode.add_argument("--specialization-only", action="store_true")
+    mode.add_argument("--local-only", action="store_true")
     mode.add_argument("--bits-only", action="store_true")
     mode.add_argument("--slots-only", action="store_true")
     mode.add_argument("--inlining-only", action="store_true")
@@ -1615,4 +1629,4 @@ if __name__ == "__main__":
     mode.add_argument("--instances-only", action="store_true")
     mode.add_argument("--expressions-only", action="store_true")
     args = parser.parse_args()
-    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only, args.flow_only, args.scalar_only, args.lowering_only, args.liveness_only, args.layout_only, args.transport_only, args.specialization_only, args.inlining_only, args.slots_only, args.bits_only)
+    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only, args.flow_only, args.scalar_only, args.lowering_only, args.liveness_only, args.layout_only, args.transport_only, args.specialization_only, args.inlining_only, args.slots_only, args.bits_only, args.local_only)

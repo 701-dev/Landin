@@ -611,3 +611,58 @@ expected refusals. The single-block evaluator recorded 16,212 returns
 and 546 traps across all three objectives. The SHA-256 over Ada
 responses in request order was
 `68c5c4bba046683f7b5dc77bd1a495877dd9f57b6b4d3b58b4437b7afe832768`.
+
+## Local simplification and value numbering
+
+Run the [local comparison](../../compiler/landin/local_cases.py) with
+the [builds above](#slot-intervals) and a fresh output directory.
+
+```sh
+python3 compiler/landin/compare.py --local-only "$refine" "$out/ada/reference" "$out/local"
+```
+
+[The reader](../../compiler/landin/compare/local.ldn) uses tags 65456
+through 65447 in pairs for Linux x86-64 and RV32. It runs the slot
+passes first. The five pairs select no optimization, size, speed,
+speed with retained homes and speed after inlining. The
+[Ada comparison driver](../../compiler/landin/local_reference.py)
+builds a private copy of the current simplifier in the output
+directory. It records each routine just before the proof walk and
+returns after the first compaction. Production compilation still
+uses the unmodified Ada package.
+
+For each optimized routine, the readers compare the argument a
+return implies and whether an indexed read needs another visit.
+They compare each slot's eligibility, watch flag and store count,
+then each instruction's alias, value class, proof and keep flags,
+opcode and operands. This includes instructions on edges lost when
+a branch folds. The comparison drivers compact at this point for testing.
+Both readers verify the packed unit and compare it with its source
+spans, inline sites and debugger homes. The [local pass](../../compiler/landin/optimization/local.ldn)
+leaves the original instruction numbers available for proofs and
+final demand.
+
+The probes distinguish a single dominating initializer from stores
+on both arms of a join. An intervening call blocks forwarding through
+an address. Overwriting a local leaves its checked addition and
+division at their original trap sites. The rotation and high product
+probes check target width and operand order, including a product
+with one wrong factor. Both translations exhaust each of twelve
+scratch slices and retry from fresh input. They also reject a null
+code address, a different parent table and a factory used in place
+of the function it returned.
+
+When inlining copies a local initialized from a nonzero module
+constant, Ada retains the truth flag of the folded instruction.
+Two multiplies then share a result if the second reads the same
+module constant. Both survive if it uses an equal literal instead.
+The comparison covers default target features. It leaves RISC-V
+rotations with optional bit manipulation extensions untested.
+
+At `44938c741016` both Python translations, the Linux x86-64 binary
+and the Linux arm64 binary under QEMU matched Ada byte for byte
+on 1,020 requests, with 986 verified units and 34 expected refusals.
+Of 211,123 instruction decisions, 16,482 redirected a value and
+37,269 cleared its keep flag. The two counts overlap. The SHA-256
+over the Ada responses in request order was
+`8439d0c573d22cacd05d15b0ef85faa2f0b234baa44f608b298aabd66adda7bd`.

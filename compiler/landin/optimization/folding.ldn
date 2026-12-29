@@ -1,0 +1,469 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+public fold_cell: type = struct
+    magnitude: u128
+    negative: bool
+    known: bool
+    boolean: bool
+end fold_cell
+
+public fold_datum: type = struct
+    state: usize
+    magnitude: u128
+    negative: bool
+end fold_datum
+
+public fold_frame: type = struct
+    datum: usize
+    next: usize
+end fold_frame
+
+--  Zero data once per program. The other slices are reusable scratch.
+public fold_work: type = struct
+    data: []mut fold_datum
+    pending: []mut fold_frame
+    values: []mut fold_cell
+    slots: []mut fold_cell
+end fold_work
+
+fold_running: usize = 1
+fold_static: usize = 2
+fold_dynamic: usize = 3
+fold_word: u128 = 18446744073709551615
+
+fold_value: (magnitude: u128, negative: bool) -> (answer: fold_cell) =
+    answer = (magnitude: magnitude, negative: negative and magnitude <> 0, known: true, boolean: false)
+end fold_value
+
+fold_truth: (truth: bool) -> (answer: fold_cell) =
+    answer = fold_value(0, false)
+    answer.boolean = true
+    if truth then
+        answer.magnitude = 1
+    end if
+end fold_truth
+
+fold_number: (v: lowering.instruction) -> (answer: fold_cell) =
+    answer = fold_value(v.payload, v.extra <> 0)
+end fold_number
+
+fold_signed: (kind: usize) -> (yes: bool) =
+    yes = (kind >= 11 and kind <= 15) or kind == 17
+end fold_signed
+
+fold_mask: (width: usize) -> (mask: u128) =
+    mask = (u128(1) << u128(width)) - 1
+end fold_mask
+
+fold_holds: (v: fold_cell, kind: usize, bits: usize) -> (yes: bool) =
+    width: usize = local_width(kind, bits)
+    yes = false
+    return when width == 0 or width > 64
+    if fold_signed(kind) then
+        edge: u128 = u128(1) << u128(width - 1)
+        yes = v.magnitude < edge or (v.negative and v.magnitude == edge)
+    else
+        yes = not v.negative and v.magnitude <= fold_mask(width)
+    end if
+end fold_holds
+
+fold_pattern: (v: fold_cell, mask: u128) -> (pattern: u128) =
+    pattern = v.magnitude & mask
+    if v.negative and pattern <> 0 then
+        pattern = mask - pattern + 1
+    end if
+end fold_pattern
+
+fold_signed_value: (pattern: u128, mask: u128, signed: bool) -> (answer: fold_cell) =
+    kept: u128 = pattern & mask
+    if signed and kept > mask / 2 then
+        answer = fold_value(mask - kept + 1, true)
+    else
+        answer = fold_value(kept, false)
+    end if
+end fold_signed_value
+
+fold_less: (a: fold_cell, c: fold_cell) -> (yes: bool) =
+    if a.negative <> c.negative then
+        yes = a.negative
+    elsif a.negative then
+        yes = a.magnitude > c.magnitude
+    else
+        yes = a.magnitude < c.magnitude
+    end if
+end fold_less
+
+fold_compare: (op: usize, a: fold_cell, c: fold_cell) -> (answer: fold_cell) =
+    same: bool = a.negative == c.negative and a.magnitude == c.magnitude
+    if op == 53 then
+        answer = fold_truth(same)
+    elsif op == 54 then
+        answer = fold_truth(not same)
+    elsif op == 55 then
+        answer = fold_truth(fold_less(a, c))
+    elsif op == 56 then
+        answer = fold_truth(not fold_less(c, a))
+    elsif op == 57 then
+        answer = fold_truth(fold_less(c, a))
+    else
+        answer = fold_truth(not fold_less(a, c))
+    end if
+end fold_compare
+
+fold_add: (a: fold_cell, c: fold_cell, subtract: bool) -> (answer: fold_cell) =
+    negative: bool = c.negative <> subtract
+    if a.negative == negative then
+        answer = fold_value(a.magnitude + c.magnitude, a.negative)
+    elsif a.magnitude >= c.magnitude then
+        answer = fold_value(a.magnitude - c.magnitude, a.negative)
+    else
+        answer = fold_value(c.magnitude - a.magnitude, negative)
+    end if
+end fold_add
+
+--  Integer instructions are scalar after lowering. The 128-bit carrier
+--  holds the full product of two 64-bit magnitudes or bit patterns.
+fold_bits: (op: usize, a: fold_cell, c: fold_cell, width: usize, signed: bool) -> (answer: fold_cell) =
+    answer = zeroed
+    mask: u128 = fold_mask(width)
+    x: u128 = fold_pattern(a, mask)
+    y: u128 = fold_pattern(c, mask)
+    mut pattern: u128 = 0
+    if op == 34 then
+        pattern = mask - x
+    elsif op == 41 then
+        pattern = x * y
+    elsif op == 44 then
+        pattern = x + y
+    elsif op == 45 then
+        pattern = x + mask - y + 1
+    elsif op == 46 or op == 47 then
+        return when c.negative
+        if c.magnitude < u128(width) then
+            shift: u128 = c.magnitude
+            if op == 46 then
+                pattern = x << shift
+            else
+                pattern = fold_pattern(a, fold_word) >> shift
+                if a.negative then
+                    pattern = pattern | (fold_word - (fold_word >> shift))
+                end if
+            end if
+        end if
+    elsif op == 48 then
+        pattern = x & y
+    elsif op == 49 then
+        pattern = x ^ y
+    elsif op == 50 then
+        pattern = x | y
+    elsif op == 51 then
+        return when c.negative or c.magnitude == 0 or c.magnitude >= u128(width)
+        shift: u128 = c.magnitude
+        pattern = (x << shift) | (x >> (u128(width) - shift))
+    elsif op == 52 then
+        return when width <> 32 and width <> 64
+        pattern = (x * y) >> u128(width)
+    else
+        return
+    end if
+    answer = fold_signed_value(pattern, mask, signed)
+end fold_bits
+
+fold_operation: (op: usize) -> (yes: bool) =
+    yes = op == 9 or op == 11 or (op >= 33 and op <= 58)
+end fold_operation
+
+fold_compute: (v: lowering.instruction, a: fold_cell, c: fold_cell, bits: usize) -> (answer: fold_cell) =
+    answer = zeroed
+    return when a.magnitude > fold_word or c.magnitude > fold_word
+    op: usize = v.op
+    if op >= 53 and op <= 58 then
+        answer = fold_compare(op, a, c)
+        return
+    end if
+    return when not local_integer(v.kind)
+    width: usize = local_width(v.kind, bits)
+    return when width == 0 or width > 64
+    if op == 42 or op == 43 then
+        answer = fold_add(a, c, op == 43)
+    elsif op == 38 then
+        answer = fold_value(a.magnitude * c.magnitude, a.negative <> c.negative)
+    elsif op == 33 then
+        answer = fold_value(a.magnitude, not a.negative)
+    elsif op == 39 or op == 40 then
+        return when c.magnitude == 0
+        quotient: u128 = a.magnitude / c.magnitude
+        if op == 39 then
+            answer = fold_value(quotient, a.negative <> c.negative)
+        else
+            answer = fold_value(a.magnitude - quotient * c.magnitude, a.negative)
+        end if
+    elsif op == 9 then
+        answer = a
+    elsif op == 11 then
+        return when a.negative or a.magnitude < v.payload or a.magnitude > v.upper
+        answer = a
+    else
+        answer = fold_bits(op, a, c, width, fold_signed(v.kind))
+        return
+    end if
+    if v.loose <> 0 and (op == 42 or op == 43 or op == 38 or op == 33 or op == 9) then
+        mask: u128 = fold_mask(width)
+        answer = fold_signed_value(fold_pattern(answer, mask), mask, fold_signed(v.kind))
+    else
+        answer.known = fold_holds(answer, v.kind, bits)
+    end if
+end fold_compute
+
+--  The path pool links each field to its prefix. Walk prefixes from
+--  the root so every field query uses the descriptor of its own record.
+fold_offset: (b: local_body, v: lowering.instruction) -> (total: u128) ! syntax.no_room =
+    total = 0
+    mut depth: usize = 0
+    mut path: usize = v.path
+    while path <> 0 do
+        inc depth
+        path = b.t.paths[path - 1].previous
+    end while
+    mut shape: usize = v.shape
+    while depth <> 0 do
+        path = v.path
+        mut remaining: usize = depth
+        while remaining > 1 do
+            path = b.t.paths[path - 1].previous
+            dec remaining
+        end while
+        step: lowering.sh_step = b.t.paths[path - 1]
+        offset: u64 = try aggregate_field_offset(b.w, shape, step.field)
+        total = total + u128(offset)
+        fail syntax.no_room when total > fold_word
+        if depth > 1 then
+            row: checking.row = b.w.rows[shape]
+            field: usize = checking.target_result_part(b.w, row, step.field)
+            shape = checking.field_type(b.w, shape, field)
+        end if
+        dec depth
+    end while
+end fold_offset
+
+fold_measured: (b: local_body, v: lowering.instruction) -> (answer: fold_cell) ! syntax.no_room =
+    if v.op == 32 then
+        fail syntax.no_room when v.path == 0
+        total: u128 = try fold_offset(b, v)
+        answer = fold_value(total, false)
+    elsif v.shape == 0 then
+        --  Slice and erased descriptors emit a scalar word query.
+        fail syntax.no_room when v.payload <> 16
+        answer = fold_value(u128(b.bits / 8), false)
+    else
+        held: byte_extent = try extent(b.w, v.shape)
+        if v.op == lowering.size then
+            answer = fold_value(u128(held.size), false)
+        else
+            answer = fold_value(u128(held.alignment), false)
+        end if
+    end if
+end fold_measured
+
+fold_measure: (b: local_body, v: lowering.instruction) -> (answer: fold_cell) =
+    empty: fold_cell = zeroed
+    answer = fold_measured(b, v) else empty
+    answer.known = answer.known and fold_holds(answer, v.kind, b.bits)
+end fold_measure
+
+fold_settle: (b: local_body, datum: usize, held: lowering.item) -> none =
+    blank: fold_datum = (state: fold_dynamic, magnitude: 0, negative: false)
+    b.fold.data[datum - 1] = blank
+    return when held.datum == 0 or held.foreign <> 0 or held.image_count <> 0 or held.descriptor_count <> 0 or held.view_present <> 0
+    if held.kind == 20 then
+        b.fold.data[datum - 1].magnitude = u128(held.bool_image)
+        b.fold.data[datum - 1].state = fold_static
+        return
+    end if
+    return when not local_integer(held.kind) or held.blocks <> 1
+    empty: fold_cell = zeroed
+    mut i: usize = 0
+    while i < held.slots do
+        b.fold.slots[i] = empty
+        inc i
+    end while
+    i = 0
+    while i < held.values do
+        v: lowering.instruction = b.t.values[held.value_base + i]
+        op: usize = v.op
+        mut value: fold_cell = empty
+        if op == lowering.number then
+            if local_integer(v.kind) then
+                value = fold_number(v)
+            end if
+        elsif op >= 30 and op <= 32 then
+            if local_integer(v.kind) then
+                value = fold_measure(b, v)
+            end if
+        elsif op == lowering.read_datum then
+            other: fold_datum = b.fold.data[usize(v.payload) - 1]
+            if other.state == fold_static and local_integer(v.kind) then
+                value = fold_value(other.magnitude, other.negative)
+            end if
+        elsif op == lowering.load then
+            value = b.fold.slots[usize(v.payload) - 1]
+        elsif op == lowering.store then
+            arg: usize = b.t.operands[v.start]
+            b.fold.slots[usize(v.payload) - 1] = b.fold.values[arg - 1]
+        elsif op == 78 then
+            if v.count == 1 then
+                arg: usize = b.t.operands[v.start]
+                result: fold_cell = b.fold.values[arg - 1]
+                if result.known and fold_holds(result, held.kind, b.bits) then
+                    b.fold.data[datum - 1].magnitude = result.magnitude
+                    b.fold.data[datum - 1].negative = result.negative
+                    b.fold.data[datum - 1].state = fold_static
+                end if
+            end if
+            return
+        elsif fold_operation(op) then
+            if v.count == 1 or v.count == 2 then
+                left: usize = b.t.operands[v.start]
+                right: usize = b.t.operands[v.start + v.count - 1]
+                a: fold_cell = b.fold.values[left - 1]
+                c: fold_cell = b.fold.values[right - 1]
+                if a.known and c.known and local_integer(b.t.values[held.value_base + left - 1].kind) then
+                    value = fold_compute(v, a, c, b.bits)
+                    value.known = value.known and not value.boolean
+                end if
+            end if
+        else
+            return
+        end if
+        b.fold.values[i] = value
+        inc i
+    end while
+end fold_settle
+
+--  One stack entry per running datum, even if an initializer reads
+--  the same dependency more than once. The cursor scans in reverse
+--  instruction order, as in the Ada pass's pending dependency stack.
+fold_evaluate: (b: local_body, datum: usize) -> none ! syntax.no_room =
+    mut next: usize = datum
+    mut depth: usize = 0
+    while next <> 0 or depth <> 0 do
+        if next <> 0 then
+            held: lowering.item = b.t.items[next - 1]
+            runs: bool = held.datum <> 0 and held.foreign == 0 and local_integer(held.kind) and held.blocks == 1
+            if depth >= lenof b.fold.pending or (runs and (held.values > lenof b.fold.values or held.slots > lenof b.fold.slots)) then
+                while depth <> 0 do
+                    dec depth
+                    b.fold.data[b.fold.pending[depth].datum - 1].state = 0
+                end while
+                fail syntax.no_room
+            end if
+            mut frame: fold_frame = (datum: next, next: 0)
+            if held.datum <> 0 then
+                frame.next = held.values
+            end if
+            b.fold.pending[depth] = frame
+            b.fold.data[next - 1].state = fold_running
+            inc depth
+            next = 0
+        else
+            index: usize = depth - 1
+            frame: fold_frame = b.fold.pending[index]
+            held: lowering.item = b.t.items[frame.datum - 1]
+            if frame.next == 0 then
+                dec depth
+                fold_settle(b, frame.datum, held)
+            else
+                b.fold.pending[index].next = frame.next - 1
+                v: lowering.instruction = b.t.values[held.value_base + frame.next - 1]
+                if v.op == lowering.read_datum then
+                    target: usize = usize(v.payload)
+                    if b.fold.data[target - 1].state == 0 then
+                        next = target
+                    end if
+                end if
+            end if
+        end if
+    end while
+end fold_evaluate
+
+fold_folded_datum: (b: local_body, datum: usize) -> (answer: fold_cell) ! syntax.no_room =
+    answer = zeroed
+    held: lowering.item = b.t.items[datum - 1]
+    return when held.datum == 0 or held.foreign <> 0 or held.link_name <> 0 or held.declaration == 0
+    return when held.kind <> 20 and not local_integer(held.kind)
+    --  The IR carrier can be an integer even when the datum is a
+    --  pointer, callable or atom set. Use its checked source type.
+    return when held.shape == 0 or b.w.rows[held.shape].kind <> held.kind
+    key: usize = checking.declared(b.w, held.declaration)
+    n: syntax.node = checking.node(b.w, key)
+    return when n.writable <> 0 or n.symbol <> 0 or n.section <> 0 or n.vector <> 0 or n.keep <> 0 or n.region <> 0 or n.boot <> 0 or n.thread <> 0
+    fail syntax.no_room when b.t.used[lowering.entries] > lenof b.fold.data
+    if b.fold.data[datum - 1].state == 0 then
+        try fold_evaluate(b, datum)
+    end if
+    data: fold_datum = b.fold.data[datum - 1]
+    if data.state == fold_static then
+        answer = fold_value(data.magnitude, data.negative)
+    end if
+end fold_folded_datum
+
+local_fold: (b: local_body, id: usize) -> none ! syntax.no_room =
+    pos: usize = b.r.value_base + id - 1
+    v: lowering.instruction = b.t.values[pos]
+    op: usize = v.op
+    measurement: bool = op >= 30 and op <= 32
+    --  A measurement's shape describes what is measured. Its result
+    --  stays a plain integer even when that descriptor is a pointer.
+    return when not measurement and not local_plain(b, v)
+    mut answer: fold_cell = zeroed
+    if measurement and local_integer(v.kind) then
+        answer = fold_measure(b, v)
+    elsif op == lowering.read_datum then
+        answer = try fold_folded_datum(b, usize(v.payload))
+        answer.boolean = v.kind == 20
+        --  Ada includes the truth field in instruction equality even
+        --  on a Number folded from a nonzero datum.
+        b.values[id - 1].image_truth = answer.known and answer.magnitude <> 0
+    end if
+    if v.count <> 0 then
+        left: usize = local_arg(b, v, 0)
+        a: lowering.instruction = local_code(b, left)
+        mut right: usize = 0
+        mut c: lowering.instruction = zeroed
+        if v.count == 2 then
+            right = local_arg(b, v, 1)
+            c = local_code(b, right)
+        end if
+        if op == 35 and a.op == lowering.truth then
+            answer = fold_truth(a.payload == 0)
+        elsif (op == 53 or op == 54) and a.op == lowering.truth and right <> 0 and c.op == lowering.truth then
+            answer = fold_truth((a.payload == c.payload) == (op == 53))
+        elsif op == 9 and v.count == 1 and a.op == lowering.truth and local_integer(v.kind) then
+            answer = fold_value(a.payload, false)
+        elsif (op == 46 or op == 47) and right <> 0 and local_constant(b, right) and local_integer(v.kind) and c.extra == 0 and c.payload >= u128(local_width(v.kind, b.bits)) then
+            --  [0320]: even an unknown left operand gives zero here.
+            answer = fold_value(0, false)
+        elsif fold_operation(op) and local_constant(b, left) and (v.count == 1 or (right <> 0 and local_constant(b, right))) then
+            answer = fold_compute(v, fold_number(a), fold_number(c), b.bits)
+        end if
+    end if
+    if answer.known then
+        mut made: lowering.instruction = zeroed
+        made.op = lowering.number
+        if answer.boolean then
+            made.op = lowering.truth
+        end if
+        made.kind = v.kind
+        made.inside = v.inside
+        made.source = v.source
+        made.first = v.first
+        made.limit = v.limit
+        made.payload = answer.magnitude
+        if answer.negative then
+            made.extra = 1
+        end if
+        b.t.values[pos] = made
+    end if
+end local_fold

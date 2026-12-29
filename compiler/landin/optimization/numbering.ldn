@@ -1,0 +1,224 @@
+--  Classes are local to a block. Constants and repeated loads can
+--  share a class without extending the life of the first definition.
+import compiler/landin/checking
+import compiler/landin/lowering
+
+local_code: (b: local_body, id: usize) -> (v: lowering.instruction) =
+    v = b.t.values[b.r.value_base + id - 1]
+end local_code
+
+local_arg: (b: local_body, v: lowering.instruction, index: usize) -> (id: usize) =
+    id = b.t.operands[v.start + index]
+end local_arg
+
+local_integer: (kind: usize) -> (yes: bool) =
+    yes = kind >= 6 and kind <= 17 and kind <> 10 and kind <> 15
+end local_integer
+
+local_width: (kind: usize, bits: usize) -> (width: usize) =
+    width = bits
+    if kind >= 6 and kind <= 9 then
+        width = usize(8) << (kind - 6)
+    elsif kind >= 11 and kind <= 14 then
+        width = usize(8) << (kind - 11)
+    end if
+end local_width
+
+local_plain: (b: local_body, v: lowering.instruction) -> (yes: bool) =
+    yes = false
+    return when v.op == 2 or v.op == 60 or v.op == 63
+    if v.op == 3 then
+        slot: lowering.slot = b.t.slots[b.r.slot_base + usize(v.payload) - 1]
+        return when slot.signature <> 0 or slot.address <> 0
+        if slot.shape <> 0 then
+            held: usize = b.w.rows[slot.shape].kind
+            return when held == checking.pointer or held == checking.atoms or held == checking.callable
+        end if
+    end if
+    yes = true
+    return when v.shape == 0
+    kind: usize = b.w.rows[v.shape].kind
+    yes = kind <> checking.atoms and kind <> checking.pointer and kind <> checking.callable
+end local_plain
+
+local_constant: (b: local_body, id: usize) -> (yes: bool) =
+    v: lowering.instruction = local_code(b, id)
+    yes = v.op == lowering.number and local_integer(v.kind) and local_plain(b, v)
+end local_constant
+
+local_is: (b: local_body, id: usize, n: u128) -> (yes: bool) =
+    v: lowering.instruction = local_code(b, id)
+    yes = local_constant(b, id) and v.payload == n and v.extra == 0
+end local_is
+
+local_ones: (b: local_body, id: usize, width: usize) -> (yes: bool) =
+    yes = false
+    return when not local_constant(b, id)
+    v: lowering.instruction = local_code(b, id)
+    mask: u128 = (u128(1) << u128(width)) - 1
+    yes = (v.payload & mask) == mask
+    if v.extra <> 0 then
+        yes = (v.payload & mask) == 1
+    end if
+end local_ones
+
+local_commute: (b: local_body, v: lowering.instruction) -> none =
+    op: usize = v.op
+    return when v.count <> 2 or not local_plain(b, v)
+    return when op <> 38 and op <> 41 and op <> 42 and op <> 44 and (op < 48 or op > 50) and op <> 53 and op <> 54
+    x: usize = local_arg(b, v, 0)
+    y: usize = local_arg(b, v, 1)
+    if local_constant(b, x) and not local_constant(b, y) and local_integer(b.t.values[b.r.value_base + y - 1].kind) then
+        b.t.operands[v.start] = y
+        b.t.operands[v.start + 1] = x
+    end if
+end local_commute
+
+local_identity: (b: local_body, id: usize) -> (same: usize) =
+    v: lowering.instruction = local_code(b, id)
+    same = 0
+    return when v.count <> 2 or not local_plain(b, v)
+    x: usize = local_arg(b, v, 0)
+    y: usize = local_arg(b, v, 1)
+    equal: bool = b.values[x - 1].leader == b.values[y - 1].leader
+    op: usize = v.op
+    if op >= 53 and op <= 58 then
+        kind: usize = b.t.values[b.r.value_base + x - 1].kind
+        if equal and kind <> 18 and kind <> 19 then
+            mut made: lowering.instruction = zeroed
+            made.op = lowering.truth
+            made.kind = v.kind
+            made.inside = v.inside
+            made.source = v.source
+            made.first = v.first
+            made.limit = v.limit
+            if op == 53 or op == 56 or op == 58 then
+                made.payload = 1
+            end if
+            b.t.values[b.r.value_base + id - 1] = made
+        end if
+        return
+    end if
+    return when not local_integer(v.kind)
+    if op == 42 or op == 44 or op == 49 or op == 50 then
+        if local_is(b, y, 0) or (op == 50 and equal) then
+            same = x
+        elsif local_is(b, x, 0) then
+            same = y
+        end if
+    elsif op == 43 or op == 45 or op == 46 or op == 47 then
+        if local_is(b, y, 0) then
+            same = x
+        end if
+    elsif op == 38 or op == 41 then
+        if local_is(b, y, 1) then
+            same = x
+        elsif local_is(b, x, 1) or local_is(b, y, 0) then
+            same = y
+        elsif local_is(b, x, 0) then
+            same = x
+        end if
+    elsif op == 52 then
+        if local_is(b, x, 0) then
+            same = x
+        elsif local_is(b, y, 0) then
+            same = y
+        end if
+    elsif op == 39 and local_is(b, y, 1) then
+        same = x
+    elsif op == bit_and then
+        width: usize = local_width(v.kind, b.bits)
+        if equal then
+            same = x
+        elsif local_is(b, y, 0) or local_ones(b, x, width) then
+            same = y
+        elsif local_is(b, x, 0) or local_ones(b, y, width) then
+            same = x
+        end if
+    end if
+    if same <> 0 then
+        old: lowering.instruction = local_code(b, same)
+        if old.kind <> v.kind or not local_plain(b, old) then
+            same = 0
+        end if
+    end if
+end local_identity
+
+local_unmask: (b: local_body, v: lowering.instruction) -> none =
+    return when v.op <> 9 or v.loose == 0 or v.count <> 1 or not local_plain(b, v) or not local_integer(v.kind)
+    mask: lowering.instruction = local_code(b, local_arg(b, v, 0))
+    return when mask.op <> bit_and or not local_plain(b, mask) or not local_integer(mask.kind)
+    width: usize = local_width(v.kind, b.bits)
+    return when width > 32 or local_width(mask.kind, b.bits) <= width
+    mut i: usize = 0
+    while i < 2 do
+        if local_ones(b, local_arg(b, mask, i), width) then
+            b.t.operands[v.start] = local_arg(b, mask, 1 - i)
+            return
+        end if
+        inc i
+    end while
+end local_unmask
+
+--  Only the operand classes and the fields defining the computation
+--  participate. In particular a waived check cannot stand for a check.
+local_same: (b: local_body, id: usize, v: lowering.instruction) -> (yes: bool) =
+    p: lowering.instruction = local_code(b, id)
+    yes = false
+    return when p.op <> v.op or p.kind <> v.kind or p.loose <> v.loose or p.count <> v.count
+    return when p.payload <> v.payload or p.extra <> v.extra or p.upper <> v.upper
+    --  Storage addresses are identified by their place. Pointee
+    --  descriptors on typed addresses can have distinct syntax ids.
+    if v.op <> 5 and p.shape <> v.shape then
+        return when p.shape == 0 or v.shape == 0
+        return when not checking.agrees(b.w, p.shape, v.shape)
+    end if
+    return when p.mode <> v.mode or p.root <> v.root or p.from_mode <> v.from_mode or p.from_root <> v.from_root
+    return when p.lanes <> v.lanes or p.lane_type <> v.lane_type or p.lane_op <> v.lane_op
+    return when v.mode == 2 and b.slots[v.root - 1].written >= id
+    return when v.from_mode == 2 and b.slots[v.from_root - 1].written >= id
+    mut i: usize = 0
+    while i < v.count do
+        return when b.values[local_arg(b, p, i) - 1].leader <> b.values[local_arg(b, v, i) - 1].leader
+        inc i
+    end while
+    yes = true
+end local_same
+
+--  Each value supplies a bucket and one chain link. Stop on reaching
+--  another block. This also handles a full table without a spare cell.
+local_number: (b: local_body, id: usize, v: lowering.instruction) -> (same: usize) =
+    same = 0
+    op: usize = v.op
+    literal: bool = local_constant(b, id)
+    return when not literal and (op < 5 or op > 7) and (op < 9 or op > 12) and (op < 33 or op > 58) and op <> 69 and op <> 74
+    return when v.assembly_count <> 0 or v.base <> 0 or v.from_base <> 0 or v.path <> 0 or v.from_path <> 0 or v.below <> 0
+    return when v.mode == 2 and b.slots[v.root - 1].exposed
+    return when v.from_mode == 2 and b.slots[v.from_root - 1].exposed
+    n: u128 = u128(b.r.values)
+    mut key: u128 = u128(op * 257 + v.kind + v.root * 31 + v.loose)
+    key = (key + v.payload % n + (v.upper % n) * 13) % n
+    if b.values[id - 1].image_truth then
+        key = (key + 1) % n
+    end if
+    mut i: usize = 0
+    while i < v.count do
+        key = (key * 31 + u128(b.values[local_arg(b, v, i) - 1].leader)) % n
+        inc i
+    end while
+    k: usize = usize(key)
+    mut prior: usize = b.values[k].head
+    while prior <> 0 and b.t.values[b.r.value_base + prior - 1].inside == v.inside do
+        if b.values[prior - 1].image_truth == b.values[id - 1].image_truth and local_same(b, prior, v) then
+            if literal then
+                b.values[id - 1].leader = b.values[prior - 1].leader
+            else
+                same = prior
+            end if
+            return
+        end if
+        prior = b.values[prior - 1].link
+    end while
+    b.values[id - 1].link = b.values[k].head
+    b.values[k].head = id
+end local_number

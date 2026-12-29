@@ -1,0 +1,105 @@
+import compiler/landin/lowering
+
+--  D4717. Even an ineligible address slot can be read twice if no
+--  assignment to that address intervened.
+local_through: (b: local_body, v: lowering.instruction, writer: usize) -> (same: usize) =
+    same = 0
+    return when writer == 0 or v.op <> 14 or v.count <> 1 or not local_plain(b, v)
+    put: lowering.instruction = local_code(b, writer)
+    return when put.payload <> v.payload or put.base <> v.base or put.path <> 0 or v.path <> 0 or put.below <> 0 or v.below <> 0
+    x: usize = local_arg(b, put, 0)
+    y: usize = local_arg(b, v, 0)
+    if b.values[x - 1].leader <> b.values[y - 1].leader then
+        a: lowering.instruction = local_code(b, x)
+        c: lowering.instruction = local_code(b, y)
+        return when x >= y or a.op <> 3 or c.op <> 3 or a.payload <> v.payload or c.payload <> v.payload or a.inside <> v.inside or c.inside <> v.inside
+        mut i: usize = x + 1
+        while i < y do
+            step: lowering.instruction = local_code(b, i)
+            return when step.op == 4 and step.payload == v.payload
+            inc i
+        end while
+    end if
+    given: usize = local_arg(b, put, 1)
+    old: lowering.instruction = local_code(b, given)
+    if old.kind == v.kind and local_plain(b, old) then
+        same = given
+    end if
+end local_through
+
+local_field: (v: lowering.instruction) -> (yes: bool) =
+    yes = v.op == 18 and copy_scalar_kind(v.kind) and v.mode <> 0 and v.root <> 0 and v.count == 0 and v.lanes == 0 and v.from_path == 0 and v.below == 0 and v.assembly_count == 0 and v.payload == 0 and v.extra == 0
+end local_field
+
+local_same_field: (b: local_body, p: lowering.instruction, v: lowering.instruction) -> (yes: bool) =
+    yes = false
+    return when p.root <> v.root or p.mode <> v.mode or p.base <> v.base or p.kind <> v.kind or p.shape <> v.shape
+    mut i: usize = p.path
+    mut j: usize = v.path
+    while i <> j do
+        return when i == 0 or j == 0
+        x: lowering.sh_step = b.t.paths[i - 1]
+        y: lowering.sh_step = b.t.paths[j - 1]
+        return when x.field <> y.field or x.variant <> y.variant
+        i = x.previous
+        j = y.previous
+    end while
+    yes = true
+end local_same_field
+
+--  D5920. Each exit retains up to eight store ids. Copy the exit of
+--  the sole predecessor only if it was swept already. A join, a back
+--  edge from a later block or entry starts with an empty list.
+local_enter: (w: local_work, block: usize) -> (count: usize) =
+    count = 0
+    edge: usize = w.nodes[block - 1].incoming
+    return when block == 1 or edge == 0
+    parent: usize = source(edge)
+    other: usize = previous(w.nodes, edge)
+    return when other <> 0 and (source(other) <> parent or previous(w.nodes, other) <> 0)
+    count = w.nodes[parent - 1].entered
+    mut i: usize = 0
+    while i < count do
+        w.reads[(block - 1) * 8 + i] = w.reads[(parent - 1) * 8 + i]
+        inc i
+    end while
+end local_enter
+
+local_carried: (b: local_body, v: lowering.instruction, reads: []usize, count: usize) -> (made: lowering.instruction) =
+    made = v
+    return when not local_field(v)
+    mut i: usize = 0
+    while i < count do
+        put: lowering.instruction = local_code(b, reads[i])
+        p: lowering.instruction = local_code(b, local_arg(b, put, 0))
+        if p.inside <> v.inside and local_same_field(b, p, v) then
+            mut load: lowering.instruction = zeroed
+            load.op = lowering.load
+            load.kind = v.kind
+            load.shape = v.shape
+            load.payload = put.payload
+            made = local_copy(v, load)
+            return
+        end if
+        inc i
+    end while
+end local_carried
+
+local_remember: (b: local_body, id: usize, reads: []mut usize, count: usize, barrier: usize) -> (left: usize) =
+    v: lowering.instruction = local_code(b, id)
+    left = 0
+    mut i: usize = 0
+    while i < count do
+        saved: lowering.instruction = local_code(b, reads[i])
+        if saved.payload <> v.payload then
+            reads[left] = reads[i]
+            inc left
+        end if
+        inc i
+    end while
+    arg: usize = local_arg(b, v, 0)
+    if left < 8 and b.keep[id - 1] <> 0 and arg > barrier and local_field(local_code(b, arg)) then
+        reads[left] = id
+        inc left
+    end if
+end local_remember
