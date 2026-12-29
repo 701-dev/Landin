@@ -2490,10 +2490,12 @@ The [static data comparison](../compiler/landin/static_cases.py) checks
 routine symbols and static images for the same targets. With Ada routine
 text held fixed, it compares section contents, symbols and relocations
 in ELF, Mach-O and COFF objects.
-The [x86-64 routine comparison](../compiler/landin/routine_cases.py)
-checks complete unoptimized assembly and object relocations for Linux,
-FreeBSD and Windows across five processor levels. It links and runs
-Linux objects, including programs that call C and receive callbacks.
+The [routine comparison](../compiler/landin/routine_cases.py) checks
+complete unoptimized assembly and object relocations for Linux, FreeBSD
+and Windows on x86-64 and arm64, and for Darwin on arm64. It covers
+five x86-64 levels and four arm64 levels where supported. It runs Linux
+objects natively on x86-64 and under QEMU on arm64, including programs
+that call C and receive callbacks.
 `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD

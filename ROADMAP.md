@@ -5984,7 +5984,7 @@ now handles nested calls with byte literals.
 
 ### R37.325 — Hosted arm64 routine emission
 
-Status: active
+Status: complete
 Depends on: R37.324
 
 Port arm64 routine entry, return, calls, instruction selection and
@@ -5994,6 +5994,13 @@ machine operations, inline assembly, traps and runtime support.
 Exit evidence: compare assembly and relocations with Ada across
 processor levels and systems. Run C peers, direct and indirect calls,
 variadic and aggregate transport, spills, traps and vector workloads.
+
+Done: The [arm64 writer](roadmap/inputs/backends.md#hosted-arm64-routine-emission)
+matched Ada on 244 unoptimized units for Linux, FreeBSD, Darwin and
+Windows. The 57 Linux runs included nine C peers. The variadic test
+now uses an AAPCS64 peer because the x86-64 peer reads `%al`. Branches
+across inline assembly use the long form. A cleanup case exceeded
+the reader's 2 MiB assembly buffer, now 4 MiB.
 
 ### R37.326 — Hosted debug locations and unwind records
 
