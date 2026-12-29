@@ -5766,6 +5766,7 @@ placement. The translator now accepts conditional breaks and the private
 probe has room for both the graph and the decisions. R37.310 through
 R37.318 carry the remaining passes and their combined evidence before
 emission. Ada still runs the production pipeline.
+Gate run 52495153388 passed.
 
 ### R37.310 — Distinct scalar transport and general rewriting
 
@@ -5788,6 +5789,7 @@ now use their caller's substitutions and source aliases keep their
 homes. The verifier checks the new parameter and result slots. Insertion
 and compaction controls cover unreachable assembly, invalid operands
 and short scratch. Production compilation still uses Ada.
+Gate run 52495153388 passed.
 
 ### R37.311 — Specialization and its analyses
 
@@ -5810,6 +5812,7 @@ retired result address when the last table leaves a signature after
 scalar transport. The larger IR exhausted the interval reader's stack,
 so it now uses the layout reader's allowance.
 Production compilation still uses Ada.
+Gate run 52495153388 passed.
 
 ### R37.312 — Inlining
 
@@ -5839,6 +5842,7 @@ The comparison reserves space for the expanded cleanup stress case.
 SR-5170 records earlier lowering differences and the Ada compiler
 failure on a recovery in a traversal bound (merged SR-5171).
 Production compilation still uses Ada.
+Gate run 52495153388 passed.
 
 ### R37.313 — Vector slots and scalar replacement
 
@@ -5859,6 +5863,7 @@ debugger homes after inlining. The inout cache skips byte-packed fields to
 preserve unaligned accesses. The verifier now accepts a parent table
 read from the second piece of an `any` pair and rejects a stray piece
 after a gap.
+Gate run 52495153388 passed.
 
 ### R37.314 — Simplification and proofs
 
@@ -5879,6 +5884,7 @@ A rotation count shared by both inputs survives the rewrite. The
 translator now initializes arrays of insertions containing whole
 instructions. R37.3140 and R37.3141 carry the earlier rewrites and
 proofs before conditional selection. Production compilation still uses Ada.
+Gate run 52495153388 passed.
 
 ### R37.3140 — Local simplification and value numbering
 
@@ -5902,6 +5908,7 @@ one replacement cannot seed another. Inlined copies keep the value
 class of a folded module constant. The verifier follows forwarded
 function values and parent tables. R37.3141 takes the proof and
 demand inputs before compaction.
+Gate run 52495153388 passed.
 
 ### R37.3141 — Check proofs and demand
 
@@ -5924,6 +5931,7 @@ another pass. Slice bounds use the element size of the generic
 instance, including after inlining. A waived check supplies no proof,
 and a loop that exhausts the search for a second counter keeps its
 increment check.
+Gate run 52495153388 passed.
 
 ### R37.315 — Conditional selection and loop invariants
 
@@ -5941,6 +5949,7 @@ matched Ada on 338 requests through layout. A checked increment selects
 its addend before it can trap. Fresh slots for inlined invariants retain
 the inline site without claiming a slot in the callee. The probes check
 nested loops, conflicting writes and a preheader that moves across a call.
+Gate run 52495153388 passed.
 
 ### R37.316 — Loop and step vectorization
 
@@ -5961,6 +5970,7 @@ instance. Whole-array transfers through address slots must agree with
 the array length. The interpreter compared 693 runs of rewritten IR
 with the scalar originals, checking overlap, exact byte addresses and
 traps after partial writes.
+Gate run 52495153388 passed.
 
 ### R37.317 — Aggregate origins and in-place reads
 
@@ -5980,6 +5990,7 @@ a copy when a write may reach the argument before the last read.
 Inlined bindings follow the incoming address, and each rewritten
 parameter has a home for a zero argument. The interpreter compared
 110 pairs of executions, including calls with overlapping arguments.
+Gate run 52495153388 passed.
 
 ### R37.318 — Optimization pipeline and pass reports
 
@@ -6002,6 +6013,7 @@ local copies after rehoming, checks cloned slots and selected failure
 arms, and keeps debugger-visible scalar stores. Across six profiles
 on two targets, the readers matched Ada on 276 comparisons. Opt-in
 notes name decisions and exhausted budgets without changing the IR.
+Gate run 52495153388 passed.
 
 ### R37.32 — Hosted x86-64 and arm64 emission
 
