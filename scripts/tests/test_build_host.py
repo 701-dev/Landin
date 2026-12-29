@@ -5,6 +5,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import socket
 import socketserver
@@ -43,7 +44,10 @@ class Loopback(unittest.TestCase):
         self.records = self.root / ".git/landin-items" / identity
         bindir = self.home / "bin"
         bindir.mkdir()
-        (bindir / "git").symlink_to(shutil.which("git"))
+        # The worker prepends the resolved Git executable's directory to
+        # PATH. A symlink to /usr/bin/git put the runner's systemd-run
+        # ahead of our stub. Keep the executable here and forward to Git.
+        script(bindir / "git", f'exec {shlex.quote(shutil.which("git"))} "$@"\n')
         stack.enter_context(mock.patch.dict(os.environ, environment(
             HOME=str(self.home), PATH=f"{bindir}:{os.environ['PATH']}",
             GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
@@ -299,9 +303,16 @@ git_bin = "{bindir}"
         self.assertIn("/dev/null", self.said)
         self.git("restore", "scripts/agent_env.sh")
         # Pass the worker probe, fail run_logged's own probe.
-        script(self.home / "bin/systemd-run",
-               'if [ -e "$HOME/probed" ]; then exit 1; fi; touch "$HOME/probed"')
+        script(self.home / "bin/systemd-run", '''
+if [ -e "$HOME/probed" ]; then
+    touch "$HOME/refused"
+    exit 1
+fi
+touch "$HOME/probed"
+''')
         self.call("try", "--", "sleep", "30", status=125)
+        self.assertTrue((self.home / "refused").exists())
+        self.assertEqual(self.answer["outcome"], "no-result")
         self.assertIn("no systemd scope", self.said)
 
     def test_ssh_relay_with_service_and_large_file(self):
