@@ -5692,7 +5692,7 @@ Production compilation still uses Ada.
 
 ### R37.313 — Vector slots and scalar replacement
 
-Status: planned
+Status: active
 Depends on: R37.312
 
 Port whole vector operations on slots and scalar replacement of small
