@@ -6149,7 +6149,7 @@ takes over.
 
 ### R37.334 — Cortex-M instruction selection
 
-Status: planned
+Status: active
 Depends on: R37.333
 
 Port Thumb and Thumb-2 routine and static data emission. Preserve

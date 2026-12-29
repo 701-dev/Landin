@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.334 — Cortex-M instruction selection (planned).**
+**Current roadmap work: R37.334 — Cortex-M instruction selection.**
 
 ## Questions, bugs and ideas
 
