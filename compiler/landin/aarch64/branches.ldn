@@ -1,3 +1,4 @@
+import compiler/landin/lowering
 import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/syntax
@@ -132,3 +133,63 @@ relax: (c: context) -> none ! syntax.no_room =
         inc i
     end while
 end relax
+
+--  A call leaves the status in w8. Keep its failure slot for recovery
+--  but let the immediately following test use the register directly.
+status_carrier: (c: context, id: usize, v: lowering.instruction) -> (yes: bool) =
+    yes = false
+    return when c.plan.reference or id == 1 or id + 2 > c.plan.r.values
+    test: lowering.instruction = inst(c, id + 1)
+    jump: lowering.instruction = inst(c, id + 2)
+    return when test.op <> 59 or jump.op <> 77 or operand(c, id + 1, 1) <> id or operand(c, id + 2, 1) <> id + 1
+    mut call: lowering.instruction = inst(c, id - 1)
+    if call.op == lowering.store then
+        return when id == 2 or operand(c, id - 1, 1) <> id - 2
+        call = inst(c, id - 2)
+    end if
+    yes = call.inside == v.inside and (call.op == 66 or call.op == 67) and call.extra == usize(v.payload)
+end status_carrier
+
+branch_test: (c: context, v: lowering.instruction, reg: []u8) -> none ! syntax.no_room =
+    yes: usize = usize(v.payload)
+    no: usize = v.extra
+    following: usize = v.inside + 1
+    name: []u8 = try reg_view(c, reg, false)
+    if yes == following and no <> following then
+        try binary(c, "cbz", name, try label(c, no))
+    else
+        try binary(c, "cbnz", name, try label(c, yes))
+        if no <> following then
+            try unary(c, "b", try label(c, no))
+        end if
+    end if
+end branch_test
+
+--  Keep the comparison and its branch on the comparison's source row.
+feeds: (c: context, id: usize, op: usize) -> (yes: bool) =
+    yes = false
+    return when c.plan.reference or id >= c.plan.r.values or c.plan.values[id - 1].references <> 1
+    after: lowering.instruction = inst(c, id + 1)
+    yes = after.op == op and operand(c, id + 1, 1) == id
+end feeds
+
+branch_on: (c: context, next: usize, condition: []u8) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, next)
+    yes: usize = usize(v.payload)
+    no: usize = v.extra
+    following: usize = v.inside + 1
+    op: []u8 = try cat(c, "b.", condition)
+    if yes == no then
+        if yes <> following then
+            try unary(c, "b", try label(c, yes))
+        end if
+    elsif yes == following then
+        try unary(c, try inverse(op), try label(c, no))
+    else
+        try unary(c, op, try label(c, yes))
+        if no <> following then
+            try unary(c, "b", try label(c, no))
+        end if
+    end if
+    c.state[4] = next
+end branch_on

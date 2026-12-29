@@ -1,0 +1,370 @@
+import compiler/landin/modules
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  A logical immediate repeats one rotated run of set bits. In its
+--  shortest repeating element that run has two circular transitions.
+logical_pattern: (n: usize, wide: bool) -> (yes: bool) =
+    mut size: usize = 32
+    if wide then
+        size = 64
+    end if
+    while size > 2 do
+        half: usize = size / 2
+        mask: usize = (usize(1) << half) - 1
+        if (n & mask) <> ((n >> half) & mask) then
+            break
+        end if
+        size = half
+    end while
+    mut changes: usize = 0
+    mut previous: usize = (n >> (size - 1)) & 1
+    mut i: usize = 0
+    while i < size do
+        bit: usize = (n >> i) & 1
+        if bit <> previous then
+            inc changes
+        end if
+        previous = bit
+        inc i
+    end while
+    yes = changes == 2
+end logical_pattern
+
+hex_operand: (c: context, n: usize) -> (name: []u8 from c) ! syntax.no_room =
+    digits: []u8 = "0123456789abcdef"
+    mut bytes: [16]u8 = zeroed
+    mut first: usize = 16
+    mut rest: usize = n
+    while rest <> 0 or first == 16 do
+        dec first
+        bytes[first] = digits[rest % 16]
+        rest = rest / 16
+    end while
+    name = try cat(c, "#0x", bytes[first..<16])
+end hex_operand
+
+known: (c: context, id: usize) -> (yes: bool) =
+    v: lowering.instruction = inst(c, id)
+    yes = not c.plan.reference and v.op <= lowering.atom_op
+end known
+
+magnitude: (n: usize, bits: usize) -> (value: usize) =
+    value = usize((u128(1) << u128(bits)) - u128(n))
+end magnitude
+
+--  General registers keep narrow values zero extended. A W write
+--  does that for free for a 32-bit result.
+select_integer: (c: context, id: usize, v: lowering.instruction) -> (done: bool) ! syntax.no_room =
+    done = false
+    op: usize = v.op
+    bits: usize = width(c, id) * 8
+    wide: bool = bits == 64
+    negative: bool = signed(v.kind)
+    checked: bool = v.loose == 0 and (op == 38 or op == 42 or op == 43)
+    mut a: usize = operand(c, id, 1)
+    mut b: usize = operand(c, id, 2)
+    if (op == 38 or op == 41 or op == 42 or op == 44 or (op >= 48 and op <= 50)) and known(c, a) and not known(c, b) then
+        a = b
+        b = operand(c, id, 1)
+    end if
+    known_right: bool = known(c, b)
+    mut n: usize = 0
+    if known_right then
+        n = constant_bits(c, b)
+    end if
+    if op == 39 or op == 40 then
+        done = try power_division(c, id, v, a, b)
+        return
+    end if
+    return when bits < 32 and (op == 38 or op == 41 or (negative and op >= 42 and op <= 45))
+    return when (op == 46 or op == 47) and ((known_right and n >= bits) or (not known_right and (bits < 32 or not v.within_width)))
+    dest: []u8 = try target(c, id, "x9")
+    into: []u8 = try reg_view(c, dest, wide)
+    source: []u8 = try read(c, a, "x9", false)
+    left: []u8 = try reg_view(c, source, wide)
+    mut right: []u8 = ""
+    mut extended: bool = true
+    if op >= 42 and op <= 45 then
+        mut adding: bool = op == 42 or op == 44
+        if known_right then
+            if negative and n > (usize(1) << (bits - 1)) then
+                right = try atom_immediate(c, magnitude(n, bits))
+                if lenof right <> 0 then
+                    adding = not adding
+                end if
+            else
+                right = try atom_immediate(c, n)
+            end if
+        end if
+        if lenof right == 0 then
+            right = try reg_view(c, try read(c, b, "x10", false), wide)
+        end if
+        mut operation: []u8 = "sub"
+        if adding then
+            operation = "add"
+        end if
+        narrow: bool = checked and adding and bits < 32
+        if op == 44 or op == 45 then
+            c.state[8] = flag_reader(c, id, v)
+            c.state[9] = op
+        end if
+        if (checked and not narrow) or c.state[8] > id then
+            operation = try cat(c, operation, "s")
+        end if
+        try ternary(c, operation, into, left, right)
+        if narrow then
+            try binary(c, "tst", into, try hex_operand(c, 4294967296 - (usize(1) << bits)))
+            try trap(c, id, "b.ne", "overflow")
+        elsif checked and negative then
+            try trap(c, id, "b.vs", "overflow")
+        elsif checked and adding then
+            try trap(c, id, "b.cs", "overflow")
+        elsif checked then
+            try trap(c, id, "b.cc", "overflow")
+        end if
+        extended = checked or bits >= 32
+    elsif op >= 48 and op <= 50 then
+        ops: [3][]u8 = ["and", "eor", "orr"]
+        if known_right and logical_pattern(n, wide) then
+            right = try hex_operand(c, n)
+        else
+            right = try reg_view(c, try read(c, b, "x10", false), wide)
+        end if
+        try ternary(c, ops[op - 48], into, left, right)
+    elsif op == 46 or op == 47 or op == 51 then
+        if op == 51 then
+            right = try imm(c, bits - n)
+        elsif known_right then
+            right = try imm(c, n)
+        else
+            right = try reg_view(c, try read(c, b, "x10", false), wide)
+        end if
+        if op == 46 then
+            try ternary(c, "lsl", into, left, right)
+            extended = bits >= 32
+        elsif op == 51 then
+            try ternary(c, "ror", into, left, right)
+        elsif negative and bits < 32 then
+            try ternary(c, "sbfx", dest, source, try join(c, right, ", ", try imm(c, bits - n)))
+            extended = false
+        elsif negative then
+            try ternary(c, "asr", into, left, right)
+        else
+            try ternary(c, "lsr", into, left, right)
+        end if
+    else
+        if not checked and op <> 52 and n > 1 and (n & (n - 1)) == 0 then
+            mut amount: usize = 0
+            while n > 1 do
+                inc amount
+                n = n / 2
+            end while
+            try ternary(c, "lsl", into, left, try imm(c, amount))
+        else
+            right = try reg_view(c, try read(c, b, "x10", false), wide)
+            if op == 52 then
+                try ternary(c, "umulh", dest, left, right)
+            elsif not checked then
+                try ternary(c, "mul", into, left, right)
+            elsif wide then
+                mut op_high: []u8 = "umulh"
+                if negative then
+                    op_high = "smulh"
+                end if
+                try ternary(c, op_high, "x11", left, right)
+                try ternary(c, "mul", dest, left, right)
+                if negative then
+                    try ternary(c, "cmp", "x11", dest, "asr #63")
+                    try trap(c, id, "b.ne", "overflow")
+                else
+                    try binary(c, "cbnz", "x11", try trap_label(c, id, "overflow"))
+                end if
+            else
+                if negative then
+                    try ternary(c, "smull", dest, left, right)
+                    try ternary(c, "cmp", dest, into, "sxtw")
+                    extended = false
+                else
+                    try ternary(c, "umull", dest, left, right)
+                    try binary(c, "tst", dest, "#0xffffffff00000000")
+                end if
+                try trap(c, id, "b.ne", "overflow")
+            end if
+        end if
+    end if
+    try deliver(c, id, dest, extended)
+    done = true
+end select_integer
+
+compare_operand: (c: context, id: usize, scratch: []u8) -> (reg: []u8 from c, scratch) ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    reg = try read(c, id, scratch, false)
+    if v.kind == 11 or v.kind == 12 then
+        extension: [2][]u8 = ["sxtb", "sxth"]
+        try binary(c, extension[v.kind - 11], scratch, try reg_view(c, reg, false))
+        reg = scratch
+    elsif v.kind == 13 then
+        reg = try reg_view(c, reg, false)
+    end if
+end compare_operand
+
+compare_integer: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
+    left: []u8 = try compare_operand(c, operand(c, id, 1), "x9")
+    b: usize = operand(c, id, 2)
+    if known(c, b) then
+        bits: usize = 8 * width(c, b)
+        mut n: usize = constant_bits(c, b)
+        mut op: []u8 = "cmp"
+        if signed(kind) and n >= (usize(1) << (bits - 1)) then
+            n = magnitude(n, bits)
+            op = "cmn"
+        end if
+        amount: []u8 = try atom_immediate(c, n)
+        if lenof amount <> 0 then
+            try binary(c, op, left, amount)
+            return
+        end if
+    end if
+    try binary(c, "cmp", left, try compare_operand(c, b, "x10"))
+end compare_integer
+
+--  Signed widening extends the sign and then clears any bits above the
+--  destination width. All other lossless extensions keep the pattern.
+widen: (c: context, id: usize, a: usize, source: usize, into: usize) -> (done: bool) ! syntax.no_room =
+    done = false
+    return when source < 6 or source > 17
+    if floating(into) then
+        mut op: []u8 = "ucvtf"
+        if signed(source) then
+            op = "scvtf"
+        end if
+        try binary(c, op, try fp_target(c, id, into), try compare_operand(c, a, "x9"))
+        try fp_finish(c, id, into)
+        done = true
+        return
+    end if
+    return when into < 6 or into > 17
+    n: usize = width(c, id)
+    m: usize = width(c, a)
+    return when n < m or (signed(source) and not signed(into)) or (signed(into) and not signed(source) and n == m)
+    reg: []u8 = try read(c, a, "x9", false)
+    if signed(source) and n > m then
+        ops: [3][]u8 = ["sxtb", "sxth", "sxtw"]
+        dest: []u8 = try target(c, id, "x9")
+        try binary(c, ops[source - 11], try reg_view(c, dest, n == 8), try reg_view(c, reg, false))
+        try deliver(c, id, dest, n >= 4)
+    else
+        try deliver(c, id, reg, true)
+    end if
+    done = true
+end widen
+
+--  A signed power-of-two divisor needs a bias for negative dividends,
+--  so the quotient rounds towards zero even when the division is inexact.
+power_division: (c: context, id: usize, v: lowering.instruction, a: usize, b: usize) -> (done: bool) ! syntax.no_room =
+    done = false
+    rhs: lowering.instruction = inst(c, b)
+    return when rhs.op <> lowering.number or rhs.payload == 0
+    n: usize = usize(rhs.payload)
+    return when (n & (n - 1)) <> 0 or (n == 1 and rhs.extra <> 0)
+    mut shift: usize = 0
+    while (usize(1) << shift) < n do
+        inc shift
+    end while
+    dest: []u8 = try target(c, id, "x9")
+    mut source: []u8 = try read(c, a, "x9", false)
+    if n == 1 then
+        if v.op == 40 then
+            try immediate(c, dest, 0)
+        else
+            try binary(c, "mov", dest, source)
+        end if
+    elsif not signed(v.kind) then
+        if v.op == 40 then
+            try ternary(c, "and", dest, source, try hex_operand(c, n - 1))
+        else
+            try ternary(c, "lsr", dest, source, try imm(c, shift))
+        end if
+    else
+        if width(c, id) < 8 then
+            ops: [3][]u8 = ["sxtb", "sxth", "sxtw"]
+            try binary(c, ops[v.kind - 11], "x9", try reg_view(c, source, false))
+            source = "x9"
+        end if
+        try ternary(c, "asr", "x11", source, "#63")
+        try ternary(c, "add", "x11", source, try cat(c, "x11, lsr ", try imm(c, 64 - shift)))
+        if v.op == 40 then
+            try ternary(c, "and", "x11", "x11", try hex_operand(c, magnitude(n, 64)))
+            try ternary(c, "sub", dest, source, "x11")
+        elsif rhs.extra <> 0 or modules.same(dest, source) then
+            try ternary(c, "asr", "x11", "x11", try imm(c, shift))
+            if rhs.extra <> 0 then
+                try binary(c, "neg", dest, "x11")
+            else
+                try binary(c, "mov", dest, "x11")
+            end if
+        else
+            try ternary(c, "asr", dest, "x11", try imm(c, shift))
+        end if
+    end if
+    try deliver(c, id, dest, n == 1 or not signed(v.kind) or width(c, id) == 8)
+    done = true
+end power_division
+
+--  A reload preserves a flag comparison's input only when no write
+--  to that slot separates the loads. Other intervening instructions
+--  are restricted by flag_reader.
+same_input: (c: context, id: usize, a: usize, b: usize, last: usize) -> (yes: bool) =
+    yes = a == b
+    return when yes
+    first: lowering.instruction = inst(c, a)
+    second: lowering.instruction = inst(c, b)
+    return when first.op <> lowering.load or second.op <> lowering.load or first.payload <> second.payload
+    mut i: usize = id
+    while i > a do
+        dec i
+        prior: lowering.instruction = inst(c, i)
+        return when prior.inside <> first.inside or prior.op <> lowering.load
+    end while
+    i = id + 1
+    while i < last do
+        if i == b then
+            yes = true
+            return
+        end if
+        next: lowering.instruction = inst(c, i)
+        return when next.op == lowering.store and next.payload == first.payload
+        inc i
+    end while
+end same_input
+
+--  A wrapping sum below either input, or a difference of operands
+--  tested for a borrow, can use the arithmetic instruction's flags.
+flag_reader: (c: context, id: usize, v: lowering.instruction) -> (test: usize) =
+    test = 0
+    return when v.kind <> 9
+    mut i: usize = id + 1
+    while i <= c.plan.r.values do
+        next: lowering.instruction = inst(c, i)
+        return when next.inside <> v.inside
+        if next.op == 55 then
+            a: usize = operand(c, id, 1)
+            b: usize = operand(c, id, 2)
+            x: usize = operand(c, i, 1)
+            y: usize = operand(c, i, 2)
+            if v.op == 44 and x == id and (same_input(c, id, a, y, i) or same_input(c, id, b, y, i)) then
+                test = i
+            elsif v.op == 45 and same_input(c, id, a, x, i) and same_input(c, id, b, y, i) then
+                test = i
+            end if
+            return
+        elsif next.op == lowering.store then
+            stored: lowering.instruction = inst(c, operand(c, i, 1))
+            return when stored.kind <> 9
+        elsif (next.op <> lowering.load and next.op <> lowering.number) or next.kind <> 9 then
+            return
+        end if
+        inc i
+    end while
+end flag_reader

@@ -62,6 +62,9 @@ reserve_area: (c: context, bytes: usize) -> none ! syntax.no_room =
 end reserve_area
 
 reserve: (c: context, bytes: usize) -> none ! syntax.no_room =
+    if bytes > c.depth[0] then
+        c.depth[0] = bytes
+    end if
     if c.checks and bytes > 64 then
         try check_limit(c, bytes)
     end if
@@ -71,7 +74,7 @@ end reserve
 restore_stack: (c: context, bytes: usize) -> none ! syntax.no_room =
     if bytes > 0 then
         try add_offset(c, "sp", bytes)
-    else
+    elsif c.plan.reference then
         --  Even a register-only call has a restore in the reference profile.
         try immediate(c, "x15", 0)
         try ins(c, "add sp, sp, x15")
@@ -171,24 +174,56 @@ invoke: (c: context, id: usize) -> none ! syntax.no_room =
 end invoke
 
 preserve: (c: context, restoring: bool) -> none ! syntax.no_room =
+    mut saved: [18]usize = zeroed
     mut reg: usize = 1
-    mut i: usize = 0
+    mut count: usize = 0
     while reg <= 96 do
         if c.regs[reg].saved then
-            mut name: []u8 = []
-            if reg >= 65 then
-                name = try cat(c, "d", try num(c, reg - 65))
-            else
-                name = try arg_reg(c, reg)
-            end if
-            try frame_address(c, c.plan.frame_work.saves[i], "x15")
-            try memory(c, not restoring, 8, name, "x15")
-            if debug.enabled(c.d) then
-                try debug.arm_save(c.h, reg, c.plan.frame_work.saves[i], restoring)
-            end if
-            inc i
+            saved[count] = reg
+            inc count
         end if
         inc reg
+    end while
+    return when count == 0
+    offsets: []usize = c.plan.frame_work.saves
+    deepest: usize = offsets[count - 1]
+    based: bool = not c.plan.reference and deepest > 256
+    if based then
+        try frame_address(c, deepest, "x15")
+    end if
+    mut i: usize = 0
+    while i < count do
+        first: usize = i
+        pair: bool = not c.plan.reference and i + 1 < count and (saved[i] >= 65) == (saved[i + 1] >= 65) and offsets[i + 1] == offsets[i] + 8 and offsets[i] % 8 == 0
+        if pair then
+            inc i
+        end if
+        name: []u8 = try asm_reg(c, saved[i], 8)
+        offset: usize = offsets[i]
+        mut home: []u8 = "[x15]"
+        if c.plan.reference then
+            try frame_address(c, offset, "x15")
+        elsif not based then
+            home = try join(c, "[x29, #-", try num(c, offset), "]")
+        elsif offset <> deepest then
+            home = try join(c, "[x15, #", try num(c, deepest - offset), "]")
+        end if
+        if pair then
+            mut op: []u8 = "stp"
+            if restoring then
+                op = "ldp"
+            end if
+            try ternary(c, op, name, try asm_reg(c, saved[first], 8), home)
+        else
+            try access_memory(c, not restoring, 8, name, home, not based and not c.plan.reference)
+        end if
+        if debug.enabled(c.d) then
+            try debug.arm_save(c.h, saved[first], offsets[first], restoring)
+            if pair then
+                try debug.arm_save(c.h, saved[i], offset, restoring)
+            end if
+        end if
+        inc i
     end while
 end preserve
 
@@ -253,7 +288,10 @@ native_entry: (c: context) -> none ! syntax.no_room =
     while i <= c.plan.r.parameters do
         id: usize = lowering.parameter(c.h.t, c.plan.r, i)
         s: lowering.slot = slot(c, id)
-        if i <= 8 then
+        mut carrier: []u8 = "x10"
+        if i <= 8 and c.plan.slots[id - 1].reg <> 0 then
+            carrier = try arg_reg(c, i)
+        elsif i <= 8 then
             try binary(c, "mov", "x10", try arg_reg(c, i))
         else
             try ins(c, "mov x10, x29")
@@ -271,12 +309,12 @@ native_entry: (c: context) -> none ! syntax.no_room =
             try parameter_transfer(c, id, false)
             try raw(c, try cat(c, done, ":"))
         else
-            try store_slot(c, id, "x10")
+            try store_slot(c, id, carrier)
         end if
         if s.home <> 0 then
             done: []u8 = try fresh(c)
             offset: usize = c.plan.slots[s.home - 1].offset
-            try binary(c, "cbnz", "x10", done)
+            try binary(c, "cbnz", carrier, done)
             try frame_address(c, offset, "x9")
             try parameter_transfer(c, s.home, false)
             try frame_address(c, offset, "x10")

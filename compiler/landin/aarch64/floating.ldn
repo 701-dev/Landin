@@ -1,0 +1,57 @@
+import compiler/landin/syntax
+
+--  A floating immediate has four fraction bits and an exponent in
+--  -3..4. Scale by 128 to print each exact decimal using only integers.
+fp_constant: (c: context, reg: []u8, bits: usize, single: bool) -> none ! syntax.no_room =
+    mut fraction: usize = 52
+    mut bias: usize = 1023
+    mut sign: usize = bits >> 63
+    if single then
+        fraction = 23
+        bias = 127
+        sign = bits >> 31
+    end if
+    exponent: usize = (bits >> fraction) & (2 * bias + 1)
+    if bits == 0 then
+        n: usize = lenof reg
+        try binary(c, "movi", try cat(c, "d", reg[1..<n]), "#0")
+    elsif exponent + 3 >= bias and exponent <= bias + 4 and bits % (usize(1) << (fraction - 4)) == 0 then
+        scaled: usize = (16 + ((bits >> (fraction - 4)) & 15)) << (exponent + 3 - bias)
+        digits: []u8 = try num(c, 10000000 + (scaled % 128) * 78125)
+        mut last: usize = lenof digits
+        while last > 2 and digits[last - 1] == 48 do
+            dec last
+        end while
+        mut prefix: []u8 = "#"
+        if sign <> 0 then
+            prefix = "#-"
+        end if
+        whole_part: []u8 = try join(c, prefix, try num(c, scaled / 128), ".")
+        try binary(c, "fmov", reg, try cat(c, whole_part, digits[1..<last]))
+    else
+        try immediate(c, "x9", bits)
+        try binary(c, "fmov", reg, try reg_view(c, "x9", not single))
+    end if
+end fp_constant
+
+fp_operand: (c: context, id: usize, scratch: []u8) -> (reg: []u8 from c, scratch) ! syntax.no_room =
+    if held(c, id) >= 65 then
+        reg = try asm_reg(c, held(c, id), width(c, id))
+    else
+        try fp_load(c, id, scratch)
+        reg = scratch
+    end if
+end fp_operand
+
+fp_target: (c: context, id: usize, kind: usize) -> (reg: []u8 from c) ! syntax.no_room =
+    reg = fp16(kind)
+    if held(c, id) >= 65 then
+        reg = try asm_reg(c, held(c, id), width(c, id))
+    end if
+end fp_target
+
+fp_finish: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
+    if held(c, id) < 65 then
+        try fp_save(c, id, kind)
+    end if
+end fp_finish

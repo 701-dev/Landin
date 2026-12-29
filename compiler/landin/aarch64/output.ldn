@@ -17,6 +17,10 @@ public context: type = struct
     regs: []arm64.register_state
     item: usize
     level: usize
+    speed: bool
+    depth: []mut usize
+    folded: []mut u8
+    reaches: []mut reached
     checks: bool
     args: []mut abi.location
     serial: []mut usize
@@ -39,7 +43,11 @@ operand: (c: context, id: usize, n: usize) -> (v: usize) =
 end operand
 
 width: (c: context, id: usize) -> (n: usize) =
-    n = c.plan.values[id - 1].size
+    v: lowering.instruction = inst(c, id)
+    n = frames.size(v.kind)
+    if n == 0 then
+        n = c.plan.values[id - 1].size
+    end if
 end width
 
 sym: (c: context, id: usize) -> (s: []u8 from c) =
@@ -110,7 +118,30 @@ unary: (c: context, op: []u8, a: []u8) -> none ! syntax.no_room =
     try ins(c, try join(c, op, " ", a))
 end unary
 
+previous: (c: context) -> (s: []u8 from c) =
+    last: usize = c.h.o.used[0] - 1
+    mut first: usize = last
+    while first > 0 and c.h.o.bytes[first - 1] <> 10 do
+        dec first
+    end while
+    s = c.h.o.bytes[first..<last]
+end previous
+
+--  Only pad a loop reached by a jump, so no path executes the padding.
+align_loop: (c: context) -> none ! syntax.no_room =
+    line: []u8 = previous(c)
+    if modules.same(line, "\tret") or (lenof line >= 3 and modules.same(line[0..<3], "\tb ")) or (lenof line >= 4 and modules.same(line[0..<4], "\tbr ")) or (lenof line >= 5 and modules.same(line[0..<5], "\tbrk ")) then
+        try ins(c, ".p2align 5")
+        c.state[1] = c.state[1] + 28
+    end if
+end align_loop
+
 binary: (c: context, op: []u8, a: []u8, b: []u8) -> none ! syntax.no_room =
+    --  A repeated or reversed X-register move changes neither operand.
+    if modules.same(op, "mov") and a[0] == 120 and b[0] == 120 then
+        line: []u8 = previous(c)
+        return when modules.same(line, try cat(c, "\tmov ", try join(c, a, ", ", b))) or modules.same(line, try cat(c, "\tmov ", try join(c, b, ", ", a)))
+    end if
     try unary(c, op, try join(c, a, ", ", b))
 end binary
 
@@ -207,6 +238,13 @@ stack_address: (c: context, reg: []u8, offset: usize) -> none ! syntax.no_room =
 end stack_address
 
 frame_address: (c: context, offset: usize, reg: []u8) -> none ! syntax.no_room =
+    if not c.plan.reference then
+        amount: []u8 = try atom_immediate(c, offset)
+        if lenof amount <> 0 then
+            try ternary(c, "sub", reg, "x29", amount)
+            return
+        end if
+    end if
     try immediate(c, reg, offset)
     try ternary(c, "sub", reg, "x29", reg)
 end frame_address
@@ -267,21 +305,6 @@ base_memory: (c: context, store: bool, n: usize, reg: []u8, base: []u8, offset: 
     end if
 end base_memory
 
-load: (c: context, id: usize, reg: []u8) -> none ! syntax.no_room =
-    try frame_memory(c, false, width(c, id), reg, c.plan.values[id - 1].offset)
-end load
-
-save: (c: context, id: usize, reg: []u8) -> none ! syntax.no_room =
-    try frame_memory(c, true, width(c, id), reg, c.plan.values[id - 1].offset)
-end save
-
-load_slot: (c: context, id: usize, reg: []u8) -> none ! syntax.no_room =
-    try frame_memory(c, false, frames.size(c.h.t.slots[c.plan.r.slot_base + id - 1].kind), reg, c.plan.slots[id - 1].offset)
-end load_slot
-
-store_slot: (c: context, id: usize, reg: []u8) -> none ! syntax.no_room =
-    try frame_memory(c, true, frames.size(c.h.t.slots[c.plan.r.slot_base + id - 1].kind), reg, c.plan.slots[id - 1].offset)
-end store_slot
 
 extend: (c: context, reg: []u8, kind: usize) -> none ! syntax.no_room =
     return when kind < 11 or kind > 13

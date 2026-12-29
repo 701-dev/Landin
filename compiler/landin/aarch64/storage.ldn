@@ -1,6 +1,7 @@
 import compiler/landin/checking
 import compiler/landin/frames
 import compiler/landin/lowering
+import compiler/landin/modules
 import compiler/landin/optimization
 import compiler/landin/syntax
 
@@ -64,8 +65,9 @@ measure: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
             n = size.alignment
         end if
     end if
-    try immediate(c, "x9", n)
-    try save(c, id, "x9")
+    reg: []u8 = try target(c, id, "x9")
+    try immediate(c, reg, n)
+    try deliver(c, id, reg, true)
 end measure
 
 place: type = struct
@@ -124,7 +126,7 @@ end locate
 
 --  The index occupies x13 until the base has been materialized in x10.
 --  A power-of-two stride folds into add even in the reference profile.
-index_address: (c: context, id: usize, v: lowering.instruction, p: place) -> (shape: usize) ! syntax.no_room =
+index_address: (c: context, id: usize, v: lowering.instruction, p: place, into: []u8, moved: usize) -> (base: []u8 from c) ! syntax.no_room =
     mut stride: usize = 8
     mut length: usize = 2
     mut first: part = zeroed
@@ -137,10 +139,15 @@ index_address: (c: context, id: usize, v: lowering.instruction, p: place) -> (sh
         length = usize(c.h.w.rows[p.reached.shape].length)
         first.shape = c.h.w.rows[p.reached.shape].element
     end if
-    try load(c, operand(c, id, 1), "x13")
+    index: []u8 = try read(c, operand(c, id, 1), "x13", false)
     if v.loose == 0 then
-        try immediate(c, "x14", length)
-        try ins(c, "cmp x13, x14")
+        bound: []u8 = try atom_immediate(c, length)
+        if c.plan.reference or lenof bound == 0 then
+            try immediate(c, "x14", length)
+            try binary(c, "cmp", index, "x14")
+        else
+            try binary(c, "cmp", index, bound)
+        end if
         try trap(c, id, "b.hs", "range")
     end if
     mut scale: usize = stride
@@ -149,25 +156,49 @@ index_address: (c: context, id: usize, v: lowering.instruction, p: place) -> (sh
         scale = scale / 2
         inc shift
     end while
-    if scale <> 1 then
-        try immediate(c, "x14", stride)
-        try ins(c, "mul x13, x13, x14")
+    mut source: []u8 = "x10"
+    direct: bool = p.mode == 2 and p.whole and c.plan.slots[p.root - 1].reg <> 0
+    if direct then
+        source = try arg_reg(c, c.plan.slots[p.root - 1].reg)
     end if
-    try locate(c, p, "x10")
-    if scale == 1 and shift <> 0 then
-        try unary(c, "add x10, x10, x13, lsl", try imm(c, shift))
+    base = try cat(c, into, "")
+    if scale <> 1 and direct then
+        try immediate(c, "x14", stride)
+        try ternary(c, "madd", into, index, try cat(c, "x14, ", source))
     else
-        try ins(c, "add x10, x10, x13")
+        mut offset: []u8 = index
+        if scale <> 1 then
+            try immediate(c, "x14", stride)
+            try ternary(c, "mul", "x13", index, "x14")
+            offset = "x13"
+        elsif shift <> 0 then
+            offset = try join(c, index, ", lsl #", try num(c, shift))
+        end if
+        if not direct then
+            try locate(c, p, source)
+        end if
+        if not c.plan.reference and moved > 0 and v.below == 0 and scale == 1 and (shift == 0 or stride == moved) then
+            base = try join(c, source, ", ", offset)
+            return
+        end if
+        if direct and v.op == 5 and moved == 0 and scale == 1 and v.below == 0 and held(c, operand(c, id, 1)) <> 0 and reach(c, id, c.plan.slots[p.root - 1].reg, held(c, operand(c, id, 1)), shift) then
+            base = try cat(c, "", "")
+            return
+        end if
+        try ternary(c, "add", into, source, offset)
     end if
     inside: part = try path(c, first, v.below)
-    try add_offset(c, "x10", inside.offset)
-    shape = inside.shape
+    try add_offset(c, into, inside.offset)
 end index_address
 
 --  x9 is the destination. Copying also advances x10. A selected part
 --  may be unaligned even if its byte count is a multiple of eight.
 move_bytes: (c: context, n: usize, copy: bool) -> none ! syntax.no_room =
     again: []u8 = try fresh(c)
+    if c.speed and n > 0 and n <= 64 then
+        try unrolled(c, n, copy)
+        return
+    end if
     if n >= 8 then
         if copy then
             try ins(c, "orr x11, x9, x10")
@@ -315,8 +346,9 @@ end packed_field
 
 storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
     mut shape: usize = 0
+    mut base: []u8 = "x10"
     if v.op == 14 or v.op == 15 then
-        try load(c, operand(c, id, 1), "x10")
+        base = try indirect_base(c, id)
         if v.payload <> 0 then
             s: lowering.slot = slot(c, usize(v.payload))
             shape = s.shape
@@ -328,11 +360,24 @@ storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
         mut p: place = try resolve(c, v.mode, v.root, v.base, v.path)
         if v.op == 5 or v.op == 6 then
             if v.count == 0 then
-                try locate(c, p, "x9")
-                try save(c, id, "x9")
+                return when p.mode == 2 and reach(c, id, c.plan.slots[p.root - 1].reg, 0, p.reached.offset)
+                reg: []u8 = try target(c, id, "x9")
+                try locate(c, p, reg)
+                try deliver(c, id, reg, true)
             else
-                _ = try index_address(c, id, v, p)
-                try save(c, id, "x10")
+                reg: []u8 = try target(c, id, "x10")
+                access: usize = folded_access(c, id)
+                mut n: usize = 0
+                if access <> 0 then
+                    n = moved_width(c, access)
+                end if
+                indexed: []u8 = try index_address(c, id, v, p, reg, n)
+                if access <> 0 then
+                    try fold(c, access, indexed)
+                    return
+                end if
+                return when lenof indexed == 0
+                try deliver(c, id, reg, true)
             end if
             return
         elsif v.op == 22 or v.op == 23 then
@@ -363,16 +408,36 @@ storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
             try packed_field(c, id, v, p)
             return
         elsif v.op == 20 or v.op == 21 then
-            shape = try index_address(c, id, v, p)
+            mut a: usize = id
+            if v.op == 21 then
+                a = operand(c, id, 2)
+            end if
+            base = try index_address(c, id, v, p, "x10", width(c, a))
+            if p.reached.shape <> 0 and c.h.w.rows[p.reached.shape].kind == checking.fixed_array then
+                mut first: part = zeroed
+                first.shape = c.h.w.rows[p.reached.shape].element
+                inside: part = try path(c, first, v.below)
+                shape = inside.shape
+            end if
+        elsif not c.plan.reference and (v.op == 18 or v.op == 19) then
+            try access_value(c, id, v.op == 19, "", p)
+            return
         else
             try locate(c, p, "x10")
             shape = p.reached.shape
         end if
     end if
+    if not c.plan.reference and v.op <= 21 then
+        mut reached: part = zeroed
+        reached.shape = shape
+        direct: place = (mode: 0, root: 0, reached: reached, whole: false)
+        try access_value(c, id, v.op % 2 == 1, base, direct)
+        return
+    end if
     if v.op == 14 or v.op == 16 or v.op == 18 or v.op == 20 or v.op == 26 or v.op == 27 then
         try memory(c, false, width(c, id), "x9", "x10")
         if v.kind == 8 and shape <> 0 then
-            try validate_atoms(c, id, shape)
+            try validate_atoms(c, id, shape, "x9")
         end if
         try save(c, id, "x9")
     else
@@ -387,22 +452,45 @@ slice_address: (c: context, id: usize, v: lowering.instruction) -> none ! syntax
     if v.op == 8 then
         try immediate(c, "x9", element.alignment)
     else
-        try load(c, operand(c, id, 4), "x11")
-        try load(c, operand(c, id, 3), "x10")
+        upper: []u8 = try read(c, operand(c, id, 4), "x11", false)
+        lower: []u8 = try read(c, operand(c, id, 3), "x10", false)
         if v.loose == 0 then
-            try load(c, operand(c, id, 2), "x9")
-            try ins(c, "cmp x11, x9")
+            try binary(c, "cmp", upper, try read(c, operand(c, id, 2), "x9", false))
             if v.payload <> 0 then
                 try trap(c, id, "b.hs", "range")
             else
                 try trap(c, id, "b.hi", "range")
             end if
-            try ins(c, "cmp x10, x11")
-            try trap(c, id, "b.hi", "range")
+            if c.plan.reference or (operand(c, id, 3) <> operand(c, id, 4) and not modules.same(lower, upper)) then
+                try binary(c, "cmp", lower, upper)
+                try trap(c, id, "b.hi", "range")
+            end if
         end if
-        try immediate(c, "x11", usize(element.size))
-        try load(c, operand(c, id, 1), "x9")
-        try ins(c, "madd x9, x10, x11, x9")
+        into: []u8 = try target(c, id, "x9")
+        n: usize = usize(element.size)
+        if not c.plan.reference and (n == 1 or n == 2 or n == 4 or n == 8) then
+            shifts: [5][]u8 = ["", ", lsl #1", ", lsl #2", "", ", lsl #3"]
+            index: []u8 = try cat(c, lower, shifts[n / 2])
+            access: usize = folded_access(c, id)
+            if access <> 0 and (n == 1 or n == moved_width(c, access)) then
+                base: []u8 = try read(c, operand(c, id, 1), "x11", false)
+                try fold(c, access, try join(c, base, ", ", index))
+                return
+            end if
+            mut shift: usize = 0
+            while (usize(1) << shift) < n do
+                inc shift
+            end while
+            key: usize = held(c, operand(c, id, 3))
+            return when key <> 0 and reach(c, id, held(c, operand(c, id, 1)), key, shift)
+            try ternary(c, "add", into, try read(c, operand(c, id, 1), "x9", false), index)
+        else
+            try immediate(c, "x11", n)
+            base: []u8 = try read(c, operand(c, id, 1), "x9", false)
+            try ternary(c, "madd", into, lower, try cat(c, "x11, ", base))
+        end if
+        try deliver(c, id, into, true)
+        return
     end if
     try save(c, id, "x9")
 end slice_address

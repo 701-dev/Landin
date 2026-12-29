@@ -1,13 +1,35 @@
 import compiler/landin/lowering
 import compiler/landin/syntax
 
+bound: (c: context, tested: []u8, value: usize) -> none ! syntax.no_room =
+    if c.plan.reference then
+        try immediate(c, "x10", value)
+        try ins(c, "cmp x9, x10")
+    else
+        amount: []u8 = try atom_immediate(c, value)
+        if lenof amount <> 0 then
+            try binary(c, "cmp", tested, amount)
+        else
+            try immediate(c, "x11", value)
+            try binary(c, "cmp", tested, "x11")
+        end if
+    end if
+end bound
+
 range_check: (c: context, id: usize, v: lowering.instruction, a: usize) -> none ! syntax.no_room =
     mut reason: []u8 = "range"
     if v.extra <> 0 or v.shape <> 0 then
         reason = "conversion"
     end if
-    try load(c, a, "x9")
-    try extend(c, "x9", v.kind)
+    source: []u8 = try read(c, a, "x9", false)
+    mut tested: []u8 = source
+    if c.plan.reference then
+        try extend(c, "x9", v.kind)
+    elsif v.kind >= 11 and v.kind <= 13 then
+        ops: [3][]u8 = ["sxtb", "sxth", "sxtw"]
+        tested = "x10"
+        try binary(c, ops[v.kind - 11], tested, try reg_view(c, source, false))
+    end if
     mut bits: usize = width(c, id) * 8
     if signed(v.kind) then
         dec bits
@@ -15,8 +37,7 @@ range_check: (c: context, id: usize, v: lowering.instruction, a: usize) -> none 
     --  The verified bounds are nonnegative. A signed source still
     --  needs the lower comparison when that bound is zero.
     if v.payload > 0 or signed(v.kind) then
-        try immediate(c, "x10", usize(v.payload))
-        try ins(c, "cmp x9, x10")
+        try bound(c, tested, usize(v.payload))
         if signed(v.kind) then
             try trap(c, id, "b.lt", reason)
         else
@@ -24,15 +45,14 @@ range_check: (c: context, id: usize, v: lowering.instruction, a: usize) -> none 
         end if
     end if
     if v.upper < (u128(1) << u128(bits)) - 1 then
-        try immediate(c, "x10", usize(v.upper))
-        try ins(c, "cmp x9, x10")
+        try bound(c, tested, usize(v.upper))
         if signed(v.kind) then
             try trap(c, id, "b.gt", reason)
         else
             try trap(c, id, "b.hi", reason)
         end if
     end if
-    try save(c, id, "x9")
+    try deliver(c, id, source, true)
 end range_check
 
 --  Bit casts cross register banks directly. Binary16 uses the low
@@ -135,6 +155,7 @@ end float_integer
 convert: (c: context, id: usize, v: lowering.instruction, a: usize, source: usize) -> none ! syntax.no_room =
     into: usize = v.kind
     done: []u8 = try fresh(c)
+    return when not c.plan.reference and try widen(c, id, a, source, into)
     try load(c, a, "x9")
     try extend(c, "x9", source)
     if floating(source) then

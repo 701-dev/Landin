@@ -84,6 +84,7 @@ multiply: (c: context, id: usize, negative: bool, checked: bool) -> none ! synta
 end multiply
 
 integer_arithmetic: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    return when not c.plan.reference and try select_integer(c, id, v)
     op: usize = v.op
     checked: bool = v.loose == 0 and (op == 38 or op == 42 or op == 43)
     --  The reference emitter reserves this label for every integer pair.
@@ -141,6 +142,16 @@ fp17: (kind: usize) -> (reg: []u8) =
 end fp17
 
 fp_load: (c: context, id: usize, reg: []u8) -> none ! syntax.no_room =
+    if not c.plan.reference then
+        if rematerialized(c, id) then
+            try fp_constant(c, reg, constant_bits(c, id), width(c, id) == 4)
+        elsif held(c, id) <> 0 then
+            try binary(c, "fmov", reg, try asm_reg(c, held(c, id), width(c, id)))
+        else
+            try frame_memory(c, false, width(c, id), reg, c.plan.values[id - 1].offset)
+        end if
+        return
+    end if
     try load(c, id, "x9")
     if width(c, id) == 4 then
         try binary(c, "fmov", reg, "w9")
@@ -150,6 +161,14 @@ fp_load: (c: context, id: usize, reg: []u8) -> none ! syntax.no_room =
 end fp_load
 
 fp_save: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
+    if not c.plan.reference then
+        if held(c, id) <> 0 then
+            try binary(c, "fmov", try asm_reg(c, held(c, id), width(c, id)), fp16(kind))
+        else
+            try frame_memory(c, true, width(c, id), fp16(kind), c.plan.values[id - 1].offset)
+        end if
+        return
+    end if
     if kind == 18 then
         try ins(c, "fmov w9, s16")
     else
@@ -173,23 +192,24 @@ fp_op: (op: usize) -> (s: []u8) ! syntax.no_room =
 end fp_op
 
 fp_arithmetic: (c: context, id: usize, op: usize, kind: usize) -> none ! syntax.no_room =
-    x: []u8 = fp16(kind)
-    y: []u8 = fp17(kind)
-    try fp_load(c, operand(c, id, 1), x)
+    dest: []u8 = try fp_target(c, id, kind)
+    x: []u8 = try fp_operand(c, operand(c, id, 1), fp16(kind))
     if op == 36 then
-        try binary(c, "fsqrt", x, x)
+        try binary(c, "fsqrt", dest, x)
+    elsif op == 33 then
+        try binary(c, "fneg", dest, x)
     else
-        try fp_load(c, operand(c, id, 2), y)
+        y: []u8 = try fp_operand(c, operand(c, id, 2), fp17(kind))
         if op == 74 then
-            mut z: []u8 = "d7"
+            mut scratch: []u8 = "d7"
             if kind == 18 then
-                z = "s7"
+                scratch = "s7"
             end if
-            try fp_load(c, operand(c, id, 3), z)
-            try ternary(c, "fmadd", x, x, try join(c, y, ", ", z))
+            z: []u8 = try fp_operand(c, operand(c, id, 3), scratch)
+            try ternary(c, "fmadd", dest, x, try join(c, y, ", ", z))
         else
-            try ternary(c, try fp_op(op), x, x, y)
+            try ternary(c, try fp_op(op), dest, x, y)
         end if
     end if
-    try fp_save(c, id, kind)
+    try fp_finish(c, id, kind)
 end fp_arithmetic

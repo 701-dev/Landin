@@ -7,7 +7,10 @@ import compiler/landin/verifier
 evidence: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
     if v.op == 62 then
         label: []u8 = try join(c, hosted.word(c.h, c.h.prefix), "landin_evidence_", try num(c, usize(v.payload)))
-        try address(c, "x9", label, false)
+        reg: []u8 = try target(c, id, "x9")
+        try address(c, reg, label, false)
+        try deliver(c, id, reg, true)
+        return
     elsif v.op == 64 then
         try load(c, operand(c, operand(c, id, 1), 1), "x9")
         try ins(c, "ldr x9, [x9]")

@@ -1,0 +1,137 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  At speed a small transfer is a sequence of pairs and a tail. Normal
+--  arm64 memory permits unaligned accesses, even to a selected part.
+unrolled: (c: context, n: usize, copy: bool) -> none ! syntax.no_room =
+    mut i: usize = 0
+    while i < n do
+        left: usize = n - i
+        if left >= 16 then
+            mut suffix: []u8 = "]"
+            if i <> 0 then
+                suffix = try join(c, ", #", try num(c, i), "]")
+            end if
+            if copy then
+                try ins(c, try cat(c, "ldp x12, x13, [x10", suffix))
+                try ins(c, try cat(c, "stp x12, x13, [x9", suffix))
+            else
+                try ins(c, try cat(c, "stp xzr, xzr, [x9", suffix))
+            end if
+            i = i + 16
+        else
+            mut size: usize = 8
+            while size > left do
+                size = size / 2
+            end while
+            mut reg: []u8 = "xzr"
+            if copy then
+                reg = "x12"
+                try base_memory(c, false, size, reg, "x10", i)
+            end if
+            try base_memory(c, true, size, reg, "x9", i)
+            i = i + size
+        end if
+    end while
+end unrolled
+
+--  Read or write a scalar directly in its assigned register. The
+--  address may name a complete memory operand including the index.
+access_value: (c: context, id: usize, store: bool, base: []u8, p: place) -> none ! syntax.no_room =
+    mut a: usize = id
+    if store then
+        v: lowering.instruction = inst(c, id)
+        a = operand(c, id, v.count)
+    end if
+    n: usize = width(c, a)
+    mut reg: []u8 = try target(c, a, "x9")
+    if held(c, a) >= 65 then
+        reg = try asm_reg(c, held(c, a), n)
+    elsif store then
+        reg = try read(c, a, "x9", true)
+    end if
+    if lenof base <> 0 then
+        try memory(c, store, n, reg, base)
+    elsif p.mode == 1 then
+        try frame_memory(c, store, n, reg, c.plan.slots[p.root - 1].offset - p.reached.offset)
+    else
+        mut origin: []u8 = "x10"
+        if p.mode == 0 then
+            try datum_address(c, "x10", p.root)
+        elsif c.plan.slots[p.root - 1].reg <> 0 then
+            origin = try arg_reg(c, c.plan.slots[p.root - 1].reg)
+        else
+            try load_slot(c, p.root, "x10")
+        end if
+        try base_memory(c, store, n, reg, origin, p.reached.offset)
+    end if
+    if not store and held(c, id) < 65 then
+        v: lowering.instruction = inst(c, id)
+        if v.kind == 8 and p.reached.shape <> 0 then
+            try validate_atoms(c, id, p.reached.shape, reg)
+        end if
+        try deliver(c, id, reg, true)
+    end if
+end access_value
+
+--  Only the adjacent indirect access can consume a scratch address.
+--  It may be separated from its producer by one private store/load.
+accesses: (c: context, id: usize, source: usize) -> (yes: bool) =
+    v: lowering.instruction = inst(c, id)
+    yes = (v.op == 14 or v.op == 15) and operand(c, id, 1) == source and c.plan.values[source - 1].references == 1
+end accesses
+
+carried: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    return when c.plan.reference or id + 2 > c.plan.r.values
+    store: lowering.instruction = inst(c, id)
+    next: lowering.instruction = inst(c, id + 1)
+    return when store.op <> lowering.store or next.op <> lowering.load or store.payload <> next.payload
+    k: usize = usize(store.payload)
+    s: lowering.slot = slot(c, k)
+    yes = s.address <> 0 and s.declaration == 0 and c.plan.slots[k - 1].references == 2 and accesses(c, id + 2, id + 1)
+end carried
+
+folded_access: (c: context, id: usize) -> (access: usize) =
+    access = 0
+    return when c.plan.reference or id >= c.plan.r.values or c.plan.values[id - 1].references <> 1
+    if accesses(c, id + 1, id) then
+        access = id + 1
+    elsif carried(c, id + 1) and operand(c, id + 1, 1) == id then
+        access = id + 3
+    end if
+end folded_access
+
+moved_width: (c: context, id: usize) -> (n: usize) =
+    v: lowering.instruction = inst(c, id)
+    if v.lanes <> 0 then
+        n = 16
+    elsif v.op == 14 then
+        n = width(c, id)
+    else
+        n = width(c, operand(c, id, 2))
+    end if
+end moved_width
+
+fold: (c: context, access: usize, base: []u8) -> none ! syntax.no_room =
+    fail syntax.no_room when lenof base > lenof c.folded
+    mut i: usize = 0
+    while i < lenof base do
+        c.folded[i] = base[i]
+        inc i
+    end while
+    c.state[6] = access
+    c.state[7] = lenof base
+end fold
+
+indirect_base: (c: context, id: usize) -> (base: []u8 from c) ! syntax.no_room =
+    if c.reaches[id - 1].base <> 0 then
+        base = try address_operand(c, c.reaches[id - 1])
+    elsif c.state[6] == id then
+        c.state[6] = 0
+        n: usize = c.state[7]
+        base = c.folded[0..<n]
+    else
+        base = try read(c, operand(c, id, 1), "x10", false)
+    end if
+end indirect_base

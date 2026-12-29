@@ -43,19 +43,19 @@ atom_immediate: (c: context, code: usize) -> (s: []u8 from c) ! syntax.no_room =
     end if
 end atom_immediate
 
-compare_atom: (c: context, code: usize) -> none ! syntax.no_room =
+compare_atom: (c: context, reg: []u8, code: usize) -> none ! syntax.no_room =
     carried: []u8 = try atom_immediate(c, code)
     if lenof carried <> 0 then
-        try binary(c, "cmp", "x9", carried)
+        try binary(c, "cmp", reg, carried)
     else
         try immediate(c, "x14", code)
-        try ins(c, "cmp x9, x14")
+        try binary(c, "cmp", reg, "x14")
     end if
 end compare_atom
 
 --  Error codes and ordinary atoms share the declaration ranks used in
 --  static images. An atom set can have gaps in that numbering.
-validate_atoms: (c: context, id: usize, shape: usize) -> none ! syntax.no_room =
+validate_atoms: (c: context, id: usize, shape: usize, reg: []u8) -> none ! syntax.no_room =
     w: checking.table = c.h.w
     mut count: usize = 0
     mut faults: usize = 0
@@ -103,7 +103,7 @@ validate_atoms: (c: context, id: usize, shape: usize) -> none ! syntax.no_room =
         end while
         high: usize = codes[i - 1]
         if low == high then
-            try compare_atom(c, low)
+            try compare_atom(c, reg, low)
             if i == count then
                 try unary(c, "b.ne", failed)
             else
@@ -114,12 +114,12 @@ validate_atoms: (c: context, id: usize, shape: usize) -> none ! syntax.no_room =
             start: []u8 = try atom_immediate(c, low)
             span: []u8 = try atom_immediate(c, high - low)
             if lenof start <> 0 and lenof span <> 0 then
-                try ternary(c, "sub", "x14", "x9", start)
+                try ternary(c, "sub", "x14", reg, start)
                 try binary(c, "cmp", "x14", span)
             else
-                try compare_atom(c, low)
+                try compare_atom(c, reg, low)
                 try unary(c, "b.lo", failed)
-                try compare_atom(c, high)
+                try compare_atom(c, reg, high)
             end if
             if i == count then
                 try unary(c, "b.hi", failed)
