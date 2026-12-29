@@ -291,7 +291,7 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
     if blame <> 0 then
         try report(w, 346, key, blame, false, false)
         valid = false
-    elsif valid and item.variadic <> 0 and (w.target.riscv <> 0 or first > item.slots) then
+    elsif valid and item.variadic <> 0 and (not modules.c_variadic_calls(w.names, w.target) or first > item.slots) then
         try report(w, 346, key, key, false, true)
         valid = false
     end if

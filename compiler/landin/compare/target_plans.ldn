@@ -1,0 +1,92 @@
+import compiler/landin/abi
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+show_carrier: (c: abi.carrier) -> none =
+    number(c.kind)
+    wide_number(u128(c.offset))
+    wide_number(u128(c.bytes))
+    local_flag(c.fp)
+    number(c.reg)
+    wide_number(u128(c.stack_at))
+end show_carrier
+
+show_target_part: (n: usize, s: abi.target_part, arm: bool) -> none =
+    number(2)
+    number(n)
+    wide_number(u128(s.bytes))
+    wide_number(u128(s.alignment))
+    local_flag(s.aggregate)
+    local_flag(s.indirect)
+    if arm then
+        a: abi.arm_location = s.arm
+        number(a.extension)
+        number(a.float_kind)
+        number(a.members)
+        number(a.first_core)
+        number(a.cores)
+        number(a.first_vfp)
+        number(a.slots)
+        wide_number(u128(a.stack_at))
+        wide_number(u128(a.stack_bytes))
+    else
+        number(s.rv.count)
+        if s.rv.count > 0 then
+            show_carrier(s.rv.first)
+        end if
+        if s.rv.count > 1 then
+            show_carrier(s.rv.second)
+        end if
+    end if
+    _ = putchar(10)
+end show_target_part
+
+target_short: (w: checking.table, t: lowering.table, r: lowering.item, v: usize, vfp: bool, places: []mut abi.target_part, maximum: u64, storage: bool) -> none ! bad_input =
+    unexpected := abi.target_plan(w, t, r, v, vfp, places, maximum) else (reason)
+        fail bad_input when (storage and reason <> syntax.no_room) or (not storage and reason <> abi.stack_limit)
+        return
+    end
+    fail bad_input when unexpected.present
+end target_short
+
+show_target_plans: (w: checking.table, t: lowering.table, vfp: bool) -> none ! syntax.no_room | bad_input =
+    mut places: [260]abi.target_part = zeroed
+    mut i: usize = 0
+    while i < t.used[lowering.entries] do
+        r: lowering.item = t.items[i]
+        mut v: usize = 0
+        while v <= r.values do
+            p := abi.target_plan(w, t, r, v, vfp, places, 18446744073709551615) else (reason)
+                fail syntax.no_room when reason == syntax.no_room
+                fail bad_input
+            end
+            if p.present then
+                try target_short(w, t, r, v, vfp, places[0..<p.count], p.stack_bytes, true)
+                if p.stack_bytes > 0 then
+                    try target_short(w, t, r, v, vfp, places, p.stack_bytes - 1, false)
+                end if
+                exact := abi.target_plan(w, t, r, v, vfp, places[0..<p.count + 1], p.stack_bytes) else (reason)
+                    fail syntax.no_room when reason == syntax.no_room
+                    fail bad_input
+                end
+                fail bad_input when not exact.present or exact.stack_bytes <> p.stack_bytes or exact.count <> p.count or exact.gp <> p.gp or exact.fp <> p.fp
+                number(1)
+                number(i + 1)
+                number(v)
+                number(p.count)
+                number(p.gp)
+                number(p.fp)
+                wide_number(u128(p.stack_bytes))
+                _ = putchar(10)
+                mut n: usize = 0
+                while n <= p.count do
+                    show_target_part(n, places[n], w.target.arm)
+                    inc n
+                end while
+            end if
+            inc v
+        end while
+        inc i
+    end while
+end show_target_plans

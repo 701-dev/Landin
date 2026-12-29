@@ -1,0 +1,88 @@
+--  RV32 always uses integer words. LP64D uses them when a float
+--  candidate cannot fit in both banks or is an unnamed argument.
+integer_words: (shape: target_part, word: u64) -> (s: target_part) =
+    s = shape
+    mut c: carrier = zeroed
+    c.kind = shape.rv.first.kind
+    if s.aggregate then
+        c.kind = 3
+    end if
+    s.rv = zeroed
+    return when s.bytes == 0
+    s.rv.count = 1
+    if s.bytes > word * 2 then
+        s.indirect = true
+        c.kind = 16
+        c.bytes = word
+    elsif s.bytes > word then
+        c.bytes = word
+        s.rv.count = 2
+        s.rv.second.kind = c.kind
+        s.rv.second.offset = word
+        s.rv.second.bytes = s.bytes - word
+    else
+        c.bytes = s.bytes
+    end if
+    s.rv.first = c
+end integer_words
+
+rv_assign: (places: []mut target_part, word: u64, fixed_count: usize, maximum: u64) -> (p: plan) ! stack_limit =
+    p = zeroed
+    p.count = lenof places - 1
+    mut i: usize = 0
+    while i <= p.count do
+        mut s: target_part = places[i]
+        mut floats: usize = 0
+        if s.rv.first.fp then
+            inc floats
+        end if
+        if s.rv.second.fp then
+            inc floats
+        end if
+        --  Test the whole object before reserving either bank.
+        if floats == 0 or p.fp + floats > 8 or p.gp + s.rv.count - floats > 8 then
+            s = integer_words(s, word)
+        end if
+        if i > fixed_count and not s.indirect and s.alignment == 2 * word and p.gp % 2 == 1 then
+            p.gp = p.gp + 1
+        end if
+        mut n: usize = 0
+        while n < s.rv.count do
+            mut c: carrier = s.rv.first
+            if n == 1 then
+                c = s.rv.second
+            end if
+            if c.fp then
+                p.fp = p.fp + 1
+                c.reg = p.fp
+            elsif p.gp < 8 then
+                p.gp = p.gp + 1
+                c.reg = p.gp
+            else
+                --  Align only the first word. An a7 split starts its
+                --  suffix at sp. An indirect slot holds just a pointer.
+                if n == 0 and not s.indirect and s.alignment > word then
+                    p.stack_bytes = try align(p.stack_bytes, s.alignment, maximum)
+                end if
+                c.stack_at = p.stack_bytes
+                p.stack_bytes = try plus(p.stack_bytes, word, maximum)
+            end if
+            if n == 0 then
+                s.rv.first = c
+            else
+                s.rv.second = c
+            end if
+            inc n
+        end while
+        places[i] = s
+        if i == 0 then
+            p.fp = 0
+            p.gp = 0
+            if s.indirect then
+                p.gp = 1
+            end if
+        end if
+        inc i
+    end while
+    p.stack_bytes = try align(p.stack_bytes, 16, maximum)
+end rv_assign

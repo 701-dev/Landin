@@ -181,7 +181,13 @@ project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, name
     elsif header < 64868 then
         request_tag = header + 518
     end if
-    if request_tag < 65244 then
+    if header == 64305 then
+        target = try modules.linux_rv64(names)
+    elsif header == 64304 then
+        target = try modules.rv32(names)
+    elsif header == 64303 or header == 64302 then
+        target = try modules.cortex_m(names)
+    elsif request_tag < 65244 then
         target = try modules.linux_arm64(names)
         system: usize = (65243 - request_tag) / 16 % 4
         if system == 1 then

@@ -1624,3 +1624,77 @@ The peer differences measure noise on identical code. The reader times
 include allocating the private comparison tables and writing the reply.
 They do not isolate instruction selection. The production compiler
 continues to use Ada.
+
+## RISC-V and Cortex-M C ABI plans
+
+At `38b2de775876` the Ada bodies and specifications under
+`compiler/ada/src/backend/` divide as follows.
+
+| Packages | Lines |
+|---|---:|
+| `RiscV_ABI` and `Arm32_ABI` | 989 |
+| `RiscV`, `RiscV_Compaction` and `RiscV_Instructions` | 13,792 |
+| `Cortex_M` | 12,923 |
+| `Firmware` | 1,970 |
+
+The [Landin planners](../../compiler/landin/abi/target_plans.ldn)
+read verified IR. A declaration gives the entry signature. A direct
+call takes its callee's signature and an indirect call takes the
+signature of its function value. Both skip the IR destination of
+a record result before assigning arguments. The ABI decides whether
+that destination consumes the first argument register.
+
+Run from the root in the pinned Linux x86-64 environment.
+
+```sh
+out=$(mktemp -d)
+LANDIN_BUILD_MODE=release ./scripts/dev-build.sh
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
+LANDIN_BUILD_MODE=release REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
+python3 compiler/landin/compare.py --abi-only "$refine" "$out/ada/reference" "$out/abi"
+```
+
+The [comparison](../../compiler/landin/target_abi_cases.py) uses
+tags 64305 through 64302 for Linux RV64, RV32, Cortex-M base and
+Cortex-M VFP. Subtract four to put every spelling on one hash chain.
+The Ada reader selects the Cortex-M7 FPv5-D16 profile for the VFP
+plan. The Landin reader takes the VFP choice as an input. These
+requests test transport before instruction selection and device
+startup. The same command repeats the hosted x86-64 and arm64 checks.
+
+The [RISC-V planner](../../compiler/landin/abi/riscv.ldn) assigns
+individual carriers, including their scalar kinds and offsets in the
+original object. A padded byte and double return in a0 and fa0 on
+RV64. When all eight integer registers are taken, the same record
+travels on the stack and the following double still gets fa0.
+On RV32 an indirect argument whose copy needs eight-byte alignment
+can take the four-byte pointer slot at offset four.
+
+The [Cortex-M planner](../../compiler/landin/abi/arm32.ldn) records
+the core register prefix and stack suffix separately. A single,
+a double and a single take s0, d1 and s1. A four-double record then
+fits in d2 through d5. The next such record goes to the stack and
+closes the bank even for a single. All plans are retried with exact
+storage after a refusal with one fewer location and, for a nonempty
+stack area, one fewer byte.
+
+At `78c2a461b`, both translated readers and the compiled x86-64 and
+arm64 readers matched Ada with both hash layouts. The comparison
+uses smaller `isize` and `usize` literals in the 32-bit scalar cases
+so the arguments fit. A split counts one argument with both register
+and stack words. A hidden result counts one destination address.
+The six rejected requests exercise the fixed-signature requirement
+and invalid variadic calls.
+
+| Convention | Requests | Entries | Calls | Hidden results | Splits | Refusals |
+|---|---:|---:|---:|---:|---:|---:|
+| Linux RV64 LP64D | 22 | 198 | 249 | 34 | 6 | 3 |
+| RV32 ilp32 | 12 | 165 | 208 | 84 | 6 | 1 |
+| Cortex-M base | 12 | 165 | 208 | 136 | 65 | 1 |
+| Cortex-M VFP | 12 | 165 | 208 | 88 | 39 | 1 |
+
+The checker previously refused variadic C signatures on both
+RISC-V targets. It now consults the C convention. The translator
+also stopped on an assignment inside a nested plan record. It now
+initializes nested records and rebuilds the path to the updated
+field, leaving copies held in other locations intact.

@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.33 — RISC-V and Cortex-M emission (planned).**
+**Next roadmap item: R37.330 — RISC-V native transport and frames (planned).**
 
 ## Questions, bugs and ideas
 

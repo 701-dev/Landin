@@ -1,0 +1,193 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Both RISC-V conventions use one-based register numbers. Zero
+--  selects a stack word, even for the second half of a split.
+public carrier: type = struct
+    kind: usize
+    offset: u64
+    bytes: u64
+    fp: bool
+    reg: usize
+    stack_at: u64
+end carrier
+
+public rv_location: type = struct
+    count: usize
+    first: carrier
+    second: carrier
+end rv_location
+
+--  Core registers and single-precision slots are zero-based. An
+--  absent bank starts at its limit (4 or 16). Extension is 0 for
+--  none, 1 for zero and 2 for sign extension.
+public arm_location: type = struct
+    extension: usize
+    float_kind: usize
+    members: usize
+    first_core: usize
+    cores: usize
+    first_vfp: usize
+    slots: usize
+    stack_at: u64
+    stack_bytes: u64
+end arm_location
+
+public target_part: type = struct
+    bytes: u64
+    alignment: u64
+    aggregate: bool
+    indirect: bool
+    rv: rv_location
+    arm: arm_location
+end target_part
+
+--  Stop on the third leaf for LP64D or the fifth for AAPCS32.
+--  Each leaf keeps its object offset, including record padding.
+leaves: type = struct
+    count: usize
+    first: carrier
+    second: carrier
+    homogeneous: bool
+end leaves
+
+flatten: (w: checking.table, id: usize, at: u64, limit: usize, prior: leaves) -> (l: leaves) =
+    l = prior
+    r: checking.row = w.rows[id]
+    if r.kind == checking.nominal then
+        mut i: usize = 1
+        while i <= w.store.items[r.element - 1].slots and l.count <= limit do
+            field: usize = checking.child(w, r.element, i)
+            part: usize = checking.field_type(w, id, field)
+            l = flatten(w, part, at + checking.field_offset(w, r, i), limit, l)
+            inc i
+        end while
+    elsif r.kind == checking.fixed_array then
+        stride: u64 = w.rows[r.element].size
+        return when stride == 0
+        mut j: u64 = 0
+        while j < r.length and l.count <= limit do
+            l = flatten(w, r.element, at + j * stride, limit, l)
+            j = j + 1
+        end while
+    else
+        kind: usize = lowering.sh_carrier(r.kind)
+        mut c: carrier = zeroed
+        c.kind = kind
+        c.fp = kind == 18 or kind == 19
+        c.bytes = r.size
+        c.offset = at
+        if l.count == 0 then
+            l.first = c
+            l.homogeneous = c.fp
+        else
+            l.homogeneous = l.homogeneous and kind == l.first.kind
+            if l.count == 1 then
+                l.second = c
+            end if
+        end if
+        l.count = l.count + 1
+    end if
+end flatten
+
+--  Verified IR has one result at most. Only RV64 admits promoted
+--  tail operands. An indirect callee precedes the hidden destination.
+public target_plan: (w: checking.table, t: lowering.table, routine: lowering.item, value: usize, vfp: bool, places: []mut target_part, maximum: u64) -> (p: plan) ! invalid | stack_limit | syntax.no_room =
+    p = zeroed
+    site: c_site = site_of(w, t, routine, value)
+    return when site.key == 0
+    name: []u8 = scanning.spelling(w.names, w.target.abi) else []
+    arm: bool = modules.same(name, "c_aapcs32") and w.target.bits == 32
+    rv64: bool = modules.same(name, "c_riscv_lp64d") and w.target.bits == 64
+    rv32: bool = modules.same(name, "c_riscv_ilp32") and w.target.bits == 32
+    fail invalid when not arm and (vfp or (not rv64 and not rv32))
+    fail invalid when site.variadic and w.target.bits <> 64
+    proto: syntax.node = checking.node(w, site.key)
+    fail syntax.no_room when lenof places == 0
+    places[0] = target_shape(w, site.answer, arm)
+    mut i: usize = checking.first_parameter(proto)
+    while i <= proto.slots do
+        part: usize = checking.child(w, site.key, i)
+        if w.store.items[part - 1].kind == syntax.k_parameter then
+            p.count = p.count + 1
+            fail syntax.no_room when p.count >= lenof places
+            id: usize = part_type(w, t, site.job, site.sig, part)
+            places[p.count] = target_shape(w, id, arm)
+        end if
+        inc i
+    end while
+    fixed_count: usize = p.count
+    if value <> 0 then
+        fail invalid when site.count < site.offset + fixed_count or (not site.variadic and site.count <> site.offset + fixed_count)
+        while site.offset + p.count < site.count do
+            operand: usize = t.operands[site.start + site.offset + p.count]
+            kind: usize = t.values[routine.value_base + operand - 1].kind
+            p.count = p.count + 1
+            fail syntax.no_room when p.count >= lenof places
+            mut tail: target_part = zeroed
+            tail.bytes = 8
+            if kind == 8 or kind == 13 then
+                tail.bytes = 4
+            end if
+            tail.alignment = tail.bytes
+            tail.rv.first.kind = kind
+            places[p.count] = tail
+        end while
+    end if
+    if arm then
+        p = try arm32_assign(places[0..<p.count + 1], vfp, maximum)
+    else
+        p = try rv_assign(places[0..<p.count + 1], u64(w.target.bits / 8), fixed_count, maximum)
+    end if
+    p.present = true
+end target_plan
+
+target_shape: (w: checking.table, id: usize, arm: bool) -> (s: target_part) =
+    s = zeroed
+    s.alignment = 1
+    s.arm.first_core = 4
+    s.arm.first_vfp = 16
+    s.arm.float_kind = 3
+    return when id == 0
+    r: checking.row = w.rows[id]
+    s.bytes = r.size
+    s.alignment = r.alignment
+    s.aggregate = r.kind == checking.nominal or r.kind == checking.fixed_array
+    if r.kind == checking.callable or r.kind == checking.pointer then
+        s.bytes = u64(w.target.bits / 8)
+        s.alignment = s.bytes
+    end if
+    if arm and not s.aggregate and s.bytes < 4 then
+        s.arm.extension = 1
+        if r.kind == 11 or r.kind == 12 then
+            s.arm.extension = 2
+        end if
+    end if
+    mut limit: usize = 2
+    if arm then
+        limit = 4
+    else
+        --  A callback parameter retains its signature kind. Inside
+        --  a record, the stored code address is a pointer-sized word.
+        s.rv.first.kind = r.kind
+        if r.kind == checking.pointer then
+            s.rv.first.kind = 16
+        end if
+        return when w.target.bits == 32
+    end if
+    mut l: leaves = zeroed
+    l = flatten(w, id, 0, limit, l)
+    if arm then
+        if l.homogeneous and l.count <= limit then
+            s.arm.float_kind = l.first.kind
+            s.arm.members = l.count
+        end if
+    elsif l.count <= limit and (l.first.fp or l.second.fp) then
+        s.rv.count = l.count
+        s.rv.first = l.first
+        s.rv.second = l.second
+    end if
+end target_shape
