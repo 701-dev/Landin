@@ -56,6 +56,7 @@ prepared: (t: lowering.table) -> (ok: bool) =
                 return when s.omitted <> 1 or home >= before or (r.result_home <> 0 and home == 0) or r.template == 0 or s.evidence <> 0
                 inc omitted
             end if
+            return when s.home > r.slots
             return when s.has_alias > 1 or s.piece > r.slots or s.piece_owner > home
             return when s.carrier > r.slots or (s.carrier <> 0 and s.piece <> 0 and (s.has_alias <> 0 or s.piece <> s.carrier))
             inc home
@@ -265,7 +266,12 @@ origins: (t: lowering.table) -> (ok: bool) =
             elsif cell.inlined <> 0 then
                 target: lowering.item = t.items[t.sites[r.site_base + cell.inlined - 1].callee - 1]
                 return when cell.original > target.slots
-                old: lowering.slot = t.slots[target.slot_base + cell.original - 1]
+                mut old: lowering.slot = t.slots[target.slot_base + cell.original - 1]
+                if old.home <> 0 then
+                    saved: lowering.slot = t.slots[target.slot_base + old.home - 1]
+                    old.kind = saved.kind
+                    old.address = 0
+                end if
                 return when old.inlined <> 0 or cell.kind <> old.kind or cell.shape <> old.shape or cell.address <> old.address
                 return when cell.source <> old.source or cell.first <> old.first or cell.limit <> old.limit
                 return when cell.declaration <> 0 and cell.declaration <> old.declaration

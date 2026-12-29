@@ -424,7 +424,12 @@ calls_direct: (w: checking.table, t: lowering.table, r: lowering.item, v: loweri
     end while
     mut projected: bool = false
     while next < end_params do
-        formal: lowering.slot = t.slots[callee.slot_base + lowering.parameter(t, callee, next - offset + 1) - 1]
+        mut formal: lowering.slot = t.slots[callee.slot_base + lowering.parameter(t, callee, next - offset + 1) - 1]
+        --  Reading in place preserves the original by-value convention.
+        if formal.home <> 0 then
+            return when formal.home > callee.slots
+            formal = t.slots[callee.slot_base + formal.home - 1]
+        end if
         arg: lowering.instruction = operand(t, r, v, next)
         shape: usize = lowering.inst_view_key(w, t, callee.job, formal.shape)
         if erased <> 0 and arg.op == 64 then

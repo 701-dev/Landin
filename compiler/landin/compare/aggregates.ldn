@@ -1,0 +1,62 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+compare_aggregates: (w: checking.table, t: lowering.table, objective: usize, seen: []mut usize, queue: []mut usize) -> (done: usize) ! syntax.no_room | bad_input | optimization.invalid_rewrite =
+    mut items: [512]optimization.aggregate_item = zeroed
+    mut slots: [16384]optimization.aggregate_slot = zeroed
+    mut code: [73728]optimization.aggregate_code = zeroed
+    mut nodes: [32768]optimization.node = zeroed
+    mut keep: [73728]usize = zeroed
+    mut ids: [73728]usize = zeroed
+    mut marks: [90112]usize = zeroed
+    mut pending: [90112]usize = zeroed
+    mut roots: [1810432]usize = zeroed
+    s: optimization.aggregate_work = (items: items[0..<512], slots: slots[0..<16384], code: code[0..<73728], nodes: nodes[0..<32768], keep: keep[0..<73728], ids: ids[0..<73728], marks: marks[0..<90112], pending: pending[0..<90112], roots: roots[0..<1810432])
+    try snapshot(w, t, seen, queue, 26)
+    try optimization.aggregate_origins(w, t, s)
+    mut i: usize = 0
+    while i < t.used[1] do
+        number(28)
+        number(i + 1)
+        local_flag(slots[i].retains)
+        local_flag(slots[i].private_frame)
+        local_flag(slots[i].conflict)
+        n: usize = roots[i * 17]
+        local_flag(n == 17)
+        mut j: usize = 1
+        while j <= n and n < 17 do
+            number(roots[i * 17 + j])
+            inc j
+        end while
+        _ = putchar(10)
+        inc i
+    end while
+    i = 0
+    while i < t.used[1] do
+        number(29)
+        number(i + 1)
+        local_flag(slots[i].fenced)
+        _ = putchar(10)
+        inc i
+    end while
+    try optimization.in_place(w, t, objective, s, seen, queue)
+    try snapshot(w, t, seen, queue, 27)
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        mut p: usize = 1
+        while p <= r.parameters do
+            id: usize = lowering.parameter(t, r, p)
+            number(30)
+            number(i + 1)
+            number(id)
+            number(t.slots[r.slot_base + id - 1].home)
+            _ = putchar(10)
+            inc p
+        end while
+        inc i
+    end while
+    done = 1
+end compare_aggregates

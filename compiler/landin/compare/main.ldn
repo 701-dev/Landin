@@ -19,6 +19,7 @@
 --  Tags 65456 through 65447 stop simplification before proofs.
 --  Tags 65446 through 65437 compare the complete simplifier.
 --  Tags 65436 through 65427 continue through selection, hoisting and layout.
+--  Tags 65416 through 65411 compare origins and in-place parameter reads.
 --  Tags 65426 through 65417 run both vector passes after hoisting.
 import compiler/landin/diagnostics
 import compiler/landin/syntax
@@ -105,7 +106,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
     mut slots: [257]sources.record = zeroed
     mut name: [65535]u8 = zeroed
     mut count: usize = header
-    if header >= 65531 or header >= 65417 and header <= 65529 then
+    if header >= 65531 or header >= 65411 and header <= 65529 then
         count = try size()
     end if
     mut used: usize = 0
@@ -116,7 +117,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
     end while
     fail bad_input when getchar() >= 0
     --  All input buffers have been reused before the first lookup.
-    if (header >= 65532 and header <= 65534) or header >= 65417 and header <= 65529 then
+    if (header >= 65532 and header <= 65534) or header >= 65411 and header <= 65529 then
         --  These frames have at most 4,096 nodes and 4,096 tokens
         --  per source. Leave room for deeply nested production calls.
         mut small: [8192]scanning.entry = zeroed

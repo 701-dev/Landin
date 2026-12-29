@@ -1,0 +1,147 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Count mentions for forwarding. During parameter selection distinguish
+--  uses of an address slot that do more than read through it.
+aggregate_name: (s: aggregate_work, r: lowering.item, id: usize, mixed: bool) -> none =
+    return when id == 0
+    at: usize = r.slot_base + id - 1
+    s.slots[at].names = s.slots[at].names + 1
+    if mixed then
+        s.slots[at].mixed = true
+    end if
+end aggregate_name
+
+read_carrier: (v: lowering.instruction, speed: bool) -> (id: usize) =
+    id = 0
+    return when not speed
+    if v.mode == 2 and (v.op == 18 or v.op == 20 or v.op == 26 or v.op == 27 or (v.op == 5 and v.count == 0)) then
+        id = v.root
+    elsif (v.op == 22 or v.op == 23) and v.from_mode == 2 and (v.mode <> 2 or v.root <> v.from_root) then
+        id = v.from_root
+    end if
+end read_carrier
+
+aggregate_names: (t: lowering.table, r: lowering.item, s: aggregate_work, speed: bool) -> none =
+    mut p: usize = 1
+    while p <= r.parameters do
+        at: usize = r.slot_base + lowering.parameter(t, r, p) - 1
+        s.slots[at].names = 3
+        s.slots[at].mixed = true
+        s.slots[at].other = true
+        inc p
+    end while
+    if r.result <> 0 then
+        s.slots[r.slot_base + r.result - 1].names = 3
+    end if
+    mut j: usize = 0
+    while j < r.bindings do
+        a: lowering.source_binding = t.bindings[r.alias_base + j]
+        if a.mode <> 0 then
+            aggregate_name(s, r, a.root, a.mode == 2)
+        end if
+        inc j
+    end while
+    j = 0
+    while j < r.values do
+        v: lowering.instruction = t.values[r.value_base + j]
+        mut a: usize = 0
+        while a < v.count do
+            at: usize = r.value_base + t.operands[v.start + a] - 1
+            s.code[at].uses = s.code[at].uses + 1
+            inc a
+        end while
+        if v.op == lowering.load or v.op == lowering.store then
+            aggregate_name(s, r, usize(v.payload), false)
+        elsif v.op == lowering.call or v.op == 67 then
+            aggregate_name(s, r, v.extra, true)
+        elsif v.op == 68 then
+            a = 0
+            while a < v.assembly_count do
+                id: usize = t.assembly_parts[v.extra + a].output
+                aggregate_name(s, r, id, true)
+                if id <> 0 then
+                    s.slots[r.slot_base + id - 1].other = true
+                end if
+                inc a
+            end while
+        else
+            read: usize = read_carrier(v, speed)
+            if v.mode <> 0 then
+                aggregate_name(s, r, v.root, v.root <> read)
+            end if
+            if (v.op == 22 or v.op == 23) and v.from_mode <> 0 then
+                aggregate_name(s, r, v.from_root, v.from_root <> read)
+            end if
+        end if
+        inc j
+    end while
+end aggregate_names
+
+--  A temporary with exactly two mentions is filled once and addressed
+--  once. A barrier closes every copy before it. A saved address can
+--  survive only if both its store and its load are private to the call.
+forward_arguments: (w: checking.table, t: lowering.table, r: lowering.item, s: aggregate_work) -> (changed: bool) =
+    changed = false
+    aggregate_names(t, r, s, false)
+    mut start: usize = 0
+    mut j: usize = 0
+    while j < r.values do
+        at: usize = r.value_base + j
+        v: lowering.instruction = t.values[at]
+        if t.blocks[r.block_base + v.inside - 1].start == j + 1 then
+            start = j
+        end if
+        if v.op == 5 and v.mode == 1 and v.base == 0 and v.path == 0 and v.count == 0 and s.code[at].uses == 1 then
+            s.code[at].taken = at + 1
+        elsif v.op == lowering.store then
+            pos: usize = r.slot_base + usize(v.payload) - 1
+            if s.slots[pos].names == 2 and t.slots[pos].address <> 0 and t.slots[pos].declaration == 0 then
+                s.slots[pos].saved = s.code[r.value_base + t.operands[v.start] - 1].taken
+            end if
+        elsif v.op == lowering.load and s.code[at].uses == 1 then
+            s.code[at].taken = s.slots[r.slot_base + usize(v.payload) - 1].saved
+        elsif v.op == lowering.call or v.op == 67 then
+            mut a: usize = 0
+            while a < v.count do
+                taken: usize = s.code[r.value_base + t.operands[v.start + a] - 1].taken
+                if taken <> 0 and aggregate_argument(w, t, r, v, a) == aggregate_value then
+                    address: lowering.instruction = t.values[taken - 1]
+                    pos: usize = r.slot_base + address.root - 1
+                    copied: usize = s.slots[pos].copied
+                    if copied > start and r.value_base + copied < taken then
+                        index: usize = r.value_base + copied - 1
+                        copy: lowering.instruction = t.values[index]
+                        t.values[taken - 1].mode = copy.from_mode
+                        t.values[taken - 1].root = copy.from_root
+                        t.values[taken - 1].base = copy.from_base
+                        t.values[taken - 1].path = copy.from_path
+                        s.keep[index] = 0
+                        changed = true
+                    end if
+                end if
+                inc a
+            end while
+        end if
+        mut opens: bool = false
+        if v.op == 22 and v.mode == 1 and v.base == 0 and v.path == 0 then
+            pos: usize = r.slot_base + v.root - 1
+            if s.slots[pos].names == 2 and t.slots[pos].address == 0 and t.slots[pos].declaration == 0 then
+                s.slots[pos].copied = j + 1
+                opens = true
+                if v.from_mode == 2 then
+                    s.slots[r.slot_base + v.from_root - 1].stored = j + 1
+                end if
+            end if
+        end if
+        if v.op == lowering.store then
+            if s.slots[r.slot_base + usize(v.payload) - 1].stored > start then
+                start = j + 1
+            end if
+        elsif not opens and effects(v.op) / 2 % 2 == 1 then
+            start = j + 1
+        end if
+        inc j
+    end while
+end forward_arguments

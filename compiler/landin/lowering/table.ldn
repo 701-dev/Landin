@@ -61,6 +61,7 @@ public item: type = struct
 end item
 
 public slot: type = struct
+    home: usize
     declaration: usize
     kind: usize
     source: usize
