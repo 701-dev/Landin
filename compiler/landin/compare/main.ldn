@@ -121,7 +121,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
     fail bad_input when getchar() >= 0
     --  All input buffers have been reused before the first lookup.
     if (header >= 65532 and header <= 65534) or header >= 65379 and header <= 65529 then
-        --  These frames have at most 4,096 nodes and 4,096 tokens
+        --  These frames have at most 4,096 nodes and 8,192 tokens
         --  per source. Leave room for deeply nested production calls.
         mut small: [8192]scanning.entry = zeroed
         mut index: [257]usize = zeroed
