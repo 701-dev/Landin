@@ -1,0 +1,183 @@
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+--  Charge a pair of instructions at the loop's depth even when the
+--  save and restore run outside it. A short loop must still pay its way.
+gap_pair: (c: context, block: usize) -> (cost: usize) =
+    mut depth: usize = c.s.live.nodes[block - 1].depth
+    cost = 2
+    while depth <> 0 and cost < 8192 do
+        cost = cost * 8
+        dec depth
+    end while
+end gap_pair
+
+gap_cost: (c: context) -> (cost: usize) =
+    cost = 0
+    mut i: usize = 0
+    while i < c.plan.r.values do
+        if c.values[i].wanted then
+            cost = cost + gap_pair(c, c.s.values[i].block)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < c.plan.r.slots do
+        if c.plan.slots[i].reg <> 0 and c.slots[i].gap_from <> 0 then
+            cost = cost + gap_pair(c, c.slots[i].save_in + 1)
+        end if
+        inc i
+    end while
+end gap_cost
+
+--  The save block must have only outside predecessors, the remaining
+--  blocks (including the restore block) only inside predecessors.
+enclosed: (c: context, before: usize, last: usize) -> (yes: bool) =
+    yes = false
+    return when last >= c.plan.r.blocks
+    nodes: []optimization.node = c.s.live.nodes
+    mut b: usize = before
+    while b <= last + 1 do
+        n: optimization.node = nodes[b - 1]
+        mut edge: usize = n.incoming
+        while edge <> 0 do
+            p: usize = optimization.source(edge)
+            return when (p >= before and p <= last) == (b == before)
+            edge = optimization.previous(nodes, edge)
+        end while
+        if b <= last then
+            part: lowering.block = c.plan.t.blocks[c.plan.r.block_base + b - 1]
+            term: lowering.instruction = inst(c, part.start + part.count - 1)
+            return when term.op == 78 or term.op == 79
+            return when n.first <> 0 and (n.first < before or n.first > last + 1)
+            return when n.second <> 0 and (n.second < before or n.second > last + 1)
+        end if
+        inc b
+    end while
+    yes = true
+end enclosed
+
+--  Each wanted interval opens at its definition. Retire intervals
+--  after counting their final instruction, where they are still live.
+gap_pressure: (c: context, first: usize, last: usize) -> (peak: usize) =
+    peak = 0
+    mut pos: usize = first
+    while pos <= last do
+        c.closes[pos - 1] = 0
+        inc pos
+    end while
+    mut running: usize = 0
+    pos = first
+    while pos <= last do
+        i: usize = c.s.sequence[pos - 1] - 1
+        if c.values[i].wanted then
+            inc running
+            peak = later(peak, running)
+            finish: usize = c.s.values[i].last
+            if finish <= last then
+                c.closes[finish - 1] = c.closes[finish - 1] + 1
+            end if
+        end if
+        running = running - c.closes[pos - 1]
+        inc pos
+    end while
+end gap_pressure
+
+gap_donor: (c: context, first: usize, last: usize) -> (best: usize) =
+    best = 0
+    mut i: usize = 0
+    while i < c.plan.r.slots do
+        held: place = c.slots[i]
+        cell: lowering.slot = slot(c, i + 1)
+        span: optimization.interval = c.s.live.spans[i]
+        if c.plan.slots[i].reg <> 0 and held.high == 0 and not c.used[i] and c.gaps[i].first == 0 and held.first == span.first and held.last == span.last and held.first < first and held.last > last and cell.address == 0 then
+            if best == 0 or c.s.slots[i].weight < c.s.slots[best - 1].weight then
+                best = i + 1
+            end if
+        end if
+        inc i
+    end while
+end gap_donor
+
+gap_start: (c: context, block: usize) -> (pos: usize) =
+    part: lowering.block = c.plan.t.blocks[c.plan.r.block_base + block - 1]
+    pos = c.s.values[part.start - 1].start
+end gap_start
+
+fill_gaps: (c: context, before: usize, last: usize) -> (chosen: bool) =
+    chosen = false
+    first: usize = gap_start(c, before)
+    through: usize = gap_start(c, last + 1) - 1
+    mut needed: usize = gap_pressure(c, gap_start(c, before + 1), through)
+    mut i: usize = 0
+    while i < c.plan.r.slots do
+        return when needed == 0
+        g: gap = c.gaps[i]
+        if g.first <> 0 and g.first <= first and g.last >= through then
+            dec needed
+        end if
+        c.used[i] = false
+        inc i
+    end while
+    return when needed == 0
+    mut pos: usize = first
+    while pos <= through do
+        v: lowering.instruction = inst(c, c.s.sequence[pos - 1])
+        if v.op == lowering.load or v.op == lowering.store then
+            c.used[usize(v.payload) - 1] = true
+        end if
+        inc pos
+    end while
+    while needed <> 0 do
+        best: usize = gap_donor(c, first, through)
+        return when best == 0
+        g: gap = (reg: c.plan.slots[best - 1].reg, first: first, last: through, save_in: before, restore_in: last + 1)
+        c.gaps[best - 1] = g
+        chosen = true
+        dec needed
+    end while
+end fill_gaps
+
+--  Visit widths in descending order, breaking ties by head. Each pass
+--  finds the next smaller width in the same predecessor walk.
+choose_gaps: (c: context) -> (any_gap: bool) ! syntax.no_room =
+    any_gap = false
+    fail syntax.no_room when c.plan.r.slots > lenof c.gaps
+    blank: gap = zeroed
+    mut i: usize = 0
+    while i < c.plan.r.slots do
+        c.gaps[i] = blank
+        inc i
+    end while
+    return when c.plan.r.blocks < 2 or c.plan.r.slots == 0
+    fail syntax.no_room when c.plan.r.values > lenof c.closes or c.plan.r.slots > lenof c.used
+    nodes: []optimization.node = c.s.live.nodes
+    mut width: usize = c.plan.r.blocks
+    while width <> 0 do
+        mut next: usize = 0
+        mut head: usize = 2
+        while head <= c.plan.r.blocks do
+            if c.s.loops[head - 1].head then
+                mut edge: usize = nodes[head - 1].incoming
+                mut last: usize = 0
+                while edge <> 0 do
+                    last = later(last, optimization.source(edge))
+                    edge = optimization.previous(nodes, edge)
+                end while
+                if last >= head then
+                    size: usize = last - (head - 1)
+                    if size < width then
+                        next = later(next, size)
+                    elsif size == width and enclosed(c, head - 1, last) then
+                        if fill_gaps(c, head - 1, last) then
+                            any_gap = true
+                        end if
+                    end if
+                end if
+            end if
+            inc head
+        end while
+        width = next
+    end while
+end choose_gaps

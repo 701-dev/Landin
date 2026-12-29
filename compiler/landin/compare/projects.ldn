@@ -181,9 +181,9 @@ project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, name
     elsif header < 64868 then
         request_tag = header + 518
     end if
-    if header == 64305 then
+    if header == 64305 or (header >= 64280 and header <= 64297) then
         target = try modules.linux_rv64(names)
-    elsif header == 64304 then
+    elsif header == 64304 or header < 64280 then
         target = try modules.rv32(names)
     elsif header == 64303 or header == 64302 then
         target = try modules.cortex_m(names)

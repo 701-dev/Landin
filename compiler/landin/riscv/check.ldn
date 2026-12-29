@@ -1,0 +1,109 @@
+import compiler/landin/frames
+import compiler/landin/syntax
+
+--  Recheck the writes of the selected instructions. A value replacing
+--  a slot writes that slot itself. This exception also applies to the
+--  final read of an operand, but never to the interior of its lifetime.
+clear: (c: context, reg: usize, first: usize, finish: usize, value: bool) -> (yes: bool) =
+    yes = true
+    return when reg == 0
+    mut p: usize = first
+    while p <= finish do
+        if (c.writes[p] & bit(reg)) <> 0 then
+            yes = false
+            return when p == 0 or (value and p < finish)
+            i: usize = c.s.sequence[p - 1] - 1
+            yes = c.values[i].replaces and (c.plan.values[i].reg == reg or c.values[i].high == reg)
+            return when not yes
+        end if
+        inc p
+    end while
+end clear
+
+public holds: (c: context) -> (yes: bool) =
+    yes = false
+    mut i: usize = 0
+    while i < c.plan.r.values do
+        v: place = c.values[i]
+        return when not clear(c, c.plan.values[i].reg, v.first + 1, v.last, true) or not clear(c, v.high, v.first + 1, v.last, true)
+        inc i
+    end while
+    i = 0
+    while i < c.plan.r.slots do
+        s: place = c.slots[i]
+        reg: usize = c.plan.slots[i].reg
+        if s.gap_from == 0 then
+            return when not clear(c, reg, s.first, s.last, false) or not clear(c, s.high, s.first, s.last, false)
+        else
+            return when not clear(c, reg, s.first, s.gap_from - 1, false) or not clear(c, reg, s.gap_through + 1, s.last, false)
+        end if
+        inc i
+    end while
+    yes = true
+end holds
+
+public held: (c: context) -> (yes: bool) =
+    yes = true
+    mut i: usize = 0
+    while i < 64 do
+        return when c.regs[i].held
+        inc i
+    end while
+    yes = false
+end held
+
+--  Save only registers actually named outside the saves. If the
+--  smaller frame changes selection, restore the original set.
+public saves: (c: context) -> (mask: u64) =
+    mask = 0
+    mut i: usize = 9
+    while i <= 59 do
+        if c.regs[i].saved then
+            mask = mask | bit(i)
+        end if
+        inc i
+    end while
+end saves
+
+public narrow: (c: context, names: u64) -> (changed: bool) =
+    changed = false
+    return when c.info.has_assembly
+    mut i: usize = 9
+    while i <= 27 do
+        if c.regs[i].saved and (names & bit(i)) == 0 then
+            c.regs[i].saved = false
+            changed = true
+        end if
+        inc i
+    end while
+end narrow
+
+public confirm: (c: context, original: u64, names: u64) -> none =
+    mut i: usize = 9
+    mut ok: bool = holds(c)
+    while i <= 27 do
+        if (i == 9 or i >= 18) and (names & bit(i)) <> 0 and not c.regs[i].saved then
+            ok = false
+        end if
+        inc i
+    end while
+    if not ok then
+        i = 9
+        while i <= 27 do
+            c.regs[i].saved = (original & bit(i)) <> 0
+            inc i
+        end while
+    end if
+end confirm
+
+public layout: (c: context, homes: usize, limit: usize) -> (f: frames.frame) ! syntax.no_room =
+    mut count: usize = 0
+    mut i: usize = 9
+    while i <= 59 do
+        if c.regs[i].saved then
+            inc count
+        end if
+        inc i
+    end while
+    f = try frames.layout(c.plan, homes, count, limit)
+end layout

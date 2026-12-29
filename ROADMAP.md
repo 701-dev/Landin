@@ -6240,7 +6240,7 @@ carry native transport, emission, firmware and execution evidence.
 
 ### R37.330 — RISC-V native transport and frames
 
-Status: planned
+Status: complete
 Depends on: R37.33
 
 Port Landin routine entry, calls, results and frame layout at both
@@ -6249,6 +6249,12 @@ word widths. Preserve placement, callee saves and the frame chain.
 Exit evidence: compare register and stack assignments, spills,
 outgoing areas and stack limits with Ada at every RV64 and RV32
 processor level. Include error results, aliases and large frames.
+
+Done: The [native plans](roadmap/inputs/backends.md#risc-v-native-transport-and-frames)
+matched Ada on 498 frames at all nine processor levels, including
+register pairs, spills, saves and both sides of the stack limits.
+The private checker now admits square root and fused multiply-add
+on RV64. R37.331 replaces the selector observations supplied by Ada.
 
 ### R37.331 — RISC-V selection and compaction
 

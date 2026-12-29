@@ -1,0 +1,141 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/placement
+
+--  Register numbers match the assembly, with 32 added for floats.
+--  Zero means no register. Positions include the entry at zero.
+public place: type = struct
+    high: usize
+    first: usize
+    last: usize
+    gap_from: usize
+    gap_through: usize
+    save_in: usize
+    restore_in: usize
+    wanted: bool
+    replaces: bool
+    unused: bool
+    omitted: bool
+    base: usize
+end place
+
+public gap: type = struct
+    reg: usize
+    first: usize
+    last: usize
+    save_in: usize
+    restore_in: usize
+end gap
+
+public register_state: type = struct
+    busy: usize
+    upcoming: usize
+    owner: usize
+    alias_of: usize
+    alias_until: usize
+    held: bool
+    saved: bool
+end register_state
+
+public context: type = struct
+    plan: frames.context
+    s: placement.workspace
+    info: placement.usage
+    speed: bool
+    pairs: bool
+    slots: []mut place
+    values: []mut place
+    gaps: []mut gap
+    regs: []mut register_state
+    closes: []mut usize
+    used: []mut bool
+    writes: []mut u64
+end context
+
+inst: (c: context, id: usize) -> (v: lowering.instruction) =
+    v = c.plan.t.values[c.plan.r.value_base + id - 1]
+end inst
+
+slot: (c: context, id: usize) -> (cell: lowering.slot) =
+    cell = c.plan.t.slots[c.plan.r.slot_base + id - 1]
+end slot
+
+operand: (c: context, id: usize, n: usize) -> (v: usize) =
+    v = c.plan.t.operands[c.plan.t.values[c.plan.r.value_base + id - 1].start + n - 1]
+end operand
+
+later: (a: usize, b: usize) -> (n: usize) =
+    n = a
+    if b > a then
+        n = b
+    end if
+end later
+
+wide: (c: context, kind: usize) -> (yes: bool) =
+    yes = c.pairs and frames.target_size(c.plan, kind) == 8
+end wide
+
+partner: (reg: usize) -> (high: usize) =
+    high = 0
+    if reg == 9 then
+        high = 22
+    elsif (reg >= 10 and reg <= 20 and reg % 2 == 0) or reg == 24 then
+        high = reg + 1
+    end if
+end partner
+
+--  Offer caller-saved float registers before falling back to integer
+--  registers. f16 and f17 belong to selection.
+offer: (c: context, kind: usize, i: usize) -> (reg: usize) =
+    mut n: usize = i
+    if not c.pairs and (kind == 18 or kind == 19) then
+        if n < 8 then
+            reg = 32 + n
+            return
+        elsif n < 12 then
+            reg = 60 + n - 8
+            return
+        elsif n < 18 then
+            reg = 42 + n - 12
+            return
+        end if
+        n = n - 18
+    end if
+    reg = 0
+    if n < 8 then
+        reg = 17 - n
+    elsif n == 8 then
+        reg = 9
+    elsif n == 11 then
+        reg = 22
+    elsif n == 12 or n == 13 then
+        reg = n + 8
+    elsif n < 17 then
+        reg = n + 9
+    end if
+end offer
+
+bit: (reg: usize) -> (mask: u64) =
+    mask = u64(1) << u64(reg)
+end bit
+
+fits_one: (c: context, reg: usize, first: usize, finish: usize) -> (yes: bool) =
+    yes = false
+    return when reg == 0 or (c.pairs and c.info.traffic < 12 and (reg < 10 or reg > 17))
+    mask: u64 = bit(reg)
+    mut p: usize = first
+    while p <= finish do
+        return when (c.writes[p] & mask) <> 0
+        inc p
+    end while
+    yes = true
+end fits_one
+
+fits: (c: context, reg: usize, kind: usize, first: usize, finish: usize) -> (yes: bool) =
+    yes = (reg < 32 or kind == 18 or kind == 19) and fits_one(c, reg, first, finish) and (not wide(c, kind) or fits_one(c, partner(reg), first, finish))
+end fits
+
+hold: (c: context, reg: usize, finish: usize) -> none =
+    c.regs[reg].held = true
+    c.regs[reg].busy = later(c.regs[reg].busy, finish)
+end hold

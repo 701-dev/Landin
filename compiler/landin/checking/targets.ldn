@@ -252,9 +252,9 @@ target_float: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room |
             inc i
         end while
     end if
-    if fma and w.target.riscv <> 0 then
+    if fma and w.target.riscv <> 0 and w.target.bits == 32 then
         try report(w, 700, key, 0, false, false)
-    elsif root and w.target.riscv <> 0 then
+    elsif root and w.target.riscv <> 0 and w.target.bits == 32 then
         try report(w, 698, key, 0, false, false)
     elsif widen or half then
         if w.target.riscv <> 0 or kind == 19 then

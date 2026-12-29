@@ -1,0 +1,277 @@
+import compiler/landin/abi
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/placement
+import compiler/landin/riscv
+import compiler/landin/syntax
+
+--  Only the instruction selector's effects cross this seam. Reading
+--  the wrong phase or the wrong number of positions fails the request.
+rv_mask: (tag: usize) -> (mask: u64) ! bad_input =
+    fail bad_input when try size() <> tag
+    mask = 0
+    mut i: u64 = 0
+    while i < 64 do
+        part: usize = try size()
+        mask = mask | (u64(part) << i)
+        i = i + 16
+    end while
+end rv_mask
+
+rv_writes: (c: riscv.context) -> none ! bad_input =
+    mut i: usize = 0
+    while i <= c.plan.r.values do
+        c.writes[i] = try rv_mask(90)
+        inc i
+    end while
+end rv_writes
+
+rv_calls: (c: riscv.context, args: []mut riscv.carrier, parts: []mut abi.target_part) -> (deepest: usize) ! syntax.no_room | bad_input =
+    deepest = 0
+    mut p: usize = 0
+    while p <= c.plan.r.values do
+        mut id: usize = 0
+        mut call: bool = true
+        if p <> 0 then
+            id = c.s.sequence[p - 1]
+            op: usize = c.plan.t.values[c.plan.r.value_base + id - 1].op
+            call = op == lowering.call or op == 67
+            if op == 78 or op == 79 then
+                exit_plan: riscv.outcome = riscv.result_for(c, id, false)
+                number(88)
+                number(id)
+                number(exit_plan.status)
+                if op == 79 then
+                    number(exit_plan.failure)
+                else
+                    number(exit_plan.source)
+                    if exit_plan.low <> 0 then
+                        number(exit_plan.low)
+                        number(exit_plan.high)
+                    elsif exit_plan.destination <> 0 then
+                        number(exit_plan.destination)
+                    end if
+                end if
+                _ = putchar(10)
+            end if
+        end if
+        if call then
+            move := riscv.transport(c, id, args, parts, u64(riscv.maximum)) else (reason)
+                fail syntax.no_room when reason == syntax.no_room
+                fail bad_input
+            end
+            if id <> 0 and move.area > deepest then
+                deepest = move.area
+            end if
+            if not move.foreign then
+                fail bad_input when (move.status == 31) <> (id == 0 or move.failure <> 0)
+                number(82)
+                number(id)
+                local_flag(move.callee == 30)
+                number(move.failure)
+                number(move.area)
+                local_flag(move.low == 10)
+                local_flag(move.high == 11)
+                _ = putchar(10)
+                mut n: usize = 0
+                while n < move.count do
+                    arg: riscv.carrier = args[n]
+                    inc n
+                    number(83)
+                    number(n)
+                    if arg.reg == 0 then
+                        number(0)
+                    else
+                        number(arg.reg - 9)
+                    end if
+                    number(arg.stack_at)
+                    local_flag(arg.pair)
+                    number(arg.id)
+                    if id == 0 then
+                        number(arg.home)
+                        local_flag(arg.aggregate)
+                    end if
+                    _ = putchar(10)
+                end while
+            end if
+        end if
+        inc p
+    end while
+end rv_calls
+
+rv_plan: (c: riscv.context, id: usize, area: usize) -> none ! syntax.no_room | bad_input =
+    if not c.plan.reference and not c.info.has_assembly then
+        try rv_writes(c)
+    end if
+    mut homes: usize = try riscv.allocate(c)
+    if not c.plan.reference and not c.info.has_assembly then
+        if riscv.held(c) then
+            try rv_writes(c)
+        end if
+        if not riscv.held(c) or not riscv.holds(c) then
+            homes = try riscv.homes_for(c, false, true)
+        end if
+    end if
+    if not c.info.has_assembly then
+        original: u64 = riscv.saves(c)
+        names: u64 = try rv_mask(91)
+        if riscv.narrow(c, names) then
+            again: u64 = try rv_mask(91)
+            if riscv.held(c) then
+                try rv_writes(c)
+            end if
+            riscv.confirm(c, original, again)
+        end if
+    end if
+    f: frames.frame = try riscv.layout(c, homes, riscv.maximum)
+    if f.size > 0 then
+        try short_frame(c.plan, homes, f.save_count, f.size - 1)
+    end if
+    _ = try riscv.layout(c, homes, f.size)
+    mut held: usize = 0
+    mut i: usize = 0
+    while i < 64 do
+        if c.regs[i].held then
+            inc held
+        end if
+        inc i
+    end while
+    number(84)
+    number(id)
+    number(homes)
+    number(f.spill_total)
+    number(f.save_count)
+    number(f.save_total)
+    number(f.size)
+    number(area)
+    stack: usize = riscv.record_bytes + f.size + area
+    number(stack / 65536)
+    number(stack % 65536)
+    number(held)
+    local_flag(riscv.needs_check(c, f.size))
+    local_flag(area > riscv.unchecked_bytes)
+    number(riscv.margin)
+    _ = putchar(10)
+    i = 9
+    mut saved: usize = 0
+    while i <= 59 do
+        if c.regs[i].saved then
+            number(85)
+            number(i)
+            number(c.plan.frame_work.saves[saved])
+            inc saved
+            _ = putchar(10)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < c.plan.r.slots do
+        s: riscv.place = c.slots[i]
+        cell: frames.location = c.plan.slots[i]
+        number(86)
+        number(cell.reg)
+        number(s.high)
+        number(cell.first)
+        number(cell.last)
+        number(s.first)
+        number(s.last)
+        number(s.gap_from)
+        number(s.gap_through)
+        number(s.save_in)
+        number(s.restore_in)
+        local_flag(s.unused)
+        local_flag(cell.kind == 1)
+        number(cell.offset)
+        _ = putchar(10)
+        inc i
+    end while
+    i = 0
+    while i < c.plan.r.values do
+        v: riscv.place = c.values[i]
+        loc: frames.location = c.plan.values[i]
+        number(87)
+        number(loc.reg)
+        number(v.high)
+        number(loc.home)
+        number(loc.size)
+        number(v.first)
+        number(v.last)
+        local_flag(loc.address_required)
+        local_flag(v.replaces)
+        local_flag(v.wanted)
+        number(loc.offset)
+        _ = putchar(10)
+        inc i
+    end while
+end rv_plan
+
+show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize) -> none ! syntax.no_room | bad_input =
+    defer lowering.inst_end(w, t)
+    mut spans: [16384]optimization.interval = zeroed
+    mut mentions: [131072]optimization.mention = zeroed
+    mut loops: [32768]placement.loop_entry = zeroed
+    mut slots: [16384]placement.slot_use = zeroed
+    mut values: [73728]placement.value_use = zeroed
+    mut sequence: [73728]usize = zeroed
+    mut calls: [73729]usize = zeroed
+    mut cells: [16384]frames.location = zeroed
+    mut defs: [73728]frames.location = zeroed
+    mut spills: [73728]frames.spill_extent = zeroed
+    mut saves: [24]usize = zeroed
+    mut starts: [16384]usize = zeroed
+    mut fields: [131072]usize = zeroed
+    work: frames.frame_workspace = (spills: spills[0..<73728], saves: saves[0..<24], slot_fields: starts[0..<16384], field_offsets: fields[0..<131072])
+    mut state: [64]riscv.register_state = zeroed
+    mut locals: [16384]riscv.place = zeroed
+    mut results: [73728]riscv.place = zeroed
+    mut gaps: [16384]riscv.gap = zeroed
+    mut used: [16384]bool = zeroed
+    mut closes: [73728]usize = zeroed
+    mut masks: [73729]u64 = zeroed
+    mut parts: [260]abi.target_part = zeroed
+    mut args: [1024]riscv.carrier = zeroed
+    mut phase: usize = 0
+    mut ok: bool = true
+    while phase < 2 and ok do
+        mut i: usize = 0
+        while i < t.used[0] do
+            r: lowering.item = t.items[i]
+            inc i
+            if r.blocks <> 0 and r.datum == 0 then
+                live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: mentions[0..<131072])
+                s: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values + 1])
+                info: placement.usage = try placement.measure(w, t, r, s, objective == 2, objective == 1, true, false)
+                plan: frames.context = (w: w, t: t, r: r, slots: cells[0..<r.slots], values: defs[0..<r.values], frame_work: work, reference: objective == 0)
+                c: riscv.context = (plan: plan, s: s, info: info, speed: objective == 2, pairs: w.target.bits == 32, slots: locals[0..<r.slots], values: results[0..<r.values], gaps: gaps[0..<r.slots], regs: state[0..<64], closes: closes[0..<r.values], used: used[0..<r.slots], writes: masks[0..<r.values + 1])
+                if phase == 0 then
+                    number(80)
+                    number(i)
+                    admitted: bool = try riscv.firmware_fits(c, 4096)
+                    fits := riscv.addressable(c, args, parts) else (reason)
+                        fail syntax.no_room when reason == syntax.no_room
+                        fail bad_input
+                    end
+                    local_flag(fits)
+                    if fits then
+                        local_flag(admitted)
+                    else
+                        ok = false
+                    end if
+                    _ = putchar(10)
+                else
+                    number(81)
+                    number(i)
+                    chain: riscv.chain = riscv.frame_chain(c)
+                    number(chain.previous)
+                    number(chain.link)
+                    _ = putchar(10)
+                    area: usize = try rv_calls(c, args, parts)
+                    try rv_plan(c, i, area)
+                end if
+            end if
+        end while
+        inc phase
+    end while
+end show_riscv
