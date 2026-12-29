@@ -30,7 +30,7 @@ def records(data):
 def projection(data, decisions=False):
     """Retain the original bytes, including whitespace, on both output paths."""
     return b"".join(line for line in data.splitlines(keepends=True)
-                    if (tag := int(line.split()[0])) <= 30
+                    if ((tag := int(line.split()[0])) <= 30 or tag == 36)
                     and (decisions or tag not in (10, 15)))
 
 
@@ -38,10 +38,12 @@ def symbol(row):
     module = bytes(row[7:7 + row[6]])
     name = bytes(row[8 + row[6]:])
     # The job distinguishes instances of a template and anonymous wrappers.
+    if not name and not row[2]:
+        return f"<generated>/{row[1]}"
     return f"{module.decode()}/{name.decode() or '<anonymous>'}#{row[2]}"
 
 
-def notes(data, profile):
+def notes(data, profile, bits=64):
     """Sort by symbol, then pass and source site, preserving ties."""
     rows = records(data)
     symbols = {r[1]: symbol(r) for r in rows if r[0] == 31}
@@ -59,7 +61,14 @@ def notes(data, profile):
             if stage:
                 before = sizes[item]
                 delta = tuple(y - x for x, y in zip(before, size))
-                add(item, stage, (), "verified", "boundary", f"delta(slots,blocks,values)={delta}", "-")
+                reason = "boundary"
+                if (stage == 2 and profile in ("none", "speed-off") or
+                        profile == "none" and 3 <= stage <= 11 or
+                        stage in (7, 8, 9) and not profile.startswith("speed")):
+                    reason = "profile-disabled"
+                elif stage in (3, 7, 8, 9) and bits == 32:
+                    reason = "freestanding"
+                add(item, stage, (), "verified", reason, f"delta(slots,blocks,values)={delta}", "-")
             sizes[item] = size
         elif tag == 33:
             _, item, slot, why, scalar, piece = r
@@ -109,6 +118,9 @@ def notes(data, profile):
                       "within-width" if width else "unchecked")
             add(item, 5, (value,), "retain" if keep else "drop", reason,
                 f"opcode={op} leader={alias} loose={loose} revisit={revisit}", "-")
+        elif tag == 36:
+            _, item, slot = r
+            add(item, 11, (slot,), "omit-home", "unused-scalar", f"slot={slot} uses=0", "-")
         elif tag == 37:
             _, item, block, dest, threaded, rotation, pulled = r
             add(item, 11, (block,), "place" if dest else "remove",
@@ -134,12 +146,17 @@ def main():
         resource.setrlimit(resource.RLIMIT_STACK, (512 << 20, hard))
     body = frame(host(args.source.read_bytes().decode()))
     data = request(args.profile, args.bits, args.notes, body)
-    output = subprocess.run([args.reader.resolve()], input=data, stdout=subprocess.PIPE, check=True).stdout
+    result = subprocess.run([args.reader.resolve()], input=data, stdout=subprocess.PIPE)
+    if result.returncode:
+        reason = {2: "invalid input or rewrite", 3: "reader self-check failed",
+                  4: "reader capacity exceeded"}.get(result.returncode, "reader failed")
+        sys.exit(f"{args.source}: {reason} (status {result.returncode})")
+    output = result.stdout
     if not output.splitlines() or records(output)[0] != [0]:
         sys.stderr.buffer.write(output)
         return 2
     if args.notes:
-        for line in notes(output, args.profile):
+        for line in notes(output, args.profile, args.bits):
             print(line, file=sys.stderr)
     sys.stdout.buffer.write(projection(output))
 

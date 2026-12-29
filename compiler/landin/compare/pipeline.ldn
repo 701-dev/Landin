@@ -166,11 +166,12 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     end if
     try snapshot(w, inl_dest, seen, queue, 27)
     show_parameter_homes(inl_dest)
+    try show_unused(inl_dest, options, slot_work.nodes)
     done = 1
 end compare_pipeline
 
---  Keep the reference decision records intact. Extra rows (31 and
---  above) belong to the private build report only.
+--  Keep the reference decision records intact. Extra rows (31 to 35,
+--  37 and 38) belong to the private build report only.
 show_pipeline_notes: (w: checking.table, t: lowering.table, units: []modules.unit, report: optimization.pipeline_report, copies: optimization.copy_work) -> none =
     mut i: usize = 0
     mut block_base: usize = 0
@@ -324,3 +325,26 @@ show_pipeline_notes: (w: checking.table, t: lowering.table, units: []modules.uni
         inc i
     end while
 end show_pipeline_notes
+
+--  Compare the post-layout frame policy separately from parameter homes.
+show_unused: (t: lowering.table, options: optimization.pipeline_options, nodes: []mut optimization.node) -> none ! syntax.no_room =
+    mut spans: [16384]optimization.interval = zeroed
+    mut uses: [131072]optimization.mention = zeroed
+    work: optimization.workspace = (nodes: nodes, spans: spans[0..<16384], uses: uses[0..<131072])
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        _ = try optimization.analyze(t, r, work)
+        mut id: usize = 1
+        while id <= r.slots do
+            if optimization.unused_local(t, r, id, spans[id - 1], options) then
+                number(36)
+                number(i + 1)
+                number(id)
+                _ = putchar(10)
+            end if
+            inc id
+        end while
+        inc i
+    end while
+end show_unused

@@ -3,6 +3,9 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
+import os
+import subprocess
+import sys
 
 import aggregate_cases
 import aggregate_execution
@@ -43,10 +46,13 @@ def coverage(name, bits, profile, data):
         tags = Counter(r[0] for r in unit)
         if not items or tags[1] != items or not tags[4] or tags[4] != tags[20]:
             raise ValueError(f"{name}: missing instructions, effects or symbols")
+    unused = sum(r[0] == 36 for r in after)
+    if unused and profile == "speed-debug":
+        raise ValueError(f"{name}: dropped debug home")
     stages = [(r[1], r[2]) for r in rows if r[0] == 32]
     if stages != [(i + 1, p) for i in range(items) for p in range(12)]:
         raise ValueError(f"{name}: missing pass boundary")
-    report = list(pipeline.notes(data, profile))
+    report = list(pipeline.notes(data, profile, bits))
     symbols = [line.split()[0] for line in report]
     if not symbols or symbols != sorted(symbols) or len(set(symbols)) != items:
         raise ValueError(f"{name}: unstable or ambiguous routine names")
@@ -74,7 +80,7 @@ def coverage(name, bits, profile, data):
         raise ValueError("wrong specialization decision")
     if name in ("copy", "search-u8", "steps-f64", "steps-trap") and bool(packed) != speed:
         raise ValueError(f"{name}: unexpected vector decision")
-    counts = Counter(items=items, copied=len(copied), specialized=len(selected),
+    counts = Counter(items=items, unused=unused, copied=len(copied), specialized=len(selected),
                      refused=len(refused), vectorized=len(packed), notes=len(report))
     counts.update(proof_behavior.coverage(name, bits, profile, [r for r in after if r[0] < 30]))
     if name in ("after-overlap", "before-overlap", "zero"):
@@ -89,6 +95,22 @@ def coverage(name, bits, profile, data):
 
 
 def compare(reference, programs, output, host, frame, run):
+    source = output / "arm-cost.ldn"
+    source.write_text(dict(motion_cases.probes())["cost-7"])
+    command = [sys.executable, "-B", pipeline.__file__, output / "x86_64", source]
+
+    def cli(seed, *args):
+        return subprocess.run(command + list(args), capture_output=True, check=True,
+                              env=dict(os.environ, PYTHONHASHSEED=seed), timeout=120)
+
+    quiet = cli("1")
+    first = cli("2", "--notes")
+    again = cli("3", "--notes")
+    if (quiet.stderr or not quiet.stdout or quiet.stdout != first.stdout or
+            first.stdout != again.stdout or first.stderr != again.stderr or
+            b"reason=arm-cost" not in first.stderr or b"cost=7 limit=6" not in first.stderr):
+        raise ValueError("unstable CLI output or missing arm budget")
+
     def check(case):
         name, source, bits, profile = case
         key = f"pipeline-{name}-{bits}-{profile}"
@@ -138,6 +160,8 @@ def compare(reference, programs, output, host, frame, run):
         for totals, response in pool.map(check, requests):
             digest.update(response)
             counts.update(totals)
+    if not counts["unused"]:
+        raise ValueError("never dropped an unused home")
     print("pipeline", len(requests), "pairs", counts, digest.hexdigest(), flush=True)
 
 

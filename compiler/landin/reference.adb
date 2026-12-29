@@ -1367,6 +1367,25 @@ procedure Reference is
             end loop;
             Snapshot (27);
             Show_Homes;
+            for J in 1 .. U.Item_Count loop
+               declare
+                  Id : constant I.Item_Id := I.Item_Id (J);
+                  Spans : constant I.Liveness.Interval_Vectors.Vector :=
+                    I.Liveness.Slot_Intervals
+                      (U, Id, I.Control_Flow.Make (U, Id));
+               begin
+                  for K in 1 .. U.Slot_Count (Id) loop
+                     if I.Liveness.Unused_Local
+                       (U, Id, I.Slot_Id (K), Spans (K))
+                     then
+                        Number (36);
+                        Number (J);
+                        Number (K);
+                        Put (ASCII.LF);
+                     end if;
+                  end loop;
+               end;
+            end loop;
          end Pipeline;
       begin
          Lower.Run (Work, Outcome);
