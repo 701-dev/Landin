@@ -2477,6 +2477,11 @@ addresses through calls, including recursion, and checks when a callee
 can read a by-value parameter directly from its caller's storage. It
 compares the slots reserved for zero arguments and runs overlapping
 reads and writes in an IR interpreter.
+The [RISC-V and Cortex-M C ABI comparison](../compiler/landin/target_abi_cases.py)
+checks entry, call and result locations against Ada for Linux RV64,
+RV32 and Cortex-M with and without VFP. It checks where a record
+splits between registers and the stack, which results need a hidden
+address and how a variadic RV64 call passes its unnamed arguments.
 The [hosted placement comparison](../compiler/landin/placement_cases.py)
 checks which slots can use registers, where each value is defined and
 last used, which calls it crosses and which blocks begin loops. It

@@ -77,7 +77,7 @@ completes); each may run beside anything and is never the next
 item.
 
 ```text
-Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.3140, R37.3141, R37.315, R37.316, R37.317, R37.318, R37.32, R37.320, R37.321, R37.322, R37.323, R37.324, R37.325, R37.326, R37.327, R37.33, R37.34, R37.35, R37.36, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
+Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.3140, R37.3141, R37.315, R37.316, R37.317, R37.318, R37.32, R37.320, R37.321, R37.322, R37.323, R37.324, R37.325, R37.326, R37.327, R37.33, R37.330, R37.331, R37.332, R37.333, R37.334, R37.335, R37.336, R37.34, R37.35, R37.36, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
 Continuous: R16.87 onward, R22.110 onward, R29.50 onward, R32.20 onward
 ```
 
@@ -6047,21 +6047,118 @@ Ada remains in production.
 
 ### R37.33 — RISC-V and Cortex-M emission
 
-Status: active
+Status: complete
 Depends on: R37.327
 
-Port hosted RV64, RV32 and Cortex-M emission, firmware startup,
-placement and debug support. Preserve the supported processor levels
-and device descriptions.
+Port the C entry, call and result planners for Linux RV64,
+RV32 and Cortex-M. Split the remaining emission and firmware
+comparisons at the [backend boundaries](roadmap/inputs/backends.md#risc-v-and-cortex-m-c-abi-plans)
+under Q-1798. Keep Ada in production.
 
-Exit evidence: compare ABI, traps, linked images, maps, size and stack
-limits with Ada. Run RV64, RV32 and Cortex-M emulator workloads, GDB,
-and the affected boards in boot and SRAM modes.
+Exit evidence: compare verified signatures and direct and indirect
+calls with Ada under LP64D, ilp32 and both AAPCS32 variants. Cover
+aggregate splits, hidden results, register exhaustion, variadic
+calls and refusals, different hash orders and short storage.
+
+Done: The [C plans](roadmap/inputs/backends.md#risc-v-and-cortex-m-c-abi-plans)
+matched Ada on 693 entries and 873 calls, including 116 split
+arguments. The checker now accepts variadic calls on RV64 and
+refuses them on RV32 and Cortex-M. The translator preserves nested
+carrier records through field updates. R37.330 through R37.336
+carry native transport, emission, firmware and execution evidence.
+
+### R37.330 — RISC-V native transport and frames
+
+Status: planned
+Depends on: R37.33
+
+Port Landin routine entry, calls, results and frame layout at both
+word widths. Preserve placement, callee saves and the frame chain.
+
+Exit evidence: compare register and stack assignments, spills,
+outgoing areas and stack limits with Ada at every RV64 and RV32
+processor level. Include error results, aliases and large frames.
+
+### R37.331 — RISC-V selection and compaction
+
+Status: planned
+Depends on: R37.330
+
+Port instruction selection, routine and static data emission and
+compaction for RV64 and RV32. Preserve the processor level and the
+target's assembly constraints.
+
+Exit evidence: compare assembly, relocations, symbols, trap sites
+and object bytes with Ada at each level and optimization objective.
+Exercise long branches, literal data and inline assembly.
+
+### R37.332 — Linux RV64 integration and debugging
+
+Status: planned
+Depends on: R37.331
+
+Emit complete hosted RV64 programs from verified Landin IR. Include
+source locations, unwind information, startup and trap handling.
+
+Exit evidence: compare linked images, maps, debug information, size
+and stack reports with Ada. Run the RV64 emulator workloads, C ABI
+peers and GDB across processor levels and profiles.
+
+### R37.333 — Cortex-M native transport and frames
+
+Status: planned
+Depends on: R37.332
+
+Port native calls, results, placement and frame layout for Cortex-M,
+including the description's choice of float unit.
+
+Exit evidence: compare register and stack assignments, alignment,
+spills, saved registers and frame limits with Ada for base and VFP
+calls. Include split arguments, errors, interrupts and large frames.
+
+### R37.334 — Cortex-M instruction selection
+
+Status: planned
+Depends on: R37.333
+
+Port Thumb and Thumb-2 routine and static data emission. Preserve
+each core's instruction set, float operations and runtime helpers.
+
+Exit evidence: compare assembly, relocations, symbols, traps and
+object bytes with Ada across levels and profiles. Exercise literal
+pools, branch ranges, soft float, VFP and inline assembly.
+
+### R37.335 — RV32 and Cortex-M firmware startup and placement
+
+Status: planned
+Depends on: R37.334
+
+Port shared firmware emission and both targets' startup, vectors,
+interrupts, memory regions and linker scripts. Preserve the supported
+device descriptions, boot stages and SRAM placement.
+
+Exit evidence: compare linked images, maps, symbols, stack and size
+limits with Ada for each affected description in boot and SRAM modes.
+Exercise region overflow, custom scripts and image refusals.
+
+### R37.336 — RV32 and Cortex-M debugging and execution
+
+Status: planned
+Depends on: R37.335
+
+Complete firmware debug and unwind emission and run both targets
+from the verified Landin pipeline. Retain all supported processor
+levels and descriptions. Keep Ada in production.
+
+Exit evidence: compare ABI peers, traps, linked images, maps, size
+and stack limits with Ada. Run RV32 and Cortex-M emulator workloads,
+GDB and all affected boards in boot and SRAM modes. Check interrupt
+entry, source locations and debug transparency.
 
 ### R37.34 — Xtensa and ESP images
 
 Status: planned
-Depends on: R37.33
+Depends on: R37.336
 
 Port Xtensa emission and ESP image construction. Preserve application
 images, startup, interrupt handlers, warm loading and debug information.
