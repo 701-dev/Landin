@@ -1,0 +1,97 @@
+--  D616. A double needs an even pair, leaving a gap a later single
+--  can occupy. A failed search closes the bank even for a single.
+vfp_run: (taken: []bool, need: usize, step: usize) -> (first: usize) =
+    first = 0
+    while first + need <= lenof taken do
+        mut i: usize = first
+        while i < first + need and not taken[i] do
+            inc i
+        end while
+        return when i == first + need
+        first = first + step
+    end while
+    first = lenof taken
+end vfp_run
+
+arm32_assign: (places: []mut target_part, vfp: bool, maximum: u64) -> (p: plan) ! stack_limit =
+    p = zeroed
+    p.count = lenof places - 1
+    mut limit: u64 = maximum
+    if limit > 4294967295 then
+        limit = 4294967295
+    end if
+    mut taken: [16]bool = zeroed
+    mut closed: bool = false
+    mut i: usize = 0
+    while i <= p.count do
+        mut s: target_part = places[i]
+        mut a: arm_location = s.arm
+        mut bytes: u64 = (s.bytes + 3) / 4 * 4
+        mut boundary: u64 = s.alignment
+        if boundary < 4 then
+            boundary = 4
+        end if
+        if vfp and a.members > 0 then
+            mut step: usize = 1
+            if a.float_kind == 19 then
+                step = 2
+            end if
+            need: usize = step * a.members
+            if not closed then
+                a.first_vfp = vfp_run(taken, need, step)
+            end if
+            if a.first_vfp == 16 then
+                closed = true
+            else
+                a.slots = need
+                bytes = 0
+                if i > 0 then
+                    mut j: usize = a.first_vfp
+                    while j < a.first_vfp + need do
+                        taken[j] = true
+                        inc j
+                    end while
+                end if
+            end if
+        elsif i == 0 then
+            if s.bytes > 0 then
+                a.first_core = 0
+                if s.aggregate and s.bytes > 4 then
+                    s.indirect = true
+                    a.cores = 1
+                    p.gp = 1
+                else
+                    a.cores = usize(bytes / 4)
+                end if
+            end if
+            bytes = 0
+        else
+            if boundary == 8 and p.gp % 2 == 1 then
+                p.gp = p.gp + 1
+            end if
+            room: usize = 4 - p.gp
+            if bytes / 4 <= u64(room) then
+                a.first_core = p.gp
+                a.cores = usize(bytes / 4)
+                p.gp = p.gp + a.cores
+                bytes = 0
+            else
+                if room > 0 and p.stack_bytes == 0 then
+                    a.first_core = p.gp
+                    a.cores = room
+                    bytes = bytes - u64(room) * 4
+                end if
+                p.gp = 4
+            end if
+        end if
+        if bytes > 0 then
+            a.stack_at = try align(p.stack_bytes, boundary, limit)
+            a.stack_bytes = bytes
+            p.stack_bytes = try plus(a.stack_at, bytes, limit)
+        end if
+        s.arm = a
+        places[i] = s
+        inc i
+    end while
+    p.stack_bytes = try align(p.stack_bytes, 8, limit)
+end arm32_assign

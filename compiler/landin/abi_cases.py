@@ -1,4 +1,4 @@
-"""Compare complete hosted C plans on verified units, before selection."""
+"""Compare complete C plans on verified units, before selection."""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -59,17 +59,17 @@ def coverage(target, name, data, error):
                    stack=sum(r[9] for r in parts), splits=split, copies=sum(bool(r[12]) for r in parts))
 
 
-def compare(reference, programs, output, host, frame, run):
+def compare_plans(reference, programs, output, host, frame, run, requests, targets, first, inspect):
     def check(request):
         target, name, source, error = request
         key = f"abi-{target}-{name}"
-        tag = 65385 - TARGETS.index(target)
+        tag = first - targets.index(target)
         body = frame(host(source))
         data = tag.to_bytes(2, "big") + body
-        collisions = (tag - 7).to_bytes(2, "big") + body
+        collisions = (tag - len(targets)).to_bytes(2, "big") + body
         (output / f"{key}.in").write_bytes(data)
         expected = run([reference], output / f"{key}.ada", data)
-        counts = coverage(target, name, expected, error)
+        counts = inspect(target, name, expected, error)
         for label, command in programs.items():
             path = output / f"{key}.{label}"
             if run(command, path, data) != expected:
@@ -78,6 +78,16 @@ def compare(reference, programs, output, host, frame, run):
                 raise ValueError(f"{path}: hash chain changed ABI plan")
         return counts, expected
 
+    digest = hashlib.sha256()
+    total = Counter()
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for counts, expected in pool.map(check, requests):
+            total.update(counts)
+            digest.update(expected)
+    return total, digest.hexdigest()
+
+
+def compare(reference, programs, output, host, frame, run):
     # Plan parity alone would miss two promoted types in the same bank.
     # Tag 65520 also checks individual instructions and their origins.
     lowered = 0
@@ -96,11 +106,7 @@ def compare(reference, programs, output, host, frame, run):
                 raise ValueError(f"{path}: wrong lowering or refill")
         lowered += 1
     print("verified variadic lowering", lowered)
-    digest = hashlib.sha256()
     requests = [(target, *case) for target in TARGETS for case in cases()]
-    total = Counter()
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        for counts, expected in pool.map(check, requests):
-            total.update(counts)
-            digest.update(expected)
-    print("hosted C ABI", len(requests), dict(total), digest.hexdigest())
+    total, digest = compare_plans(reference, programs, output, host, frame, run,
+                                  requests, TARGETS, 65385, coverage)
+    print("hosted C ABI", len(requests), dict(total), digest)

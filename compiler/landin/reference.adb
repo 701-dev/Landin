@@ -41,6 +41,9 @@ with Landin.Backend.C_ABI;
 with Landin.Backend.Placement;
 with Landin.Backend.X86_64.Allocation;
 with Landin.Backend.AAPCS64_ABI;
+with Landin.Backend.Arm32_ABI;
+with Landin.Backend.RiscV_ABI;
+with Landin.Targets.Firmware;
 with Landin.Targets.Layouts;
 with Landin.Provenance;
 with Landin.Stages.Lowering;
@@ -469,6 +472,7 @@ procedure Reference is
    end Show_Issues;
 
    Tag : constant Natural := Size;
+   Target_Plans : constant Boolean := Tag in 64_302 .. 64_305;
    Integrated : constant Boolean := Tag in 64_554 .. 64_801;
    Flags : constant Natural :=
      (if Integrated then (64_801 - Tag) mod 8 else 0);
@@ -488,7 +492,8 @@ procedure Reference is
    Routines : constant Boolean := Request in 64_823 .. 64_853;
    Static_Data : constant Boolean := Request in 64_861 .. 64_867;
    Header : constant Natural :=
-     (if Arm_Routines then 65_382 - (64_838 - Request) / 4
+     (if Target_Plans then 65_385
+      elsif Arm_Routines then 65_382 - (64_838 - Request) / 4
       elsif Routines then 65_385 - (64_853 - Request) / 5
       elsif Static_Data then Request + 518 else Request);
    Count  : constant Natural :=
@@ -630,10 +635,12 @@ procedure Reference is
          package I renames Landin.IR;
          U : I.Unit renames P.Code (Work).all;
          Lower : P.Lowering.Instance;
-         procedure Hosted_Plans;
-         procedure Hosted_Plans is
+         procedure C_Plans;
+         procedure C_Plans is
             package A renames Landin.Backend.AAPCS64_ABI;
             package X64 renames Landin.Backend.C_ABI;
+            package RV renames Landin.Backend.RiscV_ABI;
+            package Arm renames Landin.Backend.Arm32_ABI;
             Facts : constant Landin.Targets.Target_Facts := P.Target (Work);
             use type I.Signature_Id;
             use type I.Opcode;
@@ -703,12 +710,78 @@ procedure Reference is
                   end loop;
                   Put (ASCII.LF);
                end A_Part;
+               procedure RV_Part (N : Natural; L : RV.Location);
+               procedure RV_Part (N : Natural; L : RV.Location) is
+               begin
+                  Number (2);
+                  Number (N);
+                  Wide (L.Shape.Size);
+                  Number (Natural (L.Shape.Alignment));
+                  Number (Boolean'Pos (L.Shape.Aggregate));
+                  Number (Boolean'Pos (L.Shape.Indirect));
+                  Number (L.Shape.Count);
+                  for C in 1 .. L.Shape.Count loop
+                     Number (Landin.Types.Type_Kind'Pos
+                               (L.Shape.Parts (C).Scalar));
+                     Wide (L.Shape.Parts (C).Offset);
+                     Wide (L.Shape.Parts (C).Bytes);
+                     Number (RV.Carrier_Class'Pos (L.Shape.Parts (C).Class));
+                     Number (L.Parts (C).Register);
+                     Wide (L.Parts (C).Stack_At);
+                  end loop;
+                  Put (ASCII.LF);
+               end RV_Part;
+               procedure Arm_Part (N : Natural; L : Arm.Location);
+               procedure Arm_Part (N : Natural; L : Arm.Location) is
+               begin
+                  Number (2);
+                  Number (N);
+                  Wide (L.Shape.Size);
+                  Number (Natural (L.Shape.Alignment));
+                  Number (Boolean'Pos (L.Shape.Composite));
+                  Number (Boolean'Pos (L.Shape.Indirect));
+                  Number (Arm.Extension'Pos (L.Shape.Extend));
+                  Number (Landin.Types.Type_Kind'Pos (L.Shape.Float_Base));
+                  Number (L.Shape.Members);
+                  Number (L.First_Core);
+                  Number (L.Core_Count);
+                  Number (L.First_VFP);
+                  Number (L.VFP_Count);
+                  Wide (L.Stack_At);
+                  Wide (L.Stack_Bytes);
+                  Put (ASCII.LF);
+               end Arm_Part;
             begin
                if Sig = I.No_Signature or else not U.Signature_Uses_C_ABI (Sig)
                then
                   return;
                end if;
-               if Header >= 65_383 then
+               if Tag in 64_304 .. 64_305 then
+                  declare
+                     Plan : constant RV.Plan :=
+                       (if K = 0 then RV.Signature_Plan (U, Sig, Facts)
+                        else RV.Call_Plan (U, Id, I.Value_Id (K), Facts));
+                  begin
+                     Start (Plan.Count, Plan.GP_Used, Plan.FP_Used,
+                            Plan.Stack_Bytes);
+                     RV_Part (0, Plan.Result);
+                     for N in Plan.Arguments'Range loop
+                        RV_Part (N, Plan.Arguments (N));
+                     end loop;
+                  end;
+               elsif Target_Plans then
+                  declare
+                     Plan : constant Arm.Plan :=
+                       (if K = 0 then Arm.Signature_Plan (U, Sig, Facts)
+                        else Arm.Call_Plan (U, Id, I.Value_Id (K), Facts));
+                  begin
+                     Start (Plan.Count, Plan.Core_Used, 0, Plan.Stack_Bytes);
+                     Arm_Part (0, Plan.Result);
+                     for N in Plan.Arguments'Range loop
+                        Arm_Part (N, Plan.Arguments (N));
+                     end loop;
+                  end;
+               elsif Header >= 65_383 then
                   declare
                      Plan : constant X64.Plan :=
                        (if K = 0 then X64.Signature_Plan (U, Sig, Facts)
@@ -737,6 +810,11 @@ procedure Reference is
                end if;
             end Show;
          begin
+            if Tag = 64_302 then
+               U.Set_Firmware_Profile
+                 ((Core => Landin.Targets.Firmware.Cortex_M7,
+                   Float => Landin.Targets.Firmware.FPv5_D16, others => <>));
+            end if;
             I.Verifier.Verify_Pass (U, Facts);
             for J in 1 .. U.Item_Count loop
                declare
@@ -758,7 +836,7 @@ procedure Reference is
                   end loop;
                end;
             end loop;
-         end Hosted_Plans;
+         end C_Plans;
          procedure Specialize;
          procedure Specialize is
             package D renames I.Dominance;
@@ -1887,7 +1965,7 @@ procedure Reference is
             end;
          end if;
          if Header in 65_379 .. 65_385 then
-            Hosted_Plans;
+            C_Plans;
             return;
          end if;
          if Header <= 65_409 then
@@ -2908,7 +2986,10 @@ begin
       end;
    end loop;
    if Header in 65_180 .. 65_524 then
-      Project ((if Header < 65_196 then Landin.Targets.Windows_Arm64
+      Project ((if Tag = 64_305 then Landin.Targets.Linux_RV64
+                elsif Tag = 64_304 then Landin.Targets.RV32
+                elsif Target_Plans then Landin.Targets.Cortex_M
+                elsif Header < 65_196 then Landin.Targets.Windows_Arm64
                 elsif Header < 65_212 then Landin.Targets.Darwin_Arm64
                 elsif Header < 65_228 then Landin.Targets.FreeBSD_Arm64
                 elsif Header < 65_244 then Landin.Targets.Linux_Arm64

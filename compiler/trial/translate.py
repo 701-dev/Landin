@@ -182,6 +182,57 @@ def translate(root, arch):
     def word_record(kind, file):
         return numeric_records.get(kind) or numeric_records.get(f'{file.parent.name}.{kind}')
 
+    words = ('usize', 'u64', 'i128', 'u128', 'bool')
+
+    def qualified(kind, owner):
+        if kind in words or '.' in kind:
+            return kind
+        return f'{owner}.{kind}'
+
+    def zero(kind, owner):
+        # Resolve sibling names in the defining module even when a
+        # client allocates the outer record. All fields are immutable.
+        name = qualified(kind, owner)
+        if name in words:
+            return '0'
+        if name not in records:
+            raise ValueError(f'expected a word or record, got {kind}')
+        fields = records[name]
+        if name in numeric_records:
+            return f'{kind}(*([0] * len({kind}._fields)))'
+        prefix = name.split('.')[0]
+        parts = [zero(qualified(field, prefix) if '.' in kind else field, prefix)
+                 for field in fields.values()]
+        return f"{kind}({', '.join(parts)})"
+
+    def update(lhs, kind, rhs, owner):
+        # Rebuild just the path to the leaf. Replacing an entire
+        # record needs no numeric conversion.
+        if not kind:
+            raise ValueError('field assignment requires a local record')
+        base, *path = lhs.split('.')
+        local_module = owner
+        parents = []
+        for field in path:
+            name = qualified(kind, owner)
+            if field not in records.get(name, {}):
+                raise ValueError('unknown record field')
+            parents.append((base, field))
+            base += '.' + field
+            owner = name.split('.')[0]
+            kind = records[name][field]
+        if rhs == 'zeroed':
+            value = zero(qualified(kind, owner) if owner != local_module else kind, owner)
+        elif kind in words:
+            value = f'{kind}({expression(rhs)})'
+        elif qualified(kind, owner) in records:
+            value = expression(rhs)
+        else:
+            raise ValueError('expected a word or record')
+        for base, field in reversed(parents):
+            value = f'{base}._replace({field}={value})'
+        return value
+
     def declare(symbols, name):
         if name in symbols:
             raise ValueError(f'duplicate bootstrap symbol {name}')
@@ -207,7 +258,7 @@ def translate(root, arch):
                     fields = {}
                 elif record and s == f'end {record}':
                     records[f'{path.name}.{record}'] = fields
-                    if all(t in ('usize', 'u64', 'i128', 'u128', 'bool') for t in fields.values()):
+                    if all(t in words for t in fields.values()):
                         numeric_records[f'{path.name}.{record}'] = fields
                     record = None
                 elif record:
@@ -374,38 +425,20 @@ def translate(root, arch):
                     if match := re.fullmatch(r'(\w+(?:\.\w+)*)\[(.+)\]\.(\w+)', lhs):
                         base, index, field = match.groups()
                         emit(f'set_field({base}, {expression(index)}, {field!r}, {expression(rhs)})')
-                    elif match := re.fullmatch(r'(\w+)\.(\w+)', lhs):
-                        record, field = match.groups()
-                        fields = word_record(types.get(record), file)
-                        if not fields or field not in fields:
-                            raise ValueError('field assignment requires local word record')
-                        # Keep value semantics even when the previous value
-                        # was read from an array or copied to another local.
-                        emit(f'{record} = {record}._replace({field}={fields[field]}({expression(rhs)}))')
-                    elif rhs == 'zeroed' and word_record(kind, file):
-                        emit(f'{lhs} = {kind}(*([0] * len({kind}._fields)))')
+                    elif match := re.fullmatch(r'(\w+)(?:\.\w+)+', lhs):
+                        record = match[1]
+                        value = update(lhs, types.get(record), rhs, file.parent.name)
+                        emit(f'{record} = {value}')
                     elif kind == 'arena.space' and rhs == 'zeroed':
                         emit(f'{lhs} = None')
+                    elif rhs == 'zeroed' and kind and qualified(kind, file.parent.name) in records:
+                        emit(f'{lhs} = {zero(kind, file.parent.name)}')
                     elif kind == 'ptr u8' and (pointer := re.fullmatch(r'ptr\(usize\(addr (\w+)\)\)', rhs)):
                         emit(f"{lhs} = memoryview(array('Q', [{pointer[1]}])).cast('B')")
                     elif (rhs == 'zeroed' and (array := re.fullmatch(r'\[(\d+)\]([\w.]+)', kind))
                           and array[2] not in ('u8', 'usize', 'bool', 'u64')):
                         count, element = array.groups()
-                        # An insertion holds a whole instruction. Nested
-                        # word records are immutable too, so all elements
-                        # can share the initial value until replaced.
-                        fields = records.get(element) or records.get(f'{file.parent.name}.{element}')
-                        if not fields:
-                            raise ValueError('unknown array element')
-                        zeros = []
-                        for field in fields.values():
-                            if field in ('usize', 'u64', 'i128', 'u128', 'bool'):
-                                zeros.append('0')
-                            elif '.' in field and field in numeric_records:
-                                zeros.append(f'{field}(*([0] * len({field}._fields)))')
-                            else:
-                                raise ValueError('expected a word or imported word record')
-                        emit(f"{lhs} = [{element}({', '.join(zeros)})] * {count}")
+                        emit(f"{lhs} = [{zero(element, file.parent.name)}] * {count}")
                     elif rhs == 'zeroed':
                         count, element = re.fullmatch(r'\[(\d+)\](u8|usize|bool|u64)', kind).groups()
                         tag = 'B' if element in ('u8', 'bool') else 'Q'

@@ -1,4 +1,4 @@
-"""Compare sources, tokens, syntax trees, diagnostics, projects, resolution, checking, lowering, optimization, hosted C ABI plans, placement and emission from the repository root on Linux x86-64."""
+"""Compare sources, tokens, syntax trees, diagnostics, projects, resolution, checking, lowering, optimization, C ABI plans, placement and emission from the repository root on Linux x86-64."""
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -26,6 +26,7 @@ import vector_cases
 import aggregate_cases
 import pipeline_cases
 import abi_cases
+import target_abi_cases
 import placement_cases
 import allocation_cases
 import static_cases
@@ -1438,6 +1439,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 if not abi_only and not allocation_only:
                     placement_cases.compare(reference, probes, output, host, frame, run)
                 if not placement_only and not allocation_only:
+                    target_abi_cases.compare(reference, probes, output, host, frame, run)
                     abi_cases.compare(reference, probes, output, host, frame, run)
         if allocation_only or placement_only or abi_only:
             return
