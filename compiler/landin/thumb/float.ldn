@@ -1,0 +1,567 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+float_kind: (kind: usize) -> (yes: bool) =
+    yes = kind == 18 or kind == 19
+end float_kind
+
+vfp_bank: (c: context, kind: usize, n: usize) -> (name: []u8 from c) ! syntax.no_room =
+    if kind == 19 then
+        name = try cat(c, "d", try num(c, n))
+    else
+        name = try cat(c, "s", try num(c, n))
+    end if
+end vfp_bank
+
+vfp_name: (c: context, kind: usize, held: usize) -> (name: []u8 from c) ! syntax.no_room =
+    mut n: usize = held - 16
+    if kind == 18 then
+        n = 2 * n
+    end if
+    name = try vfp_bank(c, kind, n)
+end vfp_name
+
+vfp_suffix: (kind: usize) -> (suffix: []u8) =
+    suffix = ".f32"
+    if kind == 19 then
+        suffix = ".f64"
+    end if
+end vfp_suffix
+
+vfp_emit: (c: context, opcode: []u8, kind: usize, args: []u8) -> none ! syntax.no_room =
+    try emit(c, try cat(c, opcode, try join(c, vfp_suffix(kind), " ", args)))
+end vfp_emit
+
+vfp_home: (c: context, write: bool, offset: usize, name: []u8) -> none ! syntax.no_room =
+    if c.state[recording] == 0 or offset > c.state[leaf_homes] or c.state[leaf_homes] - offset + c.state[sp_depth] > 1020 then
+        try frame_address(c, offset, 6)
+        if write then
+            try binary(c, "vstr", name, "[r6]")
+        else
+            try binary(c, "vldr", name, "[r6]")
+        end if
+        return
+    end if
+    if write then
+        try memory(c, "vstr", name, offset)
+    else
+        try memory(c, "vldr", name, offset)
+    end if
+end vfp_home
+
+vfp_move: (c: context, kind: usize, source: usize, source_home: usize, dest: usize, dest_home: usize) -> none ! syntax.no_room =
+    if dest >= 16 then
+        c.state[intended] = 1
+    end if
+    if source >= 16 and dest >= 16 then
+        if source <> dest then
+            try vfp_emit(c, "vmov", kind, try join(c, try vfp_name(c, kind, dest), ", ", try vfp_name(c, kind, source)))
+        end if
+    elsif source >= 16 then
+        try vfp_home(c, true, dest_home, try vfp_name(c, kind, source))
+    elsif dest >= 16 then
+        try vfp_home(c, false, source_home, try vfp_name(c, kind, dest))
+    end if
+    c.state[intended] = 0
+end vfp_move
+
+vfp_value: (c: context, write: bool, id: usize, n: usize) -> none ! syntax.no_room =
+    kind: usize = c.plan.t.values[c.plan.r.value_base + id - 1].kind
+    cell: frames.location = c.plan.values[id - 1]
+    bank: []u8 = try vfp_bank(c, kind, n)
+    if cell.reg < 16 then
+        try vfp_home(c, write, cell.offset, bank)
+    else
+        held: []u8 = try vfp_name(c, kind, cell.reg)
+        if not modules.same(bank, held) then
+            if write then
+                try vfp_emit(c, "vmov", kind, try join(c, held, ", ", bank))
+            else
+                try vfp_emit(c, "vmov", kind, try join(c, bank, ", ", held))
+            end if
+        end if
+    end if
+end vfp_value
+
+vfp_result: (c: context, id: usize, n: usize) -> (name: []u8 from c) ! syntax.no_room =
+    kind: usize = c.plan.t.values[c.plan.r.value_base + id - 1].kind
+    held: usize = c.plan.values[id - 1].reg
+    if held >= 16 then
+        name = try vfp_name(c, kind, held)
+    else
+        name = try vfp_bank(c, kind, n)
+    end if
+end vfp_result
+
+vfp_operand: (c: context, id: usize, n: usize) -> (name: []u8 from c) ! syntax.no_room =
+    if c.plan.values[id - 1].reg < 16 then
+        try vfp_value(c, false, id, n)
+    end if
+    name = try vfp_result(c, id, n)
+end vfp_operand
+
+vfp_immediate: (c: context, id: usize) -> (name: []u8 from c) ! syntax.no_room =
+    name = ""
+    v: lowering.instruction = inst(c, id)
+    return when v.extra <> 0
+    mut width: u128 = 23
+    mut bias: usize = 127
+    mut modulus: u128 = 256
+    if v.kind == 19 then
+        width = 52
+        bias = 1023
+        modulus = 2048
+    end if
+    unit: u128 = u128(1) << width
+    exponent: usize = usize((v.payload / unit) % modulus)
+    quantum: u128 = unit / 16
+    fraction: u128 = v.payload % unit
+    return when exponent < bias - 3 or exponent > bias + 4 or fraction % quantum <> 0
+    places: usize = bias + 4 - exponent
+    denominator: usize = usize(u128(1) << u128(places))
+    mantissa: usize = 16 + usize(fraction / quantum)
+    mut prefix: []u8 = "#"
+    if (v.payload / (unit * modulus)) % 2 == 1 then
+        prefix = "#-"
+    end if
+    name = try join(c, prefix, try num(c, mantissa / denominator), ".")
+    if places == 0 then
+        name = try cat(c, name, "0")
+    else
+        mut remainder: usize = mantissa % denominator
+        mut i: usize = 0
+        while i < places do
+            remainder = remainder * 10
+            name = try cat(c, name, try num(c, remainder / denominator))
+            remainder = remainder % denominator
+            inc i
+        end while
+    end if
+end vfp_immediate
+
+-- The symbol already includes the selected runtime prefix.
+call_soft_float: (c: context, symbol: []u8) -> none ! syntax.no_room =
+    try emit(c, try cat(c, "bl ", symbol))
+end call_soft_float
+
+float_compare: (c: context, id: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    a: usize = operand(c, id, 1)
+    b: usize = operand(c, id, 2)
+    kind: usize = c.plan.t.values[c.plan.r.value_base + a - 1].kind
+    predicates: [6][]u8 = ["eq", "ne", "mi", "ls", "gt", "ge"]
+    soft: [6][]u8 = ["eq", "eq", "lt", "le", "gt", "ge"]
+    if not c.p.vfp then
+        try load(c, a, 0)
+        try load(c, b, 2)
+        mut prefix: []u8 = "__aeabi_dcmp"
+        if kind == 18 then
+            try emit(c, "mov r1, r2")
+            prefix = "__aeabi_fcmp"
+        end if
+        try call_soft_float(c, try cat(c, prefix, soft[v.op - 53]))
+        if v.op == 54 then
+            try emit(c, "movs r4, #1")
+            try emit(c, "eors r0, r4")
+        end if
+    else
+        yes: []u8 = try fresh(c)
+        done: []u8 = try fresh(c)
+        left: []u8 = try vfp_operand(c, a, 0)
+        right: []u8 = try vfp_operand(c, b, 1)
+        mut opcode: []u8 = "vcmpe"
+        if v.op <= 54 then
+            opcode = "vcmp"
+        end if
+        try vfp_emit(c, opcode, kind, try join(c, left, ", ", right))
+        try emit(c, "vmrs APSR_nzcv, fpscr")
+        try emit(c, try join(c, "b", predicates[v.op - 53], try cat(c, " ", yes)))
+        try emit(c, "movs r0, #0")
+        try emit(c, try cat(c, "b ", done))
+        try put(c, try cat(c, yes, ":"))
+        try emit(c, "movs r0, #1")
+        try put(c, try cat(c, done, ":"))
+    end if
+    try store(c, id, 0)
+end float_compare
+
+float_bound: (c: context, value: u128) -> none ! syntax.no_room =
+    try immediate(c, 2, usize(value % 4294967296))
+    try immediate(c, 3, usize(value / 4294967296))
+    try emit(c, "vmov d1, r2, r3")
+    try emit(c, "vcmpe.f64 d0, d1")
+    try emit(c, "vmrs APSR_nzcv, fpscr")
+end float_bound
+
+-- Every edge of the checked conversion to at most 32 bits is exact in f64.
+float_integer_bounds: (c: context, width: usize, sign: bool) -> none ! syntax.no_room =
+    mut power: usize = width
+    mut low: u128 = 13830554455654793216
+    if sign then
+        dec power
+        low = 9223372036854775808 + u128(1023 + power) * 4503599627370496
+        low = low + (u128(1) << u128(52 - power))
+    end if
+    try float_bound(c, low)
+    try branch(c, "le", try trap_label(c))
+    try float_bound(c, u128(1023 + power) * 4503599627370496)
+    try branch(c, "pl", try trap_label(c))
+end float_integer_bounds
+
+signed: (kind: usize) -> (yes: bool) =
+    yes = (kind >= 11 and kind <= 14) or kind == 17
+end signed
+
+float_hard_width: (c: context, id: usize, a: usize, dest: usize) -> none ! syntax.no_room =
+    try vfp_value(c, false, a, 0)
+    if dest == 19 then
+        try emit(c, "vcvt.f64.f32 d1, s0")
+        try vfp_value(c, true, id, 1)
+    else
+        done: []u8 = try fresh(c)
+        try emit(c, "vcvt.f32.f64 s2, d0")
+        try emit(c, "vmov r0, s2")
+        try immediate(c, 4, 2139095040)
+        try emit(c, "ands r0, r4")
+        try emit(c, "cmp r0, r4")
+        try branch(c, "ne", done)
+        try emit(c, "vmov r2, r3, d0")
+        try immediate(c, 4, 2146435072)
+        try emit(c, "ands r3, r4")
+        try emit(c, "cmp r3, r4")
+        try branch(c, "ne", try trap_label(c))
+        try put(c, try cat(c, done, ":"))
+        try vfp_value(c, true, id, 2)
+    end if
+end float_hard_width
+
+float_hard_from_word: (c: context, id: usize, a: usize, source: usize, dest: usize) -> none ! syntax.no_room =
+    try load(c, a, 0)
+    try math_extend(c, source, 0)
+    try emit(c, "vmov s0, r0")
+    mut input: []u8 = ".u32 "
+    if signed(source) then
+        input = ".s32 "
+    end if
+    mut n: usize = 0
+    if dest == 19 then
+        n = 1
+    end if
+    args: []u8 = try join(c, input, try vfp_bank(c, dest, n), ", s0")
+    try emit(c, try join(c, "vcvt", vfp_suffix(dest), args))
+    try vfp_value(c, true, id, n)
+end float_hard_from_word
+
+float_hard_to_word: (c: context, id: usize, a: usize, source: usize, dest: usize, width: usize) -> none ! syntax.no_room =
+    if source == 18 then
+        try vfp_value(c, false, a, 2)
+        try emit(c, "vcvt.f64.f32 d0, s2")
+    else
+        try vfp_value(c, false, a, 0)
+    end if
+    sign: bool = signed(dest)
+    try float_integer_bounds(c, width, sign)
+    if sign then
+        try emit(c, "vcvt.s32.f64 s0, d0")
+    else
+        try emit(c, "vcvt.u32.f64 s0, d0")
+    end if
+    try emit(c, "vmov r0, s0")
+    try store(c, id, 0)
+end float_hard_to_word
+
+float_soft_width: (c: context, a: usize, source: usize, dest: usize, done: []u8) -> none ! syntax.no_room =
+    if source == 18 and dest == 19 then
+        try call_soft_float(c, "__aeabi_f2d")
+    elsif source == 19 and dest == 18 then
+        try call_soft_float(c, "__aeabi_d2f")
+        try immediate(c, 4, 2139095040)
+        try emit(c, "mov r5, r0")
+        try emit(c, "ands r5, r4")
+        try emit(c, "cmp r5, r4")
+        try branch(c, "ne", done)
+        try load(c, a, 2)
+        try immediate(c, 4, 2146435072)
+        try emit(c, "ands r3, r4")
+        try emit(c, "cmp r3, r4")
+        try branch(c, "ne", try trap_label(c))
+    end if
+end float_soft_width
+
+float_soft_from_integer: (c: context, source: usize, source_width: usize, dest: usize) -> none ! syntax.no_room =
+    sign: bool = signed(source)
+    if not c.p.thumb2 and not c.p.vfp and dest == 18 and source_width == 64 then
+        c.serial[1] = c.serial[1] | 16
+        inc c.state[helpers_called]
+        try call_soft_float(c, try helper_name(c.h, 4, sign))
+        return
+    end if
+    mut source_name: []u8 = "ui"
+    if source_width == 64 then
+        source_name = "ul"
+        if sign then
+            source_name = "l"
+        end if
+    elsif sign then
+        source_name = "i"
+    end if
+    mut dest_name: []u8 = "2f"
+    if dest == 19 then
+        dest_name = "2d"
+    end if
+    try call_soft_float(c, try join(c, "__aeabi_", source_name, dest_name))
+end float_soft_from_integer
+
+float_to_bool: (c: context, source: usize, done: []u8) -> none ! syntax.no_room =
+    zero: []u8 = try cat(c, done, "_zero")
+    if source == 18 then
+        try emit(c, "lsls r4, r0, #1")
+        try emit(c, "cmp r4, #0")
+        try branch(c, "eq", zero)
+        try immediate(c, 4, 1065353216)
+        try emit(c, "cmp r0, r4")
+    else
+        try emit(c, "lsls r4, r1, #1")
+        try emit(c, "orrs r4, r0")
+        try emit(c, "cmp r4, #0")
+        try branch(c, "eq", zero)
+        try emit(c, "cmp r0, #0")
+        try branch(c, "ne", try trap_label(c))
+        try immediate(c, 4, 1072693248)
+        try emit(c, "cmp r1, r4")
+    end if
+    try branch(c, "ne", try trap_label(c))
+    try emit(c, "movs r0, #1")
+    try jump(c, done)
+    try put(c, try cat(c, zero, ":"))
+    try emit(c, "movs r0, #0")
+end float_to_bool
+
+-- Decode the IEEE value to a nonnegative integer pair, then apply its sign.
+-- Keeping the discarded fractional bits out of the range check admits
+-- values whose truncation still fits, including negative zero.
+float_soft_to_integer: (c: context, source: usize, dest: usize, width: usize, done: []u8) -> none ! syntax.no_room =
+    zero: []u8 = try cat(c, done, "_zero")
+    right: []u8 = try cat(c, done, "_right")
+    sign_label: []u8 = try cat(c, done, "_sign")
+    positive: []u8 = try cat(c, done, "_positive")
+    fit: []u8 = try cat(c, done, "_fit")
+    sign: bool = signed(dest)
+    mut fraction: usize = 23
+    mut bias: usize = 127
+    mut exponent_mask: usize = 255
+    if source == 18 then
+        try emit(c, "mov r4, r0")
+        try emit(c, "lsrs r2, r4, #23")
+    else
+        fraction = 52
+        bias = 1023
+        exponent_mask = 2047
+        try emit(c, "mov r4, r1")
+        try emit(c, "lsrs r2, r4, #20")
+    end if
+    try immediate(c, 5, exponent_mask)
+    try emit(c, "ands r2, r5")
+    try emit(c, "cmp r2, r5")
+    try branch(c, "eq", try trap_label(c))
+    try immediate(c, 5, bias)
+    try emit(c, "subs r2, r2, r5")
+    try branch(c, "lt", zero)
+    try emit(c, "cmp r2, #64")
+    try branch(c, "cs", try trap_label(c))
+    if source == 18 then
+        try immediate(c, 5, 8388607)
+        try emit(c, "ands r0, r5")
+        try immediate(c, 5, 8388608)
+        try emit(c, "orrs r0, r5")
+        try emit(c, "movs r1, #0")
+    else
+        try immediate(c, 5, 1048575)
+        try emit(c, "ands r1, r5")
+        try immediate(c, 5, 1048576)
+        try emit(c, "orrs r1, r5")
+    end if
+    fraction_amount: []u8 = try hash_num(c, fraction)
+    try binary(c, "cmp", "r2", fraction_amount)
+    try branch(c, "cc", right)
+    try binary(c, "subs", "r2", fraction_amount)
+    try math_shift_pair(c, true, "lsrs")
+    try jump(c, sign_label)
+    try put(c, try cat(c, right, ":"))
+    try immediate(c, 5, fraction)
+    try emit(c, "subs r2, r5, r2")
+    try math_shift_pair(c, false, "lsrs")
+    try put(c, try cat(c, sign_label, ":"))
+    try emit(c, "cmp r4, #0")
+    try branch(c, "ge", positive)
+    if sign then
+        negate: []u8 = try cat(c, done, "_negate")
+        try immediate(c, 5, 2147483648)
+        try emit(c, "cmp r1, r5")
+        try branch(c, "hi", try trap_label(c))
+        try branch(c, "ne", negate)
+        try emit(c, "cmp r0, #0")
+        try branch(c, "ne", try trap_label(c))
+        try put(c, try cat(c, negate, ":"))
+        try emit(c, "movs r5, #0")
+        try emit(c, "rsbs r0, r0, #0")
+        try emit(c, "sbcs r5, r1")
+        try emit(c, "mov r1, r5")
+    else
+        try emit(c, "mov r5, r0")
+        try emit(c, "orrs r5, r1")
+        try emit(c, "cmp r5, #0")
+        try branch(c, "ne", try trap_label(c))
+    end if
+    try jump(c, fit)
+    try put(c, try cat(c, positive, ":"))
+    if sign then
+        try emit(c, "cmp r1, #0")
+        try branch(c, "lt", try trap_label(c))
+    end if
+    try jump(c, fit)
+    try put(c, try cat(c, zero, ":"))
+    try emit(c, "movs r0, #0")
+    try emit(c, "movs r1, #0")
+    try put(c, try cat(c, fit, ":"))
+    if width < 64 then
+        if sign then
+            try emit(c, "asrs r4, r0, #31")
+        else
+            try emit(c, "movs r4, #0")
+        end if
+        try emit(c, "cmp r1, r4")
+        try branch(c, "ne", try trap_label(c))
+        try math_fit(c, width, sign)
+    end if
+end float_soft_to_integer
+
+float_convert: (c: context, id: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    dest: usize = v.kind
+    a: usize = operand(c, id, 1)
+    input: lowering.instruction = inst(c, a)
+    source: usize = input.kind
+    from_float: bool = float_kind(source)
+    into_float: bool = float_kind(dest)
+    from_int: bool = source >= 6 and source <= 17
+    into_int: bool = dest >= 6 and dest <= 17
+    source_width: usize = 8 * frames.target_size(c.plan, source)
+    dest_width: usize = 8 * frames.target_size(c.plan, dest)
+    fail syntax.no_room when source_width == 0 or source_width > 64 or dest_width == 0 or dest_width > 64
+    fail syntax.no_room when not ((from_float and (into_float or into_int or dest == 20)) or (into_float and (from_int or source == 20)))
+    if c.p.vfp then
+        if from_float and into_float and source <> dest then
+            try float_hard_width(c, id, a, dest)
+            return
+        elsif into_float and not from_float and source_width <= 32 then
+            try float_hard_from_word(c, id, a, source, dest)
+            return
+        elsif from_float and into_int and dest_width <= 32 then
+            try float_hard_to_word(c, id, a, source, dest, dest_width)
+            return
+        end if
+    end if
+    done: []u8 = try fresh(c)
+    try load(c, a, 0)
+    try math_extend(c, source, 0)
+    if from_float and into_float then
+        try float_soft_width(c, a, source, dest, done)
+    elsif into_float then
+        try float_soft_from_integer(c, source, source_width, dest)
+    elsif dest == 20 then
+        try float_to_bool(c, source, done)
+    else
+        try float_soft_to_integer(c, source, dest, dest_width, done)
+    end if
+    try put(c, try cat(c, done, ":"))
+    try store(c, id, 0)
+end float_convert
+floating: (c: context, id: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    if v.op >= 53 and v.op <= 58 then
+        try float_compare(c, id)
+        return
+    elsif v.op == 9 then
+        try float_convert(c, id)
+        return
+    end if
+    a: usize = operand(c, id, 1)
+    mut op: []u8 = "add"
+    if v.op == 33 then
+        op = "neg"
+    elsif v.op == 36 then
+        op = "sqrt"
+    elsif v.op == 38 then
+        op = "mul"
+    elsif v.op == 39 then
+        op = "div"
+    elsif v.op == 43 then
+        op = "sub"
+    elsif v.op == 74 then
+        op = "fma"
+    else
+        fail syntax.no_room when v.op <> 42
+    end if
+    if not c.p.vfp then
+        fail syntax.no_room when v.op == 36 or v.op == 74
+        try load(c, a, 0)
+        if v.op == 33 then
+            try immediate(c, 4, 2147483648)
+            if v.kind == 18 then
+                try emit(c, "eors r0, r4")
+            else
+                try emit(c, "eors r1, r4")
+            end if
+        else
+            try load(c, operand(c, id, 2), 2)
+            mut prefix: []u8 = "__aeabi_d"
+            if v.kind == 18 then
+                try emit(c, "mov r1, r2")
+                prefix = "__aeabi_f"
+            end if
+            if not c.p.thumb2 and (v.op == 38 or v.op == 43) then
+                mut which: usize = v.kind - 18
+                if v.op == 38 then
+                    which = which + 2
+                end if
+                c.serial[1] = c.serial[1] | (usize(1) << which)
+                try call_soft_float(c, try helper_name(c.h, which, true))
+            else
+                try call_soft_float(c, try cat(c, prefix, op))
+            end if
+            if v.op == 38 or v.op == 39 then
+                try put(c, try cat(c, try fresh(c), ":"))
+            end if
+        end if
+        try store(c, id, 0)
+        return
+    end if
+    held: []u8 = try vfp_result(c, id, 0)
+    mut dest: []u8 = held
+    mut args: []u8 = ""
+    if v.op == 74 then
+        left: []u8 = try vfp_operand(c, a, 1)
+        right: []u8 = try vfp_operand(c, operand(c, id, 2), 2)
+        if modules.same(held, left) or modules.same(held, right) then
+            dest = try vfp_bank(c, v.kind, 0)
+        end if
+        addend: []u8 = try vfp_operand(c, operand(c, id, 3), 0)
+        if not modules.same(dest, addend) then
+            try vfp_emit(c, "vmov", v.kind, try join(c, dest, ", ", addend))
+        end if
+        args = try join(c, left, ", ", right)
+    else
+        args = try vfp_operand(c, a, 0)
+        if v.count >= 2 then
+            right: []u8 = try vfp_operand(c, operand(c, id, 2), 1)
+            args = try join(c, args, ", ", right)
+        end if
+    end if
+    try vfp_emit(c, try cat(c, "v", op), v.kind, try join(c, dest, ", ", args))
+    if c.plan.values[id - 1].reg < 16 or not modules.same(dest, held) then
+        try vfp_value(c, true, id, 0)
+    end if
+end floating

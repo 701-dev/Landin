@@ -44,6 +44,15 @@ DISPATCH = """                  if Cortex then
                            C.Emit (U, Data, P.Identities (Work).all, Facts,
                                    Options, Text, Report, Number'Access,
                                    Put'Access, Level => Level);
+                           Put (ASCII.LF);
+                           declare
+                              Rendered : constant String :=
+                                Ada.Strings.Unbounded.To_String (Text);
+                           begin
+                              for Ch of Rendered loop
+                                 Put (Ch);
+                              end loop;
+                           end;
                         end if;
                      end;
                      return;

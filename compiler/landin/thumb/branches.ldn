@@ -1,0 +1,337 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+branch_count: usize = 16
+barrier_count: usize = 17
+
+branch_site: type = struct
+    first: usize
+    limit: usize
+    target: span
+    cond: span
+    register: span
+    prefix: usize
+    pools: usize
+    label: usize
+end branch_site
+
+branch_label: type = struct
+    name: span
+    position: usize
+    prefix: usize
+    pools: usize
+end branch_label
+
+branch_barrier: (c: context) -> none ! syntax.no_room =
+    i: usize = c.state[barrier_count]
+    fail syntax.no_room when i >= lenof c.branch_barriers
+    c.branch_barriers[i] = c.h.o.used[0]
+    inc c.state[barrier_count]
+end branch_barrier
+
+branch_record: (c: context, first: usize, target: []u8, cond: []u8, register: []u8) -> none ! syntax.no_room =
+    i: usize = c.state[branch_count]
+    fail syntax.no_room when i >= lenof c.branches
+    stable_target: span = try remember(c, target)
+    stable_cond: span = try remember(c, cond)
+    stable_register: span = try remember(c, register)
+    site: branch_site = (first: first, limit: c.h.o.used[0], target: stable_target, cond: stable_cond, register: stable_register, prefix: 0, pools: 0, label: 0)
+    c.branches[i] = site
+    inc c.state[branch_count]
+end branch_record
+
+inverse: (cond: []u8) -> (opposite: []u8) ! syntax.no_room =
+    pairs: [14][]u8 = ["eq", "ne", "cs", "cc", "hi", "ls", "lt", "ge", "gt", "le", "vs", "vc", "mi", "pl"]
+    mut i: usize = 0
+    while i < lenof pairs and not modules.same(cond, pairs[i]) do
+        inc i
+    end while
+    fail syntax.no_room when i == lenof pairs
+    opposite = pairs[i ^ 1]
+end inverse
+
+long_jump: (c: context, target: []u8) -> none ! syntax.no_room =
+    id: []u8 = try fresh(c)
+    if trap(target) then
+        try emit(c, try cat(c, "bl ", target))
+        return
+    end if
+    -- Keep the address word with its label even when a pool becomes due.
+    if c.state[pool_distance] + 16 >= 512 then
+        try flush(c, true)
+    end if
+    try emit(c, try cat(c, "ldr r7, ", id))
+    try emit(c, "bx r7")
+    try emit(c, ".balign 4")
+    try put(c, try cat(c, id, ":"))
+    try emit(c, try join(c, ".word ", target, " + 1"))
+end long_jump
+
+jump: (c: context, target: []u8) -> none ! syntax.no_room =
+    first: usize = c.h.o.used[0]
+    generation: usize = c.state[pool_generation]
+    if c.p.thumb2 then
+        try emit(c, try cat(c, "b ", target))
+    else
+        try long_jump(c, target)
+        if generation == c.state[pool_generation] then
+            try branch_record(c, first, target, "", "")
+        end if
+    end if
+    if c.state[pool_active] <> 0 and c.state[pool_distance] >= 256 then
+        try flush(c, false)
+    end if
+end jump
+
+branch_instruction: (c: context, cond: []u8, target: []u8) -> none ! syntax.no_room =
+    try emit(c, try join(c, "b", cond, try cat(c, " ", target)))
+end branch_instruction
+
+branch: (c: context, cond: []u8, target: []u8) -> none ! syntax.no_room =
+    first: usize = c.h.o.used[0]
+    generation: usize = c.state[pool_generation]
+    -- Reserve this label in both modes to keep later label IDs stable.
+    skip: []u8 = try fresh(c)
+    opposite: []u8 = try inverse(cond)
+    if c.p.thumb2 then
+        try branch_instruction(c, cond, target)
+    else
+        try branch_instruction(c, opposite, skip)
+        try long_jump(c, target)
+        try put(c, try cat(c, skip, ":"))
+        if generation == c.state[pool_generation] then
+            try branch_record(c, first, target, cond, "")
+        end if
+    end if
+end branch
+
+zero_branch: (c: context, n: usize, cond: []u8, target: []u8) -> none ! syntax.no_room =
+    first: usize = c.h.o.used[0]
+    generation: usize = c.state[pool_generation]
+    name: []u8 = try reg(c, n)
+    try emit(c, try join(c, "cmp ", name, ", #0"))
+    try branch(c, cond, target)
+    if c.p.thumb2 and n < 8 and generation == c.state[pool_generation] and (modules.same(cond, "eq") or modules.same(cond, "ne")) then
+        try branch_record(c, first, target, cond, name)
+    end if
+end zero_branch
+
+branch_index: (c: context, name: []u8) -> (index: usize) ! syntax.no_room =
+    limit: usize = lenof c.branch_labels
+    fail syntax.no_room when limit == 0
+    index = 0
+    mut i: usize = 0
+    while i < lenof name do
+        index = (index * 33 + usize(name[i])) % limit
+        inc i
+    end while
+    i = 0
+    while i < limit do
+        old: []u8 = spelling(c, c.branch_labels[index].name)
+        return when lenof old == 0 or modules.same(old, name)
+        index = (index + 1) % limit
+        inc i
+    end while
+    fail syntax.no_room
+end branch_index
+
+branch_bytes: (c: context, line: []u8) -> (bytes: usize) =
+    bytes = 0
+    return when lenof line == 0 or starts(line, "@~") or starts(line, "\t.loc ") or starts(line, "\t.cfi_") or starts(line, ".Llandin_debug_")
+    bytes = 4
+    return when c.p.thumb2
+    if line[0] <> 9 then
+        if line[lenof line - 1] == 58 then
+            bytes = 0
+        end if
+        return
+    end if
+    mut space: usize = 1
+    while space < lenof line and line[space] <> 32 do
+        inc space
+    end while
+    return when space == 1
+    word: []u8 = line[1..<space]
+    if word[0] <> 46 then
+        return when modules.same(word, "bl") or modules.same(word, "dmb") or modules.same(word, "dsb") or modules.same(word, "isb") or modules.same(word, "mrs") or modules.same(word, "msr")
+        mut i: usize = 0
+        while i < lenof word do
+            return when word[i] == 46
+            inc i
+        end while
+        bytes = 2
+    elsif modules.same(word, ".short") or modules.same(word, ".hword") or modules.same(word, ".2byte") then
+        bytes = 2
+    elsif modules.same(word, ".balign") or modules.same(word, ".space") or modules.same(word, ".zero") or modules.same(word, ".skip") then
+        bytes = 2000
+        return when space + 1 >= lenof line
+        mut i: usize = space + 1
+        mut value: usize = 0
+        while i < lenof line do
+            digit: u8 = line[i]
+            return when digit < 48 or digit > 57 or value >= 2000
+            value = value * 10 + usize(digit - 48)
+            inc i
+        end while
+        bytes = value
+        if modules.same(word, ".balign") then
+            bytes = 0
+            if value > 2 then
+                bytes = value - 2
+            end if
+        end if
+    end if
+end branch_bytes
+
+-- Sites and labels carry the prefix bound immediately before their lines.
+branch_measure: (c: context, start: usize, limit: usize) -> none ! syntax.no_room =
+    mut i: usize = 0
+    empty: branch_label = zeroed
+    while i < lenof c.branch_labels do
+        c.branch_labels[i] = empty
+        inc i
+    end while
+    i = 0
+    while i < c.state[branch_count] do
+        target: span = c.branches[i].target
+        key: usize = try branch_index(c, spelling(c, target))
+        mut entry: branch_label = empty
+        entry.name = target
+        c.branch_labels[key] = entry
+        mut site: branch_site = c.branches[i]
+        site.label = key
+        c.branches[i] = site
+        inc i
+    end while
+    i = 0
+    mut cursor: usize = start
+    mut prefix: usize = 0
+    mut pools: usize = 0
+    while cursor < limit do
+        mut last: usize = cursor
+        while last < limit and c.h.o.bytes[last] <> 10 do
+            inc last
+        end while
+        if i < c.state[branch_count] and c.branches[i].first == cursor then
+            mut site: branch_site = c.branches[i]
+            site.prefix = prefix
+            site.pools = pools
+            c.branches[i] = site
+            inc i
+        end if
+        line: []u8 = c.h.o.bytes[cursor..<last]
+        if cursor > start and lenof line > 1 and line[lenof line - 1] == 58 then
+            name_end: usize = lenof line - 1
+            name: []u8 = line[0..<name_end]
+            key: usize = try branch_index(c, name)
+            if c.branch_labels[key].name.limit > 0 and c.branch_labels[key].position == 0 then
+                mut entry: branch_label = c.branch_labels[key]
+                entry.position = cursor
+                entry.prefix = prefix
+                entry.pools = pools
+                c.branch_labels[key] = entry
+            end if
+        end if
+        if starts(line, "\t.ltorg") or starts(line, ".ltorg") then
+            inc pools
+        end if
+        prefix = prefix + branch_bytes(c, line)
+        cursor = last + 1
+    end while
+end branch_measure
+
+branch_crosses: (c: context, low: usize, high: usize) -> (yes: bool) =
+    mut first: usize = 0
+    mut limit: usize = c.state[barrier_count]
+    while first < limit do
+        mid: usize = first + (limit - first) / 2
+        if c.branch_barriers[mid] < low then
+            first = mid + 1
+        else
+            limit = mid
+        end if
+    end while
+    yes = first < c.state[barrier_count] and c.branch_barriers[first] <= high
+end branch_crosses
+
+-- Compaction only shortens a sequence. The write cursor never reaches a
+-- source byte that has yet to be read.
+branch_copy: (o: hosted.output, first: usize, limit: usize) -> none =
+    mut i: usize = first
+    while i < limit do
+        octet: u8 = o.bytes[i]
+        o.bytes[o.used[0]] = octet
+        inc o.used[0]
+        inc i
+    end while
+end branch_copy
+
+shorten: (c: context, start: usize) -> none ! syntax.no_room =
+    count: usize = c.state[branch_count]
+    return when count == 0
+    o: hosted.output = c.h.o
+    limit: usize = o.used[0]
+    try branch_measure(c, start, limit)
+    mut cursor: usize = start
+    o.used[0] = start
+    mut i: usize = 0
+    while i < count do
+        site: branch_site = c.branches[i]
+        target: branch_label = c.branch_labels[site.label]
+        if target.position > 0 and target.pools == site.pools then
+            mut low: usize = site.first
+            mut high: usize = target.position - 1
+            mut bound: usize = 0
+            if target.position > site.first then
+                bound = target.prefix - site.prefix
+            else
+                low = target.position - 1
+                high = site.first
+                bound = site.prefix - target.prefix
+            end if
+            if not branch_crosses(c, low, high) then
+                if site.register.limit - site.register.first > 0 then
+                    if target.position - 1 > site.first and bound + 4 <= 126 then
+                        branch_copy(o, cursor, site.first)
+                        mut op: []u8 = "\tcbnz "
+                        if modules.same(spelling(c, site.cond), "eq") then
+                            op = "\tcbz "
+                        end if
+                        try hosted.append(o, op)
+                        try hosted.append(o, spelling(c, site.register))
+                        try hosted.append(o, ", ")
+                        try hosted.append(o, spelling(c, site.target))
+                        try hosted.append(o, "\n")
+                        cursor = site.limit
+                    end if
+                elsif bound + 8 < 240 or (site.cond.limit - site.cond.first == 0 and bound + 8 < 2000) then
+                    branch_copy(o, cursor, site.first)
+                    try hosted.append(o, "\tb")
+                    try hosted.append(o, spelling(c, site.cond))
+                    try hosted.append(o, " ")
+                    try hosted.append(o, spelling(c, site.target))
+                    try hosted.append(o, "\n")
+                    cursor = site.limit
+                elsif bound + 8 < 2000 then
+                    mut head: usize = site.first
+                    while o.bytes[head] <> 10 do
+                        inc head
+                    end while
+                    mut tail: usize = site.limit - 2
+                    while o.bytes[tail] <> 10 do
+                        dec tail
+                    end while
+                    branch_copy(o, cursor, head + 1)
+                    try hosted.append(o, "\tb ")
+                    try hosted.append(o, spelling(c, site.target))
+                    try hosted.append(o, "\n")
+                    branch_copy(o, tail + 1, site.limit)
+                    cursor = site.limit
+                end if
+            end if
+        end if
+        inc i
+    end while
+    branch_copy(o, cursor, limit)
+end shorten

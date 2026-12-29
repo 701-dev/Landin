@@ -104,7 +104,7 @@ body_image: (c: context, p: datum) -> none ! syntax.no_room =
     r: lowering.item = c.t.items[p.id - 1]
     shape: checking.row = c.w.rows[r.shape]
     if p.absent then
-        if p.size <> 0 or c.w.target.riscv == 0 then
+        if p.size <> 0 or (c.w.target.riscv == 0 and not thumb_target(c)) then
             try amount(c.o, ".zero ", u128(p.size))
         end if
     elsif r.text_width <> 0 then
@@ -144,7 +144,7 @@ object: (c: context, p: datum) -> none ! syntax.no_room =
     label: []u8 = name(c, p.id)
     reserve: bool = p.kind >= reserved
     byte_aligned: bool = c.arm or c.w.target.riscv <> 0
-    if byte_aligned and reserve then
+    if byte_aligned and reserve and not thumb_target(c) then
         try section(c, written_data, p.id, false)
     else
         try section(c, p.kind, p.id, false)
@@ -158,7 +158,10 @@ object: (c: context, p: datum) -> none ! syntax.no_room =
         return
     end if
     if byte_aligned then
-        if reserve then
+        if reserve and thumb_target(c) then
+            try section(c, p.kind, p.id, false)
+        end if
+        if reserve and not thumb_target(c) then
             try section(c, p.kind, p.id, true)
         end if
         try amount(o, ".balign ", u128(p.align))
@@ -176,7 +179,11 @@ object: (c: context, p: datum) -> none ! syntax.no_room =
         try append(o, label)
         try append(o, ", ")
         if (byte_aligned or packed) and not p.absent then
-            try append(o, ".-")
+            if thumb_target(c) then
+                try append(o, ". - ")
+            else
+                try append(o, ".-")
+            end if
             try line(o, label)
         else
             try decimal(o, u128(p.size))
@@ -186,7 +193,7 @@ object: (c: context, p: datum) -> none ! syntax.no_room =
         --  The x86 COFF writer retains an empty size line here.
         try directive(o, "")
     end if
-    if reserve and byte_aligned then
+    if reserve and byte_aligned and not thumb_target(c) then
         try directive(o, ".popsection")
     end if
 end object

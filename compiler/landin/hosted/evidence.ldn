@@ -135,7 +135,13 @@ projected: (c: context, live: []usize, family: usize, which: usize, erased: bool
 end projected
 
 evidence_label: (c: context, id: usize) -> none ! syntax.no_room =
-    try local(c, "landin_evidence_")
+    if thumb_target(c) then
+        prefix: usize = try data_prefix(c)
+        try append(c.o, word(c, prefix))
+        try append(c.o, "landin_evidence_")
+    else
+        try local(c, "landin_evidence_")
+    end if
     try decimal(c.o, u128(id))
 end evidence_label
 
@@ -156,7 +162,7 @@ evidence: (c: context, live: []mut usize) -> none ! syntax.no_room | invalid =
     end while
     return when count == 0
     reach(c, live)
-    if c.arm then
+    if c.arm and not thumb_target(c) then
         if c.mach then
             try section(c, tables, 0, false)
         elsif c.coff then

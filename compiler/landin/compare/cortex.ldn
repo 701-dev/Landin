@@ -2,7 +2,10 @@ import compiler/landin/abi
 import compiler/landin/checking
 import compiler/landin/cortex
 import compiler/landin/frames
+import compiler/landin/hosted
 import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/thumb
 import compiler/landin/optimization
 import compiler/landin/placement
 import compiler/landin/syntax
@@ -176,8 +179,34 @@ cortex_plan: (c: cortex.context, id: usize, staging: usize, area: usize) -> none
     end if
 end cortex_plan
 
-show_cortex: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize) -> none ! syntax.no_room | bad_input =
+show_cortex: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize, units: []modules.unit, header: usize) -> none ! syntax.no_room | bad_input =
     defer lowering.inst_end(w, t)
+    mut serial: [2]usize = zeroed
+    mut bytes: [4194304]u8 = zeroed
+    mut scratch: [4194304]u8 = zeroed
+    mut counts: [2]usize = zeroed
+    mut symbols: [512]hosted.symbol = zeroed
+    mut holders: [8192]usize = zeroed
+    mut tried: [8192]usize = zeroed
+    temp: hosted.output = (bytes: scratch[0..<4194304], used: counts[1..<2])
+    names: hosted.namespace = (symbols: symbols[0..<512], holders: holders[0..<8192], tried: tried[0..<8192], scratch: temp)
+    result: hosted.output = (bytes: bytes[0..<4194304], used: counts[0..<1])
+    h := hosted.allocate(w, t, units, names, result) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail bad_input
+    end
+    mut work: [512]hosted.datum = zeroed
+    h.o.used[0] = 0
+    selecting: bool = header < 64166
+    if selecting then
+        levels: [5][]u8 = ["", "armv7-m", "armv7e-m", "armv7e-m", "armv8-m.main"]
+        mut fpu: []u8 = ""
+        if w.target.vfp then
+            fpu = "fpv5-d16"
+        end if
+        hosted.rank_atoms(h)
+        try thumb.preamble(h, levels[(64165 - header) / 3], fpu)
+    end if
     mut spans: [16384]optimization.interval = zeroed
     mut mentions: [131072]optimization.mention = zeroed
     mut loops: [32768]placement.loop_entry = zeroed
@@ -235,10 +264,24 @@ show_cortex: (w: checking.table, t: lowering.table, nodes: []mut optimization.no
                     number(i)
                     _ = putchar(10)
                     area: usize = try cortex_calls(c, parts)
-                    try cortex_plan(c, i, entry.staging, area)
+                    if selecting then
+                        try thumb.routine(h, c, i, serial, parts, entry.staging, area)
+                    else
+                        try cortex_plan(c, i, entry.staging, area)
+                    end if
                 end if
             end if
         end while
         inc phase
     end while
+    if selecting and ok then
+        try thumb.helpers(h, serial[1])
+        try thumb.data(h, work)
+        _ = putchar(10)
+        mut index: usize = 0
+        while index < h.o.used[0] do
+            _ = putchar(i32(bytes[index]))
+            inc index
+        end while
+    end if
 end show_cortex

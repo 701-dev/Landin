@@ -1,4 +1,4 @@
-"""Compare verified IR, calls and each Cortex-M register and frame plan."""
+"""Compare Cortex-M transport, frame plans, instructions and object files."""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -12,6 +12,7 @@ import placement_cases
 import rv_cases
 import target_abi_cases
 
+NAKED = 'public extern(naked) tick: () -> none = assembler.block("bx lr") end tick\n'
 IRQ = """public extern(interrupt) tick: () -> none = end tick
 """
 FLOAT = """public mix: (a: f32, b: f64, c: f32, d: u32, e: u64) -> (v: f64) =
@@ -65,7 +66,7 @@ def cases():
         "native-float": FLOAT, "record": AGGREGATE, "widen": WIDEN,
         "pair": allocation_cases.pressure("u64", "+%"),
         "float": allocation_cases.pressure("f64", "+"),
-        "indexed": INDEXED, "interrupt": IRQ, "prepared": rv_cases.PREPARE + IRQ,
+        "indexed": INDEXED, "naked": NAKED, "interrupt": IRQ, "prepared": rv_cases.PREPARE + IRQ,
         "alias": dict(aggregate_cases.probes())["indirect-overlap"],
         "assembly": 'public f: () -> none = assembler.block("nop") end f\n',
     }
@@ -78,6 +79,9 @@ def cases():
         for objective in range(3):
             for name, source in common.items():
                 yield cpu, objective, name, source
+            if objective:
+                for size in (4072, 4073, 2**32 - 64, 2**32 - 63):
+                    yield cpu, objective, f"frame-{size}", large(size)
             if core == "M7-vfp":
                 yield cpu, objective, "declared", DECLARED
             if core in ("M0", "M7-vfp"):
@@ -93,6 +97,9 @@ def cases():
 
 
 def split(trace):
+    trace, separator, _ = trace.partition(b"\n\n")
+    if separator:
+        trace += b"\n"
     expected = bytearray()
     effects = bytearray()
     for line in trace.splitlines(keepends=True):
@@ -144,7 +151,9 @@ def coverage(key, name, hard, rows):
             counts["placements"] += bool(row[1])
             counts["pairs"] += bool(row[2])
     counts["frames"] = len(final)
-    if counts["entries"] != counts["frames"]:
+    if name == "naked" and (counts["entries"] != 1 or final):
+        raise ValueError(f"{key}: a naked entry must have no frame")
+    if counts["entries"] != counts["frames"] + (name == "naked"):
         raise ValueError(f"{key}: missing frame")
     for row in final.values():
         counts["spills"] += row[11]
@@ -224,3 +233,5 @@ def compare(reference, programs, output, host, frame, run):
             if bool(counts[field]) != required:
                 raise ValueError(f"{core}: unexpected {field} coverage")
     print("Cortex-M native", sum(totals, Counter()), digest.hexdigest(), flush=True)
+    import thumb_cases
+    thumb_cases.compare(observer, programs, output, host, frame, run)

@@ -1,0 +1,439 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+math_extend: (c: context, kind: usize, n: usize) -> none ! syntax.no_room =
+    if kind == 11 or kind == 12 then
+        name: []u8 = try reg(c, n)
+        mut op: []u8 = "sxtb"
+        if kind == 12 then
+            op = "sxth"
+        end if
+        try binary(c, op, name, name)
+    end if
+end math_extend
+
+math_fit: (c: context, width: usize, sign: bool) -> none ! syntax.no_room =
+    if width < 32 then
+        amount: []u8 = try hash_num(c, 32 - width)
+        mut right: []u8 = "lsrs"
+        if sign then
+            right = "asrs"
+        end if
+        try emit(c, "mov r4, r0")
+        try three(c, "lsls", "r4", "r4", amount)
+        try three(c, right, "r4", "r4", amount)
+        try emit(c, "cmp r0, r4")
+        try branch(c, "ne", try trap_label(c))
+    end if
+end math_fit
+
+math_unary: (c: context, id: usize, v: lowering.instruction, width: usize) -> none ! syntax.no_room =
+    try load(c, operand(c, id, 1), 0)
+    try math_extend(c, v.kind, 0)
+    if v.op == 35 then
+        try emit(c, "movs r4, #1")
+        try emit(c, "eors r0, r4")
+    elsif v.op == 34 then
+        try emit(c, "mvns r0, r0")
+        if width == 64 then
+            try emit(c, "mvns r1, r1")
+        end if
+    else
+        if width == 64 then
+            try emit(c, "movs r4, #0")
+            try emit(c, "movs r5, #0")
+            try emit(c, "subs r0, r4, r0")
+            try emit(c, "sbcs r5, r1")
+            try emit(c, "mov r1, r5")
+        else
+            try emit(c, "rsbs r0, r0, #0")
+        end if
+        if v.loose == 0 then
+            sign: bool = signed(v.kind)
+            mut overflow: []u8 = "cc"
+            if sign then
+                overflow = "vs"
+            end if
+            try branch(c, overflow, try trap_label(c))
+            try math_fit(c, width, sign)
+        end if
+    end if
+    try store(c, id, 0)
+end math_unary
+
+math_const: (c: context, id: usize) -> (yes: bool) =
+    yes = c.plan.t.values[c.plan.r.value_base + id - 1].op == lowering.number and c.p.values[id - 1].omitted
+end math_const
+
+math_multiply: (c: context, id: usize, v: lowering.instruction, width: usize) -> none ! syntax.no_room =
+    a: usize = operand(c, id, 1)
+    b: usize = operand(c, id, 2)
+    sign: bool = signed(v.kind)
+    wide: bool = width == 64
+    checked: bool = v.op == 38 and v.loose == 0
+    mut factor: usize = b
+    if not math_const(c, b) then
+        factor = a
+    end if
+    fail syntax.no_room when wide and checked and (sign or not math_const(c, factor))
+    done: []u8 = try fresh(c)
+    try load(c, a, 0)
+    try load(c, b, 2)
+    try math_extend(c, v.kind, 0)
+    try math_extend(c, v.kind, 2)
+    if v.op == 41 and not wide then
+        try emit(c, "muls r0, r2, r0")
+    elsif not wide and c.p.thumb2 then
+        if sign then
+            try emit(c, "smull r0, r1, r0, r2")
+        else
+            try emit(c, "umull r0, r1, r0, r2")
+        end if
+    else
+        if not wide then
+            if sign then
+                try emit(c, "asrs r1, r0, #31")
+                try emit(c, "asrs r3, r2, #31")
+            else
+                try emit(c, "movs r1, #0")
+                try emit(c, "movs r3, #0")
+            end if
+        elsif checked then
+            value: u128 = bits(c, inst(c, factor))
+            if value > 1 then
+                largest: u128 = 18446744073709551615 / value
+                mut low: []u8 = "r0"
+                mut high_word: []u8 = "r1"
+                if factor == a then
+                    low = "r2"
+                    high_word = "r3"
+                end if
+                multiply: []u8 = try cat(c, done, "_multiply")
+                try immediate(c, 4, usize(largest / 4294967296))
+                try binary(c, "cmp", high_word, "r4")
+                try branch(c, "hi", try trap_label(c))
+                try branch(c, "cc", multiply)
+                try immediate(c, 4, usize(largest % 4294967296))
+                try binary(c, "cmp", low, "r4")
+                try branch(c, "hi", try trap_label(c))
+                try put(c, try cat(c, multiply, ":"))
+            end if
+        end if
+        if c.p.thumb2 then
+            try emit(c, "mul r3, r0, r3")
+            try emit(c, "mla r3, r1, r2, r3")
+            try emit(c, "umull r0, r1, r0, r2")
+            try emit(c, "add r1, r1, r3")
+        else
+            try emit(c, "bl __aeabi_lmul")
+        end if
+    end if
+    if checked and not wide then
+        if sign then
+            try emit(c, "asrs r4, r0, #31")
+        else
+            try emit(c, "movs r4, #0")
+        end if
+        try emit(c, "cmp r1, r4")
+        try branch(c, "ne", try trap_label(c))
+        try math_fit(c, width, sign)
+    end if
+    try put(c, try cat(c, done, ":"))
+    try store(c, id, 0)
+end math_multiply
+
+math_divide_power: (c: context, power: usize, remainder: bool, wide: bool) -> none ! syntax.no_room =
+    if not remainder then
+        try math_shift_immediate(c, power, false, "lsrs", wide)
+    elsif power < 32 then
+        shift: []u8 = try hash_num(c, 32 - power)
+        try three(c, "lsls", "r0", "r0", shift)
+        try three(c, "lsrs", "r0", "r0", shift)
+        if wide then
+            try emit(c, "movs r1, #0")
+        end if
+    elsif power == 32 then
+        try emit(c, "movs r1, #0")
+    else
+        shift: []u8 = try hash_num(c, 64 - power)
+        try three(c, "lsls", "r1", "r1", shift)
+        try three(c, "lsrs", "r1", "r1", shift)
+    end if
+end math_divide_power
+
+math_divide: (c: context, id: usize, v: lowering.instruction, width: usize) -> none ! syntax.no_room =
+    a: usize = operand(c, id, 1)
+    b: usize = operand(c, id, 2)
+    sign: bool = signed(v.kind)
+    wide: bool = width == 64
+    remainder: bool = v.op == 40
+    done: []u8 = try fresh(c)
+    divide: []u8 = try cat(c, done, "_divide")
+    known: bool = math_const(c, b)
+    mut divisor: u128 = 0
+    if known then
+        divisor = bits(c, inst(c, b))
+    end if
+    rhs: lowering.instruction = inst(c, b)
+    try load(c, a, 0)
+    try math_extend(c, v.kind, 0)
+    if not sign and rhs.op == lowering.number and rhs.extra == 0 and rhs.payload > 1 then
+        mut power: usize = 1
+        while power < width and (u128(1) << u128(power)) < rhs.payload do
+            inc power
+        end while
+        if power < width and (u128(1) << u128(power)) == rhs.payload then
+            try math_divide_power(c, power, remainder, wide)
+            try store(c, id, 0)
+            return
+        end if
+    end if
+    try load(c, b, 2)
+    try math_extend(c, v.kind, 2)
+    if not known or divisor == 0 then
+        try emit(c, "mov r4, r2")
+        if wide then
+            try emit(c, "orrs r4, r3")
+        end if
+        try emit(c, "cmp r4, #0")
+        try branch(c, "eq", try trap_label(c))
+    end if
+    extent: u128 = u128(1) << u128(width)
+    if sign and (not known or divisor == extent - 1) then
+        try immediate(c, 4, 4294967295)
+        try emit(c, "cmp r2, r4")
+        try branch(c, "ne", divide)
+        if wide then
+            try emit(c, "cmp r3, r4")
+            try branch(c, "ne", divide)
+            try immediate(c, 4, 2147483648)
+            try emit(c, "cmp r1, r4")
+            try branch(c, "ne", divide)
+            try emit(c, "cmp r0, #0")
+        else
+            try immediate(c, 4, 4294967296 - usize(extent / 2))
+            try emit(c, "cmp r0, r4")
+        end if
+        if remainder then
+            try branch(c, "ne", divide)
+            try emit(c, "movs r0, #0")
+            try emit(c, "movs r1, #0")
+            try jump(c, done)
+        else
+            try branch(c, "eq", try trap_label(c))
+        end if
+    end if
+    try put(c, try cat(c, divide, ":"))
+    if wide then
+        if sign then
+            try emit(c, "bl __aeabi_ldivmod")
+        else
+            try emit(c, "bl __aeabi_uldivmod")
+        end if
+        if remainder then
+            try emit(c, "mov r0, r2")
+            try emit(c, "mov r1, r3")
+        end if
+    elsif c.p.thumb2 then
+        if sign then
+            try emit(c, "sdiv r1, r0, r2")
+        else
+            try emit(c, "udiv r1, r0, r2")
+        end if
+        if remainder then
+            try emit(c, "mls r0, r1, r2, r0")
+        else
+            try emit(c, "mov r0, r1")
+        end if
+    else
+        try emit(c, "mov r1, r2")
+        if sign then
+            try emit(c, "bl __aeabi_idivmod")
+        else
+            try emit(c, "bl __aeabi_uidivmod")
+        end if
+        if remainder then
+            try emit(c, "mov r0, r1")
+        end if
+    end if
+    try put(c, try cat(c, done, ":"))
+    try store(c, id, 0)
+end math_divide
+
+-- The amount in r2 is already bounded to 0 through 63.
+math_shift_pair: (c: context, left: bool, right: []u8) -> none ! syntax.no_room =
+    small_count: []u8 = try fresh(c)
+    done: []u8 = try fresh(c)
+    try emit(c, "cmp r2, #32")
+    try unary(c, "bcc", small_count)
+    try emit(c, "subs r2, #32")
+    if left then
+        try emit(c, "mov r1, r0")
+        try emit(c, "movs r0, #0")
+        try emit(c, "lsls r1, r2")
+    else
+        try emit(c, "mov r0, r1")
+        if signed_shift(right) then
+            try emit(c, "asrs r1, r1, #31")
+        else
+            try emit(c, "movs r1, #0")
+        end if
+        try binary(c, right, "r0", "r2")
+    end if
+    try unary(c, "b", done)
+    try put(c, try cat(c, small_count, ":"))
+    if left then
+        try emit(c, "mov r3, r0")
+        try emit(c, "lsls r0, r2")
+        try emit(c, "lsls r1, r2")
+        try emit(c, "rsbs r2, r2, #0")
+        try emit(c, "adds r2, #32")
+        try emit(c, "lsrs r3, r2")
+        try emit(c, "orrs r1, r3")
+    else
+        try emit(c, "mov r3, r1")
+        try binary(c, right, "r1", "r2")
+        try emit(c, "lsrs r0, r2")
+        try emit(c, "rsbs r2, r2, #0")
+        try emit(c, "adds r2, #32")
+        try emit(c, "lsls r3, r2")
+        try emit(c, "orrs r0, r3")
+    end if
+    try put(c, try cat(c, done, ":"))
+end math_shift_pair
+
+signed_shift: (right: []u8) -> (yes: bool) =
+    yes = starts(right, "asrs")
+end signed_shift
+
+math_shift_immediate: (c: context, count: usize, left: bool, right: []u8, wide: bool) -> none ! syntax.no_room =
+    return when count == 0
+    mut op: []u8 = right
+    if left then
+        op = "lsls"
+    end if
+    if not wide then
+        try three(c, op, "r0", "r0", try hash_num(c, count))
+    elsif count < 32 then
+        amount: []u8 = try hash_num(c, count)
+        cross: []u8 = try hash_num(c, 32 - count)
+        if left then
+            try three(c, "lsrs", "r3", "r0", cross)
+            try three(c, "lsls", "r1", "r1", amount)
+            try emit(c, "orrs r1, r3")
+            try three(c, "lsls", "r0", "r0", amount)
+        else
+            try three(c, "lsls", "r3", "r1", cross)
+            try three(c, "lsrs", "r0", "r0", amount)
+            try emit(c, "orrs r0, r3")
+            try three(c, right, "r1", "r1", amount)
+        end if
+    elsif left then
+        if count == 32 then
+            try emit(c, "mov r1, r0")
+        else
+            try three(c, "lsls", "r1", "r0", try hash_num(c, count - 32))
+        end if
+        try emit(c, "movs r0, #0")
+    else
+        if count == 32 then
+            try emit(c, "mov r0, r1")
+        else
+            try three(c, right, "r0", "r1", try hash_num(c, count - 32))
+        end if
+        if signed_shift(right) then
+            try emit(c, "asrs r1, r1, #31")
+        else
+            try emit(c, "movs r1, #0")
+        end if
+    end if
+end math_shift_immediate
+
+math_shift: (c: context, id: usize, v: lowering.instruction, width: usize) -> none ! syntax.no_room =
+    a: usize = operand(c, id, 1)
+    b: usize = operand(c, id, 2)
+    amount: lowering.instruction = inst(c, b)
+    amount_width: usize = frames.target_size(c.plan, amount.kind) * 8
+    fail syntax.no_room when amount_width == 0 or amount_width > 64
+    left: bool = v.op == 46
+    wide: bool = width == 64
+    mut right: []u8 = "lsrs"
+    if signed(v.kind) then
+        right = "asrs"
+    end if
+    mut op: []u8 = right
+    if left then
+        op = "lsls"
+    end if
+    shift: []u8 = try fresh(c)
+    done: []u8 = try fresh(c)
+    if not wide and math_const(c, b) and amount.extra == 0 and amount.payload < u128(width) then
+        x: usize = try compare_operand(c, a, 0)
+        dest: usize = c.plan.values[id - 1].reg
+        if amount.payload == 0 then
+            try move(c, dest, x, 4)
+        else
+            try three(c, op, try reg(c, dest), try reg(c, x), try hash_num(c, usize(amount.payload)))
+        end if
+        try store(c, id, dest)
+        return
+    end if
+    try load(c, a, 0)
+    try math_extend(c, v.kind, 0)
+    if math_const(c, b) and amount.extra == 0 and amount.payload < u128(width) then
+        try math_shift_immediate(c, usize(amount.payload), left, right, wide)
+        try store(c, id, 0)
+        return
+    end if
+    try load(c, b, 2)
+    try math_extend(c, amount.kind, 2)
+    if v.within_width and not wide then
+        try binary(c, op, "r0", "r2")
+    else
+        zero: []u8 = try cat(c, done, "_zero")
+        if signed(amount.kind) then
+            if amount_width == 64 then
+                try emit(c, "cmp r3, #0")
+            else
+                try emit(c, "cmp r2, #0")
+            end if
+            try branch(c, "lt", try trap_label(c))
+        end if
+        if amount_width == 64 then
+            try emit(c, "cmp r3, #0")
+            try branch(c, "ne", zero)
+        end if
+        try binary(c, "cmp", "r2", try hash_num(c, width))
+        try branch(c, "cc", shift)
+        try put(c, try cat(c, zero, ":"))
+        try emit(c, "movs r0, #0")
+        try emit(c, "movs r1, #0")
+        try jump(c, done)
+        try put(c, try cat(c, shift, ":"))
+        if wide then
+            try math_shift_pair(c, left, right)
+        else
+            try binary(c, op, "r0", "r2")
+        end if
+        try put(c, try cat(c, done, ":"))
+    end if
+    try store(c, id, 0)
+end math_shift
+
+math: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    width: usize = frames.target_size(c.plan, v.kind) * 8
+    fail syntax.no_room when width == 0 or width > 64
+    fail syntax.no_room when (v.kind < 6 or v.kind > 17) and not (v.op == 35 and v.kind == 20)
+    if v.op >= 33 and v.op <= 35 then
+        try math_unary(c, id, v, width)
+    elsif v.op == 38 or v.op == 41 then
+        try math_multiply(c, id, v, width)
+    elsif v.op == 39 or v.op == 40 then
+        try math_divide(c, id, v, width)
+    elsif v.op == 46 or v.op == 47 then
+        try math_shift(c, id, v, width)
+    else
+        fail syntax.no_room
+    end if
+end math

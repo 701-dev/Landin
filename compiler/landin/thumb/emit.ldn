@@ -1,0 +1,295 @@
+import compiler/landin/abi
+import compiler/landin/cortex
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+low_list: (c: context) -> (s: []u8 from c) ! syntax.no_room =
+    s = "{"
+    mut i: usize = 4
+    while i <= 7 do
+        if (c.layout.low & bit(i)) <> 0 then
+            if lenof s > 1 then
+                s = try cat(c, s, ", ")
+            end if
+            s = try cat(c, s, try reg(c, i))
+        end if
+        inc i
+    end while
+    s = try cat(c, s, "}")
+end low_list
+
+save_bank: (c: context, write: bool) -> none ! syntax.no_room =
+    first: usize = c.layout.doubles.low
+    last: usize = c.layout.doubles.high
+    return when last == 0
+    if c.layout.leaf then
+        mut i: usize = first
+        while i <= last do
+            at_sp: usize = c.layout.staged + c.layout.high + (i - first) * 8
+            try vfp_home(c, write, c.layout.homes - at_sp, try reg(c, 16 + i))
+            inc i
+        end while
+    else
+        try frame_address_through(c, c.layout.homes - c.layout.staged - c.layout.high, 6)
+        mut bank: []u8 = try reg(c, first + 16)
+        if last <> first then
+            bank = try join(c, bank, "-", try reg(c, last + 16))
+        end if
+        mut op: []u8 = "vldmia"
+        if write then
+            op = "vstmia"
+        end if
+        try binary(c, op, "r6", try join(c, "{", bank, "}"))
+    end if
+end save_bank
+
+save_high: (c: context, write: bool) -> none ! syntax.no_room =
+    return when c.layout.high == 0
+    mut address_text: []u8 = "[r6]"
+    if c.layout.leaf then
+        address_text = try join(c, "[sp, #", try num(c, c.layout.staged), "]")
+    else
+        try frame_address_through(c, c.layout.homes - c.layout.staged, 6)
+    end if
+    mut op: []u8 = "ldrd"
+    if write then
+        op = "strd"
+    end if
+    try three(c, op, "r8", "r10", address_text)
+end save_high
+
+enter: (c: context, probe: bool) -> none ! syntax.no_room =
+    if not probe then
+        if c.layout.leaf then
+            if c.layout.low <> 0 then
+                try unary(c, "push", try low_list(c))
+            end if
+        else
+            try emit(c, "push {r4, r5, r6, r7}")
+            try emit(c, "mov r4, r11")
+            try emit(c, "mov r5, lr")
+            try emit(c, "push {r4, r5}")
+            try emit(c, "mov r11, sp")
+        end if
+    end if
+    try reserve(c, c.layout.homes)
+    if not probe then
+        try save_bank(c, true)
+        try save_high(c, true)
+    end if
+    try parameters(c, try plan_for(c, 0))
+end enter
+
+epilogue: (c: context) -> none ! syntax.no_room =
+    c.state[record_at] = lenof c.p.writes
+    try save_high(c, false)
+    try save_bank(c, false)
+    if c.layout.leaf then
+        if c.layout.homes > 508 then
+            try immediate(c, 2, c.layout.homes)
+            try emit(c, "add sp, r2")
+        elsif c.layout.homes > 0 then
+            try binary(c, "add", "sp", try hash_num(c, c.layout.homes))
+        end if
+        if c.layout.low <> 0 then
+            try unary(c, "pop", try low_list(c))
+        end if
+    else
+        try emit(c, "mov r6, r11")
+        try emit(c, "mov sp, r6")
+        try emit(c, "ldr r7, [r6, #4]")
+        try emit(c, "ldr r6, [r6]")
+        try emit(c, "mov lr, r7")
+        try emit(c, "mov r11, r6")
+        try emit(c, "add sp, #8")
+        try emit(c, "pop {r4, r5, r6, r7}")
+    end if
+    try emit(c, "bx lr")
+end epilogue
+
+--  Remove only direct spill stores whose home no load read. Keep all
+--  address calculations and the effects they had on allocation.
+compact: (c: context, start: usize) -> none =
+    o: hosted.output = c.h.o
+    last: usize = o.used[0]
+    o.used[0] = start
+    mut pos: usize = start
+    mut skip: bool = false
+    mut previous: []u8 = ""
+    while pos < last do
+        mut stop: usize = pos
+        while stop < last and o.bytes[stop] <> 10 do
+            inc stop
+        end while
+        line: []u8 = o.bytes[pos..<stop]
+        if c.state[recording] <> 0 and starts(line, "@~<") then
+            mut key: usize = 0
+            mut i: usize = 3
+            while i < lenof line do
+                key = key * 10 + usize(line[i]) - 48
+                inc i
+            end while
+            skip = c.read[key - 1] == 0
+        elsif c.state[recording] <> 0 and starts(line, "@~>") then
+            skip = false
+        elsif not skip then
+            mut drop: bool = false
+            if starts(line, "\tmov r") and starts(previous, "\tmov r") then
+                drop = modules.same(previous, line)
+                if lenof line == 11 and lenof previous == 11 then
+                    drop = drop or (previous[6] == line[10] and previous[10] == line[6])
+                end if
+            end if
+            if not drop then
+                first: usize = o.used[0]
+                branch_copy(o, pos, stop + 1)
+                tail: usize = o.used[0] - 1
+                previous = o.bytes[first..<tail]
+            end if
+        end if
+        pos = stop + 1
+    end while
+end compact
+
+body: (c: context, probe: bool, record: bool) -> none ! syntax.no_room =
+    start: usize = c.h.o.used[0]
+    c.h.names.scratch.used[0] = 0
+    mut i: usize = 0
+    while i < lenof c.state do
+        c.state[i] = 0
+        inc i
+    end while
+    if probe or c.layout.leaf then
+        c.state[leaf_frame] = 1
+    end if
+    if probe then
+        c.state[probing] = 1
+    end if
+    c.state[leaf_homes] = c.layout.homes
+    c.state[record_at] = lenof c.p.writes
+    if record then
+        c.state[recording] = 1
+    end if
+    i = 0
+    while i < lenof c.p.writes do
+        c.p.writes[i] = 0
+        if i > 0 then
+            c.read[i - 1] = 0
+            op: lowering.instruction = inst(c, i)
+            if op.op == 78 or op.op == 79 then
+                inc c.state[return_count]
+            end if
+        end if
+        inc i
+    end while
+    name: []u8 = sym(c, c.item)
+    try emit(c, try join(c, ".section .text.landin_", try num(c, c.item), ",\"ax\",%progbits"))
+    if c.h.names.symbols[c.item - 1].visible or c.p.machine <> 0 then
+        try unary(c, ".globl", name)
+    end if
+    try emit(c, ".balign 2")
+    try binary(c, ".type", name, "%function")
+    try emit(c, ".thumb_func")
+    try put(c, try cat(c, name, ":"))
+    i = 0
+    if c.p.machine == 2 then
+        while i < c.plan.r.values do
+            inc i
+            v: lowering.instruction = inst(c, i)
+            if v.op == 68 then
+                try put(c, hosted.word(c.h, usize(v.payload)))
+            end if
+        end while
+        try emit(c, "udf #1")
+        try emit(c, ".ltorg")
+    else
+        c.state[pool_active] = 1
+        try enter(c, probe)
+        mut block: usize = 0
+        while i < c.plan.r.values do
+            id: usize = c.p.s.sequence[i]
+            v: lowering.instruction = inst(c, id)
+            if v.inside <> block then
+                block = v.inside
+                try put(c, try cat(c, try label(c, block), ":"))
+                c.state[sp_depth] = 0
+                c.state[sp_known] = 1 - c.state[leaf_frame]
+            end if
+            inc i
+            c.state[record_at] = i
+            if id <> c.state[fused_branch] then
+                try instruction(c, id, v)
+            end if
+        end while
+        c.state[record_at] = lenof c.p.writes
+        c.state[sp_known] = 0
+        if c.state[has_trap] <> 0 then
+            try put(c, try cat(c, try trap_label(c), ":"))
+            try emit(c, "udf #1")
+        end if
+        if c.state[return_count] > 1 and not probe then
+            try put(c, try cat(c, try label(c, 1), "_return:"))
+            try epilogue(c)
+        end if
+        try flush(c, false)
+        c.state[pool_active] = 0
+    end if
+    try binary(c, ".size", name, try cat(c, ". - ", name))
+    if not probe then
+        try shorten(c, start)
+        compact(c, start)
+    end if
+end body
+
+--  Probe for leaf eligibility and the low register save set. Rewind
+--  the stream and serial together before the definitive emission.
+attempt: (base: context, count: usize, staging: usize, area: usize, record: bool) -> none ! syntax.no_room =
+    mut c: context = base
+    c.frame = try frames.layout(c.plan, count, 0, cortex.maximum)
+    c.layout = cortex.finish(c.p, c.frame, staging, area, true, 240)
+    first: usize = c.h.o.used[0]
+    serial: usize = c.serial[0]
+    try body(c, true, record)
+    c.layout = cortex.finish(c.p, c.frame, staging, area, c.state[calls] == 0, u64(c.state[used_low]))
+    c.h.o.used[0] = first
+    c.serial[0] = serial
+    try body(c, false, record)
+end attempt
+
+public routine: (h: hosted.context, p: cortex.context, id: usize, serial: []mut usize, parts: []mut abi.target_part, staging: usize, area: usize) -> none ! syntax.no_room =
+    mut state: [24]usize = zeroed
+    mut literals: [32]literal = zeroed
+    mut carries: [16]usize = zeroed
+    mut read: [73728]usize = zeroed
+    mut sites: [16384]branch_site = zeroed
+    mut labels: [32768]branch_label = zeroed
+    mut barriers: [16384]usize = zeroed
+    empty: frames.frame = zeroed
+    initial: cortex.frame = zeroed
+    c: context = (h: h, p: p, item: id, plan: p.plan, serial: serial, frame: empty, state: state[0..<24], literals: literals[0..<32], carries: carries[0..<16], read: read[0..<73728], branches: sites[0..<16384], branch_labels: labels[0..<32768], branch_barriers: barriers[0..<16384], parts: parts, layout: initial)
+    first: usize = h.o.used[0]
+    saved: usize = serial[0]
+    record: bool = not p.plan.reference and not p.info.has_assembly and p.machine <> 2
+    mut count: usize = try cortex.make(p, record, false)
+    try attempt(c, count, staging, area, record)
+    return when not record
+    mut round: usize = 0
+    while round < 3 do
+        count = try cortex.make(p, true, true)
+        break when not cortex.held(p)
+        h.o.used[0] = first
+        serial[0] = saved
+        try attempt(c, count, staging, area, true)
+        return when cortex.holds(p)
+        inc round
+    end while
+    if round <> 0 then
+        h.o.used[0] = first
+        serial[0] = saved
+        count = try cortex.make(p, false, false)
+        try attempt(c, count, staging, area, false)
+    end if
+end routine

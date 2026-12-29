@@ -1,0 +1,642 @@
+import compiler/landin/abi
+import compiler/landin/cortex
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  Keep spans into the routine scratch buffer. Its cursor rewinds
+--  only when the corresponding literal and branch tables are reset.
+span: type = struct
+    first: usize
+    limit: usize
+end span
+
+literal: type = struct
+    name: span
+    label: span
+end literal
+
+context: type = struct
+    h: hosted.context
+    plan: frames.context
+    p: cortex.context
+    item: usize
+    serial: []mut usize
+    frame: frames.frame
+    state: []mut usize
+    literals: []mut literal
+    carries: []mut usize
+    branches: []mut branch_site
+    branch_labels: []mut branch_label
+    branch_barriers: []mut usize
+    read: []mut usize
+    parts: []mut abi.target_part
+    layout: cortex.frame
+end context
+
+pool_active: usize = 0
+pool_count: usize = 1
+pool_distance: usize = 2
+pool_generation: usize = 3
+sp_known: usize = 4
+sp_depth: usize = 5
+deepest_below: usize = 6
+leaf_frame: usize = 7
+leaf_homes: usize = 8
+helpers_called: usize = 9
+record_at: usize = 10
+intended: usize = 11
+used_low: usize = 12
+calls: usize = 13
+emission_line: usize = 14
+recording: usize = 15
+has_trap: usize = 18
+return_count: usize = 19
+probing: usize = 20
+fused_branch: usize = 21
+address_line: usize = 22
+address_offset: usize = 23
+
+remember: (c: context, text: []u8) -> (s: span) ! syntax.no_room =
+    o: hosted.output = c.h.names.scratch
+    first: usize = o.used[0]
+    try hosted.append(o, text)
+    s = (first: first, limit: o.used[0])
+end remember
+
+spelling: (c: context, s: span) -> (text: []u8 from c) =
+    text = c.h.names.scratch.bytes[s.first..<s.limit]
+end spelling
+
+inst: (c: context, id: usize) -> (v: lowering.instruction) =
+    v = c.h.t.values[c.plan.r.value_base + id - 1]
+end inst
+
+slot: (c: context, id: usize) -> (s: lowering.slot) =
+    s = c.h.t.slots[c.plan.r.slot_base + id - 1]
+end slot
+
+operand: (c: context, id: usize, n: usize) -> (v: usize) =
+    op: lowering.instruction = inst(c, id)
+    v = c.h.t.operands[op.start + n - 1]
+end operand
+
+sym: (c: context, id: usize) -> (s: []u8 from c) =
+    s = hosted.name(c.h, id)
+end sym
+
+join: (c: context, a: []u8, b: []u8, d: []u8) -> (s: []u8 from c) ! syntax.no_room =
+    o: hosted.output = c.h.names.scratch
+    first: usize = o.used[0]
+    try hosted.append(o, a)
+    try hosted.append(o, b)
+    try hosted.append(o, d)
+    last: usize = o.used[0]
+    s = o.bytes[first..<last]
+end join
+
+cat: (c: context, a: []u8, b: []u8) -> (s: []u8 from c) ! syntax.no_room =
+    s = try join(c, a, b, "")
+end cat
+
+num: (c: context, n: usize) -> (s: []u8 from c) ! syntax.no_room =
+    o: hosted.output = c.h.names.scratch
+    first: usize = o.used[0]
+    try hosted.decimal(o, u128(n))
+    last: usize = o.used[0]
+    s = o.bytes[first..<last]
+end num
+
+local: (c: context) -> (s: []u8 from c) ! syntax.no_room =
+    s = try cat(c, hosted.word(c.h, c.h.prefix), try num(c, c.item))
+end local
+
+label: (c: context, block: usize) -> (s: []u8 from c) ! syntax.no_room =
+    s = try join(c, try local(c), "_", try num(c, block))
+end label
+
+reg: (c: context, n: usize) -> (s: []u8 from c) ! syntax.no_room =
+    if n == 13 then
+        s = "sp"
+    elsif n == 14 then
+        s = "lr"
+    elsif n == 15 then
+        s = "pc"
+    elsif n < 16 then
+        s = try cat(c, "r", try num(c, n))
+    else
+        s = try cat(c, "d", try num(c, n - 16))
+    end if
+end reg
+
+fresh: (c: context) -> (s: []u8 from c) ! syntax.no_room =
+    inc c.serial[0]
+    s = try join(c, hosted.word(c.h, c.h.prefix), "cm_step_", try num(c, c.serial[0]))
+end fresh
+
+starts: (s: []u8, prefix: []u8) -> (yes: bool) =
+    n: usize = lenof prefix
+    yes = lenof s >= n and modules.same(s[0..<n], prefix)
+end starts
+
+find: (s: []u8, token: u8) -> (i: usize) =
+    i = 0
+    while i < lenof s and s[i] <> token do
+        inc i
+    end while
+end find
+
+space: (b: u8) -> (yes: bool) =
+    yes = b == 32 or (b >= 9 and b <= 13)
+end space
+
+trim: (s: []u8) -> (t: []u8 from s) =
+    mut first: usize = 0
+    mut last: usize = lenof s
+    while first < last and space(s[first]) do
+        inc first
+    end while
+    while last > first and space(s[last - 1]) do
+        dec last
+    end while
+    t = s[first..<last]
+end trim
+
+bit: (n: usize) -> (v: u64) =
+    v = u64(1) << u64(n)
+end bit
+
+reg_bit: (name: []u8) -> (v: u64) =
+    t: []u8 = trim(name)
+    aliases: [7][]u8 = ["sb", "sl", "fp", "ip", "sp", "lr", "pc"]
+    mut i: usize = 0
+    v = 0
+    while i < 7 do
+        if modules.same(t, aliases[i]) then
+            v = bit(i + 9)
+            return
+        end if
+        inc i
+    end while
+    return when lenof t < 2 or lenof t > 3
+    mut n: usize = 0
+    i = 1
+    while i < lenof t do
+        return when t[i] < 48 or t[i] > 57
+        n = n * 10 + usize(t[i] - 48)
+        inc i
+    end while
+    if t[0] == 114 and n < 16 then
+        v = bit(n)
+    elsif t[0] == 100 and n < 16 then
+        v = bit(16 + n)
+    elsif t[0] == 115 and n < 32 then
+        v = bit(16 + n / 2)
+    end if
+end reg_bit
+
+list_bits: (s: []u8) -> (v: u64) =
+    open: usize = find(s, 123)
+    close: usize = find(s, 125)
+    v = 65535
+    return when open >= close
+    v = 0
+    mut first: usize = open + 1
+    mut i: usize = first
+    while i <= close do
+        if i == close or s[i] == 44 then
+            part: []u8 = s[first..<i]
+            dash: usize = find(part, 45)
+            low: u64 = reg_bit(part[0..<dash])
+            if dash == lenof part then
+                v = v | low
+            else
+                start: usize = dash + 1
+                last: usize = lenof part
+                high: u64 = reg_bit(part[start..<last])
+                if low <> 0 and high >= low then
+                    v = v | ((high - low) | high)
+                end if
+            end if
+            first = i + 1
+        end if
+        inc i
+    end while
+end list_bits
+
+branch_op: (op: []u8) -> (yes: bool) =
+    branches: [21][]u8 = ["b", "bx", "cbz", "cbnz", "ble", "bal", "beq", "bne", "bcs", "bcc", "bhs", "blo", "bmi", "bpl", "bvs", "bvc", "bhi", "bls", "bge", "blt", "bgt"]
+    yes = true
+    mut i: usize = 0
+    while i < lenof branches do
+        return when modules.same(op, branches[i])
+        inc i
+    end while
+    yes = false
+end branch_op
+
+trap: (target: []u8) -> (yes: bool) =
+    n: usize = lenof target
+    yes = true
+    if n > 5 then
+        suffix: usize = n - 5
+        return when modules.same(target[suffix..<n], "_trap")
+    end if
+    if n > 12 then
+        suffix: usize = n - 12
+        return when modules.same(target[suffix..<n], "_stack_limit")
+    end if
+    yes = false
+end trap
+
+written: (line: []u8) -> (v: u64) =
+    v = 0
+    return when lenof line < 2 or line[0] <> 9 or line[1] == 46
+    line_end: usize = lenof line
+    text: []u8 = line[1..<line_end]
+    mut stop: usize = 0
+    while stop < lenof text and not space(text[stop]) do
+        inc stop
+    end while
+    mut end_op: usize = stop
+    if stop > 2 and text[stop - 2] == 46 and (text[stop - 1] == 119 or text[stop - 1] == 110) then
+        end_op = stop - 2
+    end if
+    op: []u8 = text[0..<end_op]
+    text_end: usize = lenof text
+    rest: []u8 = trim(text[stop..<text_end])
+    first: usize = find(rest, 44)
+    target: []u8 = rest[0..<first]
+    mut second: []u8 = ""
+    if first < lenof rest then
+        tail_start: usize = first + 1
+        rest_end: usize = lenof rest
+        tail: []u8 = rest[tail_start..<rest_end]
+        tail_end: usize = find(tail, 44)
+        second = trim(tail[0..<tail_end])
+    end if
+    if modules.same(op, "bl") and trap(rest) then
+        v = bit(14)
+    elsif modules.same(op, "bl") or modules.same(op, "blx") then
+        v = 16732175
+    elsif branch_op(op) or modules.same(op, "cmp") or modules.same(op, "cmn") or modules.same(op, "tst") or modules.same(op, "teq") or modules.same(op, "msr") then
+        v = 0
+    elsif modules.same(op, "push") then
+        v = bit(13)
+    elsif modules.same(op, "pop") then
+        v = list_bits(rest)
+    elsif starts(op, "st") or starts(op, "ldm") then
+        if starts(op, "ldm") then
+            v = list_bits(rest)
+        end if
+        back: usize = find(target, 33)
+        if back < lenof target then
+            v = v | reg_bit(target[0..<back])
+        end if
+    elsif modules.same(op, "umull") or modules.same(op, "smull") or modules.same(op, "umlal") or modules.same(op, "smlal") or modules.same(op, "ldrd") then
+        v = reg_bit(target) | reg_bit(second)
+    elsif starts(op, "vpop") or starts(op, "vldm") then
+        v = 4294901760
+    elsif starts(op, "vstr") or starts(op, "vstm") or starts(op, "vpush") or starts(op, "vcmp") then
+        v = 0
+    elsif starts(op, "vmov") or starts(op, "vmrs") then
+        v = reg_bit(target)
+        if v < 65536 then
+            v = v | reg_bit(second)
+        end if
+    else
+        v = reg_bit(target)
+    end if
+end written
+
+name_byte: (b: u8) -> (yes: bool) =
+    yes = (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95
+end name_byte
+
+record_use: (c: context, line: []u8) -> none =
+    return when lenof line < 2 or line[0] <> 9 or line[1] == 46
+    line_end: usize = lenof line
+    t: []u8 = trim(line[1..<line_end])
+    mut stop: usize = 0
+    while stop < lenof t and not space(t[stop]) do
+        inc stop
+    end while
+    op: []u8 = t[0..<stop]
+    text_end: usize = lenof t
+    args: []u8 = trim(t[stop..<text_end])
+    if (modules.same(op, "bl") and not trap(args)) or modules.same(op, "blx") then
+        inc c.state[calls]
+    end if
+    return when branch_op(op) or modules.same(op, "bl")
+    mut last: usize = lenof args
+    if (starts(op, "ldr") or modules.same(op, "adr")) and find(args, 91) == last then
+        last = find(args, 44)
+    end if
+    mut i: usize = 0
+    while i + 1 < last do
+        if (args[i] == 114 or args[i] == 82) and args[i + 1] >= 52 and args[i + 1] <= 55 and (i == 0 or not name_byte(args[i - 1])) and (i + 2 == last or not name_byte(args[i + 2])) then
+            c.state[used_low] = c.state[used_low] | (usize(1) << usize(args[i + 1] - 48))
+        end if
+        inc i
+    end while
+end record_use
+
+put: (c: context, line: []u8) -> none ! syntax.no_room =
+    try hosted.append(c.h.o, line)
+    try hosted.append(c.h.o, "\n")
+    mask: u64 = written(line)
+    if c.state[recording] <> 0 and c.state[intended] == 0 and c.state[record_at] < lenof c.p.writes then
+        c.p.writes[c.state[record_at]] = c.p.writes[c.state[record_at]] | mask
+    end if
+    return when starts(line, "@~")
+    record_use(c, line)
+    if lenof line > 0 and not starts(line, "\t.") then
+        mut i: usize = 0
+        while i < lenof c.carries do
+            if line[0] <> 9 or starts(line, "\tbkpt") or starts(line, "\tsvc") or (mask & bit(i)) <> 0 then
+                c.carries[i] = 0
+            end if
+            inc i
+        end while
+    end if
+    if lenof line > 0 and not starts(line, "\t.loc ") and not starts(line, "\t.cfi_") and not starts(line, ".Llandin_debug_") then
+        inc c.state[emission_line]
+    end if
+end put
+
+raw_ins: (c: context, line: []u8) -> none ! syntax.no_room =
+    try put(c, try cat(c, "\t", line))
+end raw_ins
+
+--  A forward branch protects the pool where execution can reach it.
+flush: (c: context, reached: bool) -> none ! syntax.no_room =
+    count: usize = c.state[pool_count]
+    return when count == 0
+    done: []u8 = try fresh(c)
+    inc c.state[pool_generation]
+    if reached then
+        try raw_ins(c, try cat(c, "b ", done))
+    end if
+    try raw_ins(c, ".balign 4")
+    mut i: usize = 0
+    while i < count do
+        try put(c, try cat(c, spelling(c, c.literals[i].label), ":"))
+        try raw_ins(c, try cat(c, ".word ", spelling(c, c.literals[i].name)))
+        inc i
+    end while
+    if reached then
+        try put(c, try cat(c, done, ":"))
+    end if
+    c.state[pool_count] = 0
+    c.state[pool_distance] = 0
+end flush
+
+emit: (c: context, line: []u8) -> none ! syntax.no_room =
+    if starts(line, "bl __aeabi_") then
+        inc c.state[helpers_called]
+    end if
+    if c.state[pool_active] <> 0 and c.state[pool_count] > 0 and not starts(line, ".cfi_") then
+        if c.state[pool_distance] >= 512 then
+            try flush(c, true)
+        elsif not starts(line, ".") or modules.same(line, ".balign 4") or starts(line, ".word ") then
+            if lenof line > 0 then
+                c.state[pool_distance] = c.state[pool_distance] + 4
+            end if
+        else
+            try flush(c, true)
+        end if
+    end if
+    try raw_ins(c, line)
+end emit
+
+unary: (c: context, op: []u8, a: []u8) -> none ! syntax.no_room =
+    try emit(c, try join(c, op, " ", a))
+end unary
+
+binary: (c: context, op: []u8, a: []u8, b: []u8) -> none ! syntax.no_room =
+    try unary(c, op, try join(c, a, ", ", b))
+end binary
+
+three: (c: context, op: []u8, a: []u8, b: []u8, d: []u8) -> none ! syntax.no_room =
+    try binary(c, op, a, try join(c, b, ", ", d))
+end three
+
+address: (c: context, n: usize, name: []u8) -> none ! syntax.no_room =
+    register: []u8 = try reg(c, n)
+    if c.state[pool_active] <> 0 then
+        if c.state[pool_distance] >= 512 then
+            try flush(c, true)
+        end if
+        mut i: usize = 0
+        while i < c.state[pool_count] do
+            if modules.same(spelling(c, c.literals[i].name), name) then
+                try binary(c, "ldr", register, spelling(c, c.literals[i].label))
+                return
+            end if
+            inc i
+        end while
+        if i == 32 then
+            try flush(c, true)
+            i = 0
+        end if
+        fail syntax.no_room when i >= lenof c.literals
+        symbol: span = try remember(c, name)
+        id: []u8 = try fresh(c)
+        label_span: span = try remember(c, id)
+        entry: literal = (name: symbol, label: label_span)
+        c.literals[i] = entry
+        inc c.state[pool_count]
+        try binary(c, "ldr", register, id)
+    else
+        id: []u8 = try fresh(c)
+        done: []u8 = try cat(c, id, "_end")
+        try binary(c, "ldr", register, id)
+        try unary(c, "b", done)
+        try emit(c, ".balign 4")
+        try put(c, try cat(c, id, ":"))
+        try unary(c, ".word", name)
+        try put(c, try cat(c, done, ":"))
+    end if
+end address
+
+modified: (value: usize) -> (yes: bool) =
+    byte: usize = value & 255
+    yes = true
+    return when value == byte * 65537 or value == byte * 16777472 or value == byte * 16843009
+    mut rotation: usize = 8
+    while rotation < 32 do
+        rotated: usize = ((value << rotation) | (value >> (32 - rotation))) & 4294967295
+        return when rotated >= 128 and rotated <= 255
+        inc rotation
+    end while
+    yes = false
+end modified
+
+hash_num: (c: context, n: usize) -> (s: []u8 from c) ! syntax.no_room =
+    s = try cat(c, "#", try num(c, n))
+end hash_num
+
+immediate: (c: context, n: usize, value: usize) -> none ! syntax.no_room =
+    fail syntax.no_room when u64(value) > 4294967295
+    register: []u8 = try reg(c, n)
+    if value <= 255 then
+        try binary(c, "movs", register, try hash_num(c, value))
+    elsif c.p.thumb2 then
+        if modified(usize(value)) then
+            try binary(c, "mov.w", register, try hash_num(c, value))
+        else
+            try binary(c, "movw", register, try hash_num(c, value % 65536))
+            if value >= 65536 then
+                try binary(c, "movt", register, try hash_num(c, value / 65536))
+            end if
+        end if
+    else
+        mut shift: usize = 1
+        while shift < 32 do
+            power: usize = usize(1) << shift
+            if value % power == 0 and value / power <= 255 then
+                try binary(c, "movs", register, try hash_num(c, value / power))
+                try three(c, "lsls", register, register, try hash_num(c, shift))
+                return
+            end if
+            inc shift
+        end while
+        try address(c, n, try num(c, value))
+    end if
+end immediate
+
+add_offset: (c: context, n: usize, offset: usize) -> none ! syntax.no_room =
+    return when offset == 0
+    register: []u8 = try reg(c, n)
+    if offset <= 255 then
+        try binary(c, "adds", register, try hash_num(c, offset))
+    else
+        try immediate(c, 7, offset)
+        try three(c, "adds", register, register, "r7")
+    end if
+end add_offset
+
+frame_address: (c: context, offset: usize, n: usize) -> none ! syntax.no_room =
+    register: []u8 = try reg(c, n)
+    homes: usize = c.state[leaf_homes]
+    if c.state[leaf_frame] <> 0 then
+        try binary(c, "mov", register, "sp")
+        try add_offset(c, n, homes - offset)
+        return
+    end if
+    if n < 8 and c.state[sp_known] <> 0 and offset <= homes then
+        above: usize = homes - offset + c.state[sp_depth]
+        if above <= 1530 and (offset > 255 or above <= 1020) then
+            mut base: usize = above - above % 4
+            if base > 1020 then
+                base = 1020
+            end if
+            try three(c, "add", register, "sp", try hash_num(c, base))
+            mut rest: usize = above - base
+            while rest > 255 do
+                try binary(c, "adds", register, "#255")
+                rest = rest - 255
+            end while
+            if rest > 0 then
+                try binary(c, "adds", register, try hash_num(c, rest))
+            end if
+            return
+        end if
+    end if
+    try binary(c, "mov", register, "r11")
+    if offset <= 255 then
+        try binary(c, "subs", register, try hash_num(c, offset))
+    elsif offset <= 510 and n < 8 then
+        try binary(c, "subs", register, "#255")
+        try binary(c, "subs", register, try hash_num(c, offset - 255))
+    else
+        try immediate(c, 7, offset)
+        try three(c, "subs", register, register, "r7")
+    end if
+end frame_address
+
+frame_address_through: (c: context, offset: usize, n: usize) -> none ! syntax.no_room =
+    register: []u8 = try reg(c, n)
+    if c.state[leaf_frame] <> 0 then
+        above: usize = c.state[leaf_homes] - offset
+        if n == 7 and above > 255 then
+            try immediate(c, n, above)
+            try binary(c, "add", register, "sp")
+        else
+            try binary(c, "mov", register, "sp")
+            try add_offset(c, n, above)
+        end if
+    elsif offset <= 255 then
+        try binary(c, "mov", register, "r11")
+        try binary(c, "subs", register, try hash_num(c, offset))
+    else
+        try immediate(c, n, offset)
+        try three(c, "rsbs", register, register, "#0")
+        try binary(c, "add", register, "r11")
+    end if
+end frame_address_through
+
+memory: (c: context, op: []u8, register: []u8, offset: usize) -> none ! syntax.no_room =
+    homes: usize = c.state[leaf_homes]
+    leaf: bool = c.state[leaf_frame] <> 0
+    if offset <= homes and (leaf or c.state[sp_known] <> 0) and not modules.same(register, "r6") then
+        mut above: usize = homes - offset
+        if not leaf then
+            above = above + c.state[sp_depth]
+        end if
+        word: bool = modules.same(op, "ldr") or modules.same(op, "str")
+        if (word and above % 4 == 0 and above <= 1020) or (c.p.thumb2 and above <= 4095) then
+            try binary(c, op, register, try join(c, "[sp, #", try num(c, above), "]"))
+            return
+        end if
+    end if
+    if c.state[address_line] > 0 and c.state[address_line] == c.state[emission_line] and not modules.same(register, "r6") and c.state[address_offset] == offset then
+        try binary(c, op, register, "[r6]")
+    elsif starts(op, "str") and modules.same(register, "r6") then
+        try frame_address_through(c, offset, 7)
+        try binary(c, op, register, "[r7]")
+    elsif starts(op, "str") and modules.same(register, "r7") then
+        try frame_address_through(c, offset, 6)
+        try binary(c, op, register, "[r6]")
+    else
+        try frame_address(c, offset, 6)
+        try binary(c, op, register, "[r6]")
+    end if
+    if not modules.same(register, "r6") then
+        c.state[address_line] = c.state[emission_line]
+        c.state[address_offset] = offset
+    end if
+end memory
+
+reserve: (c: context, bytes: usize) -> none ! syntax.no_room =
+    c.state[sp_depth] = c.state[sp_depth] + bytes
+    if c.state[sp_depth] > c.state[deepest_below] then
+        c.state[deepest_below] = c.state[sp_depth]
+    end if
+    return when bytes == 0
+    if bytes <= 508 and bytes % 4 == 0 then
+        try binary(c, "sub", "sp", try hash_num(c, bytes))
+    else
+        try immediate(c, 7, bytes)
+        try emit(c, "mov r6, sp")
+        try emit(c, "subs r6, r6, r7")
+        try emit(c, "mov sp, r6")
+    end if
+end reserve
+
+release: (c: context, bytes: usize) -> none ! syntax.no_room =
+    if bytes > c.state[sp_depth] then
+        c.state[sp_known] = 0
+    else
+        c.state[sp_depth] = c.state[sp_depth] - bytes
+    end if
+    return when bytes == 0
+    if bytes <= 508 and bytes % 4 == 0 then
+        try binary(c, "add", "sp", try hash_num(c, bytes))
+    else
+        try immediate(c, 7, bytes)
+        try emit(c, "add sp, r7")
+    end if
+end release
