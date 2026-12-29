@@ -219,7 +219,8 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     end if
     if rv then
         try snapshot(w, inl_dest, seen, queue, 27)
-        try show_riscv(w, inl_dest, slot_work.nodes, objective)
+        fail bad_input when not try verifier.check(w, inl_dest, seen, queue)
+        try show_riscv(w, inl_dest, slot_work.nodes, objective, units)
         done = 1
         return
     end if

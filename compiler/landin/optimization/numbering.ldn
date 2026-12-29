@@ -27,6 +27,9 @@ end local_width
 local_plain: (b: local_body, v: lowering.instruction) -> (yes: bool) =
     yes = false
     return when v.op == 2 or v.op == 60 or v.op == 63
+    --  Direct and indirect calls carry signatures through their target
+    --  and prototype respectively. Ada Plain excludes both.
+    return when v.op == lowering.call or v.op == 67
     if v.op == 3 then
         slot: lowering.slot = b.t.slots[b.r.slot_base + usize(v.payload) - 1]
         return when slot.signature <> 0 or slot.address <> 0

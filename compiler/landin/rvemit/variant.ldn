@@ -1,0 +1,78 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+--  Array fills and variant accesses transfer through x5. The high
+--  word of an RV32 pair moves first, four bytes above the low one.
+scalar_memory: (c: context, bytes: usize, store: bool) -> none ! syntax.no_room =
+    if c.p.pairs and bytes == 8 then
+        try memory(c, store, 4, 27, 6, "4")
+        try memory(c, store, 4, 5, 6, "0")
+    else
+        try memory(c, store, bytes, 5, 6, "0")
+    end if
+end scalar_memory
+
+fill_array: (c: context, id: usize, v: lowering.instruction, p: part) -> none ! syntax.no_room =
+    value: usize = operand(c, id, 1)
+    first: usize = usize(v.payload) - 1
+    length: usize = usize(c.plan.w.rows[p.shape].length)
+    bytes: usize = c.plan.values[value - 1].size
+    again: []u8 = try fresh(c)
+    try locate(c, v.mode, v.root, p.offset, 6)
+    try advance(c, 6, first * bytes)
+    try load(c, value, 5)
+    try immediate(c, 7, u128(length - first))
+    try binary(c, "beqz", "x7", try cat(c, again, "_end"))
+    try raw(c, try cat(c, again, ":"))
+    try scalar_memory(c, bytes, true)
+    try three(c, "addi", 6, 6, try num(c, bytes))
+    try three(c, "addi", 7, 7, "-1")
+    try branch(c, "bne", "x7, zero", again)
+    try raw(c, try cat(c, again, "_end:"))
+end fill_array
+
+--  Clear just the chosen payload before publishing its zero-based tag.
+--  The payload offset can further restrict the part's alignment.
+select_variant: (c: context, v: lowering.instruction, p: part) -> none ! syntax.no_room =
+    w: checking.table = c.plan.w
+    which: usize = usize(v.payload)
+    payload: optimization.byte_extent = try optimization.variant_case_extent(w, p.shape, which)
+    if payload.size <> 0 then
+        offset: usize = usize(try optimization.variant_payload_offset(w, p.shape))
+        mut alignment: usize = usize(w.rows[p.shape].alignment)
+        if p.unaligned then
+            alignment = 1
+        end if
+        while alignment > 1 and offset % alignment <> 0 do
+            alignment = alignment / 2
+        end while
+        try locate(c, v.mode, v.root, p.offset, 5)
+        try advance(c, 5, offset)
+        try aligned(c, usize(payload.size), alignment, false)
+    end if
+    try locate(c, v.mode, v.root, p.offset, 6)
+    try immediate(c, 5, v.payload - 1)
+    try scalar_memory(c, frames.target_size(c.plan, w.rows[p.shape].element), true)
+end select_variant
+
+variant_access: (c: context, id: usize, v: lowering.instruction, p: part) -> none ! syntax.no_room =
+    mut member: part = p
+    if v.op <> 26 then
+        member = try field_part(c, p, v.extra, usize(v.payload), 0)
+    end if
+    try locate(c, v.mode, v.root, member.offset, 6)
+    if v.op == 29 then
+        value: usize = operand(c, id, 1)
+        try load(c, value, 5)
+        try scalar_memory(c, c.plan.values[value - 1].size, true)
+    else
+        try scalar_memory(c, c.plan.values[id - 1].size, false)
+        if v.op == 27 and member.shape <> 0 then
+            try validate_atoms(c, id, member.shape, 5)
+        end if
+        try deliver(c, id, 5, false)
+    end if
+end variant_access

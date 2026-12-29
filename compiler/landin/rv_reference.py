@@ -1,9 +1,4 @@
-"""Observe RISC-V selection inputs and the private plans it consumes.
-
-Only rows 90 and 91 go back to the Landin planner: writes at each
-position and integer registers named outside saves. No locations, saved
-sets, frame sizes or acceptance decisions cross that boundary.
-"""
+"""Observe Ada RISC-V plans and final assembly for source-only comparisons."""
 import os
 import subprocess
 
@@ -50,6 +45,15 @@ DISPATCH = """                  if RV_Plans then
                              (U, Data, P.Identities (Work).all, Facts,
                               Options, Text, Report, Number'Access,
                               Put'Access, Level => Level);
+                           Put (ASCII.LF);
+                           declare
+                              Rendered : constant String :=
+                                Ada.Strings.Unbounded.To_String (Text);
+                           begin
+                              for Ch of Rendered loop
+                                 Put (Ch);
+                              end loop;
+                           end;
                         end if;
                      end;
                      return;
@@ -58,40 +62,6 @@ DISPATCH = """                  if RV_Plans then
 
 TRACE = """      First_Pass : Boolean := False;
       Check_Frame : Boolean := False;
-
-      procedure Observe_Mask (Tag : Natural; Mask : Register_Mask);
-      procedure Observe_Mask (Tag : Natural; Mask : Register_Mask) is
-         Rest : Register_Mask := Mask;
-      begin
-         Trace (Tag);
-         for J in 1 .. 4 loop
-            Trace (Natural (Rest mod 65_536));
-            Rest := Rest / 65_536;
-         end loop;
-         EOL (ASCII.LF);
-      end Observe_Mask;
-
-      procedure Observe_Writes;
-      procedure Observe_Writes is
-      begin
-         if Recording /= null then
-            for Mask of Recording.all loop
-               Observe_Mask (90, Mask);
-            end loop;
-         end if;
-      end Observe_Writes;
-
-      procedure Observe_Names (Set : Register_Names);
-      procedure Observe_Names (Set : Register_Names) is
-         Mask : Register_Mask := 0;
-      begin
-         for J in Set'Range loop
-            if Set (J) then
-               Mask := Mask or Bit (J);
-            end if;
-         end loop;
-         Observe_Mask (91, Mask);
-      end Observe_Names;
 
       procedure Observe_Plan
         (Id : Landin.IR.Item_Id; Plan : Allocation_Plan;
@@ -251,12 +221,6 @@ def instrument(body):
                   EOL (ASCII.LF);
 """),
         ("                  if Recording /= null then\n                     declare\n                        Placed", """                  First_Pass := False;
-                  Observe_Writes;
-"""),
-        ("                           if Holds (Placed,", "                           Observe_Writes;\n"),
-        ("                        for Number in 9 .. 27 loop\n                           if Number in", "                        Observe_Names (Named);\n"),
-        ("                              if Kept and then Recording", """                              Observe_Names (Again);
-                              Observe_Writes;
 """),
         ("                  Landin.Build_Reports.Append (Report, Pending);",
          "                  Observe_Plan (Item, Chosen, Pending.Stack_Bytes);\n"),
@@ -325,11 +289,18 @@ end Observed;
     main = before_condition(main, "Tag = 64_305 then Landin.Targets.Linux_RV64",
                   "RV_Plans and Tag >= 64_280 then Landin.Targets.Linux_RV64\n"
                   "                elsif RV_Plans then Landin.Targets.RV32\n                ")
-    levels = "".join(f'                     when {i} => L.Level_Named (Facts, "{name}"),\n'
+    # Checking needs the selected ISA too. Otherwise RV32IMAC rejects
+    # read-modify-write operations before selection ever sees them.
+    levels = "".join(f'             when {i} => Landin.Targets.Levels.Level_Named\n               (Facts, "{name}"),\n'
                      for i, name in enumerate(LEVELS))
+    main = replace_once(main, "Work : aliased P.Compilation := P.Create (Facts);",
+        """Work : aliased P.Compilation := P.Create
+        (Facts, (if RV_Plans then
+           (case (64_297 - Tag) / 3 is
+""" + levels + """             when others => raise Program_Error)
+         else Landin.Targets.Levels.Default_Level (Facts)));""")
     main = before_condition(main, "not Allocating then L.Default_Level (Facts)",
-                  "RV_Plans then\n                 (case (64_297 - Tag) / 3 is\n"
-                  + levels + "                     when others => raise Program_Error)\n               ")
+                            "RV_Plans then P.Level (Work)\n               ")
     main = insert(main, "                  --  arm_reference.py inserts", DISPATCH)
     (output / "reference.adb").write_text(f"with {OBSERVER};\n" + main)
     subprocess.run(["gprbuild", "-p", "-P", project], check=True,

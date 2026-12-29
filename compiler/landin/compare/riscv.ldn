@@ -1,32 +1,14 @@
 import compiler/landin/abi
 import compiler/landin/checking
 import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/rvemit
 import compiler/landin/lowering
 import compiler/landin/optimization
 import compiler/landin/placement
 import compiler/landin/riscv
 import compiler/landin/syntax
-
---  Only the instruction selector's effects cross this seam. Reading
---  the wrong phase or the wrong number of positions fails the request.
-rv_mask: (tag: usize) -> (mask: u64) ! bad_input =
-    fail bad_input when try size() <> tag
-    mask = 0
-    mut i: u64 = 0
-    while i < 64 do
-        part: usize = try size()
-        mask = mask | (u64(part) << i)
-        i = i + 16
-    end while
-end rv_mask
-
-rv_writes: (c: riscv.context) -> none ! bad_input =
-    mut i: usize = 0
-    while i <= c.plan.r.values do
-        c.writes[i] = try rv_mask(90)
-        inc i
-    end while
-end rv_writes
 
 rv_calls: (c: riscv.context, args: []mut riscv.carrier, parts: []mut abi.target_part) -> (deepest: usize) ! syntax.no_room | bad_input =
     deepest = 0
@@ -101,30 +83,7 @@ rv_calls: (c: riscv.context, args: []mut riscv.carrier, parts: []mut abi.target_
     end while
 end rv_calls
 
-rv_plan: (c: riscv.context, id: usize, area: usize) -> none ! syntax.no_room | bad_input =
-    if not c.plan.reference and not c.info.has_assembly then
-        try rv_writes(c)
-    end if
-    mut homes: usize = try riscv.allocate(c)
-    if not c.plan.reference and not c.info.has_assembly then
-        if riscv.held(c) then
-            try rv_writes(c)
-        end if
-        if not riscv.held(c) or not riscv.holds(c) then
-            homes = try riscv.homes_for(c, false, true)
-        end if
-    end if
-    if not c.info.has_assembly then
-        original: u64 = riscv.saves(c)
-        names: u64 = try rv_mask(91)
-        if riscv.narrow(c, names) then
-            again: u64 = try rv_mask(91)
-            if riscv.held(c) then
-                try rv_writes(c)
-            end if
-            riscv.confirm(c, original, again)
-        end if
-    end if
+rv_show_frame: (c: riscv.context, id: usize, area: usize, homes: usize) -> none ! syntax.no_room | bad_input =
     f: frames.frame = try riscv.layout(c, homes, riscv.maximum)
     if f.size > 0 then
         try short_frame(c.plan, homes, f.save_count, f.size - 1)
@@ -205,10 +164,30 @@ rv_plan: (c: riscv.context, id: usize, area: usize) -> none ! syntax.no_room | b
         _ = putchar(10)
         inc i
     end while
-end rv_plan
+end rv_show_frame
 
-show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize) -> none ! syntax.no_room | bad_input =
+show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize, units: []modules.unit) -> none ! syntax.no_room | bad_input =
     defer lowering.inst_end(w, t)
+    mut compacted: [4194304]u8 = zeroed
+    mut serial: [2]usize = zeroed
+    mut bytes: [4194304]u8 = zeroed
+    mut scratch: [131072]u8 = zeroed
+    mut counts: [2]usize = zeroed
+    mut symbols: [512]hosted.symbol = zeroed
+    mut holders: [8192]usize = zeroed
+    mut tried: [8192]usize = zeroed
+    temp: hosted.output = (bytes: scratch[0..<131072], used: counts[1..<2])
+    names: hosted.namespace = (symbols: symbols[0..<512], holders: holders[0..<8192], tried: tried[0..<8192], scratch: temp)
+    result: hosted.output = (bytes: bytes[0..<4194304], used: counts[0..<1])
+    h := hosted.allocate(w, t, units, names, result) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail bad_input
+    end
+    mut work: [512]hosted.datum = zeroed
+    h.o.used[0] = 0
+    stacks: usize = rvemit.stack_usage(h)
+    try rvemit.preamble(h)
+    hosted.rank_atoms(h)
     mut spans: [16384]optimization.interval = zeroed
     mut mentions: [131072]optimization.mention = zeroed
     mut loops: [32768]placement.loop_entry = zeroed
@@ -222,7 +201,7 @@ show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.nod
     mut saves: [24]usize = zeroed
     mut starts: [16384]usize = zeroed
     mut fields: [131072]usize = zeroed
-    work: frames.frame_workspace = (spills: spills[0..<73728], saves: saves[0..<24], slot_fields: starts[0..<16384], field_offsets: fields[0..<131072])
+    frame_work: frames.frame_workspace = (spills: spills[0..<73728], saves: saves[0..<24], slot_fields: starts[0..<16384], field_offsets: fields[0..<131072])
     mut state: [64]riscv.register_state = zeroed
     mut locals: [16384]riscv.place = zeroed
     mut results: [73728]riscv.place = zeroed
@@ -243,7 +222,7 @@ show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.nod
                 live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: mentions[0..<131072])
                 s: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values + 1])
                 info: placement.usage = try placement.measure(w, t, r, s, objective == 2, objective == 1, true, false)
-                plan: frames.context = (w: w, t: t, r: r, slots: cells[0..<r.slots], values: defs[0..<r.values], frame_work: work, reference: objective == 0)
+                plan: frames.context = (w: w, t: t, r: r, slots: cells[0..<r.slots], values: defs[0..<r.values], frame_work: frame_work, reference: objective == 0)
                 c: riscv.context = (plan: plan, s: s, info: info, speed: objective == 2, pairs: w.target.bits == 32, slots: locals[0..<r.slots], values: results[0..<r.values], gaps: gaps[0..<r.slots], regs: state[0..<64], closes: closes[0..<r.values], used: used[0..<r.slots], writes: masks[0..<r.values + 1])
                 if phase == 0 then
                     number(80)
@@ -268,10 +247,29 @@ show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.nod
                     number(chain.link)
                     _ = putchar(10)
                     area: usize = try rv_calls(c, args, parts)
-                    try rv_plan(c, i, area)
+                    homes: usize = try rvemit.emit(c, h, i, stacks == 2, serial, args, parts, compacted)
+                    try rv_show_frame(c, i, area, homes)
                 end if
             end if
         end while
         inc phase
     end while
+    if ok then
+        thread := hosted.append_data(h, work[0..<512]) else (reason)
+            fail syntax.no_room when reason == syntax.no_room
+            fail bad_input
+        end
+        try hosted.finish_data(h, thread)
+        if stacks <> 0 then
+            try rvemit.stack_helpers(h)
+        end if
+        try rvemit.pair_helpers(h)
+        try hosted.append(h.o, "\t.section .note.GNU-stack,\"\",@progbits\n")
+        _ = putchar(10)
+        mut i: usize = 0
+        while i < h.o.used[0] do
+            _ = putchar(i32(bytes[i]))
+            inc i
+        end while
+    end if
 end show_riscv

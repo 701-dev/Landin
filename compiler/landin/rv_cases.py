@@ -1,14 +1,16 @@
-"""Compare verified IR, native transport and final RISC-V frame plans."""
+"""Compare verified IR, transport, frame plans, assembly and RISC-V objects."""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 
 import aggregate_cases
 import allocation_cases
+import bit_cases
 import lowering_cases
 import pipeline
 import placement_cases
 import rv_reference
+import static_cases
 import target_abi_cases
 
 
@@ -41,13 +43,72 @@ public caller: ({params}) -> (value: u32) = value = consume_all({args}) end call
 FLOAT_OPS = {"ops-sqrt": 698, "lift-fma-vector": 700}
 
 
+# Three legal templates span more than a conditional branch's reach
+# even when each nop compresses to two bytes.
+NOPS = r"\n".join(["nop"] * 720)
+LONG = """public edge: (a: u32) -> (r: u32) =
+    if a == 0 then
+""" + (f'        assembler.block("{NOPS}")\n' * 3) + """    end if
+    r = a + 1
+end edge
+"""
+INDEX = """public f: (i: usize) -> (r: u32) =
+    a: [4]u32 = [42, 3, 5, 7]
+    r = a[i]
+end f
+"""
+ARITH = """public f: (a: u32,b: u32) -> (r: u32) =
+    r = ((a << 3) ^ (b >> 1)) +% ((a * b) / 8)
+end f
+"""
+
+FLOAT_ASM = """public flip: (seed: f64) -> (r: f64) =
+    r = assembler.block("fneg.d {r}, {s}", in s: f64 at float = seed, out r: f64 at float)
+end flip
+"""
+FIXED_ASM = """public flip: (seed: f64) -> (r: f64) =
+    r = assembler.block("fmv.d fs0, {s}\\nfneg.d {r}, fs0", in s: f64 at f4 = seed, out r: f64 at float, out _ at f8)
+end flip
+"""
+ROTATE = """public f: (a: u32) -> (r: u32) = (a << 7) | (a >> 25) end f
+"""
+UNARY = """public negate: (a: i32) -> (r: i32) = -a end negate
+public flip: (a: u64) -> (r: u64) = ~a end flip
+public negative: (a: f32) -> (r: f32) = -a end negative
+public invert: (a: bool) -> (r: bool) = not a end invert
+"""
+CONVERT = """public wide: (a: f32) -> (r: f64) = f64(a) end wide
+public narrow: (a: f64) -> (r: f32) = f32(a) end narrow
+public truth: (a: f64) -> (r: bool) = bool(a) end truth
+public product: (a: f32, b: f32) -> (r: f32) = a * b end product
+public difference: (a: f64, b: f64) -> (r: f64) = a - b end difference
+public rounded: (a: i64) -> (r: f32) = f32(a) end rounded
+"""
+PREPARE = """mut stack: [2048]u8 = zeroed
+entry: (argument: usize) -> noreturn =
+    _ = argument
+    compiler.unreachable()
+end entry
+public prepare: () -> (resume: usize) =
+    resume = compiler.stack_prepare(stack[0..<2048], entry, 0)
+end prepare
+"""
+
+
 def cases():
+    static = {n: s for n, s, _ in static_cases.cases()}
     sources = dict(placement_cases.cases())
     aggregates = dict(aggregate_cases.probes())
-    extra = {name: src for name, src, _ in lowering_cases.cases()
-             if name in FLOAT_OPS or name in ("packed-fields", "packed-array-snapshot")}
+    extra = {name: src for name, src, _ in lowering_cases.cases()}
+    views = dict(bit_cases.views())
     for i in range(len(rv_reference.LEVELS)):
         for profile in range(3):
+            yield i, profile, "rotate", ROTATE
+            yield i, profile, "targets-atomic", extra["targets-atomic"]
+            yield i, profile, "long", LONG
+            yield i, profile, "index", INDEX
+            yield i, profile, "arith", ARITH
+            yield i, profile, "references", static["references"]
             yield i, profile, "boundary", boundary()
             yield i, profile, "alias", aggregates["indirect-overlap"]
             yield i, profile, "pressure", allocation_cases.pressure("u64", "+%")
@@ -62,6 +123,10 @@ end quotient
 end clobber
 """
         yield i, 0, "outgoing", outgoing()
+        yield i, 1, "view-f32", views["view-f32"]
+        yield i, 1, "float-asm", FLOAT_ASM
+        if i < 6:
+            yield i, 1, "fixed-asm", FIXED_ASM
         for name in FLOAT_OPS:
             yield i, 2, name, extra[name]
         fixed = 44 if i >= 6 else 80
@@ -69,11 +134,23 @@ end clobber
             yield i, 0, f"frame-{size}", large(size)
         if i not in (0, 6):
             continue
+        for name in ("r640-packed-static", "r640-packed-evidence", "r490-generic-atom-arrays",
+                     "recursive-module-images-are-laid-out-and-distinct",
+                     "variant-module-case-image-is-distinct", "generic-evidence-indirect",
+                     "any-converts-to-parents"):
+            yield i, 1, name, static[name]
+        for name in ("ops-switch", "ops-register", "lift-wide"):
+            yield i, 1, name, extra[name]
         for profile in range(3):
+            yield i, profile, "unary", UNARY
+            yield i, profile, "convert", CONVERT
+            yield i, profile, "prepare", PREPARE
             for name in ("copy", "forward", "across-try", "loop-slice", "loop-field",
                          "home", "across-call", "nested", "arguments"):
                 yield i, profile, name, sources[name]
-            for name in ("zero", "result", "array", "slice-barrier", "direct-apart"):
+            for name in ("private", "quoted", "ref-record", "pointer-run", "inside", "atoms", "empty"):
+                yield i, profile, name, static[name]
+            for name in ("bound-16", "bound-17", "zero", "result", "array", "slice-barrier", "direct-apart"):
                 yield i, profile, name, aggregates[name]
             yield i, profile, "float", allocation_cases.pressure("f64", "+")
             yield i, profile, "c-copy", next(s for n, s, _ in target_abi_cases.cases(
@@ -87,23 +164,73 @@ def large(size):
     return f"public edge: () -> none =\n    mut bytes: [{size}]u8\nend edge\n"
 
 
-def split(raw):
-    effects = bytearray()
-    plan = bytearray()
-    for line in raw.splitlines(keepends=True):
-        if line.startswith((b" 90 ", b" 91 ")):
-            row = list(map(int, line.split()))
-            if len(row) != 5:
-                raise ValueError(f"malformed selection trace: {line}")
-            for n in row:
-                effects.extend(n.to_bytes(2, "big"))
-        else:
-            plan.extend(line)
-    return bytes(plan), bytes(effects)
+def object_evidence(output, key, label, arch, abi, assembly, run):
+    obj = output / f"{key}.{label}.o"
+    run(["riscv64-linux-gnu-as", "-march=" + arch, "-mabi=" + abi,
+         "--fatal-warnings", "-o", obj, "-"], output / f"{key}.{label}.as", assembly)
+    elf = run(["riscv64-linux-gnu-readelf", "-W", "-r", "-s", "-A", obj],
+              output / f"{key}.{label}.elf")
+    listing = run(["riscv64-linux-gnu-objdump", "-drz", obj],
+                  output / f"{key}.{label}.dis")
+    sites = []
+    section = None
+    for line in listing.splitlines():
+        if line.startswith(b"Disassembly of section "):
+            section = line
+        elif line.endswith(b"\tunimp"):
+            sites.append((section, line.split(b":", 1)[0].strip()))
+    if b".symtab" not in elf or b"Tag_RISCV_arch" not in elf or not sites:
+        raise ValueError(f"{key}: missing symbol table, ISA attributes or trap sites")
+    return elf, sites, obj.read_bytes()
+
+
+def compare_objects(output, key, cpu, name, expected, actual, run):
+    pairs = cpu >= 6
+    level = rv_reference.LEVELS[cpu]
+    arch = level + ("_zicsr_zifencei" if pairs else "")
+    abi = "ilp32" if pairs else "lp64d"
+    if not expected.startswith(f'\t.attribute arch, "{arch}"\n'.encode()):
+        raise ValueError(f"{key}: wrong architecture")
+    if name == "long" and not (expected.count(b"\tnop\n") == 2160
+                               and b"\tlla x26, .L1_3\n\tjr x26\n" in expected):
+        raise ValueError(f"{key}: missing long transfer across inline assembly")
+    if name == "targets-atomic" and b"lr.w.aq " not in expected:
+        raise ValueError(f"{key}: missing atomic reservation")
+    if name == "index":
+        op = {1: b"sh2add", 2: b"th.addsl", 3: b"sh2add"}.get(cpu, b"slli")
+        if b"\t" + op + b" " not in expected:
+            raise ValueError(f"{key}: wrong scaled address instruction")
+    if name == "references":
+        directive = b".long" if pairs else b".quad"
+        if directive + b" data + 8" not in expected or b".short 55357" not in expected:
+            raise ValueError(f"{key}: missing slice relocation or wide literal")
+    ada = object_evidence(output, key, "ada", arch, abi, expected, run)
+    landin = object_evidence(output, key, "landin", arch, abi, actual, run)
+    for field, a, b in zip(("ELF tables", "trap sites", "object bytes"), ada, landin):
+        if a != b:
+            raise ValueError(f"{key}: different {field}")
+    elf, sites, obj = landin
+    if name == "references" and not (b"R_RISCV_" in elf and b"data + 8" in elf):
+        raise ValueError(f"{key}: missing object relocation")
+    return Counter(objects=1, traps=len(sites), relocations=elf.count(b"R_RISCV_"),
+                   object_bytes=len(obj))
 
 
 def coverage(key, cpu, profile, name, rows):
     pairs = cpu >= 6
+    if pairs and name == "float-asm":
+        if len(rows) != 3 or rows[0] != [2] or [r[0] for r in rows[1:]] != [304, 304]:
+            raise ValueError(f"{key}: wrong RV32 assembly operand diagnostics")
+        return
+    if cpu == 6 and name == "targets-atomic":
+        if len(rows) != 2 or rows[0] != [1] or rows[1][0] != 344:
+            raise ValueError(f"{key}: RV32IMC must refuse compare-exchange")
+        return
+    if pairs and name in ("private", "quoted"):
+        count = 1 if name == "private" else 2
+        if rows[:1] != [[count]] or [r[0] for r in rows[1:]] != [347] * count:
+            raise ValueError(f"{key}: wrong RV32 data symbol diagnostic")
+        return
     if pairs and name in FLOAT_OPS:
         if len(rows) != 2 or rows[0] != [1] or rows[1][0] != FLOAT_OPS[name]:
             raise ValueError(f"{key}: wrong RV32 floating-point diagnostic")
@@ -128,6 +255,8 @@ def coverage(key, cpu, profile, name, rows):
             raise ValueError(f"{key}: missing failure return")
     if name == "assembly" and not any(r[:2] == [85, 27] for r in rows):
         raise ValueError(f"{key}: missing declared save")
+    if name == "fixed-asm" and not any(r[:2] == [85, 40] for r in rows):
+        raise ValueError(f"{key}: missing f8 save")
     if name == "helper" and profile:
         if not any(r[0] == 84 and r[6] <= 64 and r[11] == pairs for r in rows):
             raise ValueError(f"{key}: wrong small leaf check")
@@ -142,28 +271,41 @@ def compare(reference, programs, output, host, frame, run):
         tag = 64297 - cpu * 3 - profile
         data = tag.to_bytes(2, "big") + frame(host(source))
         (output / f"{key}.in").write_bytes(data)
-        expected, effects = split(run([observer], output / f"{key}.trace", data))
-        (output / f"{key}.ada").write_bytes(expected)
-        rows = pipeline.records(expected)
+        expected = run([observer], output / f"{key}.ada", data)
+        trace, _, assembly = expected.partition(b"\n\n")
+        rows = pipeline.records(trace)
         coverage(key, cpu, profile, name, rows)
         for label, command in programs.items():
             path = output / f"{key}.{label}"
-            if run(command, path, data + effects) != expected:
+            actual = run(command, path, data)
+            if actual != expected:
                 raise ValueError(f"{path} differs from Ada")
             if name in ("alias", "boundary", "across-try"):
-                crowded = (tag - 27).to_bytes(2, "big") + data[2:] + effects
+                crowded = (tag - 27).to_bytes(2, "big") + data[2:]
                 if run(command, output / f"{key}.crowded.{label}", crowded) != expected:
                     raise ValueError(f"{key}: hash order changed {label}")
-        return cpu, profile, rows, expected
+        accepted = rows[0] == [0] and not any(r[:1] == [80] and not r[2] for r in rows)
+        if bool(assembly) != accepted:
+            raise ValueError(f"{key}: wrong emission outcome")
+        if name == "rotate" and (b"\trori" in assembly) != (cpu in (4, 8) and profile != 0):
+            raise ValueError(f"{key}: wrong rotate for this objective or level")
+        evidence = Counter()
+        if accepted:
+            # All four readers agreed byte-for-byte. Assemble one of them
+            # and the independent bootstrap result with identical flags.
+            evidence = compare_objects(output, key, cpu, name, assembly,
+                                       actual.partition(b"\n\n")[2], run)
+        return cpu, profile, rows, expected, evidence
 
     digest = hashlib.sha256()
     counts = [Counter() for _ in rv_reference.LEVELS]
     with ThreadPoolExecutor(max_workers=6) as pool:
-        for cpu, profile, rows, expected in pool.map(check, cases()):
+        for cpu, profile, rows, expected, evidence in pool.map(check, cases()):
             digest.update(expected)
             n = counts[cpu]
+            n.update(evidence)
             n["requests"] += 1
-            if rows[0] == [1]:
+            if rows[0] != [0]:
                 n["diagnostics"] += 1
                 continue
             for r in rows:

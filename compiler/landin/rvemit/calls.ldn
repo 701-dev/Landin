@@ -1,0 +1,181 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/riscv
+import compiler/landin/syntax
+
+reserve: (c: context, bytes: usize) -> none ! syntax.no_room =
+    return when bytes == 0
+    if bytes <= 2048 then
+        try three(c, "addi", 2, 2, try negative(c, bytes))
+    else
+        try immediate(c, 5, u128(bytes))
+        try arith(c, "sub", 2, 2, 5)
+    end if
+end reserve
+
+advance: (c: context, r: usize, n: usize) -> none ! syntax.no_room =
+    return when n == 0
+    if n <= 2047 then
+        try three(c, "addi", r, r, try num(c, n))
+    else
+        try immediate(c, 18, u128(n))
+        try arith(c, "add", r, r, 18)
+    end if
+end advance
+
+--  Only the registers named outside their own saves count for narrowing.
+saves: (c: context, store: bool) -> none ! syntax.no_room =
+    before: u64 = c.masks[0]
+    mut i: usize = 9
+    mut index: usize = 0
+    while i <= 59 do
+        if c.p.regs[i].saved then
+            off: usize = c.plan.frame_work.saves[index]
+            inc index
+            if c.p.pairs and c.frame.size - off <= 2047 then
+                if (c.masks[1] & (u64(1) << u64(i))) <> 0 then
+                    try memory(c, store, 4, i, 2, try num(c, c.frame.size - off))
+                end if
+            elsif i <> 26 or c.far then
+                try address(c, 5, off)
+                try memory(c, store, c.word, i, 5, "0")
+            end if
+        end if
+        inc i
+    end while
+    c.masks[0] = before
+end saves
+
+epilogue: (c: context) -> none ! syntax.no_room =
+    c.tick[1] = 1
+    try saves(c, false)
+    c.tick[1] = 0
+    try memory(c, false, c.word, 1, 8, try negative(c, c.word))
+    try three(c, "addi", 2, 8, "-16")
+    try memory(c, false, c.word, 8, 2, try num(c, 16 - 2 * c.word))
+    try three(c, "addi", 2, 2, "16")
+    try ins(c, "ret")
+end epilogue
+
+enter: (c: context) -> none ! syntax.no_room =
+    try three(c, "addi", 2, 2, "-16")
+    try memory(c, true, c.word, 8, 2, try num(c, 16 - 2 * c.word))
+    try memory(c, true, c.word, 1, 2, try num(c, 16 - c.word))
+    try three(c, "addi", 8, 2, "16")
+    try stack_prologue(c)
+    try reserve(c, c.frame.size)
+    try saves(c, true)
+    move_plan := riscv.transport(c.p, 0, c.args, c.parts, u64(riscv.maximum)) else begin
+        fail syntax.no_room
+    end
+    if move_plan.foreign then
+        try c_entry(c)
+        return
+    end if
+    mut i: usize = 0
+    while i < move_plan.count do
+        a: riscv.carrier = c.args[i]
+        inc i
+        if a.reg == 0 then
+            try two(c, "mv", 6, 8)
+            try advance(c, 6, a.stack_at)
+            if a.pair then
+                try memory(c, false, 4, 27, 6, "4")
+                try memory(c, false, 4, 5, 6, "0")
+            else
+                try memory(c, false, c.word, 6, 6, "0")
+            end if
+        elsif a.pair then
+            try two(c, "mv", 5, a.reg)
+            try two(c, "mv", 27, a.reg + 1)
+        else
+            try two(c, "mv", 6, a.reg)
+        end if
+        if a.aggregate or a.home <> 0 then
+            try aggregate(c, a.id, a.home)
+        elsif a.pair then
+            try access_slot(c, a.id, 5, true)
+        else
+            try access_slot(c, a.id, 6, true)
+        end if
+    end while
+end enter
+
+clobber: (c: context) -> none =
+    p: usize = c.tick[0]
+    c.p.writes[p] = c.p.writes[p] | 0xf003fcfff003fce2
+end clobber
+
+invoke: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    call := riscv.transport(c.p, id, c.args, c.parts, u64(riscv.maximum)) else begin
+        fail syntax.no_room
+    end
+    if call.foreign then
+        try c_call(c, id)
+        return
+    end if
+    try stack_area(c, call.area)
+    try reserve(c, call.area)
+    mut i: usize = 0
+    while i < call.count do
+        a: riscv.carrier = c.args[i]
+        inc i
+        if a.reg == 0 then
+            try load(c, a.id, 5)
+            mut base: usize = 2
+            mut off: usize = a.stack_at
+            if off > 2040 then
+                base = 6
+                try two(c, "mv", base, 2)
+                try advance(c, base, off)
+                off = 0
+            end if
+            try memory(c, true, c.word, 5, base, try num(c, off))
+            if a.pair then
+                try memory(c, true, 4, 27, base, try num(c, off + 4))
+            end if
+        elsif a.pair and c.plan.values[a.id - 1].reg <> 0 then
+            try two(c, "mv", a.reg, c.plan.values[a.id - 1].reg)
+            try two(c, "mv", a.reg + 1, c.p.values[a.id - 1].high)
+        else
+            try load(c, a.id, a.reg)
+        end if
+    end while
+    if call.callee <> 0 then
+        try load(c, operand(c, id, 1), call.callee)
+        try ins(c, "jalr ra, 0(x30)")
+    else
+        try unary(c, "call", sym(c, usize(v.payload)))
+    end if
+    clobber(c)
+    if call.failure <> 0 then
+        try access_slot(c, call.failure, 31, true)
+    end if
+    if call.low <> 0 then
+        try deliver(c, id, call.low, false)
+    end if
+    try advance(c, 2, call.area)
+end invoke
+
+leave: (c: context, id: usize) -> none ! syntax.no_room =
+    result: riscv.outcome = riscv.result_for(c.p, id, false)
+    if result.failure <> 0 then
+        try load(c, result.failure, 31)
+    else
+        if c.plan.r.c_abi <> 0 then
+            try c_result(c, id)
+        end if
+        if result.destination <> 0 then
+            try aggregate_result(c, result.source, result.destination)
+        end if
+        if result.low <> 0 then
+            try load(c, result.source, result.low)
+        end if
+        try immediate(c, 31, 0)
+    end if
+    if c.shared then
+        try jump(c, try cat(c, try label(c, 1), "_exit"))
+    else
+        try epilogue(c)
+    end if
+end leave

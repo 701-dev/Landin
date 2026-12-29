@@ -1,0 +1,162 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+atomic_update: (c: context, bytes: usize, op: usize, order: usize, retry: []u8, done: []u8) -> none ! syntax.no_room =
+    mut width: []u8 = "w"
+    if bytes == 8 then
+        width = "d"
+    end if
+    acquires: bool = order == 2 or order >= 4
+    releases: bool = order >= 3
+    if bytes >= 4 and op <> 5 then
+        mut name: []u8 = "amoswap."
+        if op == 4 then
+            name = "amoadd."
+        end if
+        mut ordering: []u8 = ""
+        if acquires and releases then
+            ordering = ".aqrl"
+        elsif acquires then
+            ordering = ".aq"
+        elsif releases then
+            ordering = ".rl"
+        end if
+        mark(c, 6)
+        mark(c, 7)
+        write_reg(c, 5)
+        try unary(c, try join(c, name, width, ordering), "x5, x7, (x6)")
+        if bytes == 4 and c.word == 8 then
+            try extract(c, 5, 5, 32, false)
+        end if
+        return
+    end if
+
+    --  A subword reservation uses its containing word. The mask
+    --  keeps the neighboring bytes when the reservation succeeds.
+    if bytes < 4 then
+        try three(c, "andi", 18, 6, "-4")
+        try three(c, "andi", 19, 6, "3")
+        try three(c, "slli", 19, 19, "3")
+        try immediate(c, 22, (u128(1) << u128(bytes * 8)) - 1)
+    else
+        try two(c, "mv", 18, 6)
+    end if
+    try raw(c, try cat(c, retry, ":"))
+    mut lr_order: []u8 = ""
+    if order == 5 then
+        lr_order = ".aqrl"
+    elsif acquires then
+        lr_order = ".aq"
+    end if
+    mark(c, 18)
+    write_reg(c, 20)
+    try unary(c, try join(c, "lr.", width, lr_order), "x20, (x18)")
+    if bytes < 4 then
+        try arith(c, "srl", 5, 20, 19)
+        try arith(c, "and", 5, 5, 22)
+    elsif bytes == 4 and c.word == 8 then
+        try extract(c, 5, 20, 32, false)
+    else
+        try two(c, "mv", 5, 20)
+    end if
+    --  Both branches stay local to the constrained reservation loop.
+    if op == 5 then
+        try binary(c, "bne", "x5, x7", done)
+        try two(c, "mv", 21, 28)
+    elsif op == 4 then
+        try arith(c, "add", 21, 5, 7)
+    else
+        try two(c, "mv", 21, 7)
+    end if
+    if bytes < 4 then
+        try arith(c, "and", 21, 21, 22)
+        try arith(c, "sll", 21, 21, 19)
+        try arith(c, "sll", 24, 22, 19)
+        try two(c, "not", 24, 24)
+        try arith(c, "and", 25, 20, 24)
+        try arith(c, "or", 21, 25, 21)
+    end if
+    mut sc_order: []u8 = ""
+    if releases then
+        sc_order = ".rl"
+    end if
+    mark(c, 21)
+    write_reg(c, 30)
+    try unary(c, try join(c, "sc.", width, sc_order), "x30, x21, (x18)")
+    try binary(c, "bnez", "x30", retry)
+    try raw(c, try cat(c, done, ":"))
+end atomic_update
+
+memory_access: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    op: usize = usize(v.payload)
+    fail syntax.no_room when op == 0 or op > 13
+    order: usize = v.extra / 256 % 256
+    retry: []u8 = try fresh(c)
+    done: []u8 = try fresh(c)
+    if op == 12 then
+        try stack_prepare(c, id)
+        return
+    elsif op == 13 then
+        try stack_switch(c, id)
+        return
+    end if
+    return when op == 8
+    if op >= 9 then
+        if op <> 9 then
+            try ins(c, "fence iorw, iorw")
+        elsif order == 2 then
+            try ins(c, "fence r, rw")
+        elsif order == 3 then
+            try ins(c, "fence rw, w")
+        elsif order == 4 then
+            try ins(c, "fence.tso")
+        else
+            try ins(c, "fence rw, rw")
+        end if
+        return
+    end if
+
+    bytes: usize = frames.target_size(c.plan, v.extra % 256)
+    fail syntax.no_room when bytes == 0 or (bytes > c.word and (bytes <> 8 or op < 6))
+    fail syntax.no_room when c.level == 6 and op >= 3 and op <= 5
+    try load(c, operand(c, id, 1), 6)
+    if bytes > 1 then
+        try three(c, "andi", 18, 6, try num(c, bytes - 1))
+        try branch(c, "bnez", "x18", try trap(c))
+    end if
+    if op == 2 or op == 7 then
+        try load(c, operand(c, id, 2), 5)
+        if op == 2 and order >= 3 then
+            try ins(c, "fence rw, w")
+        end if
+        if bytes > c.word then
+            try memory(c, true, 4, 27, 6, "4")
+            try memory(c, true, 4, 5, 6, "0")
+        else
+            try memory(c, true, bytes, 5, 6, "0")
+        end if
+        return
+    end if
+    if op == 1 or op == 6 then
+        if op == 1 and order == 5 then
+            try ins(c, "fence rw, rw")
+        end if
+        if bytes > c.word then
+            try memory(c, false, 4, 27, 6, "4")
+            try memory(c, false, 4, 5, 6, "0")
+        else
+            try memory(c, false, bytes, 5, 6, "0")
+        end if
+        if op == 1 and (order == 2 or order >= 4) then
+            try ins(c, "fence r, rw")
+        end if
+    else
+        try load(c, operand(c, id, 2), 7)
+        if op == 5 then
+            try load(c, operand(c, id, 3), 28)
+        end if
+        try atomic_update(c, bytes, op, order, retry, done)
+    end if
+    try deliver(c, id, 5, false)
+end memory_access

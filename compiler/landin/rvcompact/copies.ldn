@@ -1,0 +1,125 @@
+--  The home table is indexed by signed 12-bit displacement. A fact is
+--  valid until a barrier, a write to its register or an overlapping
+--  store. Line numbers (one-based) let us forget many facts at once.
+home: type = struct
+    since: usize
+    reg: usize
+    full: bool
+    exact: bool
+end home
+
+in_range: (n: i128) -> (yes: bool) =
+    yes = n >= -2048 and n <= 2047
+end in_range
+
+overwrite: (homes: []mut home, r: line, wide: bool) -> none =
+    mut at: i128 = r.offset - 3
+    if wide then
+        at = r.offset - 7
+    end if
+    while at < r.offset + r.width do
+        if in_range(at) then
+            homes[usize(at + 2048)].since = 0
+        end if
+        inc at
+    end while
+end overwrite
+
+--  Equalities record only direct copies. A write to x8 also invalidates
+--  every frame address, leaving unrelated register equalities intact.
+written: (equal: []mut u64, writes: []mut usize, reg: usize, pos: usize) -> none =
+    return when reg == absent or reg == 0
+    writes[reg] = pos
+    return when equal[reg] == 0
+    mut i: usize = 0
+    while i < 32 do
+        if (equal[i] & bit(reg)) <> 0 then
+            equal[i] = equal[i] - bit(reg)
+        end if
+        inc i
+    end while
+    equal[reg] = 0
+end written
+
+same: (equal: []mut u64, a: usize, b: usize) -> none =
+    equal[a] = equal[a] | bit(b)
+    equal[b] = equal[b] | bit(a)
+end same
+
+forward: (rows: []mut line, wide: bool) -> (kept: usize) =
+    mut homes: [4096]home = zeroed
+    mut equal: [32]u64 = zeroed
+    mut writes: [32]usize = zeroed
+    mut start: usize = 1
+    mut i: usize = 0
+    while i < lenof rows do
+        mut r: line = rows[i]
+        pos: usize = i + 1
+        if r.kind == store then
+            if r.base == fp then
+                overwrite(homes[0..<4096], r, wide)
+                if r.home and in_range(r.offset) and r.value <> absent and r.value <> 0 then
+                    fact: home = (since: pos, reg: r.value, full: r.width == 8, exact: not wide)
+                    homes[usize(r.offset + 2048)] = fact
+                end if
+            else
+                start = pos
+            end if
+        elsif r.kind == load then
+            eligible: bool = r.home and r.base == fp and r.dest <> absent and in_range(r.offset)
+            mut h: home = zeroed
+            if eligible then
+                h = homes[usize(r.offset + 2048)]
+            end if
+            if h.since >= start and h.since >= writes[h.reg] and h.since >= writes[fp] and (r.width == 4 or h.full) then
+                --  On RV64, lw sign-extends the low word of an sd, ld
+                --  or sw. Only a prior lw already has exactly that value.
+                extend: bool = r.width == 4 and not h.exact
+                if not extend and h.reg == r.dest then
+                    r.dropped = true
+                    rows[i] = r
+                else
+                    written(equal[0..<32], writes[0..<32], r.dest, pos)
+                    if not extend then
+                        same(equal[0..<32], r.dest, h.reg)
+                    end if
+                    mut replacement: line = zeroed
+                    replacement.kind = plain
+                    replacement.pure = true
+                    replacement.changed = true
+                    replacement.move = not extend
+                    replacement.source = h.reg
+                    replacement.value = r.dest
+                    replacement.dest = r.dest
+                    if r.dest == 0 then
+                        replacement.dest = absent
+                    end if
+                    replacement.reads = bit(h.reg)
+                    rows[i] = replacement
+                end if
+            else
+                written(equal[0..<32], writes[0..<32], r.dest, pos)
+                if eligible and r.dest <> fp then
+                    fact: home = (since: pos, reg: r.dest, full: r.width == 8, exact: r.width == 4)
+                    homes[usize(r.offset + 2048)] = fact
+                end if
+            end if
+        elsif r.kind == plain then
+            copy: bool = r.move and r.dest <> absent and r.source <> absent and r.source <> 0
+            if copy and (r.dest == r.source or (equal[r.dest] & bit(r.source)) <> 0) then
+                r.dropped = true
+                rows[i] = r
+            else
+                written(equal[0..<32], writes[0..<32], r.dest, pos)
+                if copy then
+                    same(equal[0..<32], r.dest, r.source)
+                end if
+            end if
+        elsif r.kind <> blank and not r.description then
+            start = pos
+            equal = zeroed
+        end if
+        inc i
+    end while
+    kept = retain(rows)
+end forward

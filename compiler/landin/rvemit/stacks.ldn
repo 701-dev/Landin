@@ -1,0 +1,269 @@
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/riscv
+import compiler/landin/syntax
+
+--  The limit word sits below the integer and, at XLEN 64, float saves.
+stack_frame: (word: usize) -> (bytes: usize) =
+    bytes = 64
+    if word == 8 then
+        bytes = 208
+    end if
+end stack_frame
+
+public stack_usage: (h: hosted.context) -> (usage: usize) =
+    usage = 0
+    mut i: usize = 0
+    while i < h.t.used[0] do
+        mut j: usize = 0
+        while h.t.items[i].datum == 0 and j < h.t.items[i].values do
+            v: lowering.instruction = h.t.values[h.t.items[i].value_base + j]
+            if v.op == 13 then
+                if v.payload == 12 then
+                    usage = 2
+                    return
+                elsif v.payload == 13 then
+                    usage = 1
+                end if
+            end if
+            inc j
+        end while
+        inc i
+    end while
+end stack_usage
+
+stack_label: (h: hosted.context, suffix: []u8) -> (name: []u8 from h) ! syntax.no_room =
+    o: hosted.output = h.names.scratch
+    first: usize = o.used[0]
+    try hosted.append(o, hosted.word(h, h.prefix))
+    try hosted.append(o, suffix)
+    last: usize = o.used[0]
+    name = o.bytes[first..<last]
+end stack_label
+
+stack_prepare: (c: context, id: usize) -> none ! syntax.no_room =
+    bytes: usize = stack_frame(c.word)
+    try load(c, operand(c, id, 1), 5)
+    try load(c, operand(c, id, 2), 6)
+    try arith(c, "add", 6, 6, 5)
+    try three(c, "andi", 6, 6, "-16")
+    try arith(c, "sub", 6, 6, 5)
+    try immediate(c, 7, u128(bytes + riscv.margin))
+    try branch(c, "blt", "x6, x7", try trap(c))
+    try arith(c, "add", 5, 5, 6)
+    try three(c, "addi", 5, 5, try negative(c, bytes))
+    mut offset: usize = c.word
+    while offset < bytes do
+        try memory(c, true, c.word, 0, 5, try num(c, offset))
+        offset = offset + c.word
+    end while
+    try three(c, "addi", 7, 5, try num(c, bytes))
+    try arith(c, "sub", 7, 7, 6)
+    try three(c, "addi", 7, 7, try num(c, riscv.margin))
+    try memory(c, true, c.word, 7, 5, "0")
+    try load(c, operand(c, id, 3), 7)
+    try memory(c, true, c.word, 7, 5, try num(c, bytes - 3 * c.word))
+    try load(c, operand(c, id, 4), 7)
+    try memory(c, true, c.word, 7, 5, try num(c, bytes - 4 * c.word))
+    write_reg(c, 7)
+    try binary(c, "lla", "x7", try stack_label(c.h, "landin_stack_entered"))
+    try memory(c, true, c.word, 7, 5, try num(c, bytes - c.word))
+    try deliver(c, id, 5, false)
+end stack_prepare
+
+stack_switch: (c: context, id: usize) -> none ! syntax.no_room =
+    try load(c, operand(c, id, 1), 10)
+    try load(c, operand(c, id, 2), 11)
+    try unary(c, "call", try support_name(c.h, "stack_switch"))
+    clobber(c)
+end stack_switch
+
+--  The same program-wide test governs checked frame and outgoing areas.
+stack_checks: (c: context) -> (yes: bool) =
+    yes = false
+    name: []u8 = sym(c, c.item)
+    if c.h.w.target.hosted <> 0 and lenof name >= 13 then
+        return when modules.same(name[0..<13], "_landin_start")
+    end if
+    yes = c.prepared
+end stack_checks
+
+stack_trap_name: (c: context) -> (name: []u8 from c) ! syntax.no_room =
+    name = try cat(c, try label(c, 1), "_stack_limit")
+end stack_trap_name
+
+stack_check: (c: context, bytes: usize) -> none ! syntax.no_room =
+    fits: []u8 = try fresh(c)
+    wrapped: []u8 = try fresh(c)
+    limit: []u8 = try stack_label(c.h, "landin_stack_limit")
+    if bytes == 0 then
+        try two(c, "mv", 5, 2)
+    elsif bytes <= 2048 then
+        try three(c, "addi", 5, 2, try negative(c, bytes))
+    else
+        try immediate(c, 5, u128(bytes))
+        try arith(c, "sub", 5, 2, 5)
+    end if
+    write_reg(c, 6)
+    mut offset: []u8 = "0"
+    if c.h.w.target.hosted <> 0 then
+        try binary(c, "lui", "x6", try join(c, "%tprel_hi(", limit, ")"))
+        try binary(c, "add", "x6", try join(c, "x6, tp, %tprel_add(", limit, ")"))
+        offset = try join(c, "%tprel_lo(", limit, ")")
+    else
+        try binary(c, "lla", "x6", limit)
+    end if
+    try memory(c, false, c.word, 6, 6, offset)
+    if bytes > 0 then
+        try binary(c, "bltu", "sp, x5", wrapped)
+    end if
+    try binary(c, "bgeu", "x5, x6", fits)
+    if bytes > 0 then
+        try raw(c, try cat(c, wrapped, ":"))
+    end if
+    write_reg(c, 7)
+    try binary(c, "lla", "x7", try stack_trap_name(c))
+    try ins(c, "jr x7")
+    try raw(c, try cat(c, fits, ":"))
+end stack_check
+
+stack_prologue: (c: context) -> none ! syntax.no_room =
+    if riscv.needs_check(c.p, c.frame.size) and stack_checks(c) then
+        try stack_check(c, c.frame.size)
+    end if
+end stack_prologue
+
+stack_area: (c: context, bytes: usize) -> none ! syntax.no_room =
+    if bytes > riscv.unchecked_bytes and stack_checks(c) then
+        try stack_check(c, bytes)
+    end if
+end stack_area
+
+stack_trap: (c: context) -> none ! syntax.no_room =
+    if riscv.needs_check(c.p, c.frame.size) and stack_checks(c) then
+        try raw(c, try cat(c, try stack_trap_name(c), ":"))
+        try three(c, "addi", 2, 8, "-16")
+        try ins(c, "unimp")
+    end if
+end stack_trap
+
+--  Out-of-line code uses the ABI register numbers even for x1.
+stack_saved: (o: hosted.output, word: usize, index: usize, store: bool) -> none ! syntax.no_room =
+    mut r: usize = index + 14
+    mut mnemonic: []u8 = "ld x"
+    if word == 4 then
+        mnemonic = "lw x"
+    end if
+    if store then
+        mnemonic = "sd x"
+        if word == 4 then
+            mnemonic = "sw x"
+        end if
+    end if
+    if index == 1 then
+        r = 1
+    elsif index == 2 or index == 3 then
+        r = index + 6
+    elsif index >= 14 then
+        r = index + 2
+        if index <= 15 then
+            r = index - 6
+        end if
+        mnemonic = "fld f"
+        if store then
+            mnemonic = "fsd f"
+        end if
+    end if
+    try hosted.append(o, "\t")
+    try hosted.append(o, mnemonic)
+    try hosted.decimal(o, u128(r))
+    try hosted.append(o, ", ")
+    try hosted.decimal(o, u128(stack_frame(word) - word * index))
+    try hosted.append(o, "(sp)\n")
+end stack_saved
+
+stack_header: (o: hosted.output, symbol: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\t.p2align 2\n\t.type ")
+    try hosted.append(o, symbol)
+    try hosted.append(o, ", @function\n")
+    try hosted.append(o, symbol)
+    try hosted.append(o, ":\n")
+end stack_header
+
+stack_end: (o: hosted.output, symbol: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\t.size ")
+    try hosted.append(o, symbol)
+    try hosted.append(o, ", .-")
+    try hosted.append(o, symbol)
+    try hosted.append(o, "\n")
+end stack_end
+
+stack_amount: (o: hosted.output, before: []u8, n: usize) -> none ! syntax.no_room =
+    try hosted.append(o, before)
+    try hosted.decimal(o, u128(n))
+    try hosted.append(o, "\n")
+end stack_amount
+
+public stack_helpers: (h: hosted.context) -> none ! syntax.no_room =
+    h.names.scratch.used[0] = 0
+    swap: []u8 = try support_name(h, "stack_switch")
+    start: []u8 = try support_name(h, "stack_start")
+    limit: []u8 = try stack_label(h, "landin_stack_limit")
+    entered: []u8 = try stack_label(h, "landin_stack_entered")
+    word: usize = h.w.target.bits / 8
+    bytes: usize = stack_frame(word)
+    mut count: usize = 13
+    if word == 8 then
+        count = 25
+    end if
+    o: hosted.output = h.o
+    try hosted.append(o, "\t.section .text.landin_stack,\"ax\",@progbits\n")
+    try stack_header(o, swap)
+    try stack_amount(o, "\taddi sp, sp, -", bytes)
+    mut index: usize = 1
+    while index <= count do
+        try stack_saved(o, word, index, true)
+        inc index
+    end while
+    if h.w.target.hosted <> 0 then
+        try hosted.append(o, "\tlui x5, %tprel_hi(")
+        try hosted.append(o, limit)
+        try hosted.append(o, ")\n\tadd x5, x5, tp, %tprel_add(")
+        try hosted.append(o, limit)
+        try hosted.append(o, ")\n\taddi x5, x5, %tprel_lo(")
+        try hosted.append(o, limit)
+        try hosted.append(o, ")\n")
+    else
+        try hosted.append(o, "\tlla x5, ")
+        try hosted.append(o, limit)
+        try hosted.append(o, "\n\taddi x5, x5, 0\n")
+    end if
+    if word == 8 then
+        try hosted.append(o, "\tld x6, 0(x5)\n\tsd x6, 0(sp)\n\tsd sp, 0(x10)\n\tmv sp, x11\n\tld x6, 0(sp)\n\tsd x6, 0(x5)\n")
+    else
+        try hosted.append(o, "\tlw x6, 0(x5)\n\tsw x6, 0(sp)\n\tsw sp, 0(x10)\n\tmv sp, x11\n\tlw x6, 0(sp)\n\tsw x6, 0(x5)\n")
+    end if
+    while index > 1 do
+        dec index
+        try stack_saved(o, word, index, false)
+    end while
+    try stack_amount(o, "\taddi sp, sp, ", bytes)
+    try hosted.append(o, "\tret\n")
+    try stack_end(o, swap)
+    try stack_header(o, start)
+    try hosted.append(o, "\tnop\n")
+    try hosted.append(o, entered)
+    try hosted.append(o, ":\n\tmv x10, x18\n\tjalr ra, 0(x9)\n\tunimp\n")
+    try stack_end(o, start)
+    if h.w.target.hosted <> 0 then
+        try hosted.append(o, "\t.pushsection .tbss.landin_stack_limit,\"awT\",@nobits\n")
+    else
+        try hosted.append(o, "\t.pushsection .bss.landin_stack_limit,\"aw\",@nobits\n")
+    end if
+    try stack_amount(o, "\t.balign ", word)
+    try hosted.append(o, limit)
+    try hosted.append(o, ":\n")
+    try stack_amount(o, "\t.zero ", word)
+    try hosted.append(o, "\t.popsection\n")
+end stack_helpers

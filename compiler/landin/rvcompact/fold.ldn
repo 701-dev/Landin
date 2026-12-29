@@ -1,0 +1,108 @@
+retain: (rows: []mut line) -> (kept: usize) =
+    kept = 0
+    mut i: usize = 0
+    while i < lenof rows do
+        if not rows[i].dropped then
+            if kept <> i then
+                rows[kept] = rows[i]
+            end if
+            inc kept
+        end if
+        inc i
+    end while
+end retain
+
+straight: (kind: usize) -> (yes: bool) =
+    yes = kind == load or kind == store or kind == plain
+end straight
+
+dead_after: (rows: []line, start: usize, reg: usize) -> (yes: bool) =
+    yes = false
+    mut seen: usize = 0
+    mut i: usize = start
+    while i < lenof rows do
+        r: line = rows[i]
+        if straight(r.kind) then
+            return when (r.reads & bit(reg)) <> 0
+            yes = r.dest == reg
+            return when yes
+            inc seen
+            return when seen > 40
+        elsif r.kind <> blank and r.kind <> directive then
+            return
+        end if
+        inc i
+    end while
+end dead_after
+
+frame_reg: (reg: usize) -> (yes: bool) =
+    yes = reg == sp or reg == fp
+end frame_reg
+
+drop_dead: (rows: []mut line) -> (kept: usize) =
+    mut i: usize = 0
+    while i < lenof rows do
+        mut r: line = rows[i]
+        if r.pure and r.dest <> absent and not frame_reg(r.dest) and (r.reads & bit(r.dest)) == 0 then
+            r.dropped = dead_after(rows, i + 1, r.dest)
+            rows[i] = r
+        end if
+        inc i
+    end while
+    kept = retain(rows)
+end drop_dead
+
+--  Fold a chain of additions into a single access, crossing only
+--  instructions that leave the base and the scratch register alone.
+fold: (rows: []mut line) -> (kept: usize) =
+    mut i: usize = 0
+    while i < lenof rows do
+        first: line = rows[i]
+        t: usize = first.dest
+        b: usize = first.source
+        mut next: usize = i + 1
+        if (first.adds or first.move) and b <> absent and b <> 0 and t <> absent and t <> 0 and not frame_reg(t) and t <> b then
+            mut sum: i128 = first.offset
+            while next < lenof rows and sum > -1048576 and sum < 1048576 do
+                step: line = rows[next]
+                break when not step.adds or step.dest <> t or step.source <> t
+                sum = sum + step.offset
+                inc next
+            end while
+            mut j: usize = next
+            while j < lenof rows and j <= next + 8 do
+                mut r: line = rows[j]
+                if (r.kind == load or r.kind == store) and r.base == t then
+                    offset: i128 = sum + r.offset
+                    break when offset < -2048 or offset > 2047 or (r.kind == store and r.value == t)
+                    break when r.dest <> t and not dead_after(rows, j + 1, t)
+                    r.base = b
+                    r.offset = offset
+                    r.reads = bit(b)
+                    if r.kind == store then
+                        r.reads = bit(b) | bit(r.value)
+                    end if
+                    r.changed = true
+                    rows[j] = r
+                    mut k: usize = i
+                    while k < next do
+                        mut gone: line = rows[k]
+                        gone.dropped = true
+                        rows[k] = gone
+                        inc k
+                    end while
+                    break
+                end if
+                break when not straight(r.kind) and r.kind <> directive and r.kind <> blank
+                break when (r.reads & bit(t)) <> 0 or r.dest == t or r.dest == b
+                inc j
+            end while
+        end if
+        if rows[i].dropped then
+            i = next
+        else
+            inc i
+        end if
+    end while
+    kept = retain(rows)
+end fold

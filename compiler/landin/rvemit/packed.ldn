@@ -1,0 +1,284 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  A packed member uses its source encoding in the carrier and its
+--  declaration rank elsewhere. Even a plain integer reserves the join
+--  label in the unit-wide sequence.
+packed_atom: (c: context, shape: usize, encode: bool, pair: bool) -> none ! syntax.no_room =
+    done: []u8 = try fresh(c)
+    w: checking.table = c.plan.w
+    return when w.rows[shape].kind <> checking.atoms
+    mut i: usize = 1
+    while i <= w.rows[shape].members do
+        later: []u8 = try fresh(c)
+        code: u128 = u128(c.h.names.holders[checking.atom_at(w, shape, i) - 1])
+        bits: u128 = w.rows[checking.child(w, shape, 2 * i)].magnitude
+        mut key: u128 = bits
+        mut result: u128 = code
+        if encode then
+            key = code
+            result = bits
+        end if
+        if pair then
+            try immediate(c, 7, key & 4294967295)
+            try binary(c, "bne", "x5, x7", later)
+            try immediate(c, 7, key >> 32)
+            try binary(c, "bne", "x27, x7", later)
+            try immediate(c, 5, result & 4294967295)
+            try immediate(c, 27, result >> 32)
+        else
+            try immediate(c, 30, key)
+            try branch(c, "bne", "x5, x30", later)
+            try immediate(c, 5, result)
+        end if
+        try unary(c, "j", done)
+        try raw(c, try cat(c, later, ":"))
+        inc i
+    end while
+    try unary(c, "j", try trap(c))
+    try raw(c, try cat(c, done, ":"))
+end packed_atom
+
+--  At XLEN 32 an eight-byte carrier occupies two registers. The bit
+--  index in x30 survives both the mask shift and the value shift.
+packed_shift: (c: context, left: bool) -> none ! syntax.no_room =
+    small: []u8 = try fresh(c)
+    done: []u8 = try fresh(c)
+    try two(c, "mv", 12, 30)
+    try immediate(c, 28, 32)
+    try binary(c, "bltu", "x12, x28", small)
+    try three(c, "addi", 29, 12, "-32")
+    if left then
+        try arith(c, "sll", 11, 10, 29)
+        try immediate(c, 10, 0)
+    else
+        try arith(c, "srl", 10, 11, 29)
+        try immediate(c, 11, 0)
+    end if
+    try unary(c, "j", done)
+    try raw(c, try cat(c, small, ":"))
+    try immediate(c, 29, 31)
+    try arith(c, "sub", 29, 29, 12)
+    if left then
+        try three(c, "srli", 28, 10, "1")
+        try arith(c, "srl", 28, 28, 29)
+        try arith(c, "sll", 11, 11, 12)
+        try arith(c, "or", 11, 11, 28)
+        try arith(c, "sll", 10, 10, 12)
+    else
+        try three(c, "slli", 28, 11, "1")
+        try arith(c, "sll", 28, 28, 29)
+        try arith(c, "srl", 10, 10, 12)
+        try arith(c, "or", 10, 10, 28)
+        try arith(c, "srl", 11, 11, 12)
+    end if
+    try raw(c, try cat(c, done, ":"))
+end packed_shift
+
+packed_pair: (c: context, value: usize, shape: usize, mask: u128, store: bool) -> none ! syntax.no_room =
+    if not store then
+        try memory(c, false, 4, 11, 6, "4")
+        try memory(c, false, 4, 10, 6, "0")
+        try packed_shift(c, false)
+        try immediate(c, 7, mask & 4294967295)
+        try arith(c, "and", 10, 10, 7)
+        try immediate(c, 7, mask >> 32)
+        try arith(c, "and", 11, 11, 7)
+        try two(c, "mv", 5, 10)
+        try two(c, "mv", 27, 11)
+        try packed_atom(c, shape, false, true)
+        try deliver(c, value, 5, false)
+        return
+    end if
+    try load(c, value, 5)
+    if c.plan.values[value - 1].size <> 8 then
+        try immediate(c, 27, 0)
+    end if
+    try packed_atom(c, shape, true, true)
+    try two(c, "mv", 10, 5)
+    try two(c, "mv", 11, 27)
+    outside: u128 = 18446744073709551615 - mask
+    if outside <> 0 then
+        try immediate(c, 7, outside & 4294967295)
+        try arith(c, "and", 7, 10, 7)
+        try immediate(c, 14, outside >> 32)
+        try arith(c, "and", 14, 11, 14)
+        try arith(c, "or", 7, 7, 14)
+        try branch(c, "bnez", "x7", try trap(c))
+    end if
+    try two(c, "mv", 16, 10)
+    try two(c, "mv", 17, 11)
+    try immediate(c, 10, mask & 4294967295)
+    try immediate(c, 11, mask >> 32)
+    try packed_shift(c, true)
+    try two(c, "not", 14, 10)
+    try two(c, "not", 15, 11)
+    try two(c, "mv", 10, 16)
+    try two(c, "mv", 11, 17)
+    try packed_shift(c, true)
+    try memory(c, false, 4, 17, 6, "4")
+    try memory(c, false, 4, 16, 6, "0")
+    try arith(c, "and", 16, 16, 14)
+    try arith(c, "and", 17, 17, 15)
+    try arith(c, "or", 16, 16, 10)
+    try arith(c, "or", 17, 17, 11)
+    try memory(c, true, 4, 17, 6, "4")
+    try memory(c, true, 4, 16, 6, "0")
+end packed_pair
+
+packed_field: (c: context, id: usize, v: lowering.instruction, p: part) -> none ! syntax.no_room =
+    field: checking.row = c.plan.w.rows[p.packed_field]
+    bytes: usize = field.storage / 8
+    mask: u128 = (u128(1) << u128(field.bits)) - 1
+    element: bool = v.op == 20 or v.op == 21
+    store: bool = v.op == 19 or v.op == 21
+    mut shape: usize = p.shape
+    mut value: usize = id
+    if store then
+        value = operand(c, id, v.count)
+    end if
+    if element then
+        --  Even unchecked indexing must stay inside the carrier.
+        try load(c, operand(c, id, 1), 29)
+        try immediate(c, 30, u128(c.plan.w.rows[shape].length))
+        try branch(c, "bgeu", "x29, x30", try trap(c))
+        try immediate(c, 30, u128(field.bits))
+        try arith(c, "mul", 29, 29, 30)
+        try three(c, "addi", 29, 29, try num(c, field.low))
+        shape = c.plan.w.rows[shape].element
+    end if
+    try locate(c, v.mode, v.root, p.offset, 6)
+    if bytes > c.word then
+        if element then
+            try two(c, "mv", 30, 29)
+        else
+            try immediate(c, 30, u128(field.low))
+        end if
+        try packed_pair(c, value, shape, mask, store)
+        return
+    end if
+    if element then
+        try immediate(c, 28, mask)
+    end if
+    bits: usize = c.word * 8
+    pair: bool = c.p.pairs and c.plan.values[value - 1].size == 8
+    if not store then
+        try memory(c, false, bytes, 5, 6, "0")
+        if element then
+            try arith(c, "srl", 5, 5, 29)
+            try arith(c, "and", 5, 5, 28)
+        else
+            if field.low + field.bits < bits then
+                try three(c, "slli", 5, 5, try num(c, bits - field.low - field.bits))
+            else
+                try two(c, "mv", 5, 5)
+            end if
+            if field.bits < bits then
+                try three(c, "srli", 5, 5, try num(c, bits - field.bits))
+            end if
+        end if
+        try packed_atom(c, shape, false, false)
+        if pair then
+            try immediate(c, 27, 0)
+        end if
+        try deliver(c, value, 5, false)
+        return
+    end if
+    try load(c, value, 5)
+    try packed_atom(c, shape, true, false)
+    if pair then
+        try branch(c, "bnez", "x27", try trap(c))
+    end if
+    if element then
+        try two(c, "not", 18, 28)
+        try arith(c, "and", 7, 5, 18)
+        try branch(c, "bnez", "x7", try trap(c))
+        try arith(c, "sll", 5, 5, 29)
+        try arith(c, "sll", 28, 28, 29)
+        try memory(c, false, bytes, 7, 6, "0")
+        try two(c, "not", 18, 28)
+        try arith(c, "and", 7, 7, 18)
+        try arith(c, "or", 7, 7, 5)
+    else
+        if field.bits < bits then
+            try three(c, "srli", 7, 5, try num(c, field.bits))
+            try branch(c, "bnez", "x7", try trap(c))
+        end if
+        try memory(c, false, bytes, 7, 6, "0")
+        try immediate(c, 18, mask << u128(field.low))
+        try two(c, "not", 19, 18)
+        try arith(c, "and", 7, 7, 19)
+        try three(c, "slli", 19, 5, try num(c, field.low))
+        try arith(c, "and", 19, 19, 18)
+        try arith(c, "or", 7, 7, 19)
+    end if
+    try memory(c, true, bytes, 7, 6, "0")
+end packed_field
+
+--  Byte-packed C fields can start at any byte. Assemble loads from
+--  the most significant byte down and split stores from the low end.
+byte_word: (c: context, r: usize, n: usize, offset: usize, store: bool) -> none ! syntax.no_room =
+    if store then
+        try memory(c, true, 1, r, 6, try num(c, offset))
+        mut i: usize = 1
+        while i < n do
+            try three(c, "srli", 7, r, try num(c, i * 8))
+            try memory(c, true, 1, 7, 6, try num(c, offset + i))
+            inc i
+        end while
+    else
+        mut i: usize = n - 1
+        try memory(c, false, 1, r, 6, try num(c, offset + i))
+        while i > 0 do
+            dec i
+            try three(c, "slli", r, r, "8")
+            try memory(c, false, 1, 7, 6, try num(c, offset + i))
+            try arith(c, "or", r, r, 7)
+        end while
+    end if
+end byte_word
+
+byte_access: (c: context, id: usize, v: lowering.instruction, shape: usize) -> none ! syntax.no_room =
+    store: bool = v.op % 2 == 1
+    mut value: usize = id
+    if store then
+        value = operand(c, id, v.count)
+        try load(c, value, 5)
+    end if
+    n: usize = c.plan.values[value - 1].size
+    if c.p.pairs and n == 8 then
+        try byte_word(c, 27, 4, 4, store)
+        try byte_word(c, 5, 4, 0, store)
+    else
+        try byte_word(c, 5, n, 0, store)
+    end if
+    if not store then
+        if shape <> 0 then
+            try validate_atoms(c, id, shape, 5)
+        end if
+        try deliver(c, value, 5, false)
+    end if
+end byte_access
+
+--  A captured scalar address has a single defining store. Recover
+--  its layout witness even if a block boundary separated its uses.
+byte_address: (c: context, index: usize) -> (yes: bool) ! syntax.no_room =
+    yes = false
+    return when index == 0
+    s: lowering.slot = slot(c, index)
+    return when s.address == 0 or s.declaration <> 0
+    mut pos: usize = c.tick[0]
+    while pos > 1 do
+        dec pos
+        id: usize = c.p.s.sequence[pos - 1]
+        stored: lowering.instruction = inst(c, id)
+        if stored.op == lowering.store and stored.payload == u128(index) then
+            origin: lowering.instruction = inst(c, operand(c, id, 1))
+            return when origin.op <> 6
+            p: part = try resolve(c, origin.mode, origin.root, origin.base, origin.path)
+            yes = p.unaligned
+            return
+        end if
+    end while
+end byte_address

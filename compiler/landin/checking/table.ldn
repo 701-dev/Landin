@@ -195,7 +195,10 @@ report_ordered: (w: table, code: usize, key: usize, other: usize, short: bool, b
     fail syntax.no_room when n >= lenof w.issues or n >= lenof w.contexts
     mut issue: modules.issue = zeroed
     mut item: syntax.node = node(w, key)
-    if short then
+    if code == 347 and not short and item.symbol_end <> 0 then
+        item.first = item.symbol
+        item.limit = item.symbol_end
+    elsif short then
         item = modules.anchor(item)
     end if
     issue.code = code

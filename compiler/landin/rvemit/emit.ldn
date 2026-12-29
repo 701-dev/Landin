@@ -1,0 +1,252 @@
+import compiler/landin/modules
+import compiler/landin/abi
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/riscv
+import compiler/landin/rvcompact
+import compiler/landin/syntax
+
+public preamble: (h: hosted.context) -> none ! syntax.no_room =
+    fail syntax.no_room when h.w.target.riscv == 0
+    level: usize = h.w.target.riscv - 1
+    names: [9][]u8 = ["rv64gc", "rv64gc_zba", "rv64gc_xtheadba", "rv64gc_zba_xtheadba", "rv64gc_zkn", "rv64gcv_zvkn", "rv32imc", "rv32imac", "rv32imac_zbb_zbkb"]
+    fail syntax.no_room when level >= lenof names or (level >= 6) <> (h.w.target.bits == 32)
+    try hosted.append(h.o, "\t.attribute arch, \"")
+    try hosted.append(h.o, names[level])
+    if level >= 6 then
+        try hosted.append(h.o, "_zicsr_zifencei\"\n\t.option relax\n")
+    else
+        try hosted.append(h.o, "\"\n\t.option norelax\n\t.option pic\n")
+    end if
+    try hosted.append(h.o, "\t.text\n")
+end preamble
+
+instruction: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    return when id == c.tick[2] or c.p.values[id - 1].omitted
+    op: usize = v.op
+    if op <= 2 then
+        try constant_value(c, id, v)
+    elsif op == 3 then
+        return when status_carrier(c, c.tick[0], id, v)
+        try local_load(c, id, usize(v.payload))
+    elsif op == 4 then
+        try local_store(c, operand(c, id, 1), usize(v.payload))
+    elsif op == 5 or op == 6 or (op >= 14 and op <= 29) then
+        try storage(c, id, v)
+    elsif op == 7 or op == 8 then
+        try slice_address(c, id, v)
+    elsif op == 13 then
+        try memory_access(c, id, v)
+    elsif op == 10 then
+        try bit_cast(c, id, v)
+    elsif op == 11 then
+        try range_check(c, id, v)
+    elsif op >= 30 and op <= 32 then
+        try measure(c, id, v)
+    elsif op >= 33 and op <= 35 then
+        try unary_op(c, id, v)
+    elsif op == 9 or op == 12 or op == 61 then
+        try convert(c, id, v)
+    elsif op == 36 or op == 74 or (op >= 38 and op <= 43 and (v.kind == 18 or v.kind == 19)) then
+        try floating_op(c, id, v)
+    elsif op >= 38 and op <= 52 then
+        fail syntax.no_room when op == 51 and not modules.rv_rotate(c.plan.w.target)
+        if frames.target_size(c.plan, v.kind) > c.word then
+            try pair_op(c, id, v)
+        else
+            try math(c, id, v)
+        end if
+    elsif (op >= 53 and op <= 59) or (op >= 75 and op <= 77) then
+        try control(c, id, v)
+    elsif op == 60 then
+        write_reg(c, 5)
+        try binary(c, "la", "x5", sym(c, usize(v.payload)))
+        try deliver(c, id, 5, false)
+    elsif op >= 62 and op <= 65 then
+        try evidence(c, id, v)
+    elsif op == 66 or op == 67 then
+        try invoke(c, id, v)
+    elsif op == 68 then
+        try assembly(c, id)
+    elsif op == 78 or op == 79 then
+        try leave(c, id)
+    elsif op == 80 then
+        try ins(c, "unimp")
+    else
+        fail syntax.no_room
+    end if
+end instruction
+
+--  A slot may lend its register to a loop. The opening and closing
+--  blocks themselves delimit the copies, before any instruction.
+gaps: (c: context, block: usize) -> none ! syntax.no_room =
+    mut i: usize = 0
+    while i < c.plan.r.slots do
+        s: riscv.place = c.p.slots[i]
+        if s.save_in == block or s.restore_in == block then
+            cell: frames.location = c.plan.slots[i]
+            value: lowering.slot = slot(c, i + 1)
+            c.tick[1] = 1
+            try home(c, s.save_in == block, frames.target_size(c.plan, value.kind), cell.reg, cell.offset)
+            c.tick[1] = 0
+        end if
+        inc i
+    end while
+end gaps
+
+body: (c: context) -> none ! syntax.no_room =
+    c.h.names.scratch.used[0] = 0
+    mut i: usize = 0
+    while i < lenof c.p.writes do
+        c.p.writes[i] = 0
+        inc i
+    end while
+    c.tick[0] = 0
+    c.tick[1] = 0
+    c.tick[2] = 0
+    c.masks[0] = 0
+    name: []u8 = sym(c, c.item)
+    if c.plan.r.exposed <> 0 then
+        try unary(c, ".globl", name)
+    end if
+    try ins(c, ".p2align 2")
+    try binary(c, ".type", name, "@function")
+    try raw(c, try cat(c, name, ":"))
+    try enter(c)
+    mut block: usize = 0
+    i = 0
+    while i < c.plan.r.values do
+        c.h.names.scratch.used[0] = 0
+        id: usize = c.p.s.sequence[i]
+        v: lowering.instruction = inst(c, id)
+        if v.inside <> block then
+            block = v.inside
+            if c.p.pairs and c.p.speed and c.p.s.loops[block - 1].head then
+                line: []u8 = previous(c)
+                mut n: usize = 1
+                while n < lenof line and line[n] <> 32 do
+                    inc n
+                end while
+                if lenof line > 1 and line[0] == 9 and modules.among(line[1..<n], "j jr ret tail unimp mret") then
+                    try ins(c, ".p2align 2")
+                end if
+            end if
+            try raw(c, try cat(c, try label(c, block), ":"))
+            try gaps(c, block)
+        end if
+        inc i
+        c.tick[0] = i
+        try instruction(c, id, v)
+    end while
+    c.tick[0] = lenof c.p.writes
+    if c.shared then
+        try raw(c, try cat(c, try label(c, 1), "_exit:"))
+        try epilogue(c)
+    end if
+    try stack_trap(c)
+    try raw(c, try cat(c, try trap(c), ":"))
+    try ins(c, "unimp")
+    try binary(c, ".size", name, try cat(c, ".-", name))
+end body
+
+--  Upper bound before compaction and linker relaxation. A conditional
+--  may need a second instruction, li may expand to eight instructions.
+fits: (text: []u8) -> (yes: bool) =
+    mut bytes: usize = 0
+    mut i: usize = 0
+    while i < lenof text do
+        limit: usize = i + 11
+        if limit <= lenof text and modules.same(text[i..<limit], "\t.p2align 2") then
+            bytes = bytes + 4
+        elsif text[i] == 9 and i + 1 < lenof text and text[i + 1] <> 46 then
+            bytes = bytes + 8
+            if i + 4 <= lenof text and text[i + 1] == 108 and text[i + 2] == 105 and text[i + 3] == 32 then
+                bytes = bytes + 24
+            end if
+        end if
+        while i < lenof text and text[i] <> 10 do
+            inc i
+        end while
+        inc i
+    end while
+    yes = bytes < 1048576
+end fits
+
+attempt: (p: riscv.context, h: hosted.context, item: usize, prepared: bool, serial: []mut usize, args: []mut riscv.carrier, parts: []mut abi.target_part, homes: usize, start: usize, first: usize) -> (names: u64) ! syntax.no_room =
+    f: frames.frame = try riscv.layout(p, homes, riscv.maximum)
+    mut exits: usize = 0
+    mut i: usize = 0
+    while i < p.plan.r.values do
+        op: usize = h.t.values[p.plan.r.value_base + i].op
+        if op == 78 or op == 79 then
+            inc exits
+        end if
+        inc i
+    end while
+    mut tick: [3]usize = zeroed
+    mut masks: [2]u64 = zeroed
+    masks[1] = riscv.saves(p)
+    --  Jump expansion runs after all ordinary labels have been issued.
+    --  Replay the routine with a separate counter for its continuations.
+    mut far: bool = false
+    mut last: usize = first
+    names = 0
+    while true do
+        h.o.used[0] = start
+        serial[0] = first
+        serial[1] = last
+        c: context = (h: h, p: p, plan: p.plan, frame: f, item: item, prepared: prepared, level: h.w.target.riscv - 1, word: h.w.target.bits / 8, serial: serial, tick: tick[0..<3], masks: masks[0..<2], args: args, parts: parts, far: far, shared: exits > 1)
+        try body(c)
+        names = masks[0]
+        end_pos: usize = h.o.used[0]
+        if not far and (p.info.has_assembly or not fits(h.o.bytes[start..<end_pos])) then
+            last = serial[0]
+            far = true
+        elsif p.pairs and (masks[1] & names) <> masks[1] then
+            masks[1] = masks[1] & names
+        else
+            if far then
+                serial[0] = serial[1]
+            end if
+            return
+        end if
+    end while
+end attempt
+
+--  Every retry replaces just this routine and restarts its label counter.
+--  Allocation sees the first pass's writes. Verify them again after
+--  placement and once more after reducing the set of saved registers.
+public emit: (p: riscv.context, h: hosted.context, item: usize, prepared: bool, serial: []mut usize, args: []mut riscv.carrier, parts: []mut abi.target_part, temp: []mut u8) -> (homes: usize) ! syntax.no_room =
+    fail syntax.no_room when lenof serial < 2
+    try hosted.append(h.o, "\t.section .text.landin_routine_")
+    try hosted.decimal(h.o, u128(item))
+    try hosted.append(h.o, ",\"ax\",@progbits\n")
+    start: usize = h.o.used[0]
+    first: usize = serial[0]
+    homes = try riscv.homes_for(p, p.plan.reference, false)
+    mut names: u64 = try attempt(p, h, item, prepared, serial, args, parts, homes, start, first)
+    return when p.info.has_assembly
+    if not p.plan.reference then
+        homes = try riscv.allocate(p)
+        if riscv.held(p) then
+            names = try attempt(p, h, item, prepared, serial, args, parts, homes, start, first)
+        end if
+        if not riscv.held(p) or not riscv.holds(p) then
+            homes = try riscv.homes_for(p, false, true)
+            names = try attempt(p, h, item, prepared, serial, args, parts, homes, start, first)
+        end if
+    end if
+    original: u64 = riscv.saves(p)
+    if riscv.narrow(p, names) then
+        again: u64 = try attempt(p, h, item, prepared, serial, args, parts, homes, start, first)
+        riscv.confirm(p, original, again)
+        if riscv.saves(p) == original then
+            _ = try attempt(p, h, item, prepared, serial, args, parts, homes, start, first)
+        end if
+    end if
+    finish: usize = h.o.used[0]
+    used: usize = try rvcompact.compact(h.o.bytes[start..<finish], temp, false, p.pairs)
+    h.o.used[0] = start
+    try hosted.append(h.o, temp[0..<used])
+end emit

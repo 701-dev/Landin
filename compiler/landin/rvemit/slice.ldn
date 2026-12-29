@@ -1,0 +1,60 @@
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+slice_address: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    element: optimization.byte_extent = try optimization.extent(c.plan.w, v.shape)
+    if v.op == 8 then
+        try immediate(c, 5, u128(element.alignment))
+        try deliver(c, id, 5, false)
+        return
+    end if
+
+    lower: usize = operand(c, id, 3)
+    upper: usize = operand(c, id, 4)
+    mut ending: usize = 0
+    mut length: usize = 0
+    if v.loose == 0 then
+        ending = try read(c, upper, 7, 16)
+        length = try read(c, operand(c, id, 2), 5, 16)
+    end if
+    first: usize = try read(c, lower, 6, 16)
+    if v.loose == 0 then
+        target: []u8 = try trap(c)
+        mark(c, ending)
+        mark(c, length)
+        if v.payload <> 0 then
+            try branch(c, "bgeu", try join(c, try reg(c, ending), ", ", try reg(c, length)), target)
+        else
+            try branch(c, "bltu", try join(c, try reg(c, length), ", ", try reg(c, ending)), target)
+        end if
+        if lower <> upper then
+            mark(c, first)
+            try branch(c, "bltu", try join(c, try reg(c, ending), ", ", try reg(c, first)), target)
+        end if
+    end if
+    base: usize = try read(c, operand(c, id, 1), 5, 16)
+    dest: usize = into(c, id)
+    mut scale: u64 = element.size
+    mut bits: usize = 0
+    while scale > 1 and scale % 2 == 0 do
+        scale = scale / 2
+        inc bits
+    end while
+    if scale <> 1 then
+        try immediate(c, 30, u128(element.size))
+        try arith(c, "mul", 30, first, 30)
+        try arith(c, "add", dest, base, 30)
+    elsif bits == 0 then
+        try arith(c, "add", dest, base, first)
+    elsif bits > 3 or c.level == 0 or c.level > 3 then
+        try three(c, "slli", 30, first, try num(c, bits))
+        try arith(c, "add", dest, base, 30)
+    elsif c.level == 2 then
+        mark(c, first)
+        try three(c, "th.addsl", dest, base, try join(c, try reg(c, first), ", ", try num(c, bits)))
+    else
+        try arith(c, try join(c, "sh", try num(c, bits), "add"), dest, first, base)
+    end if
+    try deliver(c, id, dest, true)
+end slice_address

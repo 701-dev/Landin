@@ -4,6 +4,8 @@ import core/text/scanning
 public target: type = struct
     bits: usize
     arm: bool
+    --  Zero off RISC-V. Otherwise one plus the level index used by
+    --  the selector, with RV64GC at one and RV32IMC at seven.
     riscv: usize
     hosted: usize
     arch: usize
@@ -32,7 +34,7 @@ public rv32: (names: scanning.table) -> (facts: target) ! scanning.full =
     system: usize = try scanning.intern(names, "freestanding")
     abi: usize = try scanning.intern(names, "c_riscv_ilp32")
     mode: usize = try scanning.intern(names, "debug")
-    facts = (bits: 32, arm: false, riscv: 1, hosted: 0, arch: arch, system: system, abi: abi, mode: mode)
+    facts = (bits: 32, arm: false, riscv: 7, hosted: 0, arch: arch, system: system, abi: abi, mode: mode)
 end rv32
 
 public linux_rv64: (names: scanning.table) -> (facts: target) ! scanning.full =
@@ -41,6 +43,14 @@ public linux_rv64: (names: scanning.table) -> (facts: target) ! scanning.full =
     facts.arch = try scanning.intern(names, "rv64")
     facts.abi = try scanning.intern(names, "c_riscv_lp64d")
 end linux_rv64
+
+public rv_rotate: (facts: target) -> (yes: bool) =
+    yes = facts.riscv == 5 or facts.riscv == 9
+end rv_rotate
+
+public rv_memory: (facts: target, kind: usize, rmw: bool) -> (yes: bool) =
+    yes = facts.riscv == 0 or facts.bits == 64 or (kind <> 9 and (not rmw or facts.riscv <> 7))
+end rv_memory
 
 public cortex_m: (names: scanning.table) -> (facts: target) ! scanning.full =
     facts = try rv32(names)

@@ -195,7 +195,7 @@ evidence: (c: context, live: []mut usize) -> none ! syntax.no_room | invalid =
         if not c.mach then
             try section(c, tables, i, false)
         end if
-        try directive(c.o, ".balign 8")
+        try amount(c.o, ".balign ", u128(word_bytes(c)))
         try evidence_label(c, i)
         try line(c.o, ":")
         if shared then
@@ -203,8 +203,8 @@ evidence: (c: context, live: []mut usize) -> none ! syntax.no_room | invalid =
             try evidence_label(c, i)
             try line(c.o, ":")
         end if
-        try amount(c.o, ".quad ", u128(extent.size))
-        try amount(c.o, ".quad ", u128(extent.alignment))
+        try scalar(c, word_bytes(c), 0, u128(extent.size))
+        try scalar(c, word_bytes(c), 0, u128(extent.alignment))
         if not erased then
             entries = a.entries
         end if
@@ -215,17 +215,17 @@ evidence: (c: context, live: []mut usize) -> none ! syntax.no_room | invalid =
             v.payload = u128(i)
             target: usize = verifier.calls_entry(w, t, v, source)
             if target <> 0 and projected(c, live, a.concept_id, j, erased, shared) then
-                try append(c.o, "\t.quad ")
+                try scalar_start(c, word_bytes(c))
                 try line(c.o, name(c, target))
             else
-                try directive(c.o, ".quad 0")
+                try scalar(c, word_bytes(c), 0, 0)
             end if
             inc j
         end while
         if erased and mark.converted <> 0 then
             j = 0
             while j < n do
-                try append(c.o, "\t.quad ")
+                try scalar_start(c, word_bytes(c))
                 try evidence_label(c, t.witnesses[parents[j]].pair_id)
                 try octet(c.o, 10)
                 inc j

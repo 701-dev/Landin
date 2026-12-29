@@ -224,6 +224,9 @@ project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, name
     elsif (header <= 65416 and header % 2 == 1) or header == 65420 or header == 65527 or header == 65523 or header == 65521 or header == 65519 or header == 65517 or header == 65515 or header == 65511 or (header >= 65427 and header <= 65506 and header % 2 == 1) then
         target = try modules.rv32(names)
     end if
+    if header <= 64297 then
+        target.riscv = 1 + (64297 - header) / 3
+    end if
     r: modules.request = (g: g, store: store, names: names, facts: target, bytes: data, overrides: overrides[0..<settings], options: options[0..<4096])
     --  Even a failure after processing the first module must allow
     --  the same forest and host to be reused from source one.

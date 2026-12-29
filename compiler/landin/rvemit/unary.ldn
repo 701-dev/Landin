@@ -1,0 +1,187 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+measure: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    mut n: usize = c.word
+    if v.op == 32 then
+        mut first: part = zeroed
+        first.shape = v.shape
+        p: part = try path(c, first, v.path)
+        n = p.offset
+    elsif v.shape <> 0 then
+        size: optimization.byte_extent = try optimization.extent(c.h.w, v.shape)
+        n = usize(size.size)
+        if v.op == 31 then
+            n = size.alignment
+        end if
+    end if
+    try immediate(c, 5, u128(n))
+    try deliver(c, id, 5, false)
+end measure
+
+--  Only the high words carry the sign. Equal high words always
+--  compare their low words unsigned.
+range_edge: (c: context, wide: bool, sign: bool, upper: bool, bound: u128) -> none ! syntax.no_room =
+    mut op: []u8 = "bltu"
+    if sign then
+        op = "blt"
+    end if
+    stop: []u8 = try trap(c)
+    if wide then
+        next: []u8 = try fresh(c)
+        try immediate(c, 12, bound)
+        try immediate(c, 13, bound >> 32)
+        if upper then
+            try branch(c, op, "x13, x11", stop)
+        else
+            try branch(c, op, "x11, x13", stop)
+        end if
+        try binary(c, "bne", "x11, x13", next)
+        if upper then
+            try branch(c, "bltu", "x12, x10", stop)
+        else
+            try branch(c, "bltu", "x10, x12", stop)
+        end if
+        try raw(c, try cat(c, next, ":"))
+    else
+        try immediate(c, 6, bound)
+        if upper then
+            try branch(c, op, "x6, x5", stop)
+        else
+            try branch(c, op, "x5, x6", stop)
+        end if
+    end if
+end range_edge
+
+range_check: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    width: usize = frames.target_size(c.plan, v.kind)
+    wide: bool = width > c.word
+    sign: bool = signed(v.kind)
+    mut bits: usize = 8 * width
+    mut r: usize = 5
+    if sign then
+        dec bits
+    end if
+    if wide then
+        r = 10
+    end if
+    try load(c, operand(c, id, 1), r)
+    if not wide then
+        try extend(c, r, v.kind)
+    end if
+    if sign or v.payload > 0 then
+        try range_edge(c, wide, sign, false, v.payload)
+    end if
+    if v.upper < (u128(1) << u128(bits)) - 1 then
+        try range_edge(c, wide, sign, true, v.upper)
+    end if
+    try deliver(c, id, r, false)
+end range_check
+
+--  The high half borrows one when the original low half was nonzero.
+pair_unary: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    try load(c, operand(c, id, 1), 10)
+    if v.op == 34 then
+        try two(c, "not", 10, 10)
+        try two(c, "not", 11, 11)
+    elsif v.kind == 19 then
+        try immediate(c, 6, 2147483648)
+        try arith(c, "xor", 11, 11, 6)
+    else
+        try two(c, "mv", 14, 11)
+        try arith(c, "or", 7, 10, 11)
+        try two(c, "snez", 6, 10)
+        try two(c, "neg", 10, 10)
+        try two(c, "neg", 11, 11)
+        try arith(c, "sub", 11, 11, 6)
+        if v.loose == 0 then
+            if signed(v.kind) then
+                try arith(c, "and", 6, 14, 11)
+                try branch(c, "bltz", "x6", try trap(c))
+            else
+                try branch(c, "bnez", "x7", try trap(c))
+            end if
+        end if
+    end if
+    try deliver(c, id, 10, false)
+end pair_unary
+
+float_dest: (c: context, id: usize) -> (dest: usize) =
+    dest = c.plan.values[id - 1].reg
+    if dest < 32 then
+        dest = 48
+    end if
+end float_dest
+
+bit_cast: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    fail syntax.no_room when c.p.pairs
+    a: usize = operand(c, id, 1)
+    if v.kind == 18 or v.kind == 19 then
+        src: usize = try read(c, a, 5, 9)
+        dest: usize = float_dest(c, id)
+        c.tick[1] = 1
+        if dest == 48 then
+            c.tick[1] = 0
+        end if
+        if v.kind == 18 then
+            try two(c, "fmv.w.x", dest, src)
+        else
+            try two(c, "fmv.d.x", dest, src)
+        end if
+        c.tick[1] = 0
+        if dest == 48 then
+            try deliver(c, id, dest, false)
+        end if
+    else
+        src: usize = try fp_source(c, a, 48)
+        dest: usize = into(c, id)
+        if v.kind == 8 then
+            try two(c, "fmv.x.w", dest, src)
+            if c.level == 1 or c.level == 3 then
+                try two(c, "zext.w", dest, dest)
+            else
+                try extract(c, dest, dest, 32, false)
+            end if
+        else
+            try two(c, "fmv.x.d", dest, src)
+        end if
+        try deliver(c, id, dest, true)
+    end if
+end bit_cast
+
+unary_op: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    a: usize = operand(c, id, 1)
+    if c.p.pairs and frames.target_size(c.plan, v.kind) == 8 then
+        try pair_unary(c, id, v)
+    elsif not c.p.pairs and (v.kind == 18 or v.kind == 19) then
+        src: usize = try fp_source(c, a, 48)
+        dest: usize = float_dest(c, id)
+        if dest <> 48 then
+            c.tick[1] = 1
+        end if
+        try two(c, try cat(c, "fneg.", fp(v.kind)), dest, src)
+        c.tick[1] = 0
+        if dest == 48 then
+            try deliver(c, id, dest, false)
+        end if
+    else
+        try load(c, a, 5)
+        if v.op == 35 then
+            try three(c, "xori", 5, 5, "1")
+        elsif v.op == 34 then
+            try two(c, "not", 5, 5)
+        elsif v.kind == 18 then
+            try immediate(c, 6, 2147483648)
+            try arith(c, "xor", 5, 5, 6)
+        else
+            try extend(c, 5, v.kind)
+            try sum(c, 5, 0, 5, true, v.loose == 0, signed(v.kind))
+            if v.loose == 0 then
+                try fit(c, 5, v.kind)
+            end if
+        end if
+        try deliver(c, id, 5, false)
+    end if
+end unary_op

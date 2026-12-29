@@ -231,6 +231,10 @@ public field_offset: (c: context, id: usize, field: usize) -> (offset: usize) ! 
             element: frame_extent = try frame_shape(c, shape.element)
             fail syntax.no_room when element.bytes <> 0 and u64(field - 1) > u64(below) / element.bytes
             above = usize(u64(field - 1) * element.bytes)
+        elsif shape.kind == 10 or shape.kind == 15 then
+            --  Both halves of a 128-bit integer are u64 at either XLEN.
+            fail syntax.no_room when field > 2
+            above = (field - 1) * 8
         else
             fail syntax.no_room when field > 2 or field - 1 > below / word(c)
             above = (field - 1) * word(c)
