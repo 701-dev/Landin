@@ -5855,7 +5855,7 @@ notes name decisions and exhausted budgets without changing the IR.
 
 ### R37.32 — Hosted x86-64 and arm64 emission
 
-Status: planned
+Status: active
 Depends on: R37.318
 
 Port both emitters and the shared ABI, placement and debug machinery
