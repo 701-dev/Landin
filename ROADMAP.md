@@ -5943,7 +5943,7 @@ completes SR-3050's allocation request. Its other requests remain open.
 
 ### R37.323 — Hosted symbols, static data and relocations
 
-Status: planned
+Status: active
 Depends on: R37.322
 
 Port symbol allocation, section selection and static images for both
