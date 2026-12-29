@@ -1,0 +1,238 @@
+import compiler/landin/abi
+import compiler/landin/checking
+import compiler/landin/cortex
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/placement
+import compiler/landin/syntax
+
+cortex_move: (c: cortex.context, id: usize, parts: []mut abi.target_part) -> (p: cortex.transfer) ! syntax.no_room | bad_input =
+    move := cortex.transport(c, id, parts, u64(cortex.maximum)) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail bad_input
+    end
+    p = move
+end cortex_move
+
+cortex_calls: (c: cortex.context, parts: []mut abi.target_part) -> (area: usize) ! syntax.no_room | bad_input =
+    area = 0
+    mut id: usize = 0
+    while id <= c.plan.r.values do
+        mut call: bool = id == 0
+        if id <> 0 then
+            op: usize = c.plan.t.values[c.plan.r.value_base + id - 1].op
+            call = op == lowering.call or op == 67
+            if op == 78 or op == 79 then
+                r: cortex.outcome = cortex.result_for(c, id)
+                number(88)
+                number(id)
+                number(r.status)
+                local_flag(r.failed)
+                number(r.value)
+                _ = putchar(10)
+            end if
+        end if
+        if call then
+            p: cortex.transfer = try cortex_move(c, id, parts)
+            number(82)
+            number(id)
+            number(p.callee)
+            number(p.failure)
+            number(p.bank.gp)
+            number(usize(p.bank.stack_bytes))
+            number(p.staging)
+            local_flag(c.vfp)
+            _ = putchar(10)
+            if id <> 0 and usize(p.bank.stack_bytes) + p.staging > area then
+                area = usize(p.bank.stack_bytes) + p.staging
+            end if
+            mut i: usize = 0
+            while i <= p.bank.count do
+                a: abi.arm_location = parts[i].arm
+                number(83)
+                number(i)
+                number(cortex.source(c, id, p, i))
+                number(a.first_core)
+                number(a.cores)
+                number(a.first_vfp)
+                number(a.slots)
+                number(usize(a.stack_at))
+                number(usize(a.stack_bytes))
+                number(a.extension)
+                _ = putchar(10)
+                inc i
+            end while
+        end if
+        inc id
+    end while
+end cortex_calls
+
+cortex_bytes: (n: usize) -> none =
+    number(n / 65536)
+    number(n % 65536)
+end cortex_bytes
+
+cortex_pass: (c: cortex.context, id: usize, count: usize, staging: usize, area: usize, recording: bool) -> none ! syntax.no_room | bad_input =
+    f: frames.frame = try frames.layout(c.plan, count, 0, cortex.maximum)
+    if f.size > 0 then
+        try short_frame(c.plan, count, 0, f.size - 1)
+        _ = try frames.layout(c.plan, count, 0, f.size)
+    end if
+    fail bad_input when try size() <> 91
+    free: bool = try size() == 1
+    mut named: u64 = 0
+    mut i: usize = 4
+    while i <= 7 do
+        named = named | (u64(try size()) << u64(i))
+        inc i
+    end while
+    if recording then
+        i = 0
+        while i <= c.plan.r.values do
+            fail bad_input when try size() <> 90
+            high: usize = try size()
+            low: usize = try size()
+            c.writes[i] = u64(high * 65536 + low)
+            inc i
+        end while
+    end if
+    plan: cortex.frame = cortex.finish(c, f, staging, area, free, named)
+    number(84)
+    number(id)
+    local_flag(plan.leaf)
+    number(plan.kept)
+    number(plan.margin)
+    number(plan.staged)
+    number(plan.doubles.low)
+    number(plan.doubles.high)
+    number(plan.high)
+    number(plan.outgoing)
+    number(plan.saves)
+    number(f.spill_count)
+    number(f.spill_total)
+    cortex_bytes(f.size)
+    cortex_bytes(plan.homes)
+    cortex_bytes(plan.stack)
+    i = 4
+    while i <= 7 do
+        local_flag((plan.low & (u64(1) << u64(i))) <> 0)
+        inc i
+    end while
+    _ = putchar(10)
+    i = 0
+    while i < c.plan.r.slots do
+        s: cortex.place = c.slots[i]
+        cell: frames.location = c.plan.slots[i]
+        number(86)
+        number(cell.reg)
+        number(s.high)
+        number(s.first)
+        number(s.last)
+        local_flag(cell.kind == 1)
+        cortex_bytes(cell.offset)
+        _ = putchar(10)
+        inc i
+    end while
+    i = 0
+    while i < c.plan.r.values do
+        v: cortex.place = c.values[i]
+        loc: frames.location = c.plan.values[i]
+        number(87)
+        number(loc.reg)
+        number(v.high)
+        number(v.first)
+        number(v.last)
+        local_flag(v.replaces)
+        cortex_bytes(loc.offset)
+        _ = putchar(10)
+        inc i
+    end while
+end cortex_pass
+
+cortex_plan: (c: cortex.context, id: usize, staging: usize, area: usize) -> none ! syntax.no_room | bad_input =
+    return when c.machine == 2
+    recording: bool = not c.plan.reference and not c.info.has_assembly
+    mut count: usize = try cortex.make(c, recording, false)
+    try cortex_pass(c, id, count, staging, area, recording)
+    return when not recording
+    mut round: usize = 0
+    while round < 3 do
+        count = try cortex.make(c, true, true)
+        break when not cortex.held(c)
+        try cortex_pass(c, id, count, staging, area, true)
+        return when cortex.holds(c)
+        inc round
+    end while
+    if round <> 0 then
+        count = try cortex.make(c, false, false)
+        try cortex_pass(c, id, count, staging, area, false)
+    end if
+end cortex_plan
+
+show_cortex: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize) -> none ! syntax.no_room | bad_input =
+    defer lowering.inst_end(w, t)
+    mut spans: [16384]optimization.interval = zeroed
+    mut mentions: [131072]optimization.mention = zeroed
+    mut loops: [32768]placement.loop_entry = zeroed
+    mut slots: [16384]placement.slot_use = zeroed
+    mut values: [73728]placement.value_use = zeroed
+    mut sequence: [73728]usize = zeroed
+    mut calls: [73729]usize = zeroed
+    mut cells: [16384]frames.location = zeroed
+    mut defs: [73728]frames.location = zeroed
+    mut spills: [73728]frames.spill_extent = zeroed
+    mut saves: [24]usize = zeroed
+    mut starts: [16384]usize = zeroed
+    mut fields: [131072]usize = zeroed
+    frame_work: frames.frame_workspace = (spills: spills[0..<73728], saves: saves[0..<24], slot_fields: starts[0..<16384], field_offsets: fields[0..<131072])
+    mut state: [32]cortex.register_state = zeroed
+    mut locals: [16384]cortex.place = zeroed
+    mut results: [73728]cortex.place = zeroed
+    mut masks: [73729]u64 = zeroed
+    mut parts: [260]abi.target_part = zeroed
+    prepared: bool = cortex.prepares(t)
+    mut phase: usize = 0
+    mut ok: bool = true
+    while phase < 2 and ok do
+        mut i: usize = 0
+        while i < t.used[0] do
+            r: lowering.item = t.items[i]
+            inc i
+            if r.blocks <> 0 and r.datum == 0 then
+                live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: mentions[0..<131072])
+                s: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values + 1])
+                info: placement.usage = try placement.measure(w, t, r, s, objective == 2, false, true, false)
+                plan: frames.context = (w: w, t: t, r: r, slots: cells[0..<r.slots], values: defs[0..<r.values], frame_work: frame_work, reference: objective == 0)
+                mut machine: usize = 0
+                if r.declaration <> 0 then
+                    machine = w.store.items[checking.declared(w, r.declaration) - 1].machine
+                end if
+                c: cortex.context = (plan: plan, s: s, info: info, speed: objective == 2, thumb2: w.target.thumb2, vfp: w.target.vfp, prepared: prepared, machine: machine, slots: locals[0..<r.slots], values: results[0..<r.values], regs: state[0..<32], writes: masks[0..<r.values + 1])
+                entry: cortex.transfer = try cortex_move(c, 0, parts)
+                if phase == 0 then
+                    number(80)
+                    number(i)
+                    fits := cortex.addressable(c, parts) else (reason)
+                        fail syntax.no_room when reason == syntax.no_room
+                        fail bad_input
+                    end
+                    local_flag(fits)
+                    if fits then
+                        local_flag(try cortex.firmware_fits(c, entry.staging, 4096))
+                    else
+                        ok = false
+                    end if
+                    _ = putchar(10)
+                else
+                    number(81)
+                    number(i)
+                    _ = putchar(10)
+                    area: usize = try cortex_calls(c, parts)
+                    try cortex_plan(c, i, entry.staging, area)
+                end if
+            end if
+        end while
+        inc phase
+    end while
+end show_cortex

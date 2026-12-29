@@ -292,8 +292,8 @@ public layout: (c: context, spills: usize, saves: usize, maximum: usize) -> (res
                 result.fields = result.fields + count
             end if
             mut extent: frame_extent = try frame_slot_extent(c, s, first)
-            --  RISC-V copies whole objects by words when possible.
-            if c.w.target.riscv <> 0 and extent.bytes >= u64(word(c)) and extent.alignment < word(c) then
+            --  RISC-V and Cortex-M copy whole objects by words when possible.
+            if (c.w.target.riscv <> 0 or (c.w.target.arm and word(c) == 4)) and extent.bytes >= u64(word(c)) and extent.alignment < word(c) then
                 extent.alignment = word(c)
             end if
             below = try frame_place(below, extent, maximum)
@@ -330,7 +330,10 @@ public layout: (c: context, spills: usize, saves: usize, maximum: usize) -> (res
             inc physical
         elsif place.kind == 1 then
             fail syntax.no_room when place.home == 0 or place.home > spills
-            work.spills[place.home - 1].size = place.size
+            --  Cortex-M reuses the lowest free home across widths.
+            if place.size > work.spills[place.home - 1].size then
+                work.spills[place.home - 1].size = place.size
+            end if
         end if
         inc id
     end while
@@ -376,7 +379,11 @@ public layout: (c: context, spills: usize, saves: usize, maximum: usize) -> (res
         c.values[id - 1].offset = offset
         inc id
     end while
-    total: u64 = try frame_align(u64(below), frame_alignment, u64(maximum))
+    mut boundary: usize = frame_alignment
+    if c.w.target.arm and word(c) == 4 then
+        boundary = 8
+    end if
+    total: u64 = try frame_align(u64(below), boundary, u64(maximum))
     result.size = usize(total)
 end layout
 

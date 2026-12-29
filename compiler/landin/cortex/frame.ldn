@@ -1,0 +1,163 @@
+import compiler/landin/abi
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/syntax
+import core/text/scanning
+
+public run: type = struct
+    low: usize
+    high: usize
+end run
+
+include: (prior: run, d: usize) -> (span: run) =
+    span = prior
+    return when d < 8 or d > 15
+    if span.low == 0 or d < span.low then
+        span.low = d
+    end if
+    span.high = later(span.high, d)
+end include
+
+assembly_save: (c: context, key: usize, prior: run) -> (span: run) =
+    span = prior
+    return when key == 0
+    name: []u8 = scanning.spelling(c.plan.w.names, key) else []
+    return when lenof name < 2 or lenof name > 3
+    letter: u8 = name[0] | 32
+    return when letter <> 100 and letter <> 115
+    mut d: usize = 0
+    mut i: usize = 1
+    while i < lenof name do
+        return when name[i] < 48 or name[i] > 57
+        d = d * 10 + usize(name[i] - 48)
+        inc i
+    end while
+    if letter == 115 then
+        d = d / 2
+    end if
+    span = include(prior, d)
+end assembly_save
+
+saved: (c: context, allocated: bool) -> (span: run) =
+    span = zeroed
+    return when not c.vfp or c.machine == 2
+    mut i: usize = 0
+    while c.info.has_assembly and i < c.plan.r.values do
+        inc i
+        v: lowering.instruction = inst(c, i)
+        mut j: usize = 0
+        while v.op == 68 and j < v.assembly_count do
+            span = assembly_save(c, c.plan.t.assembly_parts[v.extra + j].register, span)
+            inc j
+        end while
+    end while
+    i = 8
+    while allocated and i <= 15 do
+        if c.regs[16 + i].held then
+            span = include(span, i)
+        end if
+        inc i
+    end while
+end saved
+
+save_bytes: (span: run) -> (bytes: usize) =
+    bytes = 0
+    if span.high <> 0 then
+        bytes = (span.high - span.low + 1) * 8
+    end if
+end save_bytes
+
+--  Offsets below r11 grow through the layout, VFP run, high pair
+--  and incoming core staging. Low saves and the frame record precede
+--  r11. Interrupts on a prepared-stack program also keep the old limit.
+public frame: type = struct
+    leaf: bool
+    kept: usize
+    margin: usize
+    staged: usize
+    doubles: run
+    high: usize
+    outgoing: usize
+    saves: usize
+    homes: usize
+    stack: usize
+    low: u64
+end frame
+
+public finish: (c: context, f: frames.frame, staging: usize, outgoing: usize, call_free: bool, named: u64) -> (result: frame) =
+    result = zeroed
+    result.margin = 384
+    if c.vfp then
+        result.margin = 528
+    end if
+    return when c.machine == 2
+    result.staged = staging
+    result.outgoing = outgoing
+    result.doubles = saved(c, true)
+    result.saves = save_bytes(result.doubles)
+    if c.regs[8].held or c.regs[10].held then
+        result.high = 8
+    end if
+    result.homes = f.size + result.saves + result.high + staging
+    result.leaf = c.machine == 0 and call_free and not c.info.has_assembly and (not c.prepared or result.homes + 16 <= unchecked_bytes)
+    result.stack = result.homes + outgoing
+    if result.leaf then
+        result.low = named
+        mut i: usize = 4
+        while i <= 7 do
+            if (named & bit(i)) <> 0 then
+                result.saves = result.saves + 4
+                result.stack = result.stack + 4
+            end if
+            inc i
+        end while
+    else
+        if c.machine == 1 and c.prepared then
+            result.kept = 8
+        end if
+        result.low = 240
+        result.saves = result.saves + 16
+        result.stack = result.stack + 24 + result.kept
+    end if
+end finish
+
+--  Admission uses the unallocated layout and a full frame record.
+--  It is independent of the deepest outgoing call and the final saves.
+public firmware_fits: (c: context, staging: usize, budget: usize) -> (ok: bool) ! syntax.no_room =
+    ok = true
+    return when c.machine == 2
+    overhead: usize = 24 + staging + save_bytes(saved(c, false))
+    ok = false
+    return when overhead > budget
+    n: usize = try make(c, false, false)
+    f := frames.layout(c.plan, n, 0, maximum) else begin
+        return
+    end
+    ok = f.size <= budget - overhead
+end firmware_fits
+
+--  Check exact all-home offsets and each stack suffix against the
+--  remaining address space. The Ada fast upper bound can only accept.
+public addressable: (c: context, parts: []mut abi.target_part) -> (ok: bool) ! syntax.no_room | abi.invalid =
+    ok = false
+    mut bound: context = c
+    bound.thumb2 = true
+    n: usize = try make(bound, not c.plan.reference, false)
+    f := frames.layout(c.plan, n, 0, maximum) else begin
+        return
+    end
+    mut i: usize = 0
+    while i < c.plan.r.values do
+        inc i
+        v: lowering.instruction = inst(c, i)
+        if v.op == lowering.call or v.op == 67 then
+            move := transport(c, i, parts, u64(maximum - f.size)) else (reason)
+                fail syntax.no_room when reason == syntax.no_room
+                fail abi.invalid when reason == abi.invalid
+                return
+            end
+            _ = move
+        end if
+    end while
+    ok = true
+end addressable

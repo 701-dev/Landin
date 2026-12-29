@@ -1,0 +1,94 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/placement
+
+--  Only the access itself remains when selection uses [base,index].
+--  Neither a call nor a write of the base may intervene. The index
+--  and the base remain live through the last access.
+element: (c: context, id: usize) -> none =
+    v: lowering.instruction = inst(c, id)
+    return when v.mode <> 2 or v.count == 0 or v.base <> 0 or v.path <> 0
+    cell: lowering.slot = slot(c, v.root)
+    return when cell.shape == 0 or frames.target_size(c.plan, cell.kind) <> 4
+    shape: checking.row = c.plan.w.rows[cell.shape]
+    return when shape.kind <> checking.fixed_array
+    stride: u64 = c.plan.w.rows[shape.element].size
+    return when stride <> 1 and (not c.thumb2 or (stride <> 2 and stride <> 4 and stride <> 8))
+    index: usize = operand(c, id, 1)
+    sub: lowering.instruction = inst(c, index)
+    return when sub.kind < 6 or sub.kind > 17 or frames.target_size(c.plan, sub.kind) > 4 or sub.op == lowering.number
+    mut found: [32]usize = zeroed
+    count: usize = placement.address_uses(c.plan, c.s, id, v.root, found)
+    return when count == 0
+    finish: usize = c.s.values[found[count - 1] - 1].start
+    return when placement.calls_in(c.s, c.s.values[id - 1].start + 1, finish - 1)
+    mut i: usize = 0
+    while i < count do
+        access: lowering.instruction = inst(c, found[i])
+        if access.op == 14 or access.op == 15 then
+            mut kind: usize = access.kind
+            if access.op == 15 then
+                data: lowering.instruction = inst(c, operand(c, found[i], 2))
+                kind = data.kind
+            end if
+            return when kind == 18 or frames.target_size(c.plan, kind) > 4
+        end if
+        inc i
+    end while
+    c.values[id - 1].omitted = true
+    c.values[id - 1].anchor = id
+    while i > 0 do
+        dec i
+        other: usize = found[i]
+        access: lowering.instruction = inst(c, other)
+        c.values[other - 1].anchor = id
+        if access.op == lowering.load or access.op == lowering.store then
+            c.values[other - 1].omitted = true
+            c.s.slots[usize(access.payload) - 1].eligible = false
+        end if
+    end while
+    base: usize = v.root - 1
+    if c.s.live.spans[base].first <= c.s.live.spans[base].last then
+        c.s.live.spans[base].last = later(c.s.live.spans[base].last, finish)
+    end if
+    c.s.slots[base].last = later(c.s.slots[base].last, finish)
+    c.s.values[index - 1].last = later(c.s.values[index - 1].last, finish)
+end element
+
+analyze: (c: context) -> none =
+    placement.count_references(c.plan, false)
+    mut i: usize = 0
+    while i < c.plan.r.values do
+        inc i
+        v: lowering.instruction = inst(c, i)
+        if v.op == 5 then
+            element(c, i)
+        elsif v.op == lowering.number and v.kind >= 6 and v.kind <= 17 then
+            c.values[i - 1].omitted = true
+        elsif v.op == 9 and (v.kind == 9 or v.kind == 14) then
+            id: usize = operand(c, i, 1)
+            input: lowering.instruction = inst(c, id)
+            k: usize = input.kind
+            if (k >= 6 and k <= 8) or k == 16 or ((k == 13 or k == 17) and v.kind == 14) then
+                c.values[i - 1].omitted = true
+                c.values[i - 1].widened = id
+            end if
+        elsif v.op == lowering.call or v.op == 67 then
+            c.values[i - 1].called = true
+            mut n: usize = 0
+            while n < v.count do
+                inc n
+                c.values[operand(c, i, n) - 1].called = true
+            end while
+        end if
+    end while
+    i = 0
+    while i < c.plan.r.values do
+        id: usize = c.values[i].widened
+        if id <> 0 then
+            c.s.values[id - 1].last = later(c.s.values[id - 1].last, c.s.values[i].last)
+        end if
+        inc i
+    end while
+end analyze
