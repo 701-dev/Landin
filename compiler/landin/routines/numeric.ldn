@@ -21,7 +21,28 @@ shift: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room
     end if
     a: usize = operand(c, id, 1)
     b: usize = operand(c, id, 2)
-    try load(c, b)
+    amount: lowering.instruction = inst(c, b)
+    if not c.plan.reference and amount.op == lowering.number and amount.extra == 0 then
+        if amount.payload >= u128(8 * n) then
+            try binary(c, try cat(c, "mov", suffix(n)), "$0", try val(c, id))
+            return
+        end if
+        mut target: []u8 = reg
+        if gp(c, id) then
+            target = try val(c, id)
+            try carry(c, n, try val(c, a), target)
+        else
+            try load(c, a)
+        end if
+        if amount.payload <> 0 then
+            try binary(c, try cat(c, op, suffix(n)), try imm(c, usize(amount.payload)), target)
+        end if
+        if not gp(c, id) then
+            try save(c, id, target)
+        end if
+        return
+    end if
+    try binary(c, try cat(c, "mov", suffix(n)), try val(c, b), reg)
     if signed(v.kind) then
         try binary(c, cmp, "$0", reg)
         try trap(c, id, "jl", "range")
@@ -115,8 +136,49 @@ end fp_suffix
 
 fp_compare: (c: context, id: usize, op: usize, kind: usize) -> none ! syntax.no_room =
     tail: []u8 = fp_suffix(kind)
-    try binary(c, try cat(c, "mov", tail), try val(c, operand(c, id, 1)), "%xmm0")
-    try binary(c, try cat(c, "ucomi", tail), try val(c, operand(c, id, 2)), "%xmm0")
+    mut a: usize = operand(c, id, 1)
+    mut b: usize = operand(c, id, 2)
+    jump: bool = feeds(c, id, 77)
+    selects: bool = op >= 55 and feeds(c, id, 75)
+    if (jump or selects) and (op == 55 or op == 56) then
+        b = a
+        a = operand(c, id, 2)
+    end if
+    mut left: []u8 = try val(c, a)
+    if not (jump or selects) or not xmm(left) then
+        try carry(c, width(c, a), left, "%xmm0")
+        left = "%xmm0"
+    end if
+    try binary(c, try cat(c, "ucomi", tail), try val(c, b), left)
+    if selects then
+        c.state[8] = id
+        return
+    elsif jump then
+        next: lowering.instruction = inst(c, id + 1)
+        if op == 53 or op == 54 then
+            mut equal: usize = usize(next.payload)
+            mut other: usize = next.extra
+            if op == 54 then
+                other = equal
+                equal = next.extra
+            end if
+            try unary(c, "jne", try label(c, other))
+            if equal == next.inside + 1 then
+                try unary(c, "jp", try label(c, other))
+            else
+                try unary(c, "jnp", try label(c, equal))
+                if other <> next.inside + 1 then
+                    try unary(c, "jmp", try label(c, other))
+                end if
+            end if
+        elsif op == 55 or op == 57 then
+            try branch(c, next, "a")
+        else
+            try branch(c, next, "ae")
+        end if
+        c.state[6] = id + 1
+        return
+    end if
     try unary(c, condition(op, false), "%al")
     if op == 54 then
         try ins(c, "setp %cl")
@@ -125,7 +187,7 @@ fp_compare: (c: context, id: usize, op: usize, kind: usize) -> none ! syntax.no_
         try ins(c, "setnp %cl")
         try ins(c, "andb %cl, %al")
     end if
-    try save(c, id, "%al")
+    try binary(c, "movb", "%al", try val(c, id))
 end fp_compare
 
 fused: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
@@ -177,6 +239,16 @@ power_divide: (c: context, id: usize, v: lowering.instruction, a: usize, divisor
     while (u128(1) << u128(amount)) <> divisor.payload do
         inc amount
     end while
+    if not signed(v.kind) and amount > 0 and gp(c, id) and (not remainder or amount <= 31) then
+        into: []u8 = try val(c, id)
+        try carry(c, n, try val(c, a), into)
+        if remainder then
+            try binary(c, try cat(c, "and", suffix(n)), try imm(c, usize(divisor.payload - 1)), into)
+        else
+            try binary(c, try cat(c, "shr", suffix(n)), try imm(c, amount), into)
+        end if
+        return
+    end if
     if remainder and amount == 0 then
         try save(c, id, "$0")
         return

@@ -38,7 +38,11 @@ c_xmm: (c: context, index: usize) -> (s: []u8 from c) ! syntax.no_room =
     s = try cat(c, "%xmm", try num(c, index - 1))
 end c_xmm
 
-c_copy: (c: context, bytes: u64) -> none ! syntax.no_room =
+c_copy: (c: context, bytes: u64, alignment: usize) -> none ! syntax.no_room =
+    if c.speed and bytes <= 384 then
+        try transfer(c, usize(bytes), true, alignment)
+        return
+    end if
     try binary(c, "movabsq", try imm(c, usize(bytes)), "%rcx")
     try ins(c, "cld")
     try ins(c, "rep movsb")
@@ -204,7 +208,7 @@ c_entry: (c: context) -> none ! syntax.no_room =
                 try binary(c, "movq", try c_stack(c, (loc.reg1 - 1) * 8), "%rsi")
             end if
             try binary(c, "leaq", dst, "%rdi")
-            try c_copy(c, loc.bytes)
+            try c_copy(c, loc.bytes, usize(loc.alignment))
         else
             try binary(c, "leaq", dst, "%r11")
             try c_transfer(c, loc, true, false, p.gp * 8, 0, false)
@@ -248,7 +252,7 @@ c_call: (c: context, id: usize) -> none ! syntax.no_room =
             end if
             try binary(c, "movq", try val(c, value), "%rsi")
             try binary(c, "leaq", try c_stack(c, at), "%rdi")
-            try c_copy(c, loc.bytes)
+            try c_copy(c, loc.bytes, usize(loc.alignment))
             if loc.indirect and loc.on_stack then
                 try binary(c, "leaq", try c_stack(c, at), "%r10")
                 try binary(c, "movq", "%r10", try c_stack(c, usize(loc.stack_at)))
@@ -306,7 +310,7 @@ c_result: (c: context, id: usize) -> none ! syntax.no_room =
     if loc.memory then
         try binary(c, "movq", try c_param(c, 1), "%rdi")
         try binary(c, "leaq", try home(c, c.plan.r.result), "%rsi")
-        try c_copy(c, loc.bytes)
+        try c_copy(c, loc.bytes, usize(loc.alignment))
         try binary(c, "movq", try c_param(c, 1), "%rax")
         return
     elsif loc.aggregate then

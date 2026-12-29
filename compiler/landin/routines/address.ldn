@@ -1,0 +1,143 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+--  A single access may read the whole addressing expression, including
+--  across a single-use temporary introduced by lowering.
+access_at: (c: context, id: usize) -> (user: usize) =
+    user = 0
+    if feeds(c, id, 14) or feeds(c, id, 15) then
+        user = id + 1
+        return
+    end if
+    return when not feeds(c, id, lowering.store) or id + 3 > c.plan.r.values
+    store: lowering.instruction = inst(c, id + 1)
+    read: lowering.instruction = inst(c, id + 2)
+    return when store.inside <> read.inside or read.op <> lowering.load or read.payload <> store.payload
+    s: lowering.slot = slot(c, usize(store.payload))
+    return when s.address == 0 or s.declaration <> 0 or c.refs[usize(store.payload) - 1] <> 2
+    if feeds(c, id + 2, 14) or feeds(c, id + 2, 15) then
+        user = id + 3
+    end if
+end access_at
+
+deliver_address: (c: context, id: usize, place: []u8) -> none ! syntax.no_room =
+    user: usize = access_at(c, id)
+    if user <> 0 then
+        c.state[9] = user
+        if user == id + 3 then
+            c.state[10] = id + 1
+            c.state[11] = id + 2
+        end if
+        c.forward.used[0] = 0
+        try hosted.append(c.forward, place)
+    elsif gp(c, id) then
+        try binary(c, "leaq", place, try val(c, id))
+    else
+        try binary(c, "leaq", place, "%rax")
+        try save(c, id, "%rax")
+    end if
+end deliver_address
+
+scaled: (c: context, base: []u8, index: []u8, stride: usize) -> (s: []u8 from c) ! syntax.no_room =
+    mut scale: []u8 = ""
+    if stride > 1 then
+        scale = try cat(c, ",", try num(c, stride))
+    end if
+    s = try join(c, try join(c, "(", base, ","), index, try cat(c, scale, ")"))
+end scaled
+
+indexed: (c: context, id: usize, v: lowering.instruction, p: address) -> (s: []u8 from c) ! syntax.no_room =
+    mut selected: part = (shape: p.shape, offset: 0)
+    if v.payload <> 0 then
+        selected = try child(c, selected, v.extra, usize(v.payload))
+    end if
+    r: checking.row = c.h.w.rows[selected.shape]
+    stride: usize = usize(try optimization.array_stride(c.h.w, selected.shape))
+    inside: part = try path(c, r.element, v.below)
+    index: usize = operand(c, id, 1)
+    mut reg: []u8 = "%rax"
+    if gp(c, index) then
+        reg = try val(c, index)
+    else
+        try binary(c, "movq", try val(c, index), "%rax")
+    end if
+    if v.loose == 0 then
+        if r.length > 2147483647 then
+            try binary(c, "movabsq", try imm(c, usize(r.length)), "%rdx")
+            try binary(c, "cmpq", "%rdx", reg)
+        else
+            try binary(c, "cmpq", try imm(c, usize(r.length)), reg)
+        end if
+        try trap(c, id, "jae", "range")
+    end if
+    mut scale: usize = stride
+    if stride <> 1 and stride <> 2 and stride <> 4 and stride <> 8 then
+        if stride <= 2147483647 then
+            try binary(c, "imulq", try imm(c, stride), try cat(c, reg, ", %rax"))
+        else
+            try binary(c, "movq", reg, "%rax")
+            try binary(c, "movabsq", try imm(c, stride), "%rdx")
+            try ins(c, "imulq %rdx, %rax")
+        end if
+        scale = 1
+        reg = "%rax"
+    end if
+    plain: bool = v.path == 0 and v.extra == 0 and inside.offset <= 2147483647
+    mut base: []u8 = "%rcx"
+    mut disp: []u8 = ""
+    if plain and v.mode == 1 then
+        base = "%rbp"
+        disp = try cat(c, "-", try num(c, c.plan.slots[p.root - 1].offset - p.base - inside.offset))
+    else
+        if plain and v.mode == 2 and v.base == 0 and c.plan.slots[v.root - 1].kind == 2 then
+            base = try home(c, v.root)
+        else
+            try locate(c, p, "%rcx")
+            try add_offset(c, selected.offset, "%rcx")
+        end if
+        if not plain then
+            try add_offset(c, inside.offset, "%rcx")
+        elsif inside.offset <> 0 then
+            disp = try num(c, inside.offset)
+        end if
+    end if
+    s = try cat(c, disp, try scaled(c, base, reg, scale))
+end indexed
+
+--  A store value can be defined between the address temporary's
+--  assignment and its reload. Only omit the carrier if that definition
+--  leaves the address register untouched.
+through_slot: (c: context, id: usize, p: address) -> none ! syntax.no_room =
+    reg: []u8 = try home(c, p.root)
+    offset: usize = p.base + p.nested
+    mut disp: []u8 = ""
+    if offset <> 0 then
+        disp = try num(c, offset)
+    end if
+    place: []u8 = try join(c, disp, "(", try cat(c, reg, ")"))
+    if feeds(c, id, lowering.store) and id + 4 <= c.plan.r.values then
+        store: lowering.instruction = inst(c, id + 1)
+        mid: lowering.instruction = inst(c, id + 2)
+        read: lowering.instruction = inst(c, id + 3)
+        temp: lowering.slot = slot(c, usize(store.payload))
+        if (mid.op == lowering.number or mid.op == 60 or mid.op == lowering.load) and mid.inside == store.inside and read.inside == mid.inside and read.op == lowering.load and read.payload == store.payload and temp.address <> 0 and temp.declaration == 0 and c.refs[usize(read.payload) - 1] == 2 and feeds(c, id + 3, 15) and c.plan.values[id + 1].reg <> c.plan.slots[p.root - 1].reg then
+            c.state[9] = id + 4
+            c.state[10] = id + 1
+            c.state[11] = id + 3
+            c.forward.used[0] = 0
+            try hosted.append(c.forward, place)
+            return
+        end if
+    end if
+    if offset > 0 or access_at(c, id) <> 0 then
+        try deliver_address(c, id, place)
+    elsif gp(c, id) then
+        try locate(c, p, try val(c, id))
+    else
+        try locate(c, p, "%rax")
+        try save(c, id, "%rax")
+    end if
+end through_slot

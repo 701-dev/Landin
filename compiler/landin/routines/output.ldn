@@ -18,6 +18,12 @@ public context: type = struct
     item: usize
     level: usize
     checks: bool
+    speed: bool
+    depth: []mut usize
+    pooled: []mut bool
+    uses: []mut usize
+    refs: []mut usize
+    forward: hosted.output
     args: []mut abi.location
     traps: hosted.output
     state: []mut usize
@@ -75,12 +81,33 @@ cell: (c: context, offset: usize) -> (s: []u8 from c) ! syntax.no_room =
 end cell
 
 val: (c: context, id: usize) -> (s: []u8 from c) ! syntax.no_room =
-    fail syntax.no_room when c.plan.values[id - 1].kind <> 1
-    s = try cell(c, c.plan.values[id - 1].offset)
+    loc: frames.location = c.plan.values[id - 1]
+    if loc.forwarded then
+        if id == c.state[4] then
+            length: usize = c.forward.used[0]
+            s = c.forward.bytes[0..<length]
+        else
+            s = acc(loc.size)
+        end if
+    elsif loc.kind >= 2 then
+        s = try register(c, loc.reg, loc.size)
+    elsif loc.kind == 1 then
+        s = try cell(c, loc.offset)
+    elsif loc.rule == frames.rule_constant_pool then
+        s = try pool(c, id)
+    else
+        s = try immediate(c, id)
+        fail syntax.no_room when lenof s == 0
+    end if
 end val
 
 home: (c: context, id: usize) -> (s: []u8 from c) ! syntax.no_room =
-    s = try cell(c, c.plan.slots[id - 1].offset)
+    loc: frames.location = c.plan.slots[id - 1]
+    if loc.kind >= 2 then
+        s = try register(c, loc.reg, loc.size)
+    else
+        s = try cell(c, loc.offset)
+    end if
 end home
 
 local: (c: context) -> (s: []u8 from c) ! syntax.no_room =
@@ -113,6 +140,15 @@ end xmm
 --  Memory moves and integer transfers have only two operands.
 binary: (c: context, op: []u8, a: []u8, b: []u8) -> none ! syntax.no_room =
     try hosted.append(c.h.o, "\t")
+    if not c.plan.reference then
+        if (modules.same(op, "movq") or modules.same(op, "movw") or modules.same(op, "movb")) and is_reg(a) and modules.same(a, b) then
+            dec c.h.o.used[0]
+            return
+        elsif modules.same(op, "movabsq") and short_constant(a) then
+            try raw(c, try join(c, "movq ", a, try cat(c, ", ", b)))
+            return
+        end if
+    end if
     mut merge: bool = false
     if c.level >= 3 and op[0] <> 118 and (xmm(a) or xmm(b)) then
         try hosted.append(c.h.o, "v")
@@ -130,21 +166,54 @@ binary: (c: context, op: []u8, a: []u8, b: []u8) -> none ! syntax.no_room =
 end binary
 
 move: (c: context, size: usize, src: []u8, dst: []u8) -> none ! syntax.no_room =
-    try binary(c, try cat(c, "mov", suffix(size)), src, dst)
+    if not c.plan.reference and size <= 2 and is_reg(dst) and not modules.same(src, "%ah") then
+        return when modules.same(src, dst)
+        try extend(c, size, src, dst)
+    elsif size == 4 and (xmm(src) or xmm(dst)) then
+        try binary(c, "movd", src, dst)
+    else
+        try binary(c, try cat(c, "mov", suffix(size)), src, dst)
+    end if
 end move
 
 load: (c: context, id: usize) -> none ! syntax.no_room =
     n: usize = width(c, id)
-    try move(c, n, try val(c, id), acc(n))
+    src: []u8 = try source_operand(c, id)
+    return when c.plan.values[id - 1].forwarded and modules.same(src, acc(n))
+    try move(c, n, src, acc(n))
 end load
 
 save: (c: context, id: usize, source: []u8) -> none ! syntax.no_room =
-    try move(c, width(c, id), source, try val(c, id))
+    dst: []u8 = try val(c, id)
+    return when c.plan.values[id - 1].forwarded and modules.same(source, dst)
+    if modules.same(source, "%ah") and gp(c, id) then
+        try ins(c, "movb %ah, %al")
+        try binary(c, "movb", "%al", dst)
+    else
+        try move(c, width(c, id), source, dst)
+    end if
 end save
 
 carry: (c: context, n: usize, src: []u8, dst: []u8) -> none ! syntax.no_room =
-    try move(c, n, src, acc(n))
-    try move(c, n, acc(n), dst)
+    return when not c.plan.reference and modules.same(src, dst)
+    if xmm(src) and xmm(dst) then
+        if n == 4 then
+            try binary(c, "movaps", src, dst)
+        else
+            try binary(c, "movapd", src, dst)
+        end if
+    elsif (xmm(src) and not is_reg(dst)) or (xmm(dst) and not is_reg(src)) then
+        if n == 4 then
+            try binary(c, "movss", src, dst)
+        else
+            try binary(c, "movsd", src, dst)
+        end if
+    elsif not c.plan.reference and (is_reg(src) or src[0] == 36 or is_reg(dst)) then
+        try move(c, n, src, dst)
+    else
+        try move(c, n, src, acc(n))
+        try move(c, n, acc(n), dst)
+    end if
 end carry
 
 trap: (c: context, id: usize, jump: []u8, reason: []u8) -> none ! syntax.no_room =

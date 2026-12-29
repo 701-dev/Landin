@@ -1,0 +1,161 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+count_uses: (c: context) -> none =
+    mut assembly: bool = false
+    mut i: usize = 0
+    while i < c.plan.r.values do
+        inc i
+        v: lowering.instruction = inst(c, i)
+        if v.op == lowering.load or v.op == lowering.store then
+            inc c.refs[usize(v.payload) - 1]
+        elsif v.op == 68 then
+            assembly = true
+        elsif (v.op == 66 or v.op == 67) and v.extra <> 0 then
+            inc c.refs[v.extra - 1]
+        end if
+        if v.mode <> 0 and v.root <> 0 then
+            inc c.refs[v.root - 1]
+        end if
+        if v.from_mode <> 0 and v.from_root <> 0 then
+            inc c.refs[v.from_root - 1]
+        end if
+        mut j: usize = 0
+        while j < v.count do
+            inc j
+            inc c.uses[operand(c, i, j) - 1]
+        end while
+    end while
+    if assembly then
+        i = 0
+        while i < lenof c.refs do
+            c.refs[i] = c.refs[i] + 2
+            inc i
+        end while
+    end if
+end count_uses
+
+--  The inverse of each integer condition uses the same flags.
+inverse: (s: []u8) -> (t: []u8) =
+    pairs: [10][]u8 = ["e", "ne", "l", "ge", "g", "le", "a", "be", "ae", "b"]
+    mut i: usize = 0
+    while i < 10 do
+        if modules.same(s, pairs[i]) then
+            t = pairs[i ^ 1]
+            return
+        end if
+        inc i
+    end while
+    t = ""
+end inverse
+
+branch: (c: context, v: lowering.instruction, flags: []u8) -> none ! syntax.no_room =
+    if not c.plan.reference and usize(v.payload) == v.inside + 1 then
+        try unary(c, try cat(c, "j", inverse(flags)), try label(c, v.extra))
+    else
+        try unary(c, try cat(c, "j", flags), try label(c, usize(v.payload)))
+        if c.plan.reference or v.extra <> v.inside + 1 then
+            try unary(c, "jmp", try label(c, v.extra))
+        end if
+    end if
+end branch
+
+feeds: (c: context, id: usize, op: usize) -> (yes: bool) =
+    yes = false
+    return when c.plan.reference or id >= c.plan.r.values or c.uses[id - 1] <> 1
+    next: lowering.instruction = inst(c, id + 1)
+    here: lowering.instruction = inst(c, id)
+    yes = next.op == op and next.inside == here.inside and operand(c, id + 1, 1) == id
+end feeds
+
+status_load: (c: context, id: usize, v: lowering.instruction) -> (yes: bool) =
+    yes = false
+    return when id <= 1 or not feeds(c, id, 59) or not feeds(c, id + 1, 77)
+    mut before: usize = id - 1
+    mut call: lowering.instruction = inst(c, before)
+    if call.op == lowering.store then
+        return when before == 1 or operand(c, before, 1) <> before - 1 or c.plan.slots[usize(call.payload) - 1].reg == 10
+        dec before
+        call = inst(c, before)
+    end if
+    yes = call.inside == v.inside and (call.op == 66 or call.op == 67) and call.extra == usize(v.payload) and c.plan.values[before - 1].reg <> 10
+end status_load
+
+comparison: (c: context, id: usize, v: lowering.instruction, a: usize) -> none ! syntax.no_room =
+    mut set: []u8 = "setne"
+    if v.op == 59 then
+        mut status: []u8 = try val(c, a)
+        if c.state[7] == a then
+            status = "%r10d"
+        end if
+        if is_reg(status) then
+            try binary(c, "testl", status, status)
+        else
+            try binary(c, "cmpl", "$0", status)
+        end if
+    else
+        left: lowering.instruction = inst(c, a)
+        set = condition(v.op, signed(left.kind))
+        mut reg: []u8 = acc(width(c, a))
+        if gp(c, a) then
+            reg = try val(c, a)
+        else
+            try load(c, a)
+        end if
+        try binary(c, try cat(c, "cmp", suffix(width(c, a))), try source_operand(c, operand(c, id, 2)), reg)
+    end if
+    length: usize = lenof set
+    if feeds(c, id, 77) then
+        try branch(c, inst(c, id + 1), set[3..<length])
+        c.state[6] = id + 1
+    elsif v.op <> 59 and feeds(c, id, 75) then
+        c.state[8] = id
+    else
+        try unary(c, set, "%al")
+        if v.op == 59 then
+            try binary(c, "movb", "%al", try val(c, id))
+        else
+            try save(c, id, "%al")
+        end if
+    end if
+end comparison
+
+choice: (c: context, id: usize, test: usize) -> none ! syntax.no_room =
+    n: usize = width(c, id)
+    a: usize = operand(c, id, 2)
+    b: usize = operand(c, id, 3)
+    fused: bool = c.state[8] == test
+    mut flags: []u8 = "ne"
+    if fused then
+        cmp: lowering.instruction = inst(c, test)
+        left: lowering.instruction = inst(c, operand(c, test, 1))
+        set: []u8 = condition(cmp.op, signed(left.kind))
+        length: usize = lenof set
+        flags = set[3..<length]
+        if left.kind == 18 or left.kind == 19 then
+            flags = "ae"
+            if cmp.op == 55 or cmp.op == 57 then
+                flags = "a"
+            end if
+        end if
+    end if
+    mut size: usize = 4
+    if n == 8 then
+        size = 8
+    end if
+    try load(c, b)
+    loc: frames.location = c.plan.values[a - 1]
+    mut other: []u8 = arg_reg(4, size)
+    if n >= 4 and (loc.kind == 1 or loc.kind == 2) then
+        other = try val(c, a)
+    else
+        try move(c, n, try source_operand(c, a), arg_reg(4, n))
+    end if
+    if not fused then
+        try binary(c, "cmpb", "$0", try val(c, test))
+    end if
+    try binary(c, try cat(c, "cmov", flags), other, acc(size))
+    try save(c, id, acc(n))
+end choice

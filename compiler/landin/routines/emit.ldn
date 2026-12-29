@@ -4,6 +4,7 @@ import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
+import compiler/landin/placement
 import compiler/landin/syntax
 import compiler/landin/x86
 
@@ -26,21 +27,21 @@ instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
     v: lowering.instruction = inst(c, id)
     op: usize = v.op
     n: usize = width(c, id)
+    return when id == c.state[6] or id == c.state[10] or id == c.state[11]
     if v.lanes <> 0 then
         try vector(c, id)
     elsif op == lowering.number then
-        mut pattern: u128 = v.payload
-        if v.extra <> 0 and pattern <> 0 and v.kind <> 18 and v.kind <> 19 then
-            pattern = (u128(1) << u128(8 * n)) - pattern
-        end if
-        try binary(c, "movabsq", try imm(c, usize(pattern)), "%rax")
-        try save(c, id, acc(n))
+        try literal(c, id, v)
     elsif op == lowering.truth then
         try binary(c, "movb", try imm(c, usize(v.payload)), try val(c, id))
     elsif op == lowering.atom_op then
         try binary(c, "movl", try imm(c, c.h.names.holders[usize(v.payload) - 1]), try val(c, id))
     elsif op == lowering.load then
-        try carry(c, n, try home(c, usize(v.payload)), try val(c, id))
+        if status_load(c, id, v) then
+            c.state[7] = id
+            return
+        end if
+        try deliver(c, id, try home(c, usize(v.payload)))
         if v.kind == 8 then
             s: lowering.slot = slot(c, usize(v.payload))
             if s.sealed == 0 then
@@ -49,7 +50,7 @@ instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
         end if
     elsif op == lowering.store then
         a: usize = operand(c, id, 1)
-        try carry(c, width(c, a), try val(c, a), try home(c, usize(v.payload)))
+        try carry(c, width(c, a), try source_operand(c, a), try home(c, usize(v.payload)))
     elsif op >= 30 and op <= 32 then
         try measure(c, id, v)
     elsif op == 13 then
@@ -63,11 +64,11 @@ instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
     elsif op == 66 or op == 67 then
         try invoke(c, id)
     elsif op == 76 then
+        return when not c.plan.reference and usize(v.payload) == v.inside + 1
         try unary(c, "jmp", try label(c, usize(v.payload)))
     elsif op == 77 then
         try binary(c, "cmpb", "$0", try val(c, operand(c, id, 1)))
-        try unary(c, "jne", try label(c, usize(v.payload)))
-        try unary(c, "jmp", try label(c, v.extra))
+        try branch(c, v, "ne")
     elsif op == 78 or op == 79 then
         try leave(c, id, shared)
     elsif op == 80 then
@@ -83,15 +84,19 @@ end instruction
 
 --  Entry and exit both use the same laid-out frame. The reference
 --  profile gives every scalar definition a distinct home.
-public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs: []x86.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool) -> none ! syntax.no_room =
+public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs: []x86.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool, speed: bool, depth: []mut usize, loops: []placement.loop_entry, pooled: []mut bool) -> none ! syntax.no_room =
     h: hosted.context = d.h
     name: []u8 = hosted.name(h, item)
     --  Linux startup runs before the thread pointer is installed.
     early: bool = modules.same(hosted.word(h, h.w.target.system), "linux") and lenof name >= 13 and modules.same(name[0..<13], "_landin_start")
-    mut state: [4]usize = zeroed
+    mut state: [12]usize = zeroed
+    mut text: [131072]u8 = zeroed
+    mut uses: [73728]usize = zeroed
+    mut refs: [16384]usize = zeroed
+    forward: hosted.output = (bytes: text[0..<131072], used: state[5..<6])
     mut bytes: [1048576]u8 = zeroed
     traps: hosted.output = (bytes: bytes[0..<1048576], used: state[3..<4])
-    c: context = (d: d, h: h, plan: plan, frame: frame, regs: regs, args: args, item: item, level: level, checks: prepares_stack and not early, traps: traps, state: state[0..<3])
+    c: context = (d: d, h: h, plan: plan, frame: frame, regs: regs, args: args, item: item, level: level, checks: prepares_stack and not early, traps: traps, speed: speed, forward: forward, pooled: pooled, depth: depth, uses: uses[0..<plan.r.values], refs: refs[0..<plan.r.slots], state: state[0..<12])
     h.names.scratch.used[0] = 0
     if not debug.enabled(d) then
         return when try shared_body(c)
@@ -100,6 +105,9 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs:
         try ins(c, try join(c, ".section .text$landin_routine_", try num(c, item), ",\"xr\""))
     else
         try ins(c, try join(c, ".section .text.landin_routine_", try num(c, item), ",\"ax\",@progbits"))
+    end if
+    if speed then
+        try ins(c, ".p2align 6")
     end if
     if h.names.symbols[item - 1].visible then
         try unary(c, ".globl", name)
@@ -130,16 +138,7 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs:
         try ins(c, ".seh_endprologue")
     end if
     if not plan.reference then
-        try preserve(c, false)
-        facts: debug.returns = try debug.project(d, item)
-        if facts.exits <> 0 then
-            try epilogue(c, facts.exits == 1 or facts.trapped)
-        end if
-        try debug.finish(d, item)
-        if h.coff then
-            try ins(c, ".seh_endproc")
-        end if
-        return
+        count_uses(c)
     end if
     if c.checks and (frame.size > 64 or calls_out(c)) then
         try check_limit(c, frame.size)
@@ -167,6 +166,20 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs:
         part: lowering.block = h.t.blocks[plan.r.block_base + i]
         inc i
         h.names.scratch.used[0] = 0
+        if speed and loops[i - 1].head then
+            mut transferred: bool = false
+            if i > 1 then
+                pred: lowering.block = h.t.blocks[plan.r.block_base + i - 2]
+                last: lowering.instruction = inst(c, pred.start + pred.count - 1)
+                transferred = usize(last.payload) <> i and (last.op <> 77 or last.extra <> i)
+            end if
+            if transferred then
+                try ins(c, ".p2align 5")
+            elsif not loops[i - 1].entered_within then
+                try ins(c, ".p2align 4,,10")
+                try ins(c, ".p2align 3")
+            end if
+        end if
         try raw(c, try cat(c, try label(c, i), ":"))
         mut j: usize = 0
         while j < part.count do
@@ -199,6 +212,9 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs:
         try debug.row(d, h.o, item, 0)
         try ins(c, "movq %rbp, %rsp")
         try ins(c, "ud2")
+    end if
+    if h.coff and plan.r.c_abi <> 0 and plan.r.diverges == 0 then
+        depth[0] = depth[0] + 176
     end if
     try debug.finish(d, item)
     if h.coff then
