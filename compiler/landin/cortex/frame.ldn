@@ -1,7 +1,9 @@
 import compiler/landin/abi
+import compiler/landin/checking
 import compiler/landin/frames
 import compiler/landin/lowering
 import compiler/landin/syntax
+import compiler/landin/verifier
 import core/text/scanning
 
 public run: type = struct
@@ -66,6 +68,26 @@ save_bytes: (span: run) -> (bytes: usize) =
         bytes = (span.high - span.low + 1) * 8
     end if
 end save_bytes
+
+--  The general packed store pushes the address and bit index, then
+--  the shifted value. A Thumb-2 bit-field insert needs neither pair.
+public store_depth: (c: context, id: usize) -> (bytes: usize) =
+    bytes = 0
+    v: lowering.instruction = inst(c, id)
+    return when v.op <> 19 and v.op <> 21
+    w: checking.table = c.plan.w
+    key: usize = verifier.packed_member(w, c.plan.t, c.plan.r, v)
+    return when key == 0
+    bytes = 16
+    return when not c.thumb2 or v.op == 21
+    field: checking.row = w.rows[key]
+    return when field.bits >= 32 or field.storage > 32 or field.low + field.bits > field.storage
+    return when w.rows[field.identity].kind == checking.atoms
+    input: lowering.instruction = inst(c, operand(c, id, 1))
+    if frames.target_size(c.plan, input.kind) <> 8 then
+        bytes = 0
+    end if
+end store_depth
 
 --  Offsets below r11 grow through the layout, VFP run, high pair
 --  and incoming core staging. Low saves and the frame record precede

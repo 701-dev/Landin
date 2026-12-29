@@ -23,6 +23,12 @@ cortex_calls: (c: cortex.context, parts: []mut abi.target_part) -> (area: usize)
         if id <> 0 then
             op: usize = c.plan.t.values[c.plan.r.value_base + id - 1].op
             call = op == lowering.call or op == 67
+            if area < 16 and (op == 19 or op == 21) then
+                depth: usize = cortex.store_depth(c, id)
+                if depth > area then
+                    area = depth
+                end if
+            end if
             if op == 78 or op == 79 then
                 r: cortex.outcome = cortex.result_for(c, id)
                 number(88)

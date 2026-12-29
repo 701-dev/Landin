@@ -6,6 +6,7 @@ import hashlib
 import aggregate_cases
 import allocation_cases
 import cortex_reference
+import lowering_cases
 import pipeline
 import placement_cases
 import rv_cases
@@ -49,6 +50,15 @@ def large(size):
     return f"public edge: () -> none =\n    mut bytes: [{size}]u8 = zeroed\nend edge\n"
 
 
+def edge_call(size):
+    return f"""public five: (a: u32, b: u32, c: u32, d: u32, e: u32) -> none = end five
+public push: () -> none =
+    mut bytes: [{size}]u8 = zeroed
+    five(1, 2, 3, 4, 5)
+end push
+"""
+
+
 def cases():
     common = {
         "boundary": rv_cases.boundary(), "outgoing": rv_cases.outgoing(),
@@ -61,6 +71,8 @@ def cases():
     }
     common.update((n, s) for n, s, _ in target_abi_cases.cases("cortex-base")
                   if n in ("split", "holes", "flatten"))
+    common.update((n, s) for n, s, _ in lowering_cases.cases()
+                  if n in ("packed-fields", "packed-array-snapshot", "packed-construction"))
     extra = dict(placement_cases.cases())
     for cpu, (_, core) in enumerate(cortex_reference.PROFILES):
         for objective in range(3):
@@ -75,6 +87,9 @@ def cases():
                 yield cpu, objective, "loop", rv_cases.GAP
         for size in (4072, 4073, 8193, 2**32 - 64, 2**32 - 63):
             yield cpu, 0, f"frame-{size}", large(size)
+        # Another 36 bytes of homes and eight bytes for the fifth word.
+        yield cpu, 0, "suffix-fit", edge_call(2**32 - 64 - 36 - 8)
+        yield cpu, 0, "suffix-over", edge_call(2**32 - 64 - 36 - 7)
 
 
 def split(trace):
@@ -140,6 +155,12 @@ def coverage(key, name, hard, rows):
         expected = [80, 1, 0] if size > 2**32 - 64 else [80, 1, 1, int(size <= 4072)]
         if [r for r in rows if r[0] == 80] != [expected]:
             raise ValueError(f"{key}: wrong side of frame limit")
+    if name.startswith("suffix-"):
+        expected = [80, 2, 1, 0] if name == "suffix-fit" else [80, 2, 0]
+        if [r for r in rows if r[:2] == [80, 2]] != [expected]:
+            raise ValueError(f"{key}: call suffix crosses the address limit")
+        if name == "suffix-fit" and (final[2][9] != 8 or final[2][13:15] != [65535, 65464]):
+            raise ValueError(f"{key}: missing outgoing space for the fifth word")
     if name == "native-float":
         actual = [r[3:7] for r in moves[0][:4]]
         expected = ([[4, 0, 0, 2], [4, 0, 0, 1], [4, 0, 2, 2], [4, 0, 1, 1]] if hard else
@@ -150,6 +171,10 @@ def coverage(key, name, hard, rows):
         raise ValueError(f"{key}: missing hidden result in r0")
     if name == "split" and moves[-1][4][3:9] != [3, 1, 16, 0, 0, 4]:
         raise ValueError(f"{key}: record must straddle r3 and sp")
+    if name.startswith("packed-"):
+        depth = 0 if name == "packed-fields" and "-M0-" not in key else 16
+        if final[1][9] != depth:
+            raise ValueError(f"{key}: wrong packed store depth")
     if name == "declared" and final[1][6:8] != [9, 12]:
         raise ValueError(f"{key}: sparse VFP clobbers must save the whole run")
     if name in ("interrupt", "prepared"):
