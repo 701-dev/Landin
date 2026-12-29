@@ -5,7 +5,7 @@ import compiler/landin/syntax
 import compiler/landin/verifier
 
 --  Only for the synthetic controls, matching Compare_Bits. In the
---  inlined caller retain stores and never forward across a block edge.
+--  inlined caller keep the argument stores outside the copied body.
 --  A shift stands for a rotation. Bypass anonymous scalar spills and
 --  the view binding so both passes see the intended argument graphs.
 prepare_bits: (t: lowering.table, work: optimization.bit_work) -> none ! syntax.no_room | optimization.invalid_rewrite =
@@ -35,7 +35,7 @@ prepare_bits: (t: lowering.table, work: optimization.bit_work) -> none ! syntax.
                 value: usize = t.operands[v.start]
                 if cell.address == 0 and (cell.declaration == 0 or t.values[r.value_base + value - 1].op == 11) then
                     work.slots[index].writer = value
-                    if cell.declaration == 0 and r.blocks == 1 then
+                    if cell.declaration == 0 and (r.blocks == 1 or cell.inlined <> 0) then
                         work.keep[at] = 0
                     end if
                 end if

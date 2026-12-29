@@ -57,7 +57,8 @@ is
                         then
                            Saved (S) := Arg;
                            Keep (At_Code) := Natural (Cell.Declaration) /= 0
-                             or else R.Blocks.Count /= 1;
+                             or else (R.Blocks.Count /= 1 and then
+                                      Cell.Inlined = 0);
                         end if;
                      end;
                   elsif C.Op = Load and then Saved (S) /= No_Value
