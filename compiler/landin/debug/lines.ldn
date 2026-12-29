@@ -116,28 +116,3 @@ public finish: (c: context, item: usize) -> none ! syntax.no_room =
         try hosted.append(c.h.o, "\t.cfi_endproc\n")
     end if
 end finish
-
---  Optimized comparisons hold the instruction stream fixed. Supply
---  every possible source row and use the same return and trap facts
---  as the routine writer to emit its unwind directives.
-public returns: type = struct
-    exits: usize
-    trapped: bool
-end returns
-
-public project: (d: context, item: usize) -> (facts: returns) ! syntax.no_room =
-    r: lowering.item = d.h.t.items[item - 1]
-    facts = zeroed
-    mut i: usize = 0
-    while i < r.values do
-        at: usize = r.value_base + i
-        op: usize = d.h.t.values[at].op
-        if op == 78 or op == 79 then
-            inc facts.exits
-        end if
-        facts.trapped = facts.trapped or d.trapped[at]
-        inc i
-        try mark(d, d.h.o, "value", item, i)
-        try row(d, d.h.o, item, i)
-    end while
-end project

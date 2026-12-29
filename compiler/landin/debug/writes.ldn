@@ -1,6 +1,7 @@
 import compiler/landin/checking
 import compiler/landin/lowering
 import compiler/landin/syntax
+import compiler/landin/verifier
 
 --  A transfer initializes one run and can invalidate one subrun.
 --  A fallible call only invalidates. Its success edge restores the run.
@@ -87,19 +88,36 @@ end address_place
 
 --  A stored result precedes the ordinary arguments. The indirect
 --  signature also has the function operand before that destination.
-result_address: (w: checking.table, t: lowering.table, v: lowering.instruction) -> (id: usize) =
+result_address: (w: checking.table, t: lowering.table, code: []lowering.instruction, defs: []usize, v: lowering.instruction) -> (id: usize) =
     id = 0
-    if v.op == lowering.call then
-        kind: usize = t.items[usize(v.payload) - 1].kind
-        return when kind <> checking.nominal and kind <> checking.fixed_array
-        id = t.operands[v.start]
-    else
+    mut callee: usize = usize(v.payload)
+    mut start: usize = v.start
+    if v.op == 67 then
         return when v.kind <> 3 or v.count < 2
-        sig: usize = checking.signature_node(w, usize(v.payload))
-        results: usize = checking.child(w, sig, 1)
-        return when results == 0 or w.store.items[results - 1].slots == 0
-        id = t.operands[v.start + 1]
+        inc start
+        if callee <> 0 then
+            sig: usize = checking.signature_node(w, callee)
+            results: usize = checking.child(w, sig, 1)
+            return when results == 0 or w.store.items[results - 1].slots == 0
+            id = t.operands[start]
+            return
+        end if
+        --  Evidence calls have no signature key. Resolve the verified
+        --  function operand before treating an argument as a result.
+        source: usize = resolve_loads(code, defs, t.operands[v.start])
+        return when source == 0
+        fn: lowering.instruction = code[source - 1]
+        if fn.op == 60 then
+            callee = usize(fn.payload)
+        elsif fn.op == 63 then
+            origin: usize = verifier.calls_witness(w, t, fn.payload)
+            callee = verifier.calls_entry(w, t, fn, origin)
+        end if
+        return when callee == 0
     end if
+    kind: usize = t.items[callee - 1].kind
+    return when kind <> checking.nominal and kind <> checking.fixed_array
+    id = t.operands[start]
 end result_address
 
 write_effect: (w: checking.table, t: lowering.table, code: []lowering.instruction, defs: []usize, slot: usize, root: selection, v: lowering.instruction) -> (effect: change) ! syntax.no_room =
@@ -135,7 +153,7 @@ write_effect: (w: checking.table, t: lowering.table, code: []lowering.instructio
             effect.past = effect.lost + try case_leaves(w, p.shape, which)
         end if
     elsif op == lowering.call or op == 67 then
-        dest: usize = result_address(w, t, v)
+        dest: usize = result_address(w, t, code, defs, v)
         return when dest == 0
         p = try address_place(w, t, code, defs, slot, root, dest)
         if p.known and v.extra <> 0 then

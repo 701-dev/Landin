@@ -1,4 +1,5 @@
 import compiler/landin/lowering
+import compiler/landin/modules
 import compiler/landin/syntax
 
 signed: (k: usize) -> (yes: bool) =
@@ -78,6 +79,12 @@ scalar: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
     elsif op == 10 or op == 12 or op == 61 then
         try carry(c, n, try val(c, a), try val(c, id))
         return
+    elsif op == 75 then
+        try choice(c, id, a)
+        return
+    elsif not c.plan.reference and op >= 53 and op <= 59 then
+        try comparison(c, id, v, a)
+        return
     elsif op == 59 then
         try binary(c, "cmpl", "$0", try val(c, a))
         try ins(c, "setne %al")
@@ -88,14 +95,59 @@ scalar: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
         if n == 4 then
             tail = "ss"
         end if
-        mov: []u8 = try cat(c, "mov", tail)
         if op == 36 then
             try binary(c, try cat(c, "sqrt", tail), try val(c, a), "%xmm0")
         else
-            try binary(c, mov, try val(c, a), "%xmm0")
-            try binary(c, try cat(c, mnemonic(op), tail), try val(c, operand(c, id, 2)), "%xmm0")
+            lhs: []u8 = try val(c, a)
+            rhs: []u8 = try val(c, operand(c, id, 2))
+            dst: []u8 = try val(c, id)
+            if xmm(dst) and (not modules.same(rhs, dst) or modules.same(lhs, dst)) then
+                try carry(c, n, lhs, dst)
+                try binary(c, try cat(c, mnemonic(op), tail), rhs, dst)
+                return
+            end if
+            try carry(c, n, lhs, "%xmm0")
+            try binary(c, try cat(c, mnemonic(op), tail), rhs, "%xmm0")
         end if
-        try binary(c, mov, "%xmm0", try val(c, id))
+        try carry(c, n, "%xmm0", try val(c, id))
+        return
+    end if
+    if not c.plan.reference and ((op >= 42 and op <= 45) or (op >= 48 and op <= 50) or (n > 1 and (op == 41 or (op == 38 and (signed(v.kind) or v.loose <> 0))))) then
+        try integer_binary(c, id, v, a)
+        return
+    end if
+    if op == 52 and not c.plan.reference then
+        b: usize = operand(c, id, 2)
+        lhs: []u8 = try val(c, a)
+        rhs: []u8 = try val(c, b)
+        high: []u8 = try val(c, id)
+        if c.level >= 3 and gp(c, a) and gp(c, b) and gp(c, id) and not modules.same(lhs, rhs) and not modules.same(lhs, high) and not modules.same(rhs, high) then
+            try binary(c, "movq", lhs, "%rdx")
+            try binary(c, "mulxq", rhs, try cat(c, "%rax, ", high))
+        else
+            try binary(c, "movq", lhs, "%rax")
+            try unary(c, "mulq", rhs)
+            try save(c, id, "%rdx")
+        end if
+        return
+    end if
+    if op >= 33 and op <= 35 and gp(c, id) then
+        dst: []u8 = try val(c, id)
+        try carry(c, n, try val(c, a), dst)
+        if op == 35 then
+            try binary(c, "xorb", "$1", dst)
+        elsif op == 34 then
+            try unary(c, try cat(c, "not", suffix(n)), dst)
+        else
+            try unary(c, try cat(c, "neg", suffix(n)), dst)
+            if v.loose == 0 then
+                if signed(v.kind) then
+                    try trap(c, id, "jo", "overflow")
+                else
+                    try trap(c, id, "jc", "overflow")
+                end if
+            end if
+        end if
         return
     end if
     try load(c, a)

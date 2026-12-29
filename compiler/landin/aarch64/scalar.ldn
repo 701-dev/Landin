@@ -37,35 +37,100 @@ condition: (op: usize, kind: usize) -> (s: []u8) =
 end condition
 
 compare: (c: context, id: usize, op: usize, kind: usize) -> none ! syntax.no_room =
-    if floating(kind) then
-        try fp_load(c, operand(c, id, 1), fp16(kind))
-        try fp_load(c, operand(c, id, 2), fp17(kind))
-        try binary(c, "fcmp", fp16(kind), fp17(kind))
+    mut cond: []u8 = condition(op, kind)
+    if c.state[8] == id then
+        if c.state[9] == 44 then
+            cond = "hs"
+        end if
+    elsif floating(kind) then
+        x: []u8 = try fp_operand(c, operand(c, id, 1), fp16(kind))
+        b: usize = operand(c, id, 2)
+        if known(c, b) and constant_bits(c, b) == 0 then
+            try binary(c, "fcmp", x, "#0.0")
+        else
+            try binary(c, "fcmp", x, try fp_operand(c, b, fp17(kind)))
+        end if
+    elsif not c.plan.reference then
+        try compare_integer(c, id, kind)
     else
         try integer_pair(c, id, kind)
         try ins(c, "cmp x9, x10")
     end if
-    try binary(c, "cset", "w9", condition(op, kind))
-    try save(c, id, "x9")
+    if feeds(c, id, 77) then
+        try branch_on(c, id + 1, cond)
+    elsif not feeds(c, id, 75) then
+        dest: []u8 = try target(c, id, "x9")
+        try binary(c, "cset", try reg_view(c, dest, false), cond)
+        try deliver(c, id, dest, true)
+    end if
 end compare
 
 choice: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
-    try load(c, operand(c, id, 1), "x9")
-    try ins(c, "cmp w9, #0")
-    if floating(kind) then
-        try fp_load(c, operand(c, id, 2), fp16(kind))
-        try fp_load(c, operand(c, id, 3), fp17(kind))
-        try ternary(c, "fcsel", fp16(kind), fp16(kind), try cat(c, fp17(kind), ", ne"))
-        try fp_save(c, id, kind)
+    test: usize = operand(c, id, 1)
+    a: usize = operand(c, id, 2)
+    b: usize = operand(c, id, 3)
+    mut cond: []u8 = "ne"
+    if test + 1 == id and feeds(c, test, 75) then
+        v: lowering.instruction = inst(c, test)
+        if v.op >= 53 and v.op <= 58 then
+            left: lowering.instruction = inst(c, operand(c, test, 1))
+            cond = condition(v.op, left.kind)
+            if c.state[8] == test and c.state[9] == 44 then
+                cond = "hs"
+            end if
+        else
+            try binary(c, "cmp", try reg_view(c, try read(c, test, "x9", false), false), "#0")
+        end if
     else
-        try load(c, operand(c, id, 2), "x10")
-        try load(c, operand(c, id, 3), "x11")
-        try ins(c, "csel x9, x10, x11, ne")
-        try save(c, id, "x9")
+        try binary(c, "cmp", try reg_view(c, try read(c, test, "x9", false), false), "#0")
+    end if
+    if floating(kind) then
+        x: []u8 = try fp_operand(c, a, fp16(kind))
+        y: []u8 = try fp_operand(c, b, fp17(kind))
+        try ternary(c, "fcsel", try fp_target(c, id, kind), x, try join(c, y, ", ", cond))
+        try fp_finish(c, id, kind)
+    else
+        dest: []u8 = try target(c, id, "x9")
+        if kind >= 6 and kind <= 17 and known(c, a) and known(c, b) and constant_bits(c, a) <= 1 and constant_bits(c, b) == 1 - constant_bits(c, a) then
+            if constant_bits(c, a) == 0 then
+                inverted: []u8 = try inverse(try cat(c, "b.", cond))
+                cond = inverted[2..<4]
+            end if
+            try binary(c, "cset", try reg_view(c, dest, false), cond)
+        else
+            left: []u8 = try read(c, a, "x10", true)
+            right: []u8 = try read(c, b, "x11", true)
+            try ternary(c, "csel", dest, left, try join(c, right, ", ", cond))
+        end if
+        try deliver(c, id, dest, true)
     end if
 end choice
 
 negate: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    n: usize = width(c, id)
+    if not c.plan.reference and (v.op <> 33 or n >= 4) then
+        source: []u8 = try read(c, operand(c, id, 1), "x9", false)
+        dest: []u8 = try target(c, id, "x9")
+        wide: bool = n == 8 or (v.op == 34 and n <> 4)
+        into: []u8 = try reg_view(c, dest, wide)
+        value: []u8 = try reg_view(c, source, wide)
+        if v.op == 35 then
+            try ternary(c, "eor", into, value, "#1")
+        elsif v.op == 34 then
+            try binary(c, "mvn", into, value)
+        elsif v.loose <> 0 then
+            try binary(c, "neg", into, value)
+        else
+            try binary(c, "negs", into, value)
+            if signed(v.kind) then
+                try trap(c, id, "b.vs", "overflow")
+            else
+                try trap(c, id, "b.cc", "overflow")
+            end if
+        end if
+        try deliver(c, id, dest, v.op <> 34 or n == 4)
+        return
+    end if
     try load(c, operand(c, id, 1), "x9")
     if v.op == 35 then
         try ins(c, "eor x9, x9, #1")
@@ -100,14 +165,23 @@ scalar: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
         try bit_transfer(c, id, v, a, left.kind)
     elsif op == 11 then
         try range_check(c, id, v, a)
+    elsif op == 33 and floating(v.kind) and not c.plan.reference then
+        try fp_arithmetic(c, id, op, v.kind)
     elsif op >= 33 and op <= 35 then
         try negate(c, id, v)
     elsif op == 36 or op == 74 or (op >= 38 and op <= 43 and floating(v.kind)) then
         try fp_arithmetic(c, id, op, v.kind)
-    elsif (op >= 38 and op <= 50) or op == 52 then
+    elsif op >= 38 and op <= 52 then
         try integer_arithmetic(c, id, v)
     elsif op >= 53 and op <= 58 then
         try compare(c, id, op, left.kind)
+    elsif op == 59 and feeds(c, id, 77) then
+        mut status: []u8 = "x8"
+        if a <> c.state[5] then
+            status = try read(c, a, "x9", false)
+        end if
+        try branch_test(c, inst(c, id + 1), status)
+        c.state[4] = id + 1
     elsif op == 59 then
         try load(c, a, "x9")
         try ins(c, "cmp w9, #0")

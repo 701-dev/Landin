@@ -1,0 +1,133 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+expose: (h: hosted.context, item: usize) -> none =
+    if item <> 0 and item <= h.t.used[0] then
+        h.names.symbols[item - 1].address_taken = true
+    end if
+end expose
+
+--  Take the union before emitting anything. A later initializer or
+--  witness can require two otherwise identical entry points to differ.
+public exposures: (h: hosted.context) -> none =
+    t: lowering.table = h.t
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        mut j: usize = 0
+        while j < r.descriptor_count do
+            expose(h, t.descriptors[r.descriptors + j].target)
+            inc j
+        end while
+        j = 0
+        while j < r.values do
+            v: lowering.instruction = t.values[r.value_base + j]
+            if v.op == 60 then
+                expose(h, usize(v.payload))
+            elsif v.op == 68 then
+                --  Opaque assembly can introduce labels of its own.
+                expose(h, i + 1)
+            end if
+            inc j
+        end while
+        inc i
+    end while
+    i = 1
+    while i <= h.w.count[checking.tables] do
+        table: checking.conformance = h.w.evidence[i]
+        mut j: usize = 0
+        while j < table.entries and table.providers + j < lenof t.providers do
+            expose(h, t.providers[table.providers + j])
+            inc j
+        end while
+        inc i
+    end while
+end exposures
+
+--  Scalar carriers can differ in signedness. Keep nominal, callable
+--  and aggregate shapes distinct even when their storage sizes agree.
+compatible: (h: hosted.context, a: lowering.item, b: lowering.item) -> (yes: bool) =
+    yes = false
+    return when a.parameters <> b.parameters or a.hidden <> b.hidden or a.c_abi <> b.c_abi or a.diverges <> b.diverges
+    t: lowering.table = h.t
+    mut left: usize = a.faults
+    mut right: usize = b.faults
+    while left <> right do
+        return when left == 0 or right == 0 or h.w.cells[left].id <> h.w.cells[right].id
+        left = h.w.cells[left].target
+        right = h.w.cells[right].target
+    end while
+    return when not same_carrier(a.kind, b.kind) or (a.kind >= checking.nominal and a.shape <> b.shape)
+    mut i: usize = 1
+    while i <= a.parameters do
+        x: lowering.slot = t.slots[a.slot_base + lowering.parameter(t, a, i) - 1]
+        y: lowering.slot = t.slots[b.slot_base + lowering.parameter(t, b, i) - 1]
+        return when x.convention <> y.convention or x.address <> y.address or not same_carrier(x.kind, y.kind)
+        return when x.signature <> y.signature or ((x.kind >= checking.nominal or x.address <> 0) and x.shape <> y.shape)
+        inc i
+    end while
+    yes = true
+end compatible
+
+starts_with: (bytes: []u8, at: usize, prefix: []u8) -> (yes: bool) =
+    limit: usize = at + lenof prefix
+    yes = limit <= lenof bytes and modules.same(bytes[at..<limit], prefix)
+end starts_with
+
+--  Normalize only this body's local label namespace. Never normalize
+--  the routine symbol itself, even in a self call or a relocation.
+equal_code: (a: []u8, b: []u8, left: []u8, right: []u8) -> (yes: bool) =
+    mut i: usize = 0
+    mut j: usize = 0
+    yes = false
+    while i < lenof a and j < lenof b do
+        if a[i] == left[0] and starts_with(a, i, left) then
+            return when not starts_with(b, j, right)
+            i = i + lenof left
+            j = j + lenof right
+        else
+            return when a[i] <> b[j]
+            inc i
+            inc j
+        end if
+    end while
+    yes = i == lenof a and j == lenof b
+end equal_code
+
+--  Compare final code in item order. The first equivalent body owns
+--  the instructions and frame. No candidate depends on bucket order.
+combine: (c: context, first: usize) -> none ! syntax.no_room =
+    h: hosted.context = c.h
+    current: hosted.symbol = h.names.symbols[c.item - 1]
+    return when current.visible or current.address_taken
+    code: []u8 = h.o.bytes[current.code_start..<current.code_end]
+    mut k: usize = 0
+    while k < lenof code do
+        return when code[k] == 46 and starts_with(code, k, ".p2align 3\n")
+        inc k
+    end while
+    h.names.scratch.used[0] = 0
+    prefix: []u8 = hosted.word(h, h.prefix)
+    right: []u8 = try cat(c, try local(c), "_")
+    mut i: usize = 0
+    while i + 1 < c.item do
+        other: hosted.symbol = h.names.symbols[i]
+        inc i
+        if other.code_end <> 0 and not other.visible and not other.address_taken and other.shared_with == 0 and compatible(h, h.t.items[i - 1], c.plan.r) then
+            left: []u8 = try join(c, prefix, try num(c, i), "_")
+            if equal_code(h.o.bytes[other.code_start..<other.code_end], code, left, right) then
+                h.o.used[0] = first
+                h.names.symbols[c.item - 1].shared_with = i
+                name: []u8 = sym(c, c.item)
+                if not h.coff then
+                    try binary(c, ".type", name, "@function")
+                end if
+                try binary(c, ".set", name, sym(c, i))
+                return
+            end if
+        end if
+    end while
+end combine

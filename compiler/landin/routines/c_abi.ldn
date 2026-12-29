@@ -4,7 +4,7 @@ import compiler/landin/lowering
 import compiler/landin/syntax
 
 c_plan: (c: context, id: usize) -> (p: abi.plan) ! syntax.no_room =
-    built := abi.make(c.h.w, c.h.t, c.plan.r, id, c.args, 18446744073709551615) else (reason)
+    built := abi.make(c.h.w, c.h.t, c.plan.r, id, c.allocation.arguments, 18446744073709551615) else (reason)
         fail syntax.no_room when reason == syntax.no_room
         fail syntax.no_room
     end
@@ -38,7 +38,11 @@ c_xmm: (c: context, index: usize) -> (s: []u8 from c) ! syntax.no_room =
     s = try cat(c, "%xmm", try num(c, index - 1))
 end c_xmm
 
-c_copy: (c: context, bytes: u64) -> none ! syntax.no_room =
+c_copy: (c: context, bytes: u64, alignment: usize) -> none ! syntax.no_room =
+    if c.allocation.speed and bytes <= 384 then
+        try transfer(c, usize(bytes), true, alignment)
+        return
+    end if
     try binary(c, "movabsq", try imm(c, usize(bytes)), "%rcx")
     try ins(c, "cld")
     try ins(c, "rep movsb")
@@ -179,9 +183,9 @@ c_entry: (c: context) -> none ! syntax.no_room =
         inc i
     end while
     mut hidden: usize = 0
-    if c.args[0].aggregate then
+    if c.allocation.arguments[0].aggregate then
         hidden = 1
-        if c.args[0].memory then
+        if c.allocation.arguments[0].memory then
             try binary(c, "movq", "0(%rsp)", "%r10")
         else
             try binary(c, "leaq", try home(c, c.plan.r.result), "%r10")
@@ -190,7 +194,7 @@ c_entry: (c: context) -> none ! syntax.no_room =
     end if
     i = 1
     while i <= p.count do
-        loc: abi.location = c.args[i]
+        loc: abi.location = c.allocation.arguments[i]
         dst: []u8 = try c_param(c, i + hidden)
         if loc.indirect or loc.on_stack then
             if loc.on_stack then
@@ -204,7 +208,7 @@ c_entry: (c: context) -> none ! syntax.no_room =
                 try binary(c, "movq", try c_stack(c, (loc.reg1 - 1) * 8), "%rsi")
             end if
             try binary(c, "leaq", dst, "%rdi")
-            try c_copy(c, loc.bytes)
+            try c_copy(c, loc.bytes, usize(loc.alignment))
         else
             try binary(c, "leaq", dst, "%r11")
             try c_transfer(c, loc, true, false, p.gp * 8, 0, false)
@@ -218,7 +222,7 @@ end c_entry
 
 c_call: (c: context, id: usize) -> none ! syntax.no_room =
     p: abi.plan = try c_plan(c, id)
-    answer: abi.location = c.args[0]
+    answer: abi.location = c.allocation.arguments[0]
     v: lowering.instruction = inst(c, id)
     target: usize = usize(v.payload)
     mut key: usize = 0
@@ -239,7 +243,7 @@ c_call: (c: context, id: usize) -> none ! syntax.no_room =
     --  any register arguments, including the hidden result pointer.
     mut i: usize = 1
     while i <= p.count do
-        loc: abi.location = c.args[i]
+        loc: abi.location = c.allocation.arguments[i]
         value: usize = operand(c, id, i + skip)
         if loc.indirect or (loc.on_stack and loc.aggregate) then
             mut at: usize = usize(loc.stack_at)
@@ -248,7 +252,7 @@ c_call: (c: context, id: usize) -> none ! syntax.no_room =
             end if
             try binary(c, "movq", try val(c, value), "%rsi")
             try binary(c, "leaq", try c_stack(c, at), "%rdi")
-            try c_copy(c, loc.bytes)
+            try c_copy(c, loc.bytes, usize(loc.alignment))
             if loc.indirect and loc.on_stack then
                 try binary(c, "leaq", try c_stack(c, at), "%r10")
                 try binary(c, "movq", "%r10", try c_stack(c, usize(loc.stack_at)))
@@ -264,7 +268,7 @@ c_call: (c: context, id: usize) -> none ! syntax.no_room =
     end if
     i = 1
     while i <= p.count do
-        loc: abi.location = c.args[i]
+        loc: abi.location = c.allocation.arguments[i]
         if not loc.on_stack then
             if loc.indirect then
                 try binary(c, "leaq", try c_stack(c, usize(loc.copy_at)), c_gp(c, loc.reg1))
@@ -301,12 +305,12 @@ end c_call
 
 c_result: (c: context, id: usize) -> none ! syntax.no_room =
     _ = try c_plan(c, 0)
-    loc: abi.location = c.args[0]
+    loc: abi.location = c.allocation.arguments[0]
     return when loc.bytes == 0
     if loc.memory then
         try binary(c, "movq", try c_param(c, 1), "%rdi")
         try binary(c, "leaq", try home(c, c.plan.r.result), "%rsi")
-        try c_copy(c, loc.bytes)
+        try c_copy(c, loc.bytes, usize(loc.alignment))
         try binary(c, "movq", try c_param(c, 1), "%rax")
         return
     elsif loc.aggregate then

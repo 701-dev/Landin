@@ -1,0 +1,130 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  An address kept in registers can survive unrelated instructions
+--  before its accesses. Scratch addresses use only the adjacent fold.
+reached: type = struct
+    base: usize
+    index: usize
+    offset: usize
+    skip: bool
+end reached
+
+contains: (keys: []usize, id: usize) -> (yes: bool) =
+    yes = true
+    mut i: usize = 0
+    while i < lenof keys do
+        return when keys[i] == id
+        inc i
+    end while
+    yes = false
+end contains
+
+--  A private address slot can be removed only when all of its reads
+--  lead to indirect accesses and no source alias describes it.
+reach: (c: context, id: usize, base: usize, index: usize, offset: usize) -> (done: bool) =
+    done = false
+    return when base == 0 or base >= 65 or index >= 65
+    mut slots: [8]usize = zeroed
+    mut loads: [8]usize = zeroed
+    mut matches: [32]usize = zeroed
+    mut ns: usize = 0
+    mut nl: usize = 0
+    mut count: usize = 0
+    mut pending: usize = c.plan.values[id - 1].references
+    origin: lowering.instruction = inst(c, id)
+    mut i: usize = id
+    mut bytes: usize = 0
+    return when pending == 0
+    while pending > 0 do
+        inc i
+        return when i > c.plan.r.values or count == 32
+        v: lowering.instruction = inst(c, i)
+        return when v.inside <> origin.inside
+        mut first: usize = 0
+        if v.count <> 0 then
+            first = operand(c, i, 1)
+        end if
+        mut cell: usize = 0
+        if v.op == lowering.store or v.op == lowering.load then
+            cell = usize(v.payload)
+        end if
+        mut carrier: bool = false
+        mut matched: bool = true
+        if (v.op == 14 or v.op == 15) and (first == id or contains(loads[0..<nl], first)) then
+            if v.op == 15 then
+                other: usize = operand(c, i, 2)
+                return when other == id or contains(loads[0..<nl], other)
+            end if
+            n: usize = moved_width(c, i)
+            if index == 0 then
+                return when offset % n <> 0 or offset / n > 4095
+            else
+                return when v.lanes <> 0 or (bytes <> 0 and bytes <> n) or (offset <> 0 and (usize(1) << offset) <> n)
+                bytes = n
+            end if
+        elsif v.op == lowering.store and first == id then
+            s: lowering.slot = slot(c, cell)
+            refs: usize = c.plan.slots[cell - 1].references
+            return when s.address == 0 or s.declaration <> 0 or c.plan.slots[cell - 1].alias or refs < 2 or ns == 8 or contains(slots[0..<ns], cell)
+            slots[ns] = cell
+            inc ns
+            pending = pending + refs - 1
+            carrier = true
+        elsif v.op == lowering.load and contains(slots[0..<ns], cell) then
+            refs: usize = c.plan.values[i - 1].references
+            return when nl == 8 or refs == 0
+            loads[nl] = i
+            inc nl
+            pending = pending + refs
+            carrier = true
+        else
+            mut j: usize = 0
+            while j < v.count do
+                inc j
+                a: usize = operand(c, i, j)
+                return when a == id or contains(loads[0..<nl], a)
+            end while
+            return when v.op == lowering.store and contains(slots[0..<ns], cell)
+            matched = false
+        end if
+        if matched then
+            matches[count] = i
+            inc count
+            dec pending
+        end if
+        --  The last access consumes the address before writing its result.
+        if pending <> 0 and not carrier then
+            return when (v.op >= 66 and v.op <= 68) or (v.op == 13 and v.payload == 13)
+            key: usize = held(c, i)
+            if key <> 0 and (key == base or key == index) then
+                return when v.op <> lowering.load or c.plan.slots[cell - 1].reg <> key
+            end if
+            if v.op == lowering.store then
+                reg: usize = c.plan.slots[cell - 1].reg
+                return when reg <> 0 and (reg == base or reg == index) and held(c, first) <> reg
+            end if
+        end if
+    end while
+    i = 0
+    while i < count do
+        k: usize = matches[i]
+        v: lowering.instruction = inst(c, k)
+        r: reached = (base: base, index: index, offset: offset, skip: v.op == lowering.load or v.op == lowering.store)
+        c.reaches[k - 1] = r
+        inc i
+    end while
+    done = true
+end reach
+
+address_operand: (c: context, r: reached) -> (base: []u8 from c) ! syntax.no_room =
+    base = try arg_reg(c, r.base)
+    if r.index <> 0 then
+        base = try join(c, base, ", ", try arg_reg(c, r.index))
+        if r.offset <> 0 then
+            base = try join(c, base, ", lsl #", try num(c, r.offset))
+        end if
+    elsif r.offset <> 0 then
+        base = try join(c, base, ", #", try num(c, r.offset))
+    end if
+end address_operand

@@ -5,39 +5,31 @@ import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
+import compiler/landin/placement
 import compiler/landin/syntax
 
 instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
     v: lowering.instruction = inst(c, id)
     op: usize = v.op
-    n: usize = width(c, id)
+    return when c.plan.values[id - 1].omitted or c.state[4] == id or id < c.state[6] or c.reaches[id - 1].skip
     if v.lanes <> 0 then
         try vector(c, id)
-    elsif op == lowering.number then
-        mut pattern: u128 = v.payload
-        if v.extra <> 0 and pattern <> 0 and v.kind <> 18 and v.kind <> 19 then
-            pattern = (u128(1) << u128(8 * n)) - pattern
+    elsif op <= lowering.atom_op then
+        if not rematerialized(c, id) then
+            reg: []u8 = try target(c, id, "x9")
+            try immediate(c, reg, constant_bits(c, id))
+            try deliver(c, id, reg, true)
         end if
-        try immediate(c, "x9", usize(pattern))
-        try save(c, id, "x9")
-    elsif op == lowering.truth then
-        try immediate(c, "x9", usize(v.payload))
-        try save(c, id, "x9")
-    elsif op == lowering.atom_op then
-        try immediate(c, "x9", c.h.names.holders[usize(v.payload) - 1])
-        try save(c, id, "x9")
     elsif op == lowering.load then
-        try load_slot(c, usize(v.payload), "x9")
-        if v.kind == 8 then
-            s: lowering.slot = slot(c, usize(v.payload))
-            if s.sealed == 0 then
-                try validate_atoms(c, id, s.shape)
-            end if
+        if status_carrier(c, id, v) then
+            c.state[5] = id
+        else
+            try load_value(c, id, v)
         end if
-        try save(c, id, "x9")
+    elsif op == lowering.store and carried(c, id) then
+        try fold(c, id + 2, try read(c, operand(c, id, 1), "x10", false))
     elsif op == lowering.store then
-        try load(c, operand(c, id, 1), "x9")
-        try store_slot(c, usize(v.payload), "x9")
+        try store_value(c, id, v)
     elsif op >= 30 and op <= 32 then
         try measure(c, id, v)
     elsif op == 13 then
@@ -47,11 +39,16 @@ instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
     elsif op >= 62 and op <= 65 then
         try evidence(c, id, v)
     elsif op == 60 then
-        target: usize = usize(v.payload)
-        try address(c, "x9", sym(c, target), c.h.t.items[target - 1].foreign <> 0)
-        try save(c, id, "x9")
+        callee: usize = usize(v.payload)
+        reg: []u8 = try target(c, id, "x9")
+        try address(c, reg, sym(c, callee), c.h.t.items[callee - 1].foreign <> 0)
+        try deliver(c, id, reg, true)
     elsif op == 66 or op == 67 then
         try invoke(c, id)
+    elsif op == 76 and not c.plan.reference and usize(v.payload) == v.inside + 1 then
+        return
+    elsif op == 77 and not c.plan.reference then
+        try branch_test(c, v, try read(c, operand(c, id, 1), "x9", false))
     elsif op == 76 then
         try unary(c, "b", try label(c, usize(v.payload)))
     elsif op == 77 then
@@ -73,15 +70,17 @@ end instruction
 
 --  Entry and exit both use the same laid-out frame. The reference
 --  profile gives every scalar definition a distinct home.
-public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs: []arm64.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool, serial: []mut usize) -> none ! syntax.no_room =
+public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs: []arm64.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool, serial: []mut usize, speed: bool, depth: []mut usize, loops: []placement.loop_entry) -> none ! syntax.no_room =
     h: hosted.context = d.h
     name: []u8 = hosted.name(h, item)
     --  Linux startup runs before the thread pointer is installed.
     early: bool = modules.same(hosted.word(h, h.w.target.system), "linux") and lenof name >= 13 and modules.same(name[0..<13], "_landin_start")
-    mut state: [4]usize = zeroed
+    mut reaches: [73728]reached = zeroed
+    mut folded: [64]u8 = zeroed
+    mut state: [10]usize = zeroed
     mut marks: [65536]mark = zeroed
     mut heads: [4096]usize = zeroed
-    c: context = (d: d, h: h, plan: plan, frame: frame, regs: regs, args: args, item: item, level: level, checks: prepares_stack and not early, serial: serial, state: state[0..<4], marks: marks[0..<65536], heads: heads[0..<4096])
+    c: context = (d: d, h: h, plan: plan, frame: frame, regs: regs, args: args, item: item, level: level, speed: speed, depth: depth, checks: prepares_stack and not early, serial: serial, state: state[0..<10], folded: folded[0..<64], reaches: reaches[0..<plan.r.values], marks: marks[0..<65536], heads: heads[0..<4096])
     h.names.scratch.used[0] = 0
     if h.coff then
         try ins(c, try join(c, ".section .text$landin_routine_", try num(c, item), ",\"xr\""))
@@ -115,18 +114,6 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs:
     if debug.enabled(d) then
         try ins(c, ".cfi_def_cfa_register w29")
     end if
-    if not plan.reference then
-        try preserve(c, false)
-        facts: debug.returns = try debug.project(d, item)
-        if facts.exits <> 0 then
-            try epilogue(c)
-        end if
-        try debug.finish(d, item)
-        if h.coff then
-            try ins(c, ".seh_endproc")
-        end if
-        return
-    end if
     try enter(c)
     mut exits: usize = 0
     mut i: usize = 0
@@ -143,6 +130,9 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs:
         part: lowering.block = h.t.blocks[plan.r.block_base + i]
         inc i
         h.names.scratch.used[0] = 0
+        if c.speed and not h.coff and loops[i - 1].head then
+            try align_loop(c)
+        end if
         try raw(c, try cat(c, try label(c, i), ":"))
         mut j: usize = 0
         while j < part.count do

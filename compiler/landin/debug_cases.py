@@ -4,7 +4,6 @@ from contextlib import contextmanager
 import hashlib
 from pathlib import Path
 import re
-import struct
 import subprocess
 import tempfile
 import time
@@ -55,8 +54,7 @@ def cases(target, profile):
     yield "join", BRANCH
     yield "fields", RECORD
     arm = target.endswith("arm64")
-    if profile == "none":
-        yield "trap", CALL.replace("40", "2147483647")
+    yield "trap", CALL.replace("40", "2147483647")
     for name in ("assembly-saved-registers", "inline-copies-trap-in-place",
                  "r491-payload-alias-last-use"):
         yield name, (FIXTURES / "runtime" / name / "main.ldn").read_text()
@@ -66,61 +64,15 @@ def cases(target, profile):
             yield name, src.replace(" = r = ", " =\n    r = ")
         if name in ("packed-fields", "ops-slice", "variant-local-tag"):
             yield name, src
+        if target.startswith("linux") and name in ("generic-routine-inferred-errors",
+                                                   "r480-generic-provider-entry"):
+            yield name, src
         if profile == "none" and name == "stack-switch-frames":
             yield name, src
 
 
 SECTIONS = re.compile(rb"^\t(?:\.section (?:\.debug_abbrev|__DWARF,__debug_abbrev|\.debug\$S)"
                       rb"|\.set \S*debug_cv_next_)", re.M)
-EDGE = re.compile(rb"^\S*?(\d+)_V(\d+)_trap_\w+:$", re.M)
-SITE = re.compile(rb"^\S*debug_(begin|value|trap)_(\d+)_(\d+):$")
-ROW = (b"\t.loc ", b"\t.cv_loc ")
-DIRECTIVES = (b"\t.cfi_", b"\t.seh_", b"\t.cv_func_id ", b"\t.cv_inline_site_id ",
-              b"\t.cv_file ", b"\t.file ")
-
-
-def edges(text):
-    """The optimized selector owns hard trap placement, even without debugging."""
-    ids = sorted({(int(i), int(v)) for i, v in EDGE.findall(text)})
-    return struct.pack(">H", len(ids)) + b"".join(struct.pack(">HI", *p) for p in ids)
-
-
-def split(text):
-    match = SECTIONS.search(text)
-    if not match:
-        raise ValueError("no debug sections")
-    return text[:match.start()], text[match.start():]
-
-
-def bind(machine, projection):
-    """Keep optimized instruction positions fixed, as in the static comparison.
-
-    Only actual instructions take rows. Rebind them by IR item and value,
-    including trap edges. Check file identities, inline sites and every unwind directive in order.
-    """
-    plan, sections = split(projection)
-    body, _ = split(machine)
-    rows = {}
-    directives = []
-    for line in plan.splitlines(keepends=True):
-        if site := SITE.match(line):
-            key = site.groups()[1:]
-        elif line.startswith(ROW):
-            rows[key] = line
-        elif line.startswith(DIRECTIVES):
-            directives.append(line)
-    out = bytearray()
-    for line in body.splitlines(keepends=True):
-        if site := SITE.match(line):
-            key = site.groups()[1:]
-        elif line.startswith(ROW):
-            line = rows[key]
-        elif line.startswith(DIRECTIVES):
-            line = directives.pop(0)
-        out.extend(line)
-    if directives:
-        raise ValueError("unused frame or inline records")
-    return bytes(out) + sections
 
 
 @contextmanager
@@ -144,7 +96,7 @@ def inferior(program, arm):
             guest.wait()
 
 
-def session(directory, arm, case, profile):
+def session(directory, arm, case, profile, offset=None):
     program = directory / "program"
     driver = "aarch64-linux-gnu-gcc" if arm else "gcc"
     subprocess.run([driver, "-no-pie", directory / "landin.o", "-o", program],
@@ -152,7 +104,19 @@ def session(directory, arm, case, profile):
     script = directory / "session.gdb"
     with inferior(program, arm) as start:
         commands = ["set confirm off", "set pagination off", "set debuginfod enabled off"]
-        if case == "trap":
+        if case == "live":
+            # The last argument was spilled by the caller before it was
+            # copied to the ABI argument area. Inspect both copies.
+            fp = "$x29" if arm else "$rbp"
+            commands.extend(["break entry/main.ldn:3", *start, "bt", "print a19",
+                             "print a0", "up", f"x/gd {fp}-{offset}", "continue"])
+            required = [b"Breakpoint 1,", b"pressure", b"#1", b"main", b"$1 = 20\n",
+                        b"$2 = 1\n", b":\t20\n", b"exited with code 0322"]
+        elif case == "trap" and profile == "speed":
+            # At speed the failing addition has been inlined into main.
+            commands.extend([*start, "bt"])
+            required = [b"SIGTRAP" if arm else b"SIGILL", b"#0", b"main () at entry/main.ldn:"]
+        elif case == "trap":
             required = [b"SIGTRAP" if arm else b"SIGILL", b"#0", b"inc2", b"#1", b"main"]
             commands.extend([*start, "bt", "up", "print x"])
             required.append(b"= 2147483647")
@@ -189,8 +153,6 @@ def compare(reference, programs, output, host, frame, run):
         if not manifest.startswith(b" 0\n") or not SECTIONS.search(expected):
             raise ValueError(f"{directory}: Ada rejected the project")
         (directory / "expected.s").write_bytes(expected)
-        if profile != "none":
-            data += edges(expected)
         (directory / "request").write_bytes(data)
         previous = None
         for label, command in programs.items():
@@ -198,11 +160,10 @@ def compare(reference, programs, output, host, frame, run):
             if previous is not None and reply != previous:
                 raise ValueError(f"{directory}: readers disagree at {label}")
             previous = reply
-        records, _, text = previous.partition(b"\n\n")
+        records, _, actual = previous.partition(b"\n\n")
         for a, b in zip(manifest.splitlines(), records.splitlines(), strict=True):
             if a.split() != b.split()[:3]:
                 raise ValueError(f"{directory}: routine list differs")
-        actual = text if profile == "none" else bind(expected, text)
         (directory / "actual.s").write_bytes(actual)
         if expected != actual:
             raise ValueError(f"{directory}: assembly differs")
@@ -210,8 +171,8 @@ def compare(reference, programs, output, host, frame, run):
         right = observe(target, actual, directory / "landin")
         if left != right:
             raise ValueError(f"{directory}: object differs")
-        run_gdb = target.startswith("linux") and (name == "call" or
-                   (profile == "none" and name in ("trap", "spill")))
+        run_gdb = target.startswith("linux") and (
+            name in ("call", "trap") or (profile == "none" and name == "spill"))
         if run_gdb:
             session(directory, target.endswith("arm64"), name, profile)
         return actual, run_gdb

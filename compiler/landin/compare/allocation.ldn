@@ -123,7 +123,7 @@ show_plan: (c: frames.context, s: placement.workspace, regs: []x86.register_stat
     end while
 end show_plan
 
-show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, nodes: []mut optimization.node, objective: usize, keep: bool, arm: bool, report: bool, d: debug.context, cpu: usize) -> none ! syntax.no_room | bad_input =
+show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, nodes: []mut optimization.node, objective: usize, keep: bool, arm: bool, report: bool, d: debug.context, cpu: usize, pooled: []mut bool) -> none ! syntax.no_room | bad_input =
     h: hosted.context = d.h
     defer lowering.inst_end(w, t)
     mut serial: [1]usize = zeroed
@@ -158,6 +158,7 @@ show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, n
             mut saved: usize = 0
             mut reg: usize = 1
             mut fits: bool = true
+            c: x86.context = (w: w, t: t, r: r, s: s, info: info, speed: objective == 2, debug: keep, reference: objective == 0, slots: cells[0..<r.slots], values: defs[0..<r.values], regs: regs[0..<27], arguments: arguments[0..<260], immediate_uses: uses[0..<r.values])
             if arm then
                 ac: arm64.context = (plan: plan, s: s, info: info, speed: objective == 2, debug: keep, regs: bank[0..<97])
                 count = try arm64.make(ac)
@@ -169,7 +170,6 @@ show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, n
                 end while
                 fits = try calls_fit(plan, arguments[0..<260])
             else
-                c: x86.context = (w: w, t: t, r: r, s: s, info: info, speed: objective == 2, debug: keep, reference: objective == 0, slots: cells[0..<r.slots], values: defs[0..<r.values], regs: regs[0..<27], arguments: arguments[0..<260], immediate_uses: uses[0..<r.values])
                 homes := x86.make(c) else (reason)
                     fail syntax.no_room when reason == syntax.no_room
                     fail bad_input
@@ -193,6 +193,11 @@ show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, n
                 number(i + 1)
                 _ = putchar(10)
             elsif cpu <> 0 then
+                --  Snapshot the allocation before recording debugger writes.
+                if report then
+                    show_symbol(w, units, r, i)
+                    try show_plan(plan, s, regs, bank, arm, i + 1, frame, true)
+                end if
                 if debug.enabled(d) then
                     d.layouts[i] = frame
                     debug.record_writes(plan, arm)
@@ -202,10 +207,18 @@ show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, n
                         inc j
                     end while
                 end if
+                mut depth: [1]usize = zeroed
                 if arm then
-                    try aarch64.emit(d, plan, frame, bank, arguments, i + 1, cpu, checks, serial[0..<1])
+                    try aarch64.emit(d, plan, frame, bank, arguments, i + 1, cpu, checks, serial[0..<1], objective == 2, depth[0..<1], s.loops)
                 else
-                    try routines.emit(d, plan, frame, regs, arguments, i + 1, cpu, checks)
+                    try routines.emit(d, plan, frame, c, i + 1, cpu, checks, depth[0..<1], pooled)
+                end if
+                if report then
+                    number(52)
+                    number(i + 1)
+                    number(16 + frame.size + depth[0])
+                    number(h.names.symbols[i].shared_with)
+                    _ = putchar(10)
                 end if
                 lowering.inst_end(w, t)
             else

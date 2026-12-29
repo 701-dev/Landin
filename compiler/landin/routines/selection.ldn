@@ -1,0 +1,242 @@
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  Allocation numbers the preserved bank first. Assembly operands use
+--  the checker's numbering and start with the argument registers.
+register: (c: context, reg: usize, n: usize) -> (s: []u8 from c) ! syntax.no_room =
+    if reg <= 5 then
+        s = try asm_reg(c, reg + 9, n)
+    elsif reg <= 11 then
+        s = try asm_reg(c, reg - 2, n)
+    elsif n == 32 then
+        mut index: usize = reg - 4
+        if reg > 19 then
+            index = reg - 19
+        end if
+        s = try cat(c, "%ymm", try num(c, index))
+    elsif reg <= 19 then
+        s = try asm_reg(c, reg + 28, n)
+    else
+        s = try asm_reg(c, reg + 13, n)
+    end if
+end register
+
+gp: (c: context, id: usize) -> (yes: bool) =
+    yes = c.plan.values[id - 1].kind == 2
+end gp
+
+held: (c: context, id: usize, n: usize) -> (s: []u8 from c) ! syntax.no_room =
+    s = try register(c, c.plan.values[id - 1].reg, n)
+end held
+
+is_reg: (s: []u8) -> (yes: bool) =
+    yes = s[0] == 37 and (lenof s < 4 or not modules.same(s[0..<4], "%fs:"))
+end is_reg
+
+constant: (v: lowering.instruction, n: usize) -> (bits: u128) =
+    bits = v.payload
+    if v.extra <> 0 and bits <> 0 and v.kind <> 18 and v.kind <> 19 then
+        bits = (u128(1) << u128(8 * n)) - bits
+    end if
+end constant
+
+--  The processor sign extends an imm32 in a quadword instruction.
+immediate: (c: context, id: usize) -> (s: []u8 from c) ! syntax.no_room =
+    s = ""
+    v: lowering.instruction = inst(c, id)
+    return when c.plan.reference or v.op <> lowering.number or v.kind == 18 or v.kind == 19
+    n: usize = width(c, id)
+    whole: u128 = u128(1) << u128(8 * n)
+    bits: u128 = constant(v, n)
+    if bits >= whole / 2 then
+        return when whole - bits > 2147483648
+        s = try cat(c, "$-", try num(c, usize(whole - bits)))
+    elsif bits <= 2147483647 then
+        s = try imm(c, usize(bits))
+    end if
+end immediate
+
+source_operand: (c: context, id: usize) -> (s: []u8 from c) ! syntax.no_room =
+    s = try immediate(c, id)
+    if lenof s == 0 then
+        s = try val(c, id)
+    end if
+end source_operand
+
+literal: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    loc: frames.location = c.plan.values[id - 1]
+    return when loc.kind == 0
+    n: usize = loc.size
+    pattern: usize = usize(constant(v, n))
+    place: []u8 = try val(c, id)
+    image: []u8 = try immediate(c, id)
+    if lenof image <> 0 then
+        try move(c, n, image, place)
+    elsif loc.kind == 2 then
+        try binary(c, "movabsq", try imm(c, pattern), place)
+    elsif loc.kind == 3 and pattern == 0 then
+        try binary(c, "xorps", place, place)
+    elsif loc.kind == 3 then
+        try carry(c, n, try pool(c, id), place)
+    else
+        try binary(c, "movabsq", try imm(c, pattern), "%rax")
+        try save(c, id, acc(n))
+    end if
+end literal
+
+pool: (c: context, id: usize) -> (s: []u8 from c) ! syntax.no_room =
+    c.pooled[c.plan.r.value_base + id - 1] = true
+    mut name: []u8 = "landin_f64_"
+    if width(c, id) == 4 then
+        name = "landin_f32_"
+    end if
+    v: lowering.instruction = inst(c, id)
+    s = try join(c, hosted.word(c.h, c.h.prefix), name, try cat(c, try num(c, usize(v.payload)), "(%rip)"))
+end pool
+
+--  Preserve a memory operand through the scratch reset at the next
+--  instruction. A forwarded computation otherwise stays in %rax.
+deliver: (c: context, id: usize, place: []u8) -> none ! syntax.no_room =
+    if c.plan.values[id - 1].forwarded and not is_reg(place) then
+        c.forward.used[0] = 0
+        try hosted.append(c.forward, place)
+        c.state[4] = id
+    else
+        try carry(c, width(c, id), place, try val(c, id))
+    end if
+end deliver
+
+short_constant: (s: []u8) -> (fits: bool) =
+    fits = false
+    return when lenof s < 2 or s[0] <> 36 or lenof s > 12
+    mut i: usize = 1
+    mut limit: usize = 2147483647
+    if s[i] == 45 then
+        inc limit
+        inc i
+    end if
+    mut value: usize = 0
+    while i < lenof s do
+        return when s[i] < 48 or s[i] > 57
+        value = value * 10 + usize(s[i]) - 48
+        inc i
+    end while
+    fits = value <= limit
+end short_constant
+
+extend: (c: context, n: usize, src: []u8, dst: []u8) -> none ! syntax.no_room =
+    mut reg: usize = 1
+    while reg <= 14 and not modules.same(try asm_reg(c, reg, n), dst) do
+        inc reg
+    end while
+    wide: []u8 = try asm_reg(c, reg, 4)
+    if src[0] == 36 then
+        if src[1] == 45 then
+            mut i: usize = 2
+            mut magnitude: usize = 0
+            while i < lenof src do
+                magnitude = magnitude * 10 + usize(src[i]) - 48
+                inc i
+            end while
+            try binary(c, "movl", try imm(c, (usize(1) << (8 * n)) - magnitude), wide)
+        else
+            try binary(c, "movl", src, wide)
+        end if
+    else
+        try binary(c, try join(c, "movz", suffix(n), "l"), src, wide)
+    end if
+end extend
+
+integer_binary: (c: context, id: usize, v: lowering.instruction, a: usize) -> none ! syntax.no_room =
+    b: usize = operand(c, id, 2)
+    n: usize = width(c, id)
+    left: []u8 = try val(c, a)
+    right: []u8 = try source_operand(c, b)
+    dst: []u8 = try val(c, id)
+    if v.op == 44 or v.op == 45 then
+        c.state[10] = flag_reader(c, id, v)
+    elsif v.op == 41 and id > 1 and n == 8 and gp(c, a) and gp(c, b) then
+        prior: lowering.instruction = inst(c, id - 1)
+        if prior.op == 52 and prior.inside == v.inside then
+            x: usize = operand(c, id - 1, 1)
+            y: usize = operand(c, id - 1, 2)
+            if (a == x and b == y) or (a == y and b == x) then
+                try save(c, id, "%rax")
+                return
+            end if
+        end if
+    end if
+    mut op: []u8 = mnemonic(v.op)
+    if v.op == 38 or v.op == 41 then
+        op = "imul"
+    end if
+    name: []u8 = try cat(c, op, suffix(n))
+    checked: bool = v.loose == 0 and (v.op == 42 or v.op == 43 or v.op == 38)
+    commutes: bool = v.op <> 43 and v.op <> 45
+    clear: bool = not modules.same(right, dst) or modules.same(left, dst)
+    direct: bool = gp(c, id) and (clear or commutes)
+    mut target: []u8 = acc(n)
+    if direct then
+        target = dst
+    end if
+    forwarded: bool = c.plan.values[b - 1].forwarded
+    if modules.same(op, "imul") and right[0] == 36 then
+        if not checked and direct and n >= 4 and gp(c, a) then
+            factor: lowering.instruction = inst(c, b)
+            bits: u128 = constant(factor, n)
+            if bits > 1 and bits <= 2147483647 and (bits & (bits - 1)) == 0 then
+                mut power: usize = 1
+                while (u128(1) << u128(power)) <> bits do
+                    inc power
+                end while
+                if modules.same(left, dst) then
+                    try binary(c, try cat(c, "shl", suffix(n)), try imm(c, power), dst)
+                    return
+                elsif c.allocation.speed and power <= 3 then
+                    address: []u8 = try join(c, "0(,", try held(c, a, 8), try join(c, ",", try num(c, usize(bits)), ")"))
+                    try binary(c, try cat(c, "lea", suffix(n)), address, dst)
+                    return
+                end if
+            end if
+        end if
+        try binary(c, name, right, try join(c, left, ", ", target))
+    elsif direct and clear and modules.same(op, "add") and c.state[10] == 0 and not checked and n >= 4 and not modules.same(left, dst) and gp(c, a) and not forwarded and (right[0] == 36 or gp(c, b)) then
+        base: []u8 = try held(c, a, 8)
+        mut address: []u8 = ""
+        if right[0] == 36 then
+            length: usize = lenof right
+            address = try cat(c, right[1..<length], try join(c, "(", base, ")"))
+        else
+            address = try join(c, "(", base, try join(c, ",", try held(c, b, 8), ")"))
+        end if
+        try binary(c, try cat(c, "lea", suffix(n)), address, dst)
+    elsif direct and clear then
+        try carry(c, n, left, dst)
+        try binary(c, name, right, dst)
+    elsif direct then
+        try binary(c, name, left, dst)
+    elsif forwarded and commutes then
+        try carry(c, n, right, target)
+        try binary(c, name, left, target)
+    elsif forwarded then
+        try carry(c, n, right, arg_reg(3, n))
+        try load(c, a)
+        try binary(c, name, arg_reg(3, n), target)
+    else
+        try load(c, a)
+        try binary(c, name, right, target)
+    end if
+    if checked then
+        if signed(v.kind) then
+            try trap(c, id, "jo", "overflow")
+        else
+            try trap(c, id, "jc", "overflow")
+        end if
+    end if
+    if not direct then
+        try save(c, id, target)
+    end if
+end integer_binary

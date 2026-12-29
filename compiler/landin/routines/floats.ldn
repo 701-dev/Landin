@@ -1,0 +1,174 @@
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+decode_name: (h: hosted.context, single: bool) -> (name: []u8 from h) ! syntax.no_room =
+    temp: hosted.output = h.names.scratch
+    first: usize = temp.used[0]
+    try hosted.append(temp, hosted.word(h, h.prefix))
+    if single then
+        try hosted.append(temp, "landin_float_decode_f32")
+    else
+        try hosted.append(temp, "landin_float_decode_f64")
+    end if
+    last: usize = temp.used[0]
+    name = temp.bytes[first..<last]
+end decode_name
+
+--  At size, share the sign and truncated magnitude extraction. The
+--  carry reports an invalid exponent. Each caller checks its own range.
+decode_stub: (h: hosted.context, symbols_on: bool, single: bool) -> none ! syntax.no_room =
+    o: hosted.output = h.o
+    name: []u8 = try decode_name(h, single)
+    cfi: bool = symbols_on and not h.coff
+    if not h.coff then
+        try hosted.append(o, "\t.type ")
+        try hosted.append(o, name)
+        try hosted.append(o, ", @function\n")
+    end if
+    try hosted.append(o, name)
+    try hosted.append(o, ":\n")
+    if cfi then
+        try hosted.append(o, "\t.cfi_startproc\n\t.cfi_def_cfa %rsp, 8\n")
+    end if
+    try hosted.append(o, "\tmovq %rax, %r8\n")
+    if single then
+        try hosted.append(o, "\tshrq $31, %r8\n\tmovq %rax, %rcx\n\tshrq $23, %rcx\n\tandq $255, %rcx\n")
+        try hosted.append(o, "\tmovq %rax, %rdx\n\tmovq $8388607, %r9\n\tandq %r9, %rdx\n\tcmpq $255, %rcx\n")
+    else
+        try hosted.append(o, "\tshrq $63, %r8\n\tmovq %rax, %rcx\n\tshrq $52, %rcx\n\tandq $2047, %rcx\n")
+        try hosted.append(o, "\tmovq %rax, %rdx\n\tmovabsq $4503599627370495, %r9\n\tandq %r9, %rdx\n\tcmpq $2047, %rcx\n")
+    end if
+    try hosted.append(o, "\tje ")
+    try hosted.append(o, name)
+    try hosted.append(o, "_bad\n\ttestq %rcx, %rcx\n\tjz ")
+    try hosted.append(o, name)
+    if single then
+        try hosted.append(o, "_zero\n\tcmpq $127, %rcx\n\tjb ")
+    else
+        try hosted.append(o, "_zero\n\tcmpq $1023, %rcx\n\tjb ")
+    end if
+    try hosted.append(o, name)
+    if single then
+        try hosted.append(o, "_zero\n\tsubq $127, %rcx\n")
+    else
+        try hosted.append(o, "_zero\n\tsubq $1023, %rcx\n")
+    end if
+    try hosted.append(o, "\tcmpq $63, %rcx\n\tja ")
+    try hosted.append(o, name)
+    if single then
+        try hosted.append(o, "_bad\n\tmovq $8388608, %r9\n\taddq %r9, %rdx\n\tcmpq $23, %rcx\n\tjb ")
+    else
+        try hosted.append(o, "_bad\n\tmovabsq $4503599627370496, %r9\n\taddq %r9, %rdx\n\tcmpq $52, %rcx\n\tjb ")
+    end if
+    try hosted.append(o, name)
+    if single then
+        try hosted.append(o, "_right\n\tsubq $23, %rcx\n")
+    else
+        try hosted.append(o, "_right\n\tsubq $52, %rcx\n")
+    end if
+    try hosted.append(o, "\tshlq %cl, %rdx\n\tjmp ")
+    try hosted.append(o, name)
+    try hosted.append(o, "_ready\n")
+    try hosted.append(o, name)
+    if single then
+        try hosted.append(o, "_right:\n\tmovq $23, %r9\n")
+    else
+        try hosted.append(o, "_right:\n\tmovq $52, %r9\n")
+    end if
+    try hosted.append(o, "\tsubq %rcx, %r9\n\tmovq %r9, %rcx\n\tshrq %cl, %rdx\n")
+    try hosted.append(o, name)
+    try hosted.append(o, "_ready:\n\tclc\n\tret\n")
+    try hosted.append(o, name)
+    try hosted.append(o, "_zero:\n\txorq %rdx, %rdx\n\tclc\n\tret\n")
+    try hosted.append(o, name)
+    try hosted.append(o, "_bad:\n\tstc\n\tret\n")
+    if cfi then
+        try hosted.append(o, "\t.cfi_endproc\n")
+    end if
+    if not h.coff then
+        try end_stub(h, name)
+    end if
+end decode_stub
+
+pool_entry: (h: hosted.context, single: bool, bits: u128) -> none ! syntax.no_room =
+    o: hosted.output = h.o
+    mut size: []u8 = "8"
+    mut name: []u8 = "landin_f64_"
+    mut align: []u8 = "3"
+    mut op: []u8 = ":\n\t.quad "
+    if single then
+        size = "4"
+        name = "landin_f32_"
+        align = "2"
+        op = ":\n\t.long "
+    end if
+    if h.coff then
+        try hosted.append(o, "\t.section .rdata$")
+    else
+        try hosted.append(o, "\t.section .rodata.cst")
+        try hosted.append(o, size)
+        try hosted.append(o, ".")
+    end if
+    try hosted.append(o, name)
+    try hosted.decimal(o, bits)
+    if h.coff then
+        try hosted.append(o, ",\"dr\"")
+    else
+        try hosted.append(o, ",\"aM\",@progbits,")
+        try hosted.append(o, size)
+    end if
+    try hosted.append(o, "\n\t.p2align ")
+    try hosted.append(o, align)
+    try hosted.append(o, "\n")
+    try hosted.append(o, hosted.word(h, h.prefix))
+    try hosted.append(o, name)
+    try hosted.decimal(o, bits)
+    try hosted.append(o, op)
+    try hosted.decimal(o, bits)
+    try hosted.append(o, "\n")
+end pool_entry
+
+--  A min heap emits the selected patterns in numerical order, including
+--  when routines are visited in another order. Equal patterns share data.
+emit_pool: (h: hosted.context, pooled: []bool) -> none ! syntax.no_room =
+    mut heap: [73728]usize = zeroed
+    mut kind: usize = 18
+    while kind <= 19 do
+        mut n: usize = 0
+        mut i: usize = 0
+        while i < lenof pooled do
+            if pooled[i] and h.t.values[i].kind == kind then
+                bits: usize = usize(h.t.values[i].payload)
+                mut at: usize = n
+                while at <> 0 and heap[(at - 1) / 2] > bits do
+                    heap[at] = heap[(at - 1) / 2]
+                    at = (at - 1) / 2
+                end while
+                heap[at] = bits
+                inc n
+            end if
+            inc i
+        end while
+        mut previous: u128 = u128(1) << u128(64)
+        while n > 0 do
+            if previous <> u128(heap[0]) then
+                previous = u128(heap[0])
+                try pool_entry(h, kind == 18, previous)
+            end if
+            dec n
+            mut at: usize = 0
+            while at * 2 + 1 < n do
+                mut child: usize = at * 2 + 1
+                if child + 1 < n and heap[child + 1] < heap[child] then
+                    inc child
+                end if
+                break when heap[child] >= heap[n]
+                heap[at] = heap[child]
+                at = child
+            end while
+            heap[at] = heap[n]
+        end while
+        inc kind
+    end while
+end emit_pool

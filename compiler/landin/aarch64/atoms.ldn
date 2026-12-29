@@ -1,38 +1,7 @@
 import compiler/landin/checking
+import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/syntax
-
---  A checked call writes zero or an error code. Only a separate copy
---  saved for cleanup needs a check on reload. A direct callee may raise
---  a strict subset of the errors declared by the containing routine.
-saved_faults: (c: context, id: usize) -> (faults: usize) =
-    faults = 0
-    return when id == c.plan.r.values
-    after: lowering.instruction = inst(c, id + 1)
-    return when after.op <> 79 or operand(c, id + 1, 1) <> id
-    current: lowering.instruction = inst(c, id)
-    mut source: usize = 0
-    mut i: usize = id
-    while i > 1 do
-        dec i
-        v: lowering.instruction = inst(c, i)
-        if source == 0 then
-            if v.op == lowering.store and v.payload == current.payload then
-                saved: lowering.instruction = inst(c, operand(c, i, 1))
-                return when saved.op <> lowering.load
-                source = usize(saved.payload)
-            end if
-        elsif v.extra == source then
-            if v.op == lowering.call then
-                faults = c.h.t.items[usize(v.payload) - 1].faults
-                return
-            elsif v.op == 67 then
-                faults = c.plan.r.faults
-                return
-            end if
-        end if
-    end while
-end saved_faults
 
 atom_immediate: (c: context, code: usize) -> (s: []u8 from c) ! syntax.no_room =
     s = ""
@@ -43,24 +12,24 @@ atom_immediate: (c: context, code: usize) -> (s: []u8 from c) ! syntax.no_room =
     end if
 end atom_immediate
 
-compare_atom: (c: context, code: usize) -> none ! syntax.no_room =
+compare_atom: (c: context, reg: []u8, code: usize) -> none ! syntax.no_room =
     carried: []u8 = try atom_immediate(c, code)
     if lenof carried <> 0 then
-        try binary(c, "cmp", "x9", carried)
+        try binary(c, "cmp", reg, carried)
     else
         try immediate(c, "x14", code)
-        try ins(c, "cmp x9, x14")
+        try binary(c, "cmp", reg, "x14")
     end if
 end compare_atom
 
 --  Error codes and ordinary atoms share the declaration ranks used in
 --  static images. An atom set can have gaps in that numbering.
-validate_atoms: (c: context, id: usize, shape: usize) -> none ! syntax.no_room =
+validate_atoms: (c: context, id: usize, shape: usize, reg: []u8) -> none ! syntax.no_room =
     w: checking.table = c.h.w
     mut count: usize = 0
     mut faults: usize = 0
     if shape == 0 then
-        faults = saved_faults(c, id)
+        faults = hosted.saved_faults(c.h.t, c.plan.r, id)
         return when faults == 0
         mut cursor: usize = faults
         while cursor <> 0 do
@@ -103,7 +72,7 @@ validate_atoms: (c: context, id: usize, shape: usize) -> none ! syntax.no_room =
         end while
         high: usize = codes[i - 1]
         if low == high then
-            try compare_atom(c, low)
+            try compare_atom(c, reg, low)
             if i == count then
                 try unary(c, "b.ne", failed)
             else
@@ -114,12 +83,12 @@ validate_atoms: (c: context, id: usize, shape: usize) -> none ! syntax.no_room =
             start: []u8 = try atom_immediate(c, low)
             span: []u8 = try atom_immediate(c, high - low)
             if lenof start <> 0 and lenof span <> 0 then
-                try ternary(c, "sub", "x14", "x9", start)
+                try ternary(c, "sub", "x14", reg, start)
                 try binary(c, "cmp", "x14", span)
             else
-                try compare_atom(c, low)
+                try compare_atom(c, reg, low)
                 try unary(c, "b.lo", failed)
-                try compare_atom(c, high)
+                try compare_atom(c, reg, high)
             end if
             if i == count then
                 try unary(c, "b.hi", failed)

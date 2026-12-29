@@ -77,6 +77,9 @@ end check_limit
 reserve_area: (c: context, bytes: usize, identity: []u8, outgoing: bool) -> none ! syntax.no_room =
     return when bytes == 0
     fail syntax.no_room when bytes > 2147483647
+    if outgoing and bytes > c.depth[0] then
+        c.depth[0] = bytes
+    end if
     if outgoing and c.frame.size < 4096 and c.frame.size + bytes >= 4096 then
         try ins(c, "orq $0, (%rsp)")
     end if
@@ -135,7 +138,7 @@ invoke: (c: context, id: usize) -> none ! syntax.no_room =
         arg: usize = operand(c, id, i + skip)
         n: usize = width(c, arg)
         if i <= 6 then
-            try move(c, n, try val(c, arg), arg_reg(i, n))
+            try binary(c, try cat(c, "mov", suffix(n)), try val(c, arg), arg_reg(i, n))
         else
             try carry(c, n, try val(c, arg), try c_stack(c, (i - 7) * 8))
         end if
@@ -152,7 +155,11 @@ invoke: (c: context, id: usize) -> none ! syntax.no_room =
         try binary(c, "addq", try imm(c, bytes), "%rsp")
     end if
     if v.kind >= 6 and v.kind <= 20 then
-        try save(c, id, acc(width(c, id)))
+        if c.plan.values[id - 1].kind == 3 then
+            try save(c, id, acc(width(c, id)))
+        else
+            try binary(c, try cat(c, "mov", suffix(width(c, id))), acc(width(c, id)), try val(c, id))
+        end if
     end if
 end invoke
 
@@ -160,7 +167,7 @@ preserve: (c: context, restoring: bool) -> none ! syntax.no_room =
     mut reg: usize = 1
     mut i: usize = 0
     while reg <= 5 do
-        if c.regs[reg].used then
+        if c.allocation.regs[reg].used then
             name: []u8 = try asm_reg(c, reg + 9, 8)
             place: []u8 = try cell(c, c.plan.frame_work.saves[i])
             if restoring then
@@ -213,8 +220,8 @@ argument: (c: context, i: usize, n: usize) -> (s: []u8 from c) ! syntax.no_room 
     end if
 end argument
 
-transfer: (c: context, bytes: usize, copy: bool) -> none ! syntax.no_room =
-    if bytes > 32 then
+transfer: (c: context, bytes: usize, copy: bool, alignment: usize) -> none ! syntax.no_room =
+    if bytes > 32 and (not c.allocation.speed or bytes > 384) then
         try binary(c, "movabsq", try imm(c, bytes), "%rcx")
         try ins(c, "cld")
         if copy then
@@ -224,14 +231,18 @@ transfer: (c: context, bytes: usize, copy: bool) -> none ! syntax.no_room =
         end if
         return
     end if
+    mut limit: usize = 8
+    if c.allocation.speed and copy and alignment > 0 and (alignment >= 4 or (alignment == 2 and bytes <= 64) or bytes <= 8) and alignment < 8 then
+        limit = alignment
+    end if
     mut at: usize = 0
     while at < bytes do
-        mut n: usize = 8
+        mut n: usize = limit
         while n > bytes - at do
             n = n / 2
         end while
         if copy then
-            try move(c, n, try cat(c, try num(c, at), "(%rsi)"), acc(n))
+            try binary(c, try cat(c, "mov", suffix(n)), try cat(c, try num(c, at), "(%rsi)"), acc(n))
         end if
         try move(c, n, acc(n), try cat(c, try num(c, at), "(%rdi)"))
         at = at + n
@@ -246,7 +257,7 @@ native_entry: (c: context) -> none ! syntax.no_room =
         id: usize = lowering.parameter(c.h.t, r, i)
         if not aggregate(slot(c, id)) then
             n: usize = c.plan.slots[id - 1].size
-            if i <= 6 then
+            if i <= 6 and c.plan.reference then
                 try move(c, n, arg_reg(i, n), try home(c, id))
             else
                 try carry(c, n, try argument(c, i, n), try home(c, id))
@@ -254,11 +265,16 @@ native_entry: (c: context) -> none ! syntax.no_room =
         end if
     end while
     --  Preserve every address before a copy can overwrite its register.
+    mut pushed: usize = 0
     i = 0
     while i < r.parameters do
         inc i
         if aggregate(slot(c, lowering.parameter(c.h.t, r, i))) then
             try unary(c, "pushq", try argument(c, i, 8))
+            pushed = pushed + 8
+            if pushed > c.depth[0] then
+                c.depth[0] = pushed
+            end if
         end if
     end while
     while i > 0 do
@@ -272,14 +288,39 @@ native_entry: (c: context) -> none ! syntax.no_room =
             try binary(c, "leaq", try home(c, id), "%rdi")
             try ins(c, "testq %rsi, %rsi")
             try unary(c, "jz", clear)
-            try transfer(c, bytes, true)
+            try transfer(c, bytes, true, try frames.slot_alignment(c.plan, id))
             try unary(c, "jmp", done)
             try raw(c, try cat(c, clear, ":"))
             try ins(c, "xorl %eax, %eax")
-            try transfer(c, bytes, false)
+            try transfer(c, bytes, false, 8)
             try raw(c, try cat(c, done, ":"))
         end if
         dec i
+    end while
+    --  In-place parameters address the caller's object. A zero carrier
+    --  instead points at the private zeroed home appended by lowering.
+    i = 0
+    while i < r.parameters do
+        inc i
+        id: usize = lowering.parameter(c.h.t, r, i)
+        s: lowering.slot = slot(c, id)
+        if s.home <> 0 then
+            held: []u8 = try home(c, id)
+            place: []u8 = try home(c, s.home)
+            done: []u8 = try cat(c, try join(c, try label(c, 1), "_zero_arg_", try num(c, i)), "_done")
+            if c.plan.slots[id - 1].kind == 2 then
+                try binary(c, "testq", held, held)
+            else
+                try binary(c, "cmpq", "$0", held)
+            end if
+            try unary(c, "jnz", done)
+            try binary(c, "leaq", place, "%rdi")
+            try ins(c, "xorl %eax, %eax")
+            try transfer(c, try frames.slot_bytes(c.plan, s.home), false, 8)
+            try binary(c, "leaq", place, "%rax")
+            try binary(c, "movq", "%rax", held)
+            try raw(c, try cat(c, done, ":"))
+        end if
     end while
 end native_entry
 
@@ -322,7 +363,7 @@ leave: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
         elsif r.kind >= checking.nominal then
             try binary(c, "movq", try c_param(c, 1), "%rdi")
             try binary(c, "leaq", try home(c, r.result), "%rsi")
-            try c_copy(c, u64(try frames.slot_bytes(c.plan, r.result)))
+            try c_copy(c, u64(try frames.slot_bytes(c.plan, r.result)), try frames.slot_alignment(c.plan, r.result))
             try binary(c, "movq", try c_param(c, 1), "%rax")
         end if
         if r.faults <> 0 then

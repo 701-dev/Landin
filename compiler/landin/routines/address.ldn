@@ -1,0 +1,274 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/optimization
+import compiler/landin/syntax
+import compiler/landin/x86
+
+--  A single access may read the whole addressing expression, including
+--  across a single-use temporary introduced by lowering.
+access_at: (c: context, id: usize) -> (user: usize) =
+    user = 0
+    if feeds(c, id, 14) or feeds(c, id, 15) then
+        user = id + 1
+        return
+    end if
+    return when not feeds(c, id, lowering.store) or id + 3 > c.plan.r.values
+    store: lowering.instruction = inst(c, id + 1)
+    read: lowering.instruction = inst(c, id + 2)
+    return when store.inside <> read.inside or read.op <> lowering.load or read.payload <> store.payload
+    s: lowering.slot = slot(c, usize(store.payload))
+    return when s.address == 0 or s.declaration <> 0 or c.refs[usize(store.payload) - 1] <> 2
+    if feeds(c, id + 2, 14) or feeds(c, id + 2, 15) then
+        user = id + 3
+    end if
+end access_at
+
+--  Look past a temporary carrying the address when all of its uses are
+--  indirect accesses in this block. A missing use keeps pending positive.
+contains_id: (ids: []usize, id: usize) -> (yes: bool) =
+    yes = true
+    mut i: usize = 0
+    while i < lenof ids do
+        return when ids[i] == id
+        inc i
+    end while
+    yes = false
+end contains_id
+
+names_register: (place: []u8, name: []u8) -> (yes: bool) =
+    yes = true
+    mut i: usize = 0
+    while i < lenof place do
+        if place[i] == 37 then
+            start: usize = i
+            inc i
+            while i < lenof place and place[i] <> 44 and place[i] <> 41 do
+                inc i
+            end while
+            return when modules.same(place[start..<i], name)
+        else
+            inc i
+        end if
+    end while
+    yes = false
+end names_register
+
+clobbers: (c: context, id: usize, v: lowering.instruction, place: []u8) -> (yes: bool) ! syntax.no_room =
+    yes = true
+    return when (v.op >= 66 and v.op <= 68) or x86.is_switch(c.allocation, id)
+    loc: frames.location = c.plan.values[id - 1]
+    if loc.kind == 2 and names_register(place, try register(c, loc.reg, 8)) then
+        return when v.op <> lowering.load
+        held: frames.location = c.plan.slots[usize(v.payload) - 1]
+        return when held.kind <> 2 or held.reg <> loc.reg
+    elsif v.op == lowering.store then
+        held: frames.location = c.plan.slots[usize(v.payload) - 1]
+        stored: frames.location = c.plan.values[operand(c, id, 1) - 1]
+        return when held.kind == 2 and names_register(place, try register(c, held.reg, 8)) and (stored.kind <> 2 or stored.reg <> held.reg)
+    end if
+    mut reg: usize = 6
+    while reg <= 11 do
+        return when x86.touches(c.allocation, id, reg) and names_register(place, try register(c, reg, 8))
+        inc reg
+    end while
+    yes = false
+end clobbers
+
+reach: (c: context, id: usize, place: []u8, found: []mut usize) -> (count: usize) ! syntax.no_room =
+    count = 0
+    return when names_register(place, "%rax") or names_register(place, "%rcx") or names_register(place, "%rdx")
+    mut slots: [8]usize = zeroed
+    mut reads: [8]usize = zeroed
+    mut stores: usize = 0
+    mut loads: usize = 0
+    mut pending: usize = c.uses[id - 1]
+    mut n: usize = 0
+    mut folded: usize = 0
+    here: lowering.instruction = inst(c, id)
+    mut i: usize = id
+    while pending <> 0 do
+        inc i
+        return when i > c.plan.r.values or n == lenof found
+        v: lowering.instruction = inst(c, i)
+        return when here.inside <> v.inside
+        mut keep: bool = true
+        if v.op == lowering.store and operand(c, i, 1) == id then
+            target: usize = usize(v.payload)
+            s: lowering.slot = slot(c, target)
+            return when s.address == 0 or s.declaration <> 0 or s.has_alias <> 0 or stores == 8 or c.refs[target - 1] < 2 or contains_id(slots[0..<stores], target)
+            pending = pending + c.refs[target - 1] - 2
+            slots[stores] = target
+            inc stores
+        elsif v.op == lowering.load and contains_id(slots[0..<stores], usize(v.payload)) then
+            return when loads == 8 or c.uses[i - 1] == 0
+            pending = pending + c.uses[i - 1] - 1
+            reads[loads] = i
+            inc loads
+        else
+            mut access: bool = false
+            if v.op == 14 or v.op == 15 then
+                first: usize = operand(c, i, 1)
+                access = first == id or contains_id(reads[0..<loads], first)
+            end if
+            if access then
+                dec pending
+            end if
+            --  The last access reads the address before it writes a
+            --  result. An adjacent folded place writes only scratch.
+            if v.op == 6 and access_at(c, i) <> 0 then
+                folded = access_at(c, i)
+            elsif pending > 0 and i >= folded and try clobbers(c, i, v, place) then
+                return
+            end if
+            keep = access
+        end if
+        if keep then
+            found[n] = i
+            inc n
+        end if
+    end while
+    count = n
+end reach
+
+--  Keep the selected memory operand until its last user, independently
+--  of shorter folds nested between the same two instructions.
+fold_address: (c: context, id: usize, place: []u8) -> (yes: bool) ! syntax.no_room =
+    yes = false
+    return when c.plan.reference
+    user: usize = access_at(c, id)
+    mut found: [32]usize = zeroed
+    mut n: usize = 0
+    if user > 0 then
+        while id + n < user do
+            found[n] = id + n + 1
+            inc n
+        end while
+    else
+        n = try reach(c, id, place, found[0..<32])
+    end if
+    return when n == 0
+    start: usize = c.addresses.used[0]
+    try hosted.append(c.addresses, place)
+    try hosted.append(c.addresses, "\n")
+    mut i: usize = 0
+    while i < n do
+        target: usize = found[i]
+        v: lowering.instruction = inst(c, target)
+        if v.op == 14 or v.op == 15 then
+            c.reached[target - 1] = start + 2
+        else
+            c.reached[target - 1] = 1
+        end if
+        inc i
+    end while
+    yes = true
+end fold_address
+
+folded_operand: (c: context, id: usize) -> (s: []u8 from c) =
+    start: usize = c.reached[id - 1] - 2
+    mut limit: usize = start
+    while c.addresses.bytes[limit] <> 10 do
+        inc limit
+    end while
+    s = c.addresses.bytes[start..<limit]
+end folded_operand
+
+deliver_address: (c: context, id: usize, place: []u8) -> none ! syntax.no_room =
+    return when try fold_address(c, id, place)
+    if gp(c, id) then
+        try binary(c, "leaq", place, try val(c, id))
+    else
+        try binary(c, "leaq", place, "%rax")
+        try save(c, id, "%rax")
+    end if
+end deliver_address
+
+scaled: (c: context, base: []u8, index: []u8, stride: usize) -> (s: []u8 from c) ! syntax.no_room =
+    mut scale: []u8 = ""
+    if stride > 1 then
+        scale = try cat(c, ",", try num(c, stride))
+    end if
+    s = try join(c, try join(c, "(", base, ","), index, try cat(c, scale, ")"))
+end scaled
+
+indexed: (c: context, id: usize, v: lowering.instruction, p: address) -> (s: []u8 from c) ! syntax.no_room =
+    mut selected: part = (shape: p.shape, offset: 0)
+    if v.payload <> 0 then
+        selected = try child(c, selected, v.extra, usize(v.payload))
+    end if
+    r: checking.row = c.h.w.rows[selected.shape]
+    stride: usize = usize(try optimization.array_stride(c.h.w, selected.shape))
+    inside: part = try path(c, r.element, v.below)
+    index: usize = operand(c, id, 1)
+    mut reg: []u8 = "%rax"
+    if gp(c, index) then
+        reg = try val(c, index)
+    else
+        try binary(c, "movq", try val(c, index), "%rax")
+    end if
+    if v.loose == 0 then
+        if r.length > 2147483647 then
+            try binary(c, "movabsq", try imm(c, usize(r.length)), "%rdx")
+            try binary(c, "cmpq", "%rdx", reg)
+        else
+            try binary(c, "cmpq", try imm(c, usize(r.length)), reg)
+        end if
+        try trap(c, id, "jae", "range")
+    end if
+    mut scale: usize = stride
+    if stride <> 1 and stride <> 2 and stride <> 4 and stride <> 8 then
+        if stride <= 2147483647 then
+            try binary(c, "imulq", try imm(c, stride), try cat(c, reg, ", %rax"))
+        else
+            try binary(c, "movq", reg, "%rax")
+            try binary(c, "movabsq", try imm(c, stride), "%rdx")
+            try ins(c, "imulq %rdx, %rax")
+        end if
+        scale = 1
+        reg = "%rax"
+    end if
+    plain: bool = v.path == 0 and v.extra == 0 and inside.offset <= 2147483647
+    mut base: []u8 = "%rcx"
+    mut disp: []u8 = ""
+    if plain and v.mode == 1 then
+        base = "%rbp"
+        disp = try cat(c, "-", try num(c, c.plan.slots[p.root - 1].offset - p.base - inside.offset))
+    else
+        if plain and v.mode == 2 and v.base == 0 and c.plan.slots[v.root - 1].kind == 2 then
+            base = try home(c, v.root)
+        else
+            try locate(c, p, "%rcx")
+            try add_offset(c, selected.offset, "%rcx")
+        end if
+        if not plain then
+            try add_offset(c, inside.offset, "%rcx")
+        elsif inside.offset <> 0 then
+            disp = try num(c, inside.offset)
+        end if
+    end if
+    s = try cat(c, disp, try scaled(c, base, reg, scale))
+end indexed
+
+through_slot: (c: context, id: usize, p: address) -> none ! syntax.no_room =
+    reg: []u8 = try home(c, p.root)
+    offset: usize = p.base + p.nested
+    mut disp: []u8 = ""
+    if offset <> 0 then
+        disp = try num(c, offset)
+    end if
+    place: []u8 = try join(c, disp, "(", try cat(c, reg, ")"))
+    if offset > 0 then
+        try deliver_address(c, id, place)
+        return
+    end if
+    return when try fold_address(c, id, place)
+    if gp(c, id) then
+        try locate(c, p, try val(c, id))
+    else
+        try locate(c, p, "%rax")
+        try save(c, id, "%rax")
+    end if
+end through_slot

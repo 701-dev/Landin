@@ -27,6 +27,43 @@ type_ref: (c: debug.context, index: usize) -> none ! syntax.no_room =
     try reference_end(c)
 end type_ref
 
+--  Each indirect call has a separate checking job and error list,
+--  even when two calls use the same signature declaration.
+error_signature: (w: checking.table, fields: usize) -> (routine: usize) =
+    routine = 0
+    mut i: usize = 1
+    while i <= w.count[checking.jobs] do
+        job: checking.instance = w.work[i]
+        if job.errors == fields and job.first == 0 then
+            routine = job.routine
+            return
+        end if
+        inc i
+    end while
+end error_signature
+
+same_atoms: (w: checking.table, a: usize, b: usize) -> (yes: bool) =
+    x: usize = checking.atom_origin(w, a)
+    y: usize = checking.atom_origin(w, b)
+    yes = x == y
+    return when yes
+    mut left: usize = w.rows[x].fields
+    mut right: usize = w.rows[y].fields
+    return when left == 0 or right == 0
+    --  Recoveries of a direct call share its finalized list. For an
+    --  indirect call require both the signature and its ordered members.
+    yes = left == right
+    return when yes
+    routine: usize = error_signature(w, left)
+    return when routine == 0 or routine <> error_signature(w, right)
+    while left <> 0 and right <> 0 do
+        return when w.cells[left].id <> w.cells[right].id
+        left = w.cells[left].target
+        right = w.cells[right].target
+    end while
+    yes = left == right
+end same_atoms
+
 --  A descriptor inside a template has a different saved row per job.
 --  Nominal identity stops the walk even for mutually recursive types.
 same_shape: (c: debug.context, a: usize, left: usize, b: usize, right: usize) -> (yes: bool) =
@@ -45,8 +82,7 @@ same_shape: (c: debug.context, a: usize, left: usize, b: usize, right: usize) ->
         yes = true
     elsif kind == checking.atoms then
         --  Equal member sets can come from different declarations.
-        --  Only a copy of the same checked set reuses its descriptor.
-        yes = checking.atom_origin(c.h.w, x) == checking.atom_origin(c.h.w, y)
+        yes = same_atoms(c.h.w, x, y)
     elsif kind == checking.callable then
         if x == left and y == right then
             yes = checking.agrees(c.h.w, x, y)

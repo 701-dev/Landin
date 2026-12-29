@@ -1,0 +1,164 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  A rematerialized constant has no storage. Its operand may instead
+--  fit in an instruction, or name the architectural zero register.
+constant_bits: (c: context, id: usize) -> (n: usize) =
+    v: lowering.instruction = inst(c, id)
+    mut bits: u128 = v.payload
+    if v.op == lowering.atom_op then
+        bits = u128(c.h.names.holders[usize(v.payload) - 1])
+    elsif v.op == lowering.number and v.extra <> 0 and bits <> 0 and not floating(v.kind) then
+        bits = (u128(1) << u128(8 * width(c, id))) - bits
+    end if
+    n = usize(bits)
+end constant_bits
+
+rematerialized: (c: context, id: usize) -> (yes: bool) =
+    yes = c.plan.values[id - 1].rule == frames.rule_immediate
+end rematerialized
+
+held: (c: context, id: usize) -> (reg: usize) =
+    reg = c.plan.values[id - 1].reg
+end held
+
+reg_view: (c: context, reg: []u8, wide: bool) -> (name: []u8 from c, reg) ! syntax.no_room =
+    name = reg
+    if not wide then
+        last: usize = lenof reg
+        name = try cat(c, "w", reg[1..<last])
+    end if
+end reg_view
+
+target: (c: context, id: usize, scratch: []u8) -> (name: []u8 from c, scratch) ! syntax.no_room =
+    name = scratch
+    key: usize = held(c, id)
+    if key <> 0 and key < 65 then
+        name = try arg_reg(c, key)
+    end if
+end target
+
+--  Register keys and assembly operand numbers are both one-based.
+--  A general register always carries the bits a frame load would give.
+move_from: (c: context, loc: frames.location, reg: []u8, n: usize) -> none ! syntax.no_room =
+    if loc.reg == 0 then
+        try frame_memory(c, false, n, reg, loc.offset)
+    elsif loc.reg >= 65 then
+        try binary(c, "fmov", try reg_view(c, reg, n == 8), try asm_reg(c, loc.reg, n))
+    else
+        source: []u8 = try arg_reg(c, loc.reg)
+        if not modules.same(source, reg) then
+            try binary(c, "mov", reg, source)
+        end if
+    end if
+end move_from
+
+move_into: (c: context, loc: frames.location, reg: []u8, n: usize, extended: bool) -> none ! syntax.no_room =
+    if loc.reg == 0 then
+        if loc.rule <> frames.rule_dead_result then
+            try frame_memory(c, true, n, reg, loc.offset)
+        end if
+    elsif loc.reg >= 65 then
+        try binary(c, "fmov", try asm_reg(c, loc.reg, n), try reg_view(c, reg, n == 8))
+    else
+        dest: []u8 = try arg_reg(c, loc.reg)
+        if not extended and n < 8 then
+            try ternary(c, "ubfx", dest, reg, try cat(c, "#0, ", try imm(c, 8 * n)))
+        elsif not modules.same(dest, reg) then
+            try binary(c, "mov", dest, reg)
+        end if
+    end if
+end move_into
+
+load: (c: context, id: usize, reg: []u8) -> none ! syntax.no_room =
+    if rematerialized(c, id) then
+        try immediate(c, reg, constant_bits(c, id))
+    else
+        try move_from(c, c.plan.values[id - 1], reg, width(c, id))
+    end if
+end load
+
+read: (c: context, id: usize, scratch: []u8, allow_zero: bool) -> (name: []u8 from c, scratch) ! syntax.no_room =
+    if held(c, id) <> 0 and held(c, id) < 65 then
+        name = try arg_reg(c, held(c, id))
+    elsif allow_zero and rematerialized(c, id) and constant_bits(c, id) == 0 then
+        name = "xzr"
+    else
+        try load(c, id, scratch)
+        name = scratch
+    end if
+end read
+
+deliver: (c: context, id: usize, reg: []u8, extended: bool) -> none ! syntax.no_room =
+    try move_into(c, c.plan.values[id - 1], reg, width(c, id), extended)
+end deliver
+
+save: (c: context, id: usize, reg: []u8) -> none ! syntax.no_room =
+    try deliver(c, id, reg, false)
+end save
+
+load_slot: (c: context, id: usize, reg: []u8) -> none ! syntax.no_room =
+    s: lowering.slot = slot(c, id)
+    try move_from(c, c.plan.slots[id - 1], reg, frames.size(s.kind))
+end load_slot
+
+store_slot: (c: context, id: usize, reg: []u8) -> none ! syntax.no_room =
+    s: lowering.slot = slot(c, id)
+    loc: frames.location = c.plan.slots[id - 1]
+    return when loc.reg <> 0 and modules.same(reg, try arg_reg(c, loc.reg))
+    try move_into(c, loc, reg, frames.size(s.kind), false)
+end store_slot
+
+load_value: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    k: usize = usize(v.payload)
+    source: frames.location = c.plan.slots[k - 1]
+    dest: usize = held(c, id)
+    n: usize = width(c, id)
+    if dest >= 65 then
+        return when source.reg == dest
+        name: []u8 = try asm_reg(c, dest, n)
+        if source.reg >= 65 then
+            try binary(c, "fmov", name, try asm_reg(c, source.reg, n))
+        else
+            try frame_memory(c, false, n, name, source.offset)
+        end if
+    elsif source.reg >= 65 then
+        try frame_memory(c, true, n, try asm_reg(c, source.reg, n), c.plan.values[id - 1].offset)
+    else
+        reg: []u8 = try target(c, id, "x9")
+        try load_slot(c, k, reg)
+        if v.kind == 8 then
+            s: lowering.slot = slot(c, k)
+            if s.sealed == 0 then
+                try validate_atoms(c, id, s.shape, reg)
+            end if
+        end if
+        try deliver(c, id, reg, true)
+    end if
+end load_value
+
+store_value: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    a: usize = operand(c, id, 1)
+    dest: frames.location = c.plan.slots[usize(v.payload) - 1]
+    source: usize = held(c, a)
+    n: usize = width(c, a)
+    return when source <> 0 and source == dest.reg
+    if dest.reg >= 65 then
+        name: []u8 = try asm_reg(c, dest.reg, n)
+        if source >= 65 then
+            try binary(c, "fmov", name, try asm_reg(c, source, n))
+        elsif rematerialized(c, a) then
+            try fp_load(c, a, name)
+        else
+            try frame_memory(c, false, n, name, c.plan.values[a - 1].offset)
+        end if
+    elsif source >= 65 then
+        try frame_memory(c, true, n, try asm_reg(c, source, n), dest.offset)
+    elsif dest.reg <> 0 and rematerialized(c, a) then
+        try immediate(c, try arg_reg(c, dest.reg), constant_bits(c, a))
+    else
+        try move_into(c, dest, try read(c, a, "x9", true), n, true)
+    end if
+end store_value

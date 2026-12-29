@@ -2,8 +2,12 @@ import compiler/landin/lowering
 import compiler/landin/syntax
 
 limit: (c: context, id: usize, bound: []u8, jump: []u8, kind: []u8) -> none ! syntax.no_room =
-    try binary(c, "movabsq", bound, "%rcx")
-    try ins(c, "cmpq %rcx, %rax")
+    if not c.plan.reference and short_constant(bound) then
+        try binary(c, "cmpq", bound, "%rax")
+    else
+        try binary(c, "movabsq", bound, "%rcx")
+        try ins(c, "cmpq %rcx, %rax")
+    end if
     try trap(c, id, jump, kind)
 end limit
 --  Decode the magnitude before applying the sign. The indefinite result of
@@ -35,7 +39,7 @@ from_float: (c: context, id: usize, a: usize, source: usize, into: usize) -> non
         try raw(c, try cat(c, no, ":"))
         try ins(c, "movq $0, %rax")
         try raw(c, try cat(c, done, ":"))
-        try save(c, id, "%al")
+        try binary(c, "movb", "%al", try val(c, id))
         return
     end if
     mut fraction: usize = 52
@@ -50,36 +54,44 @@ from_float: (c: context, id: usize, a: usize, source: usize, into: usize) -> non
     ready: []u8 = try cat(c, base, "_magnitude")
     negative: []u8 = try cat(c, base, "_negative")
     store: []u8 = try cat(c, base, "_store")
-    try ins(c, "movq %rax, %r8")
-    try binary(c, "shrq", try imm(c, width(c, a) * 8 - 1), "%r8")
-    try ins(c, "movq %rax, %rcx")
-    try binary(c, "shrq", try imm(c, fraction), "%rcx")
-    try binary(c, "andq", try imm(c, 2 * bias + 1), "%rcx")
-    try ins(c, "movq %rax, %rdx")
-    try binary(c, "movabsq", try imm(c, hidden - 1), "%r9")
-    try ins(c, "andq %r9, %rdx")
-    try binary(c, "cmpq", try imm(c, 2 * bias + 1), "%rcx")
-    try trap(c, id, "je", "conversion")
-    try ins(c, "testq %rcx, %rcx")
-    try unary(c, "jz", zeros)
-    try binary(c, "cmpq", try imm(c, bias), "%rcx")
-    try unary(c, "jb", zeros)
-    try binary(c, "subq", try imm(c, bias), "%rcx")
-    try ins(c, "cmpq $63, %rcx")
-    try trap(c, id, "ja", "conversion")
-    try binary(c, "movabsq", try imm(c, hidden), "%r9")
-    try ins(c, "addq %r9, %rdx")
-    try binary(c, "cmpq", try imm(c, fraction), "%rcx")
-    try unary(c, "jb", right)
-    try binary(c, "subq", try imm(c, fraction), "%rcx")
-    try ins(c, "shlq %cl, %rdx")
-    try unary(c, "jmp", ready)
-    try raw(c, try cat(c, right, ":"))
-    try binary(c, "movq", try imm(c, fraction), "%r9")
-    try ins(c, "subq %rcx, %r9")
-    try ins(c, "movq %r9, %rcx")
-    try ins(c, "shrq %cl, %rdx")
-    try raw(c, try cat(c, ready, ":"))
+    if not c.plan.reference and not c.allocation.speed then
+        if c.depth[0] < 8 then
+            c.depth[0] = 8
+        end if
+        try unary(c, "call", try decode_name(c.h, source == 18))
+        try trap(c, id, "jc", "conversion")
+    else
+        try ins(c, "movq %rax, %r8")
+        try binary(c, "shrq", try imm(c, width(c, a) * 8 - 1), "%r8")
+        try ins(c, "movq %rax, %rcx")
+        try binary(c, "shrq", try imm(c, fraction), "%rcx")
+        try binary(c, "andq", try imm(c, 2 * bias + 1), "%rcx")
+        try ins(c, "movq %rax, %rdx")
+        try binary(c, "movabsq", try imm(c, hidden - 1), "%r9")
+        try ins(c, "andq %r9, %rdx")
+        try binary(c, "cmpq", try imm(c, 2 * bias + 1), "%rcx")
+        try trap(c, id, "je", "conversion")
+        try ins(c, "testq %rcx, %rcx")
+        try unary(c, "jz", zeros)
+        try binary(c, "cmpq", try imm(c, bias), "%rcx")
+        try unary(c, "jb", zeros)
+        try binary(c, "subq", try imm(c, bias), "%rcx")
+        try ins(c, "cmpq $63, %rcx")
+        try trap(c, id, "ja", "conversion")
+        try binary(c, "movabsq", try imm(c, hidden), "%r9")
+        try ins(c, "addq %r9, %rdx")
+        try binary(c, "cmpq", try imm(c, fraction), "%rcx")
+        try unary(c, "jb", right)
+        try binary(c, "subq", try imm(c, fraction), "%rcx")
+        try ins(c, "shlq %cl, %rdx")
+        try unary(c, "jmp", ready)
+        try raw(c, try cat(c, right, ":"))
+        try binary(c, "movq", try imm(c, fraction), "%r9")
+        try ins(c, "subq %rcx, %r9")
+        try ins(c, "movq %r9, %rcx")
+        try ins(c, "shrq %cl, %rdx")
+        try raw(c, try cat(c, ready, ":"))
+    end if
     try ins(c, "testq %rdx, %rdx")
     try unary(c, "jz", zeros)
     try ins(c, "testq %r8, %r8")
@@ -144,12 +156,18 @@ convert: (c: context, id: usize, v: lowering.instruction, a: usize, source: usiz
         end if
         return
     end if
+    if not c.plan.reference and v.op == 9 and source <> 20 and into < 18 then
+        try integer_conversion(c, id, v, a, source)
+        return
+    end if
     if signed(source) and into <> 20 then
         mut op: []u8 = "movq"
         if m < 8 then
             op = try join(c, "movs", suffix(m), "q")
         end if
         try binary(c, op, try val(c, a), "%rax")
+    elsif not c.plan.reference then
+        try move(c, m, try val(c, a), acc(m))
     else
         try ins(c, "movq $0, %rax")
         try load(c, a)
@@ -219,5 +237,72 @@ convert: (c: context, id: usize, v: lowering.instruction, a: usize, source: usiz
             end if
         end if
     end if
-    try save(c, id, acc(n))
+    try binary(c, try cat(c, "mov", suffix(n)), acc(n), try val(c, id))
 end convert
+
+--  Widen in the result register when it is available. The source's
+--  representable range decides which bounds can actually be crossed.
+integer_conversion: (c: context, id: usize, v: lowering.instruction, a: usize, source: usize) -> none ! syntax.no_room =
+    n: usize = width(c, id)
+    m: usize = width(c, a)
+    direct: bool = n >= m and gp(c, id)
+    mut work: []u8 = "%rax"
+    mut word: []u8 = "%eax"
+    if direct then
+        work = try held(c, id, 8)
+        word = try held(c, id, 4)
+    end if
+    if n < m and v.loose <> 0 and gp(c, id) and gp(c, a) then
+        if c.plan.values[id - 1].reg <> c.plan.values[a - 1].reg then
+            try binary(c, "movl", try held(c, a, 4), try held(c, id, 4))
+        end if
+        return
+    end if
+    prior_value: lowering.instruction = inst(c, a)
+    if m == 8 then
+        try binary(c, "movq", try val(c, a), work)
+    elsif signed(source) then
+        try binary(c, try join(c, "movs", suffix(m), "q"), try val(c, a), work)
+    elsif direct and gp(c, a) and c.plan.values[a - 1].reg == c.plan.values[id - 1].reg and (prior_value.op == 14 or prior_value.op == 20 or (prior_value.op == lowering.load and c.plan.slots[usize(prior_value.payload) - 1].zero_extended)) then
+        --  The load already zero extended into this same register.
+        work = try held(c, id, 8)
+    elsif m == 4 then
+        try binary(c, "movl", try val(c, a), word)
+    else
+        try binary(c, try join(c, "movz", suffix(m), "l"), try val(c, a), word)
+    end if
+    if v.loose == 0 then
+        mut bits: usize = 8 * n
+        mut prior: usize = 8 * m
+        if signed(v.kind) then
+            dec bits
+        end if
+        if signed(source) then
+            dec prior
+            if not signed(v.kind) then
+                try binary(c, "testq", work, work)
+                try trap(c, id, "js", "conversion")
+            elsif prior > bits then
+                try binary(c, "cmpq", try cat(c, "$-", try num(c, usize(1) << bits)), work)
+                try trap(c, id, "jl", "conversion")
+            end if
+        end if
+        if prior > bits then
+            bound: []u8 = try imm(c, (usize(1) << bits) - 1)
+            if bits <= 31 then
+                try binary(c, "cmpq", bound, work)
+            else
+                try binary(c, "movabsq", bound, "%rcx")
+                try binary(c, "cmpq", "%rcx", work)
+            end if
+            if signed(source) and signed(v.kind) then
+                try trap(c, id, "jg", "conversion")
+            else
+                try trap(c, id, "ja", "conversion")
+            end if
+        end if
+    end if
+    if not direct then
+        try binary(c, try cat(c, "mov", suffix(n)), acc(n), try val(c, id))
+    end if
+end integer_conversion
