@@ -798,7 +798,9 @@ Tags 65426 through 65417 select x86-64-v1 through v4, v3-crypto,
 Armv8-A, RV32IMC and three further x86-64-v3 profiles with optimization
 off, size optimization or inlining before speed optimization. The level
 override applies to the two vector passes. Earlier stages use the
-target's default level.
+target's default level. Fixed-array probes at that level check that
+Armv8-A accepts a 16-byte vector of byte products and keeps an
+eight-element array of 32-bit floats out of a single register.
 
 [Loop vectorization](../../compiler/landin/optimization/loop_vectors.ldn)
 makes a guarded copy of a counted loop. The probes distinguish the
@@ -825,15 +827,17 @@ lane operations to distinguish the vector path from scalar fallback.
 The cases include empty and short slices, whole vectors and tails,
 element-aligned addresses offset from a vector boundary, overlapping
 slices, a short source that traps after earlier writes, and checked
-addition that overflows inside a group or in the tail. This checks IR
-behaviour. It does not execute target instructions emitted from that IR.
+addition that overflows inside a group or in the tail. Each vector
+transfer must use the exact byte address reached from the slice base.
+This detects rounding an address to a register boundary. It does not
+test the alignment requirements of emitted machine instructions.
 
 Both Linux readers (native x86-64 and arm64 under QEMU) and both Python
-translations matched Ada byte for byte on 280 requests. Loop
-vectorization changed 103 responses and step vectorization changed 38.
-Six responses changed at both stages. The interpreter compared 1,020
-executions with the scalar originals. Each translation rejected 13
-undersized scratch arrays and two packed loads with the wrong lane
-type for the address slot. The SHA-256 over the Ada responses in
-request order was
-`d04cbc926f0fea74bb058e2fda48b4e6af74308eff7da029a776d8646df4de42`.
+translations matched Ada byte for byte on 380 requests. Loop
+vectorization changed 152 responses and step vectorization changed 38.
+Six responses changed at both stages. The interpreter compared 693
+executions of rewritten IR with the scalar originals. Each translation
+rejected 13 undersized scratch arrays, two packed loads with the wrong
+lane type for the address slot and a whole-array transfer with the
+wrong length. The SHA-256 over the Ada responses in request order was
+`683b0e7632c811417d08492659041a6d26a80e478159af1fd91e9de9c463eb9e`.
