@@ -1,4 +1,4 @@
-"""Inspect a private x86-64 allocation plan for a single source file."""
+"""Inspect a private hosted allocation plan for a single source file."""
 import argparse
 from pathlib import Path
 import resource
@@ -9,6 +9,8 @@ import pipeline
 
 SYSTEMS = ("linux", "freebsd", "windows")
 LEVELS = ("x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4", "x86-64-v3-crypto")
+ARM_SYSTEMS = ("linux", "freebsd", "darwin", "windows")
+ARM_LEVELS = ("armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3")
 PROFILES = ("none", "size", "speed", "speed-debug")
 REGISTERS = ("-", "rbx", "r12", "r13", "r14", "r15", "rsi", "rdi", "r8", "r9", "r10", "r11")
 RULES = (
@@ -21,13 +23,30 @@ RULES = (
     "evicted", "shorter-interval", "fold-load", "float-memory-operand",
     "forward-to-next", "register-pressure", "abi-address", "live-across-call",
     "sse-ineligible", "pinned-alias", "aggregate-home", "c-boundary", "sse-disabled",
-    "failure-slot",
+    "failure-slot", "assembly", "indexed-product", "integer-conversion", "take-vector",
+    "deferred-store", "free-v", "dead-result", "vector-call", "save-threshold",
+    "saved-across-call",
 )
 
 
-def request(system, level, profile, report, body):
-    index = (SYSTEMS.index(system) * 5 + LEVELS.index(level)) * 4 + PROFILES.index(profile)
-    return (65363 - index - 60 * report).to_bytes(2, "big") + body
+def supported(system, level):
+    if level in ARM_LEVELS:
+        return system in ARM_SYSTEMS and (system == "linux" or level in ARM_LEVELS[:2])
+    return system in SYSTEMS and level in LEVELS
+
+
+def request(system, level, profile, report, body, crowded=False):
+    if not supported(system, level):
+        raise ValueError(f"{level} unavailable on {system}")
+    if level in ARM_LEVELS:
+        systems, levels, top = ARM_SYSTEMS, ARM_LEVELS, 65243
+    else:
+        systems, levels, top = SYSTEMS, LEVELS, 65363
+    index = (systems.index(system) * len(levels) + levels.index(level)) * len(PROFILES)
+    index += PROFILES.index(profile)
+    if report:
+        index += len(systems) * len(levels) * len(PROFILES)
+    return (top - index - 248 * crowded).to_bytes(2, "big") + body
 
 
 def projection(data):
@@ -35,12 +54,20 @@ def projection(data):
                     if int(line.split()[0]) not in (31, 48, 49))
 
 
-def location(row):
+def location(row, arm=False):
     _, kind, width, reg, home, *_, offset = row
+    if arm and kind == 0 and offset:
+        return f"frame([x29, #-{offset}])"
     if kind == 0:
         return "absent"
     if kind == 1:
+        if arm:
+            return f"home#{home}([x29, #-{offset}])"
         return f"home#{home}(-{offset}(%rbp))"
+    if arm:
+        if kind == 2:
+            return f"x{reg - 1}"
+        return f"v{reg - 65}"
     if kind == 2:
         return "%" + REGISTERS[reg]
     return ("%ymm" if width == 32 else "%xmm") + str(reg - 4 if reg < 20 else reg - 19)
@@ -53,6 +80,7 @@ def notes(data):
     for i, row in enumerate(rows):
         if row[0] == 45:
             item, slots, values = row[1:4]
+            arm = len(row) == 9 + 18 + 96
             key = symbols[item]
             seen = [0, 0]
         elif row[0] in (46, 47):
@@ -63,7 +91,7 @@ def notes(data):
             seen[index] += 1
             span = f"{first}..{last}" if first <= last else "empty"
             what = ("slot", "value")[index]
-            text = (f"{key} {what}={seen[index]} location={location(row)} "
+            text = (f"{key} {what}={seen[index]} location={location(row, arm)} "
                     f"live={span} rule={RULES[rule]}")
             events.append((key, item, index, seen[index], text))
             if seen[0] > slots or seen[1] > values:
@@ -77,11 +105,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reader", type=Path, help="compiled Linux x86-64 comparison reader")
     parser.add_argument("source", type=Path)
-    parser.add_argument("--system", choices=SYSTEMS, default="linux")
-    parser.add_argument("--level", choices=LEVELS, default=LEVELS[2])
+    parser.add_argument("--system", choices=ARM_SYSTEMS, default="linux")
+    parser.add_argument("--level", choices=LEVELS + ARM_LEVELS, default=LEVELS[2])
     parser.add_argument("--profile", choices=PROFILES, default="speed")
     parser.add_argument("--notes", action="store_true", help="explain every slot and value on stderr")
     args = parser.parse_args()
+    if not supported(args.system, args.level):
+        parser.error(f"{args.level} unavailable on {args.system}, try --level armv8-a")
     soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
     if soft != resource.RLIM_INFINITY and soft < 512 << 20:
         resource.setrlimit(resource.RLIMIT_STACK, (512 << 20, hard))
@@ -91,6 +121,8 @@ def main():
     if result.returncode or pipeline.records(result.stdout)[:2] != [[0], [27]]:
         sys.stderr.buffer.write(result.stdout)
         sys.exit(f"{args.source}: no verified allocation plan (reader status {result.returncode})")
+    if any(row[0] == 51 for row in pipeline.records(result.stdout)):
+        sys.exit(f"{args.source}: frame or call exceeds the hosted address limit")
     if args.notes:
         for line in notes(result.stdout):
             print(line, file=sys.stderr)

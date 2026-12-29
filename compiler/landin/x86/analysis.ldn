@@ -1,5 +1,6 @@
 import compiler/landin/abi
 import compiler/landin/checking
+import compiler/landin/frames
 import compiler/landin/lowering
 import compiler/landin/placement
 import compiler/landin/syntax
@@ -130,11 +131,11 @@ analyze: (c: context) -> none ! syntax.no_room | abi.invalid | abi.stack_limit =
     while i < c.r.bindings do
         a: lowering.source_binding = c.t.bindings[c.r.alias_base + i]
         if a.mode == 2 and a.initialized <> 0 then
-            c.slots[a.root - 1].rule = rule_pinned_alias
+            c.slots[a.root - 1].rule = frames.rule_pinned_alias
         elsif a.mode == 1 then
             cell: lowering.slot = slot(c, a.root)
             if a.base <> 0 or a.path <> 0 or cell.kind == checking.nominal or cell.kind == checking.fixed_array then
-                c.slots[a.root - 1].rule = rule_pinned_alias
+                c.slots[a.root - 1].rule = frames.rule_pinned_alias
             end if
         end if
         inc i
@@ -162,7 +163,7 @@ analyze: (c: context) -> none ! syntax.no_room | abi.invalid | abi.stack_limit =
         if op == 66 or op == 67 then
             try pin_call(c, id)
             if v.extra <> 0 then
-                c.slots[v.extra - 1].rule = rule_failure_slot
+                c.slots[v.extra - 1].rule = frames.rule_failure_slot
             end if
         elsif op == 3 or op == 4 then
             reference_depth(c, usize(v.payload), depth)
@@ -178,7 +179,7 @@ analyze: (c: context) -> none ! syntax.no_room | abi.invalid | abi.stack_limit =
             next: usize = at_pos(c, last(c, id))
             if (op >= 53 and op <= 58 and c.t.values[c.r.value_base + next - 1].op == lowering.branch and c.s.values[id - 1].block == c.s.values[next - 1].block) or flags_choice(c, id) then
                 c.values[id - 1].kind = 0
-                c.values[id - 1].rule = rule_flags
+                c.values[id - 1].rule = frames.rule_flags
             end if
         end if
     end while

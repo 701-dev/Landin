@@ -1,4 +1,5 @@
 import compiler/landin/checking
+import compiler/landin/frames
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/syntax
@@ -181,7 +182,7 @@ public immediate: (c: context, id: usize) -> (yes: bool) =
     v: lowering.instruction = inst(c, id)
     return when v.op <> lowering.number or not selection_integer(v.kind)
     yes = true
-    return when size(v.kind) <> 8
+    return when frames.size(v.kind) <> 8
     whole: u128 = u128(1) << u128(64)
     mut pattern: u128 = v.payload
     if v.extra <> 0 and pattern <> 0 then
@@ -215,7 +216,7 @@ takes_immediate: (c: context, id: usize, position: usize) -> (yes: bool) =
         if op == 42 or op == 43 then
             yes = selection_integer(v.kind)
         elsif op == 38 or op == 41 then
-            yes = selection_integer(v.kind) and size(v.kind) <> 1 and (op == 41 or selection_signed(v.kind) or v.loose <> 0)
+            yes = selection_integer(v.kind) and frames.size(v.kind) <> 1 and (op == 41 or selection_signed(v.kind) or v.loose <> 0)
         elsif op == 39 or op == 40 then
             yes = unsigned_power_division(c, id)
         elsif op == 46 or op == 47 then
@@ -299,10 +300,10 @@ omit_immediates: (c: context) -> none =
         uses: usize = c.immediate_uses[i]
         if (uses & 1) == 0 and immediate(c, i + 1) then
             c.values[i].kind = 0
-            c.values[i].rule = rule_immediate
+            c.values[i].rule = frames.rule_immediate
         elsif (uses & 2) == 0 and pooled(c, i + 1) then
             c.values[i].kind = 0
-            c.values[i].rule = rule_constant_pool
+            c.values[i].rule = frames.rule_constant_pool
         end if
         inc i
     end while
@@ -311,7 +312,7 @@ end omit_immediates
 public vector_size: (c: context, id: usize) -> (bytes: usize) =
     v: lowering.instruction = inst(c, id)
     bytes = 16
-    if v.lanes <> 0 and v.lanes * size(v.lane_type) == 32 then
+    if v.lanes <> 0 and v.lanes * frames.size(v.lane_type) == 32 then
         bytes = 32
     end if
 end vector_size
@@ -320,7 +321,7 @@ public slot_vector_size: (c: context, id: usize) -> (bytes: usize) =
     cell: lowering.slot = slot(c, id)
     shape: checking.row = c.w.rows[cell.shape]
     bytes = 16
-    if shape.length * u64(size(c.w.rows[shape.element].kind)) == 32 then
+    if shape.length * u64(frames.size(c.w.rows[shape.element].kind)) == 32 then
         bytes = 32
     end if
 end slot_vector_size
@@ -363,7 +364,7 @@ forwardable: (c: context, id: usize) -> (yes: bool) =
     elsif selection_integer_binary(use_at.op) or use_at.op == 51 or use_at.op == 34 then
         yes = selection_integer(use_at.kind)
     elsif use_at.op == 38 or use_at.op == 41 then
-        yes = selection_integer(use_at.kind) and size(use_at.kind) <> 1 and (use_at.op == 41 or selection_signed(use_at.kind) or use_at.loose <> 0)
+        yes = selection_integer(use_at.kind) and frames.size(use_at.kind) <> 1 and (use_at.op == 41 or selection_signed(use_at.kind) or use_at.loose <> 0)
     end if
 end forwardable
 

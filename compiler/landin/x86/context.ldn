@@ -1,87 +1,8 @@
 import compiler/landin/abi
 import compiler/landin/checking
+import compiler/landin/frames
 import compiler/landin/lowering
 import compiler/landin/placement
-
---  Decision numbers in the private report, decoded in allocation.py.
-rule_no_result: usize = 0
-rule_immediate: usize = 1
-rule_constant_pool: usize = 2
-rule_flags: usize = 3
-rule_unoptimized_home: usize = 4
-rule_address_required: usize = 5
-rule_unused_local: usize = 6
-rule_too_few_references: usize = 7
-rule_no_free_interval: usize = 8
-rule_sse_call_crossing: usize = 9
-rule_weighted_interval: usize = 10
-rule_incoming_register: usize = 11
-rule_share_stored_value: usize = 12
-rule_open_at_store: usize = 13
-rule_read_in_place: usize = 14
-rule_rewrite_chain: usize = 15
-rule_zero_extended_parameter: usize = 16
-rule_narrow_in_place: usize = 17
-rule_overwrite_slot: usize = 18
-rule_compute_before_store: usize = 19
-rule_inherit_left: usize = 20
-rule_stored_into: usize = 21
-rule_last_slot_read: usize = 22
-rule_free_gp: usize = 23
-rule_free_sse: usize = 24
-rule_evicted: usize = 25
-rule_shorter_interval: usize = 26
-rule_fold_load: usize = 27
-rule_float_memory_operand: usize = 28
-rule_forward_to_next: usize = 29
-rule_register_pressure: usize = 30
-rule_abi_address: usize = 31
-rule_live_across_call: usize = 32
-rule_sse_ineligible: usize = 33
-rule_pinned_alias: usize = 34
-rule_aggregate_home: usize = 35
-rule_c_boundary: usize = 36
-rule_sse_disabled: usize = 37
-rule_failure_slot: usize = 38
-
---  Ids and positions start at one. A plan uses the same slot and value
---  indices as the IR. first and last are *identities* delimiting a
---  register home, distinct from the positions in the liveness table.
-public location: type = struct
-    kind: usize
-    size: usize
-    reg: usize
-    home: usize
-    first: usize
-    last: usize
-    rule: usize
-    offset: usize
-    address_required: bool
-    forwarded: bool
-    zero_extended: bool
-    --  Slot interval and scan state.
-    read_until: usize
-    ref_depth: usize
-    stores: usize
-    alias: bool
-    deferred: bool
-    placed: bool
-    next: usize
-    order: usize
-    --  Value state. An opening is indexed by the identity of its store.
-    opening: usize
-    chained: usize
-    loaded_after: usize
-    use_depth: usize
-    float_eligible: bool
-    release: usize
-    next_release: usize
-    next_free: usize
-    args: usize
-    wide: usize
-    ten: usize
-    eleven: usize
-end location
 
 --  1..5 are RBX, R12..R15, 6..11 RSI, RDI, R8..R11.
 --  12..26 are XMM8..XMM15 then XMM1..XMM7. Zero means no register.
@@ -102,15 +23,14 @@ public context: type = struct
     w: checking.table
     reference: bool
     immediate_uses: []mut usize
-    frame_work: frame_workspace
     t: lowering.table
     r: lowering.item
     s: placement.workspace
     speed: bool
     debug: bool
     info: placement.usage
-    slots: []mut location
-    values: []mut location
+    slots: []mut frames.location
+    values: []mut frames.location
     regs: []mut register_state
     arguments: []mut abi.location
 end context

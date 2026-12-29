@@ -1,5 +1,6 @@
 import compiler/landin/abi
 import compiler/landin/checking
+import compiler/landin/frames
 import compiler/landin/lowering
 import compiler/landin/placement
 import compiler/landin/syntax
@@ -7,7 +8,7 @@ import compiler/landin/syntax
 extend_slots: (c: context) -> none =
     mut i: usize = 0
     while i < c.r.slots do
-        loc: location = c.slots[i]
+        loc: frames.location = c.slots[i]
         c.slots[i].zero_extended = not c.info.has_assembly and loc.kind == 2 and ((loc.size <= 2 and c.s.slots[i].parameter == 0) or parameter_extended(c, i + 1))
         inc i
     end while
@@ -19,7 +20,7 @@ extend_slots: (c: context) -> none =
             target: usize = usize(v.payload) - 1
             id: usize = operand(c, i, 1)
             op: usize = c.t.values[c.r.value_base + id - 1].op
-            held: location = c.values[id - 1]
+            held: frames.location = c.values[id - 1]
             if not ((op == 14 or op == 20 or op == 0) and not packed_part(c, id)) and not (held.kind == 2 and held.reg <> c.slots[target].reg) then
                 c.slots[target].zero_extended = false
             end if
@@ -43,13 +44,13 @@ public make: (c: context) -> (spills: usize) ! syntax.no_room | abi.invalid | ab
     while i < c.r.slots do
         inc i
         cell: lowering.slot = slot(c, i)
-        mut loc: location = zeroed
+        mut loc: frames.location = zeroed
         loc.kind = 1
         loc.size = 8
         loc.home = i
-        loc.rule = rule_unoptimized_home
+        loc.rule = frames.rule_unoptimized_home
         if cell.kind >= 6 and cell.kind <= 20 then
-            loc.size = size(cell.kind)
+            loc.size = frames.size(cell.kind)
         elsif not c.reference and cell.vector <> 0 and cell.address == 0 then
             loc.size = slot_vector_size(c, i)
         end if
@@ -83,11 +84,11 @@ public make: (c: context) -> (spills: usize) ! syntax.no_room | abi.invalid | ab
     while i < c.r.values do
         inc i
         v: lowering.instruction = inst(c, i)
-        mut loc: location = zeroed
+        mut loc: frames.location = zeroed
         loc.size = 8
         if (v.kind >= 6 and v.kind <= 20) or v.kind == checking.fixed_array then
             loc.kind = 1
-            loc.size = size(v.kind)
+            loc.size = frames.size(v.kind)
             if v.kind == checking.fixed_array then
                 loc.size = vector_size(c, i)
                 inc traffic
@@ -95,7 +96,7 @@ public make: (c: context) -> (spills: usize) ! syntax.no_room | abi.invalid | ab
             if c.reference then
                 inc spills
                 loc.home = spills
-                loc.rule = rule_unoptimized_home
+                loc.rule = frames.rule_unoptimized_home
             end if
             loc.float_eligible = float_result(v)
         end if

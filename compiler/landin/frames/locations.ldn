@@ -1,0 +1,94 @@
+--  Decision numbers in the private report, decoded in allocation.py.
+public rule_no_result: usize = 0
+public rule_immediate: usize = 1
+public rule_constant_pool: usize = 2
+public rule_flags: usize = 3
+public rule_unoptimized_home: usize = 4
+public rule_address_required: usize = 5
+public rule_unused_local: usize = 6
+public rule_too_few_references: usize = 7
+public rule_no_free_interval: usize = 8
+public rule_sse_call_crossing: usize = 9
+public rule_weighted_interval: usize = 10
+public rule_incoming_register: usize = 11
+public rule_share_stored_value: usize = 12
+public rule_open_at_store: usize = 13
+public rule_read_in_place: usize = 14
+public rule_rewrite_chain: usize = 15
+public rule_zero_extended_parameter: usize = 16
+public rule_narrow_in_place: usize = 17
+public rule_overwrite_slot: usize = 18
+public rule_compute_before_store: usize = 19
+public rule_inherit_left: usize = 20
+public rule_stored_into: usize = 21
+public rule_last_slot_read: usize = 22
+public rule_free_gp: usize = 23
+public rule_free_sse: usize = 24
+public rule_evicted: usize = 25
+public rule_shorter_interval: usize = 26
+public rule_fold_load: usize = 27
+public rule_float_memory_operand: usize = 28
+public rule_forward_to_next: usize = 29
+public rule_register_pressure: usize = 30
+public rule_abi_address: usize = 31
+public rule_live_across_call: usize = 32
+public rule_sse_ineligible: usize = 33
+public rule_pinned_alias: usize = 34
+public rule_aggregate_home: usize = 35
+public rule_c_boundary: usize = 36
+public rule_sse_disabled: usize = 37
+public rule_failure_slot: usize = 38
+public rule_assembly: usize = 39
+public rule_indexed_product: usize = 40
+public rule_integer_conversion: usize = 41
+public rule_take_vector: usize = 42
+public rule_deferred_store: usize = 43
+public rule_free_v: usize = 44
+public rule_dead_result: usize = 45
+public rule_vector_call: usize = 46
+public rule_save_threshold: usize = 47
+public rule_saved_across_call: usize = 48
+
+--  Ids and positions start at one. A plan uses the same slot and value
+--  indices as the IR. first and last are *identities* delimiting a
+--  register home, distinct from the positions in the liveness table.
+public location: type = struct
+    kind: usize
+    size: usize
+    reg: usize
+    home: usize
+    first: usize
+    last: usize
+    rule: usize
+    offset: usize
+    address_required: bool
+    forwarded: bool
+    zero_extended: bool
+    --  Slot interval and scan state.
+    read_until: usize
+    ref_depth: usize
+    stores: usize
+    alias: bool
+    deferred: bool
+    placed: bool
+    next: usize
+    order: usize
+    --  Value state. An opening is indexed by the identity of its store.
+    opening: usize
+    chained: usize
+    loaded_after: usize
+    use_depth: usize
+    float_eligible: bool
+    release: usize
+    next_release: usize
+    next_free: usize
+    args: usize
+    wide: usize
+    ten: usize
+    eleven: usize
+    --  Arm64 indexed products and delayed stores.
+    indexed: usize
+    omitted: bool
+    hold: usize
+    references: usize
+end location

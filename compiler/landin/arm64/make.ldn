@@ -1,0 +1,157 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/placement
+import compiler/landin/syntax
+
+place_value: (c: context, id: usize, p: usize, product: bool) -> none =
+    i: usize = id - 1
+    v: lowering.instruction = inst(c, id)
+    if c.plan.values[i].omitted then
+        c.plan.values[i].rule = frames.rule_indexed_product
+        return
+    end if
+    return when (v.kind < 6 or v.kind > 20) and v.kind <> checking.fixed_array
+    if not c.plan.values[i].address_required and v.op <= 2 then
+        c.plan.values[i].rule = frames.rule_immediate
+        return
+    end if
+    c.plan.values[i].kind = 1
+    c.plan.values[i].size = frames.size(v.kind)
+    if v.kind == checking.fixed_array then
+        c.plan.values[i].size = 16
+    end if
+    finish: usize = last(c, id)
+    if c.plan.values[i].address_required then
+        c.plan.values[i].rule = frames.rule_abi_address
+    elsif finish == p then
+        c.plan.values[i].rule = frames.rule_dead_result
+    else
+        reg: usize = choose(c, id, p, product)
+        if reg <> 0 then
+            c.plan.values[i].kind = 2
+            if reg >= 65 then
+                c.plan.values[i].kind = 3
+            end if
+            c.plan.values[i].reg = reg
+            c.regs[reg].busy = later(c.regs[reg].busy, finish)
+            c.regs[reg].value_until = later(c.regs[reg].value_until, finish)
+            mark(c, reg)
+        elsif c.info.has_assembly then
+            c.plan.values[i].rule = frames.rule_assembly
+        elsif v.kind == checking.fixed_array and placement.calls_in(c.s, p, finish) then
+            c.plan.values[i].rule = frames.rule_vector_call
+        elsif placement.calls_in(c.s, p + 1, finish - 1) or (not in_v(v.kind) and placement.calls_in(c.s, finish, finish)) then
+            c.plan.values[i].rule = frames.rule_live_across_call
+        else
+            c.plan.values[i].rule = frames.rule_register_pressure
+        end if
+    end if
+end place_value
+
+--  Release a home only after its last read. The free list for each
+--  width is a stack, so two simultaneous releases have a fixed order.
+scan: (c: context, product: bool) -> (spills: usize) =
+    values: []mut frames.location = c.plan.values
+    mut free: [17]usize = zeroed
+    spills = 0
+    open_intervals(c, 0)
+    mut p: usize = 0
+    while p < c.plan.r.values do
+        mut old: usize = values[p].release
+        while old <> 0 do
+            loc: frames.location = values[old - 1]
+            values[loc.home - 1].next_free = free[loc.size]
+            free[loc.size] = loc.home
+            old = loc.next_release
+        end while
+        id: usize = c.s.sequence[p]
+        inc p
+        open_intervals(c, p)
+        open_store(c, id, p)
+        place_value(c, id, p, product)
+        if values[id - 1].kind == 1 then
+            bytes: usize = values[id - 1].size
+            mut home: usize = free[bytes]
+            if home <> 0 then
+                free[bytes] = values[home - 1].next_free
+            else
+                inc spills
+                home = spills
+            end if
+            values[id - 1].home = home
+            finish: usize = last(c, id)
+            if finish < c.plan.r.values then
+                values[id - 1].next_release = values[finish].release
+                values[finish].release = id
+            end if
+        end if
+    end while
+end scan
+
+--  Consume a fresh shared measurement. The unoptimized allocator
+--  assigns scalar homes in identity order, without reusing them.
+public make: (c: context) -> (spills: usize) ! syntax.no_room =
+    r: lowering.item = c.plan.r
+    fail syntax.no_room when lenof c.regs < 97 or r.slots > lenof c.plan.slots or r.values > lenof c.plan.values
+    blank: register_state = zeroed
+    mut i: usize = 0
+    while i < 97 do
+        c.regs[i] = blank
+        inc i
+    end while
+    i = 0
+    while i < r.slots do
+        mut cell: frames.location = zeroed
+        cell.kind = 1
+        cell.home = i + 1
+        cell.rule = frames.rule_unoptimized_home
+        if not c.plan.reference and c.info.has_assembly then
+            cell.rule = frames.rule_assembly
+        end if
+        c.plan.slots[i] = cell
+        inc i
+    end while
+    spills = 0
+    i = 0
+    while i < r.values do
+        v: lowering.instruction = inst(c, i + 1)
+        mut loc: frames.location = zeroed
+        loc.size = 8
+        if c.plan.reference then
+            if v.kind >= 6 and v.kind <= 20 then
+                inc spills
+                loc.kind = 1
+                loc.home = spills
+                loc.size = frames.size(v.kind)
+                loc.rule = frames.rule_unoptimized_home
+            end if
+        else
+            loc.address_required = c.s.values[i].address_required
+        end if
+        if v.op == 68 then
+            mut j: usize = 0
+            while j < v.assembly_count do
+                key: usize = c.plan.t.assembly_parts[v.extra + j].register
+                if key <> 0 then
+                    declared(c, key)
+                end if
+                inc j
+            end while
+        end if
+        c.plan.values[i] = loc
+        inc i
+    end while
+    return when c.plan.reference
+    mut product: bool = false
+    if not c.info.has_assembly then
+        product = count_references(c)
+        if product then
+            index_products(c)
+        end if
+        extend_addresses(c)
+        prepare_stores(c)
+        place_intervals(c)
+    end if
+    spills = scan(c, product)
+end make
