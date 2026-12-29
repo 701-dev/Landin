@@ -5833,7 +5833,7 @@ parameter has a home for a zero argument. The interpreter compared
 
 ### R37.318 — Optimization pipeline and pass reports
 
-Status: planned
+Status: active
 Depends on: R37.317
 
 Run all passes in Ada's order through block layout. Complete any remaining
