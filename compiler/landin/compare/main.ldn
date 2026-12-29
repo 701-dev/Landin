@@ -23,6 +23,7 @@
 --  Tags 65409 through 65386 compare the full pipeline, with and without notes.
 --  Tags 65385 through 65379 compare hosted C ABI plans. Subtract
 --  seven to repeat with all spellings on a single hash chain.
+--  Tags 65371 through 65368 compare placement after optimization.
 --  Tag 65410 includes inlining before the parameter rewrite.
 --  Tags 65426 through 65417 run both vector passes after hoisting.
 import compiler/landin/diagnostics
@@ -110,7 +111,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
     mut slots: [257]sources.record = zeroed
     mut name: [65535]u8 = zeroed
     mut count: usize = header
-    if header >= 65531 or header >= 65372 and header <= 65529 then
+    if header >= 65531 or header >= 65368 and header <= 65529 then
         count = try size()
     end if
     mut used: usize = 0
@@ -121,12 +122,12 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
     end while
     fail bad_input when getchar() >= 0
     --  All input buffers have been reused before the first lookup.
-    if (header >= 65532 and header <= 65534) or header >= 65372 and header <= 65529 then
+    if (header >= 65532 and header <= 65534) or header >= 65368 and header <= 65529 then
         --  These frames have at most 4,096 nodes and 8,192 tokens
         --  per source. Leave room for deeply nested production calls.
         mut small: [8192]scanning.entry = zeroed
         mut index: [257]usize = zeroed
-        if header < 65379 then
+        if header >= 65372 and header < 65379 then
             try compare_preludes(slots, data, lines, used, name_table(small, spellings, index[0..<2]), header + 7)
         else
             try compare_preludes(slots, data, lines, used, name_table(small, spellings, index), header)

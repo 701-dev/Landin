@@ -300,7 +300,7 @@ code_in: (w: checking.table, data: resolution.table, header: usize, units: []mod
     fail bad_input when ok == 0 or used[3] == 0
     sound: bool = try verifier.check(w, t, seen, queue)
     fail bad_input when not sound
-    if header <= 65385 then
+    if header >= 65379 and header <= 65385 then
         try show_abi(w, t)
         return
     end if

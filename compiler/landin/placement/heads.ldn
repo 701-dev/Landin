@@ -1,0 +1,40 @@
+import compiler/landin/optimization
+
+--  Inspect each target's predecessors once. A backward edge needs
+--  either an entry from outside the loop or a test at the foot whose
+--  other edge leaves the loop. A rejoin alone is insufficient.
+find_heads: (s: workspace, count: usize) -> none =
+    nodes: []optimization.node = s.live.nodes
+    mut i: usize = 0
+    while i < count do
+        depth: usize = nodes[i].depth
+        mut back: bool = false
+        mut outside: bool = false
+        mut foot: bool = false
+        mut edge: usize = nodes[i].incoming
+        while edge <> 0 do
+            p: usize = optimization.source(edge)
+            pred: optimization.node = nodes[p - 1]
+            if pred.depth < depth then
+                outside = true
+            end if
+            if p > i then
+                back = true
+                if pred.depth == depth and pred.second <> 0 then
+                    mut other: usize = pred.second
+                    if edge % 2 == 0 then
+                        other = pred.first
+                    end if
+                    if nodes[other - 1].depth < depth then
+                        foot = true
+                    end if
+                end if
+            end if
+            edge = optimization.previous(nodes, edge)
+        end while
+        head: bool = foot or (back and outside)
+        s.loops[i].head = head
+        s.loops[i].entered_within = head and i <> 0 and nodes[i - 1].depth >= depth
+        inc i
+    end while
+end find_heads

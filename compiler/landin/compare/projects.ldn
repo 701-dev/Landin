@@ -172,7 +172,9 @@ project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, name
     fs: modules.host = (slots: slots[0..<used], lines: lines, entries: entries[0..<count], roots: roots[0..<paths], library: library, main: entry_id)
     g: modules.graph = (units: units[0..<257], files: files[0..<257], nodes: nodes[0..<4096], reports: reports[0..<4096], used: progress[0..<1])
     mut target: modules.target = try modules.linux_x86_64(names)
-    if header <= 65385 then
+    if header < 65372 then
+        target = try modules.linux_x86_64(names)
+    elsif header <= 65385 then
         if header <= 65382 then
             target = try modules.linux_arm64(names)
         end if
