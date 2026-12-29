@@ -11735,8 +11735,9 @@ PROCESS_SECTION_BUDGETS = {
     #  --base read what the tests read, --uncovered the runs' trees and
     #  firmware_limits.py the firmware limits from images; and again when
     #  Antigravity (agy) joined Claude Code and Codex in the fresh-shell,
-    #  wait and hookless-harness notes.
-    "Local agent feedback": 23800,
+    #  wait and hookless-harness notes. The remote wait outcomes and
+    #  separate worker slot pools also belong in the feedback recipe.
+    "Local agent feedback": 24600,
     "Parallel sessions and shared resources": 14600,
     #  Raised when gate_watch.py learned --verdict.
     "Command reference": 8500,
