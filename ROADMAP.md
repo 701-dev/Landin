@@ -5833,7 +5833,7 @@ parameter has a home for a zero argument. The interpreter compared
 
 ### R37.318 — Optimization pipeline and pass reports
 
-Status: active
+Status: complete
 Depends on: R37.317
 
 Run all passes in Ada's order through block layout. Complete any remaining
@@ -5845,6 +5845,13 @@ Exit evidence: compare optimized IR and behaviour against Ada across
 profiles, including traps, origins, inlining, specialization, vectors
 and exhausted budgets. Compare decisions, deterministic symbol order
 and output with reporting on and off. Carry the performance baselines.
+
+Done: The [Landin pipeline](roadmap/inputs/backends.md#optimization-pipeline-and-pass-reports)
+verifies all eleven passes through layout. It now substitutes stable
+local copies after rehoming, checks cloned slots and selected failure
+arms, and keeps debugger-visible scalar stores. Across six profiles
+on two targets, the readers matched Ada on 276 comparisons. Opt-in
+notes name decisions and exhausted budgets without changing the IR.
 
 ### R37.32 — Hosted x86-64 and arm64 emission
 

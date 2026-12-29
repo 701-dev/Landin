@@ -1,11 +1,9 @@
 # Comparing backend stages
 
 Ada still builds every shipped command. The separate Landin reader
-computes control flow, slot intervals and dominance. It can run
-block layout, distinct scalar transport, specialization and inlining
-separately. It also runs vector slot rewriting followed by scalar
-replacement, with or without inlining first. It can compare bit casts
-and bitwise identities in isolation.
+computes control flow, slot intervals and dominance. It can run the
+[whole optimization pipeline](#optimization-pipeline-and-pass-reports)
+through block layout or compare individual passes against Ada.
 The production optimizer and all emitters are still in Ada.
 
 ## Comparison boundaries
@@ -870,9 +868,9 @@ At speed it recomputes origins on that unit. An address parameter
 introduced by the rewrite still takes a by-value argument. Its new
 anonymous home holds the cleared value if the caller passes zero.
 The comparison includes all the home links, including absent ones.
-It covers parameters and argument forwarding. Ada's separate speed
-optimization for whole copies into local variables remains outside
-this comparison.
+The six objective and target combinations isolate parameters and
+argument forwarding. The inline probes also run the speed rewrite of
+whole copies into local variables.
 
 The [interpreter](../../compiler/landin/aggregate_execution.py) executes
 the common projection before and after the pass on the pair probes.
@@ -889,3 +887,75 @@ including cases where the copy stayed. Each translation rejected nine
 short scratch arrays, a slot arena without space for the homes and four
 malformed home links. The SHA-256 of the concatenated responses was
 `967f2357d50da53dd43d8d7d5dd0573076510e5142df513583efaa02c9a6cf2b`.
+
+## Optimization pipeline and pass reports
+
+Build the readers as in [Slot intervals](#slot-intervals). The comparison
+also writes a small example whose branch costs one operation more than
+the optimizer will speculate. To see the decision, run
+
+```sh
+python3 compiler/landin/compare.py --pipeline-only "$refine" "$out/ada/reference" "$out/pipeline"
+python3 compiler/landin/pipeline.py --notes --profile speed --bits 64 \
+    "$out/pipeline/x86_64" "$out/pipeline/arm-cost.ldn" > "$out/ir"
+```
+
+The [private command](../../compiler/landin/pipeline.py) accepts one
+source file. Its standard output contains the input and final verified IR
+projections, parameter homes and the scalar homes the emitter may omit.
+With `--notes` it writes a report on standard error in symbol order.
+A module and declaration name identify the routine. The job number
+distinguishes instances. Within a routine the report follows pass order,
+then site order. A site can be a source number and byte range, a slot,
+a value or a block in that pass. The report gives the decision and its
+reason, the measured quantity and the applicable limit. A dash means
+there is no numerical cutoff. In the example, `reason=arm-cost` shows
+`cost=7 limit=6`. The branch stays.
+
+The [pipeline](../../compiler/landin/optimization/pipeline.ldn) verifies
+its input and the unit after each of eleven passes, including those
+disabled by the profile. It runs distinct scalar transport, specialization,
+inlining, vector slots, simplification, conditional selection, hoisting,
+loop vectors, step vectors, in-place reads and block layout. The caller
+provides both IR buffers and all scratch and report storage. The
+comparison reader reserves a 512 MiB stack for these probes.
+
+At speed, after rehoming parameters, the
+[local copy analysis](../../compiler/landin/optimization/local_copies.ldn)
+can replace a whole copy with the address of a stable source. The analysis
+tracks fills, reads and writes across blocks. When the product of tracked
+slots and blocks exceeds a million it switches to a bounded walk using
+dominance and write epochs. Inlining can leave a local in the caller and
+its original in the callee with different representations. The verifier
+checks the original kind and shape across that change. Four isolated
+inline comparisons exercise this rewrite before simplification can
+remove the copies.
+
+The [comparison](../../compiler/landin/pipeline_cases.py) uses tags
+65409 through 65386. Each of `none`, `size`, `speed`, `speed-off`,
+`speed-all` and `speed-debug` runs on RV32 and Linux x86-64 target facts,
+with and without notes. The last three vary specialization or retain
+locals for debugging. Ada supplies the verified projections, inline
+and specialization decisions, origins and home choices. The two
+compiled readers and both Python translations must also agree on
+every additional note. The command checks standard output and repeats
+the report with different hash seeds.
+
+Across 276 pairs of requests the four readers matched Ada. The reports
+covered 636 items and recorded 283 inline copies, 228 refusals for lack
+of copy budget, 20 specializations, 16 vectorizations and 107 scalar
+homes eligible for omission. No debug run omitted a home. The
+interpreters compared 444 pairs of executions and checked twelve scalar
+returns and twelve overflow traps at the expected source spans.
+Each translation rejected six short work or report arrays and a forged
+slot kind. Forcing the epoch walk on the overlapping read produced
+the same rewritten unit. The SHA-256 of the Landin responses with notes
+in request order was
+`f0271eb724bb312ffc055b12096f5bae62234392570c4388dca9540bb9b7a778`.
+
+The [aggregate comparison](#aggregate-origins-and-in-place-reads)
+repeated before and after the pipeline change with the same digest.
+Ada still emits the shipped programs. The production size, stack,
+timing and scaling baselines in the
+[migration matrix](production-compiler.md#what-all-three-paths-must-preserve)
+remain the comparison for the emitter.
