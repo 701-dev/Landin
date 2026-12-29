@@ -1583,8 +1583,9 @@ and spills eleven values at size and ten at speed. In four GDB sessions
 the callee's first and last arguments were 1 and 20. After unwinding,
 GDB read 20 again at the last sum's reported spill offset. These were
 440 and 432 bytes below `%rbp`, and 400 and 392 bytes below `x29`, at
-size and speed respectively. A nested floating-point expression at
-speed evicted four live x86-64 values in favour of shorter intervals.
+size and speed respectively. At both size and speed, a nested
+floating-point expression evicted four live x86-64 values in favour
+of shorter intervals.
 
 All 25 supported system and processor pairs exercise a vector addition
 and a C entry at both objectives. The arm64 pairs also exercise atomic
