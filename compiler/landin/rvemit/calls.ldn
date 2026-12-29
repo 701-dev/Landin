@@ -96,6 +96,9 @@ enter: (c: context) -> none ! syntax.no_room =
     try stack_prologue(c)
     try reserve(c, c.frame.size)
     try saves(c, true)
+    if c.item == c.reports.handler then
+        try claim_handler(c)
+    end if
     move_plan := riscv.transport(c.p, 0, c.args, c.parts, u64(riscv.maximum)) else begin
         fail syntax.no_room
     end

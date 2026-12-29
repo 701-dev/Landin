@@ -260,6 +260,9 @@ def instrument(body):
 """),
         ("                  Landin.Build_Reports.Append (Report, Pending);",
          """                  if Pending.Naked then
+                     if Pending.Stack_Bytes /= 0 then
+                        raise Program_Error with "naked entry reserves stack";
+                     end if;
                      Trace (84);
                      Trace (Index);
                      for Field in 1 .. 11 loop

@@ -19,7 +19,10 @@ import rv_reference
 # takes executables from the driver. Here only the private reader supplies them.
 LANE = runpy.run_path(str(FIXTURES.parent / "rv64/check.py"))
 PROFILES = (("none", "off"), ("size", "auto"), ("speed", "auto"), ("size", "off"))
+HANDLERS = ("stack-exhausted-reaches-the-handler", "stack-frame-past-limit-traps",
+            "stack-frame-past-address-zero-traps")
 TRAPS = {
+    "panic-require-reports-its-caller": "main.ldn:17:5: trap: unreachable",
     "checked-overflow-traps": "main.ldn:6:9: trap: overflow",
     "computed-array-index-traps": "main.ldn:4:9: trap: out_of_range",
     "float-to-bool-invalid-traps": "main.ldn:2:14: trap: bad_conversion",
@@ -58,7 +61,7 @@ def cases():
                 yield cpu, profile, name, False
             for name in sorted(LANE["ABI_REQUIRED"]):
                 yield cpu, profile, name, False
-            for name in ("debug", SWITCH, *STARTUP):
+            for name in ("debug", SWITCH, *STARTUP, *HANDLERS):
                 yield cpu, profile, name, True
             for name in TRAPS:
                 yield cpu, profile, name, profile % 2 == 0
@@ -154,7 +157,12 @@ def check(task, observer, programs, output, host, frame, run):
         if not meta.applies_to("linux-rv64"):
             raise ValueError(f"{base}: not an RV64 fixture")
         source = (base / meta["program"]).read_text()
-        files = host(source, entry=str(base.relative_to(FIXTURES.parents[2])))
+        root = FIXTURES.parents[2]
+        libraries = {}
+        if name in HANDLERS or name == "panic-require-reports-its-caller":
+            path = "core/panic/panic.ldn"
+            libraries["root/" + path] = (root / path).read_text()
+        files = host(source, libraries, entry=str(base.relative_to(root)))
         status = -signal.SIGILL if meta.traps else meta.status_at(level)
         if name == "rv64-feature-fact" and cpu == 3:
             status = 43  # Also present on the combined Zba/XTheadBa level.
@@ -176,6 +184,9 @@ def check(task, observer, programs, output, host, frame, run):
     frames = [r for r in rows if r[0] == 84]
     if rows[:2] != [[0], [27]] or not assembly or not frames:
         raise ValueError(f"{directory}: missing verified, emitted program")
+    if name in HANDLERS and (b"call panic_handler" not in assembly
+                             or b"landin_trap_report" in assembly):
+        raise ValueError(f"{directory}: missing selected panic handler")
     if name == "rv64-indexed-address":
         operation = {1: b"sh3add", 2: b"th.addsl", 3: b"sh3add"}.get(cpu, b"slli")
         if b"\t" + operation + b" " not in assembly.split(b".size", 1)[0]:
@@ -201,7 +212,7 @@ def check(task, observer, programs, output, host, frame, run):
         session(directory, name, profile, source)
     return ((directory / "landin/program").read_bytes(),
             Counter(images=1, frames=len(frames), debug=int(debug), gdb=int(debugger),
-                    abi=int(bool(peers)), traps=int(name in TRAPS)))
+                    abi=int(bool(peers)), traps=int(name in TRAPS), handlers=int(name in HANDLERS)))
 
 
 def compare(reference, programs, output, host, frame, run):

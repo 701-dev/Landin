@@ -87,7 +87,7 @@ stack_checks: (c: context) -> (yes: bool) =
     if c.h.w.target.hosted <> 0 and lenof name >= 13 then
         return when modules.same(name[0..<13], "_landin_start")
     end if
-    yes = c.prepared
+    yes = c.prepared and c.item <> c.reports.handler
 end stack_checks
 
 stack_trap_name: (c: context) -> (name: []u8 from c) ! syntax.no_room =
@@ -130,7 +130,13 @@ stack_check: (c: context, bytes: usize) -> none ! syntax.no_room =
 end stack_check
 
 stack_prologue: (c: context) -> none ! syntax.no_room =
-    if riscv.needs_check(c.p, c.frame.size) and stack_checks(c) then
+    if c.prepared and c.item == c.reports.handler then
+        limit: []u8 = try stack_label(c.h, "landin_stack_limit")
+        write_reg(c, 5)
+        try binary(c, "lui", "x5", try join(c, "%tprel_hi(", limit, ")"))
+        try binary(c, "add", "x5", try join(c, "x5, tp, %tprel_add(", limit, ")"))
+        try binary(c, "sd", "zero", try join(c, "%tprel_lo(", limit, ")(x5)"))
+    elsif riscv.needs_check(c.p, c.frame.size) and stack_checks(c) then
         try stack_check(c, c.frame.size)
     end if
 end stack_prologue
@@ -288,7 +294,9 @@ public stack_helpers: (d: debug.context, r: report_table) -> none ! syntax.no_ro
     try hosted.append(o, "\tnop\n")
     try hosted.append(o, entered)
     try hosted.append(o, ":\n\tmv x10, x18\n\tjalr ra, 0(x9)\n")
-    if r.enabled then
+    if r.handler <> 0 then
+        try call_handler(h, r, 0, 0, 3)
+    elsif r.enabled then
         try report_call(d, r, 0, 0, 3)
     end if
     try hosted.append(o, "\tunimp\n")

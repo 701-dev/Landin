@@ -19,6 +19,8 @@ end span
 --  share one table of interned files and fallback lines for the unit.
 public report_table: type = struct
     enabled: bool
+    handler: usize
+    codes: []usize
     units: []modules.unit
     edges: []mut edge
     strings: []mut span
@@ -102,6 +104,11 @@ end file_name
 --  A call leaves ra pointing at two halfwords of line/column and a
 --  halfword of file/kind. Column zero selects a complete stored line.
 report_call: (d: debug.context, r: report_table, source: usize, first: usize, reason: usize) -> none ! syntax.no_room =
+    if r.handler <> 0 then
+        try call_handler(d.h, r, source, first, reason)
+        try hosted.append(d.h.o, "\tunimp\n")
+        return
+    end if
     o: hosted.output = d.h.o
     b: hosted.output = d.h.names.scratch
     start: usize = b.used[0]

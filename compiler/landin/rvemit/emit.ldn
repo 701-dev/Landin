@@ -8,7 +8,7 @@ import compiler/landin/riscv
 import compiler/landin/rvcompact
 import compiler/landin/syntax
 
-public preamble: (h: hosted.context) -> none ! syntax.no_room =
+public preamble: (h: hosted.context, handler: bool) -> none ! syntax.no_room =
     fail syntax.no_room when h.w.target.riscv == 0
     level: usize = h.w.target.riscv - 1
     names: [9][]u8 = ["rv64gc", "rv64gc_zba", "rv64gc_xtheadba", "rv64gc_zba_xtheadba", "rv64gc_zkn", "rv64gcv_zvkn", "rv32imc", "rv32imac", "rv32imac_zbb_zbkb"]
@@ -19,6 +19,11 @@ public preamble: (h: hosted.context) -> none ! syntax.no_room =
         try hosted.append(h.o, "_zicsr_zifencei\"\n\t.option relax\n")
     else
         try hosted.append(h.o, "\"\n\t.option norelax\n\t.option pic\n")
+    end if
+    if handler then
+        try hosted.append(h.o, "\t.pushsection .bss.landin_panic,\"aw\",@nobits\n\t.balign 4\n")
+        try hosted.append(h.o, hosted.word(h, h.prefix))
+        try hosted.append(h.o, "landin_panic_active:\n\t.zero 4\n\t.popsection\n")
     end if
     try hosted.append(h.o, "\t.text\n")
 end preamble

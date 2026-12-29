@@ -1,0 +1,84 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  The handler receives ordinary atom ranks, not the reporter's kind
+--  indices. Resolve its verified domain against the declaring module.
+public invalid_handler: atom
+public handler_for: (h: hosted.context, units: []modules.unit, codes: []mut usize, program: bool) -> (id: usize) ! invalid_handler =
+    id = 0
+    return when not program
+    mut i: usize = 0
+    while i < h.t.used[0] do
+        r: lowering.item = h.t.items[i]
+        if r.declaration <> 0 and h.names.symbols[i].path == 0 and modules.same(hosted.word(h, h.w.declarations[r.declaration - 1].name), "panic_handler") then
+            fail invalid_handler when r.datum <> 0 or r.parameters <> 2 or r.diverges == 0
+            fail invalid_handler when h.w.declarations[r.declaration - 1].exported == 0 or r.c_abi <> 0 or r.faults <> 0
+            fail invalid_handler when h.t.slots[r.slot_base + 1].kind <> 8
+            shape: usize = h.t.slots[r.slot_base].shape
+            fail invalid_handler when shape == 0 or h.w.rows[shape].kind <> checking.atoms or h.w.rows[shape].members <> 5
+            kinds: [5][]u8 = ["out_of_range", "overflow", "bad_conversion", "unreachable", "stack_exhausted"]
+            mut j: usize = 1
+            while j <= 5 do
+                decl: usize = checking.atom_at(h.w, shape, j)
+                source: usize = h.w.declarations[decl - 1].source
+                path: usize = units[h.w.owners[source - 1].owner - 1].logical
+                fail invalid_handler when path == 0 or not modules.same(hosted.word(h, path), "core/panic")
+                name: []u8 = hosted.word(h, h.w.declarations[decl - 1].name)
+                mut k: usize = 0
+                while k < 5 and not modules.same(kinds[k], name) do
+                    inc k
+                end while
+                fail invalid_handler when k == 5 or codes[k] <> 0
+                codes[k] = h.names.holders[decl - 1]
+                inc j
+            end while
+            id = i + 1
+            return
+        end if
+        inc i
+    end while
+end handler_for
+
+--  Claim the process latch once. A second panic, including one in
+--  the handler itself, goes straight to the routine's hard trap.
+claim_handler: (c: context) -> none ! syntax.no_room =
+    retry: []u8 = try fresh(c)
+    busy: []u8 = try fresh(c)
+    claimed: []u8 = try fresh(c)
+    write_reg(c, 18)
+    write_reg(c, 19)
+    write_reg(c, 9)
+    try binary(c, "la", "x18", try stack_label(c.h, "landin_panic_active"))
+    try raw(c, try cat(c, retry, ":"))
+    try ins(c, "lr.w.aq x19, (x18)")
+    try binary(c, "bnez", "x19", busy)
+    try ins(c, "li x19, 1")
+    try ins(c, "sc.w.rl x9, x19, (x18)")
+    try binary(c, "bnez", "x9", retry)
+    try jump(c, claimed)
+    try raw(c, try cat(c, busy, ":"))
+    try jump(c, try hard(c))
+    try raw(c, try cat(c, claimed, ":"))
+end claim_handler
+
+--  Reserve five sites per byte and one more group at each end of file.
+--  A missing origin always has site zero.
+call_handler: (h: hosted.context, r: report_table, source: usize, first: usize, reason: usize) -> none ! syntax.no_room =
+    mut site: usize = 0
+    if source <> 0 then
+        site = 1 + 5 * first + reason
+        mut i: usize = 0
+        while i < source - 1 do
+            site = site + 5 * (h.w.slots[i].text_end - h.w.slots[i].text_at + 1)
+            inc i
+        end while
+    end if
+    try stack_amount(h.o, "\tli x10, ", r.codes[reason])
+    try stack_amount(h.o, "\tli x11, ", site)
+    try hosted.append(h.o, "\tcall ")
+    try hosted.append(h.o, hosted.name(h, r.handler))
+    try hosted.append(h.o, "\n")
+end call_handler
