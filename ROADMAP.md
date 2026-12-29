@@ -5814,7 +5814,7 @@ traps after partial writes.
 
 ### R37.317 — Aggregate origins and in-place reads
 
-Status: planned
+Status: active
 Depends on: R37.316
 
 Port whole-program origins and the in-place parameter rewrite.

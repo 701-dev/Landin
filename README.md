@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.317 — Aggregate origins and in-place reads (planned).**
+**Current roadmap work: R37.317 — Aggregate origins and in-place reads.**
 
 ## Questions, bugs and ideas
 
