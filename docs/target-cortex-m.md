@@ -108,11 +108,10 @@ a `u32`.
 interrupt. The gate runs its own pinned QEMU the same way; its lanes are
 [the emulator evidence](../environments/cortex-m/README.md).
 
-The example's `uart`
-is an immutable constant the compiler folds into its uses, and GDB prints
-a wrong number for it; a binding the program writes, such as a `mut
-total: u32` that `start` sets to the sum, prints `385`. [Cortex source
-debugging](#cortex-source-debugging) gives the whole debugging contract.
+The compiler folds the example's `uart` constant into its uses, so GDB
+prints the wrong number for it. If you have `start` write the sum to
+`mut total: u32`, GDB prints `385` for `total`. See [how to check for
+storage](#cortex-source-debugging).
 
 ## Packaging it for a board
 
@@ -618,9 +617,8 @@ address zero. GDB 16.3 reads the initial stack pointer there and
 Neither a successful `ptype` nor that address proves the object exists.
 
 A source line removed by optimization has no guaranteed stopping address.
-Emitted generic specializations retain
-the template's source name/coordinates, and a source breakpoint can select
-multiple instances. Hosted targets retain their existing `full` contract and
+Emitted generic specializations retain the template's source name
+and coordinates. A source breakpoint can select multiple instances. Hosted targets retain their existing `full` contract and
 refuse `lines`, rather than silently substituting a different interface.
 
 Ordinary routine CFI describes callee saves and the changing CFA through

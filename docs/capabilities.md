@@ -2518,6 +2518,13 @@ sites and source rows. The comparison covers unwind directives, line
 tables, variable locations and inline scopes in DWARF or CodeView.
 Linux GDB sessions on both architectures check calls, traps, optimized
 locals and the value at a caller's reported spill offset.
+The [firmware comparison](../compiler/landin/firmware_execution.py) links
+the verified RV32 and Thumb selectors' assembly with a C peer in boot
+and SRAM layouts. GDB under QEMU checks source breakpoints, the return
+through C, module bindings, interrupts, a switch to a prepared stack
+and back, and the trap when the firmware entry returns. The separate
+[placement comparison](../compiler/landin/firmware_cases.py) covers the
+shipped device and emulator descriptions for these two targets.
 `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
