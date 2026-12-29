@@ -6149,7 +6149,7 @@ takes over.
 
 ### R37.334 — Cortex-M instruction selection
 
-Status: active
+Status: complete
 Depends on: R37.333
 
 Port Thumb and Thumb-2 routine and static data emission. Preserve
@@ -6158,6 +6158,14 @@ each core's instruction set, float operations and runtime helpers.
 Exit evidence: compare assembly, relocations, symbols, traps and
 object bytes with Ada across levels and profiles. Exercise literal
 pools, branch ranges, soft float, VFP and inline assembly.
+
+Done: The [Thumb and Thumb-2 selector](roadmap/inputs/backends.md#cortex-m-instruction-selection)
+derives register writes from its own emission. Four readers matched
+Ada on 1,074 object pairs across five profiles and three objectives,
+including 1,755 relocations and 765 trap sites. The comparison caught
+a redundant move from r10, repeated validation of a packed atom and
+missing sizes on shared evidence symbols. It also checks naked entries,
+literal pools, long branches, software helpers and VFP instructions.
 
 ### R37.335 — RV32 and Cortex-M firmware startup and placement
 
