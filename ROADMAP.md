@@ -6004,7 +6004,7 @@ the reader's 2 MiB assembly buffer, now 4 MiB.
 
 ### R37.326 — Hosted debug locations and unwind records
 
-Status: active
+Status: complete
 Depends on: R37.325
 
 Port shared debug locations, line tables, DWARF, CodeView and unwind
@@ -6014,6 +6014,13 @@ inlined scopes and changes of location.
 Exit evidence: compare unwind and debug data against Ada across hosted
 formats and profiles. Run debugger sessions through calls, traps,
 spills and optimized locations on both architectures.
+
+Done: The [debug comparison](roadmap/inputs/backends.md#hosted-debug-locations-and-unwind-records)
+matched Ada on 245 units and ran ten Linux GDB sessions. Size and
+speed hold the machine instructions fixed. A result-free x86-64
+return takes its line row after the frame directives. Equal atom
+sets declared separately keep distinct DWARF types. Arrays with
+separate record layouts retain their own descriptors in both formats.
 
 ### R37.327 — Integrated hosted emission
 

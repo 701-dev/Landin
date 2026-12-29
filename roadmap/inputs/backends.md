@@ -1477,3 +1477,56 @@ x86-64 reader targeting Linux `armv8-a`. Ada issued diagnostics for 15
 and emitted assembly for 301. All 301 matched. The cleanup verifier
 storage case alone produced 3,140,298 assembly bytes. The private
 reader now reserves 4 MiB for assembly.
+
+## Hosted debug locations and unwind records
+
+Use the [routine comparison](#hosted-x86-64-routine-emission) commands
+with `--debug-only` in place of `--routines-only` and a fresh output
+directory. Tags 64822 through 64802 select Linux, FreeBSD and Windows
+on x86-64-v3, then Linux, FreeBSD, Darwin and Windows on armv8-a.
+Each target takes three consecutive tags for `none-off`, `size-auto`
+and `speed-auto`, all with locals retained.
+
+The [location analysis](../../compiler/landin/debug/locations.ldn)
+intersects lexical visibility with definite initialization on the
+paths into each block. A record written one field at a time becomes
+available when all its fields are ready. A register may still hold a
+local after its last use. The range ends at the first overwrite or
+the block boundary. The two writers use these ranges for
+[DWARF](../../compiler/landin/dwarf/sections.ldn) on ELF and Mach-O and
+[CodeView](../../compiler/landin/codeview/sections.ldn) on COFF.
+Separately declared atom sets with identical members need distinct
+DWARF descriptors. The recovery case checks this for a parameter and
+a caught error. The payload alias case also checks two arrays of the
+same record type. Lowering gives their elements separate runs of fields,
+so each array needs its own descriptor even though the records share
+a nominal type.
+
+The [comparison](../../compiler/landin/debug_cases.py) checks 13 complete
+unoptimized assembly files per target, including stack switches and a
+checked overflow. An x86-64 return without a result can start with an
+epilogue label and frame directives. Its source row goes just before
+the first instruction, and a fall-through needs no row.
+
+At size and speed the eleven cases per target use Ada's instruction
+stream, labels and choice of which values emit code. The request
+includes the item and value numbers of out-of-line x86-64 traps from
+the machine labels. The reader runs its own pipeline and allocation,
+emits rows for the possible instruction sites and writes the frame
+directives and debug sections. The comparison binds rows by item and
+value, replaces the file, inline and unwind directives in order and
+compares the result byte for byte with Ada. This leaves optimized
+instruction selection and the precise positions of directives for
+the integrated emitter.
+
+The two compiled readers and both translations agreed on 245 units.
+The section bytes, symbols and relocations matched after assembly.
+The SHA-256 of the resulting assembly in request order was
+`32fe583ea252e815ca02c185e0952642c7d11c29c1fca6d34127985a7c2536c0`.
+
+Five Linux GDB sessions per architecture ran natively on x86-64 and
+under QEMU on arm64. Three stopped in `inc2`, found its caller and
+read `y = 42`. The argument `n` was 40 at none and size and optimized
+out at speed. The other two read the twentieth argument at a call
+and recovered the caller's `x = 2147483647` after a trap. The other
+systems were checked through assembly and object comparison only.

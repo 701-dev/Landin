@@ -2496,6 +2496,13 @@ and Windows on x86-64 and arm64, and for Darwin on arm64. It covers
 five x86-64 levels and four arm64 levels where supported. It runs Linux
 objects natively on x86-64 and under QEMU on arm64, including programs
 that call C and receive callbacks.
+The [debug comparison](../compiler/landin/debug_cases.py) checks line
+tables, variable locations, inline scopes and unwind records on those
+seven targets. It compares complete unoptimized units. At size and
+speed it holds Ada's instruction positions fixed while the private
+reader supplies the line rows, unwind directives and DWARF or CodeView
+records. Linux GDB sessions on both architectures check calls, traps,
+spilled arguments and optimized locals.
 `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
