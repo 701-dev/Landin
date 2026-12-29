@@ -114,6 +114,9 @@ enter: (c: context, probe: bool) -> none ! syntax.no_room =
             end if
             try emit(c, "mov r11, sp")
             try cfi(c, ".cfi_def_cfa_register r11")
+            if c.p.prepared and c.p.machine == 0 then
+                try check_limit(c, c.layout.homes)
+            end if
         end if
     end if
     try reserve(c, c.layout.homes)
@@ -332,6 +335,12 @@ body: (c: context, probe: bool, record: bool) -> none ! syntax.no_room =
         c.state[sp_known] = 0
         if c.state[has_trap] <> 0 then
             try put(c, try cat(c, try trap_label(c), ":"))
+            try emit(c, "udf #1")
+        end if
+        if c.state[limit_trapped] <> 0 then
+            try put(c, try cat(c, try limit_label(c), ":"))
+            try debug.row(c.d, c.h.o, c.item, 0)
+            try emit(c, "mov sp, r11")
             try emit(c, "udf #1")
         end if
         if c.state[return_count] > 1 and not probe then

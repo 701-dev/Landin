@@ -1,0 +1,198 @@
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+limit_label: (c: context) -> (name: []u8 from c) ! syntax.no_room =
+    name = try cat(c, try label(c, 1), "_stack_limit")
+end limit_label
+
+--  Check before reserving either homes or an outgoing argument area.
+--  A subtraction that borrows has already crossed the limit.
+check_limit: (c: context, bytes: usize) -> none ! syntax.no_room =
+    wrapped: []u8 = try fresh(c)
+    fits: []u8 = try fresh(c)
+    try emit(c, "mov r6, sp")
+    if bytes > 0 then
+        if bytes <= 255 then
+            try binary(c, "subs", "r6", try hash_num(c, bytes))
+        else
+            try immediate(c, 7, bytes)
+            try emit(c, "subs r6, r6, r7")
+        end if
+        try unary(c, "bcc", wrapped)
+    end if
+    try address(c, 7, try cat(c, hosted.word(c.h, c.data_prefix), "landin_stack_limit"))
+    try emit(c, "ldr r7, [r7]")
+    try emit(c, "cmp r6, r7")
+    if bytes == 0 then
+        try branch(c, "cc", try limit_label(c))
+    else
+        try unary(c, "bcs", fits)
+        try put(c, try cat(c, wrapped, ":"))
+        try long_jump(c, try limit_label(c))
+        try put(c, try cat(c, fits, ":"))
+    end if
+    c.state[limit_trapped] = 1
+end check_limit
+
+frame_word: (c: context, n: usize, offset: usize) -> none ! syntax.no_room =
+    try binary(c, "str", try reg(c, n), try join(c, "[r0, #", try num(c, offset), "]"))
+end frame_word
+
+--  The saved CONTROL selects PSP. The optional FPSCR and d8-d15 bank
+--  lie between the high registers and the saved limit.
+prepare: (c: context, id: usize) -> none ! syntax.no_room =
+    mut extra: usize = 0
+    if c.p.vfp then
+        extra = 72
+    end if
+    try emit(c, "adds r1, r1, r0")
+    try emit(c, "movs r2, #7")
+    try emit(c, "bics r1, r2")
+    try emit(c, "subs r1, r1, r0")
+    try immediate(c, 2, 48 + extra + c.layout.margin)
+    try emit(c, "cmp r1, r2")
+    try branch(c, "lt", try trap_label(c))
+    try immediate(c, 2, c.layout.margin)
+    try emit(c, "adds r2, r2, r0")
+    try emit(c, "adds r0, r0, r1")
+    try binary(c, "subs", "r0", try hash_num(c, 48 + extra))
+    try frame_word(c, 2, 24 + extra)
+    try load(c, operand(c, id, 4), 1)
+    try frame_word(c, 1, 28 + extra)
+    try load(c, operand(c, id, 3), 1)
+    try frame_word(c, 1, 32 + extra)
+    try emit(c, "movs r1, #0")
+    mut at: usize = 4
+    while at <= 40 + extra do
+        if at < 24 + extra or at > 32 + extra then
+            try frame_word(c, 1, at)
+        end if
+        at += 4
+    end while
+    try emit(c, "movs r1, #2")
+    try emit(c, "str r1, [r0]")
+    try address(c, 1, try cat(c, try support_name(c.h, "stack_start"), " + 2"))
+    try frame_word(c, 1, 44 + extra)
+    try store(c, id, 0)
+end prepare
+
+rule: (o: hosted.output, prefix: []u8, n: usize, offset: usize) -> none ! syntax.no_room =
+    try hosted.append(o, "\t.cfi_")
+    try hosted.append(o, prefix)
+    try hosted.decimal(o, u128(n))
+    if offset > 0 then
+        try hosted.append(o, ", -")
+        try hosted.decimal(o, u128(offset))
+    end if
+    try hosted.append(o, "\n")
+end rule
+
+limit_word: (o: hosted.output, prefix: []u8, before: []u8, after: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, before)
+    try hosted.append(o, prefix)
+    try hosted.append(o, "landin_stack_limit")
+    try hosted.append(o, after)
+end limit_word
+
+public stacks: (h: hosted.context, debug: bool) -> none ! syntax.no_room =
+    o: hosted.output = h.o
+    h.names.scratch.used[0] = 0
+    swap: []u8 = try support_name(h, "stack_switch")
+    start: []u8 = try support_name(h, "stack_start")
+    prefix: []u8 = hosted.word(h, try hosted.data_prefix(h))
+    mut extra: usize = 0
+    try helper_line(o, ".section .text.landin_stack,\"ax\",%progbits")
+    try helper_line(o, ".balign 2")
+    try helper_type(o, swap)
+    try helper_entry(o, swap)
+    try helper_cfi(o, debug, ".cfi_startproc simple\n\t.cfi_return_column lr\n\t.cfi_def_cfa sp, 0")
+    try helper_line(o, "push {r4, r5, r6, r7, lr}")
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 20")
+    mut i: usize = 4
+    if debug then
+        while i <= 7 do
+            try rule(o, "offset r", i, (9 - i) * 4)
+            inc i
+        end while
+        try helper_line(o, ".cfi_offset lr, -4")
+    end if
+    try limit_word(o, prefix, "\tldr r2, =", "\n")
+    try helper_line(o, "ldr r3, [r2]\n\tpush {r2, r3}")
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 28")
+    if h.w.target.vfp then
+        extra = 72
+        try helper_line(o, "vpush {d8-d15}")
+        if debug then
+            try helper_line(o, ".cfi_def_cfa_offset 92")
+            i = 8
+            while i <= 15 do
+                try rule(o, "offset d", i, 92 - 8 * (i - 8))
+                inc i
+            end while
+        end if
+        try helper_line(o, "vmrs r2, fpscr\n\tpush {r2, r3}")
+        try helper_cfi(o, debug, ".cfi_def_cfa_offset 100")
+    end if
+    try helper_line(o, "mov r4, r8\n\tmov r5, r9\n\tmov r6, r10\n\tmov r7, r11")
+    try helper_line(o, "mrs r3, control\n\tpush {r3, r4, r5, r6, r7}")
+    if debug then
+        try rule(o, "def_cfa_offset ", 48 + extra, 0)
+        i = 8
+        while i <= 11 do
+            try rule(o, "offset r", i, 48 + extra - 4 * (i - 7))
+            inc i
+        end while
+    end if
+    try helper_line(o, "mov r2, sp\n\tstr r2, [r0]\n\tldr r3, [r1]\n\tmovs r2, #2\n\ttst r3, r2")
+    try helper_line(o, "bne 1f\n\tmsr msp, r1\n\tb 2f\n1:\n\tmsr psp, r1\n2:\n\tmsr control, r3\n\tisb sy")
+    try helper_line(o, "pop {r3, r4, r5, r6, r7}")
+    --  Interrupts can overwrite the popped words. For the next four
+    --  moves the caller's high registers are in their low counterparts.
+    if debug then
+        try rule(o, "def_cfa_offset ", 28 + extra, 0)
+        try helper_line(o, ".cfi_register r8, r4\n\t.cfi_register r9, r5\n\t.cfi_register r10, r6\n\t.cfi_register r11, r7")
+    end if
+    i = 8
+    while i <= 11 do
+        try hosted.append(o, "\tmov r")
+        try hosted.decimal(o, u128(i))
+        try hosted.append(o, ", r")
+        try hosted.decimal(o, u128(i - 4))
+        try hosted.append(o, "\n")
+        if debug then
+            try rule(o, "restore r", i, 0)
+        end if
+        inc i
+    end while
+    if h.w.target.vfp then
+        try helper_line(o, "pop {r2, r3}")
+        try helper_cfi(o, debug, ".cfi_def_cfa_offset 92")
+        try helper_line(o, "vmsr fpscr, r2\n\tvpop {d8-d15}")
+        if debug then
+            try helper_line(o, ".cfi_def_cfa_offset 28")
+            i = 8
+            while i <= 15 do
+                try rule(o, "restore d", i, 0)
+                inc i
+            end while
+        end if
+    end if
+    try helper_line(o, "pop {r2, r3}")
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 20")
+    try limit_word(o, prefix, "\tldr r2, =", "\n")
+    try helper_line(o, "str r3, [r2]\n\tpop {r4, r5, r6, r7, pc}\n\t.ltorg")
+    try helper_cfi(o, debug, ".cfi_endproc")
+    try helper_size(o, swap)
+    try helper_line(o, ".balign 2")
+    try helper_type(o, start)
+    try helper_cfi(o, debug, ".cfi_startproc simple\n\t.cfi_return_column lr\n\t.cfi_def_cfa sp, 0\n\t.cfi_undefined lr")
+    try helper_entry(o, start)
+    try helper_line(o, "nop\n\tmov r0, r4\n\tblx r5\n\tudf #1\n\t.ltorg")
+    try helper_cfi(o, debug, ".cfi_endproc")
+    try helper_size(o, start)
+    try helper_line(o, ".pushsection .bss.landin_stack_limit,\"aw\",%nobits\n\t.balign 4")
+    try limit_word(o, prefix, "\t.type ", ", %object\n")
+    try limit_word(o, prefix, "", ":\n\t.space 4\n")
+    try limit_word(o, prefix, "\t.size ", ", 4\n")
+    try helper_line(o, ".popsection")
+end stacks

@@ -55,6 +55,7 @@ used_low: usize = 12
 calls: usize = 13
 emission_line: usize = 14
 recording: usize = 15
+limit_trapped: usize = 17
 has_trap: usize = 18
 return_count: usize = 19
 probing: usize = 20
