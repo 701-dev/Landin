@@ -239,7 +239,7 @@ def session(directory, tools, rv, ram, debug, prepared, hard):
         commands += ["assert v('$mcause') == 0x80000007", "end"]
     else:
         commands += ["assert v('$xpsr') & 511 == 11",
-                     "assert v('$lr') == 0xfffffff9", "end"]
+                     "assert v('$lr') == 0xffffffe9" if hard else "assert v('$lr') == 0xfffffff9", "end"]
     if prepared:
         commands += ["break *fibre", "continue", "delete breakpoints", "bt", "python",
                      f"assert v('{value}') == 56", "assert v('$sp') != top",

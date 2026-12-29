@@ -48,7 +48,7 @@ validate_atoms: (c: context, id: usize, shape: usize, r: usize) -> none ! syntax
         inc i
     end while
     --  Search back to a store in this block, stopping at a possible
-    --  side effect. A literal or a checked extraction can prove membership.
+    --  side effect. A literal or an already validated load can prove membership.
     load_op: lowering.instruction = inst(c, id)
     if load_op.op == lowering.load then
         mut position: usize = c.state[record_at]
@@ -66,6 +66,8 @@ validate_atoms: (c: context, id: usize, shape: usize, r: usize) -> none ! syntax
                         return when code == codes[i]
                         inc i
                     end while
+                elsif source.op == 16 and shape <> 0 then
+                    return when c.h.t.items[usize(source.payload) - 1].shape == shape
                 elsif source.op == 18 then
                     place: packed_place = try packed_origin(c, source)
                     return when place.field <> 0 and place.shape == shape
