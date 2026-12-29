@@ -6128,7 +6128,7 @@ Explicit bounds and record types keep both translations working.
 
 ### R37.333 — Cortex-M native transport and frames
 
-Status: active
+Status: complete
 Depends on: R37.332
 
 Port native calls, results, placement and frame layout for Cortex-M,
@@ -6137,6 +6137,15 @@ including the description's choice of float unit.
 Exit evidence: compare register and stack assignments, alignment,
 spills, saved registers and frame limits with Ada for base and VFP
 calls. Include split arguments, errors, interrupts and large frames.
+
+Done: The [Cortex-M planner](roadmap/inputs/backends.md#cortex-m-native-transport-and-frames)
+matched Ada on 576 frames and 272 calls across four processor
+levels, including M7 with and without VFP. Spill homes retain
+the widest occupant. A packed store can push two pairs even
+without a call. The fifth word of a call needs eight bytes of
+stack space at the address limit. Ada supplies register writes,
+low register use and call presence until the Landin selector
+takes over.
 
 ### R37.334 — Cortex-M instruction selection
 
