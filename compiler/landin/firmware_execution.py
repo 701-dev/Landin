@@ -160,31 +160,46 @@ def compare(output, refine, selectors, writers, rv, profile, level, objective, d
     return landin
 
 
-def session(directory, tools, rv):
+def session(directory, tools, rv, ram, debug):
     from source_debug import PRELUDE
 
     elf = directory / "core.elf"
-    commands = [
-        "directory " + str(directory), *PRELUDE,
+    commands = ["directory " + str(directory), *PRELUDE]
+    machine = "sifive_e" if rv else "microbit"
+    if ram:
+        # Act as the loader. The micro:bit's M0 cannot relocate vectors,
+        # so use the M3 with the same RAM base for the Thumb SRAM image.
+        if rv:
+            commands += ["set $pc = &_landin_firmware_entry"]
+        else:
+            machine = "mps2-an385"
+            commands += ["set *(unsigned*)0xe000ed08 = 0x20000000",
+                         "set $sp = *(unsigned*)0x20000000",
+                         "set $pc = *(unsigned*)0x20000004 & ~1",
+                         "set $xpsr = 0x01000000"]
+    value = "counted" if debug else "*(unsigned*)&counted"
+    commands += [
         "break *start", "continue", "delete breakpoints",
-        "python", "top = v('$sp')", "assert v('counted') == 1", "end",
-        "break app/main.ldn:5", "continue", "delete breakpoints", "bt",
-        "python", "frame('callback', 'main.ldn', 5)",
-        "chain(['callback', 'peer', 'start', '_landin_firmware_reset'])", "end",
-        "break *irq",
+        "python", "top = v('$sp')", f"assert v('{value}') == 1", "end",
+        "break app/main.ldn:5" if debug else "break *callback",
+        "continue", "delete breakpoints",
     ]
-    commands += ["continue", "delete breakpoints", "bt", "python",
-                 "frame('irq', 'main.ldn', 7)", "assert v('counted') == 46",
-                 "assert v('$sp') % 8 == 0"]
+    if debug:
+        commands += ["bt", "python", "frame('callback', 'main.ldn', 5)",
+                     "chain(['callback', 'peer', 'start', '_landin_firmware_reset'])", "end"]
+    commands += ["break *irq", "continue", "delete breakpoints", "python",
+                 f"assert v('{value}') == 46", "assert v('$sp') % 8 == 0"]
+    if debug:
+        commands += ["frame('irq', 'main.ldn', 7)"]
+        if rv:
+            commands += ["chain(['irq', '_landin_firmware_interrupt', 'start', '_landin_firmware_reset'])"]
     if rv:
-        commands += ["assert v('$mcause') == 0x80000007",
-                     "chain(['irq', '_landin_firmware_interrupt', 'start', '_landin_firmware_reset'])",
-                     "end"]
+        commands += ["assert v('$mcause') == 0x80000007", "end"]
     else:
         commands += ["assert v('$xpsr') & 511 == 11",
                      "assert v('$lr') == 0xfffffff9", "end"]
     commands += ["break *_landin_firmware_returned", "continue", "delete breakpoints",
-                 "python", "assert v('$sp') == top and v('counted') == 56",
+                 "python", f"assert v('$sp') == top and v('{value}') == 56",
                  "trap = v('$pc')", "end",
                  "break *_landin_firmware_unhandled", "continue", "python"]
     if rv:
@@ -194,7 +209,7 @@ def session(directory, tools, rv):
                      "assert v('*(unsigned*)($sp+24)') == trap"]
     commands += ["print('FIRMWARE_EXECUTION_PASS')", "end"]
     execute(Run(directory, tools), elf, commands, "FIRMWARE_EXECUTION_PASS",
-            machine="sifive_e" if rv else "microbit", rv32=rv)
+            machine=machine, rv32=rv)
     print(directory.name, "GDB passed", flush=True)
 
 
@@ -208,10 +223,13 @@ def matrix(output, refine, selectors, writers, tools):
                     plain, lines = [compare(output, refine, selectors, writers, rv, profile,
                                             level, objective, debug, ram)
                                     for debug in (False, True)]
-                    if not Image(plain / "core.elf").same_load(Image(lines / "core.elf")):
+                    # RV32 keeps memory operations across debug labels. Both
+                    # modes must match Ada and produce the same observations.
+                    if not rv and not Image(plain / "core.elf").same_load(Image(lines / "core.elf")):
                         raise ValueError(f"{lines.name} debug changed loaded bytes or layout")
-                    if not ram and level in ("armv6-m", "rv32imac"):
-                        session(lines, tools, rv)
+                    if rv or level == "armv6-m":
+                        session(plain, tools, rv, ram, False)
+                        session(lines, tools, rv, ram, True)
 
 
 def main():
