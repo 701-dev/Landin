@@ -6038,6 +6038,7 @@ The checker and lowering now preserve variadic tails, settling
 slot in a slice bound and the reader has room for the aggregate
 fixture. R37.320 through R37.327 carry placement, both emitters,
 debug data and the integrated evidence. Ada still emits every program.
+Gate run 52514758095 passed.
 
 ### R37.320 — Hosted placement analysis
 
@@ -6059,6 +6060,7 @@ identity. The readers checked all eight policy combinations, including
 an inlined alias carried by an address, and retried with exact scratch
 space after refusals. Scalar transport now copies source bindings with their counts,
 so traversal aliases survive verification in a fresh table.
+Gate run 52514758095 passed.
 
 ### R37.321 — Hosted x86-64 allocation and frames
 
@@ -6080,6 +6082,7 @@ levels and four profiles. The opt-in x86-64 report requested by
 SR-3050 explains each of 2,520 slots and 8,963 values, including
 pinned aliases, competing intervals and spills across calls. Asking
 for the report left every plan byte unchanged.
+Gate run 52514758095 passed.
 
 ### R37.322 — Hosted arm64 allocation and frames
 
@@ -6102,6 +6105,7 @@ and counting unoptimized vector cells as scalar homes. Both hosted
 reports now explain every slot and value in symbol order, with
 identical plans under different name hashes. The debugging guide
 completes SR-3050's allocation request. Its other requests remain open.
+Gate run 52514758095 passed.
 
 ### R37.323 — Hosted symbols, static data and relocations
 
