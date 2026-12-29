@@ -1,6 +1,7 @@
 # Copy to process.local.toml, which Git ignores: what depends on this
 # host's subscriptions, orchestrator and SSH peers stays out of the repository.
-# Only these may be set here: [tiers], [launch], [hosts] and [manager] launch.
+# Only these may be set here: [tiers], [launch], [hosts], [build]
+# and [manager] launch, archive, agents, publish.
 # Every other setting is the project's and goes in process.toml; the
 # tools refuse it here.
 
@@ -27,8 +28,14 @@ second = ""            # another provider's model, for reviews
 # A reviewer of another provider than the items' agents:
 # review = "codex exec -C {cwd} -m {model} \"$(cat {prompt})\" < /dev/null"
 
+# [build]
+# ssh = "builder"
+
 [manager]
-# launch = "env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --no-wait --cwd {cwd} --env ROADMAP_MANAGER=1 --provider {model} --thinking {effort} --title 'Roadmap manager, generation {generation}' \"$(cat {prompt})\""
+# publish = false  # true shares the ledger and handoffs with the project remote
+# agents = "paseo ls -g --json"
+# archive = "paseo archive {id} {force}"
+# launch = "env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --no-wait --cwd {cwd} --env ROADMAP_MANAGER=1 --label landin-role=manager --label landin-manager-generation={generation} --provider antigravity/gemini-4-neon --thinking medium --mode full-access --title 'Roadmap manager, generation {generation}' \"$(cat {prompt})\""
 
 # Remote machines reached over plain SSH from this host via `scripts/remote.py`.
 # Agents stay on this host and run target-specific checks or hardware tools on

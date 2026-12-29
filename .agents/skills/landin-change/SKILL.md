@@ -65,7 +65,7 @@ what a successor needs is never only in the conversation.
    `item.py push` and `promote` refuse it. Commit it complete on its
    branch, its closing commit included, run `item.py review ITEM` when
    `process.toml`'s `[review]` requires a cross-provider review, and report
-   the branch and head.
+   the branch and head using step 9.
    The session that runs the roadmap adds it to
    [a batch](../../../docs/process.md#a-batch), `item.py batch add BATCH
    ITEM`; leave the branch alone from then on. A failed job the batch's
@@ -140,7 +140,9 @@ what a successor needs is never only in the conversation.
    to `landin-items/done/`, where it stays. The session's shell is then
    in a removed directory; `cd` to the clone's main checkout.
 9. **Report** in [the report form](report.md); `item.py report ITEM`
-   drafts it from the state, with the open questions the item asked last.
+   drafts it from the state. Finish the text in FILE, replace every TODO,
+   run `item.py report ITEM --save FILE`, then send that same report.
+   Save it before `finish` moves the state.
 
 **In a breaking window**, a phase whose opening says `Window: BRANCH`,
 the same commands land the item on that integration branch in place of

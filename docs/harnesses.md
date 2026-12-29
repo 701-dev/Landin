@@ -20,11 +20,9 @@ and how it learns where it stands.
 - The tree must be committed once: `item.py` makes worktrees from the
   main branch.
 - An item's state lives in the clone's Git directory, so everything that
-  works on one item uses the same clone. With `project.remote` set, each
-  host works from its own clone and the remote carries the promotion
-  token, the reserved numbers and every item's state between them:
-  `item.py status` lists the other hosts' items, and a manager on one
-  host sees the reports written on another.
+  works on one item uses the same clone. The manager keeps its
+  ledger and handoffs local by default. Setting `[manager] publish = true`
+  shares them with the configured project remote.
 - `python3 check.py` should pass before the first item starts.
 
 ## A person at a shell
@@ -58,10 +56,9 @@ session, run `python3 scripts/manager.py begin` once, and select the
 ROADMAP_MANAGER=1 claude
 ```
 
-To hand over, it runs `manager.py handoff FILE` and you type `/clear`:
-the hook prints the next generation's brief. A compaction is survived the
-same way. Background commands and in-process subagents end with the
-session; give long work to a separate session or agent.
+The Claude Code hook does not print the manager's brief. Run
+`python3 scripts/manager.py brief` after a restart or compaction.
+For handover under Paseo use `manager.py handoff FILE --launch`.
 
 ## Codex
 
@@ -126,11 +123,8 @@ cd ../Landin-item && agy -p --mode auto --model MODEL --effort medium \
 ```
 
 Start the manager with `ROADMAP_MANAGER=1 agy` in the main checkout, then
-`python3 scripts/manager.py begin` and the `roadmap-manager` skill. When
-handing over, `paseo-hubbish`'s `reset_self` is Claude-only, so an `agy`
-manager hands over by starting a successor (`manager.py handoff FILE
---launch`, or `create_agent`) or opening a new conversation with the
-brief file.
+`python3 scripts/manager.py begin` and the `roadmap-manager` skill. Hand over
+with `manager.py handoff FILE --launch`.
 
 Under Paseo, pass
 `--provider antigravity/MODEL --thinking EFFORT --mode auto` (or
@@ -159,7 +153,8 @@ is loaded, `create_agent` with `cwd: WORKTREE` both isolates the worktree
 and keeps the parent link and notifications.
 
 Start the manager as an agent in the main checkout with
-`--env ROADMAP_MANAGER=1` and the prompt "Run `python3 scripts/manager.py
+`--env ROADMAP_MANAGER=1 --label landin-role=manager
+--label landin-manager-generation=1` and the prompt "Run `python3 scripts/manager.py
 begin` and follow the roadmap-manager skill." Set `process.local.toml`'s
 `[manager] launch` to the `paseo run` line given in
 `process.local.toml.example`; `manager.py handoff FILE --launch` then
@@ -170,17 +165,9 @@ background rather than relying on notifications alone: a successor has a
 new agent id, and notifications from background-work waits are progress
 lines rather than reports.
 
-## Paseo with an in-place reset tool
+The successor claims the generation with `manager.py started` and
+archives the other managers.
 
-Where the orchestrator gives an agent a tool that replaces its own
-conversation and keeps its identity, as the `paseo-hubbish` plugin's
-`reset_self` does (Claude agents only), use it for the manager's
-handover instead of a successor agent: run `python3 scripts/manager.py
-handoff FILE`, then call the reset with the content of the brief file
-that command names. The agent id stays, so the agents it started keep
-notifying it. Treat a notification as a reason to look and
-`manager.py wait` and the reports on disk as what happened. Agents on
-other hosts are created with an explicit `cwd` in that host's own clone.
 Where the `asyncquestions` MCP (`ask_async`) is loaded, agents also
 post maintainer questions to the inbox with `ref` set to the `Q-N` id
 while keeping the question file under `roadmap/questions/` as the

@@ -12,7 +12,7 @@ clone under refs/process/ there:
 The token and the numbers are agreed by compare-and-swap: a push that
 names the value it expects, which the remote accepts from exactly one
 clone.  An item's state is written by the clone that holds its worktree
-and read by the others.  The clone's own items/ directory stays the
+and read by the others.  The clone's own landin-items/ directory stays the
 working copy, and the whole of it when the project has no remote.
 """
 
@@ -23,6 +23,8 @@ import shutil
 import socket
 import subprocess
 from pathlib import Path
+
+from projectlib import STATE_DIRECTORY
 
 REFS = "refs/process"
 SEEN = "refs/process-seen"  # what the remote held at the last fetch
@@ -156,11 +158,11 @@ class Shared:
         marker.write_text(commit)
 
     def fetch_others(self) -> None:
-        """The running items of other clones, under items/remote/NAME/."""
+        """The running items of other clones, under landin-items/remote/NAME/."""
         fetched = self.run("fetch", "-q", "--prune", self.remote, f"+{REFS}/items/*:{SEEN}/items/*")
         if fetched.returncode != 0:
             return
-        items = self.common / "items"
+        items = self.common / STATE_DIRECTORY
         seen = {}
         for line in self.out("for-each-ref", "--format=%(objectname) %(refname)", f"{SEEN}/items/").splitlines():
             commit, ref = line.split(" ", 1)
