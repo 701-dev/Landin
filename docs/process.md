@@ -8,7 +8,7 @@ a revision. `D586` names a decision in [docs/decisions.md](decisions.md);
 `refine explain D586` prints its title. See
 [docs/harnesses.md](harnesses.md) and
 [roadmap-manager](../.agents/skills/roadmap-manager/SKILL.md) for
-harnesses, SSH peers (`scripts/ssh_remote.py`) and manager state.
+harnesses, SSH peers (`scripts/build_host.py`) and manager state.
 
 Each `##` section has a byte budget that `python3 check.py` holds
 (`PROCESS_SECTION_BUDGETS`). This file says what is done now and why;
@@ -288,6 +288,21 @@ what to change. Run dependent steps in order, and keep checks that share
 mutable build outputs within the existing lock and worker limits. Preserve
 the same model, reasoning effort, required checks and review depth when
 reducing orchestration overhead.
+
+With a [build host](harnesses.md#single-host-agents-with-ssh) configured,
+one call sends a snapshot of this worktree, including uncommitted changes,
+and waits for the command. You can keep editing while it runs.
+
+```sh
+python3 scripts/build_host.py try -- ./scripts/dev-test.sh --suite=parser
+```
+
+If still running after 270 seconds, the client exits 124 and prints
+`python3 scripts/build_host.py attach RUN`. Repeat that call, or use
+`attach RUN --wait 0` for an unbounded wait. A lost client loses no job.
+No result exits 125. A finished command returns its own status, even
+124 or 125. Tools use `--result FILE` and read `outcome` (`running`,
+`finished` or `no-result`), `id` and `exit_status`.
 
 Several exact suites or cases can be selected in one developer invocation.
 The wrapper performs the build check once, then the harness runs the union
@@ -584,7 +599,7 @@ holding a string the change removes, each named in a note with why.
 The selection is development feedback, `FILTERED`; the candidate's gate
 runs the complete suite and the other hosts' lanes, and a complete local
 suite is no step before a push. `--uncovered` names each lane the change
-reaches and whether passed local or container runs of the same inputs
+reaches and whether passed local or remote runs of the same inputs
 covered it, exiting 1 while one is not; `dev-test.sh`, `script_tests.py`,
 a whole `check.py` and `run_logged.py` record the tree, architecture
 (`machine`) and operating system (`system`). Only x86-64 runs count by
@@ -595,7 +610,12 @@ corpus's recorded image limits from images built at every profile on
 every Cortex-M, RV32 and Xtensa place, without running the corpus: a
 stale limit and an image past its map with no limit, which the gate's
 firmware lanes fail, and the `cortex-m-programs` job's programs and
-board ports. Its `--help` says how a container's run stands in.
+board ports. Its `--help` says how a build host's run stands in.
+
+Slots belong to the host running the command. The worker sets
+`LANDIN_HEAVY_JOBS_DIR` separately for `try` and `full`, so a quick check
+can start even when the full pool is busy. Both pools require `slots`,
+`run-memory-max` and a working user scope. The client takes no slot.
 
 Heavy jobs take a slot. A build or test run (every script that takes the
 build lock in `mode` scope, the developer wrappers among them), a
@@ -685,7 +705,7 @@ belong in the specification and roadmap.
 Give every writer its own worktree and branch from an explicit starting
 commit. Paseo's `create_agent` defaults to the caller's workspace on this
 host, so a new chat alone gives no source isolation. Prepare the worktree
-before handing it to a local child and pass its `cwd` explicitly. For
+and its workspace before handing the child its `workspaceId`. For
 example, after fetching and choosing the intended base:
 
 ```sh
@@ -693,12 +713,10 @@ base=$(git rev-parse origin/main)
 git worktree add -b task-parser ../Landin-task-parser "$base"
 ```
 
-On another host, discover the actual checkout and available provider;
-paths and installed tools differ. Establish an isolated worktree or
-throwaway clone there before edits, rather than borrowing an active
-checkout. Read-only investigation may share a checkout when its source
-snapshot is clear; a run that changes build outputs must respect the
-existing build locks and its checkout's ownership.
+Agents edit on one host. Only the build worker manages its remote
+worktrees. Read-only investigation may share a checkout when its source
+snapshot is clear. Respect the build locks and checkout ownership for
+any run that changes outputs.
 
 A harness may cut a child's worktree from another commit than the one its
 brief names, an agent's isolated worktree from `origin/main` for one, so

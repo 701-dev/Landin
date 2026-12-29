@@ -75,10 +75,9 @@ in `compiler/ada/TOOLCHAIN.md`.
 
 ## Agent feedback without unnecessary round trips
 
-Batch independent searches and file reads in one tool response, inspect
-every result, then choose the next step. Keep edits, dependent operations
-and checks over shared mutable build outputs ordered. A shell command that
-gathers several independent facts avoids a model round trip per fact.
+Batch independent reads, inspect every result and order dependent work
+and checks that share build outputs. With a build host configured, use
+`python3 scripts/build_host.py try -- COMMAND` for the working tree.
 
 The tools hold the host's memory rules
 ([what they select and limit](docs/process.md#what-the-tools-select-and-limit)):

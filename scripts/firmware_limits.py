@@ -75,16 +75,12 @@ tree: with `--base`, before it builds anything, it looks for a finished
 `run_logged.py` run of this script whose result names this working tree,
 under the items' runs and `box-runs/`, and whose change covers this one
 (`--all`, or a merge base that is this one's or an ancestor of it), and
-answers with that run's findings and exit status.  On the second host's
-container that is
+answers with that run's findings and exit status.  Send the working tree with
 
-    boxctl send
-    RUN=$(boxctl run NAME 3600 -- python3 scripts/firmware_limits.py --base=COMMIT)
-    boxctl wait "$RUN"; boxctl fetch "$RUN"
+    python3 scripts/build_host.py full -- python3 scripts/firmware_limits.py --base=origin/main
 
-with COMMIT the merge base this host's `--base` names, since the
-container's own `origin/main` may be older; `--fresh` judges here
-instead.
+The build host returns the log and result automatically. Use `--fresh`
+on firmware_limits.py to judge here instead.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -661,9 +657,8 @@ def earlier_run(since, every, cwd=ROOT, more=()):
     after printing what it said, or None.  A run counts when its
     `run_logged.py` result names this working tree, it judged something
     (exit 0 or 1), and its change covered this one: `--all`, or a merge
-    base that is this one's or an ancestor of it.  A run on the second
-    host's container counts once `boxctl fetch RUN` copied it under
-    `box-runs/`, which is how a host without the locked tools takes it."""
+    base that is this one's or an ancestor of it.  build_host.py saves
+    the log beside the result under the item's runs or `box-runs/`."""
     sys.path.insert(0, str(ROOT / "scripts"))
     import local_selection  # noqa: E402 - the runs and their trees
     tree = local_selection.working_tree(cwd)
@@ -747,7 +742,7 @@ def main(argv=None):
                              " failed")
     parser.add_argument("--fresh", action="store_true",
                         help="judge here even when a run on the same tree, such as the"
-                             " container's fetched under box-runs/, already did")
+                             " build host's under box-runs/, already did")
     parser.add_argument("--no-run", action="store_true",
                         help="call a limit every image fits stale without running it")
     args = parser.parse_args(argv)

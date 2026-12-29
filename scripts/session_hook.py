@@ -378,7 +378,7 @@ def survives(words):
     if not words or words[0] in SETUP:
         return True
     names = [Path(word).name for word in words]
-    if "item.py" in names:
+    if "item.py" in names or "build_host.py" in names:
         return True
     if "run_logged.py" in names:
         after = words[names.index("run_logged.py") + 1:]

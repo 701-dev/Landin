@@ -1,0 +1,336 @@
+"""Loopback worker with real git transport, run_logged, slots and test
+doubles for the systemd user manager, SSH and the flake environment."""
+import contextlib
+import fcntl
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SCRIPTS / "tests"))
+from temporary_git import environment
+
+sys.path.insert(0, str(SCRIPTS))
+import build_worker as worker
+import local_selection
+import session_hook
+
+
+def script(path, contents):
+    path.write_text("#!/usr/bin/env bash\nset -eu\n" + contents)
+    path.chmod(0o755)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "the worker runs on Linux")
+class Loopback(unittest.TestCase):
+    def setUp(self):
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        self.home = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.root = self.home / "source"
+        self.repo = self.home / "receiver"
+        self.wt = self.home / "wt/r41-10"
+        identity = "R" + "41.10"
+        self.records = self.root / ".git/landin-items" / identity
+        bindir = self.home / "bin"
+        bindir.mkdir()
+        (bindir / "git").symlink_to(shutil.which("git"))
+        stack.enter_context(mock.patch.dict(os.environ, environment(
+            HOME=str(self.home), PATH=f"{bindir}:{os.environ['PATH']}",
+            GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+            LANDIN_RUNS_DIR=str(self.home / "index"), XDG_STATE_HOME=str(self.home / "state"))))
+        script(bindir / "systemctl", "exit 0")
+        os.environ["LANDIN_HEAVY_JOBS_DIR"] = str(self.home / "slots")
+        script(bindir / "ssh", 'for last do :; done\nexec sh -c "$last"\n')
+        # Execute the real detached wrapper with only the cgroup lookup
+        # replaced. Probe and detach are separate calls, as on the host.
+        script(bindir / "systemd-run", '''
+for arg do
+    case "$arg" in
+      --unit=*) unit="${arg#--unit=}" ;;
+      --) shift; break ;;
+    esac
+    shift
+done
+if [ "$1" = true ]; then exec true; fi
+shift
+exec python3 -c '
+import sys
+from pathlib import Path
+scope = sys.argv.pop(1)
+sys.argv.pop(0)
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+import run_logged
+run_logged.own_cgroup = lambda: Path(scope + ".scope")
+run_logged.scope_figures = lambda group: {"memory_max": 18 * 1024**3}
+sys.exit(run_logged.main())
+' "$unit" "$@"
+''')
+        self.root.mkdir()
+        self.git("init", "-q", "-b", "topic")
+        for path in ("scripts", "environments", "sub"):
+            (self.root / path).mkdir()
+        for name in ("source", "changed", "flake.nix", "flake.lock", "environments/pins.sh",
+                     "sub/file"):
+            (self.root / name).write_text("initial\n")
+        (self.root / ".gitignore").write_text("cache/\nprocess.local.toml\n")
+        (self.home / "exports").write_text("export FROM_FLAKE=yes\n")
+        script(self.root / "scripts/agent_env.sh", 'echo "$HOME/exports"\n')
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("init", "-q", str(self.repo))
+        self.records.mkdir(parents=True)
+        worker.save(self.records / "state.json", dict(item=identity, branch="topic"))
+        self.token = self.home / "token"
+        worker.write(self.token, b"example")
+        self.config = self.home / "landin-worker/process.local.toml"
+        self.config.parent.mkdir()
+        (self.config.parent / "current").symlink_to(SCRIPTS.parent)
+        self.config.write_text(f'''[build]
+checkout = "{self.repo}"
+ssh = "loop"
+address = "127.0.0.1"
+peer = "127.0.0.1"
+token = "{self.token}"
+git_bin = "{bindir}"
+''')
+        self.service = worker.Worker(self.config)
+        for pool in ("try", "full"):
+            where = self.service.pool(pool)
+            where.mkdir(parents=True)
+            (where / "slots").write_text("1")
+            (where / "run-memory-max").write_text("18G")
+        server = stack.enter_context(worker.Server(("127.0.0.1", 0), worker.Handler))
+        server.worker = self.service
+        self.address = server.server_address
+        (self.root / "process.local.toml").write_text(
+            self.config.read_text() + f"port = {self.address[1]}\n")
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": .02}, daemon=True).start()
+        stack.callback(server.shutdown)
+        self.output = self.home / "response"
+
+    def git(self, *args, cwd=None):
+        return worker.git(cwd or self.root, *args)
+
+    def cli(self, *args, status=0, cwd=None):
+        done = subprocess.run([sys.executable, str(SCRIPTS / "build_host.py"), *args],
+                              cwd=cwd or self.root, capture_output=True, text=True, timeout=90)
+        self.assertEqual(done.returncode, status, done.stdout + done.stderr)
+        return done.stdout + done.stderr
+
+    def call(self, operation, *args, status=0):
+        self.output.unlink(missing_ok=True)
+        self.said = self.cli(operation, "--result", str(self.output), *args, status=status)
+        self.answer = worker.read(self.output)
+        return self.answer["id"]
+
+    def message(self, **args):
+        with socket.create_connection(self.address, timeout=60) as sock:
+            sock.sendall(json.dumps(dict(version=worker.VERSION, token="example",
+                                         operation="status") | args).encode() + b"\n")
+            with sock.makefile("rb") as stream:
+                return json.loads(stream.readline())
+
+    def test_protocol_and_host_configuration(self):
+        self.assertIn("commit", self.message())
+        self.assertIn("token", self.message(token="wrong")["reason"])
+        self.assertIn("setup", self.message(version=0)["reason"])
+        self.token.chmod(0o644)
+        self.assertIn("0600", self.cli("status", status=125))
+        linked = self.home / "linked"
+        self.git("worktree", "add", "-q", "--detach", str(linked))
+        for args, status in [(("--help",), 0), (("check", "missing"), 1)]:
+            self.assertIn(str(self.root / "process.local.toml"),
+                          self.cli(*args, status=status, cwd=linked))
+        self.assertTrue(session_hook.survives(["python3", "scripts/build_host.py", "attach", "id"]))
+
+    def test_hygiene_and_patch(self):
+        (self.root / "new").write_text("uncommitted")
+        (self.root / "changed").write_text("client edit")
+        self.cli("open", "r41-10")
+        self.assertEqual(self.git("status", "--porcelain", cwd=self.wt),
+                         self.git("status", "--porcelain"))
+        before = (self.wt / "source").stat().st_mtime_ns
+        run = self.call("try", "--fetch", "cache/file", "--", "sh", "-ec",
+                        "mkdir cache; echo warm >cache/file; echo junk >stray; touch core.123; "
+                        "echo overwritten >changed; rm new; echo recording >record")
+        directory = self.records / "runs" / run
+        self.assertEqual((directory / "artifacts/cache/file").read_text(), "warm\n")
+        self.assertIn("record", (directory / "changes.patch").read_text())
+        self.assertFalse((self.records.parent / "r41-10").exists())
+        self.assertEqual(worker.read(directory / "result.json")["tree"],
+                         local_selection.working_tree(self.root))
+        (self.root / "sub/file").write_text("more edits")
+        self.call("try", "--apply", "--", "sh", "-ec",
+                  'test ! -e stray && test ! -e record && test ! -e core.123 && '
+                  'test "$(cat new)" = uncommitted && test "$(cat changed)" = "client edit" && '
+                  'test "$(cat cache/file)" = warm && test "$FROM_FLAKE" = yes && '
+                  'test "$PYTHON_CPU_COUNT:$LANDIN_TEST_JOBS" = 16:32 && echo result >record')
+        self.assertEqual((self.root / "record").read_text(), "result\n")
+        self.assertEqual(before, (self.wt / "source").stat().st_mtime_ns)
+        self.call("try", "--fresh", "--", "test", "!", "-e", "cache/file")
+        self.cli("close", "r41-10")
+        self.assertFalse(self.wt.exists())
+        self.assertTrue(directory.exists())
+        self.assertFalse(self.git("for-each-ref", "refs/build", "refs/build-runs", cwd=self.repo))
+
+    def test_mismatch_and_secrets(self):
+        (self.root / ".env").write_text("private")
+        self.assertIn("private", self.cli("try", "--", "true", status=125))
+        self.assertFalse(self.git("for-each-ref", cwd=self.repo))
+        (self.root / ".env").unlink()
+        with mock.patch.object(local_selection, "working_tree",
+                               return_value=self.git("mktree")):
+            self.call("try", "--", "touch", "ran", status=125)
+        self.assertIn("source", self.said)
+        self.assertFalse((self.wt / "ran").exists())
+
+    def test_running_cancel_and_limit(self):
+        run = self.call("try", "--wait", ".01", "--", "sleep", "60", status=124)
+        # Wait on the worker's own progress stream for the slot.
+        for reply in self.service.wait(self.service.runs / "r41-10" / (run + ".ticket"),
+                                       {"operation": "attach", "wait": 60}):
+            if reply["event"] == "started":
+                break
+        self.assertEqual(reply["event"], "started")
+        self.cli("cancel", run)
+        self.call("attach", run, status=125)
+        self.assertIn("cancelled", self.said)
+        run = self.call("try", "--limit", "1", "--", "sleep", "60", status=143)
+        self.assertTrue(worker.read(self.records / "runs" / run / "result.json")["limit_reached"])
+
+    def test_wait_reuse_and_status(self):
+        cmd = ("--reuse", "--lane", "documents", "--", "sh", "-c",
+               'test "$LANDIN_TEST_JOBS" = 16 && sleep 1 && echo FILTERED')
+        run = self.call("full", "--wait", ".01", *cmd, status=124)
+        self.assertEqual(self.answer["outcome"], "running")
+        self.assertIn("attach " + run, self.said)
+        self.assertEqual(run, self.call("full", "--wait", "0", *cmd))
+        self.assertEqual(run, self.call("full", *cmd))
+        self.assertIn("FILTERED", self.said)
+        result = worker.read(self.records / "runs" / run / "result.json")
+        self.assertEqual(result["lanes"], ["documents"])
+        self.assertIn("scope", result)
+        for code in (124, 125):
+            self.call("try", "--", "sh", "-c", f"exit {code}", status=code)
+            self.assertEqual(self.answer["outcome"], "finished")
+            self.assertEqual(self.answer["exit_status"], code)
+
+    def test_cancel_and_no_slot(self):
+        with (self.service.pool("try") / "slot-0").open("w") as slot:
+            fcntl.flock(slot, fcntl.LOCK_EX)
+            run = self.call("try", "--wait", ".01", "--", "touch", "ran", status=124)
+            queued = self.call("try", "--wait", ".01", "--", "false", status=124)
+            self.cli("cancel", queued)
+            with mock.patch.object(worker, "SLOT_WAIT", 0):
+                self.call("attach", run, status=125)
+            self.assertIn("no slot", self.said)
+            self.assertEqual(self.answer["outcome"], "no-result")
+            self.assertFalse((self.wt / "ran").exists())
+
+    def test_restart_and_lost(self):
+        # Leave the actual detached process in its scope while replacing
+        # its supervisor. Recovery must only observe, never launch twice.
+        class Restart(BaseException):
+            pass
+        with mock.patch.object(self.service, "start") as launch:
+            run = self.call("try", "--wait", ".01", "--", "sh", "-c",
+                            "sleep .5; echo once >> count", status=124)
+            path = launch.call_args.args[0]
+        with mock.patch.object(self.service, "observe", side_effect=Restart):
+            with self.assertRaises(Restart):
+                self.service.process(path)
+        worker.Worker(self.config).process(path)
+        self.call("attach", run)
+        self.assertEqual((self.wt / "count").read_text(), "once\n")
+        job = worker.read(path)
+        job.pop("outcome")
+        job.update(boot="before restart", id="lost")
+        lost = path.with_name("lost.ticket")
+        worker.save(lost, job)
+        self.service.process(lost)
+        self.call("attach", "lost", status=125)
+        self.assertIn("lost", self.said)
+
+    def test_plain_host_keeps_ignored_files(self):
+        self.cli("check", "builder")
+        self.cli("run", "builder", "--sync", "--", "mkdir -p cache && touch cache/keep stray")
+        self.cli("run", "builder", "--sync", "--", "test -e cache/keep && test ! -e stray")
+        self.cli("clean", "builder")
+        self.assertFalse(Path(str(self.repo) + "-remote-topic").exists())
+
+    def test_old_records_and_non_item(self):
+        (self.records / "state.json").unlink()
+        run = self.call("try", "--", "true")
+        local = self.root / "box-runs" / run
+        self.assertTrue((local / "summary.txt").exists())
+        self.assertTrue((local / "result.json").exists())
+        ticket = self.service.runs / "topic" / (run + ".ticket")
+        unrelated = ticket.parent / "result.json"
+        unrelated.write_text("{}")
+        os.utime(ticket, (1, 1))
+        self.service.sweep()
+        self.assertFalse(ticket.exists())
+        self.assertTrue(unrelated.exists())
+        self.assertTrue((self.service.work / "topic").exists())
+
+    def test_apply_refuses_a_moved_tree(self):
+        run = self.call("try", "--wait", ".01", "--", "sh", "-c",
+                        "echo recording >record", status=124)
+        (self.root / "source").write_text("another edit")
+        self.call("attach", run, "--apply", status=125)
+        self.assertIn("local tree changed", self.said)
+        self.assertFalse((self.root / "record").exists())
+        self.assertTrue((self.records / "runs" / run / "changes.patch").exists())
+
+    def test_scope_and_environment_refusal(self):
+        script(self.root / "scripts/agent_env.sh", "echo /dev/null\n")
+        self.call("try", "--", "touch", "ran", status=125)
+        self.assertIn("/dev/null", self.said)
+        self.git("restore", "scripts/agent_env.sh")
+        # Pass the worker probe, fail run_logged's own probe.
+        script(self.home / "bin/systemd-run",
+               'if [ -e "$HOME/probed" ]; then exit 1; fi; touch "$HOME/probed"')
+        self.call("try", "--", "sleep", "30", status=125)
+        self.assertIn("no systemd scope", self.said)
+
+    def test_ssh_relay_with_service_and_large_file(self):
+        with socketserver.ThreadingUnixStreamServer(str(self.service.socket), worker.Handler) as local:
+            local.worker = self.service
+            thread = threading.Thread(target=local.serve_forever, kwargs={"poll_interval": .02})
+            thread.start()
+            try:
+                self.assertIn("commit", self.cli("status", "--via=ssh"))
+            finally:
+                local.shutdown()
+                thread.join()
+        # A large log gets a transfer path rather than a JSON payload.
+        (self.home / "changes.patch").touch()
+        with (self.home / "command.log").open("wb") as stream:
+            stream.truncate(worker.INLINE + 1)
+        patch, log = worker.files(self.home, {}, True)
+        self.assertIn("data", patch)
+        self.assertEqual(log["rsync"], str(self.home / "command.log"))
+        self.assertNotIn("data", log)
+
+    def test_ssh_fallback_and_log(self):
+        config = self.root / "process.local.toml"
+        config.write_text(self.config.read_text() + "port = 0\n")
+        run = self.call("full", "--cwd", "sub", "--", "sh", "-c",
+                        "cat file", "scripts/firmware_limits.py")
+        self.assertIn("using SSH", self.said)
+        self.assertEqual((self.records / "runs" / run / "command.log").read_text(), "initial\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

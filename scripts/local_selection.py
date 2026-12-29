@@ -601,7 +601,7 @@ def check_table(table, known_suites):
 #  Where dev-test.sh keeps a record of each run, under the clone's common
 #  git directory, so every worktree of the clone sees every other's.
 RUNS = "landin-runs"
-#  Where `boxctl fetch` copies a container's run, in the checkout.
+#  Where build_host.py saves results outside an item.
 FETCHED = "box-runs"
 #  Records older than this are dropped when a new one is written.
 RUNS_KEPT_DAYS = 14
@@ -633,7 +633,7 @@ def working_tree(cwd=ROOT):
         if Path(index).exists():
             shutil.copy2(index, copy)
         env = dict(os.environ, GIT_INDEX_FILE=str(copy))
-        #  What `boxctl fetch` copies under box-runs/ is a run's record,
+        #  What build_host.py saves under box-runs/ is a run's record,
         #  never part of the tree it tested.  Adding `.` then removing
         #  FETCHED from the copy index works whether FETCHED is ignored,
         #  untracked, tracked or absent.
@@ -930,11 +930,11 @@ def coverage(table, chosen, records, tree, cwd=ROOT):
 
 def coverage_report(covered, base, since, paths, tree):
     lines = ["The change since %s (merge base %s, %d paths) reaches these lanes; passed"
-             " local or container runs of a tree with the same inputs (working tree %s):"
+             " local or remote runs of a tree with the same inputs (working tree %s):"
              % (base, since[:12], len(paths), tree[:12])]
     for lane, state, by, missed in covered:
         if state == "uncovered":
-            lines.append("  %s: no local or container run covers it" % lane)
+            lines.append("  %s: no local or remote run covers it" % lane)
         else:
             lines.append("  %s: %s by %s" % (lane, "covered" if state == "covered"
                                               else "partly covered (FILTERED)",
@@ -959,9 +959,8 @@ HOW_RUNS_COUNT = (
     "How a run counts: it passed, and it started on a tree whose files this lane reads are"
     " this working tree's.  ./scripts/dev-test.sh, scripts/script_tests.py and a whole"
     " check.py record themselves here.  A run under scripts/run_logged.py counts from its"
-    " result.json: under this clone's items' runs, or the second host's container's once"
-    " `boxctl fetch RUN` copied it under box-runs/ (boxctl runs the committed HEAD, so commit"
-    " first); `--runs DIR` names any other directory."
+    " result.json under this clone's items' runs or box-runs/.  build_host.py returns"
+    " the record for the working tree automatically.  `--runs DIR` names any other directory."
     " An x86-64 run (assumed for older records) stands for a lane by its command"
     " (the corpus, scaling.sh, emit_manifest.py modes, measure.py size, a --target=linux-rv64"
     " test run, the lane's own selectors).  On any machine, declare a lane such as a"
@@ -1061,7 +1060,7 @@ def main(argv=None):
                         help="run the commands it prints")
     parser.add_argument("--uncovered", action="store_true",
                         help="say which lanes the change reaches no passed local or"
-                             " container run of these inputs has covered; exit 1 when any")
+                             " remote run of these inputs has covered; exit 1 when any")
     parser.add_argument("--runs", metavar="DIR", action="append", default=[],
                         help="with --uncovered, a directory of run_logged.py results to"
                              " read beside the clone's own records and box-runs/")

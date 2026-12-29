@@ -196,13 +196,13 @@ Running all agents on one host and reaching other machines (a Mac, a
 hardware rig, another architecture) over plain SSH avoids cross-host
 agent plugins and remote state synchronization. Declare each peer under
 `[hosts.<name>]` in the untracked `process.local.toml` (see
-`process.local.toml.example`), then use `scripts/ssh_remote.py`:
+`process.local.toml.example`), then use `scripts/build_host.py`:
 
 ```sh
-python3 scripts/ssh_remote.py list
-python3 scripts/ssh_remote.py check mac
-python3 scripts/ssh_remote.py run mac --sync -- ./scripts/dev-test.sh
-python3 scripts/ssh_remote.py clean mac
+python3 scripts/build_host.py list
+python3 scripts/build_host.py check mac
+python3 scripts/build_host.py run mac --sync -- ./scripts/dev-test.sh --host --target=linux-x86-64 --suite=checking
+python3 scripts/build_host.py clean mac
 ```
 
 `--sync` pushes the local commit to `refs/remote-run/<tag>` on the
@@ -211,6 +211,57 @@ sibling worktree there (`<checkout>-remote-<tag>`), verifies that the
 remote `HEAD` matches the local commit, runs the command inside it, and
 returns the remote exit status unchanged. The remote host's own main
 branch and working tree are left untouched.
+
+For a Linux build worker, copy the example's `[build]` table into
+`process.local.toml` in the **main checkout**, even for calls from linked
+worktrees. On the worker use `~/landin-worker/process.local.toml`.
+Restrict the port to the agent host in the tailnet policy, set the exact
+bind and peer addresses and install the same random token in a mode 0600
+file on each side. The worker runs arbitrary commands as its user.
+Keep credentials off it.
+
+Configure the build host's systemd user unit `landin-build-worker.service`
+with linger, `Restart=always`, `KillMode=process`, `LimitCORE=0`, a
+`PATH` including `%h/.nix-profile/bin` for nix and git, and
+`XDG_RUNTIME_DIR=%t`. Start Python 3.11 or newer on
+`%h/landin-worker/current/scripts/build_worker.py`. In each configured
+pool directory write the slot count to `slots` and the memory cap to
+`run-memory-max`. For a 256 GiB worker start with four try slots and
+eight full slots at 18G each. Set test workers and Python's CPU count
+as in the example. Install the Cortex-M tools in
+`~/.cache/landin/cortex-m` and link `~/work/.cortex-m` to it for lanes
+that do not read `LANDIN_CORTEX_TOOLS`.
+
+```sh
+python3 scripts/build_host.py setup builder
+python3 scripts/build_host.py status
+python3 scripts/build_host.py try -- ./scripts/dev-test.sh --suite=parser
+python3 scripts/build_host.py full --reuse -- python3 scripts/firmware_limits.py --base=origin/main
+```
+
+`setup` deploys the client's `origin/main` and restarts the unit.
+`status` reports its commit, sessions and jobs. Both pools push a
+temporary commit over SSH with the working tree, HEAD and origin/main.
+The client refuses private files such as `.env` and `docs/secrets.md`.
+It contacts the worker over TCP and falls back to SSH (`--via=ssh` to
+force it). A failed connection never starts a local build.
+
+`try` and `full` open the item's session on first use. Supply a name
+after the verb for other work. Each pool reuses its own checkout,
+retaining ignored objects and unchanged source timestamps. Use
+`--fresh` to replace it. The command limit defaults to 1800 seconds
+for a try and 7200 for a full run, starting when a slot is held.
+`--reuse` joins a matching run or takes a passed result. Use
+`cancel RUN` to stop one and `close NAME` to remove idle checkouts
+and temporary refs. Saved results survive close.
+
+The [wait recipe](process.md#local-agent-feedback) covers `attach`.
+Find `result.json` and `changes.patch` under the item's `runs/RUN/`
+or in `box-runs/RUN/` outside an item. Use `--apply` to apply the
+patch while the local tree still matches, `--fetch PATH` for an
+ignored file or directory under `artifacts/`, and `--log` for
+`command.log` (automatic for firmware limits). Files over 4 MiB need
+rsync on both hosts.
 
 ## Models on this host
 

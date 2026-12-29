@@ -28,8 +28,21 @@ second = ""            # another provider's model, for reviews
 # A reviewer of another provider than the items' agents:
 # review = "codex exec -C {cwd} -m {model} \"$(cat {prompt})\" < /dev/null"
 
+# scripts/build_host.py reads this in the main checkout. On the build
+# host put the same table in ~/landin-worker/process.local.toml.
 # [build]
-# ssh = "builder"
+# ssh = "builder"                  # SSH alias, also used by git and rsync
+# checkout = "~/src/project"       # receiving Git checkout on the build host
+# address = "100.64.0.2"           # worker's tailnet address
+# peer = "100.64.0.1"              # only this agent host may connect
+# port = 8431
+# token = "~/.config/landin/build-token"  # same random token, mode 0600 on both
+# git_bin = "~/.nix-profile/bin"   # contains the Nix git on the build host
+# try_dir = "~/.local/state/landin/heavy-jobs-try"
+# full_dir = "~/.local/state/landin/heavy-jobs"
+# try_jobs = 32
+# full_jobs = 16
+# cpu_count = 16
 
 [manager]
 # publish = false  # true shares the ledger and handoffs with the project remote
@@ -37,7 +50,7 @@ second = ""            # another provider's model, for reviews
 # archive = "paseo archive {id} {force}"
 # launch = "env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --no-wait --cwd {cwd} --env ROADMAP_MANAGER=1 --label landin-role=manager --label landin-manager-generation={generation} --provider antigravity/gemini-4-neon --thinking medium --mode full-access --title 'Roadmap manager, generation {generation}' \"$(cat {prompt})\""
 
-# Remote machines reached over plain SSH from this host via `scripts/remote.py`.
+# Remote machines reached over plain SSH from this host via `scripts/build_host.py`.
 # Agents stay on this host and run target-specific checks or hardware tools on
 # peers without cross-host agent orchestration.
 #
