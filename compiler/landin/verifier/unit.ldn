@@ -56,8 +56,8 @@ prepared: (t: lowering.table) -> (ok: bool) =
                 return when s.omitted <> 1 or home >= before or (r.result_home <> 0 and home == 0) or r.template == 0 or s.evidence <> 0
                 inc omitted
             end if
-            return when s.has_alias > 1 or (s.has_alias <> 0 and s.piece <> 0)
-            return when s.carrier > r.slots or (s.piece <> 0 and s.piece <> s.carrier)
+            return when s.has_alias > 1 or s.piece > r.slots or s.piece_owner > home
+            return when s.carrier > r.slots or (s.carrier <> 0 and s.piece <> 0 and s.piece <> s.carrier)
             inc home
         end while
         return when omitted <> r.removed
@@ -246,8 +246,15 @@ origins: (t: lowering.table) -> (ok: bool) =
         j = 0
         while j < r.slots do
             cell: lowering.slot = t.slots[r.slot_base + j]
-            return when cell.inlined > r.sites or (cell.inlined == 0) <> (cell.original == 0)
-            if cell.inlined <> 0 then
+            return when cell.inlined > r.sites
+            if cell.piece_owner <> 0 then
+                owner: lowering.slot = t.slots[r.slot_base + cell.piece_owner - 1]
+                return when owner.carrier <> 0 or owner.piece == 0 or owner.piece > j + 1 or j + 1 - owner.piece >= 4
+                return when cell.original <> 0 or cell.inlined <> owner.inlined or cell.declaration <> 0
+                return when cell.source <> owner.source or cell.first <> owner.first or cell.limit <> owner.limit
+            elsif (cell.inlined == 0) <> (cell.original == 0) then
+                return
+            elsif cell.inlined <> 0 then
                 target: lowering.item = t.items[t.sites[r.site_base + cell.inlined - 1].callee - 1]
                 return when cell.original > target.slots
                 old: lowering.slot = t.slots[target.slot_base + cell.original - 1]
@@ -265,6 +272,9 @@ origins: (t: lowering.table) -> (ok: bool) =
                 return when a.root > t.used[0] or t.items[a.root - 1].datum == 0
             else
                 return when a.root > r.slots or (a.mode == 2) <> (t.slots[r.slot_base + a.root - 1].address <> 0)
+            end if
+            if a.mode == 1 and t.slots[r.slot_base + a.root - 1].piece <> 0 then
+                return when a.parameter == 0 or a.base <> 0 or a.path <> 0
             end if
             return when a.inlined > r.sites
             if a.inlined == 0 then

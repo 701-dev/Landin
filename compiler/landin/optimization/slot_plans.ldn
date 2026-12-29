@@ -1,0 +1,250 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Parts are indexed from zero here. A missing piece means read the
+--  original field. Only a split retires the whole debugger home.
+public slot_part: type = struct
+    kind: usize
+    descriptor: usize
+    signature: usize
+    piece: usize
+    read: bool
+end slot_part
+
+public slot_plan: type = struct
+    parts: usize
+    plain: bool
+    barred: bool
+    parameter: bool
+    accessed: bool
+    written: bool
+    loop_read: bool
+    form: usize
+    lanes: usize
+    lane: usize
+    addressed: bool
+    field: usize
+    definition: usize
+    cache: usize
+    atom_value: bool
+    record_address: bool
+    leaf: bool
+end slot_plan
+
+entry_copy: usize = 1
+exit_copy: usize = 2
+split_local: usize = 3
+
+--  Inspect each descriptor in its own instance, even for an inlined
+--  local. Save the scalar metadata before closing that view.
+slot_shape: (w: checking.table, s: lowering.slot, plans: []mut slot_plan, fields: []mut slot_part, at: usize) -> none =
+    return when s.shape == 0
+    mut row: checking.row = w.rows[s.shape]
+    plans[at].atom_value = row.kind == checking.atoms
+    if row.kind == checking.fixed_array and s.packed_field == 0 and row.length <= 32 then
+        lane: usize = w.rows[row.element].kind
+        if lane >= 6 and lane <= 19 and lane <> 10 and lane <> 15 then
+            plans[at].lanes = usize(row.length)
+            plans[at].lane = lane
+        end if
+    end if
+    if s.address <> 0 then
+        plans[at].record_address = row.kind == checking.nominal
+        plans[at].leaf = row.kind >= 6 and row.kind <= 20 and row.kind <> 10 and row.kind <> 15 and s.packed_field == 0
+        return
+    end if
+    return when not shaped(s) or s.signature <> 0 or s.evidence <> 0 or s.piece <> 0
+    mut parts: usize = 2
+    if s.kind == checking.nominal then
+        if s.shape <= lenof w.store.items and w.store.items[s.shape - 1].kind == syntax.k_return_list then
+            row.element = s.shape
+        end if
+        return when row.policy == 2 or row.element == 0
+        parts = checking.target_result_count(w, row)
+    elsif row.kind == checking.fixed_array then
+        return when row.length > 4
+        parts = usize(row.length)
+    end if
+    return when parts == 0 or parts > 4
+    mut plain: bool = true
+    mut j: usize = 0
+    while j < parts do
+        mut key: usize = 0
+        mut kind: usize = 16
+        if s.kind == checking.nominal then
+            field: usize = checking.target_result_part(w, row, j + 1)
+            key = checking.field_type(w, s.shape, field)
+        elsif row.kind == checking.fixed_array then
+            key = row.element
+        elsif row.kind == 10 or row.kind == 15 then
+            kind = 9
+        end if
+        if key <> 0 then
+            k: usize = w.rows[key].kind
+            kind = lowering.sh_carrier(k)
+            return when kind < 6 or kind > 20 or k == checking.atoms
+            if k == checking.pointer or k == checking.callable then
+                fields[at * 4 + j].descriptor = key
+                if k == checking.callable then
+                    fields[at * 4 + j].signature = key
+                end if
+                plain = false
+            end if
+        end if
+        fields[at * 4 + j].kind = kind
+        inc j
+    end while
+    plans[at].plain = plain
+    plans[at].parts = parts
+end slot_shape
+
+--  Kosaraju's second walk uses the graph's reverse finish order.
+--  Every verified block is reachable. A singleton needs a self-edge.
+slot_cycles: (t: lowering.table, r: lowering.item, nodes: []mut node) -> none ! syntax.no_room =
+    try traverse(t, r, nodes, false)
+    mut i: usize = r.blocks
+    while i <> 0 do
+        dec i
+        root: usize = nodes[i].post
+        if root <> 0 and nodes[root - 1].stamp == 0 then
+            nodes[root - 1].stamp = root
+            nodes[0].pending = root
+            mut n: usize = 1
+            mut j: usize = 0
+            while j < n do
+                id: usize = nodes[j].pending
+                mut edge: usize = nodes[id - 1].incoming
+                while edge <> 0 do
+                    pred: usize = source(edge)
+                    if nodes[pred - 1].stamp == 0 then
+                        nodes[pred - 1].stamp = root
+                        nodes[n].pending = pred
+                        inc n
+                    end if
+                    edge = previous(nodes, edge)
+                end while
+                inc j
+            end while
+            if n > 1 or nodes[root - 1].first == root or nodes[root - 1].second == root then
+                while n <> 0 do
+                    dec n
+                    nodes[nodes[n].pending - 1].depth = 1
+                end while
+            end if
+        end if
+    end while
+end slot_cycles
+
+whole_move: (fields: []slot_part, plans: []slot_plan, v: lowering.instruction) -> (yes: bool) =
+    yes = false
+    return when v.op <> 22 or v.mode <> 1 or v.from_mode <> 1 or v.base <> 0 or v.from_base <> 0 or v.path <> 0 or v.from_path <> 0
+    a: slot_plan = plans[v.from_root - 1]
+    d: slot_plan = plans[v.root - 1]
+    return when a.parts == 0 or a.parts <> d.parts or d.parameter
+    mut i: usize = 0
+    while i < a.parts do
+        return when fields[(v.from_root - 1) * 4 + i].kind <> fields[(v.root - 1) * 4 + i].kind
+        inc i
+    end while
+    yes = true
+end whole_move
+
+classify_slots: (b: builder, work: slot_work, speed: bool, promote: bool) -> none ! syntax.no_room =
+    t: lowering.table = b.old
+    r: lowering.item = t.items[b.index]
+    p: []mut slot_plan = work.plans
+    if speed then
+        try slot_cycles(t, r, work.nodes)
+    end if
+    mut i: usize = 0
+    while i < r.parameters do
+        p[lowering.parameter(t, r, i + 1) - 1].parameter = true
+        inc i
+    end while
+    i = 0
+    while i < r.bindings do
+        a: lowering.source_binding = t.bindings[r.alias_base + i]
+        if a.mode == 1 and a.root <> r.result and not (speed and a.parameter <> 0 and a.base == 0 and a.path == 0) then
+            p[a.root - 1].barred = true
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.values do
+        v: lowering.instruction = t.values[r.value_base + i]
+        if v.op == 3 or v.op == 4 then
+            p[usize(v.payload) - 1].barred = true
+        elsif (v.op == 18 or v.op == 19) and v.mode == 1 and v.path == 0 then
+            at: usize = v.root - 1
+            p[at].accessed = true
+            if v.op == 19 then
+                p[at].written = true
+            elsif speed and work.uses[i] <> 0 and v.base <= p[at].parts and work.nodes[v.inside - 1].depth <> 0 then
+                p[at].loop_read = true
+                work.fields[at * 4 + v.base - 1].read = true
+            end if
+        else
+            move: bool = whole_move(work.fields, p, v)
+            if v.mode == 1 then
+                if v.root <> r.result and (move or (v.op == 24 and v.base == 0 and v.path == 0)) then
+                    p[v.root - 1].written = true
+                else
+                    p[v.root - 1].barred = true
+                end if
+            end if
+            if v.from_mode == 1 and (not move or v.from_root == r.result) then
+                p[v.from_root - 1].barred = true
+            end if
+        end if
+        mut a: usize = 0
+        while a < v.assembly_count do
+            output: usize = t.assembly_parts[v.extra + a].output
+            if output <> 0 then
+                p[output - 1].barred = true
+            end if
+            inc a
+        end while
+        inc i
+    end while
+    i = 0
+    while i < r.slots do
+        s: lowering.slot = t.slots[r.slot_base + i]
+        plan: slot_plan = p[i]
+        if not plan.barred and plan.parts <> 0 then
+            if i + 1 == r.result then
+                if promote and plan.plain and plan.written and plan.loop_read then
+                    p[i].form = exit_copy
+                end if
+            elsif plan.parameter then
+                if not plan.written then
+                    p[i].form = entry_copy
+                end if
+            elsif plan.plain and plan.accessed and (speed or s.declaration == 0) then
+                p[i].form = split_local
+            end if
+            mut j: usize = 0
+            while p[i].form <> 0 and j < plan.parts do
+                if p[i].form <> entry_copy or work.fields[i * 4 + j].read then
+                    mut part: lowering.slot = zeroed
+                    part.source = s.source
+                    part.first = s.first
+                    part.limit = s.limit
+                    part.inlined = s.inlined
+                    if p[i].form == split_local then
+                        part.piece_owner = i + 1
+                    end if
+                    part.kind = work.fields[i * 4 + j].kind
+                    part.shape = work.fields[i * 4 + j].descriptor
+                    part.signature = work.fields[i * 4 + j].signature
+                    work.fields[i * 4 + j].piece = try new_slot(b, part)
+                end if
+                inc j
+            end while
+            if p[i].form == split_local then
+                b.dest.slots[b.dest.items[b.index].slot_base + i].piece = work.fields[i * 4].piece
+            end if
+        end if
+        inc i
+    end while
+end classify_slots

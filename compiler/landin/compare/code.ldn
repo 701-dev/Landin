@@ -13,7 +13,7 @@ location: (source: usize, first: usize, limit: usize) -> none =
     _ = putchar(10)
 end location
 
-show_instruction: (w: checking.table, t: lowering.table, v: lowering.instruction) -> none =
+show_instruction: (w: checking.table, t: lowering.table, v: lowering.instruction, homes: bool) -> none =
     number(4)
     number(v.inside)
     op: usize = v.op
@@ -44,6 +44,8 @@ show_instruction: (w: checking.table, t: lowering.table, v: lowering.instruction
         elsif op == 25 then
             wide_number(v.payload)
         end if
+    elsif op == 71 or op == 72 or (homes and (op == 14 or op == 15)) then
+        wide_number(v.payload)
     elsif op == 7 or op == 8 then
         if op == 7 then
             wide_number(v.payload)
@@ -110,10 +112,10 @@ show_instruction: (w: checking.table, t: lowering.table, v: lowering.instruction
 end show_instruction
 
 show_unit: (w: checking.table, t: lowering.table) -> none ! bad_input =
-    try show_projection(w, t, lenof t.carriers <> 0)
+    try show_projection(w, t, lenof t.carriers <> 0, false)
 end show_unit
 
-show_projection: (w: checking.table, t: lowering.table, parameters: bool) -> none ! bad_input =
+show_projection: (w: checking.table, t: lowering.table, parameters: bool, homes: bool) -> none ! bad_input =
     mut i: usize = 0
     defer lowering.inst_end(w, t)
     while i < t.used[lowering.entries] do
@@ -215,7 +217,7 @@ show_projection: (w: checking.table, t: lowering.table, parameters: bool) -> non
             fail bad_input when j + 1 < part.start or j + 1 >= part.start + part.count
             fail bad_input when (v.op >= lowering.jump) <> (j + 2 == part.start + part.count)
             fail bad_input when not lowering.origin_view(w, t, r, part.inlined)
-            show_instruction(w, t, v)
+            show_instruction(w, t, v, homes)
             inc j
         end while
         lowering.inst_end(w, t)
@@ -298,8 +300,17 @@ code_in: (w: checking.table, data: resolution.table, header: usize, units: []mod
     fail bad_input when ok == 0 or used[3] == 0
     sound: bool = try verifier.check(w, t, seen, queue)
     fail bad_input when not sound
+    if header <= 65482 then
+        profile: usize = (65482 - header) / 2
+        if profile == 5 then
+            try run_inlining(w, t, seen, queue, 2, header % 2 == 1)
+        end if
+        try show_homes(w, t, seen, queue, profile)
+        return
+    end if
     if header <= 65488 then
-        try show_inlining(w, t, seen, queue, (65488 - header) / 2, header % 2 == 1)
+        try run_inlining(w, t, seen, queue, (65488 - header) / 2, header % 2 == 1)
+        try show_origins(w, t, false)
         return
     end if
     if header <= 65506 then

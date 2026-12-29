@@ -1,0 +1,253 @@
+--  D7277. Cache direct fields of one inout record only when all
+--  indirect uses are accounted for. A changed field needs a flush at
+--  every exit, and must stay in memory if a trap can observe the write.
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+public reference_field: type = struct
+    block: usize
+    piece: usize
+    flag: usize
+    read: bool
+    barred: bool
+    kind: usize
+end reference_field
+
+reference_plan: type = struct
+    root: usize
+    dirty: usize
+    modified: usize
+end reference_plan
+
+reference_slots: (b: builder, work: slot_work) -> (plan: reference_plan) ! syntax.no_room =
+    plan = zeroed
+    refs: []mut reference_field = work.refs
+    t: lowering.table = b.old
+    r: lowering.item = t.items[b.index]
+    p: []mut slot_plan = work.plans
+    return when r.parameters == 0 or work.nodes[0].depth <> 0
+    mut root: usize = 0
+    mut i: usize = 0
+    while i < r.parameters do
+        s: usize = lowering.parameter(t, r, i + 1)
+        if p[s - 1].record_address then
+            return when root <> 0
+            root = s
+        end if
+        inc i
+    end while
+    return when root == 0
+    i = 0
+    while i < r.values do
+        v: lowering.instruction = t.values[r.value_base + i]
+        return when v.from_mode == 2 or (v.mode == 2 and v.op <> 6)
+        if v.op == 4 then
+            at: usize = usize(v.payload) - 1
+            return when at + 1 == root
+            a: lowering.instruction = t.values[r.value_base + t.operands[v.start] - 1]
+            if p[at].definition == 0 and a.op == 6 and a.mode == 2 and a.root == root and a.base > 0 and a.base <= 4 and a.path == 0 and t.slots[r.slot_base + at].address <> 0 and not p[at].parameter then
+                p[at].field = a.base
+            else
+                p[at].field = 0
+            end if
+            p[at].definition = i + 1
+        elsif v.op == 6 then
+            return when v.mode <> 2 or v.root <> root or v.path <> 0
+        elsif v.op <> 14 and v.op <> 15 then
+            return when v.op == 79 or (effects(v.op) & 6) <> 0
+        end if
+        inc i
+    end while
+    mut trapped: usize = 0
+    mut written: usize = 0
+    i = 0
+    while i < r.values do
+        v: lowering.instruction = t.values[r.value_base + i]
+        if v.op <> 6 and v.op <> 14 and v.op <> 15 and (effects(v.op) & 8) <> 0 and (v.op <> 3 or p[usize(v.payload) - 1].atom_value) then
+            trapped = v.inside
+        end if
+        if v.op == 4 and p[usize(v.payload) - 1].field <> 0 then
+            return when work.uses[t.operands[v.start] - 1] <> 1
+        elsif v.op == 3 and p[usize(v.payload) - 1].field <> 0 then
+            return when work.uses[i] <> 1 or i + 1 == r.values
+            next: lowering.instruction = t.values[r.value_base + i + 1]
+            return when (next.op <> 14 and next.op <> 15) or next.payload <> v.payload or t.operands[next.start] <> i + 1
+        elsif v.op == 14 or v.op == 15 then
+            return when v.payload == 0 or v.lanes <> 0
+            a: slot_plan = p[usize(v.payload) - 1]
+            return when a.field == 0 or not a.leaf or a.definition >= t.operands[v.start] or t.values[r.value_base + a.definition - 1].inside <> v.inside
+            f: usize = a.field - 1
+            if refs[f].block == 0 then
+                refs[f].block = v.inside
+                refs[f].barred = v.op <> 14 or trapped == v.inside
+            elsif refs[f].block <> v.inside then
+                refs[f].barred = true
+            end if
+            if v.op == 15 then
+                return when written <> 0 and written <> a.field
+                written = a.field
+            elsif work.nodes[v.inside - 1].depth <> 0 then
+                refs[f].read = true
+                refs[f].kind = v.kind
+            end if
+        end if
+        inc i
+    end while
+    plan.root = root
+    s: lowering.slot = t.slots[r.slot_base + root - 1]
+    i = 0
+    while i < 4 do
+        if refs[i].read and not refs[i].barred and (written <> i + 1 or trapped == 0) then
+            mut part: lowering.slot = zeroed
+            part.kind = refs[i].kind
+            part.source = s.source
+            part.first = s.first
+            part.limit = s.limit
+            refs[i].piece = try new_slot(b, part)
+            if written == i + 1 then
+                plan.modified = written
+            end if
+        end if
+        inc i
+    end while
+    mut flag: lowering.slot = zeroed
+    flag.kind = 20
+    if plan.modified <> 0 then
+        plan.dirty = try new_slot(b, flag)
+    end if
+    i = 0
+    while i < 4 do
+        if refs[i].piece <> 0 then
+            if plan.modified <> 0 and refs[i].block == refs[plan.modified - 1].block then
+                refs[i].flag = plan.dirty
+            else
+                mut j: usize = 0
+                while j < i do
+                    if refs[j].block == refs[i].block and refs[j].flag <> 0 then
+                        refs[i].flag = refs[j].flag
+                    end if
+                    inc j
+                end while
+                if refs[i].flag == 0 then
+                    refs[i].flag = try new_slot(b, flag)
+                end if
+            end if
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.slots do
+        if p[i].field <> 0 then
+            p[i].cache = refs[p[i].field - 1].piece
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.values do
+        v: lowering.instruction = t.values[r.value_base + i]
+        if (v.op == 3 or v.op == 4) and p[usize(v.payload) - 1].cache <> 0 then
+            work.edits[i] = 1
+            if v.op == 4 then
+                work.edits[t.operands[v.start] - 1] = 1
+            end if
+        end if
+        inc i
+    end while
+end reference_slots
+
+first_flag: (refs: []reference_field, i: usize) -> (yes: bool) =
+    yes = false
+    return when refs[i].flag == 0
+    mut j: usize = 0
+    while j < i do
+        return when refs[j].flag == refs[i].flag
+        inc j
+    end while
+    yes = true
+end first_flag
+
+set_flag: (b: builder, v: lowering.instruction, slot: usize, value: usize) -> none ! syntax.no_room =
+    flag: usize = try glue(b, v, 1, 20, value, 0)
+    _ = try glue(b, v, 4, 1, slot, flag)
+end set_flag
+
+field_address: (b: builder, like: lowering.instruction, root: usize, field: usize) -> (id: usize) ! syntax.no_room =
+    mut v: lowering.instruction = fresh_code(like, 6, 16)
+    v.mode = 2
+    v.root = root
+    v.base = field
+    id = try slot_emit(b, v, 0, 0)
+end field_address
+
+flag_test: (b: builder, v: lowering.instruction, flag: usize, yes: usize, no: usize) -> none ! syntax.no_room =
+    value: usize = try glue(b, v, 3, 20, flag, 0)
+    mut branch: lowering.instruction = fresh_code(v, 77, 1)
+    branch.payload = u128(yes)
+    branch.extra = no
+    _ = try slot_emit(b, branch, value, 0)
+end flag_test
+
+--  Redirect only original incoming edges. The new fill and test must
+--  still enter the original block, even for a self-loop.
+guard_fields: (b: builder, refs: []reference_field, plan: reference_plan) -> none ! syntax.no_room =
+    t: lowering.table = b.dest
+    r: lowering.item = t.items[b.index]
+    mut i: usize = 0
+    while i < 4 do
+        if first_flag(refs, i) then
+            dest: usize = refs[i].block
+            parent: lowering.block = t.blocks[r.block_base + dest - 1]
+            mut like: lowering.instruction = t.values[r.value_base + parent.start - 1]
+            test: usize = try slot_block(b, parent)
+            fill: usize = try slot_block(b, parent)
+            mut j: usize = r.value_base
+            while j < r.value_base + r.values do
+                op: usize = t.values[j].op
+                if (op == 76 or op == 77) and t.values[j].payload == u128(dest) then
+                    t.values[j].payload = u128(test)
+                end if
+                if op == 77 and t.values[j].extra == dest then
+                    t.values[j].extra = test
+                end if
+                inc j
+            end while
+            like.inside = test
+            try flag_test(b, like, refs[i].flag, dest, fill)
+            like.inside = fill
+            j = i
+            while j < 4 do
+                if refs[j].flag == refs[i].flag then
+                    piece: usize = refs[j].piece
+                    kind: usize = t.slots[r.slot_base + piece - 1].kind
+                    address: usize = try field_address(b, like, plan.root, j + 1)
+                    value: usize = try glue(b, like, 14, kind, 0, address)
+                    _ = try glue(b, like, 4, 1, piece, value)
+                end if
+                inc j
+            end while
+            if refs[i].flag <> plan.dirty then
+                try set_flag(b, like, refs[i].flag, 1)
+            end if
+            _ = try glue(b, like, 76, 1, dest, 0)
+        end if
+        inc i
+    end while
+end guard_fields
+
+flush_field: (b: builder, refs: []reference_field, v: lowering.instruction, plan: reference_plan) -> (like: lowering.instruction) ! syntax.no_room =
+    t: lowering.table = b.dest
+    r: lowering.item = t.items[b.index]
+    parent: lowering.block = t.blocks[r.block_base + v.inside - 1]
+    save: usize = try slot_block(b, parent)
+    done: usize = try slot_block(b, parent)
+    try flag_test(b, v, plan.dirty, save, done)
+    like = v
+    like.inside = save
+    piece: usize = refs[plan.modified - 1].piece
+    kind: usize = t.slots[r.slot_base + piece - 1].kind
+    address: usize = try field_address(b, like, plan.root, plan.modified)
+    value: usize = try glue(b, like, 3, kind, piece, 0)
+    _ = try slot_emit(b, fresh_code(like, 15, 1), address, value)
+    _ = try glue(b, like, 76, 1, done, 0)
+    like.inside = done
+end flush_field

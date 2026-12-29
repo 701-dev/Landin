@@ -1,0 +1,109 @@
+--  Both passes rebuild into disjoint item, slot, block, instruction,
+--  operand and cursor arrays. Other pools, including assembly operands,
+--  paths and debug origins, are shared unchanged. Discard a short fill.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+public slot_work: type = struct
+    ids: []mut usize
+    uses: []mut usize
+    edits: []mut usize
+    plans: []mut slot_plan
+    fields: []mut slot_part
+    refs: []mut reference_field
+    nodes: []mut node
+end slot_work
+
+begin_slots: (old: lowering.table, dest: lowering.table) -> none ! syntax.no_room =
+    fail syntax.no_room when lenof dest.used < lowering.cursors or old.used[0] > lenof dest.items
+    mut i: usize = 0
+    while i < lowering.cursors do
+        dest.used[i] = old.used[i]
+        inc i
+    end while
+    dest.used[1] = 0
+    dest.used[2] = 0
+    dest.used[3] = 0
+    dest.used[4] = 0
+end begin_slots
+
+slot_block: (b: builder, parent: lowering.block) -> (id: usize) ! syntax.no_room =
+    d: lowering.table = b.dest
+    at: usize = d.used[2]
+    fail syntax.no_room when at >= lenof d.blocks
+    d.blocks[at] = parent
+    d.blocks[at].count = 0
+    d.used[2] = at + 1
+    id = at + 1 - d.items[b.index].block_base
+    d.items[b.index].blocks = id
+end slot_block
+
+slot_item: (w: checking.table, t: lowering.table, d: lowering.table, index: usize, work: slot_work) -> none ! syntax.no_room | invalid_rewrite =
+    r: lowering.item = t.items[index]
+    fail syntax.no_room when r.values > lenof work.ids or r.values > lenof work.edits or r.values > lenof work.uses or r.slots > lenof work.plans
+    fail syntax.no_room when r.slots > lenof work.fields / 4 or lenof work.refs < 4
+    b: builder = (old: t, dest: d, index: index, ids: work.ids, homes: [])
+    d.items[index] = r
+    d.items[index].slot_base = d.used[1]
+    d.items[index].block_base = d.used[2]
+    d.items[index].value_base = d.used[3]
+    d.items[index].values = 0
+    mut i: usize = 0
+    while i < r.slots do
+        s: lowering.slot = t.slots[r.slot_base + i]
+        _ = try new_slot(b, s)
+        fail invalid_rewrite when not lowering.origin_view(w, t, r, s.inlined)
+        blank: slot_plan = zeroed
+        work.plans[i] = blank
+        blank_part: slot_part = zeroed
+        mut k: usize = 0
+        while k < 4 do
+            work.fields[i * 4 + k] = blank_part
+            inc k
+        end while
+        slot_shape(w, s, work.plans, work.fields, i)
+        inc i
+    end while
+    lowering.inst_end(w, t)
+    i = 0
+    while i < r.blocks do
+        _ = try slot_block(b, t.blocks[r.block_base + i])
+        inc i
+    end while
+    i = 0
+    while i < r.values do
+        work.edits[i] = 0
+        work.uses[i] = 0
+        work.ids[i] = 0
+        v: lowering.instruction = t.values[r.value_base + i]
+        mut j: usize = 0
+        while j < v.count do
+            pos: usize = t.operands[v.start + j] - 1
+            work.uses[pos] = work.uses[pos] + 1
+            inc j
+        end while
+        inc i
+    end while
+end slot_item
+
+slot_emit: (b: builder, v: lowering.instruction, x: usize, y: usize) -> (id: usize) ! syntax.no_room =
+    first: usize = b.dest.used[4]
+    if x <> 0 then
+        try push_arg(b.dest, x)
+    end if
+    if y <> 0 then
+        try push_arg(b.dest, y)
+    end if
+    id = try append_code(b, v, first)
+end slot_emit
+
+slot_copy: (b: builder, v: lowering.instruction) -> (id: usize) ! syntax.no_room | invalid_rewrite =
+    first: usize = b.dest.used[4]
+    mut j: usize = 0
+    while j < v.count do
+        try push_arg(b.dest, try mapped(b.ids, b.old.operands[v.start + j]))
+        inc j
+    end while
+    id = try append_code(b, v, first)
+end slot_copy

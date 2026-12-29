@@ -4,7 +4,7 @@ import compiler/landin/optimization
 import compiler/landin/verifier
 import compiler/landin/syntax
 
-show_inlining: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut usize, objective: usize, firmware: bool) -> none ! syntax.no_room | bad_input =
+run_inlining: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut usize, objective: usize, firmware: bool) -> none ! syntax.no_room | bad_input =
     mut items: [512]lowering.item = zeroed
     mut slots: [16384]lowering.slot = zeroed
     mut blocks: [32768]lowering.block = zeroed
@@ -58,7 +58,10 @@ show_inlining: (w: checking.table, t: lowering.table, seen: []mut usize, queue: 
         end while
         inc i
     end while
-    i = 0
+end run_inlining
+
+show_origins: (w: checking.table, t: lowering.table, homes: bool) -> none ! bad_input =
+    mut i: usize = 0
     while i < t.used[0] do
         r: lowering.item = t.items[i]
         mut j: usize = 0
@@ -109,5 +112,5 @@ show_inlining: (w: checking.table, t: lowering.table, seen: []mut usize, queue: 
         end while
         inc i
     end while
-    try show_projection(w, t, true)
-end show_inlining
+    try show_projection(w, t, true, homes)
+end show_origins

@@ -74,6 +74,7 @@ public slot: type = struct
     carrier: usize
     convention: usize
     piece: usize
+    piece_owner: usize
     omitted: usize
     evidence: usize
     sealed: usize
