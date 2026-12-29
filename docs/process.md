@@ -155,7 +155,7 @@ steps in order:
 | finish | `item.py finish ITEM` | once main's gate on the promoted commit passed, its verdict or the whole run, a window's item once it landed, or an item whose head reached its landing branch or main by hand: removes the worktree and the local and remote branch unless one holds a commit not landed, gives up the promotion token, keeps the state under `landin-items/done/`; run from the item's own worktree it works from the clone's main checkout |
 | watching items | `item.py status`, `item.py stalled`, `item.py queue [--wait NAME [--why TEXT] \| --release NAME \| --take NAME --why TEXT] [--target BRANCH]` | every running item, its gate runs as GitHub gives them now, and the tokens' holders and lines; those nothing has moved for an hour, exit 1; each token's holder and line, waiting until ITEM holds it (exit 124 at `--timeout`, 270 seconds by default), giving up a token or place, or taking a token for work that is no item, such as a register sweep, until it is released, in line when held |
 | work that is no item | `item.py start NAME --work TEXT [--adopt WORKTREE]` | a lower-case NAME, never an item's identity, with its own worktree and branch, reserved numbers, brief, and an item's steps, a batch taking it unless it gates alone; no roadmap entry is read or marked, and `promote` needs no complete item |
-| report | `item.py report ITEM` | a draft of [the report](../.agents/skills/landin-change/report.md), ending with the open questions the item asked and their defaults |
+| report | `item.py report ITEM [--save FILE]` | drafts [the report](../.agents/skills/landin-change/report.md). Save the finished text as `report.md` before sending it. `--save` refuses TODOs |
 
 ### A breaking window
 

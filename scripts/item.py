@@ -20,7 +20,7 @@
     python3 scripts/item.py finish ITEM         # remove worktree and branches
     python3 scripts/item.py status              # every item this clone runs
     python3 scripts/item.py stalled             # active items nothing moves
-    python3 scripts/item.py report ITEM         # the report, with what is known
+    python3 scripts/item.py report ITEM [--save FILE]  # draft or save a finished report
 
 An item's state lives on disk, not in a session: a directory per item under
 the clone's common Git directory, `landin-items/ITEM/`, which every worktree
@@ -142,9 +142,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import projectlib  # noqa: E402
+
 #  The clone the item runs in; --repo names another, as the tests do.
 REPOSITORY = [ROOT]
-STATE_DIRECTORY = "landin-items"
+STATE_DIRECTORY = projectlib.STATE_DIRECTORY
 DONE_DIRECTORY = "done"
 #  How many of each identity an item reserves when it starts.
 BLOCKS = {"D": 20, "SR": 10, "Q": 5}
@@ -4761,6 +4764,17 @@ def open_questions(item, worktree):
 def report(arguments):
     item = resolve_item(arguments)
     state = load(item)
+    if arguments.save:
+        text = arguments.save.read_text(encoding="utf-8")
+        if not text.strip() or "TODO" in text:
+            raise Refused("finish the report and remove every TODO before saving")
+        target = item_directory(item) / "report.md"
+        with tempfile.NamedTemporaryFile(mode="w", dir=target.parent,
+                                         encoding="utf-8", delete=False) as stream:
+            stream.write(text)
+        os.replace(stream.name, target)
+        print(target)
+        return 0
     worktree = state["worktree"]
     head = git("rev-parse", "--short=12", "HEAD", cwd=worktree, check=False)
     lines = ["RESULT: TODO done | partly done | stopped | failed",
@@ -4842,6 +4856,9 @@ def main(argv=None):
             ("report", report, "draft the report in the skill's form")):
         sub = commands.add_parser(name, help=text)
         sub.add_argument("item", nargs="?")
+        if name == "report":
+            sub.add_argument("--save", type=Path, metavar="FILE",
+                             help="save a finished report as report.md")
         sub.set_defaults(handler=handler)
 
     sub = commands.add_parser("status", help="every item this clone runs")
@@ -5051,6 +5068,18 @@ def main(argv=None):
     arguments.command = command
     REPOSITORY[0] = Path(arguments.repo)
     try:
+        name = arguments.command_name
+        if name not in ("status", "resume", "report"):
+            common = common_directory()
+            moved = common / STATE_DIRECTORY / "MOVED"
+            if moved.exists():
+                raise Refused(moved.read_text())
+            if name in ("start", "batch", "push", "merge-main", "promote", "queue", "finish"):
+                agent = os.environ.get("PASEO_AGENT_ID")
+                if agent and (common / "manager").exists():
+                    with projectlib.locked(common):
+                        if projectlib.suspended_manager(common, agent):
+                            raise Refused("manager handed over; stop this turn")
         return arguments.handler(arguments)
     except Refused as error:
         print("item.py: %s" % error, file=sys.stderr)

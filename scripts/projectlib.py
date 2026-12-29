@@ -17,6 +17,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+STATE_DIRECTORY = "landin-items"
+
 DEFAULTS = {
     "project": {"name": "project", "main": "main", "remote": ""},
     "process": {"batches": False},
@@ -44,7 +46,8 @@ DEFAULTS = {
 # What a host may set in its untracked process.local.toml: which model a
 # tier is and how agents are launched.  Anything else there is refused,
 # since a rule that is not in the tree is not a rule a reader can see.
-LOCAL_TABLES = {"tiers": None, "launch": None, "manager": {"launch"}, "hosts": None}
+LOCAL_TABLES = {"tiers": None, "launch": None, "hosts": None, "build": None,
+                "manager": {"launch", "archive", "agents", "publish"}}
 
 
 class ConfigError(RuntimeError):
@@ -95,8 +98,9 @@ def load_config(root: Path, local: bool = True) -> dict:
                 if table not in LOCAL_TABLES or extra:
                     what = f"[{table}]" + (f" {', '.join(sorted(extra))}" if table in LOCAL_TABLES else "")
                     raise ConfigError(
-                        f"process.local.toml sets {what}: a host's own file may set only [tiers], [launch], [hosts] "
-                        f"and [manager] launch; everything else is the tree's, in process.toml")
+                        f"process.local.toml sets {what}: a host's own file may set only [tiers], [launch], [hosts], "
+                        "[build] and [manager] launch, archive, agents, publish; "
+                        "everything else is the tree's, in process.toml")
                 config.setdefault(table, {}).update(values)
     return config
 
@@ -106,8 +110,8 @@ class Lock:
     command's bookkeeping and given up around anything long."""
 
     def __init__(self, common: Path):
-        (common / "items").mkdir(parents=True, exist_ok=True)
-        self.handle = (common / "items" / ".lock").open("w")
+        (common / STATE_DIRECTORY).mkdir(parents=True, exist_ok=True)
+        self.handle = (common / STATE_DIRECTORY / ".lock").open("w")
         self.held = False
 
     def acquire(self) -> None:
@@ -132,9 +136,20 @@ def locked(common: Path):
         lock.handle.close()
 
 
+def manager_state(common: Path, name: str) -> dict:
+    path = common / "manager" / f"{name}.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def suspended_manager(common: Path, agent: str) -> bool:
+    """Called under locked() so a claim cannot split these two reads."""
+    return bool(agent and (agent in manager_state(common, "holder").get("former", [])
+                           or agent == manager_state(common, "pending").get("old")))
+
+
 def claims(common: Path) -> dict:
     """The highest number of each kind given out to work that is no item."""
-    path = common / "items" / "claims.json"
+    path = common / STATE_DIRECTORY / "claims.json"
     return json.loads(path.read_text()) if path.exists() else {}
 
 
