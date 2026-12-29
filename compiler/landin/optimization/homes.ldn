@@ -153,6 +153,7 @@ public distinct_scalars: (w: checking.table, old: lowering.table, t: lowering.ta
         t.used[i] = old.used[i]
         inc i
     end while
+    try copy_origins(old, t)
     t.used[1] = 0
     t.used[3] = 0
     t.used[4] = 0

@@ -72,7 +72,8 @@ index_values: (t: lowering.table, r: lowering.item, s: workspace) -> none =
             if v.op == lowering.call or v.op == 67 or v.op == 68 or (v.op == 13 and v.payload == 13) then
                 s.calls[tick] = s.calls[tick] + 1
             end if
-            s.values[id - 1] = (block: b, start: tick, last: tick, written_after: 0, address_required: false)
+            use_at: value_use = (block: b, start: tick, last: tick, written_after: 0, address_required: false)
+            s.values[id - 1] = use_at
             inc i
         end while
     end while

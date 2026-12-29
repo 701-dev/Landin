@@ -148,6 +148,13 @@ publish_round: (from_unit: lowering.table, t: lowering.table) -> none ! syntax.n
         inc i
     end while
     t.used[4] = from_unit.used[4]
+    try copy_origins(from_unit, t)
+end publish_round
+
+--  Transport preserves local slot ids and inlining remaps them before
+--  publication. Both must copy the records along with their cursors.
+copy_origins: (from_unit: lowering.table, t: lowering.table) -> none ! syntax.no_room =
+    mut i: usize = 0
     fail syntax.no_room when from_unit.used[lowering.site_count] > lenof t.sites
     i = 0
     while i < from_unit.used[lowering.site_count] do
@@ -162,4 +169,4 @@ publish_round: (from_unit: lowering.table, t: lowering.table) -> none ! syntax.n
         inc i
     end while
     t.used[lowering.binding_count] = from_unit.used[lowering.binding_count]
-end publish_round
+end copy_origins
