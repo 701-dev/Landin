@@ -43,7 +43,13 @@ show_homes: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []m
     if profile > 2 then
         objective = 2
     end if
-    show_marks(t, 15)
+    if profile >= 6 then
+        if profile < 8 then
+            objective = profile - 6
+        end if
+    else
+        show_marks(t, 15)
+    end if
     done := run_slots(w, t, dest, objective, profile, work, seen, queue) else (reason)
         fail syntax.no_room when reason == syntax.no_room
         fail bad_input
@@ -59,9 +65,14 @@ run_slots: (w: checking.table, t: lowering.table, dest: lowering.table, objectiv
         show_marks(dest, 16)
         try show_origins(w, dest, true)
     else
-        try optimization.scalar_replacement(w, dest, t, objective, profile == 3, work)
+        try optimization.scalar_replacement(w, dest, t, objective, profile == 3 or profile == 9, work)
         valid: bool = try verifier.check(w, t, seen, queue)
         fail bad_input when not valid
+        if profile >= 6 then
+            try show_local(w, t, seen, queue, objective, profile == 9, work.ids)
+            done = 1
+            return
+        end if
         show_marks(t, 16)
         try show_origins(w, t, true)
     end if

@@ -1,0 +1,433 @@
+--  Stop before the proof walk. Keep the original value ids and the
+--  per-routine facts until demand has finished with them. Only then
+--  may rewrite discard unreachable blocks and pack the surviving runs.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+public local_value: type = struct
+    alias: usize
+    leader: usize
+    proof: bool
+    head: usize
+    link: usize
+end local_value
+
+public local_slot: type = struct
+    eligible: bool
+    exposed: bool
+    watched: bool
+    loaded: bool
+    total: usize
+    writer: usize
+    late: usize
+    pending: usize
+    stored: usize
+    first: usize
+    written: usize
+end local_slot
+
+public local_item: type = struct
+    required: usize
+    revisit: bool
+end local_item
+
+public local_work: type = struct
+    items: []mut local_item
+    keep: []mut usize
+    values: []mut local_value
+    slots: []mut local_slot
+    nodes: []mut node
+    late_nodes: []mut node
+    tree: []mut dominator
+    reads: []mut usize
+    fold: fold_work
+end local_work
+
+local_body: type = struct
+    w: checking.table
+    t: lowering.table
+    r: lowering.item
+    bits: usize
+    values: []mut local_value
+    slots: []mut local_slot
+    keep: []mut usize
+    fold: fold_work
+end local_body
+
+--  A return from this routine implies the indicated argument. On its
+--  false edge even a path back to the entry invalidates the inference.
+local_required: (t: lowering.table, r: lowering.item, nodes: []mut node) -> (required: usize) ! syntax.no_room =
+    required = 0
+    return when r.blocks == 0
+    first: lowering.block = t.blocks[r.block_base]
+    last: lowering.instruction = t.values[r.value_base + first.start + first.count - 2]
+    return when last.op <> lowering.branch or last.payload == u128(last.extra)
+    mut test: lowering.instruction = t.values[r.value_base + t.operands[last.start] - 1]
+    mut stop: usize = last.extra
+    if test.op == 35 then
+        stop = usize(last.payload)
+        test = t.values[r.value_base + t.operands[test.start] - 1]
+    end if
+    return when test.op <> lowering.load or test.inside <> 1
+    pos: usize = forwarding_parameter_index(t, r, usize(test.payload))
+    return when pos == 0
+    mut i: usize = 0
+    while i < r.values do
+        v: lowering.instruction = t.values[r.value_base + i]
+        return when local_target(v) == usize(test.payload) and v.op <> lowering.load
+        inc i
+    end while
+    try traverse(t, r, nodes, false)
+    nodes[0].walk = stop
+    nodes[stop - 1].stamp = 1
+    mut top: usize = 1
+    while top <> 0 do
+        dec top
+        at: usize = nodes[top].walk
+        block: lowering.block = t.blocks[r.block_base + at - 1]
+        op: usize = t.values[r.value_base + block.start + block.count - 2].op
+        return when at == 1 or op == 78 or op == 79
+        mut k: usize = 0
+        while k < 2 do
+            mut next: usize = nodes[at - 1].first
+            if k == 1 then
+                next = nodes[at - 1].second
+            end if
+            if next <> 0 and nodes[next - 1].stamp == 0 then
+                nodes[top].walk = next
+                nodes[next - 1].stamp = 1
+                inc top
+            end if
+            inc k
+        end while
+    end while
+    required = pos
+end local_required
+
+local_target: (v: lowering.instruction) -> (slot: usize) =
+    slot = 0
+    if v.op == 3 or v.op == 4 or v.op == 14 or v.op == 15 then
+        slot = usize(v.payload)
+    elsif v.op >= 18 and v.op <= 21 and v.mode <> 0 then
+        slot = v.root
+    end if
+end local_target
+
+local_pin: (b: local_body, mode: usize, root: usize) -> none =
+    return when mode == 0
+    b.slots[root - 1].eligible = false
+    if mode == 1 then
+        b.slots[root - 1].exposed = true
+    end if
+end local_pin
+
+local_setup: (b: local_body, debug: bool) -> none =
+    mut i: usize = 0
+    while i < b.r.slots do
+        s: lowering.slot = b.t.slots[b.r.slot_base + i]
+        mut cell: local_slot = zeroed
+        cell.eligible = s.address == 0 and (not shaped(s) or s.vector <> 0)
+        cell.watched = debug and (s.declaration <> 0 or (s.piece_owner <> 0 and b.t.slots[b.r.slot_base + s.piece_owner - 1].declaration <> 0))
+        b.slots[i] = cell
+        inc i
+    end while
+    i = 0
+    while i < b.r.values do
+        mut info: local_value = zeroed
+        info.alias = i + 1
+        info.leader = i + 1
+        b.values[i] = info
+        inc i
+        v: lowering.instruction = local_code(b, i)
+        if v.op == 11 and v.shape <> 0 then
+            b.values[local_arg(b, v, 0) - 1].proof = true
+        end if
+        if v.op == 5 or v.op == 6 or (v.op >= 22 and v.op <= 29) then
+            local_pin(b, v.mode, v.root)
+            local_pin(b, v.from_mode, v.from_root)
+        end if
+        slot: usize = local_target(v)
+        if slot <> 0 and v.op <> 3 and v.op <> 4 then
+            b.slots[slot - 1].eligible = false
+        end if
+        mut a: usize = 0
+        while a < v.assembly_count do
+            output: usize = b.t.assembly_parts[v.extra + a].output
+            if output <> 0 then
+                b.slots[output - 1].eligible = false
+            end if
+            inc a
+        end while
+    end while
+end local_setup
+
+local_literal: (b: local_body, v: lowering.instruction) -> (yes: bool) =
+    yes = v.op <= 2 and local_plain(b, v) and v.kind <> 18 and v.kind <> 19
+end local_literal
+
+local_copy: (v: lowering.instruction, old: lowering.instruction) -> (made: lowering.instruction) =
+    made = old
+    made.inside = v.inside
+    made.source = v.source
+    made.first = v.first
+    made.limit = v.limit
+end local_copy
+
+local_dominates: (b: local_body, tree: []dominator, slot: usize, block: usize) -> (yes: bool) =
+    writer: usize = b.slots[slot - 1].writer
+    upper: usize = b.t.values[b.r.value_base + writer - 1].inside
+    yes = upper <> block and dominates(tree, upper, block)
+end local_dominates
+
+--  Propagate before looking for overwritten stores. The last call
+--  and the block id bound the lifetime of a pending store.
+local_stores: (b: local_body, tree: []dominator) -> none =
+    mut i: usize = 0
+    while i < b.r.values do
+        inc i
+        v: lowering.instruction = local_code(b, i)
+        if v.op == lowering.store and b.slots[usize(v.payload) - 1].eligible then
+            k: usize = usize(v.payload) - 1
+            b.slots[k].total = b.slots[k].total + 1
+            b.slots[k].writer = i
+        end if
+    end while
+    mut barrier: usize = 0
+    i = 0
+    while i < b.r.values do
+        inc i
+        v: lowering.instruction = local_code(b, i)
+        if v.op == lowering.store and b.slots[usize(v.payload) - 1].eligible then
+            k: usize = usize(v.payload) - 1
+            p: usize = b.slots[k].pending
+            if p > barrier and b.t.values[b.r.value_base + p - 1].inside == v.inside then
+                b.keep[p - 1] = 0
+            end if
+            b.slots[k].pending = i
+        elsif v.op == lowering.load and b.slots[usize(v.payload) - 1].eligible then
+            slot: usize = usize(v.payload)
+            cell: local_slot = b.slots[slot - 1]
+            b.slots[slot - 1].pending = 0
+            if cell.total == 1 and local_dominates(b, tree, slot, v.inside) then
+                arg: usize = local_arg(b, local_code(b, cell.writer), 0)
+                c: lowering.instruction = local_code(b, arg)
+                if local_literal(b, c) then
+                    b.t.values[b.r.value_base + i - 1] = local_copy(v, c)
+                end if
+            end if
+        elsif (effects(v.op) & 4) <> 0 then
+            barrier = i
+        end if
+    end while
+end local_stores
+
+local_edit: (b: local_body, id: usize, indirect: usize) -> none ! syntax.no_room =
+    return when b.values[id - 1].proof
+    local_commute(b, local_code(b, id))
+    try local_fold(b, id)
+    mut same: usize = local_identity(b, id)
+    if same == 0 then
+        local_products(b, id)
+        v: lowering.instruction = local_code(b, id)
+        local_unmask(b, v)
+        same = local_through(b, v, indirect)
+        if same == 0 then
+            same = local_number(b, id, v)
+        end if
+        if v.op == lowering.branch then
+            cond: lowering.instruction = local_code(b, local_arg(b, v, 0))
+            if cond.op == lowering.truth then
+                at: usize = b.r.value_base + id - 1
+                if cond.payload == 0 then
+                    b.t.values[at].payload = u128(v.extra)
+                end if
+                b.t.values[at].op = lowering.jump
+                b.t.values[at].count = 0
+                b.t.values[at].extra = 0
+            end if
+        end if
+    end if
+    if same <> 0 then
+        b.values[id - 1].alias = same
+        b.keep[id - 1] = 0
+    end if
+end local_edit
+
+--  Late constants only arise in copied bodies. Build this tree at
+--  the first such use, including any branch folds already performed.
+local_sweep: (b: local_body, work: local_work, index: usize) -> none ! syntax.no_room =
+    mut block: usize = 0
+    mut count: usize = 0
+    mut barrier: usize = 0
+    mut indirect: usize = 0
+    mut reset: usize = 0
+    mut built: bool = false
+    mut id: usize = 0
+    while id < b.r.values do
+        at: usize = b.r.value_base + id
+        inc id
+        mut v: lowering.instruction = local_code(b, id)
+        if v.inside <> block then
+            block = v.inside
+            count = local_enter(work, block)
+            indirect = 0
+            reset = id
+        end if
+        start: usize = (block - 1) * 8
+        limit: usize = start + 8
+        reads: []mut usize = work.reads[start..<limit]
+        mut a: usize = 0
+        while a < v.count do
+            b.t.operands[v.start + a] = b.values[local_arg(b, v, a) - 1].alias
+            inc a
+        end while
+        if v.op == 20 and v.mode <> 0 and b.t.slots[b.r.slot_base + v.root - 1].vector <> 0 then
+            arg: usize = local_arg(b, v, 0)
+            lane: lowering.instruction = local_code(b, arg)
+            shape: usize = b.t.slots[b.r.slot_base + v.root - 1].shape
+            if local_constant(b, arg) and lane.extra == 0 and lane.payload < u128(b.w.rows[shape].length) then
+                work.items[index].revisit = true
+            end if
+        end if
+        v = local_carried(b, v, reads, count)
+        mut edit: bool = true
+        if v.op == 3 and b.slots[usize(v.payload) - 1].eligible then
+            slot: usize = usize(v.payload)
+            cell: local_slot = b.slots[slot - 1]
+            if cell.stored >= reset then
+                b.values[id - 1].alias = cell.stored
+                b.keep[id - 1] = 0
+                edit = false
+            else
+                if cell.late <> 0 then
+                    if not built then
+                        _ = try dominance(b.t, b.r, work.late_nodes, work.tree)
+                        built = true
+                    end if
+                    if local_dominates(b, work.tree, slot, block) then
+                        v = local_copy(v, local_code(b, cell.late))
+                    end if
+                end if
+                if v.op == 3 then
+                    if cell.first >= reset then
+                        b.values[id - 1].leader = b.values[cell.first - 1].leader
+                        edit = false
+                    else
+                        b.slots[slot - 1].first = id
+                    end if
+                end if
+            end if
+        end if
+        b.t.values[at] = v
+        if edit then
+            try local_edit(b, id, indirect)
+            v = local_code(b, id)
+        end if
+        mask: usize = effects(v.op)
+        store: bool = v.op == 4 and b.slots[usize(v.payload) - 1].eligible
+        if store then
+            k: usize = usize(v.payload) - 1
+            given: usize = local_arg(b, v, 0)
+            b.slots[k].stored = given
+            b.slots[k].first = 0
+            if b.slots[k].total == 1 and b.r.blocks > 1 and b.t.slots[b.r.slot_base + k].inlined <> 0 and local_literal(b, local_code(b, given)) then
+                b.slots[k].late = given
+            end if
+            count = local_remember(b, id, reads, count, barrier)
+        elsif (mask & 6) <> 0 then
+            count = 0
+            barrier = id
+        end if
+        work.nodes[block - 1].entered = count
+        if v.op == 68 then
+            reset = id + 1
+        end if
+        if v.op == 15 and local_plain(b, v) and v.count == 2 then
+            indirect = id
+        elsif indirect <> 0 and (mask & 6) <> 0 and (not store or v.payload == b.t.values[b.r.value_base + indirect - 1].payload) then
+            indirect = 0
+        end if
+        target: usize = local_target(v)
+        if target <> 0 and (mask & 2) <> 0 then
+            b.slots[target - 1].written = id
+        end if
+        a = 0
+        while a < v.assembly_count do
+            output: usize = b.t.assembly_parts[v.extra + a].output
+            if output <> 0 then
+                b.slots[output - 1].written = id
+            end if
+            inc a
+        end while
+    end while
+end local_sweep
+
+local_unused: (b: local_body) -> none =
+    mut id: usize = 0
+    while id < b.r.values do
+        inc id
+        v: lowering.instruction = local_code(b, id)
+        if v.op == lowering.load and b.keep[id - 1] <> 0 then
+            b.slots[usize(v.payload) - 1].loaded = true
+        end if
+    end while
+    id = 0
+    while id < b.r.values do
+        inc id
+        v: lowering.instruction = local_code(b, id)
+        if v.op == lowering.store and v.payload <> u128(b.r.result) then
+            cell: local_slot = b.slots[usize(v.payload) - 1]
+            if cell.eligible and not cell.loaded and not cell.watched then
+                b.keep[id - 1] = 0
+            end if
+        end if
+    end while
+end local_unused
+
+--  Runs and keep flags span the unit. Scratch for graph construction
+--  and carried reads is shared by successive routines. Discard the
+--  working unit on shortage. The input must be verified.
+public local_rewrites: (w: checking.table, t: lowering.table, objective: usize, debug: bool, work: local_work) -> none ! syntax.no_room =
+    return when objective == 0
+    fail syntax.no_room when t.used[0] > lenof work.items or t.used[0] > lenof work.fold.data
+    fail syntax.no_room when t.used[1] > lenof work.slots or t.used[3] > lenof work.values or t.used[3] > lenof work.keep
+    mut i: usize = 0
+    while i < t.used[3] do
+        work.keep[i] = 1
+        inc i
+    end while
+    i = 0
+    while i < t.used[0] do
+        blank: fold_datum = zeroed
+        work.fold.data[i] = blank
+        info: local_item = zeroed
+        work.items[i] = info
+        r: lowering.item = t.items[i]
+        if r.datum == 0 and r.foreign == 0 then
+            work.items[i].required = try local_required(t, r, work.nodes)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        if r.datum == 0 and r.foreign == 0 then
+            fail syntax.no_room when r.blocks > lenof work.reads / 8
+            end_value: usize = r.value_base + r.values
+            end_slot: usize = r.slot_base + r.slots
+            b: local_body = (w: w, t: t, r: r, bits: w.target.bits, values: work.values[r.value_base..<end_value], keep: work.keep[r.value_base..<end_value], slots: work.slots[r.slot_base..<end_slot], fold: work.fold)
+            local_setup(b, debug)
+            _ = try dominance(t, r, work.nodes, work.tree)
+            mut j: usize = 0
+            while j < r.blocks do
+                work.nodes[j].entered = 0
+                inc j
+            end while
+            local_stores(b, work.tree)
+            try local_sweep(b, work, i)
+            local_unused(b)
+        end if
+        inc i
+    end while
+end local_rewrites

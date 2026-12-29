@@ -1,0 +1,85 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+local_flag: (flag: bool) -> none =
+    if flag then
+        number(1)
+    else
+        number(0)
+    end if
+end local_flag
+
+show_decisions: (t: lowering.table, work: optimization.local_work) -> none =
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        if r.datum == 0 and r.foreign == 0 then
+            number(17)
+            number(i + 1)
+            number(work.items[i].required)
+            local_flag(work.items[i].revisit)
+            _ = putchar(10)
+            mut k: usize = 0
+            while k < r.slots do
+                s: optimization.local_slot = work.slots[r.slot_base + k]
+                number(18)
+                number(k + 1)
+                local_flag(s.eligible)
+                local_flag(s.watched)
+                number(s.total)
+                _ = putchar(10)
+                inc k
+            end while
+            k = 0
+            while k < r.values do
+                at: usize = r.value_base + k
+                v: lowering.instruction = t.values[at]
+                info: optimization.local_value = work.values[at]
+                number(19)
+                number(k + 1)
+                number(info.alias)
+                number(info.leader)
+                local_flag(info.proof)
+                number(work.keep[at])
+                number(v.op)
+                mut a: usize = 0
+                while a < v.count do
+                    number(t.operands[v.start + a])
+                    inc a
+                end while
+                _ = putchar(10)
+                inc k
+            end while
+        end if
+        inc i
+    end while
+end show_decisions
+
+show_local: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut usize, objective: usize, debug: bool, ids: []mut usize) -> none ! syntax.no_room | optimization.invalid_rewrite | bad_input =
+    mut items: [512]optimization.local_item = zeroed
+    mut keep: [73728]usize = zeroed
+    mut values: [73728]optimization.local_value = zeroed
+    mut slots: [16384]optimization.local_slot = zeroed
+    mut nodes: [32768]optimization.node = zeroed
+    mut late: [32768]optimization.node = zeroed
+    mut tree: [32768]optimization.dominator = zeroed
+    mut reads: [262144]usize = zeroed
+    mut data: [512]optimization.fold_datum = zeroed
+    mut pending: [512]optimization.fold_frame = zeroed
+    mut numbers: [73728]optimization.fold_cell = zeroed
+    mut cells: [16384]optimization.fold_cell = zeroed
+    fold: optimization.fold_work = (data: data[0..<512], pending: pending[0..<512], values: numbers[0..<73728], slots: cells[0..<16384])
+    work: optimization.local_work = (items: items[0..<512], keep: keep[0..<73728], values: values[0..<73728], slots: slots[0..<16384], nodes: nodes[0..<32768], late_nodes: late[0..<32768], tree: tree[0..<32768], reads: reads[0..<262144], fold: fold)
+    try optimization.local_rewrites(w, t, objective, debug, work)
+    if objective <> 0 then
+        show_decisions(t, work)
+        total: usize = t.used[3]
+        try optimization.rewrite(t, keep[0..<total], [], work.nodes, ids)
+    end if
+    ok: bool = try verifier.check(w, t, seen, queue)
+    fail bad_input when not ok
+    try show_origins(w, t, true)
+end show_local

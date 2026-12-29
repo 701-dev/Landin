@@ -1,0 +1,222 @@
+import compiler/landin/lowering
+import compiler/landin/modules
+import core/text/scanning
+
+product_add: usize = 42
+product_wrapping_add: usize = 44
+product_multiply: usize = 38
+product_wrapping_multiply: usize = 41
+product_shift_left: usize = 46
+product_shift_right: usize = 47
+product_and: usize = 48
+product_xor: usize = 49
+product_or: usize = 50
+product_rotate_left: usize = 51
+product_multiply_high: usize = 52
+
+product_same: (b: local_body, x: usize, y: usize) -> (yes: bool) =
+    yes = x <> 0 and y <> 0 and b.values[x - 1].leader == b.values[y - 1].leader
+end product_same
+
+product_constant_is: (b: local_body, id: usize, number: u128) -> (yes: bool) =
+    yes = false
+    return when not local_constant(b, id)
+    v: lowering.instruction = local_code(b, id)
+    yes = v.extra == 0 and v.payload == number
+end product_constant_is
+
+product_set: (b: local_body, id: usize, op: usize, x: usize, y: usize) -> none =
+    at: usize = b.r.value_base + id - 1
+    start: usize = b.t.values[at].start
+    b.t.operands[start] = x
+    b.t.operands[start + 1] = y
+    b.t.values[at].op = op
+    b.t.values[at].loose = 0
+end product_set
+
+product_rotate: (b: local_body, id: usize) -> none =
+    v: lowering.instruction = local_code(b, id)
+    return when v.op <> product_or and v.op <> product_xor and v.op <> product_wrapping_add
+    return when not local_plain(b, v) or v.count <> 2 or not local_integer(v.kind)
+    return when (v.kind >= 11 and v.kind <= 15) or v.kind == 17
+    width: usize = local_width(v.kind, b.bits)
+    return when width <> 32 and width <> 64
+    arch: []u8 = scanning.spelling(b.w.names, b.w.target.arch) else []
+    --  RISC-V needs Zbb, Zbkb or Zkn. Default RV32IMC has none.
+    supported: bool = modules.among(arch, "x86_64 arm64 cortex_m0")
+    return when not supported
+    mut left: usize = local_arg(b, v, 0)
+    mut right: usize = local_arg(b, v, 1)
+    first: lowering.instruction = local_code(b, left)
+    if first.op == product_shift_right then
+        turned: usize = left
+        left = right
+        right = turned
+    end if
+    up: lowering.instruction = local_code(b, left)
+    down: lowering.instruction = local_code(b, right)
+    return when up.op <> product_shift_left or down.op <> product_shift_right
+    return when not local_plain(b, up) or not local_plain(b, down)
+    return when up.count <> 2 or down.count <> 2 or up.kind <> v.kind or down.kind <> v.kind
+    input: usize = local_arg(b, up, 0)
+    return when not product_same(b, input, local_arg(b, down, 0))
+    amount: usize = local_arg(b, up, 1)
+    return when not local_constant(b, amount)
+    count: lowering.instruction = local_code(b, amount)
+    return when count.extra <> 0 or count.payload == 0 or count.payload >= u128(width)
+    return when not product_constant_is(b, local_arg(b, down, 1), u128(width) - count.payload)
+    product_set(b, id, product_rotate_left, input, amount)
+end product_rotate
+
+product_wide: (b: local_body, v: lowering.instruction, word: usize) -> (yes: bool) =
+    yes = v.kind == word and v.count == 2 and local_plain(b, v)
+end product_wide
+
+product_sum: (b: local_body, v: lowering.instruction, word: usize) -> (yes: bool) =
+    yes = (v.op == product_add or v.op == product_wrapping_add) and product_wide(b, v, word)
+end product_sum
+
+--  Recover the full input of a high-half shift or a low-half mask.
+product_half: (b: local_body, id: usize, word: usize, high: bool) -> (input: usize) =
+    input = 0
+    v: lowering.instruction = local_code(b, id)
+    return when not product_wide(b, v, word)
+    mut bits: u128 = 32
+    if word == 8 then
+        bits = 16
+    end if
+    if high then
+        return when v.op <> product_shift_right
+        if product_constant_is(b, local_arg(b, v, 1), bits) then
+            input = local_arg(b, v, 0)
+        end if
+    elsif v.op == product_and then
+        mask: u128 = (u128(1) << bits) - 1
+        if product_constant_is(b, local_arg(b, v, 1), mask) then
+            input = local_arg(b, v, 0)
+        elsif product_constant_is(b, local_arg(b, v, 0), mask) then
+            input = local_arg(b, v, 1)
+        end if
+    end if
+end product_half
+
+product_pair: type = struct
+    x: usize
+    y: usize
+end product_pair
+
+product_halves: (b: local_body, id: usize, word: usize, high_x: bool, high_y: bool) -> (pair: product_pair) =
+    pair = zeroed
+    v: lowering.instruction = local_code(b, id)
+    return when v.op <> product_multiply and v.op <> product_wrapping_multiply
+    return when not product_wide(b, v, word)
+    mut i: usize = 0
+    while i < 2 do
+        x: usize = product_half(b, local_arg(b, v, i), word, high_x)
+        y: usize = product_half(b, local_arg(b, v, 1 - i), word, high_y)
+        if x <> 0 and y <> 0 then
+            pair = (x: x, y: y)
+            return
+        end if
+        inc i
+    end while
+end product_halves
+
+product_same_pair: (b: local_body, a: product_pair, z: product_pair) -> (yes: bool) =
+    yes = (product_same(b, a.x, z.x) and product_same(b, a.y, z.y)) or (product_same(b, a.x, z.y) and product_same(b, a.y, z.x))
+end product_same_pair
+
+product_cannot_trap: (b: local_body, id: usize) -> none =
+    at: usize = b.r.value_base + id - 1
+    op: usize = b.t.values[at].op
+    if op == product_add or op == product_multiply then
+        b.t.values[at].loose = 1
+    end if
+end product_cannot_trap
+
+--  The high word is x1*y1 + (t >> bits) + (w >> bits).
+--  t = x1*y0 + ((x0*y0) >> bits), and w = (t & mask) + x0*y1.
+product_match: (b: local_body, id: usize, word: usize, top: usize, middle: usize, carry: usize) -> (yes: bool) =
+    yes = false
+    t: usize = product_half(b, middle, word, true)
+    w: usize = product_half(b, carry, word, true)
+    return when t == 0 or w == 0
+    t_code: lowering.instruction = local_code(b, t)
+    w_code: lowering.instruction = local_code(b, w)
+    return when not product_sum(b, t_code, word) or not product_sum(b, w_code, word)
+    top_pair: product_pair = product_halves(b, top, word, true, true)
+    return when top_pair.x == 0
+    mut low_product: usize = 0
+    mut cross: usize = 0
+    mut other_cross: usize = 0
+    mut i: usize = 0
+    while i < 2 do
+        low_product = product_half(b, local_arg(b, t_code, i), word, true)
+        if low_product <> 0 then
+            cross = local_arg(b, t_code, 1 - i)
+            break
+        end if
+        inc i
+    end while
+    i = 0
+    while i < 2 do
+        masked: usize = product_half(b, local_arg(b, w_code, i), word, false)
+        if product_same(b, masked, t) then
+            other_cross = local_arg(b, w_code, 1 - i)
+            break
+        end if
+        inc i
+    end while
+    return when low_product == 0 or other_cross == 0
+    low_pair: product_pair = product_halves(b, low_product, word, false, false)
+    cross_pair: product_pair = product_halves(b, cross, word, true, false)
+    other_pair: product_pair = product_halves(b, other_cross, word, false, true)
+    return when not product_same(b, cross_pair.x, other_pair.x) or not product_same(b, cross_pair.y, other_pair.y)
+    return when not product_same_pair(b, low_pair, top_pair) or not product_same_pair(b, cross_pair, top_pair)
+    product_cannot_trap(b, top)
+    product_cannot_trap(b, t)
+    product_cannot_trap(b, w)
+    product_cannot_trap(b, low_product)
+    product_cannot_trap(b, cross)
+    product_cannot_trap(b, other_cross)
+    product_set(b, id, product_multiply_high, top_pair.x, top_pair.y)
+    yes = true
+end product_match
+
+product_high: (b: local_body, id: usize) -> none =
+    v: lowering.instruction = local_code(b, id)
+    word: usize = v.kind
+    return when word <> 8 and word <> 9
+    return when not product_sum(b, v, word)
+    arch: []u8 = scanning.spelling(b.w.names, b.w.target.arch) else []
+    if word == 8 then
+        rv32: bool = modules.same(arch, "rv32")
+        return when not rv32
+    else
+        wide: bool = modules.among(arch, "x86_64 arm64 rv64")
+        return when not wide
+    end if
+    mut i: usize = 0
+    while i < 2 do
+        inner: usize = local_arg(b, v, i)
+        outer: usize = local_arg(b, v, 1 - i)
+        inner_code: lowering.instruction = local_code(b, inner)
+        if product_sum(b, inner_code, word) then
+            a: usize = local_arg(b, inner_code, 0)
+            z: usize = local_arg(b, inner_code, 1)
+            mut matched: bool = product_match(b, id, word, a, z, outer) or product_match(b, id, word, z, a, outer)
+            matched = matched or product_match(b, id, word, a, outer, z) or product_match(b, id, word, z, outer, a)
+            matched = matched or product_match(b, id, word, outer, a, z) or product_match(b, id, word, outer, z, a)
+            if matched then
+                product_cannot_trap(b, inner)
+                return
+            end if
+        end if
+        inc i
+    end while
+end product_high
+
+local_products: (b: local_body, id: usize) -> none =
+    product_rotate(b, id)
+    product_high(b, id)
+end local_products
