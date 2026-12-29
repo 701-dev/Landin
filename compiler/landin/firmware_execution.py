@@ -38,6 +38,22 @@ end start
 """
 
 
+BINDINGS = """arr: [9]u32 = [of 5]
+record: type = struct
+    view: []u32
+    title: cstring
+end record
+mut objects: [2]record = [of record(view: arr[2..<4], title: "hey")]
+first: atom
+second: atom
+choice: type = first | second
+mut chosen: choice = second
+mut scale: f32 = 1.5
+"""
+READ = """    if chosen == second then
+        counted += objects[0].view[0] + u32(scale * scale)
+    end if
+"""
 FIBRE = """mut backing: [2048]u8 = zeroed
 mut saved: usize = 0
 mut resumed: usize = 0
@@ -58,9 +74,9 @@ def application(rv, prepared):
     else:
         interrupt = 'assembler.block("svc #0")'
     code = SOURCE
-    if prepared:
-        code = code.replace('link(symbol: "start")', FIBRE + 'link(symbol: "start")')
-        code = code.replace("end start", SWITCH + "end start")
+    declarations, statements = (FIBRE, SWITCH) if prepared else (BINDINGS, READ)
+    code = code.replace('link(symbol: "start")', declarations + 'link(symbol: "start")')
+    code = code.replace("end start", statements + "end start")
     if rv:
         code = code.replace("counted += 10", 'assembler.block("csrwi mie, 0") counted += 10')
     return code.replace("SLOT", "7" if rv else "11").replace("INTERRUPT", interrupt)
@@ -112,6 +128,7 @@ def compare(output, refine, selectors, writers, rv, profile, level, objective, d
     if hard:
         path = LANES / "descriptions/mps2_an500"
         source = "import descriptions/mps2_an500\n" + source
+        source = source.replace("end start", '    assembler.block("nop", out _ at d9, out _ at d12)\nend start')
     args = ["--target=" + ("rv32" if rv else "cortex-m0"), "--level=" + level.split("+")[0],
             "--firmware-layout=" + ("ram" if ram else "boot"),
             "--optimize=" + ("none", "size", "speed")[objective],
@@ -230,11 +247,16 @@ def session(directory, tools, rv, ram, debug, prepared, hard):
         if debug:
             commands += ["chain(['fibre', 'landin.stack_start'])"]
         commands += ["end"]
-    final = 61 if prepared else 56
+    final = 61 if prepared else 63
     commands += ["break *_landin_firmware_returned", "continue", "delete breakpoints",
                  "python", f"assert v('$sp') == top and v('{value}') == {final}",
-                 "trap = v('$pc')", "end",
-                 "break *_landin_firmware_unhandled", "continue", "python"]
+                 "trap = v('$pc')"]
+    if debug and not prepared:
+        commands += ["assert v('sizeof(objects[0].view)') == 8",
+                     "assert v('objects[0].view.len') == 2",
+                     "assert v('objects[0].view.ptr[0]') == 5",
+                     "assert str(gdb.parse_and_eval('chosen')) == 'second'"]
+    commands += ["end", "break *_landin_firmware_unhandled", "continue", "python"]
     if rv:
         commands += ["assert v('$mcause') == 2 and v('$mepc') == trap"]
     else:
