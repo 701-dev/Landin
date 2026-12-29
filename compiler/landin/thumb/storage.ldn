@@ -216,7 +216,10 @@ copy_block: (c: context, v: lowering.instruction) -> none ! syntax.no_room =
     bytes: usize = try frames.slot_bytes(c.plan, v.root)
     mut aligned: bool = false
     if source.mode == 1 then
+        return when v.root == source.root and source.base == 0
         aligned = c.plan.slots[source.root - 1].offset % 4 == 0
+    elsif source.mode == 2 then
+        aligned = try frames.slot_alignment(c.plan, v.root) >= 4
     elsif source.mode == 0 then
         shape: usize = c.h.t.items[source.root - 1].shape
         if shape <> 0 then

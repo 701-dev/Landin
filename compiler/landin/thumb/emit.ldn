@@ -138,9 +138,17 @@ compact: (c: context, start: usize) -> none =
         elsif not skip then
             mut drop: bool = false
             if starts(line, "\tmov r") and starts(previous, "\tmov r") then
-                drop = modules.same(previous, line)
-                if lenof line == 11 and lenof previous == 11 then
-                    drop = drop or (previous[6] == line[10] and previous[10] == line[6])
+                --  Register names above r9 have two digits.
+                a: usize = find(previous, 44)
+                b: usize = find(line, 44)
+                if a < lenof previous and b < lenof line then
+                    old_source: usize = a + 1
+                    new_source: usize = b + 1
+                    last_old: usize = lenof previous
+                    last_new: usize = lenof line
+                    dest: u64 = reg_bit(line[5..<b])
+                    source: u64 = reg_bit(line[new_source..<last_new])
+                    drop = dest <> 0 and source <> 0 and (modules.same(previous, line) or (dest == reg_bit(previous[old_source..<last_old]) and source == reg_bit(previous[5..<a])))
                 end if
             end if
             if not drop then

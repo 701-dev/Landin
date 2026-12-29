@@ -1,0 +1,61 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Lowering represents register reads and writes as volatile accesses.
+--  It emits a register write's policy checks separately.
+memory_access: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    op: usize = usize(v.payload)
+    if op == 8 then
+        return
+    elsif op == 9 or op == 10 then
+        try emit(c, "dmb sy")
+        return
+    elsif op == 11 then
+        try emit(c, "dsb sy")
+        return
+    end if
+
+    --  The Cortex-M memory IR supports atomic loads and stores.
+    --  Stack operations have a separate ABI path.
+    fail syntax.no_room when op <> 1 and op <> 2 and op <> 6 and op <> 7
+    bytes: usize = frames.target_size(c.plan, v.extra % 256)
+    fail syntax.no_room when bytes <> 1 and bytes <> 2 and bytes <> 4
+    order: usize = v.extra / 256 % 256
+    acquire: bool = op == 1 and (order == 2 or order >= 4)
+    release_order: bool = op == 2 and order >= 3
+    write: bool = op == 2 or op == 7
+
+    try load(c, operand(c, id, 1), 2)
+    if bytes > 1 then
+        try immediate(c, 4, bytes - 1)
+        try emit(c, "tst r2, r4")
+        try branch(c, "ne", try trap_label(c))
+    end if
+
+    if write then
+        try load(c, operand(c, id, 2), 0)
+    end if
+    mut mnemonic: []u8 = access_op(write, bytes)
+    if c.p.ordered_memory and (acquire or release_order) then
+        if write then
+            mnemonic = "stl"
+        else
+            mnemonic = "lda"
+        end if
+        if bytes == 1 then
+            mnemonic = try cat(c, mnemonic, "b")
+        elsif bytes == 2 then
+            mnemonic = try cat(c, mnemonic, "h")
+        end if
+    elsif release_order then
+        try emit(c, "dmb sy")
+    end if
+    try binary(c, mnemonic, "r0", "[r2]")
+    if not c.p.ordered_memory and (acquire or (op == 2 and order == 5)) then
+        try emit(c, "dmb sy")
+    end if
+    if not write then
+        try store(c, id, 0)
+    end if
+end memory_access

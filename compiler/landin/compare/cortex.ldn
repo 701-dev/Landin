@@ -243,7 +243,7 @@ show_cortex: (w: checking.table, t: lowering.table, nodes: []mut optimization.no
                 if r.declaration <> 0 then
                     machine = w.store.items[checking.declared(w, r.declaration) - 1].machine
                 end if
-                c: cortex.context = (plan: plan, s: s, info: info, speed: objective == 2, thumb2: w.target.thumb2, vfp: w.target.vfp, prepared: prepared, machine: machine, slots: locals[0..<r.slots], values: results[0..<r.values], regs: state[0..<32], writes: masks[0..<r.values + 1])
+                c: cortex.context = (plan: plan, s: s, info: info, speed: objective == 2, thumb2: w.target.thumb2, ordered_memory: (64195 - header) / 3 % 5 == 4, vfp: w.target.vfp, prepared: prepared, machine: machine, slots: locals[0..<r.slots], values: results[0..<r.values], regs: state[0..<32], writes: masks[0..<r.values + 1])
                 entry: cortex.transfer = try cortex_move(c, 0, parts)
                 if phase == 0 then
                     number(80)

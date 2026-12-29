@@ -29,6 +29,7 @@ public context: type = struct
     info: placement.usage
     speed: bool
     thumb2: bool
+    ordered_memory: bool
     vfp: bool
     prepared: bool
     machine: usize
