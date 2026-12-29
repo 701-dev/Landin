@@ -13,7 +13,9 @@ values are live in the resulting block order. The
 and frame homes and explain each choice. The
 [hosted data writers](#hosted-symbols-static-data-and-relocations)
 give routines and data their linker names and emit the static part of
-the assembly. The production optimizer and all emitters are still in Ada.
+the assembly. The [x86-64 writer](#hosted-x86-64-routine-emission)
+also emits routines for comparison. The production optimizer and
+emitters remain in Ada.
 
 ## Comparison boundaries
 
@@ -1209,7 +1211,7 @@ The [comparison](../../compiler/landin/allocation_cases.py) requests
 Linux, FreeBSD and Windows plans. Each system runs the copy loop at
 x86-64-v1 through v4 and v3-crypto at none, size, speed and speed with
 locals retained. The C boundary runs on all three systems too. These
-are target plans produced on Linux. Ada still emits every program.
+are target plans produced on Linux. This comparison stops at the frame.
 
 Tags 65363 through 65304 select system, level and profile. Subtract
 60 to request the report. Row 45 contains the frame totals, offsets
@@ -1353,3 +1355,67 @@ produced 258 addresses, and the project with a callback, a subslice
 and three text references produced five. The SHA-256 of the 4,828
 lines of static assembly in request order was
 `38cabe61c2f6c9fcd0d447178ca307646938ae0287b7552721ca66126302c17c`.
+
+## Hosted x86-64 routine emission
+
+The [routine writer](../../compiler/landin/routines/emit.ldn) reads
+verified blocks in layout order. This comparison selects the reference
+profile, with optimization, specialization and debug information off.
+Each value with a result has a frame home. The writer takes the byte
+offset from the frame plan and the argument and result locations at C
+boundaries from the ABI plan. It restores the concrete types of a
+generic instance before placing the frame. An inferred array or a
+parameterized evidence table may still need its extent computed from
+the fields.
+
+The [call writer](../../compiler/landin/routines/calls.ldn) probes large
+reservations a page at a time. Multiple returns share an epilogue.
+Traps follow the exits in first-use order. A checked call can return
+zero for success, but an error saved across cleanup after a direct
+call must belong to the callee's set when reloaded.
+
+Packed atom fields need a different check.
+The [atom writer](../../compiler/landin/routines/atoms.ldn) maps between
+unit ranks and field encodings by comparisons for up to four names
+and by binary search above that. A packed array address retains its
+bit offset and stride even when passed through a temporary.
+
+Run the [comparison](../../compiler/landin/routine_cases.py) in the
+pinned Linux x86-64 shell on a host with AVX2 and FMA.
+
+```sh
+out=$(mktemp -d)
+./scripts/dev-build.sh
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
+python3 compiler/landin/compare.py --routines-only "$refine" "$out/ada/reference" "$out/routines"
+```
+
+Tags 64853 through 64839 select Linux, FreeBSD and Windows in that
+order. Within each system they select x86-64-v1, v2, v3, v4 and
+v3-crypto. Each level exercises a vector sum, a variable shift, a
+callback and a square root. The sum must change from `paddd` to
+`vpaddd` at v3. Additional v3 cases cover inline assembly, atomics,
+stack switching, packed fields, evidence, conversions and calls.
+The x86-64 reader, arm64 reader under QEMU and both Python translations
+must agree. The comparison checks the routine list against Ada and the
+entire assembly byte for byte, including the static data, runtime
+support and trailer. It compares sections, bytes, symbols and
+relocations with the same assemblers and object dump as the
+[static comparison](#hosted-symbols-static-data-and-relocations).
+
+Only Linux objects are linked and run. The tests check exit status
+and output, including nine programs linked with C peers for callbacks,
+register banks, aggregates and variadic calls. The twenty-argument call
+reserves 112 bytes and writes its last argument at `104(%rsp)`. It
+exercises reference frame spills and reloads. Optimized register
+eviction belongs to the allocation comparison. Signed overflow must
+end in `SIGILL`. Two programs switch between stacks and check the
+order of execution after resuming. Preparing a stack of just 24 bytes
+must trap even inside `unchecked`. The FreeBSD and Windows checks end
+at the objects.
+
+The 195 requests produced 136,990 lines of assembly and 2,439
+relocations. All 53 Linux executions passed. The SHA-256 of the
+assembly in request order was
+`1a455e42f6c38a7461f1d529ae0bb0413364da7e9fb7a1e0353f7697039face3`.

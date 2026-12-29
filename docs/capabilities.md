@@ -2489,7 +2489,12 @@ gives the location, live interval and deciding rule for each slot and value.
 The [static data comparison](../compiler/landin/static_cases.py) checks
 routine symbols and static images for the same targets. With Ada routine
 text held fixed, it compares section contents, symbols and relocations
-in ELF, Mach-O and COFF objects. `refine` still uses Ada for these passes.
+in ELF, Mach-O and COFF objects.
+The [x86-64 routine comparison](../compiler/landin/routine_cases.py)
+checks complete unoptimized assembly and object relocations for Linux,
+FreeBSD and Windows across five processor levels. It links and runs
+Linux objects, including programs that call C and receive callbacks.
+`refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
 programs in accelerated VMs, where it also builds and tests `refine` on

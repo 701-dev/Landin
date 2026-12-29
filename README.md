@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.324 — Hosted x86-64 routine emission.**
+**Next roadmap item: R37.325 — Hosted arm64 routine emission (planned).**
 
 ## Questions, bugs and ideas
 

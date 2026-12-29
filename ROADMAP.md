@@ -5963,7 +5963,7 @@ onto one hash chain left the symbols and assembly unchanged.
 
 ### R37.324 — Hosted x86-64 routine emission
 
-Status: active
+Status: complete
 Depends on: R37.323
 
 Port x86-64 routine entry, return, calls, instruction selection and
@@ -5973,6 +5973,14 @@ machine operations, inline assembly, traps and runtime support.
 Exit evidence: compare assembly and relocations with Ada across
 processor levels and systems. Run C peers, direct and indirect calls,
 variadic and aggregate transport, spills, traps and vector workloads.
+
+Done: The [x86-64 writer](roadmap/inputs/backends.md#hosted-x86-64-routine-emission)
+matched Ada on 195 unoptimized units for Linux, FreeBSD and Windows.
+The 53 Linux runs included nine C peers and exposed missing limit
+checks on prepared stacks. The comparison also caught lost packed
+array offsets, unmeasured generic and inferred layouts and a saved
+error checked against the caller's wider set. The trial translator
+now handles nested calls with byte literals.
 
 ### R37.325 — Hosted arm64 routine emission
 
