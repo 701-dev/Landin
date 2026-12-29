@@ -6087,7 +6087,7 @@ on RV64. R37.331 replaces the selector observations supplied by Ada.
 
 ### R37.331 — RISC-V selection and compaction
 
-Status: active
+Status: complete
 Depends on: R37.330
 
 Port instruction selection, routine and static data emission and
@@ -6097,6 +6097,13 @@ target's assembly constraints.
 Exit evidence: compare assembly, relocations, symbols, trap sites
 and object bytes with Ada at each level and optimization objective.
 Exercise long branches, literal data and inline assembly.
+
+Done: The [RISC-V selector and compactor](roadmap/inputs/backends.md#risc-v-selection-and-compaction)
+matched Ada on 590 object pairs across nine levels and three
+objectives. The reader now derives its own register effects, keeps
+the selected level through checking and retains the zero addition
+after a call at both aggregate thresholds. The comparisons also
+caught RV32 symbol and wide-field errors and RV64 float constraints.
 
 ### R37.332 — Linux RV64 integration and debugging
 

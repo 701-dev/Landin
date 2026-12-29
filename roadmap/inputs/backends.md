@@ -1728,17 +1728,13 @@ LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --riscv-only \
     "$refine" "$out/ada/reference" "$out/native"
 ```
 
-The [comparison](../../compiler/landin/rv_cases.py) sends the sources
-to a [private copy of the Ada emitter](../../compiler/landin/rv_reference.py).
-The Landin reader gets the sources and two observations from instruction
-selection, the registers written at each position and the registers
-named outside the saves. It computes its own locations and frame sizes.
-The comparison includes the verified IR before placement so a difference
-in the optimizer is visible. Tags 64297 down to 64271 select the six
-RV64 and three RV32 levels in order, each at none, size and speed.
-Subtract 27 to put all spellings on one hash chain. The level selects
-the Ada instructions that supply the observations. The probes use the
-same source features within each word width.
+The [comparison](../../compiler/landin/rv_cases.py) runs the same
+source request through a [private copy of the Ada emitter](../../compiler/landin/rv_reference.py)
+and four Landin readers. The record of verified IR precedes the
+placement decisions, so a difference in the optimizer is visible.
+Tags 64297 down to 64271 select the six RV64 and three RV32 levels
+in order, each at none, size and speed. Subtract 27 to put all
+spellings on one hash chain.
 
 The stack probes distinguish three questions. Can the compiler address
 the frame up to the signed 32-bit offset limit? Does the reference
@@ -1763,5 +1759,62 @@ that wanted a register and could not get one.
 | RV64 | 207 | 303 | 300 | 104 | 608 | 152 |
 | RV32 | 132 | 195 | 192 | 81 | 417 | 259 |
 
-These comparisons stop at the plan. R37.331 covers selection,
-emission and compaction.
+The original comparison stopped at the plan. Ada supplied the
+registers written at each position and the names used outside saves.
+The same command now checks the rest of emission from source alone.
+
+## RISC-V selection and compaction
+
+The [selector](../../compiler/landin/rvemit/emit.ldn) records register
+writes as it emits a routine. It tries placing values in registers,
+checks that the new instructions respect those locations and drops
+unused saves. Each retry starts at the same output position and
+label number. The [compactor](../../compiler/landin/rvcompact/compact.ldn)
+folds addresses, forwards copies and removes dead writes. Where it
+can follow the control flow, it also removes unread stores and uses
+stack-relative addresses. Inline assembly keeps the conservative
+frame and bypasses compaction.
+
+The comparison above needs the pinned RISC-V GNU assembler,
+`readelf` and `objdump`. It compares the final assembly from each
+reader with Ada, assembles the matching Landin and Ada texts
+separately and checks their symbol tables, relocations, architecture
+attributes and complete object bytes. Disassembly with zero runs
+shown preserves the offsets of compressed `unimp` traps even at
+the end of a section. Each accepted request leaves both objects
+and their dumps beside the source request and the four outputs.
+
+The processor level follows the program from checking through
+selection. RV32IMC refuses compare-exchange. The two RV32IMAC
+levels and all six RV64 levels emit a reservation loop. A shift
+and add becomes `sh2add` with Zba or `th.addsl` with XTheadBa.
+The rotate probe uses `roriw` on RV64 with Zkn and `rori` on RV32
+with Zbb and Zbkb at size and speed. Three inline blocks place
+2,160 instructions between a conditional transfer and its target,
+beyond 4 KiB even when every instruction compresses. The branch
+skips a load of the destination into x26 and a jump through it.
+
+The literal probes include a UTF-16 surrogate pair, a slice with
+an eight-byte addend and function addresses. The aggregate probes
+`bound-16` and `bound-17` now retain the addition of zero after a
+call, just as Ada does. A call has a signature even when its
+result is a plain integer. The Landin simplifier now checks the
+operation as well as the result shape before applying an identity.
+
+At `72d34db6a` the two compiled readers and two translated readers
+agreed with Ada on 617 requests. Nine frames exceeded the addressing
+limit. Eighteen RV32 requests produced the expected diagnostics for
+floating-point operations, assembly operands, data symbols or
+compare-exchange. Each of the remaining 590 requests produced a
+byte-identical pair of relocatable objects.
+
+| Target | Requests | Object pairs | Routine frames | Relocations | Trap sites |
+|---|---:|---:|---:|---:|---:|
+| RV64 | 379 | 373 | 537 | 1,451 | 547 |
+| RV32 | 238 | 217 | 351 | 3,535 | 361 |
+
+These are object comparisons for the private reader's verified
+routines and data. The reader reserves 4 MiB for assembly and the
+same amount for compacted text. One routine can use up to 131,072
+lines in the compactor. Linking, startup, debugging and execution
+of hosted RV64 programs belong to R37.332.
