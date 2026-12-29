@@ -6128,7 +6128,7 @@ Explicit bounds and record types keep both translations working.
 
 ### R37.333 — Cortex-M native transport and frames
 
-Status: planned
+Status: active
 Depends on: R37.332
 
 Port native calls, results, placement and frame layout for Cortex-M,
