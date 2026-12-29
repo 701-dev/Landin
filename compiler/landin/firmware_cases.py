@@ -10,6 +10,7 @@ import difflib
 import json
 import math
 from pathlib import Path
+import py_compile
 import re
 import shutil
 import struct
@@ -147,6 +148,12 @@ def same(label, a, b):
     raise ValueError(f"{label} differs\n" + "\n".join(diff)[:1400])
 
 
+def irq_body(assembly):
+    first = assembly.index(b"\nirq:\n") + 1
+    end = assembly.index(b"\t.size irq,", first)
+    return assembly[first:end]
+
+
 def substitute(directory, args):
     """Run inside the driver's staging directory, once per GCC command."""
     _, startup, script, stage, padding, *sections = (directory / "outputs").read_bytes().split(b"\0")
@@ -187,6 +194,11 @@ def substitute(directory, args):
             for match in reversed(matches):
                 same("item section", match[0], section)
                 built = built[:match.start()] + section + built[match.end():]
+        if (directory / "irq.s").exists():
+            expected = irq_body(built)
+            handler = (directory / "irq.s").read_bytes()
+            same("Thumb interrupt", expected, handler)
+            built = built.replace(expected, handler, 1)
         path.write_bytes(built)
         (directory / "assembled.s").write_bytes(built)
     else:
@@ -242,6 +254,10 @@ def compare(output, refine, programs, key, path, ram, *, debug=False, extra="", 
     ada, landin = (output / side / key for side in ("ada", "landin"))
     landin.mkdir(parents=True)
     (landin / "input").write_bytes(data)
+    if p["cpu"] < 6 and not debug:
+        group = "prepared" if extra == PREPARE else "ordinary"
+        profile = (0, 0, 1, 2, 3 if p["vfp"] else 2, 4)[p["cpu"]]
+        shutil.copyfile(output / "thumb" / f"{group}-{profile}.s", landin / "irq.s")
     run = subprocess.run(programs[0], input=data, capture_output=True, timeout=10)
     for command in programs[1:]:
         other = subprocess.run(command, input=data, capture_output=True, timeout=30)
@@ -301,23 +317,46 @@ def compare(output, refine, programs, key, path, ram, *, debug=False, extra="", 
     print(key, "code", report["code_used"], "static", report["static_ram_used"], "limits", actual, flush=True)
 
 
-def readers(refine, output):
-    programs = []
-    source = "compiler/landin/firmware_probe"
+def readers(refine, output, source):
+    programs = {}
     for arch, target in (("x86_64", "x86-64"), ("arm64", "arm64")):
         binary = output / arch
         subprocess.run([refine, "compile", "--library=.", "--root=.", "--link=libc",
                         "--target=linux-" + target, source, "-o", binary],
-                       check=True, cwd=ROOT, timeout=120)
-        programs.append([binary] if arch == "x86_64" else ["qemu-aarch64", binary])
+                       check=True, cwd=ROOT, timeout=300)
+        programs[arch] = [binary] if arch == "x86_64" else ["qemu-aarch64", binary]
         script = binary.with_suffix(".py")
         python = [sys.executable, "-I", "-B"]
         command = [*python, "compiler/trial/translate.py", source, arch]
         script.write_bytes(subprocess.check_output(command, cwd=ROOT, timeout=60))
         same(arch + " translation", script.read_bytes(),
              subprocess.check_output(command, cwd=ROOT, stderr=subprocess.PIPE, timeout=60))
-        programs.append([*python, script])
+        programs[arch + "-python"] = [*python, py_compile.compile(str(script), doraise=True)]
     return programs
+
+
+def interrupts(refine, output):
+    # Compile just the bound handler through the verified Thumb pipeline.
+    # Whether a sibling prepares a stack is a whole-program fact.
+    from compare import frame, host, probe_stack, run
+
+    output.mkdir()
+    programs = readers(refine, output, "compiler/landin/compare")
+    request = frame(host("public extern(interrupt) irq: () -> none = end irq\n"))
+    with probe_stack(programs, output, 512) as probes:
+        for group, header in (("ordinary", 64165), ("prepared", 64135)):
+            for profile in range(5):
+                key = f"{group}-{profile}"
+                data = (header - 3 * profile - 1).to_bytes(2, "big") + request
+                (output / (key + ".in")).write_bytes(data)
+                traces = [run(command, output / f"{key}.{label}", data)
+                          for label, command in probes.items()]
+                for trace in traces[1:]:
+                    same(key, trace, traces[0])
+                body = irq_body(traces[0])
+                if (b"landin_stack_limit" in body) != (group == "prepared"):
+                    raise ValueError(f"{key} wrong interrupt frame")
+                (output / (key + ".s")).write_bytes(body)
 
 
 def controls(output, refine, programs, profiles):
@@ -369,7 +408,8 @@ def main():
     args = parser.parse_args()
     output, refine = args.output.resolve(), args.refine.resolve()
     output.mkdir()
-    programs = readers(refine, output)
+    interrupts(refine, output / "thumb")
+    programs = list(readers(refine, output, "compiler/landin/firmware_probe").values())
     profiles = dict(descriptions())
     for name, path in profiles.items():
         for ram in (False, True):
