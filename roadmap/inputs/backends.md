@@ -512,6 +512,9 @@ one of them, that flag also guards the store at each exit. A loop
 that runs zero times need never touch the record. The comparison
 checks two exits, separate first visits, a possible trap, an unknown
 write, a second record, a call and a write before the first read.
+For a byte-packed C record, the cache would lose the field address
+that tells the backend the access may be unaligned. Both reads and
+writes keep their indirect accesses.
 
 The probe uses the inlining reader's 96 MiB stack allowance. The passes
 alternate between two units with separate slot, instruction, operand,
@@ -522,13 +525,13 @@ and alias metadata and change a verified variable index into 0, 3, 4
 and 100 for the indexed-read revisit. Only the first two become lane
 extractions. These mutations run in the translations alone.
 
-At `719b1cfc1`, both Python translations, the Linux x86-64 binary
+At `d85336e64`, both Python translations, the Linux x86-64 binary
 and the Linux arm64 binary under QEMU matched Ada byte for byte
-on 914 requests in 342 groups. The 319 lowering groups ran at speed.
-The other 23 groups ran under all six settings. RV32 gave 437 verified
-units and 20 expected refusals, Linux x86-64 443 and 14. Across both
+on 938 requests in 344 groups. The 319 lowering groups ran at speed.
+The other 25 groups ran under all six settings. RV32 gave 449 verified
+units and 20 expected refusals, Linux x86-64 455 and 14. Across both
 targets the passes added 2,387 slots and split 1,155 homes. On Linux
 x86-64 the vector mark spread to 12 slots and the output contained
 52 lane extractions and 42 insertions. The SHA-256 over Ada responses
 in request order was
-`6692cbda5c8f01d7f326be7c5da0c0ae1ea99e570a41f4aace9cbab9e1c4bb30`.
+`df4281e205c47e1512c6f7d8047ce0bcd7552e9074da209d6dd4fc6e4bd16e32`.

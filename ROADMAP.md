@@ -5703,9 +5703,10 @@ Vary lane indices, partial, escaping and aliased writes, parameter and
 result slots, optimization and debug settings.
 
 Done: The [slot comparison](roadmap/inputs/backends.md#vector-slots-and-scalar-replacement)
-matched Ada on 880 verified units and 34 refusals across both widths.
+matched Ada on 904 verified units and 34 refusals across both widths.
 It checks lane numbers, observable stores, guarded inout updates and
-debugger homes after inlining. The verifier now accepts a parent table
+debugger homes after inlining. The inout cache skips byte-packed fields to
+preserve unaligned accesses. The verifier now accepts a parent table
 read from the second piece of an `any` pair and rejects a stray piece
 after a gap.
 
