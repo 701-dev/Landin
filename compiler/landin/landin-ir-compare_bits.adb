@@ -39,7 +39,8 @@ is
                         K : constant Positive := C.First_Arg + A;
                         Old : constant Value_Id := Into.Operands.Element (K);
                      begin
-                        Into.Operands.Replace_Element (K, Alias (Positive (Old)));
+                        Into.Operands.Replace_Element
+                          (K, Alias (Positive (Old)));
                      end;
                   end loop;
                   if C.Op = Store then
@@ -64,7 +65,8 @@ is
                   elsif C.Op = Shift_Left then
                      C.Op := Rotate_Left;
                      Into.Code.Replace_Element (At_Code, C);
-                  elsif C.Op = Conversion and then C.Result = Landin.Types.Usize
+                  elsif C.Op = Conversion
+                    and then C.Result = Landin.Types.Usize
                   then
                      C.Unchecked := True;
                      Into.Code.Replace_Element (At_Code, C);
