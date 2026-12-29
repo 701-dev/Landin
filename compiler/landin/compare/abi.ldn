@@ -1,0 +1,74 @@
+import compiler/landin/abi
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+show_abi: (w: checking.table, t: lowering.table) -> none ! syntax.no_room | bad_input =
+    mut places: [260]abi.location = zeroed
+    mut i: usize = 0
+    while i < t.used[lowering.entries] do
+        routine: lowering.item = t.items[i]
+        mut v: usize = 0
+        while v <= routine.values do
+            p := abi.make(w, t, routine, v, places[0..<260], 18446744073709551615) else (reason)
+                fail syntax.no_room when reason == syntax.no_room
+                fail bad_input
+            end
+            if p.present then
+                number(1)
+                number(i + 1)
+                number(v)
+                number(p.count)
+                number(p.gp)
+                number(p.fp)
+                wide_number(u128(p.stack_bytes))
+                _ = putchar(10)
+                mut n: usize = 0
+                while n <= p.count do
+                    loc: abi.location = places[n]
+                    number(2)
+                    number(n)
+                    wide_number(u128(loc.bytes))
+                    wide_number(u128(loc.alignment))
+                    local_flag(loc.aggregate)
+                    local_flag(loc.memory)
+                    local_flag(loc.indirect)
+                    wide_number(u128(loc.float_bytes))
+                    number(loc.chunks)
+                    local_flag(loc.on_stack)
+                    wide_number(u128(loc.stack_at))
+                    local_flag(loc.split)
+                    wide_number(u128(loc.copy_at))
+                    number(loc.first)
+                    number(loc.reg1)
+                    number(loc.second)
+                    number(loc.reg2)
+                    _ = putchar(10)
+                    inc n
+                end while
+                try abi_limits(w, t, routine, v, places[0..<260], p)
+            end if
+            inc v
+        end while
+        inc i
+    end while
+end show_abi
+
+abi_limits: (w: checking.table, t: lowering.table, r: lowering.item, v: usize, places: []mut abi.location, p: abi.plan) -> none ! bad_input =
+    try expect_short(w, t, r, v, places[0..<p.count], p.stack_bytes, true)
+    if p.stack_bytes > 0 then
+        try expect_short(w, t, r, v, places, p.stack_bytes - 1, false)
+    end if
+    exact := abi.make(w, t, r, v, places[0..<p.count + 1], p.stack_bytes) else
+        fail bad_input
+    end
+    fail bad_input when not exact.present or exact.stack_bytes <> p.stack_bytes
+end abi_limits
+
+expect_short: (w: checking.table, t: lowering.table, r: lowering.item, v: usize, places: []mut abi.location, maximum: u64, storage: bool) -> none ! bad_input =
+    unexpected := abi.make(w, t, r, v, places, maximum) else (reason)
+        fail bad_input when (storage and reason <> syntax.no_room) or (not storage and reason <> abi.stack_limit)
+        return
+    end
+    fail bad_input when unexpected.present
+end expect_short

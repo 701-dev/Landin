@@ -1,0 +1,160 @@
+public stack_limit: atom
+
+public plan: type = struct
+    present: bool
+    gp: usize
+    fp: usize
+    stack_bytes: u64
+    count: usize
+end plan
+
+plus: (start: u64, bytes: u64, maximum: u64) -> (past: u64) ! stack_limit =
+    fail stack_limit when start > maximum or bytes > maximum - start
+    past = start + bytes
+end plus
+
+align: (start: u64, boundary: u64, maximum: u64) -> (past: u64) ! stack_limit =
+    used: u64 = start % boundary
+    past = start
+    if used <> 0 then
+        past = try plus(start, boundary - used, maximum)
+    end if
+end align
+
+--  Each bank is numbered from one. The result uses independent
+--  prefixes, except that x86 hidden pointers consume argument one.
+registers: (shape: location, gp: usize, fp: usize) -> (loc: location) =
+    loc = shape
+    if shape.first == general then
+        loc.reg1 = gp + 1
+    elsif shape.first == floating then
+        loc.reg1 = fp + 1
+    end if
+    if shape.second <> 0 then
+        if shape.second == shape.first then
+            loc.reg2 = loc.reg1 + 1
+        elsif shape.second == general then
+            loc.reg2 = gp + 1
+        else
+            loc.reg2 = fp + 1
+        end if
+    end if
+end registers
+
+--  The caller supplies freshly classified locations, result first.
+--  A failed assignment discards the entire scratch run.
+assign: (abi: usize, places: []mut location, fixed: usize, variadic: bool, maximum: u64) -> (p: plan) ! stack_limit =
+    p = zeroed
+    p.count = lenof places - 1
+    mut result: location = places[0]
+    if result.memory then
+        p.gp = 1
+    elsif result.indirect then
+        result.reg1 = 9
+    else
+        result = registers(result, 0, 0)
+    end if
+    places[0] = result
+    mut position: usize = p.gp
+    if abi == win64 then
+        p.stack_bytes = try plus(0, 32, maximum)
+    end if
+    mut i: usize = 1
+    while i <= p.count do
+        mut loc: location = places[i]
+        mut bytes: u64 = loc.bytes
+        mut boundary: u64 = loc.alignment
+        mut round: bool = true
+        if abi == win64 then
+            inc position
+            loc.indirect = loc.memory
+            if position <= 4 then
+                loc.reg1 = position
+                if loc.first == floating then
+                    p.fp = position
+                else
+                    p.gp = position
+                end if
+            else
+                loc.on_stack = true
+                bytes = 8
+                boundary = 8
+            end if
+        elsif abi == sysv then
+            mut gp: usize = p.gp
+            mut fp: usize = p.fp
+            if loc.first == general then
+                inc gp
+            elsif loc.first == floating then
+                inc fp
+            end if
+            if loc.second == general then
+                inc gp
+            elsif loc.second == floating then
+                inc fp
+            end if
+            --  Neither bank advances if either would overflow.
+            if loc.memory or gp > 6 or fp > 8 then
+                loc.on_stack = true
+            else
+                loc = registers(loc, p.gp, p.fp)
+                p.gp = gp
+                p.fp = fp
+            end if
+        else
+            if loc.indirect then
+                bytes = 8
+                boundary = 8
+            end if
+            if abi == apple and i > fixed then
+                loc.on_stack = true
+            else
+                round = abi <> apple or (loc.aggregate and not loc.indirect and loc.float_bytes == 0)
+                if loc.first == floating then
+                    if p.fp + loc.chunks <= 8 then
+                        loc = registers(loc, p.gp, p.fp)
+                        p.fp = p.fp + loc.chunks
+                    else
+                        loc.on_stack = true
+                        p.fp = 8
+                    end if
+                elsif p.gp + loc.chunks <= 8 then
+                    loc = registers(loc, p.gp, p.fp)
+                    p.gp = p.gp + loc.chunks
+                else
+                    if abi == windows_arm and variadic and p.gp == 7 and boundary <= 8 then
+                        loc.split = true
+                        loc.reg1 = 8
+                        bytes = bytes - 8
+                    end if
+                    loc.on_stack = true
+                    p.gp = 8
+                end if
+            end if
+        end if
+        if loc.on_stack then
+            if round then
+                if boundary < 8 then
+                    boundary = 8
+                end if
+                bytes = try align(bytes, 8, maximum)
+            end if
+            loc.stack_at = try align(p.stack_bytes, boundary, maximum)
+            p.stack_bytes = try plus(loc.stack_at, bytes, maximum)
+        end if
+        places[i] = loc
+        inc i
+    end while
+    p.stack_bytes = try align(p.stack_bytes, 16, maximum)
+    if abi == win64 then
+        i = 1
+        while i <= p.count do
+            if places[i].indirect then
+                places[i].copy_at = p.stack_bytes
+                amount: u64 = try align(places[i].bytes, 16, maximum)
+                p.stack_bytes = try plus(p.stack_bytes, amount, maximum)
+            end if
+            inc i
+        end while
+    end if
+end assign
