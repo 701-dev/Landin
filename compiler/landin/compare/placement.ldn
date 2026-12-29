@@ -4,9 +4,9 @@ import compiler/landin/optimization
 import compiler/landin/placement
 import compiler/landin/syntax
 
-show_usage: (r: lowering.item, s: placement.workspace, info: placement.usage, hosted: bool) -> none =
+show_usage: (r: lowering.item, s: placement.workspace, info: placement.usage, policy: usize) -> none =
     number(40)
-    local_flag(hosted)
+    number(policy)
     local_flag(info.c_entry)
     local_flag(info.has_assembly)
     number(info.traffic)
@@ -92,10 +92,13 @@ show_placement: (w: checking.table, t: lowering.table, nodes: []mut optimization
             end if
             exact: optimization.workspace = (nodes: live.nodes, spans: live.spans, uses: mentions[0..<count])
             s: placement.workspace = (live: exact, loops: short.loops, slots: short.slots, values: short.values, sequence: short.sequence, calls: calls[0..<r.values + 1])
-            plain: placement.usage = try placement.measure(w, t, r, s, speed, false, false, false)
-            show_usage(r, s, plain, false)
-            hosted: placement.usage = try placement.measure(w, t, r, s, speed, true, true, true)
-            show_usage(r, s, hosted, true)
+            try short_rows(w, t, r, s, speed)
+            mut policy: usize = 0
+            while policy < 8 do
+                info: placement.usage = try placement.measure(w, t, r, s, speed, policy % 2 == 1, policy / 2 % 2 == 1, policy >= 4)
+                show_usage(r, s, info, policy)
+                inc policy
+            end while
         end if
         inc i
     end while
@@ -108,3 +111,20 @@ short_placement: (w: checking.table, t: lowering.table, r: lowering.item, s: pla
     _ = unexpected
     fail bad_input
 end short_placement
+
+--  Every routine here has at least one block and one value.
+short_rows: (w: checking.table, t: lowering.table, r: lowering.item, s: placement.workspace, speed: bool) -> none ! bad_input =
+    blocks: usize = r.blocks - 1
+    values: usize = r.values - 1
+    cut_blocks: placement.workspace = (live: s.live, loops: s.loops[0..<blocks], slots: s.slots, values: s.values, sequence: s.sequence, calls: s.calls)
+    try short_placement(w, t, r, cut_blocks, speed)
+    cut_values: placement.workspace = (live: s.live, loops: s.loops, slots: s.slots, values: s.values[0..<values], sequence: s.sequence, calls: s.calls)
+    try short_placement(w, t, r, cut_values, speed)
+    cut_sequence: placement.workspace = (live: s.live, loops: s.loops, slots: s.slots, values: s.values, sequence: s.sequence[0..<values], calls: s.calls)
+    try short_placement(w, t, r, cut_sequence, speed)
+    if r.slots <> 0 then
+        slots: usize = r.slots - 1
+        cut_slots: placement.workspace = (live: s.live, loops: s.loops, slots: s.slots[0..<slots], values: s.values, sequence: s.sequence, calls: s.calls)
+        try short_placement(w, t, r, cut_slots, speed)
+    end if
+end short_rows

@@ -3,6 +3,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 
+import aggregate_cases
 import inlining_cases
 import lowering_cases
 import motion_cases
@@ -17,6 +18,17 @@ public f: (x: u32, y: u32) -> (r: u32) =
     r = (x +% y) +% other(y)
 end f
 """
+    # Rotation places the inner use of n before its outer test. The
+    # only load of x sits five loops deep and must weigh exactly 8**4.
+    yield "deep", ("""public deep: (n: u32, x: u32) -> (r: u32) =
+    r = 0
+""" + "".join(f"    mut {i}: u32 = 0 while {i} < n do\n" for i in "abcde")
+                    + "    r = r +% n +% x\n"
+                    + "".join(f"    {i} = {i} +% 1 end while\n" for i in "edcba")
+                    + "end deep\n")
+    # Inlining introduces a binding which in-place parameter passing
+    # moves onto the incoming address. It can use a register at speed.
+    yield "forward", dict(aggregate_cases.probes())["forward"]
     motion = dict(motion_cases.probes())
     inline = dict(inlining_cases.extra())
     for name in ("nested", "layout-across-call", "home"):
@@ -52,22 +64,32 @@ def coverage(key, data):
         if next(cursor) != [39, item]:
             raise ValueError(f"{key}: missing routine {item}")
         counts["routines"] += 1
-        for hosted in (0, 1):
+        policies = []
+        for policy in range(8):
             tag, mode, c, assembly, traffic, slots, values, blocks, before = next(cursor)
-            if (tag, mode, values, before) != (40, hosted, len(code), 0):
+            if (tag, mode, values, before) != (40, policy, len(code), 0):
                 raise ValueError(f"{key}: bad placement header")
             cells = [next(cursor) for _ in range(slots)]
             uses = [next(cursor) for _ in code]
             order = [next(cursor) for _ in code]
             heads = [next(cursor) for _ in range(blocks)]
-            if not hosted:
-                plain = cells
+            policies.append(cells)
+            if policy != 7:
                 continue
             counts.update(slots=slots, values=values, blocks=blocks, assembly=assembly, c_entries=c)
-            for cell, old in zip(cells, plain):
-                counts["debug_spans"] += cell[9:] != old[9:] and cell[9:] == [0, values]
-                counts["freed"] += cell[1] > old[1]
+            for slot, cell in enumerate(cells, 1):
+                plain, debug, carriers, _, vectors = (p[slot - 1] for p in policies[:5])
+                counts["debug_spans"] += debug[9:] != plain[9:] and debug[9:] == [0, values]
+                if carriers[1] > plain[1]:
+                    if not any(r[0] == 12 and r[1] == item and r[6:8] == [2, slot]
+                               and not r[-4] for r in rows):
+                        raise ValueError(f"{key}: freed a slot without a carried alias")
+                    counts["carriers"] += 1
+                counts["vectors"] += vectors[1] > plain[1]
                 counts["weighted"] += cell[4] > cell[3]
+                counts["clamped"] += cell[2] == 2 and cell[4] == 4096 and "-deep-" in key
+                if cell[8] and cell[7] != uses[order[cell[5] - 1][1] - 1][1]:
+                    counts["reordered_slots"] += 1
             counts["heads"] += sum(h[1] for h in heads)
             counts["within"] += sum(h[2] for h in heads)
             for pos, (_, identity, calls) in enumerate(order, 1):
@@ -115,7 +137,8 @@ def compare(reference, programs, output, host, frame, run):
             total.update(counts)
             digest.update(expected)
     print("hosted placement", len(requests), dict(total), digest.hexdigest(), flush=True)
-    for required in ("aliases", "assembly", "c_entries", "debug_spans", "freed", "weighted",
+    for required in ("aliases", "assembly", "c_entries", "debug_spans", "carriers", "vectors",
+                     "weighted", "clamped", "reordered_slots",
                      "heads", "within", "receivers", "moved", "crossings", "next_store", "switches", "c_direct", "c_indirect"):
         if not total[required]:
             raise ValueError(f"missing placement coverage: {required}")

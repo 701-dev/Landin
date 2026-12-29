@@ -1458,16 +1458,18 @@ procedure Reference is
                      Number (J);
                      Put (ASCII.LF);
                      M.Find_Loop_Heads (U, Id, Heads, Within);
-                     for Hosted in Boolean loop
+                     for Policy in 0 .. 7 loop
                         declare
                            A : M.Usage (Count, Slots, Count + 1);
                            Calls : M.Counts renames A.Calls_Before.Data.all;
                         begin
                            M.Measure
-                             (U, Id, Speed, A, Debugger_Spans => Hosted,
-                              Free_Carriers => Hosted, Vectors => Hosted);
+                             (U, Id, Speed, A,
+                              Debugger_Spans => Policy mod 2 = 1,
+                              Free_Carriers => Policy / 2 mod 2 = 1,
+                              Vectors => Policy >= 4);
                            Number (40);
-                           Number (Boolean'Pos (Hosted));
+                           Number (Policy);
                            Number (Boolean'Pos (A.C_Entry));
                            Number (Boolean'Pos (A.Has_Assembly));
                            Number (A.Traffic);
