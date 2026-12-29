@@ -5732,7 +5732,7 @@ proofs before conditional selection. Production compilation still uses Ada.
 
 ### R37.3140 — Local simplification and value numbering
 
-Status: active
+Status: complete
 Depends on: R37.314
 
 Port the simplifier through its local rewrites and store decisions.
@@ -5744,6 +5744,14 @@ Exit evidence: compare the local decisions and their operands and origins
 against Ada across profiles and widths. Check joins, dead branches,
 overwritten stores, intervening effects, retained locals and trap sites.
 Verify the unit after compaction and exercise short storage.
+
+Done: The [local comparison](roadmap/inputs/backends.md#local-simplification-and-value-numbering)
+matched Ada on 986 verified units and 34 refusals. The pass pins
+call failure slots and records literal stores before propagation so
+one replacement cannot seed another. Inlined copies keep the value
+class of a folded module constant. The verifier follows forwarded
+function values and parent tables. R37.3141 takes the proof and
+demand inputs before compaction.
 
 ### R37.3141 — Check proofs and demand
 
