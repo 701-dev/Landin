@@ -23,6 +23,7 @@ def execute(rows, arguments, initial, bits):
             code[row[1]].append((count, row))
     mask = (1 << bits) - 1
     packed = 0
+    reads = writes = 0
     block = 1
     for _ in range(1000):
         for index_id, row in code[block]:
@@ -49,11 +50,22 @@ def execute(rows, arguments, initial, bits):
                 address = values[a[-1]]
                 if kind == 25:
                     size = {6: 1, 8: 4, 19: 8}[a[2]]
+                    # The copy reads its second slice. Search and
+                    # division read their first. No probe permits
+                    # rounding the base down to a register boundary.
+                    source = arguments[1] if a[2] == 8 else arguments[0]
+                    if address != source[0] + reads:
+                        raise ValueError(f"wrong vector load address {address}")
+                    reads += a[1] * size
                     value = [memory[address + i * size] for i in range(a[1])]
                 else:
                     value = memory[address]
             elif op == 15:
                 address, data = (values[n] for n in a[-2:])
+                if isinstance(data, list):
+                    if address != arguments[0][0] + writes:
+                        raise ValueError(f"wrong vector store address {address}")
+                    writes += len(data) * 4
                 for i, item in enumerate(data if isinstance(data, list) else [data]):
                     target = address + 4 * i
                     if target not in memory:

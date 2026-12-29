@@ -80,7 +80,7 @@ public step_edge: type = struct
 end step_edge
 
 --  Slots and graph nodes cover the largest routine. For the bounded
---  copy use 512 copies, 256 groups, 768 units, 4096 edges, and
+--  copy use 512 copies, 256 groups, 768 units, 8192 edges, and
 --  768 entries each for the order and ready heap.
 public step_work: type = struct
     slots: []mut step_slot

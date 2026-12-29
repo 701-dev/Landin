@@ -10,6 +10,34 @@ PROFILES = ("v1", "v2", "v3", "v4", "v3-crypto", "arm", "rv32", "none", "size", 
 
 
 def probes():
+    import slot_cases
+
+    arrays = dict(slot_cases.extra())
+    for name in ("indirect", "wide-lanes"):
+        yield "array-" + name, arrays[name]
+    yield "array-byte", """public f: (a: [16]u8, b: [16]u8) -> (r: u8) =
+    c: [16]u8 = a *% b
+    r = c[3]
+end f
+"""
+    for name, body in (("not", "s[i] = ~s[i]"), ("xor", "s[i] = s[i] ^ k"),
+                       ("fill", "s[i] = k"), ("negate", "s[i] = -s[i]"),
+                       ("lane-temp", "a := s[i] +% 9 s[i] = a +% a")):
+        kind = "f64" if name == "negate" else "u32"
+        yield name, f"""public f: (s: []mut {kind}, k: {kind}) -> none =
+    for i in 0..<lenof s do {body} end for
+end f
+"""
+    yield "search-ne", """public f: (s: []u32, k: u32) -> (i: usize) =
+    i = 0
+    while i < lenof s do return when s[i] <> k inc i end while
+end f
+"""
+    yield "twice", """public f: (s: []mut u32, k: u32) -> none =
+    for i in 0..<lenof s do s[i] = k end for
+    for j in 0..<lenof s do s[j] = s[j] +% 1 end for
+end f
+"""
     for kind in ("u8", "u16", "u32", "u64"):
         yield f"multiply-{kind}", f"""public f: (s: []mut {kind}, k: {kind}) -> none =
     for i in 0..<lenof s do s[i] = s[i] *% k end for
@@ -148,10 +176,18 @@ def coverage(name, profile, response):
         tags = Counter(row[0] for row in section)
         if not tags[4] or tags[4] != tags[20]:
             raise ValueError(f"{name}-{profile}: missing instructions or effects")
+    if name.startswith("array-"):
+        # Fixed arrays are lowered before either pass, at the default level.
+        expected = {"array-indirect": profile != "rv32",
+                    "array-byte": profile == "arm",
+                    "array-wide-lanes": profile not in ("arm", "rv32")}
+        if any(r[0] == 4 and r[2] == 70 for r in before) != expected[name]:
+            raise ValueError(f"{name}-{profile}: unexpected array lowering")
     enabled = profile not in ("rv32", "size", "none")
     width = 16 if profile in ("arm", "v1", "v2") else 32
     loop = enabled and name in ("copy", "axpy", "ahead", "stride", "multiply-u16", "search-u8",
-                                "reverse", "lookahead", "shift", "watched", "generic", "both")
+                                "reverse", "lookahead", "shift", "watched", "generic", "both",
+                                "not", "xor", "fill", "negate", "lane-temp", "search-ne", "twice")
     if name in ("multiply-u32", "search-u64", "branch"):
         loop = enabled and profile != "v1"
     if name == "multiply-u8":
@@ -175,7 +211,7 @@ def coverage(name, profile, response):
         shapes = [r[6:8] for r in loads + stores] + [r[5:7] for r in operations]
         if not shapes or any(n * sizes[k] != width for n, k in shapes):
             raise ValueError(f"{name}-{profile}: incorrect vector width")
-    trials = vector_execution.compare(name, profile, before, steps, width)
+    trials = vector_execution.compare(name, profile, before, steps, width) if loop or step else 0
     return Counter(loops=int(loop), steps=int(step), executions=trials)
 
 
@@ -264,5 +300,31 @@ def controls(reader, host, frame):
         if ns["main"]() or tested[-1:] != [operation]:
             raise ValueError(f"unreached witness test for {operation}")
         setattr(opt, operation, original)
-    print(reader.name, len(exhausted), "short arrays and two invalid loads rejected",
+    # Change the address slot's array length without changing the lanes
+    # of the load or its consumers. Both widths are valid on x86-64.
+    original = opt.loop_vectors
+
+    def wrong_array(w, t, dest, objective, level, work, seen, queue):
+        load = next(t.values[i] for i in range(t.used[3])
+                    if t.values[i].op == 14 and t.values[i].lanes)
+        address = t.values[t.operands[load.start] - 1]
+        slot = t.slots[address.payload - 1]
+        shape = w.rows[slot.shape]
+        if load.payload or not slot.address or shape.length != load.lanes:
+            raise ValueError("missing whole-array access")
+        w.rows[slot.shape] = shape._replace(length=8)
+        if ns["verifier"].check(w, t, seen, queue):
+            raise ValueError("accepted wrong array length")
+        w.rows[slot.shape] = shape
+        tested.append("array")
+        return original(w, t, dest, objective, level, work, seen, queue)
+
+    opt.loop_vectors = wrong_array
+    data = (65424).to_bytes(2, "big") + frame(host(cases["array-indirect"]))
+    stream = io.BytesIO(data)
+    ns.update(getchar=lambda: next(iter(stream.read(1)), -1), putchar=lambda n: n)
+    if ns["main"]() or tested[-1:] != ["array"]:
+        raise ValueError("unreached array test")
+    opt.loop_vectors = original
+    print(reader.name, len(exhausted), "short arrays and three invalid accesses rejected",
           flush=True)

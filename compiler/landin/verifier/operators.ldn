@@ -391,9 +391,18 @@ operation_indirect: (w: checking.table, t: lowering.table, r: lowering.item, v: 
         if v.lanes == 0 then
             return when lowering.sh_carrier(sh.kind) <> kind
         else
-            --  Loop and step copies still witness the first scalar
-            --  element. A whole-array copy has no witness slot.
+            --  Loop and step copies witness the first scalar element.
             return when sh.kind <> v.lane_type
+        end if
+    elsif v.lanes <> 0 and address.op == lowering.load then
+        --  Vector slots copy a whole array through a checked address.
+        return when address.payload == 0 or address.payload > u128(r.slots)
+        cell: lowering.slot = t.slots[r.slot_base + usize(address.payload) - 1]
+        if cell.address <> 0 then
+            return when not operation_shape(w, cell.shape)
+            sh: checking.row = w.rows[cell.shape]
+            return when sh.kind <> checking.fixed_array or sh.bits <> 0 or sh.length <> u64(v.lanes)
+            return when not operation_shape(w, sh.element) or w.rows[sh.element].kind <> v.lane_type
         end if
     end if
     ok = true
