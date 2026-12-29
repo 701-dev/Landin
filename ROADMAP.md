@@ -5943,7 +5943,7 @@ completes SR-3050's allocation request. Its other requests remain open.
 
 ### R37.323 — Hosted symbols, static data and relocations
 
-Status: active
+Status: complete
 Depends on: R37.322
 
 Port symbol allocation, section selection and static images for both
@@ -5953,6 +5953,13 @@ relocatable references and zero storage.
 Exit evidence: compare assembly, section contents, symbol tables and
 relocations with Ada for ELF, Mach-O and COFF. Vary hash order while
 holding declaration and instruction order fixed.
+
+Done: The [hosted writers](roadmap/inputs/backends.md#hosted-symbols-static-data-and-relocations)
+matched Ada's static assembly and objects on seven targets, including
+imports, evidence tables and nested relocations. The comparison caught
+lost text view addresses and lengths, declaration numbers in place of
+atom codes and incorrect COFF evidence flags. Forcing all spellings
+onto one hash chain left the symbols and assembly unchanged.
 
 ### R37.324 — Hosted x86-64 routine emission
 
