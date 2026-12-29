@@ -89,7 +89,8 @@ public in_place: (w: checking.table, t: lowering.table, objective: usize, s: agg
         inc i
     end while
     if forwarded then
-        try rewrite(t, s.keep[0..<t.used[3]], [], s.nodes, s.ids)
+        n: usize = t.used[3]
+        try rewrite(t, s.keep[0..<n], [], s.nodes, s.ids)
     end if
     if objective == 2 then
         try aggregate_origins(w, t, s)
