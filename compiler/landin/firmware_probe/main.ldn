@@ -41,6 +41,25 @@ field: (o: hosted.output, n: u64) -> none ! syntax.no_room =
     try hosted.append(o, " ")
 end field
 
+rom: () -> (status: i32) ! invalid =
+    boot: usize = try byte()
+    cpu: usize = try byte()
+    offset: u64 = try address()
+    n: usize = try word()
+    mut data: [256]u8 = zeroed
+    fail invalid when n > lenof data
+    mut i: usize = 0
+    while i < n do
+        data[i] = u8(try byte())
+        inc i
+    end while
+    fail invalid when getchar() >= 0
+    status = 4
+    if firmware.rom_section(boot, cpu, offset, data[0..<n]) then
+        status = 0
+    end if
+end rom
+
 run: () -> (ok: i32) ! syntax.no_room | invalid | firmware.unavailable =
     mut bytes: [524288]u8 = zeroed
     mut scratch: [262144]u8 = zeroed
@@ -56,6 +75,10 @@ run: () -> (ok: i32) ! syntax.no_room | invalid | firmware.unavailable =
     empty_item: firmware.item = (id: 0, kind: 0, placement: 0, section: "", keep: false, alignment: 0, push: false)
     mut items: [128]firmware.item = [of empty_item]
     cpu: usize = try byte()
+    if cpu == 255 then
+        ok = try rom()
+        return
+    end if
     boot: usize = try byte()
     stage: bool = try byte() == 1
     vfp: bool = try byte() == 1

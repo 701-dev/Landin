@@ -210,6 +210,15 @@ def substitute(directory, args):
         (directory / "linked.ld").write_bytes(path.read_bytes())
 
 
+def invoke(directory, gcc, args):
+    substitute(directory, args)
+    result = subprocess.call([gcc, *args])
+    if not result and "-c" not in args and (directory / "custom.ld").exists():
+        # Keep the linker's result even if the driver refuses publication.
+        shutil.copyfile(args[args.index("-o") + 1], directory / "before-contract")
+    return result
+
+
 def build(directory, refine, command, source, gcc, candidate, custom, refusal):
     (directory / "app").mkdir(parents=True)
     if "linker.library" in source:
@@ -218,11 +227,10 @@ def build(directory, refine, command, source, gcc, candidate, custom, refusal):
     (directory / "app/main.ldn").write_text(source)
     if candidate:
         proxy = directory / "tool-gcc"
-        proxy.write_text(f"#!{sys.executable}\nimport os, sys\n"
+        proxy.write_text(f"#!{sys.executable}\nimport sys\n"
                          f"sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})\n"
-                         f"from firmware_cases import substitute, Path\n"
-                         f"substitute(Path({str(directory)!r}), sys.argv[1:])\n"
-                         f"os.execv({gcc!r}, [{gcc!r}, *sys.argv[1:]])\n")
+                         f"from firmware_cases import invoke, Path\n"
+                         f"sys.exit(invoke(Path({str(directory)!r}), {gcc!r}, sys.argv[1:]))\n")
         proxy.chmod(0o700)
         gcc = str(proxy)
     args = [refine, "compile", "--root=.", "--library=" + str(ROOT), "--keep-asm", "--firmware-entry=start",
@@ -247,7 +255,23 @@ def gcc_tool(command, tool):
     return shutil.which(prefix + tool)
 
 
-def compare(output, refine, programs, key, path, ram, *, debug=False, extra="", refusal="", custom=None, level=None):
+def rom_check(programs, directory, image, p, readelf, bad):
+    sections = subprocess.check_output([readelf, "-SW", image], text=True)
+    name = ".boot2" if p["boot"] == 1 else ".embedded_block"
+    section, = [line.split("]")[1].split() for line in sections.splitlines() if f"] {name} " in line]
+    address, offset, length = (int(field, 16) for field in section[2:5])
+    origin, = [start for region, start, _, _ in p["regions"] if region == p["placed"]["vectors"]]
+    request = struct.pack(">BBBIH", 255, p["boot"], p["cpu"], address - origin, length)
+    request += image.read_bytes()[offset:offset + length]
+    (directory / "rom.in").write_bytes(request)
+    for command in programs:
+        result = subprocess.run(command, input=request, timeout=30)
+        if result.returncode != (4 if bad else 0):
+            raise ValueError(f"{directory} {command} ROM check exited {result.returncode}")
+
+
+def compare(output, refine, programs, key, path, ram, *, debug=False, extra="",
+            refusal="", custom=None, level=None, bad_rom=False):
     p = description(path)
     source, handlers, items = program(path, p, extra)
     data = request(p, ram, handlers, items, debug, extra == PREPARE, "linker.library" in extra)
@@ -256,7 +280,8 @@ def compare(output, refine, programs, key, path, ram, *, debug=False, extra="", 
     (landin / "input").write_bytes(data)
     if p["cpu"] < 6 and not debug:
         group = "prepared" if extra == PREPARE else "ordinary"
-        profile = (0, 0, 1, 2, 3 if p["vfp"] else 2, 4)[p["cpu"]]
+        profile = {"armv6-m": 0, "armv7-m": 1, "armv7e-m": 3 if p["vfp"] else 2,
+                   "armv8-m.main": 4}[level or LEVELS[p["cpu"]]]
         shutil.copyfile(output / "thumb" / f"{group}-{profile}.s", landin / "irq.s")
     run = subprocess.run(programs[0], input=data, capture_output=True, timeout=10)
     for command in programs[1:]:
@@ -293,6 +318,9 @@ def compare(output, refine, programs, key, path, ram, *, debug=False, extra="", 
     for artifact in ("assembled.s", "linked.ld"):
         if not (landin / artifact).exists():
             raise ValueError(f"{key} producer did not reach {artifact}")
+    if not ram and p["boot"] in (1, 2) and (custom is not None or not refusal):
+        image = landin / ("before-contract" if custom is not None else "core.elf")
+        rom_check(programs, landin, image, p, gcc_tool(args, "readelf"), bad_rom)
     if refusal:
         print(key, "refused", refusal, flush=True)
         return
@@ -394,11 +422,18 @@ def controls(output, refine, programs, profiles):
     bad = script("devices-rp2040").replace(
         b"{ KEEP(*(.boot2)) } > FLASH",
         b"{ _landin_firmware_boot2 = .; LONG(1) . = ORIGIN(FLASH) + 256; } > FLASH\n  /DISCARD/ : { *(.boot2) }")
-    check("bad-checksum", "devices-rp2040", custom=bad, refusal="checksum is not the CRC-32")
+    check("bad-checksum", "devices-rp2040", custom=bad, refusal="checksum is not the CRC-32", bad_rom=True)
     for name in ("devices-rp2350", "devices-rp2350_hazard3"):
         bad = script(name).replace(b".embedded_block : {", b".embedded_block ORIGIN(FLASH) + 4096 : {")
         bad = re.sub(rb"ASSERT\(ADDR\(\.embedded_block\)[^\n]+\n[^\n]+\n", b"", bad)
-        check(name + "-late-block", name, custom=bad, refusal="ends past the first 4 KiB")
+        check(name + "-late-block", name, custom=bad, refusal="ends past the first 4 KiB", bad_rom=True)
+        check(name + "-last-block", name, custom=bad.replace(b"FLASH) + 4096 :", b"FLASH) + 4076 :"))
+        other = b"0x10210142" if name.endswith("hazard3") else b"0x11010142"
+        changed = script(name).replace(
+            b"{ KEEP(*(.embedded_block)) } > FLASH",
+            b"{ _landin_firmware_image_block = .; LONG(0xffffded3) LONG(" + other +
+            b") LONG(0x1ff) LONG(0) LONG(0xab123579) } > FLASH\n  /DISCARD/ : { *(.embedded_block) }")
+        check(name + "-wrong-core", name, custom=changed, refusal="image type is", bad_rom=True)
 
 
 def main():

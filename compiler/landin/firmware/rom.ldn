@@ -1,0 +1,39 @@
+--  The RP2040 ROM consumes the high bit first and applies no final
+--  complement. Keep the low 32 bits after each polynomial step.
+public stage_checksum: (bytes: []u8) -> (crc: u64) =
+    crc = 0xffffffff
+    mut i: usize = 0
+    while i < lenof bytes do
+        crc = crc ^ (u64(bytes[i]) << 24)
+        mut j: usize = 0
+        while j < 8 do
+            high: bool = (crc & 0x80000000) <> 0
+            crc = (crc << 1) & 0xffffffff
+            if high then
+                crc = crc ^ 0x04c11db7
+            end if
+            inc j
+        end while
+        inc i
+    end while
+end stage_checksum
+
+little_word: (bytes: []u8, at_byte: usize) -> (n: u64) =
+    n = u64(bytes[at_byte]) | (u64(bytes[at_byte + 1]) << 8) | (u64(bytes[at_byte + 2]) << 16) | (u64(bytes[at_byte + 3]) << 24)
+end little_word
+
+--  Check the linked section at its offset from the boot region's origin.
+public rom_section: (boot: usize, cpu: usize, offset: u64, bytes: []u8) -> (ok: bool) =
+    ok = false
+    if boot == boot2 then
+        return when offset <> 0 or lenof bytes <> 256
+        ok = stage_checksum(bytes[0..<252]) == little_word(bytes, 252)
+    elsif boot == image_block then
+        return when offset > 4096 - 20 or lenof bytes <> 20
+        mut image_type: u64 = 0x10210142
+        if cpu >= hazard3 then
+            image_type = 0x11010142
+        end if
+        ok = little_word(bytes, 0) == 0xffffded3 and little_word(bytes, 4) == image_type and little_word(bytes, 8) == 0x1ff and little_word(bytes, 12) == 0 and little_word(bytes, 16) == 0xab123579
+    end if
+end rom_section
