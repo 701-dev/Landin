@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.3140 — Local simplification and value numbering (planned).**
+**Current roadmap work: R37.3140 — Local simplification and value numbering.**
 
 ## Questions, bugs and ideas
 

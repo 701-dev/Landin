@@ -5732,7 +5732,7 @@ proofs before conditional selection. Production compilation still uses Ada.
 
 ### R37.3140 — Local simplification and value numbering
 
-Status: planned
+Status: active
 Depends on: R37.314
 
 Port the simplifier through its local rewrites and store decisions.
