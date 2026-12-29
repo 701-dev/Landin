@@ -1,0 +1,52 @@
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+public record_pair: (o: hosted.output) -> none ! syntax.no_room =
+    try hosted.append(o, "\t.cfi_def_cfa_offset 16\n\t.cfi_offset w29, -16\n\t.cfi_offset w30, -8\n")
+end record_pair
+
+--  Both hosted frames start 16 bytes below the caller's stack pointer.
+public saved: (o: hosted.output, reg: []u8, offset: usize, restoring: bool) -> none ! syntax.no_room =
+    if restoring then
+        try hosted.append(o, "\t.cfi_restore ")
+        try hosted.append(o, reg)
+    else
+        try hosted.append(o, "\t.cfi_offset ")
+        try hosted.append(o, reg)
+        try hosted.append(o, ", -")
+        try hosted.decimal(o, u128(offset + 16))
+    end if
+    try hosted.append(o, "\n")
+end saved
+
+public stub_end: (h: hosted.context, name: []u8) -> none ! syntax.no_room =
+    try hosted.append(h.o, hosted.word(h, h.prefix))
+    try hosted.append(h.o, "cv_end_")
+    mut i: usize = 0
+    while i < lenof name do
+        if name[i] == 46 then
+            try hosted.append(h.o, "_")
+        else
+            try hosted.append(h.o, name[i..<i + 1])
+        end if
+        inc i
+    end while
+    try hosted.append(h.o, ":\n")
+end stub_end
+
+public x86_save: (o: hosted.output, reg: usize, offset: usize, restoring: bool) -> none ! syntax.no_room =
+    numbers: [5][]u8 = ["3", "12", "13", "14", "15"]
+    try saved(o, numbers[reg - 1], offset, restoring)
+end x86_save
+
+public arm_save: (h: hosted.context, reg: usize, offset: usize, restoring: bool) -> none ! syntax.no_room =
+    scratch: hosted.output = h.names.scratch
+    first: usize = scratch.used[0]
+    if reg < 65 then
+        try hosted.append(scratch, "w")
+    end if
+    try hosted.decimal(scratch, u128(reg - 1))
+    last: usize = scratch.used[0]
+    try saved(h.o, scratch.bytes[first..<last], offset, restoring)
+    scratch.used[0] = first
+end arm_save

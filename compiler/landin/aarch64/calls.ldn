@@ -1,5 +1,6 @@
 import compiler/landin/abi
 import compiler/landin/checking
+import compiler/landin/debug
 import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
@@ -182,6 +183,9 @@ preserve: (c: context, restoring: bool) -> none ! syntax.no_room =
             end if
             try frame_address(c, c.plan.frame_work.saves[i], "x15")
             try memory(c, not restoring, 8, name, "x15")
+            if debug.enabled(c.d) then
+                try debug.arm_save(c.h, reg, c.plan.frame_work.saves[i], restoring)
+            end if
             inc i
         end if
         inc reg
@@ -297,6 +301,9 @@ enter: (c: context) -> none ! syntax.no_room =
 end enter
 
 epilogue: (c: context) -> none ! syntax.no_room =
+    if debug.enabled(c.d) then
+        try ins(c, ".cfi_remember_state")
+    end if
     try preserve(c, true)
     if clears_frame(c) then
         try ins(c, "mov x9, sp")
@@ -332,7 +339,15 @@ epilogue: (c: context) -> none ! syntax.no_room =
         try ins(c, ".seh_save_fplr_x 16")
         try ins(c, ".seh_endepilogue")
     end if
+    if debug.enabled(c.d) then
+        try ins(c, ".cfi_def_cfa sp, 0")
+        try ins(c, ".cfi_restore w29")
+        try ins(c, ".cfi_restore w30")
+    end if
     try ins(c, "ret")
+    if debug.enabled(c.d) then
+        try ins(c, ".cfi_restore_state")
+    end if
 end epilogue
 
 leave: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
@@ -355,6 +370,7 @@ leave: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
         end if
         try ins(c, "mov w8, #0")
     end if
+    try debug.mark(c.d, c.h.o, "epilogue", c.item, id)
     if shared then
         try unary(c, "b", try cat(c, try label(c, 1), "_exit"))
     else

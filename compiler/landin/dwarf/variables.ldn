@@ -1,0 +1,144 @@
+import compiler/landin/checking
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+variable: type = struct
+    item: usize
+    slot: usize
+    binding: usize
+    parameter: bool
+end variable
+
+location_name: (c: debug.context, o: hosted.output, v: variable) -> none ! syntax.no_room =
+    if v.binding == 0 then
+        try debug.label(o, c.h, "loc", v.item, v.slot)
+    else
+        try debug.label(o, c.h, "alias_loc", v.item, v.binding)
+    end if
+end location_name
+
+location_attribute: (d: state, v: variable) -> none ! syntax.no_room =
+    fail syntax.no_room when d.counts[1] >= lenof d.locations
+    d.locations[d.counts[1]] = v
+    inc d.counts[1]
+    try hosted.append(d.c.h.o, "\t.long ")
+    try location_name(d.c, d.c.h.o, v)
+    try section_offset(d.c, "loc")
+end location_attribute
+
+parameter: (t: lowering.table, item: usize, slot: usize) -> (yes: bool) =
+    r: lowering.item = t.items[item - 1]
+    first: usize = t.slots[r.slot_base + slot - 1].piece
+    yes = lowering.is_parameter(t, r, slot) or (first <> 0 and lowering.is_parameter(t, r, first))
+end parameter
+
+slot_entry: (d: state, g: region, index: usize, abstract: bool) -> none ! syntax.no_room =
+    o: hosted.output = d.c.h.o
+    s: lowering.slot = d.c.h.t.slots[d.c.h.t.items[g.item - 1].slot_base + index - 1]
+    formal: bool = parameter(d.c.h.t, g.item, index)
+    if g.site <> 0 then
+        callee: usize = origin(d.c, g.item, g.site)
+        if parameter(d.c.h.t, callee, s.original) then
+            try u(o, 20)
+        else
+            try u(o, 21)
+        end if
+        try abstract_name(d.c, callee, "slot", s.original, false)
+    else
+        if abstract then
+            try abstract_name(d.c, g.item, "slot", index, true)
+            if formal then
+                try u(o, 16)
+            else
+                try u(o, 17)
+            end if
+        elsif formal then
+            try u(o, 3)
+        else
+            try u(o, 10)
+        end if
+        try string(o, declared(d.c, s.declaration))
+        try type_ref(d.c, try describe(d, g.item, s.shape, s.kind, index, 0))
+        try coordinates(d.c, s.source, s.first)
+    end if
+    if not abstract then
+        v: variable = (item: g.item, slot: index, binding: 0, parameter: formal)
+        try location_attribute(d, v)
+    end if
+end slot_entry
+
+alias_entry: (d: state, g: region, index: usize, abstract: bool) -> none ! syntax.no_room =
+    o: hosted.output = d.c.h.o
+    a: lowering.source_binding = d.c.h.t.bindings[d.c.h.t.items[g.item - 1].alias_base + index - 1]
+    if g.site <> 0 then
+        callee: usize = origin(d.c, g.item, g.site)
+        if a.parameter <> 0 then
+            try u(o, 20)
+            try abstract_name(d.c, callee, "slot", a.parameter, false)
+        else
+            try u(o, 21)
+            try abstract_name(d.c, callee, "alias", a.original, false)
+        end if
+    else
+        if abstract then
+            try abstract_name(d.c, g.item, "alias", index, true)
+            try u(o, 17)
+        else
+            try u(o, 10)
+        end if
+        try string(o, declared(d.c, a.declaration))
+        p: part = try alias_part(d.c, g.item, a)
+        try type_ref(d.c, try describe(d, g.item, p.shape, p.kind, 0, 0))
+        try coordinates(d.c, a.source, a.first)
+    end if
+    if not abstract then
+        mut slot: usize = 0
+        if a.mode <> 0 then
+            slot = a.root
+        end if
+        v: variable = (item: g.item, slot: slot, binding: index, parameter: false)
+        try location_attribute(d, v)
+    end if
+end alias_entry
+
+thread_local: (c: debug.context, item: usize) -> (yes: bool) =
+    decl: usize = c.h.t.items[item - 1].declaration
+    yes = decl <> 0 and c.h.w.store.items[checking.declared(c.h.w, decl) - 1].thread <> 0
+end thread_local
+
+datum_expression: (c: debug.context, o: hosted.output, item: usize) -> none ! syntax.no_room =
+    if not thread_local(c, item) then
+        try hosted.append(o, "\t.byte 0x03\n\t.quad ")
+        try put(o, hosted.name(c.h, item))
+    elsif c.h.mach then
+        try hosted.append(o, "\t.byte 0x0e\n\t.quad ")
+        try put(o, hosted.name(c.h, item))
+        try put(o, "\t.byte 0x9b")
+    elsif not c.h.arm then
+        try hosted.append(o, "\t.byte 0x0e\n\t.long ")
+        try hosted.append(o, hosted.name(c.h, item))
+        try put(o, "@dtpoff, 0\n\t.byte 0x9b")
+    end if
+end datum_expression
+
+datum: (d: state, item: usize) -> none ! syntax.no_room =
+    o: hosted.output = d.c.h.o
+    r: lowering.item = d.c.h.t.items[item - 1]
+    fail syntax.no_room when not lowering.origin_view(d.c.h.w, d.c.h.t, r, 0)
+    typ: usize = try describe(d, item, r.shape, r.kind, 0, 0)
+    tls: bool = thread_local(d.c, item)
+    --  Arm64 ELF assemblers have no DTP-relative word.
+    return when tls and d.c.h.arm and not d.c.h.mach
+    try u(o, 14)
+    try string(o, declared(d.c, r.declaration))
+    try type_ref(d.c, typ)
+    try coordinates(d.c, r.source, r.first)
+    if tls then
+        try u(o, 10)
+    else
+        try u(o, 9)
+    end if
+    try datum_expression(d.c, o, item)
+end datum

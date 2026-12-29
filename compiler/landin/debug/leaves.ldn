@@ -1,0 +1,165 @@
+--  Logical leaves are independent of frame layout. Arrays repeat their
+--  element run, and variants have a tag followed by disjoint case runs.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Lowering creates a fresh run of fields for a record element.
+--  The nominal record keeps its identity, but the array descriptor
+--  also identifies that run, including through nested arrays.
+public owns_run: (w: checking.table, shape: usize) -> (yes: bool) =
+    yes = false
+    return when shape == 0 or w.rows[shape].kind <> checking.fixed_array
+    mut element: usize = w.rows[shape].element
+    while w.rows[element].kind == checking.fixed_array do
+        element = w.rows[element].element
+    end while
+    yes = w.rows[element].kind == checking.nominal and checking.target_result_count(w, w.rows[element]) <> 0
+end owns_run
+
+selection: type = struct
+    known: bool
+    shape: usize
+    first: u64
+    limit: u64
+end selection
+
+leaf_limit: u64 = 18446744073709551615
+
+leaf_add: (left: u64, right: u64) -> (total: u64) ! syntax.no_room =
+    fail syntax.no_room when right > leaf_limit - left
+    total = left + right
+end leaf_add
+
+record_row: (w: checking.table, shape: usize) -> (row: checking.row) =
+    row = w.rows[shape]
+    if shape <= lenof w.store.items and w.store.items[shape - 1].kind == syntax.k_return_list then
+        row.kind = checking.nominal
+        row.element = shape
+    end if
+end record_row
+
+--  A zero case selects an ordinary record. Generic payloads have
+--  their own concrete field table, just as generic records do.
+field_shape: (w: checking.table, shape: usize, which: usize, field: usize) -> (child: usize) =
+    if which == 0 then
+        key: usize = checking.target_result_part(w, record_row(w, shape), field)
+        child = checking.field_type(w, shape, key)
+    else
+        key: usize = checking.child(w, checking.variant_case_node(w, shape, which), field)
+        payload: usize = checking.variant_payload(w, shape, which)
+        child = w.rows[key].identity
+        if payload <> 0 then
+            child = checking.field_type(w, payload, key)
+        end if
+    end if
+end field_shape
+
+field_leaves: (w: checking.table, shape: usize, which: usize, count: usize) -> (total: u64) ! syntax.no_room =
+    total = 0
+    mut i: usize = 0
+    while i < count do
+        inc i
+        total = try leaf_add(total, try leaves(w, field_shape(w, shape, which, i)))
+    end while
+end field_leaves
+
+case_leaves: (w: checking.table, shape: usize, which: usize) -> (total: u64) ! syntax.no_room =
+    key: usize = checking.variant_case_node(w, shape, which)
+    total = try field_leaves(w, shape, which, w.store.items[key - 1].slots)
+end case_leaves
+
+leaves: (w: checking.table, shape: usize) -> (total: u64) ! syntax.no_room =
+    total = 1
+    return when shape == 0
+    row: checking.row = record_row(w, shape)
+    if row.kind == checking.fixed_array then
+        width: u64 = try leaves(w, row.element)
+        fail syntax.no_room when width <> 0 and row.length > leaf_limit / width
+        total = row.length * width
+    elsif lowering.sh_carrier(row.kind) == checking.fixed_array then
+        --  Wide integers, slices and erased values have two scalar parts.
+        total = 2
+    elsif row.kind == checking.nominal then
+        total = try field_leaves(w, shape, 0, checking.target_result_count(w, row))
+    elsif row.kind == checking.variant_kind then
+        mut i: usize = 0
+        while i < row.members do
+            inc i
+            total = try leaf_add(total, try case_leaves(w, shape, i))
+        end while
+    end if
+end leaves
+
+root_selection: (w: checking.table, t: lowering.table, r: lowering.item, slot: usize) -> (p: selection) ! syntax.no_room =
+    s: lowering.slot = t.slots[r.slot_base + slot - 1]
+    p = (known: true, shape: 0, first: 0, limit: 1)
+    return when s.address <> 0 or (s.kind <> checking.nominal and s.kind <> checking.fixed_array)
+    mut job: usize = r.job
+    if s.inlined <> 0 then
+        job = t.items[t.sites[r.site_base + s.inlined - 1].callee - 1].job
+    end if
+    p.shape = lowering.inst_view_key(w, t, job, s.shape)
+    p.limit = try leaves(w, p.shape)
+end root_selection
+
+case_start: (w: checking.table, p: selection, which: usize) -> (first: u64) ! syntax.no_room =
+    first = p.first + 1
+    mut i: usize = 1
+    while i < which do
+        first = first + try case_leaves(w, p.shape, i)
+        inc i
+    end while
+end case_start
+
+element_at: (w: checking.table, parent: selection, index: u128) -> (p: selection) ! syntax.no_room =
+    p = zeroed
+    return when not parent.known or parent.shape == 0
+    row: checking.row = w.rows[parent.shape]
+    return when lowering.sh_carrier(row.kind) <> checking.fixed_array
+    if row.kind == checking.fixed_array then
+        return when index >= u128(row.length)
+        p.shape = row.element
+    else
+        return when index >= 2
+    end if
+    width: u64 = try leaves(w, p.shape)
+    p.first = parent.first + u64(index) * width
+    p.limit = p.first + width
+    p.known = true
+end element_at
+
+select_field: (w: checking.table, parent: selection, field: usize, which: usize) -> (p: selection) ! syntax.no_room =
+    p = parent
+    return when not p.known or field == 0
+    p.known = false
+    return when parent.shape == 0
+    row: checking.row = record_row(w, parent.shape)
+    if lowering.sh_carrier(row.kind) == checking.fixed_array then
+        p = try element_at(w, parent, u128(field - 1))
+        return
+    elsif row.kind == checking.variant_kind and which > 0 then
+        p.first = try case_start(w, parent, which)
+    elsif row.kind <> checking.nominal then
+        return
+    end if
+    p.first = p.first + try field_leaves(w, parent.shape, which, field - 1)
+    p.shape = field_shape(w, parent.shape, which, field)
+    p.limit = p.first + try leaves(w, p.shape)
+    p.known = true
+end select_field
+
+--  Persistent paths link toward the root. Visit the base first.
+follow_path: (w: checking.table, paths: []lowering.sh_step, parent: selection, tail: usize) -> (p: selection) ! syntax.no_room =
+    p = parent
+    mut done: usize = 0
+    while done <> tail and p.known do
+        mut next_step: usize = tail
+        while paths[next_step - 1].previous <> done do
+            next_step = paths[next_step - 1].previous
+        end while
+        step: lowering.sh_step = paths[next_step - 1]
+        p = try select_field(w, p, step.field, step.variant)
+        done = next_step
+    end while
+end follow_path

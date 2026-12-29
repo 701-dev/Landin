@@ -1,0 +1,86 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/resolution
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/locations
+
+public context: type = struct
+    h: hosted.context
+    homes: []mut frames.location  -- at r.slot_base + slot - 1
+    layouts: []mut frames.frame  -- at item - 1
+    trapped: []mut bool  -- at r.value_base + value - 1
+    scopes: []resolution.scope -- at scope - 1
+    stack: bool
+end context
+
+public enabled: (c: context) -> (yes: bool) =
+    yes = lenof c.layouts <> 0
+end enabled
+
+position: (c: context, source: usize, first: usize) -> (p: locations.location) =
+    p = zeroed
+    return when source == 0
+    w: checking.table = c.h.w
+    file: sources.record = w.slots[source - 1]
+    bytes: []u8 = w.bytes[file.text_at..<file.text_end]
+    starts: []usize = w.lines[file.lines_at..<file.lines_end]
+    p = locations.locate(bytes, starts, first) else zeroed
+end position
+
+public line: (c: context, source: usize, first: usize) -> (n: usize) =
+    p: locations.location = position(c, source, first)
+    n = p.line
+end line
+
+public column: (c: context, source: usize, first: usize) -> (n: usize) =
+    p: locations.location = position(c, source, first)
+    n = p.column
+end column
+
+public path: (c: context, source: usize) -> (s: []u8 from c) =
+    s = hosted.word(c.h, c.h.w.owners[source - 1].path)
+end path
+
+--  Assembler string syntax uses three octal digits, even for a byte
+--  followed immediately by another digit.
+public quoted: (o: hosted.output, s: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\"")
+    mut i: usize = 0
+    while i < lenof s do
+        b: u8 = s[i]
+        if b == 34 or b == 92 then
+            try hosted.append(o, "\\")
+        end if
+        if b >= 32 and b <= 126 then
+            try hosted.append(o, s[i..<i + 1])
+        else
+            escaped: [4]u8 = [92, 48 + b / 64, 48 + (b / 8) % 8, 48 + b % 8]
+            try hosted.append(o, escaped[0..<4])
+        end if
+        inc i
+    end while
+    try hosted.append(o, "\"")
+end quoted
+
+public label: (o: hosted.output, h: hosted.context, kind: []u8, item: usize, index: usize) -> none ! syntax.no_room =
+    try hosted.append(o, hosted.word(h, h.prefix))
+    try hosted.append(o, "debug_")
+    try hosted.append(o, kind)
+    try hosted.append(o, "_")
+    try hosted.decimal(o, u128(item))
+    try hosted.append(o, "_")
+    try hosted.decimal(o, u128(index))
+end label
+
+public identity: (h: hosted.context, item: usize, copy: usize) -> (id: usize) =
+    id = item
+    if copy <> 0 then
+        id = h.t.used[0] + h.t.items[item - 1].site_base + copy
+    end if
+end identity
+
+public disabled: (h: hosted.context) -> (c: context from h) =
+    c = (h: h, homes: [], layouts: [], trapped: [], scopes: [], stack: false)
+end disabled

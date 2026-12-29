@@ -1,0 +1,236 @@
+import compiler/landin/checking
+import compiler/landin/debug
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  A pointer or slice keeps the descriptor it reaches. Other composites
+--  keep their own descriptor. The item restores the type bindings of an
+--  instantiation when the queued DIE is finally emitted.
+description: type = struct
+    item: usize
+    shape: usize
+    kind: usize
+    node: usize
+    slot: usize
+end description
+
+type_name: (c: debug.context, index: usize) -> none ! syntax.no_room =
+    try local(c, "type_")
+    try hosted.decimal(c.h.o, u128(index))
+end type_name
+
+type_ref: (c: debug.context, index: usize) -> none ! syntax.no_room =
+    try hosted.append(c.h.o, "\t.long ")
+    try type_name(c, index)
+    try reference_end(c)
+end type_ref
+
+--  A descriptor inside a template has a different saved row per job.
+--  Nominal identity stops the walk even for mutually recursive types.
+same_shape: (c: debug.context, a: usize, left: usize, b: usize, right: usize) -> (yes: bool) =
+    x: usize = lowering.inst_view_key(c.h.w, c.h.t, c.h.t.items[a - 1].job, left)
+    y: usize = lowering.inst_view_key(c.h.w, c.h.t, c.h.t.items[b - 1].job, right)
+    yes = x == y
+    return when yes or x == 0 or y == 0
+    kind: usize = c.h.w.rows[x].kind
+    return when kind <> c.h.w.rows[y].kind
+    if kind == checking.fixed_array then
+        return when c.h.w.rows[x].length <> c.h.w.rows[y].length
+        yes = same_shape(c, a, c.h.w.rows[x].element, b, c.h.w.rows[y].element)
+    elsif kind == checking.slice or kind == checking.pointer then
+        yes = same_shape(c, a, c.h.w.rows[x].element, b, c.h.w.rows[y].element)
+    elsif kind <= 20 or kind == checking.erased_type then
+        yes = true
+    elsif kind == checking.atoms then
+        --  Equal member sets can come from different declarations.
+        --  Only a copy of the same checked set reuses its descriptor.
+        yes = checking.atom_origin(c.h.w, x) == checking.atom_origin(c.h.w, y)
+    elsif kind == checking.callable then
+        if x == left and y == right then
+            yes = checking.agrees(c.h.w, x, y)
+        end if
+    end if
+end same_shape
+
+intern: (d: state, desc: description) -> (index: usize) ! syntax.no_room =
+    index = 1
+    while index <= d.counts[0] do
+        old: description = d.types[index - 1]
+        if old.kind == desc.kind and old.node == desc.node and old.slot == desc.slot then
+            if desc.slot <> 0 then
+                return when desc.item == old.item
+            elsif desc.shape == 0 or same_shape(d.c, desc.item, desc.shape, old.item, old.shape) then
+                return
+            end if
+        end if
+        inc index
+    end while
+    fail syntax.no_room when index > lenof d.types
+    d.types[index - 1] = desc
+    d.counts[0] = index
+end intern
+
+scalar: (d: state, item: usize, kind: usize) -> (index: usize) ! syntax.no_room =
+    desc: description = (item: item, shape: 0, kind: kind, node: 0, slot: 0)
+    index = try intern(d, desc)
+end scalar
+
+pointer_type: (d: state, item: usize, element: usize) -> (index: usize) ! syntax.no_room =
+    desc: description = (item: item, shape: element, kind: checking.pointer, node: 0, slot: 0)
+    index = try intern(d, desc)
+end pointer_type
+
+describe: (d: state, item: usize, id: usize, kind: usize, slot: usize, node: usize) -> (index: usize) ! syntax.no_room =
+    mut desc: description = (item: item, shape: id, kind: kind, node: 0, slot: 0)
+    if id <> 0 then
+        row: checking.row = record_row(d.c.h.w, id)
+        desc.kind = row.kind
+        if row.kind == checking.pointer or row.kind == checking.slice then
+            desc.shape = row.element
+            if row.kind == checking.slice then
+                desc.node = node
+            end if
+        elsif row.kind == checking.nominal then
+            if anonymous(d.c.h.w, row.element) then
+                desc.slot = slot
+            end if
+        elsif row.kind == checking.fixed_array or row.kind == checking.variant_kind then
+            desc.node = node
+            if debug.owns_run(d.c.h.w, id) then
+                desc.slot = slot
+            end if
+        elsif row.kind == 10 or row.kind == 15 or row.kind == checking.erased_type then
+            --  Both wide integers are two u64 limbs. An erased value
+            --  consists of the data and evidence addresses.
+            if row.kind == 15 then
+                desc.kind = 10
+            end if
+            desc.shape = 0
+            desc.node = node
+        elsif row.kind == checking.callable and node == 0 and kind == 16 then
+            desc.kind = 16
+            desc.shape = 0
+        elsif row.kind <= 20 then
+            desc.shape = 0
+        end if
+    end if
+    fail syntax.no_room when desc.kind < 6 or desc.kind > checking.variant_kind
+    index = try intern(d, desc)
+end describe
+
+spelling: (kind: usize) -> (s: []u8) =
+    names: [15][]u8 = ["u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64", "i128", "usize", "isize", "f32", "f64", "bool"]
+    s = names[kind - 6]
+end spelling
+
+base_type: (o: hosted.output, kind: usize) -> none ! syntax.no_room =
+    try u(o, 4)
+    try string(o, spelling(kind))
+    try u(o, frames.size(kind))
+    if kind == 20 then
+        try u(o, 2)
+    elsif kind == 18 or kind == 19 then
+        try u(o, 4)
+    elsif (kind >= 11 and kind <= 14) or kind == 17 then
+        try u(o, 5)
+    else
+        try u(o, 7)
+    end if
+end base_type
+
+atom_type: (d: state, desc: description) -> none ! syntax.no_room =
+    o: hosted.output = d.c.h.o
+    --  A type reached only through a pointer can lack program ranks.
+    --  Expose the carrier in that case, never invented enumerator codes.
+    mut i: usize = 1
+    while i <= d.c.h.w.rows[desc.shape].members do
+        decl: usize = checking.atom_at(d.c.h.w, desc.shape, i)
+        if d.c.h.names.holders[decl - 1] == 0 then
+            try base_type(o, 8)
+            return
+        end if
+        inc i
+    end while
+    try u(o, 23)
+    try u(o, 4)
+    try type_ref(d.c, try scalar(d, desc.item, 8))
+    i = 1
+    while i <= d.c.h.w.rows[desc.shape].members do
+        decl: usize = checking.atom_at(d.c.h.w, desc.shape, i)
+        try u(o, 24)
+        try string(o, declared(d.c, decl))
+        try u(o, d.c.h.names.holders[decl - 1])
+        inc i
+    end while
+    try u(o, 0)
+end atom_type
+
+array_type: (d: state, desc: description) -> none ! syntax.no_room =
+    o: hosted.output = d.c.h.o
+    try u(o, 8)
+    mut length: u64 = 2
+    if desc.kind == checking.fixed_array then
+        element: usize = d.c.h.w.rows[desc.shape].element
+        try type_ref(d.c, try describe(d, desc.item, element, 0, 0, 0))
+        length = d.c.h.w.rows[desc.shape].length
+    elsif desc.kind == checking.erased_type then
+        try type_ref(d.c, try scalar(d, desc.item, 16))
+    else
+        try type_ref(d.c, try scalar(d, desc.item, 9))
+    end if
+    try u(o, 9)
+    try extent(o, length)
+    try u(o, 0)
+end array_type
+
+slice_type: (d: state, desc: description) -> none ! syntax.no_room =
+    o: hosted.output = d.c.h.o
+    r: checking.row = d.c.h.w.rows[desc.shape]
+    try u(o, 6)
+    if r.kind >= 6 and r.kind <= 20 and r.kind <> 10 and r.kind <> 15 then
+        try hosted.append(o, "\t.asciz \"[]")
+        try hosted.append(o, spelling(r.kind))
+        try put(o, "\"")
+    elsif r.kind == checking.nominal and r.owner <> 0 and not anonymous(d.c.h.w, r.element) then
+        scratch: hosted.output = d.c.h.names.scratch
+        scratch.used[0] = 0
+        try hosted.append(scratch, "[]")
+        try hosted.append(scratch, declared(d.c, r.owner))
+        n: usize = scratch.used[0]
+        try string(o, scratch.bytes[0..<n])
+    else
+        try string(o, "slice")
+    end if
+    try extent(o, 16)
+    try member(d.c, "ptr", try pointer_type(d, desc.item, desc.shape), 0)
+    try member(d.c, "len", try scalar(d, desc.item, 16), 8)
+    try u(o, 0)
+end slice_type
+
+emit_type: (d: state, index: usize) -> none ! syntax.no_room =
+    desc: description = d.types[index - 1]
+    fail syntax.no_room when not lowering.origin_view(d.c.h.w, d.c.h.t, d.c.h.t.items[desc.item - 1], 0)
+    try type_name(d.c, index)
+    try put(d.c.h.o, ":")
+    if desc.kind == checking.pointer then
+        try u(d.c.h.o, 5)
+        try u(d.c.h.o, 8)
+        try type_ref(d.c, try describe(d, desc.item, desc.shape, 0, 0, 0))
+    elsif desc.kind == checking.slice then
+        try slice_type(d, desc)
+    elsif desc.kind == checking.atoms then
+        try atom_type(d, desc)
+    elsif desc.kind == checking.fixed_array or desc.kind == 10 or desc.kind == checking.erased_type then
+        try array_type(d, desc)
+    elsif desc.kind == checking.nominal then
+        try aggregate_type(d, desc)
+    elsif desc.kind == checking.variant_kind then
+        try variant_type(d, desc, index)
+    elsif desc.kind == checking.callable then
+        try base_type(d.c.h.o, 16)
+    else
+        try base_type(d.c.h.o, desc.kind)
+    end if
+end emit_type

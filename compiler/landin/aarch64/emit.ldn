@@ -1,10 +1,11 @@
 import compiler/landin/abi
+import compiler/landin/arm64
+import compiler/landin/debug
 import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/syntax
-import compiler/landin/arm64
 
 instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
     v: lowering.instruction = inst(c, id)
@@ -72,14 +73,15 @@ end instruction
 
 --  Entry and exit both use the same laid-out frame. The reference
 --  profile gives every scalar definition a distinct home.
-public emit: (h: hosted.context, plan: frames.context, frame: frames.frame, regs: []arm64.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool, serial: []mut usize) -> none ! syntax.no_room =
+public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs: []arm64.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool, serial: []mut usize) -> none ! syntax.no_room =
+    h: hosted.context = d.h
     name: []u8 = hosted.name(h, item)
     --  Linux startup runs before the thread pointer is installed.
     early: bool = modules.same(hosted.word(h, h.w.target.system), "linux") and lenof name >= 13 and modules.same(name[0..<13], "_landin_start")
     mut state: [4]usize = zeroed
     mut marks: [65536]mark = zeroed
     mut heads: [4096]usize = zeroed
-    c: context = (h: h, plan: plan, frame: frame, regs: regs, args: args, item: item, level: level, checks: prepares_stack and not early, serial: serial, state: state[0..<4], marks: marks[0..<65536], heads: heads[0..<4096])
+    c: context = (d: d, h: h, plan: plan, frame: frame, regs: regs, args: args, item: item, level: level, checks: prepares_stack and not early, serial: serial, state: state[0..<4], marks: marks[0..<65536], heads: heads[0..<4096])
     h.names.scratch.used[0] = 0
     if h.coff then
         try ins(c, try join(c, ".section .text$landin_routine_", try num(c, item), ",\"xr\""))
@@ -94,6 +96,7 @@ public emit: (h: hosted.context, plan: frames.context, frame: frames.frame, regs
         try binary(c, ".type", name, "@function")
     end if
     try raw(c, try cat(c, name, ":"))
+    try debug.start(d, item)
     if h.coff then
         try unary(c, ".seh_proc", name)
     end if
@@ -101,10 +104,28 @@ public emit: (h: hosted.context, plan: frames.context, frame: frames.frame, regs
     if h.coff then
         try ins(c, ".seh_save_fplr_x 16")
     end if
+    if debug.enabled(d) then
+        try debug.record_pair(h.o)
+    end if
     try ins(c, "mov x29, sp")
     if h.coff then
         try ins(c, ".seh_set_fp")
         try ins(c, ".seh_endprologue")
+    end if
+    if debug.enabled(d) then
+        try ins(c, ".cfi_def_cfa_register w29")
+    end if
+    if not plan.reference then
+        try preserve(c, false)
+        facts: debug.returns = try debug.project(d, item)
+        if facts.exits <> 0 then
+            try epilogue(c)
+        end if
+        try debug.finish(d, item)
+        if h.coff then
+            try ins(c, ".seh_endproc")
+        end if
+        return
     end if
     try enter(c)
     mut exits: usize = 0
@@ -126,7 +147,16 @@ public emit: (h: hosted.context, plan: frames.context, frame: frames.frame, regs
         mut j: usize = 0
         while j < part.count do
             h.names.scratch.used[0] = 0
-            try instruction(c, part.start + j, exits > 1)
+            id: usize = part.start + j
+            try debug.mark(d, h.o, "value", item, id)
+            row: usize = h.o.used[0]
+            try debug.row(d, h.o, item, id)
+            code: usize = h.o.used[0]
+            try instruction(c, id, exits > 1)
+            if code == h.o.used[0] then
+                h.o.used[0] = row
+            end if
+            try debug.mark(d, h.o, "after", item, id)
             inc j
         end while
     end while
@@ -137,11 +167,13 @@ public emit: (h: hosted.context, plan: frames.context, frame: frames.frame, regs
     end if
     if state[2] <> 0 then
         try raw(c, try cat(c, try label(c, 1), "_stack_limit:"))
+        try debug.row(d, h.o, item, 0)
         try ins(c, "mov sp, x29")
         try ins(c, "brk #1")
     end if
     try raw(c, try cat(c, try label(c, 1), "_trap:"))
     try ins(c, "brk #1")
+    try debug.finish(d, item)
     if h.coff then
         try ins(c, ".seh_endproc")
     elsif not h.mach then

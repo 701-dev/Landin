@@ -1,0 +1,215 @@
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Groups are in first-use order (slots, aliases, then child copies).
+--  A child site borrows the suffix beyond its parent's groups.
+add_path: (e: encoder, base: usize, limit: usize, inside: usize) -> (last: usize) ! syntax.no_room =
+    last = limit
+    mut scope: usize = inside
+    while scope <> 0 do
+        mut i: usize = base
+        while i < last do
+            return when e.groups[i] == scope
+            inc i
+        end while
+        fail syntax.no_room when last >= lenof e.groups
+        e.groups[last] = scope
+        inc last
+        scope = e.c.scopes[scope - 1].parent
+    end while
+end add_path
+
+group_scopes: (e: encoder, item: usize, site: usize, base: usize) -> none ! syntax.no_room =
+    h: hosted.context = e.c.h
+    r: lowering.item = h.t.items[item - 1]
+    mut origin: usize = item
+    if site <> 0 then
+        origin = h.t.sites[r.site_base + site - 1].callee
+    end if
+    mut root: usize = 0
+    if h.t.items[origin - 1].blocks <> 0 then
+        root = h.t.blocks[h.t.items[origin - 1].block_base].scope
+        while root <> 0 and e.c.scopes[root - 1].kind <> 3 do
+            root = e.c.scopes[root - 1].parent
+        end while
+    end if
+    fail syntax.no_room when base >= lenof e.groups
+    e.groups[base] = root
+    mut limit: usize = base + 1
+    mut i: usize = 0
+    while i < r.slots do
+        at: usize = r.slot_base + i
+        decl: usize = h.t.slots[at].declaration
+        if decl <> 0 and h.t.slots[at].inlined == site then
+            limit = try add_path(e, base, limit, h.w.declarations[decl - 1].inside)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.bindings do
+        at: usize = r.alias_base + i
+        if h.t.bindings[at].inlined == site then
+            decl: usize = h.t.bindings[at].declaration
+            limit = try add_path(e, base, limit, h.w.declarations[decl - 1].inside)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.sites do
+        at: usize = r.site_base + i
+        if h.t.sites[at].parent == site then
+            limit = try add_path(e, base, limit, h.t.sites[at].scope)
+        end if
+        inc i
+    end while
+    try lexical(e, item, site, base, limit, base)
+end group_scopes
+
+--  For a nested copy the enclosing scope is that of the outermost
+--  call below this site, not that of the original callee's block.
+child_of: (t: lowering.table, base: usize, inner: usize, outer: usize) -> (child: usize) =
+    child = inner
+    while child <> 0 and t.sites[base + child - 1].parent <> outer do
+        child = t.sites[base + child - 1].parent
+    end while
+end child_of
+
+block_record: (e: encoder, item: usize, site: usize, scope: usize) -> (found: bool) ! syntax.no_room =
+    h: hosted.context = e.c.h
+    o: hosted.output = h.o
+    r: lowering.item = h.t.items[item - 1]
+    mut first: usize = 0
+    mut last: usize = 0
+    mut i: usize = 0
+    while i < r.blocks do
+        b: lowering.block = h.t.blocks[r.block_base + i]
+        mut inside: usize = b.scope
+        mut included: bool = b.inlined == site
+        if not included then
+            child: usize = child_of(h.t, r.site_base, b.inlined, site)
+            if child <> 0 then
+                inside = h.t.sites[r.site_base + child - 1].scope
+                included = true
+            end if
+        end if
+        if b.count <> 0 and included and debug.within(e.c, inside, scope) then
+            if first == 0 then
+                first = b.start
+            end if
+            last = b.start + b.count - 1
+        end if
+        inc i
+    end while
+    found = first <> 0
+    return when not found
+    finish: usize = try open_record(e, s_block32)
+    try hosted.append(o, "\t.long 0\n\t.long 0\n\t.long ")
+    try debug.label(o, h, "after", item, last)
+    try hosted.append(o, "-")
+    try debug.label(o, h, "value", item, first)
+    try hosted.append(o, "\n\t.secrel32 ")
+    try debug.label(o, h, "value", item, first)
+    try hosted.append(o, "\n\t.secidx ")
+    try hosted.append(o, hosted.name(h, item))
+    try hosted.append(o, "\n")
+    try name(o, "")
+    try close_record(e, finish)
+end block_record
+
+lexical: (e: encoder, item: usize, site: usize, base: usize, limit: usize, group: usize) -> none ! syntax.no_room =
+    h: hosted.context = e.c.h
+    r: lowering.item = h.t.items[item - 1]
+    scope: usize = e.groups[group]
+    if group <> base then
+        shown: bool = try block_record(e, item, site, scope)
+        return when not shown
+    end if
+    mut i: usize = 0
+    while i < r.slots do
+        at: usize = r.slot_base + i
+        decl: usize = h.t.slots[at].declaration
+        if decl <> 0 and h.t.slots[at].inlined == site and h.w.declarations[decl - 1].inside == scope then
+            try slot_variable(e, item, i + 1)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.bindings do
+        at: usize = r.alias_base + i
+        decl: usize = h.t.bindings[at].declaration
+        if h.t.bindings[at].inlined == site and h.w.declarations[decl - 1].inside == scope then
+            try alias_variable(e, item, i + 1)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.sites do
+        at: usize = r.site_base + i
+        called: usize = h.t.sites[at].scope
+        if h.t.sites[at].parent == site and (called == scope or (called == 0 and group == base)) then
+            try copied_routine(e, item, i + 1, limit)
+        end if
+        inc i
+    end while
+    i = base + 1
+    while i < limit do
+        if e.c.scopes[e.groups[i] - 1].parent == scope then
+            try lexical(e, item, site, base, limit, i)
+        end if
+        inc i
+    end while
+    if group <> base then
+        try short_record(h.o, s_end)
+    end if
+end lexical
+
+copied_routine: (e: encoder, item: usize, site: usize, base: usize) -> none ! syntax.no_room =
+    h: hosted.context = e.c.h
+    o: hosted.output = h.o
+    r: lowering.item = h.t.items[item - 1]
+    copy: lowering.copy_site = h.t.sites[r.site_base + site - 1]
+    return when copy.source == 0
+    mut i: usize = 0
+    mut present: bool = false
+    while i < r.blocks and not present do
+        at: usize = r.block_base + i
+        inner: usize = h.t.blocks[at].inlined
+        present = h.t.blocks[at].count <> 0 and (inner == site or child_of(h.t, r.site_base, inner, site) <> 0)
+        inc i
+    end while
+    return when not present
+    mut file: usize = h.t.items[copy.callee - 1].source
+    mut first: usize = h.t.items[copy.callee - 1].first
+    if file == 0 then
+        file = copy.source
+        first = copy.first
+    end if
+    line: usize = debug.line(e.c, file, first)
+    finish: usize = try open_record(e, s_inlinesite)
+    try hosted.append(o, "\t.long 0\n\t.long 0\n")
+    typ: usize = try function_type(e, copy.callee, routine_name(h, copy.callee))
+    try amount(o, "\t.long ", typ)
+    try number(o, "\t.cv_inline_linetable ", debug.identity(h, item, site))
+    try number(o, " ", file)
+    try number(o, " ", line)
+    try hosted.append(o, " ")
+    try hosted.append(o, hosted.name(h, item))
+    try hosted.append(o, " ")
+    try debug.label(o, h, "end", item, 0)
+    try hosted.append(o, "\n")
+    try close_record(e, finish)
+    i = 0
+    while i < e.state[copies] and e.inlinees[i].item <> copy.callee do
+        inc i
+    end while
+    if i == e.state[copies] then
+        fail syntax.no_room when i >= lenof e.inlinees
+        saved: inlinee = (item: copy.callee, file: file, line: line)
+        e.inlinees[i] = saved
+        inc e.state[copies]
+    end if
+    try group_scopes(e, item, site, base)
+    try short_record(o, s_inlinesite_end)
+end copied_routine

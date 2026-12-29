@@ -1,0 +1,164 @@
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+abbreviation: (o: hosted.output, code: usize, tag: usize, children: bool, fields: []u8) -> none ! syntax.no_room =
+    try u(o, code)
+    try u(o, tag)
+    if children then
+        try put(o, "\t.byte 1")
+    else
+        try put(o, "\t.byte 0")
+    end if
+    try hosted.append(o, "\t.uleb128 ")
+    if lenof fields > 0 then
+        try hosted.append(o, fields)
+        try hosted.append(o, ",")
+    end if
+    try put(o, "0,0")
+end abbreviation
+
+abbreviations: (c: debug.context) -> none ! syntax.no_room =
+    o: hosted.output = c.h.o
+    try section(c, "abbrev")
+    --  DWARF4 attribute/form pairs. Darwin also gives the CU a low PC.
+    if c.h.mach then
+        try abbreviation(o, 1, 17, true, "0x25,0x08,0x13,0x05,0x03,0x08,0x1b,0x08,0x10,0x17,0x11,0x01")
+    else
+        try abbreviation(o, 1, 17, true, "0x25,0x08,0x13,0x05,0x03,0x08,0x1b,0x08,0x10,0x17")
+    end if
+    try abbreviation(o, 2, 46, true, "0x03,0x08,0x11,0x01,0x12,0x01,0x40,0x18,0x3a,0x0f,0x3b,0x0f,0x39,0x0f")
+    try abbreviation(o, 3, 5, false, "0x03,0x08,0x49,0x13,0x3a,0x0f,0x3b,0x0f,0x39,0x0f,0x02,0x17")
+    try abbreviation(o, 4, 36, false, "0x03,0x08,0x0b,0x0f,0x3e,0x0f")
+    try abbreviation(o, 5, 15, false, "0x0b,0x0f,0x49,0x13")
+    try abbreviation(o, 6, 19, true, "0x03,0x08,0x0b,0x0f")
+    try abbreviation(o, 7, 13, false, "0x03,0x08,0x49,0x13,0x38,0x0f")
+    try abbreviation(o, 8, 1, true, "0x49,0x13")
+    try abbreviation(o, 9, 33, false, "0x37,0x0f")
+    try abbreviation(o, 10, 52, false, "0x03,0x08,0x49,0x13,0x3a,0x0f,0x3b,0x0f,0x39,0x0f,0x02,0x17")
+    try abbreviation(o, 11, 11, true, "0x55,0x17")
+    try abbreviation(o, 12, 19, false, "0x03,0x08,0x3c,0x0c")
+    try abbreviation(o, 13, 19, false, "0x03,0x08,0x0b,0x0f")
+    try abbreviation(o, 14, 52, false, "0x03,0x08,0x49,0x13,0x3a,0x0f,0x3b,0x0f,0x39,0x0f,0x02,0x18")
+    if c.h.t.used[lowering.site_count] <> 0 then
+        try abbreviation(o, 15, 46, true, "0x03,0x08,0x3a,0x0f,0x3b,0x0f,0x39,0x0f,0x20,0x0b")
+        try abbreviation(o, 16, 5, false, "0x03,0x08,0x49,0x13,0x3a,0x0f,0x3b,0x0f,0x39,0x0f")
+        try abbreviation(o, 17, 52, false, "0x03,0x08,0x49,0x13,0x3a,0x0f,0x3b,0x0f,0x39,0x0f")
+        try abbreviation(o, 18, 11, true, "")
+        try abbreviation(o, 19, 29, true, "0x31,0x13,0x55,0x17,0x58,0x0f,0x59,0x0f,0x57,0x0f")
+        try abbreviation(o, 20, 5, false, "0x31,0x13,0x02,0x17")
+        try abbreviation(o, 21, 52, false, "0x31,0x13,0x02,0x17")
+        try abbreviation(o, 22, 11, true, "0x31,0x13,0x55,0x17")
+    end if
+    if has_atoms(c) then
+        try abbreviation(o, 23, 4, true, "0x0b,0x0f,0x49,0x13")
+        try abbreviation(o, 24, 40, false, "0x03,0x08,0x1c,0x0f")
+    end if
+    try u(o, 0)
+end abbreviations
+
+has_atoms: (c: debug.context) -> (yes: bool) =
+    yes = false
+    mut i: usize = 0
+    while i < lenof c.h.w.declarations do
+        if c.h.names.holders[i] <> 0 then
+            yes = true
+            return
+        end if
+        inc i
+    end while
+end has_atoms
+
+header: (c: debug.context) -> none ! syntax.no_room =
+    o: hosted.output = c.h.o
+    try section(c, "info")
+    try hosted.append(o, "\t.long ")
+    try local(c, "info_end-")
+    try local(c, "info-4")
+    try put(o, "\n\t.short 4")
+    if c.h.mach then
+        try put(o, "\t.long 0")
+    else
+        try hosted.append(o, "\t.long ")
+        try local(c, "abbrev")
+        try put(o, "")
+    end if
+    try put(o, "\t.byte 8")
+    try u(o, 1)
+    try string(o, "Landin refine")
+    try put(o, "\t.short 0x0002")
+    try string(o, debug.path(c, 1))
+    try string(o, "")
+    if c.h.mach then
+        try hosted.append(o, "\t.long 0\n\t.quad ")
+        try local(c, "text")
+    else
+        try hosted.append(o, "\t.long ")
+        try local(c, "line")
+    end if
+    try put(o, "")
+end header
+
+--  Queue just the identities referred to by the DIEs, in encounter order.
+state: type = struct
+    c: debug.context
+    types: []mut description
+    locations: []mut variable
+    ranges: []mut region
+    wanted: []mut bool
+    groups: []mut usize
+    counts: []mut usize
+end state
+
+public sections: (c: debug.context) -> none ! syntax.no_room =
+    mut types: [8192]description = zeroed
+    mut locations: [20480]variable = zeroed
+    mut ranges: [32768]region = zeroed
+    mut wanted: [512]bool = zeroed
+    mut groups: [32768]usize = zeroed
+    mut counts: [3]usize = zeroed
+    d: state = (c: c, types: types[0..<8192], locations: locations[0..<20480], ranges: ranges[0..<32768], wanted: wanted[0..<512], groups: groups[0..<32768], counts: counts[0..<3])
+    t: lowering.table = c.h.t
+    fail syntax.no_room when t.used[0] > lenof wanted or lenof c.h.w.slots == 0
+    fail syntax.no_room when lenof c.h.names.holders < lenof c.h.w.declarations
+    fail syntax.no_room when lenof c.h.names.scratch.used == 0 or lenof c.h.o.used == 0
+    defer lowering.inst_end(c.h.w, t)
+    try abbreviations(c)
+    try header(c)
+    mut i: usize = 0
+    while i < t.used[0] do
+        if t.items[i].datum == 0 then
+            if t.items[i].foreign == 0 then
+                try routine(d, i + 1, false)
+            end if
+        elsif t.items[i].declaration <> 0 then
+            try datum(d, i + 1)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < t.used[0] do
+        if wanted[i] then
+            try routine(d, i + 1, true)
+        end if
+        inc i
+    end while
+    --  Emitting a type can intern its children.
+    i = 0
+    while i < counts[0] do
+        try emit_type(d, i + 1)
+        inc i
+    end while
+    try u(c.h.o, 0)
+    try local(c, "info_end:")
+    try put(c.h.o, "")
+    try section(c, "loc")
+    try emit_locations(d)
+    try section(c, "ranges")
+    i = 0
+    while i < counts[2] do
+        try emit_ranges(c, ranges[i])
+        inc i
+    end while
+end sections

@@ -1,13 +1,15 @@
 import compiler/landin/checking
+import compiler/landin/debug
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/optimization
+import compiler/landin/resolution
 import compiler/landin/syntax
 import compiler/landin/verifier
 
 --  The private reader owns all storage, just as for isolated passes.
-compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, header: usize, seen: []mut usize, queue: []mut usize) -> (done: usize) ! syntax.no_room | optimization.invalid_rewrite | bad_input =
+compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, scopes: []resolution.scope, header: usize, seen: []mut usize, queue: []mut usize) -> (done: usize) ! syntax.no_room | optimization.invalid_rewrite | bad_input =
     placing: bool = header < 65372
     mut profile: usize = (65409 - header) / 4
     if placing then
@@ -16,7 +18,9 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
             profile = 5
         end if
     end if
-    if header < 64868 then
+    if header <= 64822 then
+        profile = (64822 - header) % 3
+    elsif header < 64868 then
         profile = 0
     end if
     enabled: bool = not placing and (65409 - header) % 4 < 2
@@ -30,9 +34,13 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     elsif profile == 4 then
         mode = 2
     end if
-    debug: bool = profile == 5
+    keep: bool = profile == 5 or header <= 64822
     mut level: optimization.vector_level = selected_level(w, 3)
-    if header >= 64839 and header < 64868 then
+    if header <= 64822 then
+        if header <= 64813 then
+            level = selected_level(w, 6)
+        end if
+    elsif header >= 64839 and header < 64868 then
         if header <= 64853 then
             level = selected_level(w, (64853 - header) % 5 + 1)
         elsif header < 64865 then
@@ -57,7 +65,7 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     elsif header < 65368 then
         level = selected_level(w, 6)
     end if
-    options: optimization.pipeline_options = (objective: objective, mode: mode, keep_locals: debug, level: level)
+    options: optimization.pipeline_options = (objective: objective, mode: mode, keep_locals: keep, level: level)
     mut carriers: [6145]usize = zeroed
     mut inl_items: [512]lowering.item = zeroed
     mut inl_slots: [16384]lowering.slot = zeroed
@@ -206,12 +214,17 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     if header < 64868 then
         fail bad_input when not try verifier.check(w, inl_dest, seen, queue)
         mut cpu: usize = 0
-        if header <= 64838 then
+        if header <= 64822 then
+            cpu = 3
+            if header <= 64813 then
+                cpu = 1
+            end if
+        elsif header <= 64838 then
             cpu = (64838 - header) % 4 + 1
         elsif header <= 64853 then
             cpu = (64853 - header) % 5 + 1
         end if
-        try show_static(w, inl_dest, units, slot_work.nodes, cpu)
+        try show_static(w, inl_dest, units, slot_work.nodes, cpu, scopes, keep, objective)
         done = 1
         return
     end if
@@ -221,7 +234,8 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
             unused: hosted.output = (bytes: [], used: [])
             names: hosted.namespace = (symbols: [], holders: [], tried: [], scratch: unused)
             empty_host: hosted.context = (w: w, t: inl_dest, names: names, o: unused, arm: false, mach: false, coff: false, prefix: 0)
-            try show_allocation(w, inl_dest, units, slot_work.nodes, objective, debug, header < 65244, header < 65180 or (header >= 65244 and header < 65304), empty_host, 0)
+            off: debug.context = debug.disabled(empty_host)
+            try show_allocation(w, inl_dest, units, slot_work.nodes, objective, keep, header < 65244, header < 65180 or (header >= 65244 and header < 65304), off, 0)
         else
             try show_placement(w, inl_dest, slot_work.nodes, objective == 2)
         end if

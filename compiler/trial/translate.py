@@ -163,7 +163,7 @@ def operators(text):
     text = re.sub(r'\btry ', '', text)
     field = r'(\w+(?:\.\w+)*)'
     text = re.sub(r'\blenof ' + field, r'len(\1)', text)
-    text = re.sub(field + r'\[' + field + r'\.\.<' + field + r'( \+ [0-9]+)?\]',
+    text = re.sub(field + r'\[' + field + r'\.\.<' + field + r'( \+ \w+(?:\.\w+)*)?\]',
                   r'view(\1, \2, \3\4)', text)
     text = text.replace('<>', '!=').replace(' / ', ' // ')
     text = re.sub(r'\b(true|false)\b', lambda match: match[0].title(), text)
@@ -389,7 +389,7 @@ def translate(root, arch):
                     elif kind == 'ptr u8' and (pointer := re.fullmatch(r'ptr\(usize\(addr (\w+)\)\)', rhs)):
                         emit(f"{lhs} = memoryview(array('Q', [{pointer[1]}])).cast('B')")
                     elif (rhs == 'zeroed' and (array := re.fullmatch(r'\[(\d+)\]([\w.]+)', kind))
-                          and array[2] not in ('u8', 'usize')):
+                          and array[2] not in ('u8', 'usize', 'bool', 'u64')):
                         count, element = array.groups()
                         # An insertion holds a whole instruction. Nested
                         # word records are immutable too, so all elements
@@ -407,8 +407,8 @@ def translate(root, arch):
                                 raise ValueError('expected a word or imported word record')
                         emit(f"{lhs} = [{element}({', '.join(zeros)})] * {count}")
                     elif rhs == 'zeroed':
-                        count, element = re.fullmatch(r'\[(\d+)\](u8|usize)', kind).groups()
-                        tag = 'B' if element == 'u8' else 'Q'
+                        count, element = re.fullmatch(r'\[(\d+)\](u8|usize|bool|u64)', kind).groups()
+                        tag = 'B' if element in ('u8', 'bool') else 'Q'
                         emit(f"{lhs} = memoryview(array('{tag}', [0]) * {count})")
                     elif kind and re.fullmatch(r'\[\d+\]u8', kind):
                         emit(f'{lhs} = copy_bytes({expression(rhs)})')

@@ -1,0 +1,218 @@
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+signature_root: (c: debug.context, item: usize) -> (root: usize) ! syntax.no_room =
+    root = c.h.t.blocks[c.h.t.items[item - 1].block_base].scope
+    while root <> 0 do
+        fail syntax.no_room when root > lenof c.scopes
+        return when c.scopes[root - 1].kind == 3
+        root = c.scopes[root - 1].parent
+    end while
+end signature_root
+
+origin: (c: debug.context, item: usize, site: usize) -> (id: usize) =
+    id = item
+    if site <> 0 then
+        id = c.h.t.sites[c.h.t.items[item - 1].site_base + site - 1].callee
+    end if
+end origin
+
+abstract_name: (c: debug.context, item: usize, kind: []u8, index: usize, define: bool) -> none ! syntax.no_room =
+    o: hosted.output = c.h.o
+    if not define then
+        try hosted.append(o, "\t.long ")
+    end if
+    try local(c, "abstract_")
+    try hosted.decimal(o, u128(item))
+    if lenof kind <> 0 then
+        try hosted.append(o, "_")
+        try hosted.append(o, kind)
+        try hosted.append(o, "_")
+        try hosted.decimal(o, u128(index))
+    end if
+    if define then
+        try put(o, ":")
+    else
+        try reference_end(c)
+    end if
+end abstract_name
+
+--  The order of first discovery determines sibling order. Reserve a
+--  consecutive run for each active copy, releasing it on return.
+add_path: (d: state, start: usize, limit: usize, inside: usize) -> (next: usize) ! syntax.no_room =
+    next = limit
+    mut scope: usize = inside
+    while scope <> 0 do
+        mut i: usize = start
+        while i < next do
+            return when d.groups[i] == scope
+            inc i
+        end while
+        fail syntax.no_room when next >= lenof d.groups or scope > lenof d.c.scopes
+        d.groups[next] = scope
+        inc next
+        scope = d.c.scopes[scope - 1].parent
+    end while
+end add_path
+
+group_scopes: (d: state, item: usize, site: usize, start: usize, abstract: bool) -> none ! syntax.no_room =
+    r: lowering.item = d.c.h.t.items[item - 1]
+    root: usize = try signature_root(d.c, origin(d.c, item, site))
+    fail syntax.no_room when start >= lenof d.groups
+    d.groups[start] = root
+    mut limit: usize = start + 1
+    mut i: usize = 0
+    while i < r.slots do
+        at: usize = r.slot_base + i
+        decl: usize = d.c.h.t.slots[at].declaration
+        if decl <> 0 and d.c.h.t.slots[at].inlined == site then
+            limit = try add_path(d, start, limit, d.c.h.w.declarations[decl - 1].inside)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.bindings do
+        at: usize = r.alias_base + i
+        if d.c.h.t.bindings[at].inlined == site then
+            decl: usize = d.c.h.t.bindings[at].declaration
+            limit = try add_path(d, start, limit, d.c.h.w.declarations[decl - 1].inside)
+        end if
+        inc i
+    end while
+    i = 0
+    while not abstract and i < r.sites do
+        at: usize = r.site_base + i
+        if d.c.h.t.sites[at].parent == site then
+            limit = try add_path(d, start, limit, d.c.h.t.sites[at].scope)
+        end if
+        inc i
+    end while
+    g: region = (item: item, site: site, scope: root)
+    try lexical(d, g, start, limit, abstract)
+end group_scopes
+
+--  A block enclosing only nested calls has no abstract origin.
+defines: (c: debug.context, item: usize, scope: usize) -> (yes: bool) =
+    r: lowering.item = c.h.t.items[item - 1]
+    yes = true
+    mut i: usize = 0
+    while i < r.slots do
+        at: usize = r.slot_base + i
+        decl: usize = c.h.t.slots[at].declaration
+        return when decl <> 0 and c.h.t.slots[at].inlined == 0 and debug.within(c, c.h.w.declarations[decl - 1].inside, scope)
+        inc i
+    end while
+    i = 0
+    while i < r.bindings do
+        at: usize = r.alias_base + i
+        decl: usize = c.h.t.bindings[at].declaration
+        return when c.h.t.bindings[at].inlined == 0 and debug.within(c, c.h.w.declarations[decl - 1].inside, scope)
+        inc i
+    end while
+    yes = false
+end defines
+
+lexical: (d: state, g: region, start: usize, limit: usize, abstract: bool) -> none ! syntax.no_room =
+    o: hosted.output = d.c.h.o
+    root: bool = g.scope == d.groups[start]
+    if not root then
+        if abstract then
+            try abstract_name(d.c, g.item, "scope", g.scope, true)
+            try u(o, 18)
+        else
+            callee: usize = origin(d.c, g.item, g.site)
+            if g.site <> 0 and defines(d.c, callee, g.scope) then
+                try u(o, 22)
+                try abstract_name(d.c, callee, "scope", g.scope, false)
+            else
+                try u(o, 11)
+            end if
+            try ranges_attribute(d, g)
+        end if
+    end if
+    r: lowering.item = d.c.h.t.items[g.item - 1]
+    mut i: usize = 0
+    while i < r.slots do
+        at: usize = r.slot_base + i
+        decl: usize = d.c.h.t.slots[at].declaration
+        if decl <> 0 and d.c.h.t.slots[at].inlined == g.site and d.c.h.w.declarations[decl - 1].inside == g.scope then
+            try slot_entry(d, g, i + 1, abstract)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.bindings do
+        at: usize = r.alias_base + i
+        decl: usize = d.c.h.t.bindings[at].declaration
+        if d.c.h.t.bindings[at].inlined == g.site and d.c.h.w.declarations[decl - 1].inside == g.scope then
+            try alias_entry(d, g, i + 1, abstract)
+        end if
+        inc i
+    end while
+    i = 0
+    while not abstract and i < r.sites do
+        at: usize = r.site_base + i
+        scope: usize = d.c.h.t.sites[at].scope
+        if d.c.h.t.sites[at].parent == g.site and (scope == g.scope or (root and scope == 0)) then
+            copy: lowering.copy_site = d.c.h.t.sites[at]
+            d.wanted[copy.callee - 1] = true
+            try u(o, 19)
+            try abstract_name(d.c, copy.callee, "", 0, false)
+            child: region = (item: g.item, site: i + 1, scope: 0)
+            try ranges_attribute(d, child)
+            try coordinates(d.c, copy.source, copy.first)
+            try group_scopes(d, g.item, i + 1, limit, false)
+            try u(o, 0)
+        end if
+        inc i
+    end while
+    i = start + 1
+    while i < limit do
+        scope: usize = d.groups[i]
+        if d.c.scopes[scope - 1].parent == g.scope then
+            child: region = (item: g.item, site: g.site, scope: scope)
+            try lexical(d, child, start, limit, abstract)
+        end if
+        inc i
+    end while
+    if not root then
+        try u(o, 0)
+    end if
+end lexical
+
+routine: (d: state, item: usize, abstract: bool) -> none ! syntax.no_room =
+    o: hosted.output = d.c.h.o
+    r: lowering.item = d.c.h.t.items[item - 1]
+    fail syntax.no_room when r.blocks == 0 or not lowering.origin_view(d.c.h.w, d.c.h.t, r, 0)
+    if abstract then
+        try abstract_name(d.c, item, "", 0, true)
+        try u(o, 15)
+    else
+        try u(o, 2)
+    end if
+    if r.template <> 0 then
+        try string(o, declared(d.c, r.template))
+    elsif r.declaration <> 0 then
+        try string(o, declared(d.c, r.declaration))
+    else
+        try string(o, hosted.name(d.c.h, item))
+    end if
+    if not abstract then
+        try address(d.c, "begin", item, 0)
+        try address(d.c, "end", item, 0)
+        try u(o, 1)
+        if d.c.h.arm then
+            try put(o, "\t.byte 109")
+        else
+            try put(o, "\t.byte 0x56")
+        end if
+    end if
+    try coordinates(d.c, r.source, r.first)
+    if abstract then
+        try put(o, "\t.byte 1")
+    end if
+    try group_scopes(d, item, 0, 0, abstract)
+    try u(o, 0)
+end routine

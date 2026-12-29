@@ -1,0 +1,143 @@
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+public preamble: (c: context) -> none ! syntax.no_room =
+    h: hosted.context = c.h
+    o: hosted.output = h.o
+    prefix: []u8 = hosted.word(h, h.prefix)
+    if not h.coff then
+        if h.mach then
+            try hosted.append(o, "\t.section __DWARF,__debug_line,regular,debug\n")
+        else
+            try hosted.append(o, "\t.cfi_sections .debug_frame\n\t.section .debug_line,\"\",@progbits\n")
+        end if
+        try hosted.append(o, prefix)
+        try hosted.append(o, "debug_line:\n\t.text\n")
+        if h.mach then
+            try hosted.append(o, prefix)
+            try hosted.append(o, "debug_text:\n")
+        end if
+    end if
+    mut i: usize = 0
+    while i < lenof h.w.slots do
+        inc i
+        if h.coff then
+            try hosted.append(o, "\t.cv_file ")
+        else
+            try hosted.append(o, "\t.file ")
+        end if
+        try hosted.decimal(o, u128(i))
+        try hosted.append(o, " ")
+        try quoted(o, path(c, i))
+        try hosted.append(o, "\n")
+    end while
+end preamble
+
+public mark: (c: context, o: hosted.output, kind: []u8, item: usize, index: usize) -> none ! syntax.no_room =
+    return when not enabled(c)
+    try label(o, c.h, kind, item, index)
+    try hosted.append(o, ":\n")
+end mark
+
+public row: (c: context, o: hosted.output, item: usize, id: usize) -> none ! syntax.no_room =
+    return when not enabled(c)
+    r: lowering.item = c.h.t.items[item - 1]
+    mut source: usize = r.source
+    mut first: usize = r.first
+    mut copy: usize = 0
+    if id <> 0 then
+        v: lowering.instruction = c.h.t.values[r.value_base + id - 1]
+        source = v.source
+        first = v.first
+        copy = c.h.t.blocks[r.block_base + v.inside - 1].inlined
+    end if
+    return when source == 0
+    mut col: usize = 0
+    if c.h.coff then
+        try hosted.append(o, "\t.cv_loc ")
+        try hosted.decimal(o, u128(identity(c.h, item, copy)))
+        try hosted.append(o, " ")
+    else
+        try hosted.append(o, "\t.loc ")
+        col = column(c, source, first)
+    end if
+    try hosted.decimal(o, u128(source))
+    try hosted.append(o, " ")
+    try hosted.decimal(o, u128(line(c, source, first)))
+    try hosted.append(o, " ")
+    try hosted.decimal(o, u128(col))
+    try hosted.append(o, "\n")
+end row
+
+public start: (c: context, item: usize) -> none ! syntax.no_room =
+    return when not enabled(c)
+    o: hosted.output = c.h.o
+    if c.h.coff then
+        try hosted.append(o, "\t.cv_func_id ")
+        try hosted.decimal(o, u128(item))
+        try hosted.append(o, "\n")
+        r: lowering.item = c.h.t.items[item - 1]
+        mut i: usize = 0
+        while i < r.sites do
+            site: lowering.copy_site = c.h.t.sites[r.site_base + i]
+            inc i
+            id: usize = identity(c.h, item, i)
+            if site.source == 0 then
+                try hosted.append(o, "\t.cv_func_id ")
+                try hosted.decimal(o, u128(id))
+            else
+                try hosted.append(o, "\t.cv_inline_site_id ")
+                try hosted.decimal(o, u128(id))
+                try hosted.append(o, " within ")
+                try hosted.decimal(o, u128(identity(c.h, item, site.parent)))
+                try hosted.append(o, " inlined_at ")
+                try hosted.decimal(o, u128(site.source))
+                try hosted.append(o, " ")
+                try hosted.decimal(o, u128(line(c, site.source, site.first)))
+                try hosted.append(o, " 0")
+            end if
+            try hosted.append(o, "\n")
+        end while
+    end if
+    try mark(c, o, "begin", item, 0)
+    if c.h.arm then
+        try row(c, o, item, 0)
+    end if
+    if c.h.arm or not c.h.coff then
+        try hosted.append(o, "\t.cfi_startproc\n")
+    end if
+end start
+
+public finish: (c: context, item: usize) -> none ! syntax.no_room =
+    return when not enabled(c)
+    try mark(c, c.h.o, "end", item, 0)
+    if c.h.arm or not c.h.coff then
+        try hosted.append(c.h.o, "\t.cfi_endproc\n")
+    end if
+end finish
+
+--  Optimized comparisons hold the instruction stream fixed. Supply
+--  every possible source row and use the same return and trap facts
+--  as the routine writer to emit its unwind directives.
+public returns: type = struct
+    exits: usize
+    trapped: bool
+end returns
+
+public project: (d: context, item: usize) -> (facts: returns) ! syntax.no_room =
+    r: lowering.item = d.h.t.items[item - 1]
+    facts = zeroed
+    mut i: usize = 0
+    while i < r.values do
+        at: usize = r.value_base + i
+        op: usize = d.h.t.values[at].op
+        if op == 78 or op == 79 then
+            inc facts.exits
+        end if
+        facts.trapped = facts.trapped or d.trapped[at]
+        inc i
+        try mark(d, d.h.o, "value", item, i)
+        try row(d, d.h.o, item, i)
+    end while
+end project

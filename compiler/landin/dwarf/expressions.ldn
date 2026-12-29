@@ -1,0 +1,167 @@
+import compiler/landin/checking
+import compiler/landin/debug
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+--  Allocation orders the preserved general registers before the caller
+--  registers and XMM8..15 before XMM1..7. The numbers here are DWARF's.
+x86_register: (reg: usize) -> (n: usize) ! syntax.no_room =
+    numbers: [27]usize = [0, 3, 12, 13, 14, 15, 4, 5, 8, 9, 10, 11, 25, 26, 27, 28, 29, 30, 31, 32, 18, 19, 20, 21, 22, 23, 24]
+    fail syntax.no_room when reg == 0 or reg >= lenof numbers
+    n = numbers[reg]
+end x86_register
+
+slot_expression: (c: debug.context, at: usize, indirect: bool, address_only: bool) -> none ! syntax.no_room =
+    o: hosted.output = c.h.names.scratch
+    fail syntax.no_room when at >= lenof c.homes
+    home: frames.location = c.homes[at]
+    return when home.kind == 0 or (c.h.arm and home.omitted)
+    if home.kind == 1 then
+        try put(o, "\t.byte 0x91")
+        try amount(o, "\t.sleb128 -", u64(home.offset))
+        if indirect then
+            try put(o, "\t.byte 0x06")
+        end if
+        return
+    end if
+    return when address_only and not indirect
+    fail syntax.no_room when home.reg == 0
+    mut reg: usize = home.reg - 1
+    if not c.h.arm then
+        --  No DWARF YMM location exists.
+        return when home.kind == 3 and (home.size == 32 or indirect)
+        reg = try x86_register(home.reg)
+    end if
+    if c.h.arm and reg >= 64 then
+        return when address_only
+        try put(o, "\t.byte 0x90")
+        try u(o, reg)
+    elsif indirect then
+        try amount(o, "\t.byte ", 112 + u64(reg))
+        try put(o, "\t.sleb128 0")
+    else
+        try amount(o, "\t.byte ", 80 + u64(reg))
+    end if
+end slot_expression
+
+piece: (o: hosted.output, size: u64) -> none ! syntax.no_room =
+    try put(o, "\t.byte 0x93")
+    try amount(o, "\t.uleb128 ", size)
+end piece
+
+--  Scalar replacement splits at most four fields. The descriptor's
+--  offsets decide the order. Padding has a piece with no location.
+pieces: (c: debug.context, v: variable, live: []mut bool, here: []mut bool) -> none ! syntax.no_room =
+    o: hosted.output = c.h.names.scratch
+    r: lowering.item = c.h.t.items[v.item - 1]
+    s: lowering.slot = c.h.t.slots[r.slot_base + v.slot - 1]
+    row: checking.row = record_row(c.h.w, s.shape)
+    mut count: usize = 2
+    mut total: u64 = 16
+    if row.kind == checking.nominal then
+        count = checking.target_result_count(c.h.w, row)
+        if anonymous(c.h.w, row.element) then
+            total = try result_offset(c.h.w, s.shape, 0)
+        else
+            bytes: optimization.byte_extent = try optimization.extent(c.h.w, s.shape)
+            total = bytes.size
+        end if
+    elsif row.kind == checking.fixed_array then
+        fail syntax.no_room when row.length > 4
+        count = usize(row.length)
+        bytes: optimization.byte_extent = try optimization.extent(c.h.w, s.shape)
+        total = bytes.size
+    end if
+    mut offsets: [4]u64 = zeroed
+    mut placed: [4]bool = zeroed
+    fail syntax.no_room when count == 0 or count > lenof offsets or s.piece > r.slots or count - 1 > r.slots - s.piece
+    mut i: usize = 0
+    while i < count do
+        if row.kind == checking.nominal then
+            offsets[i] = try field_offset(c.h.w, s.shape, i + 1)
+        else
+            offsets[i] = u64(i) * (total / u64(count))
+        end if
+        inc i
+    end while
+    mut covered: u64 = 0
+    mut step: usize = 0
+    while step < count do
+        mut next: usize = count
+        i = 0
+        while i < count do
+            if not placed[i] and (next == count or offsets[i] < offsets[next]) then
+                next = i
+            end if
+            inc i
+        end while
+        placed[next] = true
+        held: usize = s.piece + next
+        at: usize = r.slot_base + held - 1
+        size: u64 = u64(frames.size(c.h.t.slots[at].kind))
+        if offsets[next] > covered then
+            try piece(o, offsets[next] - covered)
+        end if
+        before: usize = o.used[0]
+        try slot_expression(c, at, false, false)
+        if o.used[0] == before then
+            o.used[0] = 0
+            return
+        end if
+        try piece(o, size)
+        covered = try plus(offsets[next], size)
+        --  An overwriter belongs to just one piece. The composite is
+        --  available only across the intersection of all live sets.
+        _ = try debug.available(c, v.item, v.slot, false, v.binding, held, here)
+        i = 0
+        while i < r.values do
+            live[i] = (step == 0 or live[i]) and here[i]
+            inc i
+        end while
+        inc step
+    end while
+    if total > covered then
+        try piece(o, total - covered)
+    end if
+end pieces
+
+expression: (c: debug.context, v: variable, live: []mut bool, here: []mut bool) -> (overwriter: usize) ! syntax.no_room =
+    r: lowering.item = c.h.t.items[v.item - 1]
+    o: hosted.output = c.h.names.scratch
+    o.used[0] = 0
+    overwriter = 0
+    mut a: lowering.source_binding = zeroed
+    if v.binding <> 0 then
+        a = c.h.t.bindings[r.alias_base + v.binding - 1]
+    end if
+    if v.slot <> 0 then
+        at: usize = r.slot_base + v.slot - 1
+        s: lowering.slot = c.h.t.slots[at]
+        fail syntax.no_room when not lowering.origin_view(c.h.w, c.h.t, r, s.inlined)
+        whole: bool = a.base == 0 and a.path == 0
+        if s.piece <> 0 and whole and (v.binding == 0 or a.mode == 1) then
+            try pieces(c, v, live, here)
+            return
+        end if
+        if v.binding == 0 then
+            try slot_expression(c, at, s.address <> 0, false)
+        else
+            scalar: bool = whole and a.mode == 1 and s.kind <> checking.nominal and s.kind <> checking.fixed_array
+            try slot_expression(c, at, a.mode == 2, not scalar)
+        end if
+    else
+        try datum_expression(c, o, a.root)
+    end if
+    return when o.used[0] == 0
+    if v.binding <> 0 and (a.base <> 0 or a.path <> 0) then
+        p: part = try alias_part(c, v.item, a)
+        if p.offset <> 0 then
+            try put(o, "\t.byte 0x23")
+            try extent(o, p.offset)
+        end if
+    end if
+    overwriter = try debug.available(c, v.item, v.slot, v.parameter, v.binding, 0, live)
+end expression

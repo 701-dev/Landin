@@ -305,7 +305,7 @@ code_in: (w: checking.table, data: resolution.table, header: usize, units: []mod
         return
     end if
     if header <= 65409 then
-        done := compare_pipeline(w, t, units, header, seen, queue) else (reason)
+        done := compare_pipeline(w, t, units, data.scopes, header, seen, queue) else (reason)
             fail syntax.no_room when reason == syntax.no_room
             fail bad_input
         end

@@ -1,0 +1,173 @@
+--  Availability is measured just before each neutral instruction. A
+--  frame home by itself proves neither initialization nor visibility.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+public within: (c: context, inner: usize, outer: usize) -> (yes: bool) =
+    mut scope: usize = inner
+    while scope <> 0 and scope <> outer do
+        scope = c.scopes[scope - 1].parent
+    end while
+    yes = scope <> 0
+end within
+
+--  In nested inline code, a caller sees the first call made from its
+--  own tree. Siblings and ancestors are outside the variable's scope.
+inline_child: (sites: []lowering.copy_site, inner: usize, outer: usize) -> (child: usize) =
+    child = inner
+    while child <> 0 and sites[child - 1].parent <> outer do
+        child = sites[child - 1].parent
+    end while
+end inline_child
+
+binding: type = struct
+    slot: usize
+    declaration: usize
+    source: usize
+    first: usize
+    limit: usize
+    own: usize
+    entry: bool
+    copied_parameter: bool
+    module_data: bool
+    narrow: bool
+end binding
+
+describe: (t: lowering.table, r: lowering.item, slot: usize, parameter: bool, alias_index: usize, piece: usize) -> (name: binding) =
+    name = zeroed
+    if alias_index <> 0 then
+        a: lowering.source_binding = t.bindings[r.alias_base + alias_index - 1]
+        name.declaration = a.declaration
+        name.source = a.source
+        name.first = a.first
+        name.limit = a.limit
+        name.own = a.inlined
+        if a.mode == 0 then
+            name.module_data = true
+            name.entry = a.initialized <> 0
+            return
+        end if
+        --  For an address, entry proves the pointee only. The carrier
+        --  must still be written or arrive as a parameter.
+        return when a.mode == 2 and a.initialized == 0
+        name.slot = a.root
+        name.entry = (a.mode == 1 and a.initialized <> 0) or lowering.is_parameter(t, r, a.root)
+        kind: usize = t.slots[r.slot_base + a.root - 1].kind
+        name.narrow = a.mode == 1 and a.base == 0 and a.path == 0 and kind <> checking.fixed_array and kind <> checking.nominal
+    else
+        local: lowering.slot = t.slots[r.slot_base + slot - 1]
+        name.slot = slot
+        name.declaration = local.declaration
+        name.source = local.source
+        name.first = local.first
+        name.limit = local.limit
+        name.own = local.inlined
+        name.entry = parameter
+        name.narrow = true
+        if local.inlined <> 0 then
+            callee: usize = t.sites[r.site_base + local.inlined - 1].callee
+            name.copied_parameter = lowering.is_parameter(t, t.items[callee - 1], local.original)
+        end if
+    end if
+    --  Pieces retain the whole variable's declaration and source site.
+    if piece <> 0 then
+        name.slot = piece
+        name.entry = lowering.is_parameter(t, r, piece)
+        name.narrow = true
+    end if
+end describe
+
+declaration_birth: (t: lowering.table, r: lowering.item, name: binding) -> (id: usize) =
+    id = 0
+    mut i: usize = 0
+    while i < r.values do
+        pos: usize = r.value_base + i
+        if t.values[pos].source == name.source and t.values[pos].first >= name.first and t.blocks[r.block_base + t.values[pos].inside - 1].inlined == name.own then
+            id = i + 1
+            return
+        end if
+        inc i
+    end while
+end declaration_birth
+
+visibility: (c: context, r: lowering.item, name: binding, birth: usize, live: []mut bool) -> none =
+    t: lowering.table = c.h.t
+    sites: []lowering.copy_site = t.sites[r.site_base..<r.site_base + r.sites]
+    scope: usize = c.h.w.declarations[name.declaration - 1].inside
+    mut i: usize = 0
+    while i < r.blocks do
+        b: lowering.block = t.blocks[r.block_base + i]
+        mut seen: usize = b.scope
+        mut child: usize = 0
+        if b.inlined <> name.own then
+            child = inline_child(sites, b.inlined, name.own)
+            seen = 0
+            if child <> 0 then
+                seen = sites[child - 1].scope
+            end if
+        end if
+        if within(c, seen, scope) then
+            mut id: usize = b.start
+            while id < b.start + b.count do
+                pos: usize = r.value_base + id - 1
+                op: usize = t.values[pos].op
+                mut after: bool = name.entry or op == 78 or op == 79
+                if not after then
+                    if child == 0 then
+                        after = t.values[pos].source == name.source and t.values[pos].first >= name.limit
+                    else
+                        after = sites[child - 1].source == name.source and sites[child - 1].first >= name.limit
+                    end if
+                end if
+                --  An implicit return can carry the routine's earlier
+                --  source anchor. The initialization test still applies.
+                live[id - 1] = after and id <> birth
+                inc id
+            end while
+        end if
+        inc i
+    end while
+end visibility
+
+public available: (c: context, item: usize, slot: usize, parameter: bool, alias_index: usize, piece: usize, live: []mut bool) -> (overwriter: usize) ! syntax.no_room =
+    overwriter = 0
+    t: lowering.table = c.h.t
+    r: lowering.item = t.items[item - 1]
+    fail syntax.no_room when r.values > lenof live
+    mut i: usize = 0
+    while i < r.values do
+        live[i] = false
+        inc i
+    end while
+    return when r.values == 0
+    name: binding = describe(t, r, slot, parameter, alias_index, piece)
+    return when name.declaration == 0
+    if name.module_data then
+        if name.entry then
+            visibility(c, r, name, 0, live)
+        end if
+        return
+    end if
+    return when name.slot == 0
+    root: selection = try root_selection(c.h.w, t, r, name.slot)
+    mut wanted: selection = root
+    if alias_index <> 0 then
+        a: lowering.source_binding = t.bindings[r.alias_base + alias_index - 1]
+        if a.mode == 1 then
+            wanted = try select_field(c.h.w, root, a.base, 0)
+            wanted = try follow_path(c.h.w, t.paths, wanted, a.path)
+            return when not wanted.known
+        end if
+    end if
+    mut birth: usize = 0
+    if not name.entry and alias_index == 0 and not name.copied_parameter then
+        birth = declaration_birth(t, r, name)
+    end if
+    visibility(c, r, name, birth, live)
+    try analyze(c, r, name.slot, root, wanted, name.entry, birth, live)
+    if name.narrow then
+        fail syntax.no_room when r.slot_base + r.slots > lenof c.homes
+        overwriter = narrow(c, r, name.slot, live)
+    end if
+end available

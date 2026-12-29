@@ -1,3 +1,4 @@
+import compiler/landin/debug
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
@@ -32,8 +33,9 @@ end runtime_name
 --  A switch saves the nonvolatile banks beneath the frame record.
 --  The saved limit belongs to the resumed stack, as do the Windows
 --  thread environment block bounds that immediately follow it.
-pairs: (o: hosted.output, restore: bool) -> none ! syntax.no_room =
+pairs: (o: hosted.output, restore: bool, symbols_on: bool, distance: usize) -> none ! syntax.no_room =
     regs: [9][]u8 = ["x19, x20", "x21, x22", "x23, x24", "x25, x26", "x27, x28", "d8, d9", "d10, d11", "d12, d13", "d14, d15"]
+    names: [18][]u8 = ["w19", "w20", "w21", "w22", "w23", "w24", "w25", "w26", "w27", "w28", "d8", "d9", "d10", "d11", "d12", "d13", "d14", "d15"]
     mut i: usize = 0
     while i < 9 do
         mut index: usize = i
@@ -47,11 +49,15 @@ pairs: (o: hosted.output, restore: bool) -> none ! syntax.no_room =
         try hosted.append(o, ", [sp, #")
         try hosted.decimal(o, u128(index * 16))
         try hosted.append(o, "]\n")
+        if symbols_on then
+            try debug.saved(o, names[index * 2], distance - index * 16, restore)
+            try debug.saved(o, names[index * 2 + 1], distance - index * 16 - 8, restore)
+        end if
         inc i
     end while
 end pairs
 
-begin_stub: (h: hosted.context, name: []u8) -> none ! syntax.no_room =
+begin_stub: (h: hosted.context, name: []u8, symbols_on: bool, fresh: bool) -> none ! syntax.no_room =
     o: hosted.output = h.o
     try hosted.append(o, "\t.p2align 2\n")
     if not h.coff and not h.mach then
@@ -61,6 +67,12 @@ begin_stub: (h: hosted.context, name: []u8) -> none ! syntax.no_room =
     end if
     try hosted.append(o, name)
     try hosted.append(o, ":\n")
+    if symbols_on then
+        try hosted.append(o, "\t.cfi_startproc\n")
+        if fresh then
+            try hosted.append(o, "\t.cfi_undefined w30\n")
+        end if
+    end if
     if h.coff then
         try hosted.append(o, "\t.seh_proc ")
         try hosted.append(o, name)
@@ -80,7 +92,7 @@ end_stub: (h: hosted.context, name: []u8) -> none ! syntax.no_room =
     end if
 end end_stub
 
-stack_stub: (h: hosted.context) -> none ! syntax.no_room =
+stack_stub: (h: hosted.context, symbols_on: bool) -> none ! syntax.no_room =
     o: hosted.output = h.o
     prefix: []u8 = hosted.word(h, h.prefix)
     swap: []u8 = try runtime_name(h, "stack_switch")
@@ -92,14 +104,27 @@ stack_stub: (h: hosted.context) -> none ! syntax.no_room =
     else
         try hosted.append(o, "\t.section .text.landin_stack,\"ax\",@progbits\n")
     end if
-    try begin_stub(h, swap)
+    try begin_stub(h, swap, symbols_on, false)
     try hosted.append(o, "\tstp x29, x30, [sp, #-16]!\n")
+    mut distance: usize = 160
     if h.coff then
-        try hosted.append(o, "\t.seh_save_fplr_x 16\n\tmov x29, sp\n\t.seh_set_fp\n\t.seh_endprologue\n\tsub sp, sp, #176\n")
-    else
-        try hosted.append(o, "\tmov x29, sp\n\tsub sp, sp, #160\n")
+        distance = 176
+        try hosted.append(o, "\t.seh_save_fplr_x 16\n")
     end if
-    try pairs(o, false)
+    if symbols_on then
+        try debug.record_pair(o)
+    end if
+    try hosted.append(o, "\tmov x29, sp\n")
+    if h.coff then
+        try hosted.append(o, "\t.seh_set_fp\n\t.seh_endprologue\n")
+    end if
+    if symbols_on then
+        try hosted.append(o, "\t.cfi_def_cfa_register w29\n")
+    end if
+    try hosted.append(o, "\tsub sp, sp, #")
+    try hosted.decimal(o, u128(distance))
+    try hosted.append(o, "\n")
+    try pairs(o, false, symbols_on, distance)
     if h.mach then
         try hosted.append(o, "\tmrs x12, tpidrro_el0\n\tand x12, x12, #0xfffffffffffffff8\n\tadrp x13, ")
         try hosted.append(o, prefix)
@@ -134,23 +159,45 @@ stack_stub: (h: hosted.context) -> none ! syntax.no_room =
     if h.coff then
         try hosted.append(o, "\tldp x11, x13, [sp, #152]\n\tstr x11, [x18, #8]\n\tstr x13, [x18, #16]\n\tldr x11, [sp, #168]\n\tstr x11, [x18, #5240]\n")
     end if
-    try pairs(o, true)
+    try pairs(o, true, symbols_on, distance)
     if h.coff then
-        try hosted.append(o, "\t.seh_startepilogue\n\tadd sp, sp, #176\n\t.seh_stackalloc 176\n\tldp x29, x30, [sp], #16\n\t.seh_save_fplr_x 16\n\t.seh_endepilogue\n")
+        try hosted.append(o, "\t.seh_startepilogue\n\tadd sp, sp, #176\n\t.seh_stackalloc 176\n")
     else
-        try hosted.append(o, "\tadd sp, sp, #160\n\tldp x29, x30, [sp], #16\n")
+        try hosted.append(o, "\tadd sp, sp, #160\n")
+    end if
+    if symbols_on then
+        try hosted.append(o, "\t.cfi_def_cfa sp, 16\n")
+    end if
+    try hosted.append(o, "\tldp x29, x30, [sp], #16\n")
+    if h.coff then
+        try hosted.append(o, "\t.seh_save_fplr_x 16\n\t.seh_endepilogue\n")
+    end if
+    if symbols_on then
+        try hosted.append(o, "\t.cfi_def_cfa_offset 0\n\t.cfi_restore w29\n\t.cfi_restore w30\n")
     end if
     try hosted.append(o, "\tret\n")
+    if symbols_on then
+        try hosted.append(o, "\t.cfi_endproc\n")
+        if h.coff then
+            try debug.stub_end(h, swap)
+        end if
+    end if
     try end_stub(h, swap)
-    try begin_stub(h, start)
+    try begin_stub(h, start, symbols_on, true)
     try hosted.append(o, "\tnop\n")
     if h.coff then
         try hosted.append(o, "\t.seh_save_fplr_x 16\n\t.seh_endprologue\n")
     end if
     try hosted.append(o, "\tmov x0, x20\n\tblr x19\n\tbrk #1\n")
+    if symbols_on then
+        try hosted.append(o, "\t.cfi_endproc\n")
+        if h.coff then
+            try debug.stub_end(h, start)
+        end if
+    end if
     try end_stub(h, start)
     if h.mach then
-        try thread_start(h)
+        try thread_start(h, symbols_on)
         return
     elsif h.coff then
         try hosted.append(o, "\t.pushsection .tls$landin_stack_limit,\"dw\"\n")
@@ -163,15 +210,21 @@ stack_stub: (h: hosted.context) -> none ! syntax.no_room =
 end stack_stub
 
 --  Verify the Darwin thread slot before using inline limit loads.
-thread_start: (h: hosted.context) -> none ! syntax.no_room =
+thread_start: (h: hosted.context, symbols_on: bool) -> none ! syntax.no_room =
     o: hosted.output = h.o
     start: []u8 = try runtime_name(h, "thread_start")
     prefix: []u8 = hosted.word(h, h.prefix)
     count: usize = lenof prefix
     try hosted.append(o, "\t.text\n")
-    try begin_stub(h, start)
+    try begin_stub(h, start, symbols_on, false)
     try hosted.append(o, "\tstp x29, x30, [sp, #-16]!\n")
+    if symbols_on then
+        try debug.record_pair(o)
+    end if
     try hosted.append(o, "\tmov x29, sp\n")
+    if symbols_on then
+        try hosted.append(o, "\t.cfi_def_cfa_register w29\n")
+    end if
     try hosted.append(o, "\tsub sp, sp, #16\n")
     try hosted.append(o, "\tadrp x0, ")
     try hosted.append(o, prefix)
@@ -259,6 +312,9 @@ thread_start: (h: hosted.context) -> none ! syntax.no_room =
     try hosted.append(o, "\tmov x0, #127\n")
     try hosted.append(o, "\tbl __exit\n")
     try hosted.append(o, "\tbrk #1\n")
+    if symbols_on then
+        try hosted.append(o, "\t.cfi_endproc\n")
+    end if
     try hosted.append(o, "\t.section __DATA,__mod_init_func,mod_init_funcs\n")
     try hosted.append(o, "\t.p2align 3\n")
     try hosted.append(o, "\t.quad ")
@@ -277,7 +333,7 @@ thread_start: (h: hosted.context) -> none ! syntax.no_room =
     try hosted.append(o, "landin_limit_slot,8,3\n")
 end thread_start
 
-public support: (h: hosted.context) -> (stack: bool) ! syntax.no_room =
+public support: (h: hosted.context, symbols_on: bool) -> (stack: bool) ! syntax.no_room =
     stack = false
     mut i: usize = 0
     while i < h.t.used[0] do
@@ -294,7 +350,7 @@ public support: (h: hosted.context) -> (stack: bool) ! syntax.no_room =
     end while
     h.names.scratch.used[0] = 0
     if stack then
-        try stack_stub(h)
+        try stack_stub(h, symbols_on)
     end if
 end support
 

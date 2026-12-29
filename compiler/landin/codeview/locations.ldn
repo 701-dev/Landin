@@ -1,0 +1,358 @@
+import compiler/landin/checking
+import compiler/landin/debug
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+--  A reference is a pointer held in a frame cell. A pointer held in a
+--  register can name its referent directly, even at a nonzero offset.
+in_register: usize = 1
+in_memory: usize = 2
+by_reference: usize = 3
+
+place: type = struct
+    kind: usize
+    reg: usize
+    below: usize
+    above: usize
+end place
+
+slot_place: (c: debug.context, at: usize, indirect: bool, address_only: bool) -> (p: place) =
+    p = zeroed
+    loc: frames.location = c.homes[at]
+    return when loc.omitted or loc.kind == 0
+    if loc.kind == 1 then
+        p.kind = in_memory
+        if indirect then
+            p.kind = by_reference
+        end if
+        p.reg = 334
+        if c.h.arm then
+            p.reg = 79
+        end if
+        p.below = loc.offset
+    elsif loc.kind == 2 and (indirect or not address_only) then
+        p.kind = in_register
+        if indirect then
+            p.kind = in_memory
+        end if
+        if c.h.arm then
+            p.reg = 49 + loc.reg
+        else
+            codes: [11]usize = [329, 340, 341, 342, 343, 332, 333, 336, 337, 338, 339]
+            p.reg = codes[loc.reg - 1]
+        end if
+    elsif loc.kind == 3 and not indirect and not address_only then
+        --  CodeView cannot describe the complete YMM register.
+        return when not c.h.arm and loc.size == 32
+        p.kind = in_register
+        if c.h.arm then
+            p.reg = 140 + loc.reg - 65
+            if c.h.t.slots[at].vector <> 0 then
+                p.reg = 180 + loc.reg - 65
+            end if
+        elsif loc.reg < 20 then
+            p.reg = 252 + loc.reg - 12
+        else
+            p.reg = 155 + loc.reg - 20
+        end if
+    end if
+end slot_place
+
+local: (e: encoder, decl: usize, typ: usize, flags: usize) -> none ! syntax.no_room =
+    o: hosted.output = e.c.h.o
+    finish: usize = try open_record(e, s_local)
+    try amount(o, "\t.long ", typ)
+    try amount(o, "\t.short ", flags)
+    try name(o, decl_name(e.c.h, decl))
+    try close_record(e, finish)
+end local
+
+--  The location at an overwriting instruction still holds on entry.
+--  Define the one-byte successor only once, in first-use order.
+successor: (e: encoder, item: usize, id: usize) -> none ! syntax.no_room =
+    return when e.successors[id - 1]
+    e.successors[id - 1] = true
+    try hosted.append(e.sets, "\t.set ")
+    try debug.label(e.sets, e.c.h, "cv_next", item, id)
+    try hosted.append(e.sets, ", ")
+    try debug.label(e.sets, e.c.h, "value", item, id)
+    try hosted.append(e.sets, "+1\n")
+end successor
+
+--  Keep one directive per range. Register subfields and register-relative
+--  subfields use different encodings of the byte position in the parent.
+def_range: (e: encoder, item: usize, first: usize, last: usize, trap: bool, entered: bool, p: place, piece: bool, offset: usize) -> none ! syntax.no_room =
+    h: hosted.context = e.c.h
+    o: hosted.output = h.o
+    mut start: []u8 = "value"
+    mut finish: []u8 = "after"
+    if trap then
+        start = "trap"
+        finish = "trapped"
+    elsif entered then
+        try successor(e, item, last)
+        finish = "cv_next"
+    else
+        op: usize = h.t.values[h.t.items[item - 1].value_base + last - 1].op
+        if op == 78 or op == 79 then
+            finish = "epilogue"
+        end if
+    end if
+    try hosted.append(o, "\t.cv_def_range ")
+    try debug.label(o, h, start, item, first)
+    try hosted.append(o, " ")
+    try debug.label(o, h, finish, item, last)
+    if p.kind == in_register then
+        if piece then
+            try number(o, ", subfield_reg, ", p.reg)
+            try amount(o, ", ", offset)
+        else
+            try amount(o, ", reg, ", p.reg)
+        end if
+    else
+        try number(o, ", reg_rel, ", p.reg)
+        mut flags: usize = 0
+        if piece then
+            flags = 1 + 16 * offset
+        end if
+        try number(o, ", ", flags)
+        if p.above < p.below then
+            try amount(o, ", -", p.below - p.above)
+        else
+            try amount(o, ", ", p.above - p.below)
+        end if
+    end if
+end def_range
+
+ranges: (e: encoder, item: usize, overwriter: usize, p: place, piece: bool, offset: usize) -> none ! syntax.no_room =
+    t: lowering.table = e.c.h.t
+    r: lowering.item = t.items[item - 1]
+    mut first: usize = 0
+    mut last: usize = 0
+    mut b: usize = 0
+    while b < r.blocks do
+        block: lowering.block = t.blocks[r.block_base + b]
+        mut id: usize = block.start
+        while id < block.start + block.count do
+            entered: bool = id == overwriter and not e.live[id - 1]
+            op: usize = t.values[r.value_base + id - 1].op
+            if e.live[id - 1] or entered then
+                if first == 0 then
+                    first = id
+                end if
+                last = id
+            end if
+            if first <> 0 and (not e.live[id - 1] or op == 78 or op == 79) then
+                try def_range(e, item, first, last, false, entered, p, piece, offset)
+                first = 0
+            end if
+            inc id
+        end while
+        inc b
+    end while
+    if first <> 0 then
+        try def_range(e, item, first, last, false, false, p, piece, offset)
+    end if
+    mut i: usize = 0
+    while i < r.values do
+        if e.live[i] and e.c.trapped[r.value_base + i] then
+            try def_range(e, item, i + 1, i + 1, true, false, p, piece, offset)
+        end if
+        inc i
+    end while
+end ranges
+
+parameter: (t: lowering.table, item: usize, slot: usize) -> (yes: bool) =
+    yes = false
+    return when slot == 0
+    r: lowering.item = t.items[item - 1]
+    piece: usize = t.slots[r.slot_base + slot - 1].piece
+    yes = lowering.is_parameter(t, r, slot) or (piece <> 0 and lowering.is_parameter(t, r, piece))
+end parameter
+
+variable: type = struct
+    decl: usize
+    typ: usize
+    flags: usize
+    slot: usize
+    alias_index: usize
+    param: bool
+    piece: usize
+end variable
+
+--  Delay S_LOCAL until the first available part. This gives every piece
+--  its own def-ranges without keeping one liveness vector per piece.
+describe: (e: encoder, item: usize, v: variable, location: place) -> none ! syntax.no_room =
+    h: hosted.context = e.c.h
+    r: lowering.item = h.t.items[item - 1]
+    mut typ: usize = v.typ
+    mut count: usize = 1
+    mut shape: usize = 0
+    if v.piece <> 0 then
+        shape = h.t.slots[r.slot_base + v.slot - 1].shape
+        if h.w.rows[shape].kind == checking.fixed_array then
+            count = usize(h.w.rows[shape].length)
+        elsif h.w.rows[shape].kind == checking.nominal or bundle(h.w, shape) then
+            count = checking.target_result_count(h.w, record_row(h.w, shape))
+        else
+            count = 2
+        end if
+        fail syntax.no_room when v.piece > r.slots or count > r.slots - v.piece + 1
+    elsif location.kind == by_reference then
+        typ = try pointer_to(e, typ, 0, true)
+    end if
+    mut emitted: bool = false
+    mut i: usize = 0
+    while i < count do
+        mut p: place = location
+        mut held: usize = 0
+        mut offset: usize = 0
+        if v.piece <> 0 then
+            held = v.piece + i
+            p = slot_place(e.c, r.slot_base + held - 1, false, false)
+            offset = usize(try part_offset(h.w, shape, i + 1))
+        end if
+        if p.kind <> 0 then
+            overwriter: usize = try debug.available(e.c, item, v.slot, v.param, v.alias_index, held, e.live[0..<r.values])
+            mut j: usize = 0
+            while j < r.values and not e.live[j] do
+                inc j
+            end while
+            if j < r.values or overwriter <> 0 then
+                if not emitted then
+                    try local(e, v.decl, typ, v.flags)
+                    emitted = true
+                end if
+                try ranges(e, item, overwriter, p, held <> 0, offset)
+            end if
+        end if
+        inc i
+    end while
+    if not emitted then
+        try local(e, v.decl, typ, v.flags + optimized_out)
+    end if
+end describe
+
+slot_variable: (e: encoder, item: usize, slot: usize) -> none ! syntax.no_room =
+    t: lowering.table = e.c.h.t
+    r: lowering.item = t.items[item - 1]
+    at: usize = r.slot_base + slot - 1
+    s: lowering.slot = t.slots[at]
+    try select_view(e, item, s.inlined)
+    mut v: variable = zeroed
+    mut location: place = zeroed
+    v.decl = s.declaration
+    v.slot = slot
+    v.param = parameter(t, item, slot)
+    v.typ = try slot_type(e, item, at)
+    v.piece = s.piece
+    if s.inlined == 0 then
+        if v.param then
+            v.flags = is_parameter_flag
+        end if
+    elsif parameter(t, t.sites[r.site_base + s.inlined - 1].callee, s.original) then
+        v.flags = is_parameter_flag
+    end if
+    location = slot_place(e.c, at, s.address <> 0, false)
+    try describe(e, item, v, location)
+end slot_variable
+
+selection: type = struct
+    shape: usize
+    scalar: usize
+    offset: u64
+end selection
+
+step: (w: checking.table, base: selection, field: usize, which: usize) -> (part: selection) ! syntax.no_room =
+    id: usize = base.shape
+    fail syntax.no_room when id == 0
+    mut offset: u64 = 0
+    part = zeroed
+    if which <> 0 then
+        body: usize = checking.variant_case_node(w, id, which)
+        payload: usize = checking.variant_payload(w, id, which)
+        part.shape = checking.field_type(w, payload, checking.child(w, body, field))
+        offset = try optimization.variant_payload_field_offset(w, id, which, field)
+    else
+        offset = try part_offset(w, id, field)
+        if w.rows[id].kind == checking.fixed_array then
+            part.shape = w.rows[id].element
+        elsif w.rows[id].kind == checking.nominal or bundle(w, id) then
+            node: usize = checking.target_result_part(w, record_row(w, id), field)
+            part.shape = checking.field_type(w, id, node)
+        elsif w.rows[id].kind == 10 or w.rows[id].kind == 15 then
+            part.scalar = 9
+        else
+            part.scalar = 16
+        end if
+    end if
+    fail syntax.no_room when offset > 18446744073709551615 - base.offset
+    part.offset = base.offset + offset
+end step
+
+--  Lowering shares path prefixes. Walk toward the root first, then
+--  accumulate positions in the shape reached by the preceding step.
+path_at: (h: hosted.context, base: selection, path: usize) -> (part: selection) ! syntax.no_room =
+    part = base
+    return when path == 0
+    link: lowering.sh_step = h.t.paths[path - 1]
+    parent: selection = try path_at(h, base, link.previous)
+    part = try step(h.w, parent, link.field, link.variant)
+end path_at
+
+alias_variable: (e: encoder, item: usize, index: usize) -> none ! syntax.no_room =
+    h: hosted.context = e.c.h
+    r: lowering.item = h.t.items[item - 1]
+    a: lowering.source_binding = h.t.bindings[r.alias_base + index - 1]
+    mut v: variable = zeroed
+    mut location: place = zeroed
+    v.decl = a.declaration
+    v.alias_index = index
+    if a.inlined <> 0 and a.parameter <> 0 then
+        v.flags = is_parameter_flag
+    end if
+    mut base: selection = zeroed
+    mut site: usize = 0
+    if a.mode <> 0 then
+        site = h.t.slots[r.slot_base + a.root - 1].inlined
+    end if
+    try select_view(e, item, site)
+    if a.mode == 0 then
+        --  CodeView locals cannot name a part of a global symbol.
+        base.shape = h.t.items[a.root - 1].shape
+        base.scalar = h.t.items[a.root - 1].kind
+    else
+        v.slot = a.root
+        at: usize = r.slot_base + a.root - 1
+        s: lowering.slot = h.t.slots[at]
+        base.shape = s.shape
+        base.scalar = s.kind
+        whole: bool = a.mode == 1 and a.base == 0 and a.path == 0
+        scalar: bool = whole and s.kind <> checking.fixed_array and s.kind <> checking.nominal
+        if scalar and s.shape <> 0 and h.w.rows[s.shape].kind == checking.callable then
+            base.shape = 0
+        end if
+        location = slot_place(e.c, at, a.mode == 2, not scalar)
+        if whole then
+            v.piece = s.piece
+        end if
+    end if
+    if a.base <> 0 then
+        base = try step(h.w, base, a.base, 0)
+    end if
+    part: selection = try path_at(h, base, a.path)
+    if location.kind == by_reference and part.offset <> 0 then
+        location.kind = 0
+    elsif location.kind == in_memory then
+        location.above = usize(part.offset)
+    end if
+    if part.shape == 0 then
+        v.typ = simple(part.scalar)
+    else
+        v.typ = try shape_type(e, part.shape)
+    end if
+    try describe(e, item, v, location)
+end alias_variable
