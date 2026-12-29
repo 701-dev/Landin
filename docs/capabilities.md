@@ -2481,6 +2481,10 @@ The [hosted placement comparison](../compiler/landin/placement_cases.py)
 checks which slots can use registers, where each value is defined and
 last used, which calls it crosses and which blocks begin loops. It
 compares these facts after layout, before either backend assigns registers.
+The [x86-64 comparison](../compiler/landin/allocation_cases.py) then
+checks registers, spill homes and frame offsets on Linux, FreeBSD and
+Windows targets. The private [allocation report](../compiler/landin/allocation.py)
+explains where each slot and value lives and which rule placed it there.
 `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD

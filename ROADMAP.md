@@ -5900,7 +5900,7 @@ so traversal aliases survive verification in a fresh table.
 
 ### R37.321 — Hosted x86-64 allocation and frames
 
-Status: active
+Status: complete
 Depends on: R37.320
 
 Port x86-64 allocation and frame layout. Take the x86-64 part of
@@ -5911,6 +5911,13 @@ Exit evidence: compare placements, saved registers, frame offsets and
 sizes against Ada across processor levels, systems and profiles.
 Exercise spills, pinned aliases, competing intervals and call crossings.
 Check that requesting the report leaves placement unchanged.
+
+Done: The [allocation comparison](roadmap/inputs/backends.md#hosted-x86-64-allocation-and-frames)
+matched Ada on 276 routines across three systems, five processor
+levels and four profiles. The opt-in x86-64 report requested by
+SR-3050 explains each of 2,520 slots and 8,963 values, including
+pinned aliases, competing intervals and spills across calls. Asking
+for the report left every plan byte unchanged.
 
 ### R37.322 — Hosted arm64 allocation and frames
 
