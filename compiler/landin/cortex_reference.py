@@ -261,21 +261,22 @@ end Observed;
          else Landin.Targets.Levels.Default_Level (Facts)));""")
     main = before_condition(main, "not Allocating then L.Default_Level (Facts)",
                             "Cortex then P.Level (Work)\n               ")
-    main = insert(main, "            I.Pipeline.Run_Passes\n              (U, Facts, Level, Options, Report, Keep_Locals => Profile = 5);", """            if Cortex then
-               declare
-                  package F renames Landin.Targets.Firmware;
-               begin
-                  U.Set_Firmware_Profile
-                    ((Core => (case CPU is
-                                  when 0 => F.Cortex_M0,
-                                  when 1 => F.Cortex_M3,
-                                  when 2 | 3 => F.Cortex_M7,
-                                  when others => F.Cortex_M33),
-                      Float => (if CPU = 3 then F.FPv5_D16
-                                else F.No_Float_Unit),
-                      Stack_Size => 4_096, others => <>));
-               end;
-            end if;
+    main = insert(main, "      Checker.Run (Work, Outcome);", """      if Cortex then
+         declare
+            package F renames Landin.Targets.Firmware;
+         begin
+            Landin.Configuration.Set_Profile
+              (P.Configurations (Work).all,
+               (Core => (case CPU is
+                            when 0 => F.Cortex_M0,
+                            when 1 => F.Cortex_M3,
+                            when 2 | 3 => F.Cortex_M7,
+                            when others => F.Cortex_M33),
+                Float => (if CPU = 3 then F.FPv5_D16
+                          else F.No_Float_Unit),
+                Stack_Size => 4_096, others => <>));
+         end;
+      end if;
 """)
     main = insert(main, "                  --  arm_reference.py inserts", DISPATCH)
     (output / "reference.adb").write_text(f"with {OBSERVER};\n" + main)
