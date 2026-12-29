@@ -172,9 +172,13 @@ project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, name
     fs: modules.host = (slots: slots[0..<used], lines: lines, entries: entries[0..<count], roots: roots[0..<paths], library: library, main: entry_id)
     g: modules.graph = (units: units[0..<257], files: files[0..<257], nodes: nodes[0..<4096], reports: reports[0..<4096], used: progress[0..<1])
     mut target: modules.target = try modules.linux_x86_64(names)
-    if header < 65244 then
+    mut request_tag: usize = header
+    if header < 64868 then
+        request_tag = header + 518
+    end if
+    if request_tag < 65244 then
         target = try modules.linux_arm64(names)
-        system: usize = (65243 - header) / 16 % 4
+        system: usize = (65243 - request_tag) / 16 % 4
         if system == 1 then
             target.system = try scanning.intern(names, "freebsd")
         elsif system == 2 then
@@ -184,23 +188,23 @@ project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, name
             target.system = try scanning.intern(names, "windows")
             target.abi = try scanning.intern(names, "c_windows_arm64_llp64")
         end if
-    elsif header <= 65385 then
-        mut allocation: usize = header
+    elsif request_tag <= 65385 then
+        mut allocation: usize = request_tag
         if allocation < 65304 then
             allocation = allocation + 60
         end if
-        if (header >= 65364 and header < 65368) or (header >= 65379 and header <= 65382) then
+        if (request_tag >= 65364 and request_tag < 65368) or (request_tag >= 65379 and request_tag <= 65382) then
             target = try modules.linux_arm64(names)
         end if
-        if header == 65384 or header == 65381 or (allocation >= 65324 and allocation < 65344) then
+        if request_tag == 65384 or request_tag == 65381 or (allocation >= 65324 and allocation < 65344) then
             target.system = try scanning.intern(names, "freebsd")
-        elsif header == 65383 or allocation < 65324 then
+        elsif request_tag == 65383 or allocation < 65324 then
             target.system = try scanning.intern(names, "windows")
             target.abi = try scanning.intern(names, "c_win64_llp64")
-        elsif header == 65380 then
+        elsif request_tag == 65380 then
             target.system = try scanning.intern(names, "darwin")
             target.abi = try scanning.intern(names, "c_darwin_lp64")
-        elsif header == 65379 then
+        elsif request_tag == 65379 then
             target.system = try scanning.intern(names, "windows")
             target.abi = try scanning.intern(names, "c_windows_arm64_llp64")
         end if

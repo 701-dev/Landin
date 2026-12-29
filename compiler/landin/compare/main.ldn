@@ -26,6 +26,8 @@
 --  Tags 65363..65304 select x86 allocation, 65303..65244 add the report.
 --  Tags 65243..65180 select arm64 allocation, 65179..65116 add notes.
 --  Subtract 248 from an allocation tag to use a single hash chain.
+--  Tags 64867..64861 compare static data in ABI order. Subtract seven
+--  for a single hash chain in both lowering and symbol allocation.
 --  Tags 65371 through 65364 compare placement on x86-64 then arm64.
 --  Tag 65410 includes inlining before the parameter rewrite.
 --  Tags 65426 through 65417 run both vector passes after hoisting.
@@ -114,7 +116,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
     mut slots: [257]sources.record = zeroed
     mut name: [65535]u8 = zeroed
     mut count: usize = header
-    if header >= 65531 or header >= 64868 and header <= 65529 then
+    if header >= 65531 or header >= 64854 and header <= 65529 then
         count = try size()
     end if
     mut used: usize = 0
@@ -125,12 +127,14 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
     end while
     fail bad_input when getchar() >= 0
     --  All input buffers have been reused before the first lookup.
-    if (header >= 65532 and header <= 65534) or header >= 64868 and header <= 65529 then
+    if (header >= 65532 and header <= 65534) or header >= 64854 and header <= 65529 then
         --  These frames have at most 4,096 nodes and 8,192 tokens
         --  per source. Leave room for deeply nested production calls.
         mut small: [8192]scanning.entry = zeroed
         mut index: [257]usize = zeroed
-        if header < 65116 then
+        if header < 64861 then
+            try compare_preludes(slots, data, lines, used, name_table(small, spellings, index[0..<2]), header + 7)
+        elsif header >= 64868 and header < 65116 then
             try compare_preludes(slots, data, lines, used, name_table(small, spellings, index[0..<2]), header + 248)
         elsif header >= 65372 and header < 65379 then
             try compare_preludes(slots, data, lines, used, name_table(small, spellings, index[0..<2]), header + 7)

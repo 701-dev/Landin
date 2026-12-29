@@ -1,0 +1,204 @@
+import compiler/landin/abi
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/text/scanning
+
+public symbol: type = struct
+    source: usize
+    path: usize
+    allocated: usize
+    rendered: usize
+    forced: bool
+    visible: bool
+    substitute: bool
+end symbol
+
+public namespace: type = struct
+    symbols: []mut symbol
+    holders: []mut usize
+    tried: []mut usize
+    scratch: output
+end namespace
+
+public context: type = struct
+    w: checking.table
+    t: lowering.table
+    names: namespace
+    o: output
+    arm: bool
+    mach: bool
+    coff: bool
+    prefix: usize
+end context
+
+word: (c: context, id: usize) -> (s: []u8 from c) =
+    s = scanning.spelling(c.w.names, id) else []
+end word
+
+public name: (c: context, id: usize) -> (s: []u8 from c) =
+    s = word(c, c.names.symbols[id - 1].rendered)
+end name
+
+local: (c: context, suffix: []u8) -> none ! syntax.no_room =
+    try append(c.o, word(c, c.prefix))
+    try append(c.o, suffix)
+end local
+
+save: (c: context) -> (id: usize) ! syntax.no_room =
+    b: output = c.names.scratch
+    count: usize = b.used[0]
+    id = scanning.intern(c.w.names, b.bytes[0..<count]) else 0
+    fail syntax.no_room when id == 0
+end save
+
+--  Explicit names can begin with the assembler's local prefix. Extend
+--  that prefix until no link name can capture a generated label.
+prefix_for: (c: context) -> (prefix: usize) ! syntax.no_room =
+    b: output = c.names.scratch
+    b.used[0] = 0
+    if not c.mach then
+        try octet(b, 46)
+    end if
+    try octet(b, 76)
+    mut i: usize = 0
+    while i < c.t.used[0] do
+        s: []u8 = word(c, c.t.items[i].link_name)
+        n: usize = b.used[0]
+        if lenof s >= n and modules.same(s[0..<n], b.bytes[0..<n]) then
+            try octet(b, 95)
+            i = 0
+        else
+            inc i
+        end if
+    end while
+    prefix = try save(c)
+end prefix_for
+
+source_name: (c: context, units: []modules.unit, i: usize) -> (s: symbol) ! syntax.no_room =
+    r: lowering.item = c.t.items[i]
+    w: checking.table = c.w
+    s = zeroed
+    s.source = r.link_name
+    s.forced = r.link_name <> 0 or r.foreign <> 0
+    mut decl: usize = r.declaration
+    if decl == 0 then
+        decl = r.template
+    end if
+    if decl == 0 and r.job <> 0 then
+        decl = w.meanings[w.work[r.job].routine - 1].declared
+    end if
+    if decl <> 0 then
+        src: usize = w.declarations[decl - 1].source
+        s.path = units[w.owners[src - 1].owner - 1].logical
+        if s.source == 0 then
+            s.source = w.declarations[decl - 1].name
+        end if
+        main_name: bool = modules.same(word(c, s.source), "main")
+        if r.datum == 0 and r.declaration <> 0 and s.path == 0 and main_name then
+            s.forced = true
+        end if
+    elsif s.source == 0 then
+        b: output = c.names.scratch
+        b.used[0] = 0
+        try append(b, word(c, c.prefix))
+        try append(b, "landin_anonymous_")
+        try decimal(b, u128(i + 1))
+        s.source = try save(c)
+    end if
+    s.visible = s.forced or r.exposed <> 0
+end source_name
+
+--  Source names remain reserved even when their owners are renamed.
+--  Each base remembers the first suffix not already proved unavailable.
+qualify: (c: context, s: symbol) -> (chosen: usize) ! syntax.no_room =
+    b: output = c.names.scratch
+    b.used[0] = 0
+    if s.path == 0 then
+        try append(b, "main")
+    else
+        try append(b, word(c, s.path))
+        mut j: usize = 0
+        while j < b.used[0] do
+            if b.bytes[j] == 47 then
+                b.bytes[j] = 46
+            end if
+            inc j
+        end while
+    end if
+    try octet(b, 46)
+    try append(b, word(c, s.source))
+    base: usize = try save(c)
+    n: usize = b.used[0]
+    chosen = base
+    while true do
+        suffix: usize = c.names.tried[base - 1]
+        chosen = base
+        if suffix <> 0 then
+            b.used[0] = n
+            try octet(b, 46)
+            try decimal(b, u128(suffix))
+            chosen = try save(c)
+        end if
+        inc c.names.tried[base - 1]
+        return when c.names.holders[chosen - 1] == 0
+    end while
+end qualify
+
+render: (c: context, initial: symbol) -> (s: symbol) ! syntax.no_room =
+    s = initial
+    text: []u8 = word(c, s.allocated)
+    b: output = c.names.scratch
+    b.used[0] = 0
+    dot: bool = modules.same(text, ".")
+    if c.mach then
+        try octet(b, 95)
+    elsif c.coff and s.visible and lenof text >= 2 and text[0] == 46 and text[1] == 76 then
+        s.substitute = true
+        try append(b, "__landin_dot")
+    elsif text[0] == 36 or dot then
+        try octet(b, 34)
+    else
+        s.rendered = s.allocated
+        return
+    end if
+    try append(b, text)
+    if b.bytes[0] == 34 then
+        try octet(b, 34)
+    end if
+    s.rendered = try save(c)
+end render
+
+public allocate: (w: checking.table, t: lowering.table, units: []modules.unit, names: namespace, o: output) -> (c: context from w, t, names, o) ! syntax.no_room | abi.invalid =
+    mode: usize = try abi.convention(w)
+    c = (w: w, t: t, names: names, o: o, arm: mode >= abi.aapcs, mach: mode == abi.apple, coff: mode == abi.win64 or mode == abi.windows_arm, prefix: 0)
+    fail syntax.no_room when lenof names.symbols < t.used[0] or lenof names.holders < lenof w.names.slots or lenof names.tried < lenof w.names.slots or lenof names.scratch.used == 0 or lenof o.used == 0
+    fail syntax.no_room when lenof names.holders < lenof w.declarations or lenof names.tried < lenof w.rows or lenof names.tried < t.used[0]
+    prefix: usize = try prefix_for(c)
+    c = (w: w, t: t, names: names, o: o, arm: mode >= abi.aapcs, mach: mode == abi.apple, coff: mode == abi.win64 or mode == abi.windows_arm, prefix: prefix)
+    mut i: usize = 0
+    while i < lenof w.names.slots do
+        names.holders[i] = 0
+        names.tried[i] = 0
+        inc i
+    end while
+    i = 0
+    while i < t.used[0] do
+        s: symbol = try source_name(c, units, i)
+        inc names.holders[s.source - 1]
+        names.symbols[i] = s
+        inc i
+    end while
+    i = 0
+    while i < t.used[0] do
+        mut s: symbol = names.symbols[i]
+        s.allocated = s.source
+        if not s.forced and names.holders[s.source - 1] > 1 then
+            s.allocated = try qualify(c, s)
+            inc names.holders[s.allocated - 1]
+        end if
+        names.symbols[i] = try render(c, s)
+        inc i
+    end while
+end allocate

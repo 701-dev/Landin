@@ -1,0 +1,224 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Descendant indices are relative to the end of the descriptor roots.
+--  Numeric offsets skip the root fields' flat scalar images.
+tree: type = struct
+    parts: usize
+    numbers: usize
+end tree
+
+view_image: (c: context, shape: usize, target: usize, first: u128, count: u128) -> none ! syntax.no_room =
+    element: checking.row = c.w.rows[c.w.rows[shape].element]
+    try append(c.o, "\t.quad ")
+    if target == 0 then
+        try decimal(c.o, u128(element.alignment))
+    else
+        try append(c.o, name(c, target))
+        offset: u128 = first * u128(element.size)
+        if offset <> 0 then
+            try append(c.o, " + ")
+            try decimal(c.o, offset)
+        end if
+    end if
+    try octet(c.o, 10)
+    try amount(c.o, ".quad ", count)
+end view_image
+
+empty_body: (c: context, base: tree, shape: usize, d: lowering.image_part) -> (yes: bool) =
+    r: checking.row = c.w.rows[shape]
+    yes = false
+    return when d.view <> 0 or d.target <> 0 or r.kind == checking.atoms or d.form == 4
+    if d.form == 0 then
+        yes = d.magnitude == 0
+        return
+    end if
+    mut i: usize = 0
+    if d.form == 5 or d.form == 6 then
+        return when r.policy == 2
+        while i < d.count do
+            mut part: usize = r.element
+            if d.form == 5 then
+                part = checking.field_type(c.w, shape, checking.child(c.w, r.element, i + 1))
+            end if
+            return when not empty_body(c, base, part, c.t.descriptors[base.parts + d.offset + i])
+            inc i
+        end while
+    else
+        return when d.magnitude <> 0
+        while i < d.count do
+            return when c.t.images[base.numbers + d.offset + i].magnitude <> 0
+            inc i
+        end while
+    end if
+    yes = true
+end empty_body
+
+sequence: (c: context, base: tree, shape: usize, d: lowering.image_part, nested: bool) -> none ! syntax.no_room =
+    r: checking.row = c.w.rows[shape]
+    element: checking.row = c.w.rows[r.element]
+    mut i: usize = 0
+    while i < d.count do
+        child: lowering.image_part = c.t.descriptors[base.parts + d.offset + i]
+        mut copies: u64 = 1
+        if i + 1 == d.count then
+            copies = u64(d.magnitude)
+        end if
+        if copies == 1 then
+            try field_image(c, base, r.element, child, nested)
+        elsif copies > 1 then
+            if element.kind == checking.callable and child.target == 0 then
+                try run(c, copies, element.size, child.negative, child.magnitude, nested)
+            elsif empty_body(c, base, r.element, child) then
+                try zeros(c.o, copies * element.size, nested)
+            else
+                mut p: u64 = highest(copies)
+                while p > 0 do
+                    digit: u64 = copies / p % 256
+                    if digit <> 0 then
+                        levels: usize = try open_run(c.o, digit, p)
+                        try field_image(c, base, r.element, child, true)
+                        try close_run(c.o, levels)
+                    end if
+                    p = p / 256
+                end while
+            end if
+        end if
+        inc i
+    end while
+end sequence
+
+numeric: (c: context, first: usize, count: usize, width: u64) -> none ! syntax.no_room =
+    mut i: usize = 0
+    while i < count do
+        v: checking.value = c.t.images[first + i]
+        try scalar(c, width, v.negative, v.magnitude)
+        inc i
+    end while
+end numeric
+
+field_image: (c: context, base: tree, shape: usize, d: lowering.image_part, nested: bool) -> none ! syntax.no_room =
+    r: checking.row = c.w.rows[shape]
+    if d.view <> 0 then
+        try view_image(c, shape, d.target, d.first, d.magnitude)
+    elsif d.target <> 0 then
+        try append(c.o, "\t.quad ")
+        try line(c.o, name(c, d.target))
+    elsif d.form == 6 then
+        try sequence(c, base, shape, d, nested)
+    elsif d.form == 4 or d.form == 5 then
+        try fields(c, base, shape, d, false, nested)
+    elsif d.form <> 0 then
+        mut width: u64 = 8
+        if r.kind == checking.fixed_array then
+            width = c.w.rows[r.element].size
+        end if
+        try numeric(c, base.numbers + d.offset, d.count, width)
+        if d.form == 2 or d.form == 3 then
+            try run(c, r.length - u64(d.count), width, d.negative, d.magnitude, nested)
+        end if
+    elsif lowering.sh_carrier(r.kind) == checking.fixed_array or r.kind == checking.nominal or r.kind == checking.variant_kind then
+        try zeros(c.o, r.size, nested)
+    elsif r.kind == checking.atoms and d.magnitude <> 0 then
+        try scalar(c, r.size, 0, u128(c.names.holders[usize(d.magnitude) - 1]))
+    else
+        try scalar(c, r.size, d.negative, d.magnitude)
+    end if
+end field_image
+
+--  A root field takes its scalar from the flat prefix. Keep array
+--  repetition counts, variant tags and slice lengths on the descriptor.
+member: (c: context, base: tree, first: usize, i: usize, top: bool) -> (d: lowering.image_part) =
+    d = c.t.descriptors[first + i]
+    if top and d.form == 0 and d.view == 0 then
+        v: checking.value = c.t.images[base.numbers - (base.parts - first) + i]
+        d.magnitude = v.magnitude
+        d.negative = v.negative
+    end if
+end member
+
+fields: (c: context, base: tree, shape: usize, d: lowering.image_part, top: bool, nested: bool) -> none ! syntax.no_room =
+    w: checking.table = c.w
+    r: checking.row = w.rows[shape]
+    mut layout: checking.row = r
+    mut parent: usize = shape
+    mut offset: u64 = 0
+    mut written: u64 = 0
+    mut first: usize = base.parts + d.offset
+    if top then
+        first = base.parts - d.count
+    end if
+    if d.form == 4 then
+        which: usize = usize(d.magnitude)
+        written = 1
+        if r.element == 7 then
+            written = 2
+        end if
+        try scalar(c, written, 0, d.magnitude - 1)
+        offset = r.alignment
+        parent = checking.variant_payload(w, shape, which)
+        layout = w.rows[parent]
+        layout.element = checking.variant_case_node(w, shape, which)
+    elsif r.policy == 2 then
+        try packed_image(c, base, shape, first, d.count, top)
+        return
+    end if
+    mut i: usize = 0
+    while i < d.count do
+        key: usize = checking.child(w, layout.element, i + 1)
+        part: usize = checking.field_type(w, parent, key)
+        at: u64 = offset + checking.field_offset(w, layout, i + 1)
+        try zeros(c.o, at - written, nested)
+        try field_image(c, base, part, member(c, base, first, i, top), nested)
+        written = at + w.rows[part].size
+        inc i
+    end while
+    try zeros(c.o, r.size - written, nested)
+end fields
+
+packed_image: (c: context, base: tree, shape: usize, first: usize, count: usize, top: bool) -> none ! syntax.no_room =
+    w: checking.table = c.w
+    r: checking.row = w.rows[shape]
+    mut bits: u128 = 0
+    mut i: usize = 0
+    while i < count do
+        key: usize = checking.child(w, r.element, i + 1)
+        f: checking.row = w.rows[key]
+        mut part: usize = checking.field_type(w, shape, key)
+        d: lowering.image_part = member(c, base, first, i, top)
+        mut n: usize = 1
+        if w.rows[part].kind == checking.fixed_array then
+            n = usize(w.rows[part].length)
+            part = w.rows[part].element
+        end if
+        mut j: usize = 0
+        while j < n do
+            mut v: u128 = d.magnitude
+            if d.form == 6 then
+                mut index: usize = j
+                if index >= d.count then
+                    index = d.count - 1
+                end if
+                v = c.t.descriptors[base.parts + d.offset + index].magnitude
+            elsif j < d.count then
+                v = c.t.images[base.numbers + d.offset + j].magnitude
+            end if
+            if w.rows[part].kind == checking.atoms and v <> 0 then
+                mut k: usize = 1
+                while k <= w.rows[part].members do
+                    atom_key: usize = checking.child(w, part, k * 2 - 1)
+                    if w.rows[w.rows[atom_key].identity].owner == usize(v) then
+                        v = w.rows[checking.child(w, part, k * 2)].magnitude
+                        break
+                    end if
+                    inc k
+                end while
+            end if
+            bits = bits | (v << u128(f.low + f.bits * j))
+            inc j
+        end while
+        inc i
+    end while
+    try scalar(c, r.size, 0, bits)
+end packed_image

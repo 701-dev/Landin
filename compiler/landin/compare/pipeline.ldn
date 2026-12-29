@@ -3,6 +3,7 @@ import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/optimization
 import compiler/landin/syntax
+import compiler/landin/verifier
 
 --  The private reader owns all storage, just as for isolated passes.
 compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, header: usize, seen: []mut usize, queue: []mut usize) -> (done: usize) ! syntax.no_room | optimization.invalid_rewrite | bad_input =
@@ -13,6 +14,9 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
         if profile == 3 then
             profile = 5
         end if
+    end if
+    if header < 64868 then
+        profile = 0
     end if
     enabled: bool = not placing and (65409 - header) % 4 < 2
     mut objective: usize = profile
@@ -27,7 +31,11 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     end if
     debug: bool = profile == 5
     mut level: optimization.vector_level = selected_level(w, 3)
-    if header < 65244 then
+    if header < 64868 then
+        if header < 64865 then
+            level = selected_level(w, 6)
+        end if
+    elsif header < 65244 then
         arm_level: usize = (65243 - header) / 4 % 4
         if arm_level == 0 then
             level = selected_level(w, 6)
@@ -188,6 +196,12 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     try optimization.optimize(w, t, inl_dest, options, work, report)
     if enabled then
         show_pipeline_notes(w, inl_dest, units, report, inl_work)
+    end if
+    if header < 64868 then
+        fail bad_input when not try verifier.check(w, inl_dest, seen, queue)
+        try show_static(w, inl_dest, units)
+        done = 1
+        return
     end if
     try snapshot(w, inl_dest, seen, queue, 27)
     if placing then

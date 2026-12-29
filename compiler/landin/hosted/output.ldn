@@ -1,0 +1,46 @@
+import compiler/landin/syntax
+
+--  Both emitters append to caller storage. No partial result is published
+--  when the byte buffer or the spelling table fills.
+public output: type = struct
+    bytes: []mut u8
+    used: []mut usize
+end output
+
+octet: (o: output, c: u8) -> none ! syntax.no_room =
+    fail syntax.no_room when o.used[0] >= lenof o.bytes
+    o.bytes[o.used[0]] = c
+    inc o.used[0]
+end octet
+
+public append: (o: output, s: []u8) -> none ! syntax.no_room =
+    mut i: usize = 0
+    while i < lenof s do
+        try octet(o, s[i])
+        inc i
+    end while
+end append
+
+public decimal: (o: output, n: u128) -> none ! syntax.no_room =
+    if n >= 10 then
+        try decimal(o, n / 10)
+    end if
+    try octet(o, 48 + u8(n % 10))
+end decimal
+
+line: (o: output, s: []u8) -> none ! syntax.no_room =
+    try append(o, s)
+    try octet(o, 10)
+end line
+
+directive: (o: output, s: []u8) -> none ! syntax.no_room =
+    try octet(o, 9)
+    try line(o, s)
+end directive
+
+amount: (o: output, start: []u8, n: u128) -> none ! syntax.no_room =
+    try octet(o, 9)
+    try append(o, start)
+    try decimal(o, n)
+    try octet(o, 10)
+end amount

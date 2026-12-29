@@ -821,7 +821,7 @@ end item_view
 
 --  Erased parent cells follow the first visit in the concept graph.
 --  A diamond has one cell for the common ancestor.
-ancestors: (w: checking.table, index: usize, names: []mut usize, start: usize) -> (count: usize) ! syntax.no_room | unsupported =
+public ancestors: (w: checking.table, index: usize, names: []mut usize, start: usize) -> (count: usize) ! syntax.no_room | unsupported =
     count = start
     fail unsupported when index == 0 or index > lenof w.declarations
     body: usize = checking.child(w, checking.declared(w, index), 1)

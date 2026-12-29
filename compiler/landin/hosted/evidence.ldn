@@ -1,0 +1,235 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+symbolic: (ch: u8) -> (yes: bool) =
+    yes = (ch >= 65 and ch <= 90) or (ch >= 97 and ch <= 122) or (ch >= 48 and ch <= 57) or ch == 95 or ch == 46 or ch == 36
+end symbolic
+
+assembly_roots: (c: context, text: []u8, live: []mut usize) -> none =
+    mut start: usize = 0
+    while start < lenof text do
+        mut stop: usize = start
+        while stop < lenof text and symbolic(text[stop]) do
+            inc stop
+        end while
+        if start < stop then
+            mut i: usize = 0
+            while i < c.t.used[0] do
+                r: lowering.item = c.t.items[i]
+                if r.datum == 0 and live[i] == 0 then
+                    mut spelling: usize = r.link_name
+                    if r.declaration <> 0 then
+                        spelling = c.w.declarations[r.declaration - 1].name
+                    end if
+                    short: usize = start + 1
+                    if modules.same(text[start..<stop], word(c, spelling)) or (text[start] == 95 and short < stop and modules.same(text[short..<stop], word(c, spelling))) then
+                        live[i] = 1
+                    end if
+                end if
+                inc i
+            end while
+        end if
+        start = stop + 1
+    end while
+end assembly_roots
+
+--  A projection keeps the matching cell in every table of its family.
+--  Follow those code addresses as well as calls until no new routine
+--  can make another projection. States are unseen, pending and visited.
+reach: (c: context, live: []mut usize) -> none =
+    t: lowering.table = c.t
+    w: checking.table = c.w
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        live[i] = 0
+        if r.datum <> 0 or r.parameters == 0 or r.c_abi <> 0 or c.names.symbols[i].visible then
+            live[i] = 1
+        end if
+        inc i
+    end while
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        mut j: usize = 0
+        while j < r.descriptor_count do
+            target: usize = t.descriptors[r.descriptors + j].target
+            if target <> 0 then
+                live[target - 1] = 1
+            end if
+            inc j
+        end while
+        inc i
+    end while
+    mut more: bool = true
+    while more do
+        more = false
+        i = 0
+        while i < t.used[0] do
+            if live[i] == 1 then
+                live[i] = 2
+                more = true
+                r: lowering.item = t.items[i]
+                mut j: usize = r.value_base
+                while j < r.value_base + r.values do
+                    v: lowering.instruction = t.values[j]
+                    if v.op == 60 or v.op == lowering.call then
+                        if v.payload <> 0 and live[usize(v.payload) - 1] == 0 then
+                            live[usize(v.payload) - 1] = 1
+                        end if
+                    elsif v.op == 68 then
+                        assembly_roots(c, word(c, usize(v.payload)), live)
+                    elsif v.op == 63 then
+                        source: usize = verifier.calls_witness(w, t, v.payload)
+                        erased: bool = v.payload == u128(t.witnesses[source].pair_id)
+                        mut k: usize = 1
+                        while k <= w.count[checking.tables] do
+                            if w.evidence[k].concept_id == w.evidence[source].concept_id then
+                                mut q: lowering.instruction = v
+                                q.payload = u128(t.witnesses[k].plain_id)
+                                if erased then
+                                    q.payload = u128(t.witnesses[k].pair_id)
+                                end if
+                                if q.payload <> 0 then
+                                    target: usize = verifier.calls_entry(w, t, q, k)
+                                    if target <> 0 and live[target - 1] == 0 then
+                                        live[target - 1] = 1
+                                    end if
+                                end if
+                            end if
+                            inc k
+                        end while
+                    end if
+                    inc j
+                end while
+            end if
+            inc i
+        end while
+    end while
+end reach
+
+projected: (c: context, live: []usize, family: usize, which: usize, erased: bool, both: bool) -> (keep: bool) =
+    keep = true
+    mut i: usize = 0
+    while i < c.t.used[0] do
+        if live[i] <> 0 then
+            r: lowering.item = c.t.items[i]
+            mut j: usize = r.value_base
+            while j < r.value_base + r.values do
+                v: lowering.instruction = c.t.values[j]
+                if v.op == 63 and v.extra == which then
+                    source: usize = verifier.calls_witness(c.w, c.t, v.payload)
+                    pair: bool = v.payload == u128(c.t.witnesses[source].pair_id)
+                    return when c.w.evidence[source].concept_id == family and (both or pair == erased)
+                end if
+                inc j
+            end while
+        end if
+        inc i
+    end while
+    keep = false
+end projected
+
+evidence_label: (c: context, id: usize) -> none ! syntax.no_room =
+    try local(c, "landin_evidence_")
+    try decimal(c.o, u128(id))
+end evidence_label
+
+evidence: (c: context, live: []mut usize) -> none ! syntax.no_room | invalid =
+    w: checking.table = c.w
+    t: lowering.table = c.t
+    mut count: usize = 0
+    mut i: usize = 1
+    while i <= w.count[checking.tables] do
+        mark: lowering.witness = t.witnesses[i]
+        if mark.plain_id <> 0 then
+            inc count
+        end if
+        if mark.pair_id <> 0 then
+            inc count
+        end if
+        inc i
+    end while
+    return when count == 0
+    reach(c, live)
+    if c.arm then
+        if c.mach then
+            try section(c, tables, 0, false)
+        elsif c.coff then
+            try directive(c.o, ".section .rdata,\"dr\"")
+        else
+            try directive(c.o, ".section .data.rel.ro.local,\"aw\"")
+        end if
+    end if
+    mut parents: [256]usize = zeroed
+    i = 1
+    while i <= count do
+        source: usize = verifier.calls_witness(w, t, u128(i))
+        fail invalid when source == 0
+        a: checking.conformance = w.evidence[source]
+        r: checking.row = w.rows[a.represented]
+        mark: lowering.witness = t.witnesses[source]
+        erased: bool = i == mark.pair_id
+        mut n: usize = 0
+        if mark.pair_id <> 0 then
+            past := lowering.ancestors(w, a.concept_id, parents[0..<256], 0) else (reason)
+                fail syntax.no_room when reason == syntax.no_room
+                fail invalid
+            end
+            n = past
+        end if
+        mut entries: usize = a.entries
+        mut j: usize = 0
+        while j < n do
+            parent: usize = checking.find_table(w, parents[j], a.represented)
+            fail invalid when parent == 0
+            parents[j] = parent
+            entries = entries + w.evidence[parent].entries
+            inc j
+        end while
+        shared: bool = mark.pair_id <> 0 and entries == a.entries and (mark.converted == 0 or n == 0)
+        if not c.mach then
+            try section(c, tables, i, false)
+        end if
+        try directive(c.o, ".balign 8")
+        try evidence_label(c, i)
+        try line(c.o, ":")
+        if shared then
+            inc i
+            try evidence_label(c, i)
+            try line(c.o, ":")
+        end if
+        try amount(c.o, ".quad ", u128(r.size))
+        try amount(c.o, ".quad ", u128(r.alignment))
+        if not erased then
+            entries = a.entries
+        end if
+        j = 1
+        while j <= entries do
+            mut v: lowering.instruction = zeroed
+            v.extra = j
+            v.payload = u128(i)
+            target: usize = verifier.calls_entry(w, t, v, source)
+            if target <> 0 and projected(c, live, a.concept_id, j, erased, shared) then
+                try append(c.o, "\t.quad ")
+                try line(c.o, name(c, target))
+            else
+                try directive(c.o, ".quad 0")
+            end if
+            inc j
+        end while
+        if erased and mark.converted <> 0 then
+            j = 0
+            while j < n do
+                try append(c.o, "\t.quad ")
+                try evidence_label(c, t.witnesses[parents[j]].pair_id)
+                try octet(c.o, 10)
+                inc j
+            end while
+        end if
+        inc i
+    end while
+end evidence

@@ -1,0 +1,80 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+
+--  Reuse the spelling counts and suffix cursors after allocation.
+--  Each shape contributes its set once, even through recursive views.
+mark_shape: (c: context, id: usize) -> none =
+    return when id == 0 or c.names.tried[id] <> 0
+    c.names.tried[id] = 1
+    w: checking.table = c.w
+    r: checking.row = w.rows[id]
+    mut i: usize = 1
+    if r.kind == checking.atoms then
+        while i <= r.members do
+            decl: usize = checking.atom_at(w, id, i)
+            c.names.holders[decl - 1] = 1
+            inc i
+        end while
+    elsif r.kind == checking.fixed_array or r.kind == checking.slice then
+        mark_shape(c, r.element)
+    elsif r.kind == checking.nominal and r.element <> 0 then
+        while i <= checking.target_result_count(w, r) do
+            key: usize = checking.target_result_part(w, r, i)
+            mark_shape(c, checking.field_type(w, id, key))
+            inc i
+        end while
+    elsif r.kind == checking.variant_kind then
+        while i <= r.members do
+            mark_shape(c, checking.variant_payload(w, id, i))
+            inc i
+        end while
+    end if
+end mark_shape
+
+--  Atom instructions and ordinary images use dense declaration ranks.
+--  Packed fields instead carry the codes specified by their layout.
+rank_atoms: (c: context) -> none =
+    mut i: usize = 0
+    while i < lenof c.w.declarations do
+        c.names.holders[i] = 0
+        inc i
+    end while
+    i = 0
+    while i < lenof c.w.rows do
+        c.names.tried[i] = 0
+        inc i
+    end while
+    i = 0
+    while i < c.t.used[0] do
+        r: lowering.item = c.t.items[i]
+        mark_shape(c, r.shape)
+        mut j: usize = r.faults
+        while j <> 0 do
+            c.names.holders[c.w.cells[j].id - 1] = 1
+            j = c.w.cells[j].target
+        end while
+        j = 0
+        while j < r.slots do
+            mark_shape(c, c.t.slots[r.slot_base + j].shape)
+            inc j
+        end while
+        j = 0
+        while j < r.values do
+            v: lowering.instruction = c.t.values[r.value_base + j]
+            if v.op == lowering.atom_op then
+                c.names.holders[usize(v.payload) - 1] = 1
+            end if
+            inc j
+        end while
+        inc i
+    end while
+    mut rank: usize = 0
+    i = 0
+    while i < lenof c.w.declarations do
+        if c.names.holders[i] <> 0 then
+            inc rank
+            c.names.holders[i] = rank
+        end if
+        inc i
+    end while
+end rank_atoms
