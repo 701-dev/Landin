@@ -564,21 +564,17 @@ compiler is built from, and is followed by its name.
 
 ### What the tools select and limit
 
-A host shared by many agents ran out of memory when each of them built and
-ran complete suites at once, and the kill took the agents' service with
-every run under it. The tools now hold three rules themselves.
+To keep concurrent builds and suites within memory, the tools limit
+local work in three ways.
 
-Local checks follow the gate's lanes: `./scripts/dev-test.sh --base=REV`
-reads the change since the merge base of REV, the working tree's edits and
-untracked files included, finds the lanes of `.github/gate-lanes.json` it
-reaches by their declared inputs, and prints the checks each
-lane's `local` entry names for the changed paths: one `dev-test.sh`
-invocation with every `--suite`, `--case` and `--fixture`, one
-`script_tests.py` invocation, and the other commands, such as `check.py`
-or `./highlight/test.sh --integration`. Lanes with no local work, a Mac's,
-Windows', a guest's or the rig's, are listed with the reason, and a change
-that reaches no local selector says so. `--run` runs what it printed, the
-`dev-test.sh` invocation first. A lane's entry is a list of rules, paths
+`./scripts/dev-test.sh --base=REV` matches changes since the merge base
+of REV, including uncommitted and untracked files, to the inputs in
+`.github/gate-lanes.json`. It combines the lanes' `local` checks into
+one `dev-test.sh` invocation with all selectors, one `script_tests.py`
+invocation and other commands such as `check.py` or
+`./highlight/test.sh --integration`. It explains lanes with no local
+work and reports changes with no selectors. `--run` runs the listed
+checks, `dev-test.sh` first. A lane's entry is a list of rules, paths
 and what they call for, or `{"none": WHY}`; `check.py` refuses a lane
 without one and a suite the test program lacks
 (`python3 scripts/local_selection.py --help`). The table's rules go by
@@ -590,7 +586,10 @@ runs the complete suite and the other hosts' lanes, and a complete local
 suite is no step before a push. `--uncovered` names each lane the change
 reaches and whether passed local or container runs of the same inputs
 covered it, exiting 1 while one is not; `dev-test.sh`, `script_tests.py`,
-a whole `check.py` and `run_logged.py` record the tree each run tested.
+a whole `check.py` and `run_logged.py` record the tree, architecture
+(`machine`) and operating system (`system`). Only x86-64 runs count by
+command, including older records without `machine`. A lane declared
+with `run_logged.py --lane` counts on any architecture.
 `python3 scripts/firmware_limits.py --base=REV` judges the firmware
 corpus's recorded image limits from images built at every profile on
 every Cortex-M, RV32 and Xtensa place, without running the corpus: a

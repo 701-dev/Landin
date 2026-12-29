@@ -99,6 +99,7 @@ import datetime
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import resource
 import shutil
@@ -601,6 +602,7 @@ def main(argv=None):
     log = output / "command.log"
     result_path = output / "result.json"
     result = {"schema": 1, "command": command, "cwd": os.getcwd(),
+              "machine": platform.machine(), "system": platform.system(),
               "started_at": timestamp(), "log": str(log)}
     #  The tree the run started on, uncommitted files included, and the
     #  lanes it says it stands for: `dev-test.sh --base=REV --uncovered`

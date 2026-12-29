@@ -70,6 +70,7 @@ import fnmatch
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shlex
 import subprocess
@@ -675,6 +676,7 @@ def record_run(tree, status, command, cwd=ROOT, now=None):
         except OSError:
             pass
     record = {"schema": 1, "tree": tree, "cwd": str(cwd), "exit_status": int(status),
+              "machine": platform.machine(), "system": platform.system(),
               "command": list(command),
               "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))}
     path = directory / ("%s-%d-%s.json" % (time.strftime("%Y%m%dT%H%M%S", time.gmtime(now)),
@@ -827,9 +829,15 @@ COVERING = {
 def run_covers(record, lane, parts):
     """How RECORD's run covers LANE, given the PARTS the change calls for
     there ({kind: [...]}): ("complete" | "filtered", the parts it ran)."""
-    words = tokens(record["command"])
     if lane in (record.get("lanes") or []):
         return "complete", None
+    # All lanes inferred from commands run on x86-64, as did runs
+    # recorded before we kept the machine. A wrapper only forwards work.
+    if str(record.get("machine", "x86_64")).lower() not in ("x86_64", "amd64", "x86-64"):
+        return None, None
+    words = tokens(record["command"])
+    if any(ends(word, "build_host.py") for word in words):
+        return None, None
     judge = COVERING.get(lane)
     if judge is not None:
         said = judge(words)
@@ -953,10 +961,11 @@ HOW_RUNS_COUNT = (
     " check.py record themselves here.  A run under scripts/run_logged.py counts from its"
     " result.json: under this clone's items' runs, or the second host's container's once"
     " `boxctl fetch RUN` copied it under box-runs/ (boxctl runs the committed HEAD, so commit"
-    " first); `--runs DIR` names any other directory.  It stands for a lane by its command"
+    " first); `--runs DIR` names any other directory."
+    " An x86-64 run (assumed for older records) stands for a lane by its command"
     " (the corpus, scaling.sh, emit_manifest.py modes, measure.py size, a --target=linux-rv64"
-    " test run, the lane's own selectors) or, for a lane no command here names, such as a"
-    " Mac's, the Windows guest's or a FreeBSD guest's, by being started as"
+    " test run, the lane's own selectors).  On any machine, declare a lane such as a"
+    " Mac's, the Windows guest's or a FreeBSD guest's with"
     " `python3 scripts/run_logged.py --output DIR --lane LANE ... -- COMMAND`.")
 
 
