@@ -1,0 +1,228 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+in_frame: (r: lowering.item, s: aggregate_work, v: lowering.instruction) -> (yes: bool) =
+    yes = v.mode == 1 or (v.mode == 2 and s.slots[r.slot_base + v.root - 1].framed)
+end in_frame
+
+outside_write: (t: lowering.table, r: lowering.item, s: aggregate_work, v: lowering.instruction) -> (yes: bool) =
+    yes = false
+    return when effects(v.op) / 2 % 2 == 0 or v.op == lowering.store
+    if v.op == 19 or v.op == 21 or read_place_whole_write(v.op) then
+        yes = not in_frame(r, s, v)
+    elsif v.op == lowering.call then
+        if stores_result(t, t.items[usize(v.payload) - 1]) then
+            dest: lowering.instruction = t.values[r.value_base + t.operands[v.start] - 1]
+            yes = not ((dest.op == 5 and in_frame(r, s, dest)) or (dest.op == lowering.load and s.slots[r.slot_base + usize(dest.payload) - 1].framed))
+        end if
+    else
+        yes = true
+    end if
+end outside_write
+
+--  Only slots whose every definition takes a frame address can
+--  discharge a write. Propagate remaining effects up reverse call edges.
+outside_summaries: (t: lowering.table, s: aggregate_work, speed: bool) -> none =
+    mut top: usize = 0
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        aggregate_names(t, r, s, speed)
+        mut j: usize = r.value_base
+        while j < r.value_base + r.values do
+            v: lowering.instruction = t.values[j]
+            if v.op == lowering.store then
+                at: usize = r.slot_base + usize(v.payload) - 1
+                val: lowering.instruction = t.values[r.value_base + t.operands[v.start] - 1]
+                if (val.op == 5 or val.op == 6) and val.mode == 1 then
+                    s.slots[at].framed = true
+                else
+                    s.slots[at].other = true
+                end if
+            elsif v.op == lowering.call then
+                target: usize = usize(v.payload) - 1
+                s.code[j].caller = i
+                s.code[j].link = s.items[target].callers
+                s.items[target].callers = j + 1
+            end if
+            inc j
+        end while
+        j = r.slot_base
+        while j < r.slot_base + r.slots do
+            s.slots[j].framed = s.slots[j].framed and not s.slots[j].other and t.slots[j].address <> 0
+            inc j
+        end while
+        mut writes: bool = r.foreign <> 0
+        j = r.value_base
+        while j < r.value_base + r.values and not writes do
+            writes = outside_write(t, r, s, t.values[j])
+            inc j
+        end while
+        if writes then
+            s.items[i].outside = true
+            s.pending[top] = i
+            inc top
+        end if
+        inc i
+    end while
+    while top <> 0 do
+        dec top
+        mut edge: usize = s.items[s.pending[top]].callers
+        while edge <> 0 do
+            caller: usize = s.code[edge - 1].caller
+            if not s.items[caller].outside then
+                s.items[caller].outside = true
+                s.pending[top] = caller
+                inc top
+            end if
+            edge = s.code[edge - 1].link
+        end while
+    end while
+end outside_summaries
+
+--  mentions is the first hazard's local value id. entered marks
+--  blocks reachable after a hazard, including back edges.
+taint_successors: (nodes: []mut node, b: usize, count: usize) -> (top: usize) =
+    top = count
+    mut next: usize = nodes[b].first
+    mut i: usize = 0
+    while i < 2 do
+        if next <> 0 and nodes[next - 1].entered == 0 then
+            nodes[next - 1].entered = 1
+            nodes[top].pending = next - 1
+            inc top
+        end if
+        next = nodes[b].second
+        inc i
+    end while
+end taint_successors
+
+aggregate_read: (s: aggregate_work, pos: usize, b: usize, id: usize) -> none =
+    return when pos == 0 or not s.slots[pos - 1].candidate
+    n: node = s.nodes[b]
+    if (s.slots[pos - 1].narrow and n.depth <> 0) or (not s.slots[pos - 1].fenced and (n.entered <> 0 or (n.mentions <> 0 and n.mentions < id))) then
+        s.slots[pos - 1].lost = true
+    end if
+end aggregate_read
+
+--  An address kept across later arguments may stand for exactly
+--  one candidate. Any other use or definition spoils that proof.
+aggregate_carriers: (t: lowering.table, r: lowering.item, s: aggregate_work) -> none ! syntax.no_room =
+    try graph(t, r, s.nodes)
+    mut top: usize = 0
+    mut j: usize = 0
+    while j < r.values do
+        at: usize = r.value_base + j
+        v: lowering.instruction = t.values[at]
+        b: usize = v.inside - 1
+        if s.nodes[b].mentions == 0 and (outside_write(t, r, s, v) or (v.op == lowering.call and s.items[usize(v.payload) - 1].outside)) then
+            s.nodes[b].mentions = j + 1
+            top = taint_successors(s.nodes, b, top)
+        end if
+        if v.op == 5 and v.mode == 1 and v.count == 0 and s.slots[r.slot_base + v.root - 1].candidate then
+            s.code[at].carried = r.slot_base + v.root
+        elsif v.op == lowering.store then
+            pos: usize = r.slot_base + usize(v.payload) - 1
+            stored: usize = s.code[r.value_base + t.operands[v.start] - 1].carried
+            old: usize = s.slots[pos].through
+            if stored == 0 or t.slots[pos].address == 0 or t.slots[pos].declaration <> 0 or (old <> 0 and old <> stored) then
+                s.slots[pos].mixed = true
+            end if
+            if stored <> 0 then
+                if old <> 0 and old <> stored then
+                    s.slots[old - 1].lost = true
+                end if
+                s.slots[pos].through = stored
+            end if
+        end if
+        inc j
+    end while
+    while top <> 0 do
+        dec top
+        top = taint_successors(s.nodes, s.nodes[top].pending, top)
+    end while
+    j = r.slot_base
+    while j < r.slot_base + r.slots do
+        if s.slots[j].mixed and s.slots[j].through <> 0 then
+            s.slots[s.slots[j].through - 1].lost = true
+            s.slots[j].through = 0
+        end if
+        inc j
+    end while
+end aggregate_carriers
+
+choose_parameters: (w: checking.table, t: lowering.table, r: lowering.item, s: aggregate_work, speed: bool) -> (count: usize) ! syntax.no_room =
+    count = 0
+    return when r.c_abi <> 0 or r.parameters == 0
+    key: usize = w.work[r.job].routine
+    return when key <> 0 and w.store.items[key - 1].machine <> 0
+    mut p: usize = 1
+    mut found: bool = false
+    while p <= r.parameters do
+        pos: usize = r.slot_base + lowering.parameter(t, r, p) - 1
+        cell: lowering.slot = t.slots[pos]
+        if shaped(cell) and cell.piece == 0 then
+            shape: usize = lowering.inst_view_key(w, t, r.job, cell.shape)
+            row: checking.row = w.rows[shape]
+            if cell.kind == checking.fixed_array or (row.element <> 0 and checking.target_result_count(w, row) <> 0) then
+                size: byte_extent = try extent(w, shape)
+                s.slots[pos].narrow = size.size <= u64(w.target.bits / 4)
+                s.slots[pos].candidate = true
+                found = true
+            end if
+        end if
+        inc p
+    end while
+    return when not found
+    try aggregate_carriers(t, r, s)
+    mut j: usize = 0
+    while j < r.values do
+        at: usize = r.value_base + j
+        v: lowering.instruction = t.values[at]
+        b: usize = v.inside - 1
+        read: usize = read_carrier(v, speed)
+        if v.op == lowering.load then
+            s.code[at].carried = s.slots[r.slot_base + usize(v.payload) - 1].through
+        elsif read <> 0 then
+            carried: usize = s.slots[r.slot_base + read - 1].through
+            if v.op == 5 then
+                s.code[at].carried = carried
+            else
+                aggregate_read(s, carried, b, j + 1)
+            end if
+        end if
+        mut a: usize = 0
+        while a < v.count do
+            pos: usize = s.code[r.value_base + t.operands[v.start + a] - 1].carried
+            if pos <> 0 and (v.op <> lowering.store or s.slots[r.slot_base + usize(v.payload) - 1].through <> pos) then
+                if aggregate_argument(w, t, r, v, a) == aggregate_value then
+                    aggregate_read(s, pos, b, j + 1)
+                else
+                    s.slots[pos - 1].lost = true
+                end if
+            end if
+            inc a
+        end while
+        if v.op == lowering.load or v.op == lowering.store then
+            s.slots[r.slot_base + usize(v.payload) - 1].lost = true
+        elsif v.mode == 1 then
+            if v.op == 18 or v.op == 20 or v.op == 26 or v.op == 27 then
+                aggregate_read(s, r.slot_base + v.root, b, j + 1)
+            elsif v.op <> 5 or v.count <> 0 then
+                s.slots[r.slot_base + v.root - 1].lost = true
+            end if
+        end if
+        if (v.op == 22 or v.op == 23) and v.from_mode == 1 then
+            aggregate_read(s, r.slot_base + v.from_root, b, j + 1)
+        end if
+        inc j
+    end while
+    j = r.slot_base
+    while j < r.slot_base + r.slots do
+        if s.slots[j].candidate and not s.slots[j].lost then
+            inc count
+        end if
+        inc j
+    end while
+end choose_parameters

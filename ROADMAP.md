@@ -5964,7 +5964,7 @@ traps after partial writes.
 
 ### R37.317 — Aggregate origins and in-place reads
 
-Status: planned
+Status: complete
 Depends on: R37.316
 
 Port whole-program origins and the in-place parameter rewrite.
@@ -5972,6 +5972,14 @@ Port whole-program origins and the in-place parameter rewrite.
 Exit evidence: compare alias and retention facts, homes, decisions and
 verified behaviour against Ada for recursive, direct, indirect and
 foreign calls, overlapping arguments and writes before the last read.
+
+Done: The [aggregate comparison](roadmap/inputs/backends.md#aggregate-origins-and-in-place-reads)
+matched Ada on 201 requests. The Landin optimizer follows retained
+addresses and private frame slots through recursive calls. It keeps
+a copy when a write may reach the argument before the last read.
+Inlined bindings follow the incoming address, and each rewritten
+parameter has a home for a zero argument. The interpreter compared
+110 pairs of executions, including calls with overlapping arguments.
 
 ### R37.318 — Optimization pipeline and pass reports
 

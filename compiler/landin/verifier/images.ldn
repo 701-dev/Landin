@@ -726,7 +726,7 @@ frame: (w: checking.table, t: lowering.table, r: lowering.item, key: usize) -> (
                 s: lowering.slot = t.slots[r.slot_base + skip + count]
                 return when s.convention <> p.convention
                 return when s.shape <> w.rows[part].identity or s.declaration <> w.meanings[part - 1].declared
-                return when (s.address <> 0) <> (p.convention == 1)
+                return when (s.address <> 0) <> (p.convention == 1 or s.home <> 0)
             end if
             inc count
         end if
@@ -780,6 +780,23 @@ metadata: (w: checking.table, t: lowering.table, r: lowering.item, id: usize) ->
         end if
     end if
     last: usize = parameter_slots(r)
+    mut next_home: usize = r.slots
+    mut k: usize = r.slots
+    while k <> 0 do
+        cell: lowering.slot = t.slots[r.slot_base + k - 1]
+        if cell.home <> 0 then
+            return when cell.home <> next_home or next_home <= last or next_home == r.result
+            return when cell.convention == 1 or cell.address == 0 or cell.carrier <> 0 or r.c_abi <> 0
+            return when k > last or not lowering.is_parameter(t, r, k)
+            saved: lowering.slot = t.slots[r.slot_base + next_home - 1]
+            return when saved.shape <> cell.shape or saved.declaration <> 0 or saved.address <> 0 or saved.home <> 0
+            return when saved.kind <> checking.nominal and saved.kind <> checking.fixed_array
+            return when saved.source <> cell.source or saved.first <> cell.first or saved.limit <> cell.limit
+            return when saved.inlined <> 0 or saved.piece <> 0 or saved.carrier <> 0 or saved.piece_owner <> 0
+            dec next_home
+        end if
+        dec k
+    end while
     mut previous: usize = last
     if r.result <> 0 then
         inc previous
@@ -846,3 +863,13 @@ valid_pieces: (w: checking.table, t: lowering.table, r: lowering.item, s: loweri
     end while
     ok = true
 end valid_pieces
+
+--  Compare an indirect call with a retained function or code address
+--  using the same prototype relation as the call verifier.
+public matches_routine: (w: checking.table, t: lowering.table, sig: usize, id: usize) -> (ok: bool) =
+    ok = images_routine_target(w, t, sig, id)
+end matches_routine
+
+public matches_signature: (w: checking.table, a: usize, b: usize) -> (ok: bool) =
+    ok = images_types_match(w, a, b, images_type_depth)
+end matches_signature

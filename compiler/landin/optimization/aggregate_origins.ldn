@@ -1,0 +1,432 @@
+--  Roots are global one-based frame positions. Zero denotes non-private
+--  storage. Each set occupies a count and sixteen sorted roots. A count
+--  of seventeen means any storage, including every private frame.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+public aggregate_item: type = struct
+    exposed: bool
+    called: bool
+    outside: bool
+    queued: bool
+    callers: usize
+    additions: usize
+end aggregate_item
+
+public aggregate_slot: type = struct
+    parameter: bool
+    retains: bool
+    private_frame: bool
+    conflict: bool
+    fenced: bool
+    stored: usize
+    names: usize
+    saved: usize
+    copied: usize
+    framed: bool
+    other: bool
+    candidate: bool
+    narrow: bool
+    mixed: bool
+    through: usize
+    lost: bool
+end aggregate_slot
+
+public aggregate_code: type = struct
+    link: usize
+    caller: usize
+    uses: usize
+    taken: usize
+    carried: usize
+end aggregate_code
+
+public aggregate_work: type = struct
+    items: []mut aggregate_item
+    slots: []mut aggregate_slot
+    code: []mut aggregate_code
+    roots: []mut usize
+    marks: []mut usize
+    pending: []mut usize
+    nodes: []mut node
+    keep: []mut usize
+    ids: []mut usize
+end aggregate_work
+
+add_root: (sets: []mut usize, at: usize, root: usize) -> (grew: bool) =
+    grew = false
+    n: usize = sets[at]
+    return when n == 17
+    mut i: usize = 1
+    while i <= n and sets[at + i] < root do
+        inc i
+    end while
+    return when i <= n and sets[at + i] == root
+    grew = true
+    sets[at] = n + 1
+    return when n == 16
+    mut j: usize = n + 1
+    while j > i do
+        sets[at + j] = sets[at + j - 1]
+        dec j
+    end while
+    sets[at + i] = root
+end add_root
+
+join_roots: (sets: []mut usize, at: usize, src: usize) -> (grew: bool) =
+    grew = false
+    return when sets[at] == 17
+    if sets[src] == 17 then
+        sets[at] = 17
+        grew = true
+        return
+    end if
+    mut i: usize = 1
+    while i <= sets[src] do
+        grew = add_root(sets, at, sets[src + i]) or grew
+        inc i
+    end while
+end join_roots
+
+overlap_roots: (sets: []usize, left: usize, right: usize) -> (yes: bool) =
+    yes = true
+    return when sets[left] == 17 or sets[right] == 17
+    mut i: usize = 1
+    mut j: usize = 1
+    while i <= sets[left] and j <= sets[right] do
+        x: usize = sets[left + i]
+        y: usize = sets[right + j]
+        return when x == y and x <> 0
+        if x <= y then
+            inc i
+        else
+            inc j
+        end if
+    end while
+    yes = false
+end overlap_roots
+
+carries_origin: (op: usize) -> (yes: bool) =
+    yes = (op >= 33 and op <= 50) or op == 9 or op == 11 or op == 7 or op == 75
+end carries_origin
+
+mark_escape: (s: aggregate_work, top: usize, id: usize) -> (next: usize) =
+    next = top
+    return when s.marks[id - 1] <> 0
+    s.marks[id - 1] = 1
+    s.pending[top] = id
+    inc next
+end mark_escape
+
+--  Backwards reachability from escapes. Slot nodes follow value nodes.
+--  A store links into the destination's list of reaching definitions.
+escape_round: (w: checking.table, t: lowering.table, r: lowering.item, s: aggregate_work) -> (changed: bool) =
+    changed = false
+    mut j: usize = 0
+    while j < r.values + r.slots do
+        s.marks[j] = 0
+        inc j
+    end while
+    j = 0
+    while j < r.slots do
+        s.slots[r.slot_base + j].stored = 0
+        s.slots[r.slot_base + j].private_frame = true
+        inc j
+    end while
+    mut top: usize = 0
+    j = 0
+    while j < r.values do
+        v: lowering.instruction = t.values[r.value_base + j]
+        if v.op == lowering.store then
+            k: usize = r.slot_base + usize(v.payload) - 1
+            s.code[r.value_base + j].link = s.slots[k].stored
+            s.slots[k].stored = j + 1
+        elsif v.op <> 14 and v.op <> lowering.branch and (v.op < 53 or v.op > 58) and not carries_origin(v.op) then
+            mut a: usize = 0
+            while a < v.count do
+                mut escapes: bool = v.op <> 15 or a == 1
+                if v.op == lowering.call or v.op == 67 then
+                    escapes = not passes_address(w, t, s, r, v, a)
+                end if
+                if escapes then
+                    top = mark_escape(s, top, t.operands[v.start + a])
+                end if
+                inc a
+            end while
+        end if
+        inc j
+    end while
+    if r.result <> 0 then
+        top = mark_escape(s, top, r.values + r.result)
+    end if
+    while top <> 0 do
+        dec top
+        id: usize = s.pending[top]
+        if id > r.values then
+            mut stored: usize = s.slots[r.slot_base + id - r.values - 1].stored
+            while stored <> 0 do
+                at: usize = r.value_base + stored - 1
+                top = mark_escape(s, top, t.operands[t.values[at].start])
+                stored = s.code[at].link
+            end while
+        else
+            v: lowering.instruction = t.values[r.value_base + id - 1]
+            if v.op == lowering.load then
+                top = mark_escape(s, top, r.values + usize(v.payload))
+            elsif v.op == 5 or v.op == 6 then
+                if v.mode == 2 then
+                    top = mark_escape(s, top, r.values + v.root)
+                elsif v.mode == 1 then
+                    s.slots[r.slot_base + v.root - 1].private_frame = false
+                end if
+            elsif carries_origin(v.op) then
+                mut a: usize = 0
+                while a < v.count do
+                    top = mark_escape(s, top, t.operands[v.start + a])
+                    inc a
+                end while
+            end if
+        end if
+    end while
+    j = 1
+    while j <= r.parameters do
+        id: usize = lowering.parameter(t, r, j)
+        pos: usize = r.slot_base + id - 1
+        if t.slots[pos].address <> 0 and not s.slots[pos].retains and s.marks[r.values + id - 1] <> 0 then
+            s.slots[pos].retains = true
+            changed = true
+        end if
+        inc j
+    end while
+end escape_round
+
+--  The prefix holds global parameter sets. Reuse the tail for this
+--  routine's slots and values until no store can grow a slot's set.
+value_roots: (t: lowering.table, r: lowering.item, s: aggregate_work) -> none =
+    base: usize = t.used[1] * 17
+    first: usize = base + r.slots * 17
+    sets: []mut usize = s.roots
+    mut j: usize = 0
+    while j < r.slots do
+        at: usize = base + j * 17
+        sets[at] = 0
+        if s.slots[r.slot_base + j].parameter then
+            cell: lowering.slot = t.slots[r.slot_base + j]
+            if cell.address <> 0 then
+                _ = join_roots(sets, at, (r.slot_base + j) * 17)
+            elsif cell.kind == 16 then
+                _ = add_root(sets, at, 0)
+            end if
+        end if
+        inc j
+    end while
+    mut moving: bool = true
+    while moving do
+        moving = false
+        j = 0
+        while j < r.values do
+            v: lowering.instruction = t.values[r.value_base + j]
+            at: usize = first + j * 17
+            sets[at] = 0
+            if v.op == 5 or v.op == 6 then
+                if v.mode == 2 then
+                    _ = join_roots(sets, at, base + (v.root - 1) * 17)
+                else
+                    mut root: usize = 0
+                    if v.mode == 1 and v.root <> r.result then
+                        id: usize = r.slot_base + v.root
+                        if s.slots[id - 1].private_frame and not s.slots[id - 1].parameter then
+                            root = id
+                        end if
+                    end if
+                    _ = add_root(sets, at, root)
+                end if
+            elsif v.op == lowering.load then
+                _ = join_roots(sets, at, base + (usize(v.payload) - 1) * 17)
+            elsif v.op == lowering.store then
+                moving = join_roots(sets, base + (usize(v.payload) - 1) * 17, first + (t.operands[v.start] - 1) * 17) or moving
+            elsif carries_origin(v.op) then
+                mut a: usize = 0
+                while a < v.count do
+                    _ = join_roots(sets, at, first + (t.operands[v.start + a] - 1) * 17)
+                    inc a
+                end while
+            elsif v.op > 2 and (v.op < 53 or v.op > 58) and v.kind <> 1 then
+                _ = add_root(sets, at, 0)
+            end if
+            inc j
+        end while
+    end while
+end value_roots
+
+conflicting_argument: (w: checking.table, t: lowering.table, r: lowering.item, s: aggregate_work, v: lowering.instruction, a: usize, first: usize) -> (bad: bool) =
+    at: usize = first + (t.operands[v.start + a] - 1) * 17
+    bad = true
+    return when s.roots[at] == 0 or s.roots[at] == 17 or s.roots[at + 1] == 0
+    mut j: usize = 0
+    while j < v.count do
+        role: usize = aggregate_argument(w, t, r, v, j)
+        return when (role == aggregate_place or role == aggregate_result) and overlap_roots(s.roots, at, first + (t.operands[v.start + j] - 1) * 17)
+        inc j
+    end while
+    bad = false
+end conflicting_argument
+
+--  Propagate first. Testing overlap during propagation would retain
+--  an early conflict with an empty set on a recursive edge.
+send_roots: (w: checking.table, t: lowering.table, r: lowering.item, s: aggregate_work, count: usize, final: bool) -> (top: usize) =
+    top = count
+    value_roots(t, r, s)
+    first: usize = (t.used[1] + r.slots) * 17
+    mut j: usize = 0
+    while j < r.values do
+        v: lowering.instruction = t.values[r.value_base + j]
+        if v.op == lowering.call then
+            target: usize = usize(v.payload) - 1
+            mut a: usize = 0
+            while a < v.count do
+                pos: usize = aggregate_formal(t, v, a)
+                if pos <> 0 then
+                    if final then
+                        if aggregate_argument(w, t, r, v, a) == aggregate_value and conflicting_argument(w, t, r, s, v, a, first) then
+                            s.slots[pos - 1].conflict = true
+                        end if
+                    elsif not s.items[target].exposed and join_roots(s.roots, (pos - 1) * 17, first + (t.operands[v.start + a] - 1) * 17) and not s.items[target].queued then
+                        s.items[target].queued = true
+                        s.pending[top] = target
+                        inc top
+                    end if
+                end if
+                inc a
+            end while
+        end if
+        inc j
+    end while
+end send_roots
+
+aggregate_reset: (t: lowering.table, s: aggregate_work) -> none ! syntax.no_room =
+    fail syntax.no_room when t.used[0] > lenof s.items or t.used[0] > lenof s.pending or t.used[1] > lenof s.slots or t.used[3] > lenof s.code
+    blank: aggregate_item = zeroed
+    cell: aggregate_slot = zeroed
+    code: aggregate_code = zeroed
+    mut i: usize = 0
+    while i < t.used[0] do
+        s.items[i] = blank
+        inc i
+    end while
+    i = 0
+    while i < t.used[1] do
+        s.slots[i] = cell
+        inc i
+    end while
+    i = 0
+    while i < t.used[3] do
+        s.code[i] = code
+        inc i
+    end while
+end aggregate_reset
+
+aggregate_expose: (t: lowering.table, s: aggregate_work, id: usize) -> none =
+    if id <> 0 and id <= t.used[0] and t.items[id - 1].datum == 0 then
+        s.items[id - 1].exposed = true
+    end if
+end aggregate_expose
+
+public aggregate_origins: (w: checking.table, t: lowering.table, s: aggregate_work) -> none ! syntax.no_room =
+    try aggregate_reset(t, s)
+    fail syntax.no_room when t.used[1] > lenof s.roots / 17
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        n: usize = r.values + r.slots
+        fail syntax.no_room when n > lenof s.marks or n > lenof s.pending or n > lenof s.roots / 17 - t.used[1]
+        if r.exposed <> 0 or r.foreign <> 0 then
+            aggregate_expose(t, s, i + 1)
+        end if
+        mut j: usize = 0
+        while j < r.descriptor_count do
+            aggregate_expose(t, s, t.descriptors[r.descriptors + j].target)
+            inc j
+        end while
+        j = 0
+        while j < r.values do
+            v: lowering.instruction = t.values[r.value_base + j]
+            if v.op == 60 then
+                aggregate_expose(t, s, usize(v.payload))
+            elsif v.op == lowering.call then
+                s.items[usize(v.payload) - 1].called = true
+            end if
+            inc j
+        end while
+        j = 1
+        while j <= r.parameters do
+            s.slots[r.slot_base + lowering.parameter(t, r, j) - 1].parameter = true
+            inc j
+        end while
+        inc i
+    end while
+    i = 1
+    while i <= w.count[checking.tables] do
+        c: checking.conformance = w.evidence[i]
+        mut j: usize = 0
+        while j < c.entries and c.providers + j < lenof t.providers do
+            aggregate_expose(t, s, t.providers[c.providers + j])
+            inc j
+        end while
+        inc i
+    end while
+    mut moving: bool = true
+    while moving do
+        moving = false
+        i = 0
+        while i < t.used[0] do
+            r: lowering.item = t.items[i]
+            if r.blocks <> 0 then
+                moving = escape_round(w, t, r, s) or moving
+            end if
+            inc i
+        end while
+    end while
+    mut top: usize = 0
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        mut j: usize = r.slot_base
+        while j < r.slot_base + r.slots do
+            s.roots[j * 17] = 0
+            if s.slots[j].parameter and (s.items[i].exposed or not s.items[i].called) then
+                _ = add_root(s.roots, j * 17, 0)
+            end if
+            inc j
+        end while
+        if r.blocks <> 0 then
+            s.pending[top] = i
+            s.items[i].queued = true
+            inc top
+        end if
+        inc i
+    end while
+    while top <> 0 do
+        dec top
+        i = s.pending[top]
+        s.items[i].queued = false
+        top = send_roots(w, t, t.items[i], s, top, false)
+    end while
+    i = 0
+    while i < t.used[0] do
+        if t.items[i].blocks <> 0 then
+            _ = send_roots(w, t, t.items[i], s, 0, true)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        mut j: usize = r.slot_base
+        while j < r.slot_base + r.slots do
+            s.slots[j].fenced = s.items[i].called and not s.items[i].exposed and s.slots[j].parameter and shaped(t.slots[j]) and not s.slots[j].conflict and s.roots[j * 17] <> 0
+            inc j
+        end while
+        inc i
+    end while
+end aggregate_origins

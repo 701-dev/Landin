@@ -36,7 +36,16 @@ with Ada.Containers.Vectors;
 private package Landin.IR.Origins is
    package Flag_Vectors is new Ada.Containers.Vectors (Positive, Boolean);
 
+   --  A comparison reader can observe the fixed point, including
+   --  roots before the final test for overlap at individual calls.
+   type Root_List is array (Positive range <>) of Natural;
+
    --  Indexed by a slot's position in Into's slot arena: True for a
    --  parameter slot that is fenced.
-   function Fenced (Into : Unit) return Flag_Vectors.Vector;
+   function Fenced
+     (Into : Unit;
+      Observe : access procedure
+        (Position : Positive; Retained, Private_Frame, Conflict,
+         Overflow : Boolean; Sources : Root_List) := null)
+      return Flag_Vectors.Vector;
 end Landin.IR.Origins;

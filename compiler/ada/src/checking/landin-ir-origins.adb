@@ -127,7 +127,12 @@ package body Landin.IR.Origins is
       end loop;
    end Reset;
 
-   function Fenced (Into : Unit) return Flag_Vectors.Vector is
+   function Fenced
+     (Into : Unit;
+      Observe : access procedure
+        (Position : Positive; Retained, Private_Frame, Conflict,
+         Overflow : Boolean; Sources : Root_List) := null)
+      return Flag_Vectors.Vector is
       Items : constant Natural := Item_Count (Into);
       Total : constant Natural := Natural (Into.Slots.Length);
       Result : Flag_Vectors.Vector :=
@@ -801,6 +806,16 @@ package body Landin.IR.Origins is
             end;
          end if;
       end loop;
+      if Observe /= null then
+         for S in 1 .. Total loop
+            declare
+               R : constant Origin_Set := Roots.Element (S);
+            begin
+               Observe (S, Retains (S), Privacy (S) = 1, Bad (S),
+                        R.Overflow, Root_List (R.Items (1 .. R.Length)));
+            end;
+         end loop;
+      end if;
       return Result;
    end Fenced;
 end Landin.IR.Origins;

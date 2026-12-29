@@ -1,0 +1,115 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+chosen_parameter: (s: aggregate_work, r: lowering.item, id: usize) -> (yes: bool) =
+    pos: usize = r.slot_base + id - 1
+    yes = s.slots[pos].candidate and not s.slots[pos].lost
+end chosen_parameter
+
+--  The private representation records address mode even on field
+--  operations. Move those reaches and the debugger bindings together.
+move_parameters: (t: lowering.table, r: lowering.item, s: aggregate_work) -> none =
+    mut j: usize = r.value_base
+    while j < r.value_base + r.values do
+        v: lowering.instruction = t.values[j]
+        if v.mode == 1 and chosen_parameter(s, r, v.root) then
+            t.values[j].mode = 2
+        end if
+        if v.from_mode == 1 and chosen_parameter(s, r, v.from_root) then
+            t.values[j].from_mode = 2
+        end if
+        inc j
+    end while
+    j = r.alias_base
+    while j < r.alias_base + r.bindings do
+        binding: lowering.source_binding = t.bindings[j]
+        if binding.mode == 1 and chosen_parameter(s, r, binding.root) then
+            t.bindings[j].mode = 2
+        end if
+        inc j
+    end while
+end move_parameters
+
+--  Grow the slot runs backwards to preserve unread slots. Keep local
+--  ids stable. The appended anonymous copy is the D97 zero home.
+rehome_parameters: (t: lowering.table, s: aggregate_work, extra: usize) -> none =
+    t.used[1] = t.used[1] + extra
+    mut end_at: usize = t.used[1]
+    mut i: usize = t.used[0]
+    while i <> 0 do
+        dec i
+        r: lowering.item = t.items[i]
+        n: usize = s.items[i].additions
+        base: usize = end_at - r.slots - n
+        if n <> 0 then
+            move_parameters(t, r, s)
+        end if
+        mut next: usize = r.slots + n
+        mut j: usize = r.slots
+        while j <> 0 do
+            old: lowering.slot = t.slots[r.slot_base + j - 1]
+            t.slots[base + j - 1] = old
+            if chosen_parameter(s, r, j) then
+                t.slots[base + next - 1] = old
+                t.slots[base + next - 1].declaration = 0
+                t.slots[base + j - 1].address = 1
+                t.slots[base + j - 1].kind = 16
+                t.slots[base + j - 1].home = next
+                t.slots[base + j - 1].vector = 0
+                dec next
+            end if
+            dec j
+        end while
+        t.items[i].slot_base = base
+        t.items[i].slots = r.slots + n
+        end_at = base
+    end while
+end rehome_parameters
+
+--  Work on a verified unit. Discard it on failure, since forwarding
+--  can have compacted the code before the home capacity is known.
+public in_place: (w: checking.table, t: lowering.table, objective: usize, s: aggregate_work, seen: []mut usize, queue: []mut usize) -> none ! syntax.no_room | invalid_rewrite =
+    return when objective == 0
+    try aggregate_reset(t, s)
+    fail syntax.no_room when t.used[3] > lenof s.keep
+    mut i: usize = 0
+    while i < t.used[3] do
+        s.keep[i] = 1
+        inc i
+    end while
+    mut forwarded: bool = false
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        if r.blocks <> 0 then
+            forwarded = forward_arguments(w, t, r, s) or forwarded
+        end if
+        inc i
+    end while
+    if forwarded then
+        n: usize = t.used[3]
+        try rewrite(t, s.keep[0..<n], [], s.nodes, s.ids)
+    end if
+    if objective == 2 then
+        try aggregate_origins(w, t, s)
+    else
+        try aggregate_reset(t, s)
+    end if
+    outside_summaries(t, s, objective == 2)
+    mut extra: usize = 0
+    i = 0
+    while i < t.used[0] do
+        count: usize = try choose_parameters(w, t, t.items[i], s, objective == 2)
+        s.items[i].additions = count
+        extra = extra + count
+        inc i
+    end while
+    fail syntax.no_room when extra > lenof t.slots - t.used[1]
+    if extra <> 0 then
+        rehome_parameters(t, s, extra)
+    end if
+    valid: bool = try verifier.check(w, t, seen, queue)
+    fail invalid_rewrite when not valid
+end in_place

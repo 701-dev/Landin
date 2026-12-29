@@ -356,7 +356,14 @@ parameter addresses it. The same pass gives a call the storage of a slice or
 between that copy and the call can write memory. `--optimize none` keeps
 every copy.
 
-At speed the same pass reads a local aggregate where its copy read from
+The [experimental Landin pass](../compiler/landin/optimization/in_place.ldn)
+also performs this parameter rewrite. Its slot records store the local
+id of the anonymous home. The verifier checks the shape and source
+location of each home and uses its original type to check calls.
+Field and element operations in this representation carry an explicit
+address mode, which changes along with the source bindings.
+
+At speed the Ada pass also reads a local aggregate where its copy read from
 (D4760). A local filled only by whole copies and otherwise only read, by
 field and element loads, copies out, variant reads, its address passed by
 value, except to a parameter `Landin.IR.Origins` fenced, or kept in an

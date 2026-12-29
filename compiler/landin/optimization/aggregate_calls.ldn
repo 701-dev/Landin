@@ -1,0 +1,141 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+--  Argument positions here include the hidden result, and for an
+--  indirect call the initial function operand. Only direct calls
+--  contribute incoming roots to a particular parameter.
+aggregate_value: usize = 1
+aggregate_place: usize = 2
+aggregate_result: usize = 3
+
+aggregate_formal: (t: lowering.table, v: lowering.instruction, a: usize) -> (pos: usize) =
+    pos = 0
+    return when v.op <> lowering.call
+    callee: lowering.item = t.items[usize(v.payload) - 1]
+    if a < callee.parameters then
+        pos = callee.slot_base + lowering.parameter(t, callee, a + 1)
+    end if
+end aggregate_formal
+
+aggregate_argument: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction, a: usize) -> (role: usize) =
+    role = 0
+    return when v.op <> lowering.call and v.op <> 67
+    mut skip: usize = 0
+    if v.op == 67 then
+        return when a == 0
+        inc skip
+    end if
+    target: usize = read_place_target(w, t, r, v)
+    mut key: usize = 0
+    mut sig: usize = 0
+    mut job: usize = 0
+    if target <> 0 then
+        callee: lowering.item = t.items[target - 1]
+        if stores_result(t, callee) and a == skip then
+            role = aggregate_result
+            return
+        end if
+        if callee.foreign == 0 then
+            return when a - skip >= callee.parameters
+            formal: lowering.slot = t.slots[callee.slot_base + lowering.parameter(t, callee, a - skip + 1) - 1]
+            if formal.convention == 1 then
+                role = aggregate_place
+            elsif shaped(formal) or formal.home <> 0 then
+                role = aggregate_value
+            end if
+            return
+        end if
+        job = callee.job
+        key = w.work[job].routine
+        if stores_result(t, callee) then
+            inc skip
+        end if
+    else
+        sig = usize(v.payload)
+        return when sig == 0
+        key = checking.signature_node(w, sig)
+        results: usize = checking.child(w, key, 1)
+        if results <> 0 and w.store.items[results - 1].slots > 1 then
+            inc skip
+        elsif results <> 0 and w.store.items[results - 1].slots == 1 then
+            result_id: usize = checking.signature_part(w, sig, checking.child(w, results, 1))
+            result_kind: usize = lowering.sh_carrier(w.rows[result_id].kind)
+            if (result_kind == checking.nominal or result_kind == checking.fixed_array) and (lowering.transported(t, result_id) == 0 or w.store.items[key - 1].c_abi <> 0 or checking.signature_part(w, sig, checking.child(w, key, 2)) <> 0) then
+                inc skip
+            end if
+        end if
+        if a < skip then
+            role = aggregate_result
+            return
+        end if
+    end if
+    header: syntax.node = checking.node(w, key)
+    mut p: usize = checking.first_parameter(header)
+    while p <= header.slots do
+        part: usize = checking.child(w, key, p)
+        param: syntax.node = checking.node(w, part)
+        if param.kind == syntax.k_parameter then
+            if skip == a then
+                if param.convention == 1 then
+                    role = aggregate_place
+                    return
+                end if
+                mut shape: usize = 0
+                if sig <> 0 then
+                    shape = checking.signature_part(w, sig, part)
+                else
+                    shape = lowering.inst_view_key(w, t, job, w.rows[part].identity)
+                end if
+                kind: usize = lowering.sh_carrier(w.rows[shape].kind)
+                if (kind == checking.nominal or kind == checking.fixed_array) and (header.c_abi <> 0 or lowering.transported(t, shape) == 0) then
+                    role = aggregate_value
+                end if
+                return
+            end if
+            inc skip
+        end if
+        inc p
+    end while
+end aggregate_argument
+
+--  A function address can be stored in an image, in an evidence
+--  table, or in a value. Include all exposed targets of this type.
+indirect_retains: (w: checking.table, t: lowering.table, s: aggregate_work, sig: usize, position: usize) -> (yes: bool) =
+    yes = true
+    return when sig == 0
+    mut j: usize = 0
+    while j < t.used[3] do
+        v: lowering.instruction = t.values[j]
+        return when v.op == 61 and verifier.matches_signature(w, sig, usize(v.payload))
+        inc j
+    end while
+    j = 0
+    while j < t.used[0] do
+        r: lowering.item = t.items[j]
+        if s.items[j].exposed and verifier.matches_routine(w, t, sig, j + 1) then
+            return when r.foreign <> 0 or position > r.parameters
+            return when s.slots[r.slot_base + lowering.parameter(t, r, position) - 1].retains
+        end if
+        inc j
+    end while
+    yes = false
+end indirect_retains
+
+passes_address: (w: checking.table, t: lowering.table, s: aggregate_work, r: lowering.item, v: lowering.instruction, a: usize) -> (yes: bool) =
+    yes = false
+    return when v.op == lowering.call and t.items[usize(v.payload) - 1].foreign <> 0
+    return when v.op == 67 and (a == 0 or t.values[r.value_base + t.operands[v.start] - 1].op == 63)
+    role: usize = aggregate_argument(w, t, r, v, a)
+    if role == aggregate_place then
+        if v.op == 67 then
+            yes = not indirect_retains(w, t, s, usize(v.payload), a)
+        else
+            slot: usize = aggregate_formal(t, v, a)
+            yes = slot <> 0 and not s.slots[slot - 1].retains
+        end if
+    else
+        yes = role == aggregate_value or role == aggregate_result
+    end if
+end passes_address
