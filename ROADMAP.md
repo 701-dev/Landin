@@ -6024,7 +6024,7 @@ separate record layouts retain their own descriptors in both formats.
 
 ### R37.327 — Integrated hosted emission
 
-Status: planned
+Status: active
 Depends on: R37.326
 
 Complete both hosted emitters and their shared support. Run them
