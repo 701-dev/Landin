@@ -9,6 +9,8 @@ import hashlib
 import io
 
 import local_cases
+import proof_cases
+import slot_cases
 
 
 # Positions in Landin.IR.Opcode.
@@ -189,6 +191,14 @@ end f
 
 def requests(host, frame):
     """Use the proof profile order over Linux x86-64 and RV32."""
+    # Include the established slot and proof inputs at inlined speed.
+    # These exercise generic instances, aliasing and retained checks.
+    for family, inputs in (("slot", slot_cases.extra()), ("proof", proof_cases.probes())):
+        for name, source in inputs:
+            body = frame(host(source))
+            for width in (64, 32):
+                tag = 65428 - int(width == 32)
+                yield f"{family}-{name}", width, 4, False, tag.to_bytes(2, "big") + body
     for name, source in probes():
         body = frame(host(source))
         for profile in range(5):
@@ -210,10 +220,10 @@ def coverage(name, width, profile, rows):
         return matches[0]
 
     first, second = marker(21), marker(22)
-    require(first < second, "motion projections out of order")
+    layout_start = marker(23)
+    require(first < second < layout_start, "motion projections out of order")
     require(all(row[0] == 10 for row in rows[:first]),
             "unexpected rows before selection")
-    layout_start = marker(23)
     selected, hoisted = rows[first + 1:second], rows[second + 1:layout_start]
     placed = rows[layout_start + 1:]
 
@@ -223,7 +233,9 @@ def coverage(name, width, profile, rows):
     for section in (selected, hoisted, placed):
         require(all(row[0] in (1, 2, 3, 4, 5, 9, 11, 12, 13, 14, 20)
                     for row in section), "unexpected row in motion projection")
-        require(all(project(section, (tag,)) for tag in (1, 3, 4, 9, 13, 14)),
+        require(len(project(section, (20,))) == len(project(section, (4,))),
+                "missing instruction effects")
+        require(all(project(section, (tag,)) for tag in (1, 3, 4, 9, 14)),
                 "incomplete Origins projection")
 
     before = project(selected, (4,))

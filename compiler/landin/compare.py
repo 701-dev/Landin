@@ -22,7 +22,6 @@ import inlining_cases
 import slot_cases
 import bit_cases
 import motion_cases
-import motion_reference
 import proof_cases
 import local_cases
 import local_reference
@@ -1401,14 +1400,13 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 resolution_only, projects_only, types_only, expressions_only, instances_only,
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
                 specialization_only, inlining_only, slots_only, bits_only, local_only, proof_only)):
-            observed = motion_reference.build(output / "motion-observation", reference)
             readers = dict(semantic)
             for arch in ("x86_64", "arm64"):
                 motion_cases.controls(output / f"{arch}.py", host, frame)
                 cached = py_compile.compile(str(output / f"{arch}.py"), doraise=True)
                 readers[arch + "-python"] = PYTHON + [cached]
             with probe_stack(readers, output, 288) as probes:
-                motion_cases.compare(observed, probes, output, host, frame, run)
+                motion_cases.compare(reference, probes, output, host, frame, run)
         if motion_only:
             return
         if proof_only or not any((

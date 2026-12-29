@@ -72,7 +72,14 @@ end selection_scalar
 selection_private: (s: selection_body, cell: lowering.slot) -> (yes: bool) =
     yes = false
     return when cell.address <> 0 or cell.signature <> 0 or cell.vector <> 0 or not selection_scalar(cell.kind)
-    yes = cell.shape == 0 or selection_scalar(s.w.rows[cell.shape].kind)
+    yes = true
+    return when cell.shape == 0
+    mut job: usize = s.r.job
+    if cell.inlined <> 0 then
+        job = s.t.items[s.t.sites[s.r.site_base + cell.inlined - 1].callee - 1].job
+    end if
+    shape: usize = lowering.inst_view_key(s.w, s.t, job, cell.shape)
+    yes = selection_scalar(s.w.rows[shape].kind)
 end selection_private
 
 selection_prepare: (s: selection_body) -> none ! syntax.no_room =
@@ -188,7 +195,15 @@ selection_speculates: (s: selection_body, v: lowering.instruction) -> (yes: bool
     --  Empty slice bases and measurements describe the type they
     --  refer to, with a plain usize result.
     if v.op <> 8 and (v.op < 30 or v.op > 32) then
-        return when v.shape <> 0 and not selection_scalar(s.w.rows[v.shape].kind)
+        if v.shape <> 0 then
+            site: usize = s.t.blocks[s.r.block_base + v.inside - 1].inlined
+            mut job: usize = s.r.job
+            if site <> 0 then
+                job = s.t.items[s.t.sites[s.r.site_base + site - 1].callee - 1].job
+            end if
+            shape: usize = lowering.inst_view_key(s.w, s.t, job, v.shape)
+            return when not motion_plain(s.w, shape)
+        end if
     end if
     float: bool = v.kind == 18 or v.kind == 19
     if v.op == lowering.load then

@@ -123,10 +123,8 @@ end Local;
 """)
         (output / f"landin-ir-local_reference.{ext}").write_text(source)
     main = (HERE / "reference.adb").read_text()
-    main = main.replace("65_457", "65_447").replace("65_458", "65_448")
     dispatch = DISPATCH
     if proofs:
-        main = main.replace("65_447", "65_437").replace("65_448", "65_438")
         dispatch = dispatch.replace("65_456", "65_446")
         dispatch = dispatch.replace("               Origins;", """               for J in 1 .. U.Item_Count loop
                   declare
