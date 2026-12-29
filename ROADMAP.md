@@ -6237,6 +6237,7 @@ arguments. The checker now accepts variadic calls on RV64 and
 refuses them on RV32 and Cortex-M. The translator preserves nested
 carrier records through field updates. R37.330 through R37.336
 carry native transport, emission, firmware and execution evidence.
+Gate run 52586168300 passed.
 
 ### R37.330 — RISC-V native transport and frames
 
@@ -6255,6 +6256,7 @@ matched Ada on 498 frames at all nine processor levels, including
 register pairs, spills, saves and both sides of the stack limits.
 The private checker now admits square root and fused multiply-add
 on RV64. R37.331 replaces the selector observations supplied by Ada.
+Gate run 52586168300 passed.
 
 ### R37.331 — RISC-V selection and compaction
 
@@ -6276,6 +6278,7 @@ the selected level through checking and retains the zero addition
 after a call at both aggregate thresholds. Review probes caught
 errors in rotate width, assembly names, data symbols and the
 alignment of 128-bit slots.
+Gate run 52586168300 passed.
 
 ### R37.332 — Linux RV64 integration and debugging
 
@@ -6296,6 +6299,7 @@ GDB passed 48 sessions. The reader now preserves arguments across
 startup hooks, gives each slice check its own trap site, expands
 long copy branches and dispatches to a selected panic handler.
 Explicit bounds and record types keep both translations working.
+Gate run 52586168300 passed.
 
 ### R37.333 — Cortex-M native transport and frames
 
