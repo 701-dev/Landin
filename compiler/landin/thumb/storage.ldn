@@ -133,11 +133,11 @@ end record_result
 locate: (c: context, v: lowering.instruction, n: usize) -> none ! syntax.no_room =
     fail syntax.no_room when v.path <> 0 or v.root == 0
     if v.mode == 1 then
-        mut offset: usize = c.plan.slots[v.root - 1].offset
-        if v.base <> 0 then
-            offset = try frames.field_offset(c.plan, v.root, v.base)
-        end if
+        offset: usize = c.plan.slots[v.root - 1].offset
         try frame_address(c, offset, n)
+        if v.base <> 0 then
+            try add_offset(c, n, offset - try frames.field_offset(c.plan, v.root, v.base))
+        end if
     else
         mut shape: usize = 0
         if v.mode == 0 then
@@ -197,15 +197,25 @@ field_access: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.
 end field_access
 
 clear_array: (c: context, v: lowering.instruction) -> none ! syntax.no_room =
-    fail syntax.no_room when v.mode <> 1 or v.base <> 0 or v.path <> 0
-    bytes: usize = try frames.slot_bytes(c.plan, v.root)
+    place: packed_place = try packed_origin(c, v)
+    mut bytes: usize = 0
+    mut aligned: bool = false
+    if v.mode == 1 and v.base == 0 and v.path == 0 then
+        bytes = try frames.slot_bytes(c.plan, v.root)
+        aligned = c.plan.slots[v.root - 1].offset % 4 == 0
+    else
+        fail syntax.no_room when place.shape == 0
+        e: optimization.byte_extent = try optimization.extent(c.plan.w, place.shape)
+        bytes = usize(e.size)
+        aligned = e.alignment >= 4
+    end if
     return when bytes == 0
     try locate(c, v, 0)
-    try block_bytes(c, bytes, false, c.plan.slots[v.root - 1].offset % 4 == 0)
+    try block_bytes(c, bytes, false, aligned)
 end clear_array
 
 copy_block: (c: context, v: lowering.instruction) -> none ! syntax.no_room =
-    fail syntax.no_room when v.mode <> 1 or v.base <> 0 or v.path <> 0
+    fail syntax.no_room when v.path <> 0 or v.base <> 0
     mut source: lowering.instruction = v
     source.mode = v.from_mode
     source.root = v.from_root
@@ -213,23 +223,52 @@ copy_block: (c: context, v: lowering.instruction) -> none ! syntax.no_room =
     source.path = v.from_path
     try locate(c, v, 0)
     try locate(c, source, 2)
-    bytes: usize = try frames.slot_bytes(c.plan, v.root)
+    mut bytes: usize = 0
     mut aligned: bool = false
+    if v.mode == 1 then
+        bytes = try frames.slot_bytes(c.plan, v.root)
+        aligned = c.plan.slots[v.root - 1].offset % 4 == 0
+    else
+        place: packed_place = try packed_origin(c, v)
+        fail syntax.no_room when place.shape == 0
+        e: optimization.byte_extent = try optimization.extent(c.plan.w, place.shape)
+        bytes = usize(e.size)
+        aligned = e.alignment >= 4
+    end if
+    return when v.mode == source.mode and v.root == source.root and source.base == 0
     if source.mode == 1 then
-        return when v.root == source.root and source.base == 0
-        aligned = c.plan.slots[source.root - 1].offset % 4 == 0
-    elsif source.mode == 2 then
-        aligned = try frames.slot_alignment(c.plan, v.root) >= 4
+        aligned = aligned and c.plan.slots[source.root - 1].offset % 4 == 0
+    elsif source.mode == 2 and v.mode == 1 then
+        aligned = aligned and try frames.slot_alignment(c.plan, v.root) >= 4
     elsif source.mode == 0 then
         shape: usize = c.h.t.items[source.root - 1].shape
-        if shape <> 0 then
-            extent: optimization.byte_extent = try optimization.extent(c.plan.w, shape)
-            aligned = extent.alignment >= 4
-        end if
+        fail syntax.no_room when shape == 0
+        extent: optimization.byte_extent = try optimization.extent(c.plan.w, shape)
+        aligned = aligned and extent.alignment >= 4
     end if
-    if aligned and bytes % 4 == 0 and c.plan.slots[v.root - 1].offset % 4 == 0 then
+    if v.op == 22 and aligned and bytes % 4 == 0 then
         try block_words(c, bytes, true)
     else
         try block_bytes(c, bytes, true, false)
     end if
 end copy_block
+
+fill_array: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    place: packed_place = try packed_origin(c, v)
+    fail syntax.no_room when place.shape == 0 or v.payload == 0
+    value: usize = operand(c, id, 1)
+    first: usize = usize(v.payload) - 1
+    length: usize = usize(c.plan.w.rows[place.shape].length)
+    input: lowering.instruction = inst(c, value)
+    bytes: usize = frames.target_size(c.plan, input.kind)
+    again: []u8 = try fresh(c)
+    try locate(c, v, 2)
+    try add_offset(c, 2, first * bytes)
+    try load(c, value, 0)
+    try immediate(c, 4, length - first)
+    try put(c, try cat(c, again, ":"))
+    try packed_memory(c, true, bytes, 0)
+    try three(c, "adds", "r2", "r2", try hash_num(c, bytes))
+    try emit(c, "subs r4, r4, #1")
+    try branch(c, "ne", again)
+end fill_array

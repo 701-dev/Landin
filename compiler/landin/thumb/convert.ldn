@@ -216,3 +216,58 @@ convert_integer: (c: context, id: usize, v: lowering.instruction) -> none ! synt
     try put(c, try cat(c, done, ":"))
     try store(c, id, 0)
 end convert_integer
+
+range_edge: (c: context, wide: bool, sign: bool, upper: bool, bound: u128) -> none ! syntax.no_room =
+    mut low: []u8 = "cc"
+    mut condition: []u8 = "cc"
+    if upper then
+        low = "hi"
+        condition = "hi"
+    end if
+    if sign then
+        condition = "lt"
+        if upper then
+            condition = "gt"
+        end if
+    end if
+    mut next: []u8 = ""
+    if wide then
+        next = try fresh(c)
+    end if
+    try immediate(c, 2, usize(bound & 4294967295))
+    if wide then
+        try immediate(c, 3, usize((bound >> 32) & 4294967295))
+        try emit(c, "cmp r1, r3")
+        try branch(c, condition, try trap_label(c))
+        try branch(c, "ne", next)
+        condition = low
+    end if
+    try emit(c, "cmp r0, r2")
+    try branch(c, condition, try trap_label(c))
+    if wide then
+        try put(c, try cat(c, next, ":"))
+    end if
+end range_edge
+
+range_check: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    width: usize = frames.target_size(c.plan, v.kind)
+    sign: bool = signed(v.kind)
+    mut bits: usize = 8 * width
+    if sign then
+        dec bits
+    end if
+    try load(c, operand(c, id, 1), 0)
+    try math_extend(c, v.kind, 0)
+    limit: u128 = u128(1) << u128(bits)
+    if width < 8 and v.payload >= limit then
+        try jump(c, try trap_label(c))
+    else
+        if sign or v.payload > 0 then
+            try range_edge(c, width == 8, sign, false, v.payload)
+        end if
+        if v.upper < limit - 1 then
+            try range_edge(c, width == 8, sign, true, v.upper)
+        end if
+    end if
+    try store(c, id, 0)
+end range_check

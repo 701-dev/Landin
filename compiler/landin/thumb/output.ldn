@@ -329,6 +329,11 @@ record_use: (c: context, line: []u8) -> none =
     if (modules.same(op, "bl") and not trap(args)) or modules.same(op, "blx") then
         inc c.state[calls]
     end if
+    if c.state[record_at] > 0 and c.state[record_at] <= c.plan.r.values then
+        if modules.same(op, "push") or modules.same(op, "pop") or ((modules.same(op, "sub") or modules.same(op, "add") or modules.same(op, "mov")) and starts(args, "sp")) then
+            inc c.state[calls]
+        end if
+    end if
     return when branch_op(op) or modules.same(op, "bl")
     mut last: usize = lenof args
     if (starts(op, "ldr") or modules.same(op, "adr")) and find(args, 91) == last then

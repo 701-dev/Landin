@@ -6,6 +6,7 @@ import hashlib
 import allocation_cases
 import cortex_cases
 import cortex_reference
+import lowering_cases
 import rv_cases
 import static_cases
 
@@ -86,6 +87,13 @@ end product
 """
 
 
+ORDERED = """public f: (inout a: u32) -> (v: u32) =
+    compiler.atomic_store(addr a, 5, compiler.release)
+    v = compiler.atomic_load(addr a, compiler.acquire)
+end f
+"""
+
+
 def cases():
     common = dict(indexed=cortex_cases.INDEXED, mixed=cortex_cases.FLOAT,
                   outgoing=rv_cases.outgoing(), long=LONG, short=SHORT, pools=POOLS, storage=STORAGE, calls=CALLS,
@@ -102,6 +110,12 @@ def cases():
                   helper="public quotient: (a: u64, b: u64) -> (v: u64) = a / b end quotient\n")
     common.update((name, source) for name, source, _ in static_cases.cases()
                   if name in ("references", "ref-record", "empty", "inside", "atoms"))
+    common.update(wide=rv_cases.WIDE_SLOT, fields=rv_cases.WIDE_FIELDS, ordered=ORDERED)
+    common.update((name, src) for cpu, objective, name, src in cortex_cases.cases()
+                  if not cpu and not objective and name in
+                  ("split", "flatten", "holes", "alias", "packed-fields", "packed-array-snapshot",
+                   "packed-construction"))
+    common.update((name, src) for name, src, _ in lowering_cases.cases() if name == "targets-image")
     for cpu, (_, core) in enumerate(cortex_reference.PROFILES):
         for objective in range(3):
             for name, source in common.items():
@@ -143,6 +157,14 @@ def coverage(key, cpu, name, assembly, evidence):
             raise ValueError(f"{key}: missing long transfer across inline assembly")
     if name == "pools" and not cpu and assembly.count(b"\t.balign 4\n") < 2:
         raise ValueError(f"{key}: missing intermediate literal pool")
+    if name == "ordered":
+        expected = (b"\tlda ", b"\tstl ") if core == "M33" else (b"\tdmb sy",)
+        if not all(op in assembly for op in expected):
+            raise ValueError(f"{key}: wrong acquire or release operation")
+    if name == "packed-fields" and (b"\tubfx " in assembly) != bool(cpu):
+        raise ValueError(f"{key}: wrong packed field instruction")
+    if name == "float-pressure" and core == "M7-vfp" and "-2-" in key and b"vpush" not in assembly:
+        raise ValueError(f"{key}: no VFP register cycle")
     if name == "storage" and not (b"R_ARM_ABS32" in elf and b"callback" in elf
                                   and b".fill 8, 2, 42" in assembly):
         raise ValueError(f"{key}: missing function address or repeated datum")

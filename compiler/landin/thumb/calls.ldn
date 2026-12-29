@@ -9,7 +9,6 @@ plan_for: (c: context, id: usize) -> (p: cortex.transfer) ! syntax.no_room =
         fail syntax.no_room
     end
     p = result
-    fail syntax.no_room when p.hidden and p.bank.present
 end plan_for
 
 bank_number: (k: usize, first: usize) -> (n: usize) =
@@ -18,6 +17,123 @@ bank_number: (k: usize, first: usize) -> (n: usize) =
         n = n / 2
     end if
 end bank_number
+
+-- The first whole words may travel in core registers while the rest
+-- of the same record occupies the call's outgoing stack area.
+record_core_bytes: (part: abi.target_part) -> (bytes: usize) =
+    bytes = part.arm.cores * 4
+    if u64(bytes) > part.bytes then
+        bytes = usize(part.bytes)
+    end if
+end record_core_bytes
+
+c_copy_record: (c: context, bytes: usize, aligned: bool) -> none ! syntax.no_room =
+    if aligned and bytes % 4 == 0 then
+        try block_words(c, bytes, true)
+    else
+        try block_bytes(c, bytes, true, aligned)
+    end if
+end c_copy_record
+
+-- r2 names the record. An HFA's members are consecutive in memory.
+-- An integer-class result has at most four bytes in r0.
+c_record_registers: (c: context, part: abi.target_part, write: bool) -> none ! syntax.no_room =
+    a: abi.arm_location = part.arm
+    bytes: usize = usize(part.bytes)
+    mut op: []u8 = "ldr"
+    if write then
+        op = "str"
+    end if
+    if a.slots > 0 then
+        vop: []u8 = try cat(c, "v", op)
+        step: usize = a.float_kind - 17
+        mut i: usize = 0
+        while i < a.members do
+            n: usize = bank_number(a.float_kind, a.first_vfp + i * step)
+            name: []u8 = try vfp_bank(c, a.float_kind, n)
+            address_text: []u8 = try join(c, "[r2, #", try num(c, 4 * step * i), "]")
+            try binary(c, vop, name, address_text)
+            inc i
+        end while
+    elsif bytes == 4 and part.alignment >= 4 then
+        try binary(c, op, "r0", "[r2]")
+    elsif bytes == 2 and part.alignment >= 2 then
+        try binary(c, try cat(c, op, "h"), "r0", "[r2]")
+    elsif bytes == 1 then
+        try binary(c, try cat(c, op, "b"), "r0", "[r2]")
+    elsif bytes > 0 then
+        fail syntax.no_room when bytes > 4
+        if write then
+            mut i: usize = 0
+            while i < bytes do
+                try binary(c, "strb", "r0", try join(c, "[r2, #", try num(c, i), "]"))
+                inc i
+                if i < bytes then
+                    try emit(c, "lsrs r0, r0, #8")
+                end if
+            end while
+        else
+            mut i: usize = bytes - 1
+            try binary(c, "ldrb", "r0", try join(c, "[r2, #", try num(c, i), "]"))
+            while i > 0 do
+                dec i
+                try emit(c, "lsls r0, r0, #8")
+                try binary(c, "ldrb", "r4", try join(c, "[r2, #", try num(c, i), "]"))
+                try emit(c, "orrs r0, r4")
+            end while
+        end if
+    end if
+end c_record_registers
+
+c_record_parameter: (c: context, key: usize, part: abi.target_part) -> none ! syntax.no_room =
+    a: abi.arm_location = part.arm
+    cell: frames.location = c.plan.slots[key - 1]
+    if a.slots > 0 then
+        try frame_address(c, cell.offset, 2)
+        try c_record_registers(c, part, true)
+        return
+    end if
+    try frame_address(c, cell.offset, 0)
+    core: usize = record_core_bytes(part)
+    aligned: bool = part.alignment >= 4
+    if core > 0 then
+        try frame_address(c, c.layout.homes - a.first_core * 4, 2)
+        try c_copy_record(c, core, aligned)
+    end if
+    if usize(part.bytes) > core then
+        if c.state[leaf_frame] <> 0 then
+            try emit(c, "mov r2, sp")
+            saved: usize = c.layout.saves - cortex.save_bytes(c.layout.doubles)
+            try immediate(c, 6, c.layout.homes + saved + usize(a.stack_at))
+            try emit(c, "adds r2, r2, r6")
+        else
+            try emit(c, "mov r2, r11")
+            try add_offset(c, 2, 24 + usize(a.stack_at))
+        end if
+        try c_copy_record(c, usize(part.bytes) - core, aligned)
+    end if
+end c_record_parameter
+
+c_pass_record: (c: context, key: usize, part: abi.target_part, stack: usize) -> none ! syntax.no_room =
+    a: abi.arm_location = part.arm
+    try load(c, key, 2)
+    if a.slots > 0 then
+        try c_record_registers(c, part, false)
+        return
+    end if
+    core: usize = record_core_bytes(part)
+    aligned: bool = part.alignment >= 4
+    if core > 0 then
+        try emit(c, "mov r0, sp")
+        try add_offset(c, 0, stack + a.first_core * 4)
+        try c_copy_record(c, core, aligned)
+    end if
+    if usize(part.bytes) > core then
+        try emit(c, "mov r0, sp")
+        try add_offset(c, 0, usize(a.stack_at))
+        try c_copy_record(c, usize(part.bytes) - core, aligned)
+    end if
+end c_pass_record
 
 parameters: (c: context, p: cortex.transfer) -> none ! syntax.no_room =
     if p.bank.gp == 1 then
@@ -31,7 +147,7 @@ parameters: (c: context, p: cortex.transfer) -> none ! syntax.no_room =
     c.state[deepest_below] = 0
     c.state[sp_known] = 1 - c.state[leaf_frame]
     c.state[record_at] = 0
-    if p.hidden then
+    if p.hidden and c.parts[0].indirect then
         try store_slot(c, cortex.source(c.p, 0, p, 0), 0)
     end if
     mut i: usize = 0
@@ -51,7 +167,9 @@ parameters: (c: context, p: cortex.transfer) -> none ! syntax.no_room =
             --  Consume all incoming VFP arguments before reusing a
             --  bank register for a parameter that arrived on the stack.
             if (a.slots == 0 and a.cores == 0 and cell.reg >= 16) == (phase == 1) then
-                if c.parts[i].aggregate or s.home <> 0 then
+                if p.bank.present and c.parts[i].aggregate and not c.parts[i].indirect then
+                    try c_record_parameter(c, key, c.parts[i])
+                elsif c.parts[i].aggregate or s.home <> 0 then
                     fail syntax.no_room when a.cores == 0 or p.bank.present
                     try frame_address(c, c.layout.homes - a.first_core * 4, 6)
                     try record_argument(c, key, s.home)
@@ -132,44 +250,65 @@ end stage_scalar
 invoke: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
     p: cortex.transfer = try plan_for(c, id)
     stack: usize = usize(p.bank.stack_bytes)
-    try reserve(c, stack)
-    -- Native VFP call values have homes. Finish stack and VFP loads
-    -- before filling any of the outgoing scalar core registers.
+    bytes: usize = stack + p.staging
+    result: abi.target_part = c.parts[0]
+    try reserve(c, bytes)
+    if p.hidden and result.indirect and p.staging > 0 then
+        try load(c, cortex.source(c.p, id, p, 0), 0)
+        try stage_scalar(c, stack, false)
+    end if
     mut i: usize = 0
     while i < p.bank.count do
         inc i
         part: abi.target_part = c.parts[i]
-        fail syntax.no_room when part.aggregate
         a: abi.arm_location = part.arm
         key: usize = cortex.source(c.p, id, p, i)
-        if a.slots > 0 then
+        if p.bank.present and part.aggregate and not part.indirect then
+            try c_pass_record(c, key, part, stack)
+        elsif a.slots > 0 then
             n: usize = bank_number(a.float_kind, a.first_vfp)
             cell: frames.location = c.plan.values[key - 1]
             try vfp_home(c, false, cell.offset, try vfp_bank(c, a.float_kind, n))
-        elsif a.stack_bytes > 0 then
+        elsif a.cores == 0 or p.staging > 0 then
             try load(c, key, 0)
             input: lowering.instruction = inst(c, key)
             try math_extend(c, input.kind, 0)
-            try stage_scalar(c, usize(a.stack_at), part.bytes == 8)
+            mut at: usize = usize(a.stack_at)
+            if a.cores > 0 then
+                at = stack + a.first_core * 4
+            end if
+            try stage_scalar(c, at, frames.target_size(c.plan, input.kind) == 8)
         end if
     end while
     if p.callee <> 0 then
         try load(c, operand(c, id, 1), p.callee)
     end if
-    if p.hidden then
-        try load(c, cortex.source(c.p, id, p, 0), 0)
-    end if
-    i = 0
-    while i < p.bank.count do
-        inc i
-        a: abi.arm_location = c.parts[i].arm
-        if a.slots == 0 and a.cores > 0 then
-            key: usize = cortex.source(c.p, id, p, i)
-            try load(c, key, a.first_core)
-            input: lowering.instruction = inst(c, key)
-            try math_extend(c, input.kind, a.first_core)
+    if p.staging > 0 then
+        try emit(c, "mov r6, sp")
+        try add_offset(c, 6, stack)
+        if p.bank.gp == 1 then
+            try emit(c, "ldr r0, [r6]")
+        elsif p.bank.gp > 1 then
+            lists: [3][]u8 = ["{r0, r1}", "{r0, r1, r2}", "{r0, r1, r2, r3}"]
+            try binary(c, "ldmia", "r6!", lists[p.bank.gp - 2])
         end if
-    end while
+    else
+        if p.hidden and result.indirect then
+            try load(c, cortex.source(c.p, id, p, 0), 0)
+        end if
+        i = 0
+        while i < p.bank.count do
+            inc i
+            part: abi.target_part = c.parts[i]
+            a: abi.arm_location = part.arm
+            if a.slots == 0 and a.cores > 0 and (not part.aggregate or part.indirect) then
+                key: usize = cortex.source(c.p, id, p, i)
+                try load(c, key, a.first_core)
+                input: lowering.instruction = inst(c, key)
+                try math_extend(c, input.kind, a.first_core)
+            end if
+        end while
+    end if
     if p.callee <> 0 then
         try unary(c, "blx", try reg(c, p.callee))
     else
@@ -179,14 +318,16 @@ invoke: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
         try emit(c, "mov r4, r12")
         try store_slot(c, p.failure, 4)
     end if
-    result: abi.arm_location = c.parts[0].arm
-    if result.slots > 0 then
+    if result.aggregate and not result.indirect then
+        try load(c, cortex.source(c.p, id, p, 0), 2)
+        try c_record_registers(c, result, true)
+    elsif result.arm.slots > 0 then
         cell: frames.location = c.plan.values[id - 1]
-        try vfp_home(c, true, cell.offset, try vfp_bank(c, result.float_kind, 0))
+        try vfp_home(c, true, cell.offset, try vfp_bank(c, result.arm.float_kind, 0))
     elsif v.kind >= 6 and v.kind <= 20 then
         try store(c, id, 0)
     end if
-    try release(c, stack)
+    try release(c, bytes)
 end invoke
 
 leave: (c: context, id: usize) -> none ! syntax.no_room =
@@ -197,7 +338,15 @@ leave: (c: context, id: usize) -> none ! syntax.no_room =
     else
         if result.value <> 0 then
             if c.plan.r.kind == 24 or c.plan.r.kind == 25 then
-                try record_result(c, result.value)
+                _ = try plan_for(c, 0)
+                part: abi.target_part = c.parts[0]
+                if part.indirect then
+                    try record_result(c, result.value)
+                else
+                    cell: frames.location = c.plan.slots[result.value - 1]
+                    try frame_address(c, cell.offset, 2)
+                    try c_record_registers(c, part, false)
+                end if
             elsif float_kind(c.plan.r.kind) and c.p.vfp then
                 try vfp_value(c, false, result.value, 0)
             else

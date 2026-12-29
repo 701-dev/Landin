@@ -259,18 +259,28 @@ instruction: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.n
         if not status_in_register(c, c.state[record_at], id, v) then
             try local_access(c, id, v)
         end if
+    elsif op == 11 then
+        try range_check(c, id, v)
     elsif op == 13 then
         try memory_access(c, id, v)
     elsif op >= 14 and op <= 17 then
         try indirect(c, id, v)
     elsif op == 18 or op == 19 then
-        try field_access(c, id, v)
+        handled: bool = try packed_access(c, id, v)
+        if not handled then
+            try field_access(c, id, v)
+        end if
     elsif op == 20 or op == 21 then
-        try element(c, id, v)
+        handled: bool = try packed_access(c, id, v)
+        if not handled then
+            try element(c, id, v)
+        end if
     elsif op == 22 or op == 23 then
         try copy_block(c, v)
     elsif op == 24 then
         try clear_array(c, v)
+    elsif op == 25 then
+        try fill_array(c, id, v)
     elsif op == 9 or op == 10 or (op >= 53 and op <= 58) then
         a: usize = operand(c, id, 1)
         from_value: lowering.instruction = inst(c, a)
