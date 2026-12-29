@@ -34,7 +34,7 @@ bit_code: (b: bit_body, id: usize) -> (v: lowering.instruction) =
 end bit_code
 
 bit_arg: (b: bit_body, id: usize, index: usize) -> (arg: usize) =
-    arg = b.t.operands[bit_code(b, id).start + index]
+    arg = b.t.operands[b.t.values[b.r.value_base + id - 1].start + index]
 end bit_arg
 
 bit_count: (b: bit_body, casts: bool) -> none ! syntax.no_room =
@@ -101,25 +101,25 @@ bit_view: (b: bit_body, id: usize, next: usize) -> (made: bool) ! syntax.no_room
     link: bit_slot = s.slots[address - 1]
     store: usize = link.writer
     return when s.uses[a - 1] <> 1 or link.loads <> 1 or link.taken or store == 0 or store >= a
-    return when bit_code(b, store).inside <> read.inside
+    return when b.t.values[b.r.value_base + store - 1].inside <> read.inside
     pointer: usize = bit_arg(b, store, 0)
-    return when bit_code(b, pointer).op <> 12 or s.uses[pointer - 1] <> 1
+    return when b.t.values[b.r.value_base + pointer - 1].op <> 12 or s.uses[pointer - 1] <> 1
     checked: usize = bit_arg(b, pointer, 0)
     mut place: usize = checked
-    if bit_code(b, checked).op == 11 then
+    if b.t.values[b.r.value_base + checked - 1].op == 11 then
         place = bit_arg(b, checked, 0)
     end if
     mut steps: usize = 0
-    while bit_code(b, place).op == 9 do
+    while b.t.values[b.r.value_base + place - 1].op == 9 do
         cv: lowering.instruction = bit_code(b, place)
         return when steps == 4 or cv.loose == 0 or cv.kind <> 16 or s.uses[place - 1] <> 1
         place = bit_arg(b, place, 0)
-        return when bit_code(b, place).kind <> 16
+        return when b.t.values[b.r.value_base + place - 1].kind <> 16
         inc steps
     end while
     p: lowering.instruction = bit_code(b, place)
     return when p.op <> 6 or p.mode <> 1 or not bit_whole(p) or p.inside <> read.inside or s.uses[place - 1] <> 1
-    return when checked <> place and bit_code(b, checked).op <> 11
+    return when checked <> place and b.t.values[b.r.value_base + checked - 1].op <> 11
     target: lowering.slot = b.t.slots[b.r.slot_base + p.root - 1]
     return when target.address <> 0 or not bit_pair(target.kind, read.kind)
     --  Only unused bindings may also receive the checked address.
@@ -149,7 +149,7 @@ bit_view: (b: bit_body, id: usize, next: usize) -> (made: bool) ! syntax.no_room
         i = bit_arg(b, i, 0)
     end while
     while i < id do
-        if i == place or i == a or i == store or i == pointer or (bit_code(b, i).op == lowering.store and bit_arg(b, i, 0) == checked) then
+        if i == place or i == a or i == store or i == pointer or (b.t.values[b.r.value_base + i - 1].op == lowering.store and bit_arg(b, i, 0) == checked) then
             s.keep[b.r.value_base + i - 1] = 0
         end if
         inc i
@@ -188,7 +188,7 @@ public bit_casts: (w: checking.table, t: lowering.table, objective: usize, work:
         if r.datum == 0 and r.foreign == 0 then
             mut id: usize = 1
             while id <= r.values do
-                if bit_code(b, id).op == 14 then
+                if b.t.values[b.r.value_base + id - 1].op == 14 then
                     made: bool = try bit_view(b, id, next)
                     if made then
                         inc next

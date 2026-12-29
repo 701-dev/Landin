@@ -61,7 +61,7 @@ end bit_use
 bit_drop: (b: bit_body, id: usize) -> none =
     b.work.keep[b.r.value_base + id - 1] = 0
     mut i: usize = 0
-    while i < bit_code(b, id).count do
+    while i < b.t.values[b.r.value_base + id - 1].count do
         bit_use(b, bit_arg(b, id, i), false)
         inc i
     end while
@@ -100,7 +100,7 @@ bit_factor: (b: bit_body, id: usize, p: usize, q: usize, choice: bool, next: usi
                 copy = 0
                 if bit_kept(b, n) and b.work.uses[n - 1] == 1 then
                     neg: lowering.instruction = bit_code(b, n)
-                    if neg.op == 34 and neg.count == 1 and neg.kind == bit_code(b, q).kind and neg.shape == 0 and neg.assembly_count == 0 then
+                    if neg.op == 34 and neg.count == 1 and neg.kind == b.t.values[b.r.value_base + q - 1].kind and neg.shape == 0 and neg.assembly_count == 0 then
                         copy = bit_arg(b, n, 0)
                     end if
                 end if
@@ -119,7 +119,7 @@ bit_factor: (b: bit_body, id: usize, p: usize, q: usize, choice: bool, next: usi
                     freed = copy
                 end if
                 bit_drop(b, early)
-                bit_set(b, late, bit_code(b, id).op, y, z)
+                bit_set(b, late, b.t.values[b.r.value_base + id - 1].op, y, z)
                 if choice then
                     fail syntax.no_room when next >= lenof b.work.insertions
                     bit_drop(b, n)
@@ -134,7 +134,7 @@ bit_factor: (b: bit_body, id: usize, p: usize, q: usize, choice: bool, next: usi
                 else
                     bit_set(b, id, bit_and, common, late)
                 end if
-                if bit_kept(b, freed) and b.work.uses[freed - 1] == 0 and bit_code(b, freed).op == lowering.load then
+                if bit_kept(b, freed) and b.work.uses[freed - 1] == 0 and b.t.values[b.r.value_base + freed - 1].op == lowering.load then
                     bit_drop(b, freed)
                 end if
                 yes = true
@@ -151,7 +151,7 @@ end bit_factor
 bit_turn: (b: bit_body, id: usize, early: usize, late: usize, bits: usize) -> (yes: bool) =
     yes = false
     v: lowering.instruction = bit_code(b, id)
-    return when bit_code(b, early).kind <> v.kind or bit_code(b, late).kind <> v.kind
+    return when b.t.values[b.r.value_base + early - 1].kind <> v.kind or b.t.values[b.r.value_base + late - 1].kind <> v.kind
     mut width: usize = bits
     if v.kind >= 6 and v.kind <= 9 then
         width = usize(8) << (v.kind - 6)
@@ -182,7 +182,7 @@ end bit_turn
 
 bit_identity: (b: bit_body, id: usize, next: usize, bits: usize) -> (edit: usize) ! syntax.no_room =
     edit = 0
-    op: usize = bit_code(b, id).op
+    op: usize = b.t.values[b.r.value_base + id - 1].op
     return when op < bit_and or op > bit_or or not bit_binary(b, id, op)
     p: usize = bit_arg(b, id, 0)
     q: usize = bit_arg(b, id, 1)
