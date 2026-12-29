@@ -333,14 +333,14 @@ body: (c: context, probe: bool, record: bool) -> none ! syntax.no_room =
         end while
         c.state[record_at] = lenof c.p.writes
         c.state[sp_known] = 0
-        if c.state[has_trap] <> 0 then
-            try put(c, try cat(c, try trap_label(c), ":"))
-            try emit(c, "udf #1")
-        end if
         if c.state[limit_trapped] <> 0 then
             try put(c, try cat(c, try limit_label(c), ":"))
             try debug.row(c.d, c.h.o, c.item, 0)
             try emit(c, "mov sp, r11")
+            try emit(c, "udf #1")
+        end if
+        if c.state[has_trap] <> 0 then
+            try put(c, try cat(c, try trap_label(c), ":"))
             try emit(c, "udf #1")
         end if
         if c.state[return_count] > 1 and not probe then

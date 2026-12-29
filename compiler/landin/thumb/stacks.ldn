@@ -67,7 +67,7 @@ prepare: (c: context, id: usize) -> none ! syntax.no_room =
         if at < 24 + extra or at > 32 + extra then
             try frame_word(c, 1, at)
         end if
-        at += 4
+        at = at + 4
     end while
     try emit(c, "movs r1, #2")
     try emit(c, "str r1, [r0]")
