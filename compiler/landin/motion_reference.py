@@ -21,8 +21,11 @@ end Motion;
                          source.index("            Analysis;\n            return;"))
     stop = source.index("      end Lowered_Code;", start)
     dump = source[start:stop]
-    dump = dump.replace("Number (T.Type_Kind'Pos (U.Measured_Of (Id, V)));",
-                        "Number (T.Type_Kind'Pos\n                                (U.Measured_Of (Id, V)));")
+    # Split long continuations after nesting the projection one level.
+    for token in ("I.Part_Position (K -", "| I.Indirect_Call =>",
+                  "(U.Variant_Payload_Field_Of", "U.Assembly_Operand_Count (Id, V) loop",
+                  "(U.Measured_Of (Id, V)"):
+        dump = dump.replace(" " + token, "\n                                " + token)
     source = source[:start] + "         Projection;\n" + source[stop:]
     source = insert(source, "      begin\n         Lower.Run", """
          procedure Projection;
