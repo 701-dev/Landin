@@ -6172,7 +6172,7 @@ VFP and all permitted atomic load and store orderings.
 
 ### R37.335 — RV32 and Cortex-M firmware startup and placement
 
-Status: planned
+Status: active
 Depends on: R37.334
 
 Port shared firmware emission and both targets' startup, vectors,

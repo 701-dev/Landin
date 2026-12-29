@@ -270,7 +270,7 @@ The register is one file a row under `roadmap/register/`, and roadmap
 identities are cited in `ROADMAP.md` and the files under `roadmap/` and
 nowhere else.
 
-**Next roadmap item: R37.335 — RV32 and Cortex-M firmware startup and placement (planned).**
+**Current roadmap work: R37.335 — RV32 and Cortex-M firmware startup and placement.**
 
 ## Versions
 
