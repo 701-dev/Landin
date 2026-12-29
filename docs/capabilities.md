@@ -2460,7 +2460,10 @@ also checks assignment, cleanup and reference lifetimes on a subset
 of the language. Its [IR verifier](../compiler/landin/verifier/graph.ldn)
 checks lowered units before the [comparison driver](../compiler/landin/compare.py)
 compares them with Ada on in-memory projects at two target widths.
-Ada still checks, lowers and verifies every program built by `refine`.
+The driver also compares the [Landin simplifier](../compiler/landin/optimization/simplification.ldn)
+with Ada after check proofs and dead code removal. It checks which
+instructions survive and compares the verified result, including
+trap locations and debugger homes. `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
 programs in accelerated VMs, where it also builds and tests `refine` on
