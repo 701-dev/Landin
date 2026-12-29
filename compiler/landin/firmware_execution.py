@@ -135,7 +135,7 @@ def compare(output, refine, selectors, writers, rv, profile, level, objective, d
     (work / "outputs").write_bytes(result)
     limits, startup, script, stage, padding = result.split(b"\0")
     first = asm.index(b"\t.section .text.landin_")
-    full = asm[:first] + (b"" if rv else b"\n") + startup + b"\n" + asm[first:]
+    full = asm[:first] + (b"\n" if debug and not rv else b"") + startup + b"\n" + asm[first:]
     (work / "selected.s").write_bytes(full)
     build(work, refine, args, source, gcc, True, None, "")
     landin.parent.mkdir(exist_ok=True)
