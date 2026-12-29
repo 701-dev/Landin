@@ -6126,6 +6126,7 @@ imports, evidence tables and nested relocations. The comparison caught
 lost text view addresses and lengths, declaration numbers in place of
 atom codes and incorrect COFF evidence flags. Forcing all spellings
 onto one hash chain left the symbols and assembly unchanged.
+Gate run 52549891167 passed.
 
 ### R37.324 — Hosted x86-64 routine emission
 
@@ -6147,6 +6148,7 @@ checks on prepared stacks. The comparison also caught lost packed
 array offsets, unmeasured generic and inferred layouts and a saved
 error checked against the caller's wider set. The trial translator
 now handles nested calls with byte literals.
+Gate run 52549891167 passed.
 
 ### R37.325 — Hosted arm64 routine emission
 
@@ -6167,6 +6169,7 @@ Windows. The 57 Linux runs included nine C peers. The variadic test
 now uses an AAPCS64 peer because the x86-64 peer reads `%al`. Branches
 across inline assembly use the long form. A cleanup case exceeded
 the reader's 2 MiB assembly buffer, now 4 MiB.
+Gate run 52549891167 passed.
 
 ### R37.326 — Hosted debug locations and unwind records
 
@@ -6187,6 +6190,7 @@ speed hold the machine instructions fixed. A result-free x86-64
 return takes its line row after the frame directives. Equal atom
 sets declared separately keep distinct DWARF types. Arrays with
 separate record layouts retain their own descriptors in both formats.
+Gate run 52549891167 passed.
 
 ### R37.327 — Integrated hosted emission
 
@@ -6210,6 +6214,7 @@ instance layout and saved errors retain the callee's set. The verifier
 accepts indirect pair reads and empty recovery arms. Indirect results
 have debug locations and COFF constants use the target section names.
 Ada remains in production.
+Gate run 52549891167 passed.
 
 ### R37.33 — RISC-V and Cortex-M emission
 
