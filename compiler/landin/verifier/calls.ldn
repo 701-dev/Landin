@@ -151,7 +151,7 @@ calls_failure_test: (t: lowering.table, r: lowering.item, v: lowering.instructio
     ok = producer.inside == v.inside and (producer.op == 66 or producer.op == 67) and u128(producer.extra) == code.payload
 end calls_failure_test
 
-calls_join: (t: lowering.table, r: lowering.item, v: lowering.instruction, id: usize, fails: bool, diverges: bool) -> (ok: bool) =
+calls_join: (t: lowering.table, r: lowering.item, v: lowering.instruction, id: usize, kind: usize, fails: bool, diverges: bool) -> (ok: bool) =
     ok = false
     part: lowering.block = t.blocks[r.block_base + v.inside - 1]
     left: usize = part.count - (id - part.start) - 1
@@ -186,6 +186,14 @@ calls_join: (t: lowering.table, r: lowering.item, v: lowering.instruction, id: u
     return when test.count <> 1 or t.operands[test.start] <> next + 1
     branch: lowering.instruction = t.values[r.value_base + stop - 1]
     if branch.op == lowering.jump and not diverges then
+        --  A failing call returning none can have an empty recovery
+        --  arm too. In that case if-conversion emits no selection.
+        --  Check the declared result since a hidden destination also
+        --  gives the call instruction itself a none result.
+        if kind == 3 and at == id + 1 and stop == at + 2 and branch.extra == 0 then
+            ok = true
+            return
+        end if
         mut k: usize = at + 1
         while k < stop - 1 do
             select_value: lowering.instruction = t.values[r.value_base + k]
@@ -406,7 +414,7 @@ calls_direct: (w: checking.table, t: lowering.table, r: lowering.item, v: loweri
     task: checking.instance = w.work[callee.job]
     return when task.routine == 0 or w.store.items[task.routine - 1].kind <> syntax.k_function_declaration
     return when w.store.items[task.routine - 1].machine <> 0
-    return when callee.faults <> task.errors or not calls_join(t, r, v, id, task.errors <> 0, callee.diverges <> 0)
+    return when callee.faults <> task.errors or not calls_join(t, r, v, id, callee.kind, task.errors <> 0, callee.diverges <> 0)
     mut next: usize = offset
     if calls_stored(callee.kind) then
         return when next >= v.count
@@ -581,7 +589,7 @@ calls_indirect: (w: checking.table, t: lowering.table, r: lowering.item, v: lowe
         end if
         inc first
     end if
-    ok = calls_prototype(w, t, r, v, key, sig, 0, first, 0) and calls_join(t, r, v, id, fails, diverges)
+    ok = calls_prototype(w, t, r, v, key, sig, 0, first, 0) and calls_join(t, r, v, id, kind, fails, diverges)
 end calls_indirect
 
 calls_pair: (w: checking.table, shape: usize, concept_id: usize) -> (ok: bool) =
@@ -640,7 +648,9 @@ calls_invocation: (w: checking.table, t: lowering.table, r: lowering.item, v: lo
         source: usize = calls_witness(w, t, v.payload)
         return when not calls_parent(w, t, v, source)
         if input.op == 18 then
-            return when input.mode <> 1 or input.base <> 2 or input.path <> 0
+            --  In-place parameters keep the pair behind an address.
+            --  storage_root checks that the mode agrees with the slot.
+            return when input.mode == 0 or input.base <> 2 or input.path <> 0
             place: storage_shape = storage_root(w, t, r, input.mode, input.root)
             ok = calls_pair(w, place.descriptor, w.evidence[source].concept_id)
         elsif input.op == lowering.load then
