@@ -1052,7 +1052,10 @@ package body Landin.Build_Reports.Firmware is
                        & Natural'Image (Firmware.Stage_Limit) & " bytes";
                   end if;
                end;
-            elsif Firmware.Takes_Image_Block (Profile.Boot) then
+            end if;
+            --  Hazard3 needs both checks: its entry jump above and the
+            --  RISC-V image type in the same ROM window as Arm's.
+            if Firmware.Takes_Image_Block (Profile.Boot) then
                --  D638: the block refine assembled, where the boot ROM
                --  searches for it.
                declare
@@ -1081,7 +1084,8 @@ package body Landin.Build_Reports.Firmware is
                   declare
                      Fault : constant String := Firmware.Image_Block_Fault
                        (Data (At_File + 1
-                              .. At_File + Firmware.Image_Block_Bytes));
+                              .. At_File + Firmware.Image_Block_Bytes),
+                        Profile.Core);
                   begin
                      if Fault /= "" then
                         return "clause 1, the vector table: the image block"

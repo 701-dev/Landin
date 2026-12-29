@@ -947,21 +947,35 @@ def block_contract(run, refine):
     """D546/D638: a developer's script must keep the block refine checked
     in the first 4 KiB; one that moves it or changes its words is refused
     naming clause 1."""
-    level = ['--level=' + EXPECTED['rp2350']['level']]
-    compile_firmware(run, refine, PROGRAMS['rp2350'], level, name='derived.elf')
+    for device in ('rp2350', 'rp2350-hazard3'):
+        out = run.out / device
+        out.mkdir()
+        check_block(Run(out, run.tools), refine, device)
+
+
+def check_block(run, refine, device):
+    rv32 = DEVICES[device]['target'] == 'rv32'
+    level = ['--level=' + DEVICES[device]['level']]
+    image_type = '0x1101' if rv32 else '0x1021'
+    other = '0x1021' if rv32 else '0x1101'
+    compile_firmware(run, refine, PROGRAMS[device], level, name='derived.elf', rv32=rv32)
     derived = (run.out / 'derived.elf.ld').read_text()
     (run.out / 'copy.ld').write_text(derived)
-    compile_firmware(run, refine, PROGRAMS['rp2350'], level + ['--linker-script=copy.ld'],
-                     name='copy.elf')
+    compile_firmware(run, refine, PROGRAMS[device], level + ['--linker-script=copy.ld'],
+                     name='copy.elf', rv32=rv32)
     placed = '  .embedded_block : { KEEP(*(.embedded_block)) } > FLASH\n'
     window = ('ASSERT(ADDR(.embedded_block) + SIZEOF(.embedded_block) <= ORIGIN(FLASH) + 4096,\n'
               '       "the image block must end in the first 4 KiB of the image")\n')
+    def substitute(kind, offset):
+        return ('  .embedded_block : { _landin_firmware_image_block = .;'
+                f' LONG(0xffffded3) LONG({kind}0142) LONG(0x1ff) LONG({offset})'
+                ' LONG(0xab123579) } > FLASH\n  /DISCARD/ : { *(.embedded_block) }\n')
+
     broken = {
         'late': ([(placed, placed.replace(' : {', ' ORIGIN(FLASH) + 4096 : {')),
                   (window, '')], 'ends past the first 4 KiB of FLASH'),
-        'words': ([(placed, '  .embedded_block : { _landin_firmware_image_block = .;'
-                    ' LONG(0xffffded3) LONG(0x10210142) LONG(0x1ff) LONG(4)'
-                    ' LONG(0xab123579) } > FLASH\n  /DISCARD/ : { *(.embedded_block) }\n')],
+        'type': ([(placed, substitute(other, 0))], f'image type is {other}, not {image_type}'),
+        'words': ([(placed, substitute(image_type, 4))],
                   'is not the one refine assembled: the image block links to offset'
                   ' 0x00000004'),
     }
@@ -971,9 +985,9 @@ def block_contract(run, refine):
             require(old in text, 'the derived script lacks %r' % old)
             text = text.replace(old, new)
         (run.out / ('block-%s.ld' % name)).write_text(text)
-        refused = compile_firmware(run, refine, PROGRAMS['rp2350'],
+        refused = compile_firmware(run, refine, PROGRAMS[device],
                                    level + ['--linker-script=block-%s.ld' % name],
-                                   name='block-%s.elf' % name, check=False)
+                                   name='block-%s.elf' % name, check=False, rv32=rv32)
         require('error[L0519]' in refused and 'clause 1,' in refused and said in refused,
                 'a script whose image block is %s is not refused naming it: %s'
                 % (name, refused))
