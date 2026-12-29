@@ -69,6 +69,7 @@ motion_add: (b: motion_body, d: builder, entry: usize, id: usize, existing: usiz
         else
             s.kind = v.kind
         end if
+        s.hoisted = true
         s.source = v.source
         s.first = v.first
         s.limit = v.limit

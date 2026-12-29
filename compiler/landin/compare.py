@@ -1404,6 +1404,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
             observed = motion_reference.build(output / "motion-observation", reference)
             readers = dict(semantic)
             for arch in ("x86_64", "arm64"):
+                motion_cases.controls(output / f"{arch}.py", host, frame)
                 cached = py_compile.compile(str(output / f"{arch}.py"), doraise=True)
                 readers[arch + "-python"] = PYTHON + [cached]
             with probe_stack(readers, output, 288) as probes:

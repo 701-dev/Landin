@@ -81,6 +81,7 @@ public slot: type = struct
     has_alias: usize
     inlined: usize
     original: usize
+    hoisted: bool
 end slot
 
 public copy_site: type = struct

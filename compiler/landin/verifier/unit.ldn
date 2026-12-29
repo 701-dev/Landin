@@ -249,7 +249,13 @@ origins: (t: lowering.table) -> (ok: bool) =
         while j < r.slots do
             cell: lowering.slot = t.slots[r.slot_base + j]
             return when cell.inlined > r.sites
-            if cell.piece_owner <> 0 then
+            if cell.hoisted then
+                --  A new carrier has the producing block's inline site
+                --  but no corresponding slot in the callee.
+                return when cell.declaration <> 0 or cell.original <> 0 or cell.piece_owner <> 0 or cell.piece <> 0
+                return when cell.carrier <> 0 or cell.signature <> 0 or cell.vector <> 0 or cell.omitted <> 0
+                return when not operation_numeric(cell.kind) or (cell.address <> 0 and cell.kind <> 16)
+            elsif cell.piece_owner <> 0 then
                 owner: lowering.slot = t.slots[r.slot_base + cell.piece_owner - 1]
                 return when owner.carrier <> 0 or owner.piece == 0 or owner.piece > j + 1 or j + 1 - owner.piece >= 4
                 return when cell.original <> 0 or cell.inlined <> owner.inlined or cell.declaration <> 0
