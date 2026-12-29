@@ -38,12 +38,29 @@ end start
 """
 
 
-def application(rv):
+FIBRE = """mut backing: [2048]u8 = zeroed
+mut saved: usize = 0
+mut resumed: usize = 0
+link(symbol: "fibre") fibre: (n: usize) -> noreturn =
+    counted += u32(n)
+    compiler.stack_switch(addr resumed, saved)
+    loop do end loop
+end fibre
+"""
+SWITCH = """    resumed = compiler.stack_prepare(backing[0..<2048], fibre, 5)
+    compiler.stack_switch(addr saved, resumed)
+"""
+
+
+def application(rv, prepared):
     if rv:
         interrupt = 'assembler.block("csrw mie, {mask}", in mask: u32 at general = 128)'
     else:
         interrupt = 'assembler.block("svc #0")'
     code = SOURCE
+    if prepared:
+        code = code.replace('link(symbol: "start")', FIBRE + 'link(symbol: "start")')
+        code = code.replace("end start", SWITCH + "end start")
     if rv:
         code = code.replace("counted += 10", 'assembler.block("csrwi mie, 0") counted += 10')
     return code.replace("SLOT", "7" if rv else "11").replace("INTERRUPT", interrupt)
@@ -88,9 +105,9 @@ def check_frames(key, header, ada, rv):
         raise ValueError(f"{key} frame, stack and margin {selected} != {expected}")
 
 
-def compare(output, refine, selectors, writers, rv, profile, level, objective, debug, ram):
+def compare(output, refine, selectors, writers, rv, profile, level, objective, debug, ram, prepared):
     path = ROOT / "platform" / ("riscv" if rv else "cortex_m") / "reference"
-    source = application(rv)
+    source = application(rv, prepared)
     hard = profile == 3 and not rv
     if hard:
         path = LANES / "descriptions/mps2_an500"
@@ -103,6 +120,8 @@ def compare(output, refine, selectors, writers, rv, profile, level, objective, d
         args.append("--root=" + str(LANES))
     work = output / "work"
     key = f'{level}-{objective}-{"ram" if ram else "boot"}-{"lines" if debug else "none"}'
+    if prepared:
+        key += "-fibre"
     ada, landin = (output / side / key for side in ("ada", "landin"))
     gcc = gcc_tool(args, "gcc")
     compile_peer(work, args, rv)
@@ -130,7 +149,7 @@ def compare(output, refine, selectors, writers, rv, profile, level, objective, d
     if debug:
         check_frames(key, header, ada, rv)
     handlers = {7 if rv else 11: ("irq", False, "", False)}
-    facts = request(description(path), ram, handlers, [], debug, archives=True)
+    facts = request(description(path), ram, handlers, [], debug, prepared=prepared, archives=True)
     result = emit(work, writers, facts, "writer")
     (work / "outputs").write_bytes(result)
     limits, startup, script, stage, padding = result.split(b"\0")
@@ -160,19 +179,22 @@ def compare(output, refine, selectors, writers, rv, profile, level, objective, d
     return landin
 
 
-def session(directory, tools, rv, ram, debug):
+def session(directory, tools, rv, ram, debug, prepared, hard):
     from source_debug import PRELUDE
 
     elf = directory / "core.elf"
     commands = ["directory " + str(directory), *PRELUDE]
     machine = "sifive_e" if rv else "microbit"
+    if hard:
+        machine = "mps2-an500"
     if ram:
         # Act as the loader. The micro:bit's M0 cannot relocate vectors,
         # so use the M3 with the same RAM base for the Thumb SRAM image.
         if rv:
             commands += ["set $pc = &_landin_firmware_entry"]
         else:
-            machine = "mps2-an385"
+            if not hard:
+                machine = "mps2-an385"
             commands += ["set *(unsigned*)0xe000ed08 = 0x20000000",
                          "set $sp = *(unsigned*)0x20000000",
                          "set $pc = *(unsigned*)0x20000004 & ~1",
@@ -198,8 +220,16 @@ def session(directory, tools, rv, ram, debug):
     else:
         commands += ["assert v('$xpsr') & 511 == 11",
                      "assert v('$lr') == 0xfffffff9", "end"]
+    if prepared:
+        commands += ["break *fibre", "continue", "delete breakpoints", "bt", "python",
+                     f"assert v('{value}') == 56", "assert v('$sp') != top",
+                     "assert v('&backing') < v('$sp') <= v('&backing') + 2048"]
+        if debug:
+            commands += ["chain(['fibre', 'landin.stack_start'])"]
+        commands += ["end"]
+    final = 61 if prepared else 56
     commands += ["break *_landin_firmware_returned", "continue", "delete breakpoints",
-                 "python", f"assert v('$sp') == top and v('{value}') == 56",
+                 "python", f"assert v('$sp') == top and v('{value}') == {final}",
                  "trap = v('$pc')", "end",
                  "break *_landin_firmware_unhandled", "continue", "python"]
     if rv:
@@ -220,16 +250,19 @@ def matrix(output, refine, selectors, writers, tools):
         for profile, level in enumerate(names):
             for objective in range(3):
                 for ram in (False, True):
-                    plain, lines = [compare(output, refine, selectors, writers, rv, profile,
-                                            level, objective, debug, ram)
-                                    for debug in (False, True)]
-                    # RV32 keeps memory operations across debug labels. Both
-                    # modes must match Ada and produce the same observations.
-                    if not rv and not Image(plain / "core.elf").same_load(Image(lines / "core.elf")):
-                        raise ValueError(f"{lines.name} debug changed loaded bytes or layout")
-                    if rv or level == "armv6-m":
-                        session(plain, tools, rv, ram, False)
-                        session(lines, tools, rv, ram, True)
+                    hard = not rv and profile == 3
+                    switch = hard or level in ("armv6-m", "rv32imac")
+                    for prepared in ((False, True) if switch else (False,)):
+                        plain, lines = [compare(output, refine, selectors, writers, rv, profile,
+                                                level, objective, debug, ram, prepared)
+                                        for debug in (False, True)]
+                        # RV32 keeps memory operations across debug labels. Both
+                        # modes must match Ada and produce the same observations.
+                        if not rv and not Image(plain / "core.elf").same_load(Image(lines / "core.elf")):
+                            raise ValueError(f"{lines.name} debug changed loaded bytes or layout")
+                        if rv or switch:
+                            session(plain, tools, rv, ram, False, prepared, hard)
+                            session(lines, tools, rv, ram, True, prepared, hard)
 
 
 def main():
