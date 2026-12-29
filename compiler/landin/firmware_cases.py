@@ -160,6 +160,15 @@ def substitute(directory, args):
     if "-c" in args:
         path = Path(args[args.index("-c") + 1])
         asm = path.read_bytes()
+        if (directory / "selected.s").exists():
+            # Only the driver appends the source-map identity.
+            body, marker, identity = asm.partition(b"# Landin caller files ")
+            selected = (directory / "selected.s").read_bytes()
+            same("whole firmware assembly", body, selected)
+            built = selected + marker + identity
+            path.write_bytes(built)
+            (directory / "assembled.s").write_bytes(built)
+            return
         rv = b".section .text.landin_entry," in asm
         start = asm.index(b".section .text.landin_entry," if rv else b"\t.section .isr_vector,")
         stop = asm.index(b"\n\n", start) + 1
@@ -222,7 +231,8 @@ def invoke(directory, gcc, args):
 def build(directory, refine, command, source, gcc, candidate, custom, refusal):
     (directory / "app").mkdir(parents=True)
     if "linker.library" in source:
-        (directory / "libpeer.a").write_bytes(b"!<arch>\n")
+        if not (directory / "libpeer.a").exists():
+            (directory / "libpeer.a").write_bytes(b"!<arch>\n")
         command = [*command, "-L."]
     (directory / "app/main.ldn").write_text(source)
     if candidate:
