@@ -4,7 +4,8 @@ Ada still builds every shipped command. The separate Landin reader
 computes control flow, slot intervals and dominance. It can run
 block layout, distinct scalar transport, specialization and inlining
 separately. It also runs vector slot rewriting followed by scalar
-replacement, with or without inlining first.
+replacement, with or without inlining first. It can compare bit casts
+and bitwise identities in isolation.
 The production optimizer and all emitters are still in Ada.
 
 ## Comparison boundaries
@@ -535,3 +536,78 @@ x86-64 the vector mark spread to 12 slots and the output contained
 52 lane extractions and 42 insertions. The SHA-256 over Ada responses
 in request order was
 `df4281e205c47e1512c6f7d8047ce0bcd7552e9074da209d6dd4fc6e4bd16e32`.
+
+## Bit casts and identities
+
+At `faf4609ed36e` the three Ada packages still occupied 5,515 lines
+including specifications. [Simplification](../../compiler/ada/src/checking/landin-ir-simplification.adb)
+accounted for 4,807. Its proof walk and supporting state occupied lines
+2,440 through 4,618 of the body, between local store removal and the
+final demand for live instructions. The two packages called after the
+last compaction accounted for 325 and 383 lines. Each takes a verified
+unit and needs no scratch retained from the proof walk.
+
+Run the [comparison](../../compiler/landin/bit_cases.py) with the
+[builds above](#slot-intervals) and a fresh output directory.
+
+```sh
+python3 compiler/landin/compare.py --bits-only "$refine" "$out/ada/reference" "$out/bits"
+```
+
+[The reader](../../compiler/landin/compare/bits.ldn) and the
+[test-only Ada child](../../compiler/landin/landin-ir-compare_bits.adb)
+use tags 65470 through 65457 in pairs, even for Linux x86-64 and odd for
+RV32. The first three pairs run the passes on lowered IR at `none`,
+`size` and `speed`. The next three use those same objectives on
+synthetic inputs. The last prepares the inputs after the speed
+inliner runs, then runs the two passes at speed. Both readers
+verify the input and the result of each enabled pass. They compare
+the instruction runs with their operands, checks and source spans,
+along with the slots, blocks, aliases and inline sites.
+
+Lowering saves the left operand of a binary expression before computing
+the right one. This can hide even a pair of ANDs from the matcher. The
+straight-line probes bypass these spills and the saved pointer binding,
+mark word conversions unchecked and use constant left shifts to stand
+for rotations. In the inlined caller the probe keeps the argument
+stores and bypasses only spills within a block. It checks that the
+new AND in the copied block shares the result's source span and
+belongs to the inline site. The readers verify the constructed IR
+before either pass runs. The comparison evaluates the same inputs at all three
+objectives, using the disabled run as the reference for result bits and
+overflow sites. This tests the final passes in isolation. It does not
+test the earlier simplifier's forwarding or selection of rotations.
+
+[Bit casts](../../compiler/landin/optimization/bit_casts.ldn) replace
+one indirect read with a load and a cast at the read's source span.
+On Linux x86-64 the address proof follows up to four unchecked word
+conversions. A fifth conversion, a second read, a call or a write to
+the addressed slot leaves the indirect load in place. RV32 keeps it
+even for one read.
+
+[Ada lowering](../../compiler/ada/src/stages/landin-stages-lowering.adb)
+constructs a raw pointer by converting to `usize` and checking the
+full nonzero range. The [Ada verifier](../../compiler/ada/src/checking/landin-ir-verifier.adb)
+checks those bounds when the conversion introduces a new pointee.
+The Landin verifier allows a narrower range there. Both translations
+change the upper bound to 17 and check that the reader preserves the
+potential trap. This mutation is outside the Ada comparison.
+
+[Identities](../../compiler/landin/optimization/identities.ldn) factor
+ANDs with a common input, replace a complemented choice and combine
+rotations. The comparison checks reversed operands, a call between
+loads, two insertions in one routine and insertions in successive
+routines. The two passes reuse the same scratch after compaction.
+The translator can now initialize a table of insertions, each containing
+a complete instruction. Both translations exercise short scratch and
+retry on fresh input. They also check two rotations that share one
+count instruction. The rewrite tests whether the count is still in
+use after it has moved the second rotation to the result.
+
+At `70fe881ec635`, both Python translations, the Linux x86-64 binary
+and the Linux arm64 binary under QEMU matched Ada byte for byte
+on 814 requests in 348 groups. They gave 780 verified units and 34
+expected refusals. The single-block evaluator recorded 16,212 returns
+and 546 traps across all three objectives. The SHA-256 over Ada
+responses in request order was
+`68c5c4bba046683f7b5dc77bd1a495877dd9f57b6b4d3b58b4437b7afe832768`.

@@ -300,6 +300,14 @@ code_in: (w: checking.table, data: resolution.table, header: usize, units: []mod
     fail bad_input when ok == 0 or used[3] == 0
     sound: bool = try verifier.check(w, t, seen, queue)
     fail bad_input when not sound
+    if header <= 65470 then
+        profile: usize = (65470 - header) / 2
+        if profile == 6 then
+            try run_inlining(w, t, seen, queue, 2, header % 2 == 1)
+        end if
+        try show_bits(w, t, seen, queue, profile)
+        return
+    end if
     if header <= 65482 then
         profile: usize = (65482 - header) / 2
         if profile == 5 then

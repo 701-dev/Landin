@@ -175,6 +175,7 @@ def translate(root, arch):
     seen = set()
     output = [RUNTIME]
     numeric_records = {}
+    records = {}
     modules = RESERVED | {'_module'}
 
     def word_record(kind, file):
@@ -204,6 +205,7 @@ def translate(root, arch):
                     record = s.split(':')[0]
                     fields = {}
                 elif record and s == f'end {record}':
+                    records[f'{path.name}.{record}'] = fields
                     if all(t in ('usize', 'u64', 'u128', 'bool') for t in fields.values()):
                         numeric_records[f'{path.name}.{record}'] = fields
                     record = None
@@ -388,10 +390,21 @@ def translate(root, arch):
                     elif (rhs == 'zeroed' and (array := re.fullmatch(r'\[(\d+)\]([\w.]+)', kind))
                           and array[2] not in ('u8', 'usize')):
                         count, element = array.groups()
-                        if not word_record(element, file):
-                            raise ValueError('only records of unsigned integer and boolean fields')
-                        # Records are immutable and assignments replace a whole slot.
-                        emit(f'{lhs} = [{element}(*([0] * len({element}._fields)))] * {count}')
+                        # An insertion holds a whole instruction. Nested
+                        # word records are immutable too, so all elements
+                        # can share the initial value until replaced.
+                        fields = records.get(element) or records.get(f'{file.parent.name}.{element}')
+                        if not fields:
+                            raise ValueError('unknown array element')
+                        zeros = []
+                        for field in fields.values():
+                            if field in ('usize', 'u64', 'u128', 'bool'):
+                                zeros.append('0')
+                            elif '.' in field and field in numeric_records:
+                                zeros.append(f'{field}(*([0] * len({field}._fields)))')
+                            else:
+                                raise ValueError('expected a word or imported word record')
+                        emit(f"{lhs} = [{element}({', '.join(zeros)})] * {count}")
                     elif rhs == 'zeroed':
                         count, element = re.fullmatch(r'\[(\d+)\](u8|usize)', kind).groups()
                         tag = 'B' if element == 'u8' else 'Q'

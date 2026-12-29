@@ -1,0 +1,209 @@
+--  The two final rewrites of simplification operate on verified units.
+--  Each edit uses original item-local ids until rewrite packs the runs.
+--  On short scratch discard the working unit, as for invalid_rewrite.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/text/scanning
+
+public bit_slot: type = struct
+    loads: usize
+    writer: usize
+    taken: bool
+end bit_slot
+
+public bit_work: type = struct
+    keep: []mut usize
+    uses: []mut usize
+    slots: []mut bit_slot
+    insertions: []mut addition
+    nodes: []mut node
+    ids: []mut usize
+end bit_work
+
+bit_body: type = struct
+    t: lowering.table
+    r: lowering.item
+    work: bit_work
+    first: usize
+end bit_body
+
+bit_code: (b: bit_body, id: usize) -> (v: lowering.instruction) =
+    v = b.t.values[b.r.value_base + id - 1]
+end bit_code
+
+bit_arg: (b: bit_body, id: usize, index: usize) -> (arg: usize) =
+    arg = b.t.operands[b.t.values[b.r.value_base + id - 1].start + index]
+end bit_arg
+
+bit_count: (b: bit_body, casts: bool) -> none ! syntax.no_room =
+    r: lowering.item = b.r
+    s: bit_work = b.work
+    fail syntax.no_room when r.values > lenof s.uses or r.value_base + r.values > lenof s.keep
+    mut i: usize = 0
+    if casts then
+        fail syntax.no_room when r.slots > lenof s.slots
+        blank: bit_slot = zeroed
+        while i < r.slots do
+            s.slots[i] = blank
+            inc i
+        end while
+    end if
+    i = 0
+    while i < r.values do
+        s.keep[r.value_base + i] = 1
+        --  Operands always precede the instruction using them.
+        s.uses[i] = 0
+        v: lowering.instruction = b.t.values[r.value_base + i]
+        mut j: usize = 0
+        while j < v.count do
+            at: usize = b.t.operands[v.start + j] - 1
+            s.uses[at] = s.uses[at] + 1
+            inc j
+        end while
+        if casts then
+            if v.op == lowering.load then
+                at: usize = usize(v.payload) - 1
+                s.slots[at].loads = s.slots[at].loads + 1
+            elsif v.op == lowering.store then
+                at: usize = usize(v.payload) - 1
+                if s.slots[at].writer == 0 then
+                    s.slots[at].writer = i + 1
+                else
+                    s.slots[at].writer = r.values + 1
+                end if
+            elsif (v.op == 5 or v.op == 6) and v.mode == 1 then
+                s.slots[v.root - 1].taken = true
+            end if
+        end if
+        inc i
+    end while
+end bit_count
+
+bit_pair: (a: usize, z: usize) -> (yes: bool) =
+    yes = (a == 8 and z == 18) or (a == 18 and z == 8) or (a == 9 and z == 19) or (a == 19 and z == 9)
+end bit_pair
+
+bit_whole: (v: lowering.instruction) -> (yes: bool) =
+    yes = v.base == 0 and v.path == 0 and v.below == 0 and v.from_path == 0 and v.assembly_count == 0 and v.lanes == 0
+end bit_whole
+
+--  D5141. A single address-slot round trip, back through the pointer
+--  and its null check to the address of a whole word or float.
+bit_view: (b: bit_body, id: usize, next: usize, bits: usize) -> (made: bool) ! syntax.no_room =
+    made = false
+    read: lowering.instruction = bit_code(b, id)
+    return when read.payload == 0 or read.count <> 1 or not bit_whole(read)
+    address: usize = usize(read.payload)
+    a: usize = bit_arg(b, id, 0)
+    s: bit_work = b.work
+    link: bit_slot = s.slots[address - 1]
+    store: usize = link.writer
+    return when s.uses[a - 1] <> 1 or link.loads <> 1 or link.taken or store == 0 or store >= a
+    return when b.t.values[b.r.value_base + store - 1].inside <> read.inside
+    pointer: usize = bit_arg(b, store, 0)
+    return when b.t.values[b.r.value_base + pointer - 1].op <> 12 or s.uses[pointer - 1] <> 1
+    checked: usize = bit_arg(b, pointer, 0)
+    mut place: usize = checked
+    check: lowering.instruction = bit_code(b, checked)
+    if check.op == 11 then
+        --  Only the full non-null range is implied by a frame address.
+        return when check.payload <> 1 or check.upper <> (u128(1) << u128(bits)) - 1
+        place = bit_arg(b, checked, 0)
+    end if
+    mut steps: usize = 0
+    while b.t.values[b.r.value_base + place - 1].op == 9 do
+        cv: lowering.instruction = bit_code(b, place)
+        return when steps == 4 or cv.loose == 0 or cv.kind <> 16 or s.uses[place - 1] <> 1
+        place = bit_arg(b, place, 0)
+        return when b.t.values[b.r.value_base + place - 1].kind <> 16
+        inc steps
+    end while
+    p: lowering.instruction = bit_code(b, place)
+    return when p.op <> 6 or p.mode <> 1 or not bit_whole(p) or p.inside <> read.inside or s.uses[place - 1] <> 1
+    return when checked <> place and check.op <> 11
+    target: lowering.slot = b.t.slots[b.r.slot_base + p.root - 1]
+    return when target.address <> 0 or not bit_pair(target.kind, read.kind)
+    --  Only unused bindings may also receive the checked address.
+    --  A write to the target or an unknown write or call ends the proof.
+    mut seen: usize = 1
+    mut i: usize = place + 1
+    while i < id do
+        v: lowering.instruction = bit_code(b, i)
+        return when v.inside <> read.inside or v.assembly_count <> 0
+        if v.op == lowering.store then
+            return when v.payload == u128(p.root)
+            if bit_arg(b, i, 0) == checked then
+                at: usize = usize(v.payload) - 1
+                return when at + 1 == address or s.slots[at].loads <> 0 or s.slots[at].taken or shaped(b.t.slots[b.r.slot_base + at])
+                inc seen
+            end if
+        else
+            return when (effects(v.op) & 22) <> 0
+        end if
+        inc i
+    end while
+    return when seen <> s.uses[checked - 1]
+    fail syntax.no_room when next >= lenof s.insertions
+    i = checked
+    while i <> place do
+        s.keep[b.r.value_base + i - 1] = 0
+        i = bit_arg(b, i, 0)
+    end while
+    while i < id do
+        if i == place or i == a or i == store or i == pointer or (b.t.values[b.r.value_base + i - 1].op == lowering.store and bit_arg(b, i, 0) == checked) then
+            s.keep[b.r.value_base + i - 1] = 0
+        end if
+        inc i
+    end while
+    mut load: lowering.instruction = zeroed
+    load.op = lowering.load
+    load.kind = target.kind
+    load.inside = read.inside
+    load.source = read.source
+    load.first = read.first
+    load.limit = read.limit
+    load.payload = u128(p.root)
+    entry: addition = (before: b.r.value_base + id, code: load, left: 0, right: 0)
+    s.insertions[next] = entry
+    mut cast: lowering.instruction = load
+    cast.op = 10
+    cast.kind = read.kind
+    cast.payload = 0
+    cast.count = 1
+    cast.start = read.start
+    b.t.values[b.r.value_base + id - 1] = cast
+    b.t.operands[read.start] = b.r.values + (next - b.first) + 1
+    made = true
+end bit_view
+
+public bit_casts: (w: checking.table, t: lowering.table, objective: usize, work: bit_work) -> none ! syntax.no_room | invalid_rewrite =
+    arch: []u8 = scanning.spelling(w.names, w.target.arch) else []
+    supported: bool = modules.among(arch, "x86_64 arm64 rv64")
+    return when objective == 0 or not supported
+    mut next: usize = 0
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        b: bit_body = (t: t, r: r, work: work, first: next)
+        try bit_count(b, true)
+        if r.datum == 0 and r.foreign == 0 then
+            mut id: usize = 1
+            while id <= r.values do
+                if b.t.values[b.r.value_base + id - 1].op == 14 then
+                    made: bool = try bit_view(b, id, next, w.target.bits)
+                    if made then
+                        inc next
+                    end if
+                end if
+                inc id
+            end while
+        end if
+        inc i
+    end while
+    if next <> 0 then
+        total: usize = t.used[3]
+        try rewrite(t, work.keep[0..<total], work.insertions[0..<next], work.nodes, work.ids)
+    end if
+end bit_casts

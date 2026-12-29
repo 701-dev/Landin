@@ -77,7 +77,7 @@ completes); each may run beside anything and is never the next
 item.
 
 ```text
-Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.315, R37.316, R37.317, R37.318, R37.32, R37.33, R37.34, R37.35, R37.36, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
+Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.3140, R37.3141, R37.315, R37.316, R37.317, R37.318, R37.32, R37.33, R37.34, R37.35, R37.36, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
 Continuous: R16.87 onward, R22.110 onward, R29.50 onward, R32.20 onward
 ```
 
@@ -5862,21 +5862,57 @@ after a gap.
 
 ### R37.314 — Simplification and proofs
 
-Status: planned
+Status: complete
 Depends on: R37.313
 
-Port the simplifier, bit casts and identities. Preserve checked operations,
-observable effects and origins. Split at further measured boundaries if
-needed.
+Port bit casts and identities. Preserve checked operations, observable
+effects and origins. Split the simplifier at the
+[measured boundaries](roadmap/inputs/backends.md#bit-casts-and-identities).
 
 Exit evidence: compare verified IR, decisions and behaviour against Ada
-across profiles, including trap sites, joins, dead code, retained locals
-and exhausted proof budgets.
+across profiles, including trap sites and the address proof budget.
+
+Done: The [two final passes](roadmap/inputs/backends.md#bit-casts-and-identities)
+matched Ada on 780 verified units and 34 refusals. The reader
+keeps narrower address checks and stops after four word conversions.
+A rotation count shared by both inputs survives the rewrite. The
+translator now initializes arrays of insertions containing whole
+instructions. R37.3140 and R37.3141 carry the earlier rewrites and
+proofs before conditional selection. Production compilation still uses Ada.
+
+### R37.3140 — Local simplification and value numbering
+
+Status: planned
+Depends on: R37.314
+
+Port the simplifier through its local rewrites and store decisions.
+Include constant and initializer evaluation, checked arithmetic, forwarding,
+value numbering, branch folding, rotations and high products. Keep the
+inputs the proof walk and final demand need, including retained homes.
+
+Exit evidence: compare the local decisions and their operands and origins
+against Ada across profiles and widths. Check joins, dead branches,
+overwritten stores, intervening effects, retained locals and trap sites.
+Verify the unit after compaction and exercise short storage.
+
+### R37.3141 — Check proofs and demand
+
+Status: planned
+Depends on: R37.3140
+
+Port the dominator walk, range and induction proofs and final demand.
+Connect scalar replacement, local rewrites, proofs, compaction, the
+indexed-read revisit, bit casts and identities in Ada's order.
+
+Exit evidence: compare the complete simplifier's verified IR, decisions
+and behaviour against Ada across profiles and widths. Include trap sites,
+joins, dead code, retained locals, observable effects, inline origins
+and exhausted proof budgets. Check that a waived check proves nothing.
 
 ### R37.315 — Conditional selection and loop invariants
 
 Status: planned
-Depends on: R37.314
+Depends on: R37.3141
 
 Port if-conversion and hoisting, including the creation of preheaders.
 

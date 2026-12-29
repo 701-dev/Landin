@@ -1,0 +1,92 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+--  Only for the synthetic controls, matching Compare_Bits. In the
+--  inlined caller keep the argument stores outside the copied body.
+--  A shift stands for a rotation. Bypass anonymous scalar spills and
+--  the view binding so both passes see the intended argument graphs.
+prepare_bits: (t: lowering.table, work: optimization.bit_work) -> none ! syntax.no_room | optimization.invalid_rewrite =
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        fail syntax.no_room when r.slots > lenof work.slots or r.values > lenof work.ids
+        mut k: usize = 0
+        while k < r.slots do
+            work.slots[k].writer = 0
+            inc k
+        end while
+        k = 0
+        while k < r.values do
+            at: usize = r.value_base + k
+            work.ids[k] = k + 1
+            work.keep[at] = 1
+            v: lowering.instruction = t.values[at]
+            mut a: usize = 0
+            while a < v.count do
+                t.operands[v.start + a] = work.ids[t.operands[v.start + a] - 1]
+                inc a
+            end while
+            if v.op == lowering.store then
+                index: usize = usize(v.payload) - 1
+                cell: lowering.slot = t.slots[r.slot_base + index]
+                value: usize = t.operands[v.start]
+                if cell.address == 0 and (cell.declaration == 0 or t.values[r.value_base + value - 1].op == 11) then
+                    work.slots[index].writer = value
+                    if cell.declaration == 0 and (r.blocks == 1 or cell.inlined <> 0) then
+                        work.keep[at] = 0
+                    end if
+                end if
+            elsif v.op == lowering.load then
+                writer: usize = work.slots[usize(v.payload) - 1].writer
+                if writer <> 0 and t.values[r.value_base + writer - 1].inside == v.inside then
+                    work.ids[k] = writer
+                    work.keep[at] = 0
+                end if
+            elsif v.op == 46 then
+                t.values[at].op = 51
+            elsif v.op == 9 and v.kind == 16 then
+                t.values[at].loose = 1
+            end if
+            inc k
+        end while
+        inc i
+    end while
+    total: usize = t.used[3]
+    try optimization.rewrite(t, work.keep[0..<total], [], work.nodes, work.ids)
+end prepare_bits
+
+run_bits: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut usize, profile: usize, work: optimization.bit_work) -> (done: bool) ! bad_input | syntax.no_room | optimization.invalid_rewrite =
+    mut objective: usize = profile % 3
+    if profile == 6 then
+        objective = 2
+    end if
+    if profile >= 3 then
+        try prepare_bits(t, work)
+        ready: bool = try verifier.check(w, t, seen, queue)
+        fail bad_input when not ready
+    end if
+    try optimization.bit_casts(w, t, objective, work)
+    sound: bool = try verifier.check(w, t, seen, queue)
+    fail bad_input when not sound
+    try optimization.identities(w, t, objective, work)
+    done = try verifier.check(w, t, seen, queue)
+end run_bits
+
+show_bits: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut usize, profile: usize) -> none ! syntax.no_room | bad_input =
+    mut keep: [73728]usize = zeroed
+    mut uses: [73728]usize = zeroed
+    mut slots: [16384]optimization.bit_slot = zeroed
+    mut insertions: [8192]optimization.addition = zeroed
+    mut nodes: [32768]optimization.node = zeroed
+    mut ids: [73728]usize = zeroed
+    work: optimization.bit_work = (keep: keep[0..<73728], uses: uses[0..<73728], slots: slots[0..<16384], insertions: insertions[0..<8192], nodes: nodes[0..<32768], ids: ids[0..<73728])
+    done := run_bits(w, t, seen, queue, profile, work) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail bad_input
+    end
+    fail bad_input when not done
+    try show_origins(w, t, true)
+end show_bits
