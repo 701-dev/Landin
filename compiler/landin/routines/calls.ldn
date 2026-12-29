@@ -167,7 +167,7 @@ preserve: (c: context, restoring: bool) -> none ! syntax.no_room =
     mut reg: usize = 1
     mut i: usize = 0
     while reg <= 5 do
-        if c.regs[reg].used then
+        if c.allocation.regs[reg].used then
             name: []u8 = try asm_reg(c, reg + 9, 8)
             place: []u8 = try cell(c, c.plan.frame_work.saves[i])
             if restoring then
@@ -221,7 +221,7 @@ argument: (c: context, i: usize, n: usize) -> (s: []u8 from c) ! syntax.no_room 
 end argument
 
 transfer: (c: context, bytes: usize, copy: bool, alignment: usize) -> none ! syntax.no_room =
-    if bytes > 32 and (not c.speed or bytes > 384) then
+    if bytes > 32 and (not c.allocation.speed or bytes > 384) then
         try binary(c, "movabsq", try imm(c, bytes), "%rcx")
         try ins(c, "cld")
         if copy then
@@ -232,7 +232,7 @@ transfer: (c: context, bytes: usize, copy: bool, alignment: usize) -> none ! syn
         return
     end if
     mut limit: usize = 8
-    if c.speed and copy and (alignment >= 4 or (alignment == 2 and bytes <= 64) or bytes <= 8) and alignment < 8 then
+    if c.allocation.speed and copy and alignment > 0 and (alignment >= 4 or (alignment == 2 and bytes <= 64) or bytes <= 8) and alignment < 8 then
         limit = alignment
     end if
     mut at: usize = 0

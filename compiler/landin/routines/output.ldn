@@ -1,4 +1,3 @@
-import compiler/landin/abi
 import compiler/landin/debug
 import compiler/landin/frames
 import compiler/landin/hosted
@@ -14,17 +13,17 @@ public context: type = struct
     h: hosted.context
     plan: frames.context
     frame: frames.frame
-    regs: []x86.register_state
+    allocation: x86.context
     item: usize
     level: usize
     checks: bool
-    speed: bool
     depth: []mut usize
     pooled: []mut bool
     uses: []mut usize
     refs: []mut usize
+    reached: []mut usize
+    addresses: hosted.output
     forward: hosted.output
-    args: []mut abi.location
     traps: hosted.output
     state: []mut usize
 end context

@@ -9,7 +9,9 @@ count_uses: (c: context) -> none =
     while i < c.plan.r.values do
         inc i
         v: lowering.instruction = inst(c, i)
-        if v.op == lowering.load or v.op == lowering.store then
+        if v.op == 7 and v.loose <> 0 then
+            inc c.reached[operand(c, i, 2) - 1]
+        elsif v.op == lowering.load or v.op == lowering.store then
             inc c.refs[usize(v.payload) - 1]
         elsif v.op == 68 then
             assembly = true
@@ -27,6 +29,20 @@ count_uses: (c: context) -> none =
             inc j
             inc c.uses[operand(c, i, j) - 1]
         end while
+    end while
+    --  A proved slice check reads no length. Drop a load used only
+    --  there, then reuse the table for address folding.
+    i = 0
+    while i < c.plan.r.values do
+        if c.reached[i] > 0 then
+            v: lowering.instruction = inst(c, i + 1)
+            if c.uses[i] == c.reached[i] and (v.op == lowering.load or (v.op == 18 and v.mode <> 0)) then
+                c.reached[i] = 1
+            else
+                c.reached[i] = 0
+            end if
+        end if
+        inc i
     end while
     if assembly then
         i = 0
@@ -98,13 +114,15 @@ comparison: (c: context, id: usize, v: lowering.instruction, a: usize) -> none !
     else
         left: lowering.instruction = inst(c, a)
         set = condition(v.op, signed(left.kind))
-        mut reg: []u8 = acc(width(c, a))
-        if gp(c, a) then
-            reg = try val(c, a)
-        else
-            try load(c, a)
+        if c.state[10] <> id then
+            mut reg: []u8 = acc(width(c, a))
+            if gp(c, a) then
+                reg = try val(c, a)
+            else
+                try load(c, a)
+            end if
+            try binary(c, try cat(c, "cmp", suffix(width(c, a))), try source_operand(c, operand(c, id, 2)), reg)
         end if
-        try binary(c, try cat(c, "cmp", suffix(width(c, a))), try source_operand(c, operand(c, id, 2)), reg)
     end if
     length: usize = lenof set
     if feeds(c, id, 77) then
@@ -159,3 +177,49 @@ choice: (c: context, id: usize, test: usize) -> none ! syntax.no_room =
     try binary(c, try cat(c, "cmov", flags), other, acc(size))
     try save(c, id, acc(n))
 end choice
+
+--  A wrapping u64 operation already sets carry for a subsequent
+--  unsigned comparison. Recognise reloads only when no write separates
+--  the two reads and all intervening instructions preserve the flags.
+same_word: (c: context, id: usize, first: usize, other: usize) -> (yes: bool) =
+    yes = true
+    return when first == other
+    yes = false
+    a: lowering.instruction = inst(c, first)
+    b: lowering.instruction = inst(c, other)
+    return when a.op <> lowering.load or b.op <> lowering.load or a.payload <> b.payload or first >= id or other <= id or a.inside <> b.inside
+    mut i: usize = first + 1
+    while i < other do
+        v: lowering.instruction = inst(c, i)
+        return when i < id and v.op <> lowering.load
+        return when v.op == lowering.store and v.payload == a.payload
+        inc i
+    end while
+    yes = true
+end same_word
+
+flag_reader: (c: context, id: usize, v: lowering.instruction) -> (reader: usize) =
+    reader = 0
+    return when v.kind <> 9
+    a: usize = operand(c, id, 1)
+    b: usize = operand(c, id, 2)
+    mut i: usize = id
+    while i < c.plan.r.values do
+        inc i
+        next: lowering.instruction = inst(c, i)
+        return when next.inside <> v.inside
+        if next.op == 55 then
+            x: usize = operand(c, i, 1)
+            y: usize = operand(c, i, 2)
+            if (v.op == 44 and x == id and (same_word(c, id, a, y) or same_word(c, id, b, y))) or (v.op == 45 and same_word(c, id, a, x) and same_word(c, id, b, y)) then
+                reader = i
+            end if
+            return
+        elsif next.op == lowering.store then
+            stored: lowering.instruction = inst(c, operand(c, i, 1))
+            return when stored.kind <> 9
+        else
+            return when (next.op <> lowering.load and next.op <> lowering.number) or next.kind <> 9
+        end if
+    end while
+end flag_reader

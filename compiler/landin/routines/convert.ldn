@@ -54,7 +54,7 @@ from_float: (c: context, id: usize, a: usize, source: usize, into: usize) -> non
     ready: []u8 = try cat(c, base, "_magnitude")
     negative: []u8 = try cat(c, base, "_negative")
     store: []u8 = try cat(c, base, "_store")
-    if not c.plan.reference and not c.speed then
+    if not c.plan.reference and not c.allocation.speed then
         if c.depth[0] < 8 then
             c.depth[0] = 8
         end if

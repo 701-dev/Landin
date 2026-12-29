@@ -264,10 +264,10 @@ whole: (c: context, v: lowering.instruction, p: address) -> none ! syntax.no_roo
         source: address = try resolve(c, v.from_mode, v.from_root, v.from_base, v.from_path)
         try locate(c, source, "%rsi")
     end if
-    if n <= 6 or n == 8 or (c.speed and n <= 384) then
+    if n <= 6 or n == 8 or (c.allocation.speed and n <= 384) then
         if copy then
             mut alignment: usize = 8
-            if c.speed then
+            if c.allocation.speed then
                 if v.mode == 1 and v.base == 0 and v.path == 0 then
                     alignment = try frames.slot_alignment(c.plan, v.root)
                 else
@@ -307,9 +307,8 @@ storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
     mut place: []u8 = ""
     mut shape: usize = 0
     if v.op == 14 or v.op == 15 then
-        if c.state[9] == id then
-            length: usize = c.forward.used[0]
-            place = c.forward.bytes[0..<length]
+        if c.reached[id - 1] > 1 then
+            place = folded_operand(c, id)
         elsif gp(c, operand(c, id, 1)) then
             place = try join(c, "(", try val(c, operand(c, id, 1)), ")")
         else
@@ -368,7 +367,9 @@ storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
             else
                 place = try indexed(c, id, v, p)
             end if
-            shape = c.h.w.rows[p.shape].element
+            if c.plan.reference then
+                shape = c.h.w.rows[p.shape].element
+            end if
         elsif v.op >= 22 and v.op <= 24 then
             try whole(c, v, p)
             return
@@ -552,7 +553,7 @@ variant: (c: context, id: usize, v: lowering.instruction, p: address) -> none ! 
             try locate(c, p, "%rdi")
             try binary(c, "movabsq", try imm(c, offset), "%rcx")
             try ins(c, "addq %rcx, %rdi")
-            if c.speed and extent.size <= 384 then
+            if c.allocation.speed and extent.size <= 384 then
                 try clear_small(c, usize(extent.size))
             else
                 try binary(c, "movabsq", try imm(c, usize(extent.size)), "%rcx")

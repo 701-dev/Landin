@@ -1,10 +1,8 @@
-import compiler/landin/abi
 import compiler/landin/debug
 import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
-import compiler/landin/placement
 import compiler/landin/syntax
 import compiler/landin/x86
 
@@ -27,7 +25,7 @@ instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
     v: lowering.instruction = inst(c, id)
     op: usize = v.op
     n: usize = width(c, id)
-    return when id == c.state[6] or id == c.state[10] or id == c.state[11]
+    return when id == c.state[6] or c.reached[id - 1] == 1
     if v.lanes <> 0 then
         try vector(c, id)
     elsif op == lowering.number then
@@ -84,19 +82,26 @@ end instruction
 
 --  Entry and exit both use the same laid-out frame. The reference
 --  profile gives every scalar definition a distinct home.
-public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs: []x86.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool, speed: bool, depth: []mut usize, loops: []placement.loop_entry, pooled: []mut bool) -> none ! syntax.no_room =
+public emit: (d: debug.context, plan: frames.context, frame: frames.frame, allocation: x86.context, item: usize, level: usize, prepares_stack: bool, depth: []mut usize, pooled: []mut bool) -> none ! syntax.no_room =
     h: hosted.context = d.h
     name: []u8 = hosted.name(h, item)
     --  Linux startup runs before the thread pointer is installed.
     early: bool = modules.same(hosted.word(h, h.w.target.system), "linux") and lenof name >= 13 and modules.same(name[0..<13], "_landin_start")
-    mut state: [12]usize = zeroed
+    --  The first four cells count position, traps on this instruction,
+    --  shared return use and trap text. Then come a forwarded operand
+    --  and its length, the branch, status and choice fusions, address
+    --  text length and the comparison that can use the current carry.
+    mut state: [11]usize = zeroed
     mut text: [131072]u8 = zeroed
     mut uses: [73728]usize = zeroed
+    mut reached: [73728]usize = zeroed
+    mut memory: [131072]u8 = zeroed
+    addresses: hosted.output = (bytes: memory[0..<131072], used: state[9..<10])
     mut refs: [16384]usize = zeroed
     forward: hosted.output = (bytes: text[0..<131072], used: state[5..<6])
     mut bytes: [1048576]u8 = zeroed
     traps: hosted.output = (bytes: bytes[0..<1048576], used: state[3..<4])
-    c: context = (d: d, h: h, plan: plan, frame: frame, regs: regs, args: args, item: item, level: level, checks: prepares_stack and not early, traps: traps, speed: speed, forward: forward, pooled: pooled, depth: depth, uses: uses[0..<plan.r.values], refs: refs[0..<plan.r.slots], state: state[0..<12])
+    c: context = (d: d, h: h, plan: plan, frame: frame, allocation: allocation, item: item, level: level, checks: prepares_stack and not early, traps: traps, forward: forward, pooled: pooled, depth: depth, uses: uses[0..<plan.r.values], addresses: addresses, reached: reached[0..<plan.r.values], refs: refs[0..<plan.r.slots], state: state[0..<11])
     h.names.scratch.used[0] = 0
     if not debug.enabled(d) then
         return when try shared_body(c)
@@ -106,7 +111,7 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs:
     else
         try ins(c, try join(c, ".section .text.landin_routine_", try num(c, item), ",\"ax\",@progbits"))
     end if
-    if speed then
+    if allocation.speed then
         try ins(c, ".p2align 6")
     end if
     if h.names.symbols[item - 1].visible then
@@ -166,7 +171,7 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs:
         part: lowering.block = h.t.blocks[plan.r.block_base + i]
         inc i
         h.names.scratch.used[0] = 0
-        if speed and loops[i - 1].head then
+        if allocation.speed and allocation.s.loops[i - 1].head then
             mut transferred: bool = false
             if i > 1 then
                 pred: lowering.block = h.t.blocks[plan.r.block_base + i - 2]
@@ -175,13 +180,14 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs:
             end if
             if transferred then
                 try ins(c, ".p2align 5")
-            elsif not loops[i - 1].entered_within then
+            elsif not allocation.s.loops[i - 1].entered_within then
                 try ins(c, ".p2align 4,,10")
                 try ins(c, ".p2align 3")
             end if
         end if
         try raw(c, try cat(c, try label(c, i), ":"))
         mut j: usize = 0
+        addresses.used[0] = 0
         while j < part.count do
             h.names.scratch.used[0] = 0
             state[0] = part.start + j

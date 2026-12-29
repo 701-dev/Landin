@@ -22,10 +22,27 @@ shift: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room
     a: usize = operand(c, id, 1)
     b: usize = operand(c, id, 2)
     amount: lowering.instruction = inst(c, b)
-    if not c.plan.reference and amount.op == lowering.number and amount.extra == 0 then
-        if amount.payload >= u128(8 * n) then
+    within: bool = not c.plan.reference and v.within_width
+    bmi: bool = c.level >= 3 and n >= 4
+    fixed_amount: bool = not c.plan.reference and amount.op == lowering.number and amount.extra == 0
+    mut low: []u8 = ""
+    if not fixed_amount and not bmi then
+        if gp(c, b) then
+            low = try held(c, b, 1)
+        else
+            low = try val(c, b)
+        end if
+    end if
+    if fixed_amount or (within and not bmi) then
+        if fixed_amount and amount.payload >= u128(8 * n) then
             try binary(c, try cat(c, "mov", suffix(n)), "$0", try val(c, id))
             return
+        end if
+        mut count: []u8 = "%cl"
+        if fixed_amount then
+            count = try imm(c, usize(amount.payload))
+        else
+            try binary(c, "movb", low, count)
         end if
         mut target: []u8 = reg
         if gp(c, id) then
@@ -34,8 +51,8 @@ shift: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room
         else
             try load(c, a)
         end if
-        if amount.payload <> 0 then
-            try binary(c, try cat(c, op, suffix(n)), try imm(c, usize(amount.payload)), target)
+        if not fixed_amount or amount.payload <> 0 then
+            try binary(c, try cat(c, op, suffix(n)), count, target)
         end if
         if not gp(c, id) then
             try save(c, id, target)
@@ -43,24 +60,28 @@ shift: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room
         return
     end if
     try binary(c, try cat(c, "mov", suffix(n)), try val(c, b), reg)
-    if signed(v.kind) then
-        try binary(c, cmp, "$0", reg)
-        try trap(c, id, "jl", "range")
+    if not within then
+        if signed(v.kind) then
+            try binary(c, cmp, "$0", reg)
+            try trap(c, id, "jl", "range")
+        end if
+        try binary(c, cmp, try imm(c, n * 8), reg)
+        try unary(c, "jb", ready)
+        try save(c, id, "$0")
+        try unary(c, "jmp", done)
+        try raw(c, try cat(c, ready, ":"))
     end if
-    try binary(c, cmp, try imm(c, n * 8), reg)
-    try unary(c, "jb", ready)
-    try save(c, id, "$0")
-    try unary(c, "jmp", done)
-    try raw(c, try cat(c, ready, ":"))
-    if c.level >= 3 and n >= 4 then
+    if bmi then
         try binary(c, try cat(c, op, "x"), reg, try join(c, try val(c, a), ", ", reg))
     else
-        try binary(c, "movb", try val(c, b), "%cl")
+        try binary(c, "movb", low, "%cl")
         try load(c, a)
         try binary(c, try cat(c, op, suffix(n)), "%cl", reg)
     end if
     try save(c, id, reg)
-    try raw(c, try cat(c, done, ":"))
+    if not within then
+        try raw(c, try cat(c, done, ":"))
+    end if
 end shift
 
 divide: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =

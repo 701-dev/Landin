@@ -400,9 +400,8 @@ vector: (c: context, id: usize) -> none ! syntax.no_room =
     end if
     mut through: []u8 = "(%rcx)"
     if v.op == 14 or v.op == 15 then
-        if id == c.state[9] then
-            length: usize = c.forward.used[0]
-            through = c.forward.bytes[0..<length]
+        if c.reached[id - 1] > 1 then
+            through = folded_operand(c, id)
         elsif gp(c, operand(c, id, 1)) then
             through = try join(c, "(", try val(c, operand(c, id, 1)), ")")
         else

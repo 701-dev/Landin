@@ -116,10 +116,38 @@ scalar: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
         try integer_binary(c, id, v, a)
         return
     end if
-    if op == 35 and gp(c, id) then
+    if op == 52 and not c.plan.reference then
+        b: usize = operand(c, id, 2)
+        lhs: []u8 = try val(c, a)
+        rhs: []u8 = try val(c, b)
+        high: []u8 = try val(c, id)
+        if c.level >= 3 and gp(c, a) and gp(c, b) and gp(c, id) and not modules.same(lhs, rhs) and not modules.same(lhs, high) and not modules.same(rhs, high) then
+            try binary(c, "movq", lhs, "%rdx")
+            try binary(c, "mulxq", rhs, try cat(c, "%rax, ", high))
+        else
+            try binary(c, "movq", lhs, "%rax")
+            try unary(c, "mulq", rhs)
+            try save(c, id, "%rdx")
+        end if
+        return
+    end if
+    if op >= 33 and op <= 35 and gp(c, id) then
         dst: []u8 = try val(c, id)
         try carry(c, n, try val(c, a), dst)
-        try binary(c, "xorb", "$1", dst)
+        if op == 35 then
+            try binary(c, "xorb", "$1", dst)
+        elsif op == 34 then
+            try unary(c, try cat(c, "not", suffix(n)), dst)
+        else
+            try unary(c, try cat(c, "neg", suffix(n)), dst)
+            if v.loose == 0 then
+                if signed(v.kind) then
+                    try trap(c, id, "jo", "overflow")
+                else
+                    try trap(c, id, "jc", "overflow")
+                end if
+            end if
+        end if
         return
     end if
     try load(c, a)

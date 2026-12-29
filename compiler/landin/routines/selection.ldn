@@ -156,6 +156,19 @@ integer_binary: (c: context, id: usize, v: lowering.instruction, a: usize) -> no
     left: []u8 = try val(c, a)
     right: []u8 = try source_operand(c, b)
     dst: []u8 = try val(c, id)
+    if v.op == 44 or v.op == 45 then
+        c.state[10] = flag_reader(c, id, v)
+    elsif v.op == 41 and id > 1 and n == 8 and gp(c, a) and gp(c, b) then
+        prior: lowering.instruction = inst(c, id - 1)
+        if prior.op == 52 and prior.inside == v.inside then
+            x: usize = operand(c, id - 1, 1)
+            y: usize = operand(c, id - 1, 2)
+            if (a == x and b == y) or (a == y and b == x) then
+                try save(c, id, "%rax")
+                return
+            end if
+        end if
+    end if
     mut op: []u8 = mnemonic(v.op)
     if v.op == 38 or v.op == 41 then
         op = "imul"
@@ -171,8 +184,26 @@ integer_binary: (c: context, id: usize, v: lowering.instruction, a: usize) -> no
     end if
     forwarded: bool = c.plan.values[b - 1].forwarded
     if modules.same(op, "imul") and right[0] == 36 then
+        if not checked and direct and n >= 4 and gp(c, a) then
+            factor: lowering.instruction = inst(c, b)
+            bits: u128 = constant(factor, n)
+            if bits > 1 and bits <= 2147483647 and (bits & (bits - 1)) == 0 then
+                mut power: usize = 1
+                while (u128(1) << u128(power)) <> bits do
+                    inc power
+                end while
+                if modules.same(left, dst) then
+                    try binary(c, try cat(c, "shl", suffix(n)), try imm(c, power), dst)
+                    return
+                elsif c.allocation.speed and power <= 3 then
+                    address: []u8 = try join(c, "0(,", try held(c, a, 8), try join(c, ",", try num(c, usize(bits)), ")"))
+                    try binary(c, try cat(c, "lea", suffix(n)), address, dst)
+                    return
+                end if
+            end if
+        end if
         try binary(c, name, right, try join(c, left, ", ", target))
-    elsif direct and clear and modules.same(op, "add") and not checked and n >= 4 and not modules.same(left, dst) and gp(c, a) and not forwarded and (right[0] == 36 or gp(c, b)) then
+    elsif direct and clear and modules.same(op, "add") and c.state[10] == 0 and not checked and n >= 4 and not modules.same(left, dst) and gp(c, a) and not forwarded and (right[0] == 36 or gp(c, b)) then
         base: []u8 = try held(c, a, 8)
         mut address: []u8 = ""
         if right[0] == 36 then
