@@ -67,11 +67,12 @@ public f: (c: bool) -> none =
 end f
 """
     for mode, factor, op in (("wrapping", "k", "*%"), ("trapping", "k", "*"),
-                             ("varying", "i", "*%")):
+                             ("varying", "i", "*%"), ("pressure", "k", "*%")):
+        bound = "n" if mode == "pressure" else "8"
         yield f"loop-{mode}", f"""public f: (n: u32, k: u32) -> (r: u32) =
     r = 0
     mut i: u32 = 0
-    while i < n do
+    while i < {bound} do
         r = r +% ({factor} {op} 3)
         i = i +% 1
     end while
@@ -112,6 +113,45 @@ end f
         end while
         i = i +% 1
     end while
+end f
+"""
+    yield "datum-base", """t: [4]u32 = [1, 2, 3, 4]
+public f: (n: u32) -> (r: u32) =
+    r = n
+    for i in usize(0)..<4 do r = r +% t[i] end for
+end f
+"""
+    yield "slice-field", """public f: (s: []u32) -> (r: usize) =
+    r = 0
+    mut i: usize = 0
+    while i < 10 do
+        r = r +% lenof s
+        i = i +% 1
+    end while
+end f
+"""
+    yield "home", """public f: (k: u32) -> (r: u32) =
+    r = 0
+    mut i: u32 = 0
+    while i < 10 do
+        c: u32 = k
+        if i > 2 then r = r +% c end if
+        i = i +% 1
+    end while
+end f
+"""
+    yield "element", """p: type = struct a: f64 b: f64 c: f64 end p
+h: (x: f64) -> (r: f64) = r = x * x + 1.0 end h
+public f: (inout s: [4]p, k: f64) -> none =
+    first: usize = 0
+    for i in first..<4 do
+        for j in i + 1..<4 do
+            d := s[i].a - s[j].a
+            e := h(d)
+            s[i].b -= e * s[j].c
+            s[j].b += e * s[i].c
+        end for
+    end for
 end f
 """
     # A calling early-exit arm beside a loop with a movable constant.
