@@ -103,16 +103,27 @@ def coverage(name, objective, narrow, data):
     from aggregate_execution import execute
 
     rows = [list(map(int, row.split())) for row in data.splitlines()]
-    if rows[:2] != [[0], [26]] or rows.count([27]) != 1:
+    if rows[:1] != [[0]] or rows.count([26]) != 1 or rows.count([27]) != 1:
         raise ValueError(f"{name}: missing verified unit")
+    start = rows.index([26])
     split = rows.index([27])
+    inlined = objective == 3
+    if inlined != (start > 1) or any(row[0] != 10 for row in rows[1:start]):
+        raise ValueError(f"{name}: unexpected inline decisions")
     facts = [r for r in rows if r[0] == 28]
     fences = [r for r in rows if r[0] == 29]
     homes = [r for r in rows if r[0] == 30 and r[3]]
-    before = [r for r in rows[2:split] if r[0] < 28]
+    before = [r for r in rows[start+1:split] if r[0] < 28]
     after = [r for r in rows[split+1:] if r[0] < 28]
     if not facts or len(facts) != len(fences) or len(facts) != sum(r[0] == 2 for r in before):
         raise ValueError(f"{name}: incomplete facts")
+    if inlined:
+        aliases = [r for r in before if r[0] == 12]
+        moved = [r for r in after if r[0] == 12]
+        if not aliases or len(aliases) != len(moved):
+            raise ValueError(f"{name}: missing aliases")
+        if name == "forward" and not (aliases[0][6] == 1 and moved[0][6] == 2):
+            raise ValueError("inlined alias did not move to the incoming address")
     if not objective and (homes or before != after):
         raise ValueError(f"{name}: disabled pass changed unit")
     if name in ("seeded", "unseeded", "bound-16", "bound-17"):
@@ -138,6 +149,7 @@ def coverage(name, objective, narrow, data):
         expected = int(objective == 2)
     if len(homes) != (expected if objective else 0):
         raise ValueError(f"{name}/{objective}/{narrow}: unexpected homes {homes}")
+
     def copies(unit):
         return sum(r[0] == 4 and r[2] == 22 for r in unit)
     if name.startswith("slice") and (not copies(before) or copies(before) - copies(after) != int(name == "slice" and objective != 0)):
@@ -168,6 +180,8 @@ def compare(reference, programs, output, host, frame, run):
         return counts, expected
 
     cases = [(name, source, tag) for name, source in probes() for tag in range(65411, 65417)]
+    cases.extend((name, source, 65410) for name, source in probes()
+                 if name in ("forward", "before-apart", "direct-apart"))
     digest = hashlib.sha256()
     totals = Counter()
     with ThreadPoolExecutor(max_workers=10) as pool:

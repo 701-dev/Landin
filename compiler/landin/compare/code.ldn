@@ -301,7 +301,7 @@ code_in: (w: checking.table, data: resolution.table, header: usize, units: []mod
     sound: bool = try verifier.check(w, t, seen, queue)
     fail bad_input when not sound
     if header <= 65416 then
-        if header <= 65410 then
+        if header == 65410 then
             try run_inlining(w, t, seen, queue, 2, false)
         end if
         compared := compare_aggregates(w, t, header, seen, queue) else (reason)
