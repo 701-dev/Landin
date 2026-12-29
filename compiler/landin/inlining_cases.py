@@ -111,6 +111,7 @@ end two
     code = i32(a + b)
 end main
 """
+    yield from frontier_cases(paired, via)
     yield "forward", """inner: (x: u32, y: u32) -> (z: u32) = z = x + y end inner
 outer: (a: u32, b: u32) -> (c: u32) = c = inner(b, a) end outer
 around: (a: u32) -> (c: u32) = c = outer(a, a) end around
@@ -179,6 +180,78 @@ public main: () -> (code: i32) =
     code = i32(s & 1)
 end main
 """)
+
+
+def frontier_cases(paired, via):
+    # Equal atom sets can have different storage. Compete for the
+    # same specialization from two places with different prerequisites.
+    sibling = """    b: u32 = half(7) else (p)
+        keep(show(p))
+    end
+    code = i32(a + b)
+end main
+"""
+    main = "public main: () -> (code: i32) =\n"
+    yield "frontier-round", paired + """relay: (t: type, x: t, v: u32) -> (r: u32) ! odd | large =
+    _ = x
+    r = try half(v)
+end relay
+slow: (v: u32) -> (r: u32) ! ... =
+    r = late(v) else (p)
+        try relay(p, v)
+    end
+end slow
+""" + main + """    a: u32 = slow(7) else (p)
+        keep(show(p))
+    end
+""" + sibling.replace("half(7)", "late(7)")
+    yield "frontier-loop", paired + main + """    a: u32 = late(7) else (p)
+        mut s: u32 = 0
+        for i in 0..<keep(p) do
+            c: u32 = third(7) else (q)
+                keep(show(q))
+            end
+            s = s + c + i
+        end for
+        s
+    end
+""" + sibling
+    yield "frontier-call", paired + """pick: (t: type, x: t) -> (r: u32) ! odd | large =
+    _ = x
+    r = try third(7)
+end pick
+""" + main + """    a: u32 = late(7) else (p)
+        c: u32 = pick(p) else (q)
+            keep(show(q))
+        end
+        c
+    end
+""" + sibling
+    argument = """third(7) else (q)
+        keep(show(q))
+    end"""
+    extra = via.replace("x: t)", "x: t, k: u32)").replace("half(7)", "half(k)")
+    for name, routine, args in (
+            ("deduced", via, argument), ("ordinary", extra, "5, " + argument),
+            ("nested", extra + via.replace("via", "other").replace("half", "third"),
+             "5, other(7)")):
+        yield f"frontier-{name}", paired + routine + main + f"""    a: u32 = via({args})
+    code = i32(a)
+end main
+"""
+    yield "frontier-local", paired + extra + main + f"""    c: u32 = {argument}
+    a := via(5, {argument})
+    code = i32(a + c)
+end main
+"""
+    yield "frontier-tail", paired + main + """    a: u32 = third(7) else (p)
+        c: u32 = keep(7)
+        _ = c
+        keep(show(p))
+    end
+    code = i32(a)
+end main
+"""
 
 
 def requests(host, frame):
@@ -315,6 +388,21 @@ def coverage(key, expected, name, width, profile, negative):
             targets = [d[2] for d in decisions if d[1] == 4 and d[6] == 0]
             if targets != [3, 5, 6, 7]:
                 raise ValueError(f"{key}: later sibling claimed a recovery symbol")
+        if name.startswith("frontier-"):
+            # Routine 5 is main in the round test, 4 in the rest.
+            caller = 5 if name == "frontier-round" else 4
+            wanted = {
+                "round": [(3, 9)], "loop": [(4, 18)], "call": [(3, 13)],
+                "deduced": [(3, 4), (4, 14)],
+                "ordinary": [(3, 3), (3, 5), (4, 16)],
+                "nested": [(2, 3), (3, 8)],
+                "local": [(5, 7), (5, 9), (6, 25)], "tail": [(2, 5)],
+            }
+            if [(r[2], r[7]) for r in aliases if r[1] == caller] != wanted[name[9:]]:
+                raise ValueError(f"{key}: wrong recovery site or argument storage")
+            if name == "frontier-tail" and [
+                    d[2] for d in decisions if d[1] == caller and d[6] == 0] != [3, 7, 5, 6]:
+                raise ValueError(f"{key}: recovery tail discovered after its statements")
         if name == "weight" and [d[3:5] for d in decisions] != [[0, 64], [4, 65]]:
             raise ValueError(f"{key}: callee weight boundary")
         if name == "budget" and (counts["reason 9"] != 57 or len(sites) != 44

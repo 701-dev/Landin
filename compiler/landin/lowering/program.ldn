@@ -253,6 +253,20 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
         end if
         inc i
     end while
+    --  A checked discovery order includes concrete calls nested
+    --  inside deferred arms. Reserve their symbols in that order.
+    mut position: usize = 1
+    while position <= w.count[checking.jobs] do
+        i = 1
+        while i <= w.count[checking.jobs] and w.work[i].discovery <> position do
+            inc i
+        end while
+        if i > w.count[checking.jobs] then
+            break
+        end if
+        try instance_tree(w, t, i)
+        inc position
+    end while
     --  Inferred bindings are typed before discovery walks routine bodies.
     i = 1
     while i <= t.used[entries] do
@@ -360,8 +374,10 @@ instance_tree: (w: checking.table, t: table, job: usize) -> none ! syntax.no_roo
     end while
     key: usize = task.routine
     try enter(w, t, w.meanings[key - 1].declared, key, job)
-    try instance_initializers(w, t, job)
-    try instance_calls(w, t, job, 0, false)
+    if task.discovery == 0 then
+        try instance_initializers(w, t, job)
+        try instance_calls(w, t, job, 0, false)
+    end if
 end instance_tree
 
 instance_providers: (w: checking.table, t: table, source: usize, which: usize) -> none ! syntax.no_room | unsupported =
@@ -443,17 +459,6 @@ instance_calls: (w: checking.table, t: table, job: usize, region: usize, recover
                         try instance_providers(w, t, edge.evidence, edge.entry)
                     end if
                 end if
-            end if
-        end if
-        --  Checking appends selections from recovery arms after the
-        --  rest of the body. A concrete arm discovers its instances
-        --  at the call itself, before the next sibling can claim a
-        --  symbol. Repeated visits find the instance already entered.
-        if region == 0 and not recovered and edge.caller == job and edge.target <> 0 and w.work[edge.target].inferred == 0 then
-            local_arm: usize = w.store.items[edge.site - 1].recovery
-            if local_arm <> 0 then
-                arm: usize = w.store.trees[w.rows[edge.site].source - 1].start + local_arm
-                try instance_calls(w, t, job, arm, false)
             end if
         end if
         inc i

@@ -232,8 +232,27 @@ depends_on_error: (w: table, key: usize, arm: usize) -> (yes: bool) =
     if index <> 0 then
         decl: usize = declared(w, index)
         yes = decl == arm
-        if decl < key and w.store.items[decl - 1].kind == syntax.k_binding and child(w, decl, 1) == 0 then
-            yes = depends_on_error(w, child(w, decl, 2), arm)
+        if not yes and decl <> 0 and decl < key then
+            traversal: usize = w.declarations[index - 1].traversal
+            if traversal <> 0 then
+                owner: usize = w.store.trees[w.rows[decl].source - 1].start + traversal
+                yes = depends_on_error(w, child(w, owner, 1), arm) or depends_on_error(w, child(w, owner, 2), arm)
+            elsif w.store.items[decl - 1].kind == syntax.k_binding and child(w, decl, 1) == 0 then
+                yes = depends_on_error(w, child(w, decl, 2), arm)
+            elsif w.store.items[decl - 1].kind == syntax.k_match_binding then
+                --  Pattern bindings take their type from the enclosing
+                --  subject. Unrelated calls in the same arm can proceed.
+                tree: syntax.tree = w.store.trees[w.rows[decl].source - 1]
+                mut parent: usize = key + 1
+                while parent <= tree.start + tree.nodes do
+                    item: syntax.node = node(w, parent)
+                    if item.kind == syntax.k_match_statement and item.first <= w.store.items[decl - 1].first then
+                        yes = depends_on_error(w, child(w, parent, 1), arm)
+                        break
+                    end if
+                    inc parent
+                end while
+            end if
         end if
     end if
     mut i: usize = 1

@@ -23,6 +23,7 @@ public instance: type = struct
     inferred: usize
     first_call: usize
     discovery: usize
+    settled: usize
     blocked: usize
     done: usize
 end instance
@@ -53,6 +54,7 @@ public selection: type = struct
     propagate: usize
     pending: usize
     deduction: usize
+    resolved: usize
 end selection
 
 public erased_type: usize = 26
