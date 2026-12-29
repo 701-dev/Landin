@@ -120,8 +120,16 @@ end settle_errors
 --  exists. A forwarded entry keeps its ordinal in the parent table.
 discover_providers: (w: table, source: usize, prior: usize) -> (last: usize) =
     last = prior
-    c: conformance = w.evidence[source]
-    return when c.origin <> 0
+    mut c: conformance = w.evidence[source]
+    return when c.origin <> 0 or c.discovery <> 0
+    --  Ordinary conformances already have a declaration order. A
+    --  family gets its concrete table when first requested, even if
+    --  the checking queue finished another recovery first.
+    if c.site <> 0 and formals(w, c.site, 3) <> 0 then
+        w.count[discovered_tables] = w.count[discovered_tables] + 1
+        c.discovery = w.count[discovered_tables]
+        w.evidence[source] = c
+    end if
     mut j: usize = 0
     while j < c.entries do
         mut entry: cell = w.cells[c.providers + j]

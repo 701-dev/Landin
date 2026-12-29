@@ -339,19 +339,25 @@ inst_prepare: (w: checking.table, t: table, rooted: bool) -> none ! syntax.no_ro
     end while
     try inst_parents(w, t)
     mut count: usize = 0
-    i = 1
-    while i <= w.count[checking.tables] do
-        mut mark: witness = t.witnesses[i]
-        if mark.kept <> 0 then
-            inc count
-            mark.plain_id = count
-            if mark.built <> 0 then
+    --  Keep fixed tables in declaration order. Number the remaining
+    --  concrete tables in the same order as their generic providers.
+    mut position: usize = 0
+    while position <= w.count[checking.discovered_tables] do
+        i = 1
+        while i <= w.count[checking.tables] do
+            mut mark: witness = t.witnesses[i]
+            if mark.kept <> 0 and w.evidence[i].discovery == position then
                 inc count
-                mark.pair_id = count
+                mark.plain_id = count
+                if mark.built <> 0 then
+                    inc count
+                    mark.pair_id = count
+                end if
+                t.witnesses[i] = mark
             end if
-            t.witnesses[i] = mark
-        end if
-        inc i
+            inc i
+        end while
+        inc position
     end while
 end inst_prepare
 

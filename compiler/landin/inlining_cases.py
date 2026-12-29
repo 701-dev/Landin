@@ -296,6 +296,15 @@ public main: () -> (code: i32) =
     code = i32(a + b)
 end main
 """
+    yield "mixed-evidence", program + """        use(any(addr held))
+    end
+    b: u32 = third(7) else (q)
+        other: box(oops) = (value: q)
+        look(addr other)
+    end
+    code = i32(a + b)
+end main
+"""
     yield "provider-initializers", paired + """one: () -> (n: u32) =
     x := keep(1)
     c: u32 = third(7) else (q)
@@ -461,6 +470,13 @@ def coverage(key, expected, name, width, profile, negative):
             if name == "frontier-tail" and [
                     d[2] for d in decisions if d[1] == caller and d[6] == 0] != [3, 7, 5, 6]:
                 raise ValueError(f"{key}: recovery tail discovered after its statements")
+        if name == "mixed-evidence":
+            # The static constraint gets table 1 before the contextual
+            # argument gets its plain and erased tables, 2 and 3.
+            projections = [list(map(int, line.split())) for line in lines
+                           if line.startswith(b" 4 ")]
+            if {r[5] for r in projections if r[2] == 63} != {1, 3}:
+                raise ValueError(f"{key}: static and erased tables out of order")
         if name.startswith("provider-"):
             # The argument and its provider compete for the same
             # specialization. Check both the chosen slot and call order.
