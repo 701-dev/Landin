@@ -1,0 +1,225 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+value_label: (c: context, id: usize) -> (s: []u8 from c) ! syntax.no_room =
+    s = try join(c, try local(c), "_V", try num(c, id))
+end value_label
+
+shift: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    base: []u8 = try value_label(c, id)
+    ready: []u8 = try cat(c, base, "_inrange")
+    done: []u8 = try cat(c, base, "_done")
+    n: usize = width(c, id)
+    reg: []u8 = acc(n)
+    cmp: []u8 = try cat(c, "cmp", suffix(n))
+    mut op: []u8 = "shl"
+    if v.op == 47 then
+        op = "shr"
+        if signed(v.kind) then
+            op = "sar"
+        end if
+    end if
+    a: usize = operand(c, id, 1)
+    b: usize = operand(c, id, 2)
+    try load(c, b)
+    if signed(v.kind) then
+        try binary(c, cmp, "$0", reg)
+        try trap(c, id, "jl", "range")
+    end if
+    try binary(c, cmp, try imm(c, n * 8), reg)
+    try unary(c, "jb", ready)
+    try save(c, id, "$0")
+    try unary(c, "jmp", done)
+    try raw(c, try cat(c, ready, ":"))
+    if c.level >= 3 and n >= 4 then
+        try binary(c, try cat(c, op, "x"), reg, try join(c, try val(c, a), ", ", reg))
+    else
+        try binary(c, "movb", try val(c, b), "%cl")
+        try load(c, a)
+        try binary(c, try cat(c, op, suffix(n)), "%cl", reg)
+    end if
+    try save(c, id, reg)
+    try raw(c, try cat(c, done, ":"))
+end shift
+
+divide: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    base: []u8 = try value_label(c, id)
+    ready: []u8 = try cat(c, base, "_divide")
+    done: []u8 = try cat(c, base, "_done")
+    n: usize = width(c, id)
+    reg: []u8 = acc(n)
+    cmp: []u8 = try cat(c, "cmp", suffix(n))
+    a: usize = operand(c, id, 1)
+    b: usize = operand(c, id, 2)
+    divisor: lowering.instruction = inst(c, b)
+    if divisor.op == 0 and divisor.payload <> 0 and (divisor.payload & (divisor.payload - 1)) == 0 then
+        try power_divide(c, id, v, a, divisor)
+        return
+    end if
+    if divisor.op <> 0 or divisor.payload == 0 then
+        try binary(c, cmp, "$0", try val(c, b))
+        try trap(c, id, "je", "overflow")
+    end if
+    if signed(v.kind) and divisor.op <> 0 then
+        try binary(c, cmp, "$-1", try val(c, b))
+        try unary(c, "jne", ready)
+        try binary(c, "movabsq", try imm(c, usize(1) << (8 * n - 1)), "%rax")
+        try binary(c, cmp, try val(c, a), reg)
+        if v.op == 39 then
+            try trap(c, id, "je", "overflow")
+        else
+            try unary(c, "jne", ready)
+            try save(c, id, "$0")
+            try unary(c, "jmp", done)
+        end if
+        try raw(c, try cat(c, ready, ":"))
+    end if
+    try load(c, a)
+    mut high: []u8 = arg_reg(3, n)
+    if n == 1 then
+        high = "%ah"
+    end if
+    if signed(v.kind) then
+        if n == 1 then
+            try ins(c, "cbtw")
+        elsif n == 2 then
+            try ins(c, "cwtd")
+        elsif n == 4 then
+            try ins(c, "cltd")
+        else
+            try ins(c, "cqto")
+        end if
+        try unary(c, try cat(c, "idiv", suffix(n)), try val(c, b))
+    else
+        if n == 1 then
+            try ins(c, "movb $0, %ah")
+        else
+            try binary(c, try cat(c, "xor", suffix(n)), high, high)
+        end if
+        try unary(c, try cat(c, "div", suffix(n)), try val(c, b))
+    end if
+    if v.op == 39 then
+        try save(c, id, reg)
+    else
+        try save(c, id, high)
+        try raw(c, try cat(c, done, ":"))
+    end if
+end divide
+
+fp_suffix: (kind: usize) -> (s: []u8) =
+    s = "sd"
+    if kind == 18 then
+        s = "ss"
+    end if
+end fp_suffix
+
+fp_compare: (c: context, id: usize, op: usize, kind: usize) -> none ! syntax.no_room =
+    tail: []u8 = fp_suffix(kind)
+    try binary(c, try cat(c, "mov", tail), try val(c, operand(c, id, 1)), "%xmm0")
+    try binary(c, try cat(c, "ucomi", tail), try val(c, operand(c, id, 2)), "%xmm0")
+    try unary(c, condition(op, false), "%al")
+    if op == 54 then
+        try ins(c, "setp %cl")
+        try ins(c, "orb %cl, %al")
+    elsif op <= 56 then
+        try ins(c, "setnp %cl")
+        try ins(c, "andb %cl, %al")
+    end if
+    try save(c, id, "%al")
+end fp_compare
+
+fused: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
+    fail syntax.no_room when c.level < 3
+    tail: []u8 = fp_suffix(kind)
+    mov: []u8 = try cat(c, "mov", tail)
+    mut spare: []u8 = "%xmm1"
+    mut size: []u8 = "$16"
+    if vector_upper(c) then
+        spare = "%ymm1"
+        size = "$32"
+    end if
+    try binary(c, mov, try val(c, operand(c, id, 3)), "%xmm0")
+    try binary(c, "subq", size, "%rsp")
+    try binary(c, "vmovdqu", spare, "(%rsp)")
+    try binary(c, mov, try val(c, operand(c, id, 1)), "%xmm1")
+    try binary(c, try cat(c, "vfmadd231", tail), try val(c, operand(c, id, 2)), "%xmm1, %xmm0")
+    try binary(c, "vmovdqu", "(%rsp)", spare)
+    try binary(c, "addq", size, "%rsp")
+    try binary(c, mov, "%xmm0", try val(c, id))
+end fused
+
+half: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
+    fail syntax.no_room when c.level < 3
+    a: []u8 = try val(c, operand(c, id, 1))
+    if kind == 18 then
+        try binary(c, "movzwl", a, "%eax")
+        try ins(c, "vmovd %eax, %xmm0")
+        try ins(c, "vcvtph2ps %xmm0, %xmm0")
+        try binary(c, "vmovss", "%xmm0", try val(c, id))
+    else
+        try binary(c, "vmovss", a, "%xmm0")
+        try ins(c, "vcvtps2ph $0, %xmm0, %xmm0")
+        try ins(c, "vmovd %xmm0, %eax")
+        try save(c, id, "%ax")
+    end if
+end half
+
+--  A signed shift rounds down. Bias negative dividends so that division
+--  rounds toward zero, then form a remainder with the dividend's sign.
+power_divide: (c: context, id: usize, v: lowering.instruction, a: usize, divisor: lowering.instruction) -> none ! syntax.no_room =
+    n: usize = width(c, id)
+    bits: usize = n * 8
+    reg: []u8 = acc(n)
+    data: []u8 = arg_reg(3, n)
+    counter: []u8 = arg_reg(4, n)
+    remainder: bool = v.op == 40
+    mut amount: usize = 0
+    while (u128(1) << u128(amount)) <> divisor.payload do
+        inc amount
+    end while
+    if remainder and amount == 0 then
+        try save(c, id, "$0")
+        return
+    end if
+    try load(c, a)
+    if signed(v.kind) and divisor.extra <> 0 and amount == 0 then
+        try binary(c, "movabsq", try imm(c, usize(1) << (bits - 1)), "%rdx")
+        try binary(c, try cat(c, "cmp", suffix(n)), data, reg)
+        try trap(c, id, "je", "overflow")
+    end if
+    if remainder and not signed(v.kind) then
+        mask: []u8 = try imm(c, usize(divisor.payload - 1))
+        if amount <= 31 then
+            try binary(c, try cat(c, "and", suffix(n)), mask, reg)
+        else
+            try binary(c, "movabsq", mask, "%rdx")
+            try ins(c, "andq %rdx, %rax")
+        end if
+        try save(c, id, reg)
+        return
+    end if
+    if remainder then
+        try move(c, n, reg, counter)
+    end if
+    if amount > 0 then
+        mut op: []u8 = "shr"
+        if signed(v.kind) then
+            try move(c, n, reg, data)
+            try binary(c, try cat(c, "sar", suffix(n)), try imm(c, bits - 1), data)
+            try binary(c, try cat(c, "shr", suffix(n)), try imm(c, bits - amount), data)
+            try binary(c, try cat(c, "add", suffix(n)), data, reg)
+            op = "sar"
+        end if
+        try binary(c, try cat(c, op, suffix(n)), try imm(c, amount), reg)
+    end if
+    if remainder then
+        try binary(c, try cat(c, "shl", suffix(n)), try imm(c, amount), reg)
+        try binary(c, try cat(c, "sub", suffix(n)), reg, counter)
+        try save(c, id, counter)
+    else
+        if divisor.extra <> 0 then
+            try unary(c, try cat(c, "neg", suffix(n)), reg)
+        end if
+        try save(c, id, reg)
+    end if
+end power_divide

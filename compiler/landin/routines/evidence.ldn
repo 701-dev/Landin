@@ -1,0 +1,103 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+evidence: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    if v.op == 62 then
+        label: []u8 = try join(c, hosted.word(c.h, c.h.prefix), "landin_evidence_", try num(c, usize(v.payload)))
+        try binary(c, "leaq", try cat(c, label, "(%rip)"), "%rax")
+    elsif v.op == 64 then
+        try load(c, operand(c, operand(c, id, 1), 1))
+        try ins(c, "movq (%rax), %rax")
+    else
+        source: usize = verifier.calls_witness(c.h.w, c.h.t, v.payload)
+        mut index: usize = v.extra
+        try load(c, operand(c, id, 1))
+        if v.op == 65 then
+            table: checking.conformance = c.h.w.evidence[source]
+            index = index + table.entries
+            mut parents: [256]usize = zeroed
+            n := lowering.ancestors(c.h.w, table.concept_id, parents[0..<256], 0) else (reason)
+                fail syntax.no_room
+            end
+            mut i: usize = 0
+            while i < n do
+                parent: usize = checking.find_table(c.h.w, parents[i], table.represented)
+                index = index + c.h.w.evidence[parent].entries
+                inc i
+            end while
+        elsif c.h.t.witnesses[source].pair_id == usize(v.payload) then
+            try ins(c, "movq 8(%rax), %rax")
+        end if
+        try binary(c, "movq", try cat(c, try num(c, (index + 1) * 8), "(%rax)"), "%rax")
+    end if
+    try save(c, id, "%rax")
+end evidence
+
+--  Only the same template with the same scalar operations can share a
+--  body. The caller supplies the concrete table for a plain projection.
+same_carrier: (a: usize, b: usize) -> (yes: bool) =
+    yes = a == b or (a >= 6 and a <= 17 and b >= 6 and b <= 17 and frames.size(a) == frames.size(b))
+end same_carrier
+
+equivalent: (h: hosted.context, a: lowering.item, b: lowering.item) -> (yes: bool) =
+    yes = false
+    return when a.template <> b.template or a.slots <> b.slots or a.blocks <> b.blocks or a.values <> b.values
+    return when a.parameters <> b.parameters or a.hidden <> b.hidden or a.c_abi <> b.c_abi or a.diverges <> b.diverges or a.faults <> b.faults or not same_carrier(a.kind, b.kind)
+    t: lowering.table = h.t
+    mut i: usize = 0
+    while i < a.slots do
+        x: lowering.slot = t.slots[a.slot_base + i]
+        y: lowering.slot = t.slots[b.slot_base + i]
+        return when x.address <> 0 or y.address <> 0 or aggregate(x) or aggregate(y)
+        return when x.convention <> y.convention or not same_carrier(x.kind, y.kind)
+        return when (h.w.rows[x.shape].kind == checking.atoms or h.w.rows[y.shape].kind == checking.atoms) and x.shape <> y.shape
+        inc i
+    end while
+    i = 0
+    while i < a.values do
+        x: lowering.instruction = t.values[a.value_base + i]
+        y: lowering.instruction = t.values[b.value_base + i]
+        op: usize = x.op
+        return when x.inside <> y.inside or op <> y.op or x.count <> y.count or x.extra <> y.extra or not same_carrier(x.kind, y.kind)
+        if op == 63 then
+            left: usize = verifier.calls_witness(h.w, t, x.payload)
+            right: usize = verifier.calls_witness(h.w, t, y.payload)
+            return when t.witnesses[left].pair_id == usize(x.payload) or t.witnesses[right].pair_id == usize(y.payload)
+        else
+            return when op <> 0 and op <> 1 and op <> 3 and op <> 4 and op <> 59 and op <> 67 and op <> 76 and op <> 77 and op <> 78
+            return when x.payload <> y.payload
+        end if
+        mut j: usize = 0
+        while j < x.count do
+            return when t.operands[x.start + j] <> t.operands[y.start + j]
+            inc j
+        end while
+        inc i
+    end while
+    yes = true
+end equivalent
+
+shared_body: (c: context) -> (yes: bool) ! syntax.no_room =
+    yes = false
+    return when c.plan.r.template == 0
+    mut i: usize = 1
+    while i < c.item do
+        if equivalent(c.h, c.h.t.items[i - 1], c.plan.r) then
+            name: []u8 = sym(c, c.item)
+            if c.h.names.symbols[c.item - 1].visible then
+                try unary(c, ".globl", name)
+            end if
+            if not c.h.coff then
+                try binary(c, ".type", name, "@function")
+            end if
+            try binary(c, ".set", name, sym(c, i))
+            yes = true
+            return
+        end if
+        inc i
+    end while
+end shared_body

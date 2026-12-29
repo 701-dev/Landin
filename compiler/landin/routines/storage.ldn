@@ -1,0 +1,504 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+--  A field is an identity, not a byte displacement. Keep the shape
+--  reached as well as the offset for indexing and whole-object copies.
+part: type = struct
+    shape: usize
+    offset: usize
+end part
+
+child: (c: context, p: part, field: usize, which: usize) -> (q: part) ! syntax.no_room =
+    w: checking.table = c.h.w
+    r: checking.row = w.rows[p.shape]
+    q = p
+    if which <> 0 then
+        q.offset = p.offset + usize(try optimization.variant_payload_field_offset(w, p.shape, which, field))
+        key: usize = checking.variant_case_node(w, p.shape, which)
+        q.shape = w.rows[checking.child(w, key, field)].identity
+    elsif r.kind == checking.fixed_array then
+        q.offset = p.offset + usize(try optimization.array_element_offset(w, p.shape, u64(field - 1)))
+        q.shape = r.element
+    elsif r.kind == checking.slice or r.kind == checking.erased_type or r.kind == 10 or r.kind == 15 then
+        q.offset = p.offset + 8 * (field - 1)
+        q.shape = 0
+    else
+        q.offset = p.offset + usize(try optimization.aggregate_field_offset(w, p.shape, field))
+        q.shape = checking.field_type(w, p.shape, checking.target_result_part(w, r, field))
+    end if
+end child
+
+path: (c: context, shape: usize, tail: usize) -> (p: part) ! syntax.no_room =
+    p = (shape: shape, offset: 0)
+    mut done: usize = 0
+    while done <> tail do
+        mut index: usize = tail
+        while c.h.t.paths[index - 1].previous <> done do
+            index = c.h.t.paths[index - 1].previous
+        end while
+        step: lowering.sh_step = c.h.t.paths[index - 1]
+        p = try child(c, p, step.field, step.variant)
+        done = index
+    end while
+end path
+
+measure: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    mut n: usize = 8
+    if v.op == 32 then
+        p: part = try path(c, v.shape, v.path)
+        n = p.offset
+    elsif v.shape <> 0 then
+        size: optimization.byte_extent = try optimization.extent(c.h.w, v.shape)
+        n = usize(size.size)
+        if v.op == 31 then
+            n = size.alignment
+        end if
+    end if
+    try binary(c, "movabsq", try imm(c, n), "%rax")
+    try save(c, id, acc(width(c, id)))
+end measure
+
+address: type = struct
+    mode: usize
+    root: usize
+    base: usize
+    nested: usize
+    shape: usize
+end address
+
+resolve: (c: context, mode: usize, root: usize, base: usize, tail: usize) -> (p: address) ! syntax.no_room =
+    p = zeroed
+    p.mode = mode
+    p.root = root
+    if mode == 0 then
+        p.shape = c.h.t.items[root - 1].shape
+    else
+        s: lowering.slot = slot(c, root)
+        p.shape = s.shape
+    end if
+    if base <> 0 then
+        if mode == 0 and p.shape == 0 then
+            p.base = (base - 1) * c.h.t.items[root - 1].text_width
+            return
+        end if
+        if mode == 1 then
+            p.base = c.plan.slots[root - 1].offset - try frames.field_offset(c.plan, root, base)
+            --  The frame has already placed this field, including the
+            --  synthetic record used for multiple return values.
+            s: lowering.slot = slot(c, root)
+            if s.kind == checking.nominal then
+                record: checking.row = frames.frame_record(c.plan, p.shape)
+                field: usize = checking.target_result_part(c.h.w, record, base)
+                p.shape = checking.field_type(c.h.w, p.shape, field)
+            elsif c.h.w.rows[p.shape].kind == checking.fixed_array then
+                p.shape = c.h.w.rows[p.shape].element
+            else
+                p.shape = 0
+            end if
+        else
+            first: part = (shape: p.shape, offset: 0)
+            q: part = try child(c, first, base, 0)
+            p.base = q.offset
+            p.shape = q.shape
+        end if
+    end if
+    rest: part = try path(c, p.shape, tail)
+    p.nested = rest.offset
+    p.shape = rest.shape
+end resolve
+
+add_offset: (c: context, n: usize, reg: []u8) -> none ! syntax.no_room =
+    if n > 2147483647 then
+        try binary(c, "movabsq", try imm(c, n), "%rdx")
+        try binary(c, "addq", "%rdx", reg)
+    elsif n <> 0 then
+        try binary(c, "addq", try imm(c, n), reg)
+    end if
+end add_offset
+
+threaded: (c: context, root: usize) -> (yes: bool) =
+    r: lowering.item = c.h.t.items[root - 1]
+    yes = false
+    return when r.declaration == 0
+    key: usize = checking.declared(c.h.w, r.declaration)
+    node: syntax.node = checking.node(c.h.w, key)
+    yes = node.thread <> 0
+end threaded
+
+thread_base: (c: context, reg: []u8) -> none ! syntax.no_room =
+    if c.h.coff then
+        try binary(c, "movl", "_tls_index(%rip)", try join(c, "%e", reg[2..<4], ""))
+        try binary(c, "shlq", "$3", reg)
+        try binary(c, "addq", "%gs:88", reg)
+        try binary(c, "movq", try join(c, "(", reg, ")"), reg)
+    else
+        try binary(c, "movq", "%fs:0", reg)
+    end if
+end thread_base
+
+locate: (c: context, p: address, reg: []u8) -> none ! syntax.no_room =
+    if p.mode == 1 then
+        try binary(c, "leaq", try cell(c, c.plan.slots[p.root - 1].offset - p.base), reg)
+    else
+        if p.mode == 2 then
+            try binary(c, "movq", try home(c, p.root), reg)
+        elsif threaded(c, p.root) then
+            try thread_base(c, reg)
+            mut suffix_text: []u8 = "@tpoff"
+            if c.h.coff then
+                suffix_text = "@SECREL32"
+            end if
+            try binary(c, "leaq", try join(c, sym(c, p.root), suffix_text, try join(c, "(", reg, ")")), reg)
+        else
+            try binary(c, "leaq", try cat(c, sym(c, p.root), "(%rip)"), reg)
+        end if
+        try add_offset(c, p.base, reg)
+    end if
+    try add_offset(c, p.nested, reg)
+end locate
+
+--  A nonzero displacement into a wide module object might put the
+--  relocation beyond the signed range even if the offset itself fits.
+wide_datum: (c: context, root: usize) -> (yes: bool) =
+    r: lowering.item = c.h.t.items[root - 1]
+    yes = r.kind == checking.fixed_array
+    return when r.kind <> checking.nominal
+    w: checking.table = c.h.w
+    owner: checking.row = w.rows[r.shape]
+    mut i: usize = 1
+    while i <= checking.target_result_count(w, owner) do
+        part: usize = checking.field_type(w, r.shape, checking.target_result_part(w, owner, i))
+        kind: usize = w.rows[part].kind
+        if kind == checking.nominal or lowering.sh_carrier(kind) == checking.fixed_array or kind == checking.variant_kind then
+            yes = true
+            return
+        end if
+        inc i
+    end while
+end wide_datum
+
+memory: (c: context, p: address) -> (s: []u8 from c) ! syntax.no_room =
+    n: usize = p.base + p.nested
+    if p.mode == 1 then
+        s = try cell(c, c.plan.slots[p.root - 1].offset - n)
+    elsif p.mode == 2 or (n > 0 and (n > 2147483647 or wide_datum(c, p.root))) then
+        mut combined: address = p
+        combined.base = n
+        combined.nested = 0
+        try locate(c, combined, "%rcx")
+        s = "(%rcx)"
+    else
+        mut shift_text: []u8 = ""
+        if n <> 0 then
+            shift_text = try cat(c, "+", try num(c, n))
+        end if
+        name: []u8 = sym(c, p.root)
+        if not threaded(c, p.root) then
+            s = try join(c, name, shift_text, "(%rip)")
+        elsif c.h.coff then
+            try thread_base(c, "%rcx")
+            s = try join(c, name, "@SECREL32", try cat(c, shift_text, "(%rcx)"))
+        else
+            s = try join(c, "%fs:", name, try cat(c, "@tpoff", shift_text))
+        end if
+    end if
+end memory
+
+index_address: (c: context, id: usize, v: lowering.instruction, p: address) -> none ! syntax.no_room =
+    mut selected: part = (shape: p.shape, offset: 0)
+    if v.payload <> 0 then
+        selected = try child(c, selected, v.extra, usize(v.payload))
+    end if
+    r: checking.row = c.h.w.rows[selected.shape]
+    stride: usize = usize(try optimization.array_stride(c.h.w, selected.shape))
+    if v.op == 5 then
+        try locate(c, p, "%rcx")
+    end if
+    try load(c, operand(c, id, 1))
+    if v.loose == 0 then
+        if r.length > 2147483647 then
+            try binary(c, "movabsq", try imm(c, usize(r.length)), "%rdx")
+            try ins(c, "cmpq %rdx, %rax")
+        else
+            try binary(c, "cmpq", try imm(c, usize(r.length)), "%rax")
+        end if
+        try trap(c, id, "jae", "range")
+    end if
+    if stride > 2147483647 then
+        try binary(c, "movabsq", try imm(c, stride), "%rdx")
+        try ins(c, "imulq %rdx, %rax")
+    elsif stride <> 1 then
+        try binary(c, "imulq", try imm(c, stride), "%rax, %rax")
+    end if
+    if v.op <> 5 then
+        try locate(c, p, "%rcx")
+    end if
+    try add_offset(c, selected.offset, "%rcx")
+    try ins(c, "addq %rax, %rcx")
+    inside: part = try path(c, r.element, v.below)
+    try add_offset(c, inside.offset, "%rcx")
+end index_address
+
+whole: (c: context, v: lowering.instruction, p: address) -> none ! syntax.no_room =
+    mut n: usize = 0
+    if v.mode == 1 and v.base == 0 and v.path == 0 then
+        n = try frames.slot_bytes(c.plan, v.root)
+    else
+        extent: optimization.byte_extent = try optimization.extent(c.h.w, p.shape)
+        n = usize(extent.size)
+    end if
+    return when n == 0
+    try locate(c, p, "%rdi")
+    copy: bool = v.op == 22 or v.op == 23
+    if copy then
+        source: address = try resolve(c, v.from_mode, v.from_root, v.from_base, v.from_path)
+        try locate(c, source, "%rsi")
+    end if
+    if n <= 6 or n == 8 then
+        if copy then
+            try transfer(c, n, true)
+        else
+            mut i: usize = 0
+            while i < n do
+                mut bytes: usize = 8
+                while bytes > n - i do
+                    bytes = bytes / 2
+                end while
+                try move(c, bytes, "$0", try cat(c, try num(c, i), "(%rdi)"))
+                i = i + bytes
+            end while
+        end if
+    elsif not copy then
+        try ins(c, "xorl %eax, %eax")
+        try binary(c, "movabsq", try imm(c, n), "%rcx")
+        try ins(c, "cld")
+        try ins(c, "rep stosb")
+    elsif (n == 16 or n == 32) and v.base == 0 and v.from_base == 0 and v.path == 0 and v.from_path == 0 and (array_slot(c, v.mode, v.root) or array_slot(c, v.from_mode, v.from_root)) then
+        mut at: usize = 0
+        while at < n do
+            try binary(c, "movdqu", try cat(c, try num(c, at), "(%rsi)"), "%xmm0")
+            try binary(c, "movdqu", "%xmm0", try cat(c, try num(c, at), "(%rdi)"))
+            at = at + 16
+        end while
+    else
+        try c_copy(c, u64(n))
+    end if
+end whole
+
+array_slot: (c: context, mode: usize, root: usize) -> (yes: bool) =
+    yes = false
+    return when mode <> 1
+    s: lowering.slot = slot(c, root)
+    yes = s.kind == checking.fixed_array
+end array_slot
+
+storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    mut place: []u8 = ""
+    mut shape: usize = 0
+    if v.op == 14 or v.op == 15 then
+        try binary(c, "movq", try val(c, operand(c, id, 1)), "%rcx")
+        place = "(%rcx)"
+        if v.payload <> 0 then
+            s: lowering.slot = slot(c, usize(v.payload))
+            shape = s.shape
+        end if
+    elsif v.op == 16 or v.op == 17 then
+        shape = c.h.t.items[usize(v.payload) - 1].shape
+        place = try memory(c, try resolve(c, 0, usize(v.payload), 0, 0))
+    else
+        if v.op >= 18 and v.op <= 21 and v.base <> 0 and v.path == 0 then
+            base: address = try resolve(c, v.mode, v.root, 0, 0)
+            if c.h.w.rows[base.shape].policy == 2 then
+                key: usize = checking.child(c.h.w, c.h.w.rows[base.shape].element, v.base)
+                try packed_field(c, id, v, base, key, checking.field_type(c.h.w, base.shape, key))
+                return
+            end if
+        end if
+        p: address = try resolve(c, v.mode, v.root, v.base, v.path)
+        if v.op == 5 or v.op == 6 then
+            if v.count == 0 then
+                try locate(c, p, "%rax")
+                try carry(c, 8, "%rax", try val(c, id))
+            else
+                try index_address(c, id, v, p)
+                try carry(c, 8, "%rcx", try val(c, id))
+            end if
+            return
+        elsif v.op == 18 or v.op == 19 then
+            shape = p.shape
+            place = try memory(c, p)
+        elsif v.op == 20 or v.op == 21 then
+            if v.mode == 2 and v.base == 0 then
+                source: lowering.slot = slot(c, v.root)
+                if source.packed_field <> 0 then
+                    try packed_field(c, id, v, p, source.packed_field, source.shape)
+                    return
+                end if
+            end if
+            try index_address(c, id, v, p)
+            shape = c.h.w.rows[p.shape].element
+            place = "(%rcx)"
+        elsif v.op >= 22 and v.op <= 24 then
+            try whole(c, v, p)
+            return
+        elsif v.op >= 26 and v.op <= 29 then
+            try variant(c, id, v, p)
+            return
+        elsif v.op == 25 then
+            a: usize = operand(c, id, 1)
+            skipped: usize = usize(v.payload) - 1
+            r: checking.row = c.h.w.rows[p.shape]
+            try locate(c, p, "%rdi")
+            try add_offset(c, skipped * width(c, a), "%rdi")
+            try load(c, a)
+            try binary(c, "movabsq", try imm(c, usize(r.length) - skipped), "%rcx")
+            try ins(c, "cld")
+            try ins(c, try cat(c, "rep stos", suffix(width(c, a))))
+            return
+        else
+            fail syntax.no_room
+        end if
+    end if
+    if v.op == 14 or v.op == 16 or v.op == 18 or v.op == 20 then
+        try carry(c, width(c, id), place, try val(c, id))
+        if v.kind == 8 and shape <> 0 then
+            try validate_atoms(c, id, shape)
+        end if
+    else
+        a: usize = operand(c, id, v.count)
+        try carry(c, width(c, a), try val(c, a), place)
+    end if
+end storage
+
+slice_address: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    element: optimization.byte_extent = try optimization.extent(c.h.w, v.shape)
+    if v.op == 8 then
+        try binary(c, "movq", try imm(c, element.alignment), try val(c, id))
+        return
+    end if
+    lower: usize = operand(c, id, 3)
+    upper: usize = operand(c, id, 4)
+    if v.loose == 0 then
+        try load(c, upper)
+        try binary(c, "cmpq", try val(c, operand(c, id, 2)), "%rax")
+        if v.payload <> 0 then
+            try trap(c, id, "jae", "range")
+        else
+            try trap(c, id, "ja", "range")
+        end if
+    end if
+    try binary(c, "movq", try val(c, lower), "%rcx")
+    if v.loose == 0 and lower <> upper then
+        try binary(c, "cmpq", try val(c, upper), "%rcx")
+        try trap(c, id, "ja", "range")
+    end if
+    stride: usize = usize(element.size)
+    if stride > 1 then
+        if (stride & (stride - 1)) == 0 then
+            mut amount: usize = 1
+            while (usize(1) << amount) <> stride do
+                inc amount
+            end while
+            try binary(c, "shlq", try imm(c, amount), "%rcx")
+        elsif stride <= 2147483647 then
+            try binary(c, "imulq", try imm(c, stride), "%rcx, %rcx")
+        else
+            try binary(c, "movabsq", try imm(c, stride), "%rdx")
+            try ins(c, "imulq %rdx, %rcx")
+        end if
+    end if
+    try load(c, operand(c, id, 1))
+    try ins(c, "addq %rcx, %rax")
+    try carry(c, 8, "%rax", try val(c, id))
+end slice_address
+
+packed_field: (c: context, id: usize, v: lowering.instruction, p: address, key: usize, shape: usize) -> none ! syntax.no_room =
+    w: checking.table = c.h.w
+    field: checking.row = w.rows[key]
+    mut member: usize = shape
+    n: usize = field.storage / 8
+    mask: usize = usize((u128(1) << u128(field.bits)) - 1)
+    mut amount: []u8 = try imm(c, field.low)
+    mut place: []u8 = "(%rcx)"
+    if v.op >= 20 then
+        --  Even in unchecked code the index must stay in the carrier.
+        try locate(c, p, "%r10")
+        place = "(%r10)"
+        amount = "%cl"
+        try binary(c, "movq", try val(c, operand(c, id, 1)), "%rcx")
+        try binary(c, "cmpq", try imm(c, usize(w.rows[member].length)), "%rcx")
+        try trap(c, id, "jae", "range")
+        try binary(c, "imulq", try imm(c, field.bits), "%rcx")
+        try binary(c, "addq", try imm(c, field.low), "%rcx")
+        member = w.rows[member].element
+    else
+        try locate(c, p, "%rcx")
+    end if
+    try ins(c, "xorq %rax, %rax")
+    if v.op == 18 or v.op == 20 then
+        try move(c, n, place, acc(n))
+        try binary(c, "shrq", amount, "%rax")
+        try binary(c, "movabsq", try imm(c, mask), "%rdx")
+        try ins(c, "andq %rdx, %rax")
+        try packed_atom(c, id, member, false)
+        try save(c, id, acc(width(c, id)))
+    else
+        try load(c, operand(c, id, v.count))
+        try packed_atom(c, id, member, true)
+        if field.bits < 64 then
+            try ins(c, "movq %rax, %rdx")
+            try binary(c, "shrq", try imm(c, field.bits), "%rdx")
+            try trap(c, id, "jne", "conversion")
+        end if
+        try binary(c, "shlq", amount, "%rax")
+        try ins(c, "movq %rax, %rdx")
+        if v.op == 21 then
+            try binary(c, "movabsq", try imm(c, mask), "%r11")
+            try ins(c, "shlq %cl, %r11")
+            try ins(c, "notq %r11")
+        end if
+        try ins(c, "xorq %rax, %rax")
+        try move(c, n, place, acc(n))
+        if v.op == 19 then
+            try binary(c, "movabsq", try imm(c, 18446744073709551615 - (mask << field.low)), "%r11")
+        end if
+        try ins(c, "andq %r11, %rax")
+        try ins(c, "orq %rdx, %rax")
+        try move(c, n, acc(n), place)
+    end if
+end packed_field
+
+variant: (c: context, id: usize, v: lowering.instruction, p: address) -> none ! syntax.no_room =
+    w: checking.table = c.h.w
+    which: usize = usize(v.payload)
+    if v.op == 28 then
+        offset: usize = usize(try optimization.variant_payload_offset(w, p.shape))
+        extent: optimization.byte_extent = try optimization.variant_case_extent(w, p.shape, which)
+        if extent.size <> 0 then
+            try locate(c, p, "%rdi")
+            try binary(c, "movabsq", try imm(c, offset), "%rcx")
+            try ins(c, "addq %rcx, %rdi")
+            try binary(c, "movabsq", try imm(c, usize(extent.size)), "%rcx")
+            try ins(c, "xorl %eax, %eax")
+            try ins(c, "cld")
+            try ins(c, "rep stosb")
+        end if
+        try locate(c, p, "%rcx")
+        try move(c, frames.size(w.rows[p.shape].element), try imm(c, which - 1), "(%rcx)")
+        return
+    end if
+    try locate(c, p, "%rcx")
+    if v.op <> 26 then
+        offset: usize = usize(try optimization.variant_payload_field_offset(w, p.shape, which, v.extra))
+        try add_offset(c, offset, "%rcx")
+    end if
+    if v.op == 29 then
+        a: usize = operand(c, id, 1)
+        try carry(c, width(c, a), try val(c, a), "(%rcx)")
+    else
+        try carry(c, width(c, id), "(%rcx)", try val(c, id))
+    end if
+end variant

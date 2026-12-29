@@ -9,7 +9,7 @@ asm_digit: (c: u8) -> (yes: bool) =
     yes = c >= 48 and c <= 57
 end asm_digit
 
-asm_word: (c: u8) -> (yes: bool) =
+public asm_word: (c: u8) -> (yes: bool) =
     yes = asm_digit(c) or c == 95 or (c >= 97 and c <= 122) or (c >= 65 and c <= 90)
 end asm_word
 
@@ -273,7 +273,7 @@ public arm_register: (name: []u8, aliases: bool) -> (id: usize) =
     end if
 end arm_register
 
-asm_register: (name: []u8, rv: bool, arm: bool, aliases: bool) -> (id: usize) =
+public asm_register: (name: []u8, rv: bool, arm: bool, aliases: bool) -> (id: usize) =
     if arm then
         id = arm_register(name, aliases)
     elsif rv then

@@ -1,0 +1,191 @@
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  Reserve the whole generated routine prefix, including names used only
+--  by the entry stub. Both the call and the definition use this search.
+runtime_name: (h: hosted.context, suffix: []u8) -> (s: []u8 from h) ! syntax.no_room =
+    o: hosted.output = h.names.scratch
+    first: usize = o.used[0]
+    try hosted.append(o, "landin.")
+    mut i: usize = 0
+    while i < h.t.used[0] do
+        name: []u8 = hosted.word(h, h.t.items[i].link_name)
+        last: usize = o.used[0]
+        n: usize = last - first
+        if lenof name >= n and modules.same(name[0..<n], o.bytes[first..<last]) then
+            try hosted.append(o, "_")
+            i = 0
+        else
+            inc i
+        end if
+    end while
+    try hosted.append(o, suffix)
+    stop: usize = o.used[0]
+    s = o.bytes[first..<stop]
+end runtime_name
+
+begin_stub: (h: hosted.context, name: []u8) -> none ! syntax.no_room =
+    o: hosted.output = h.o
+    if not h.coff then
+        try hosted.append(o, "\t.type ")
+        try hosted.append(o, name)
+        try hosted.append(o, ", @function\n")
+    end if
+    try hosted.append(o, name)
+    try hosted.append(o, ":\n")
+    if h.coff then
+        try hosted.append(o, "\t.seh_proc ")
+        try hosted.append(o, name)
+        try hosted.append(o, "\n")
+    end if
+end begin_stub
+
+end_stub: (h: hosted.context, name: []u8) -> none ! syntax.no_room =
+    if h.coff then
+        try hosted.append(h.o, "\t.seh_endproc\n")
+    else
+        try hosted.append(h.o, "\t.size ")
+        try hosted.append(h.o, name)
+        try hosted.append(h.o, ", .-")
+        try hosted.append(h.o, name)
+        try hosted.append(h.o, "\n")
+    end if
+end end_stub
+
+stack_stub: (h: hosted.context) -> none ! syntax.no_room =
+    o: hosted.output = h.o
+    local_prefix: []u8 = hosted.word(h, h.prefix)
+    swap: []u8 = try runtime_name(h, "stack_switch")
+    start: []u8 = try runtime_name(h, "stack_start")
+    if h.coff then
+        try hosted.append(o, "\t.section .text$landin_stack,\"xr\"\n")
+    else
+        try hosted.append(o, "\t.section .text.landin_stack,\"ax\",@progbits\n")
+    end if
+    try begin_stub(h, swap)
+    saved: [6][]u8 = ["%rbp", "%rbx", "%r12", "%r13", "%r14", "%r15"]
+    mut i: usize = 0
+    while i < 6 do
+        try hosted.append(o, "\tpushq ")
+        try hosted.append(o, saved[i])
+        if h.coff then
+            try hosted.append(o, "\n\t.seh_pushreg ")
+            try hosted.append(o, saved[i])
+        end if
+        try hosted.append(o, "\n")
+        inc i
+    end while
+    --  Windows must switch the TEB's three stack bounds together with
+    --  the compiler's thread-local limit. The thread itself stays put.
+    if h.coff then
+        try hosted.append(o, "\tsubq $32, %rsp\n\t.seh_stackalloc 32\n\t.seh_endprologue\n")
+        try hosted.append(o, "\tmovl _tls_index(%rip), %r11d\n\tshlq $3, %r11\n\taddq %gs:88, %r11\n\tmovq (%r11), %r11\n\tmovq ")
+        try hosted.append(o, local_prefix)
+        try hosted.append(o, "landin_stack_limit@SECREL32(%r11), %rax\n\tmovq %rax, (%rsp)\n")
+        try hosted.append(o, "\tmovq %gs:8, %rax\n\tmovq %rax, 8(%rsp)\n\tmovq %gs:16, %rax\n\tmovq %rax, 16(%rsp)\n")
+        try hosted.append(o, "\tmovq %gs:5240, %rax\n\tmovq %rax, 24(%rsp)\n")
+    else
+        try hosted.append(o, "\tpushq %fs:")
+        try hosted.append(o, local_prefix)
+        try hosted.append(o, "landin_stack_limit@tpoff\n")
+    end if
+    try hosted.append(o, "\tmovq %rsp, (%rdi)\n\tmovq %rsi, %rsp\n")
+    if h.coff then
+        try hosted.append(o, "\tmovq (%rsp), %rax\n\tmovq %rax, ")
+        try hosted.append(o, local_prefix)
+        try hosted.append(o, "landin_stack_limit@SECREL32(%r11)\n")
+        try hosted.append(o, "\tmovq 8(%rsp), %rax\n\tmovq %rax, %gs:8\n\tmovq 16(%rsp), %rax\n\tmovq %rax, %gs:16\n")
+        try hosted.append(o, "\tmovq 24(%rsp), %rax\n\tmovq %rax, %gs:5240\n\taddq $32, %rsp\n")
+    else
+        try hosted.append(o, "\tpopq %fs:")
+        try hosted.append(o, local_prefix)
+        try hosted.append(o, "landin_stack_limit@tpoff\n")
+    end if
+    while i > 0 do
+        dec i
+        try hosted.append(o, "\tpopq ")
+        try hosted.append(o, saved[i])
+        try hosted.append(o, "\n")
+    end while
+    try hosted.append(o, "\tret\n")
+    try end_stub(h, swap)
+    try begin_stub(h, start)
+    if h.coff then
+        try hosted.append(o, "\t.seh_endprologue\n")
+    end if
+    try hosted.append(o, "\tnop\n")
+    try hosted.append(o, local_prefix)
+    try hosted.append(o, "landin_stack_entered:\n\tmovq %r13, %rdi\n\tcall *%r12\n\tud2\n")
+    try end_stub(h, start)
+end stack_stub
+
+sign_mask: (h: hosted.context, name: []u8, lane: []u8, count: usize) -> none ! syntax.no_room =
+    if h.coff then
+        try hosted.append(h.o, "\t.section .rdata$cst32.")
+        try hosted.append(h.o, name)
+        try hosted.append(h.o, ",\"dr\"\n")
+    else
+        try hosted.append(h.o, "\t.section .rodata.cst32.")
+        try hosted.append(h.o, name)
+        try hosted.append(h.o, ",\"aM\",@progbits,32\n")
+    end if
+    try hosted.append(h.o, "\t.p2align 5\n")
+    try hosted.append(h.o, hosted.word(h, h.prefix))
+    try hosted.append(h.o, name)
+    try hosted.append(h.o, ":\n")
+    mut i: usize = 0
+    while i < count do
+        try hosted.append(h.o, lane)
+        inc i
+    end while
+end sign_mask
+
+public support: (h: hosted.context) -> (stack: bool) ! syntax.no_room =
+    stack = false
+    mut single: bool = false
+    mut double: bool = false
+    mut i: usize = 0
+    while i < h.t.used[0] do
+        r: lowering.item = h.t.items[i]
+        mut j: usize = 0
+        while r.datum == 0 and j < r.values do
+            v: lowering.instruction = h.t.values[r.value_base + j]
+            if v.op == 13 and (v.payload == 12 or v.payload == 13) then
+                stack = true
+            elsif v.op == 70 and v.lane_op == 33 then
+                single = single or v.lane_type == 18
+                double = double or v.lane_type == 19
+            end if
+            inc j
+        end while
+        inc i
+    end while
+    h.names.scratch.used[0] = 0
+    if stack then
+        try stack_stub(h)
+    end if
+    if double then
+        try sign_mask(h, "landin_vector_sign_f64", "\t.quad 0x8000000000000000\n", 4)
+    end if
+    if single then
+        try sign_mask(h, "landin_vector_sign_f32", "\t.long 0x80000000\n", 8)
+    end if
+end support
+
+public trailer: (h: hosted.context, stack: bool) -> none ! syntax.no_room =
+    if not h.coff then
+        try hosted.append(h.o, "\t.section .note.GNU-stack,\"\",@progbits\n")
+    end if
+    if stack then
+        if h.coff then
+            try hosted.append(h.o, "\t.pushsection .tls$landin_stack_limit,\"dw\"\n")
+        else
+            try hosted.append(h.o, "\t.pushsection .tbss.landin_stack_limit,\"awT\",@nobits\n")
+        end if
+        try hosted.append(h.o, "\t.balign 8\n")
+        try hosted.append(h.o, hosted.word(h, h.prefix))
+        try hosted.append(h.o, "landin_stack_limit:\n\t.zero 8\n\t.popsection\n")
+    end if
+end trailer

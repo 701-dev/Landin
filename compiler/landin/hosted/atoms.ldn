@@ -33,7 +33,7 @@ end mark_shape
 
 --  Atom instructions and ordinary images use dense declaration ranks.
 --  Packed fields instead carry the codes specified by their layout.
-rank_atoms: (c: context) -> none =
+public rank_atoms: (c: context) -> none =
     mut i: usize = 0
     while i < lenof c.w.declarations do
         c.names.holders[i] = 0

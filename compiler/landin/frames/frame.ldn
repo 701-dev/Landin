@@ -88,7 +88,7 @@ frame_place: (below: usize, extent: frame_extent, maximum: usize) -> (offset: us
     offset = usize(aligned)
 end frame_place
 
-frame_record: (c: context, id: usize) -> (shape: checking.row) =
+public frame_record: (c: context, id: usize) -> (shape: checking.row) =
     shape = c.w.rows[id]
     if id <= lenof c.w.store.items and c.w.store.items[id - 1].kind == syntax.k_return_list then
         shape.element = id
@@ -341,3 +341,8 @@ public layout: (c: context, spills: usize, saves: usize, maximum: usize) -> (res
     total: u64 = try frame_align(u64(below), frame_alignment, u64(maximum))
     result.size = usize(total)
 end layout
+
+public slot_bytes: (c: context, id: usize) -> (bytes: usize) ! syntax.no_room =
+    extent: frame_extent = try frame_slot_extent(c, c.t.slots[c.r.slot_base + id - 1], 0)
+    bytes = usize(extent.bytes)
+end slot_bytes

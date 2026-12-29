@@ -1,0 +1,143 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+signed: (k: usize) -> (yes: bool) =
+    yes = (k >= 11 and k <= 14) or k == 17
+end signed
+
+condition: (op: usize, negative: bool) -> (s: []u8) =
+    if op == 53 then
+        s = "sete"
+    elsif op == 54 then
+        s = "setne"
+    elsif op == 55 and negative then
+        s = "setl"
+    elsif op == 55 then
+        s = "setb"
+    elsif op == 56 and negative then
+        s = "setle"
+    elsif op == 56 then
+        s = "setbe"
+    elsif op == 57 and negative then
+        s = "setg"
+    elsif op == 57 then
+        s = "seta"
+    elsif negative then
+        s = "setge"
+    else
+        s = "setae"
+    end if
+end condition
+
+mnemonic: (op: usize) -> (s: []u8) =
+    if op == 42 or op == 44 then
+        s = "add"
+    elsif op == 43 or op == 45 then
+        s = "sub"
+    elsif op == 48 then
+        s = "and"
+    elsif op == 49 then
+        s = "xor"
+    elsif op == 50 then
+        s = "or"
+    elsif op == 38 then
+        s = "mul"
+    elsif op == 39 then
+        s = "div"
+    else
+        s = "cmp"
+    end if
+end mnemonic
+
+scalar: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    fail syntax.no_room when v.count == 0
+    op: usize = v.op
+    a: usize = operand(c, id, 1)
+    left: lowering.instruction = inst(c, a)
+    n: usize = width(c, a)
+    reg: []u8 = acc(n)
+    mut check: bool = false
+    if op == 9 or op == 11 then
+        try convert(c, id, v, a, left.kind)
+        return
+    elsif op == 46 or op == 47 then
+        try shift(c, id, v)
+        return
+    elsif (op == 39 or op == 40) and v.kind <> 18 and v.kind <> 19 then
+        try divide(c, id, v)
+        return
+    elsif op == 74 then
+        try fused(c, id, v.kind)
+        return
+    elsif op == 37 then
+        try half(c, id, v.kind)
+        return
+    elsif op >= 53 and op <= 58 and (left.kind == 18 or left.kind == 19) then
+        try fp_compare(c, id, op, left.kind)
+        return
+    elsif op == 10 or op == 12 or op == 61 then
+        try carry(c, n, try val(c, a), try val(c, id))
+        return
+    elsif op == 59 then
+        try binary(c, "cmpl", "$0", try val(c, a))
+        try ins(c, "setne %al")
+        try save(c, id, "%al")
+        return
+    elsif op == 36 or ((v.kind == 18 or v.kind == 19) and (op == 38 or op == 39 or op == 42 or op == 43)) then
+        mut tail: []u8 = "sd"
+        if n == 4 then
+            tail = "ss"
+        end if
+        mov: []u8 = try cat(c, "mov", tail)
+        if op == 36 then
+            try binary(c, try cat(c, "sqrt", tail), try val(c, a), "%xmm0")
+        else
+            try binary(c, mov, try val(c, a), "%xmm0")
+            try binary(c, try cat(c, mnemonic(op), tail), try val(c, operand(c, id, 2)), "%xmm0")
+        end if
+        try binary(c, mov, "%xmm0", try val(c, id))
+        return
+    end if
+    try load(c, a)
+    if op == 33 and v.kind == 18 then
+        try ins(c, "xorl $2147483648, %eax")
+    elsif op == 33 and v.kind == 19 then
+        try ins(c, "btcq $63, %rax")
+    elsif op == 33 then
+        try unary(c, try cat(c, "neg", suffix(n)), reg)
+        check = true
+    elsif op == 34 then
+        try unary(c, try cat(c, "not", suffix(n)), reg)
+    elsif op == 35 then
+        try ins(c, "xorb $1, %al")
+    elsif op == 38 or op == 41 or op == 52 then
+        mut mul: []u8 = "mul"
+        if signed(left.kind) then
+            mul = "imul"
+        end if
+        try unary(c, try cat(c, mul, suffix(n)), try val(c, operand(c, id, 2)))
+        if op == 52 then
+            try save(c, id, "%rdx")
+            return
+        end if
+        check = op == 38
+    elsif (op >= 42 and op <= 45) or (op >= 48 and op <= 50) or (op >= 53 and op <= 58) then
+        try binary(c, try cat(c, mnemonic(op), suffix(n)), try val(c, operand(c, id, 2)), reg)
+        if op >= 53 then
+            try unary(c, condition(op, signed(left.kind)), "%al")
+            try save(c, id, "%al")
+            return
+        end if
+        check = op == 42 or op == 43
+    else
+        fail syntax.no_room
+    end if
+    if check and v.loose == 0 then
+        if signed(left.kind) then
+            try trap(c, id, "jo", "overflow")
+        else
+            try trap(c, id, "jc", "overflow")
+        end if
+    end if
+    try save(c, id, reg)
+end scalar

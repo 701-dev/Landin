@@ -1,5 +1,6 @@
 import compiler/landin/checking
 import compiler/landin/lowering
+import compiler/landin/optimization
 import compiler/landin/syntax
 
 public invalid: atom
@@ -17,7 +18,7 @@ end datum
 
 --  Scalar values use the same static folder as descriptor leaves.
 --  References are definition numbers until their final rendering.
-describe: (c: context, id: usize) -> (p: datum) ! invalid =
+describe: (c: context, id: usize) -> (p: datum) ! syntax.no_room | invalid =
     w: checking.table = c.w
     r: lowering.item = c.t.items[id - 1]
     p = zeroed
@@ -31,8 +32,9 @@ describe: (c: context, id: usize) -> (p: datum) ! invalid =
     key: usize = checking.declared(w, r.declaration)
     n: syntax.node = checking.node(w, key)
     shape: checking.row = w.rows[r.shape]
-    p.size = shape.size
-    p.align = shape.alignment
+    extent: optimization.byte_extent = try optimization.extent(w, r.shape)
+    p.size = extent.size
+    p.align = u64(extent.alignment)
     p.target = r.text_target
     mut moves: bool = false
     if r.kind == checking.nominal or r.kind == checking.fixed_array then
@@ -181,11 +183,10 @@ object: (c: context, p: datum) -> none ! syntax.no_room =
     end if
 end object
 
-public emit: (c: context, work: []mut datum) -> (length: usize) ! syntax.no_room | invalid =
-    c.o.used[0] = 0
+public append_data: (c: context, work: []mut datum) -> (thread: bool) ! syntax.no_room | invalid =
     rank_atoms(c)
     mut count: usize = 0
-    mut thread: bool = false
+    thread = false
     mut i: usize = 0
     while i < c.t.used[0] do
         if c.t.items[i].datum <> 0 then
@@ -239,11 +240,13 @@ public emit: (c: context, work: []mut datum) -> (length: usize) ! syntax.no_room
     if c.arm then
         try evidence(c, c.names.tried)
     end if
+end append_data
+
+public finish_data: (c: context, thread: bool) -> none ! syntax.no_room =
     if c.coff then
         try alternates(c)
         if thread then
             try tls_directory(c)
         end if
     end if
-    length = c.o.used[0]
-end emit
+end finish_data

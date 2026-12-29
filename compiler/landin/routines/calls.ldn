@@ -1,0 +1,252 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Probe each full page before using any part of a large reservation.
+--  Two smaller consecutive reservations can cross a page together.
+reserve_area: (c: context, bytes: usize, identity: []u8, outgoing: bool) -> none ! syntax.no_room =
+    return when bytes == 0
+    fail syntax.no_room when bytes > 2147483647
+    if outgoing and c.frame.size < 4096 and c.frame.size + bytes >= 4096 then
+        try ins(c, "orq $0, (%rsp)")
+    end if
+    if bytes < 4096 then
+        try binary(c, "subq", try imm(c, bytes), "%rsp")
+        return
+    end if
+    again: []u8 = try join(c, try local(c), "_probe_", identity)
+    partial: usize = bytes % 4096
+    try binary(c, "leaq", try join(c, "-", try num(c, bytes - partial), "(%rsp)"), "%r11")
+    try raw(c, try cat(c, again, ":"))
+    try ins(c, "subq $4096, %rsp")
+    try ins(c, "orq $0, (%rsp)")
+    try ins(c, "cmpq %r11, %rsp")
+    try unary(c, "jne", again)
+    if partial <> 0 then
+        try binary(c, "subq", try imm(c, partial), "%rsp")
+        try ins(c, "orq $0, (%rsp)")
+    end if
+end reserve_area
+
+reserve: (c: context, bytes: usize) -> none ! syntax.no_room =
+    try reserve_area(c, bytes, try cat(c, "call_", try num(c, c.state[0])), true)
+end reserve
+
+invoke: (c: context, id: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    target: usize = usize(v.payload)
+    mut skip: usize = 0
+    if v.op == 67 then
+        skip = 1
+        if target <> 0 then
+            key: usize = checking.signature_node(c.h.w, target)
+            proto: syntax.node = checking.node(c.h.w, key)
+            if proto.c_abi <> 0 then
+                try c_call(c, id)
+                return
+            end if
+        end if
+    elsif c.h.t.items[target - 1].c_abi <> 0 then
+        try c_call(c, id)
+        return
+    end if
+    count: usize = v.count - skip
+    mut bytes: usize = 0
+    if count > 6 then
+        bytes = (count - 5) / 2 * 16
+        try reserve(c, bytes)
+    end if
+    mut i: usize = 0
+    while i < count do
+        inc i
+        arg: usize = operand(c, id, i + skip)
+        n: usize = width(c, arg)
+        if i <= 6 then
+            try move(c, n, try val(c, arg), arg_reg(i, n))
+        else
+            try carry(c, n, try val(c, arg), try c_stack(c, (i - 7) * 8))
+        end if
+    end while
+    if skip <> 0 then
+        try unary(c, "call", try cat(c, "*", try val(c, operand(c, id, 1))))
+    else
+        try unary(c, "call", sym(c, target))
+    end if
+    if v.extra <> 0 then
+        try binary(c, "movl", "%r10d", try home(c, v.extra))
+    end if
+    if bytes <> 0 then
+        try binary(c, "addq", try imm(c, bytes), "%rsp")
+    end if
+    if v.kind >= 6 and v.kind <= 20 then
+        try save(c, id, acc(width(c, id)))
+    end if
+end invoke
+
+preserve: (c: context, restoring: bool) -> none ! syntax.no_room =
+    mut reg: usize = 1
+    mut i: usize = 0
+    while reg <= 5 do
+        if c.regs[reg].used then
+            name: []u8 = try asm_reg(c, reg + 9, 8)
+            place: []u8 = try cell(c, c.plan.frame_work.saves[i])
+            if restoring then
+                try binary(c, "movq", place, name)
+            else
+                try binary(c, "movq", name, place)
+            end if
+            inc i
+        end if
+        inc reg
+    end while
+end preserve
+
+windows: (c: context, restoring: bool) -> none ! syntax.no_room =
+    return when not c.h.coff or c.plan.r.c_abi == 0 or c.plan.r.diverges <> 0
+    base: usize = c.frame.size + 176
+    if restoring then
+        try binary(c, "movq", try cell(c, base), "%rdi")
+        try binary(c, "movq", try cell(c, base - 8), "%rsi")
+    else
+        try reserve_area(c, 176, "win64_saves", true)
+        try ins(c, "movq %rdi, 0(%rsp)")
+        try ins(c, "movq %rsi, 8(%rsp)")
+    end if
+    mut i: usize = 6
+    while i <= 15 do
+        offset: usize = 16 * (i - 5)
+        reg: []u8 = try c_xmm(c, i + 1)
+        if restoring then
+            try binary(c, "movups", try cell(c, base - offset), reg)
+        else
+            try binary(c, "movups", reg, try c_stack(c, offset))
+        end if
+        inc i
+    end while
+end windows
+
+aggregate: (s: lowering.slot) -> (yes: bool) =
+    yes = s.address == 0 and (s.kind == checking.nominal or s.kind == checking.fixed_array)
+end aggregate
+
+argument: (c: context, i: usize, n: usize) -> (s: []u8 from c) ! syntax.no_room =
+    if i <= 6 then
+        s = arg_reg(i, n)
+    else
+        s = try cat(c, try num(c, 16 + (i - 7) * 8), "(%rbp)")
+    end if
+end argument
+
+transfer: (c: context, bytes: usize, copy: bool) -> none ! syntax.no_room =
+    if bytes > 32 then
+        try binary(c, "movabsq", try imm(c, bytes), "%rcx")
+        try ins(c, "cld")
+        if copy then
+            try ins(c, "rep movsb")
+        else
+            try ins(c, "rep stosb")
+        end if
+        return
+    end if
+    mut at: usize = 0
+    while at < bytes do
+        mut n: usize = 8
+        while n > bytes - at do
+            n = n / 2
+        end while
+        if copy then
+            try move(c, n, try cat(c, try num(c, at), "(%rsi)"), acc(n))
+        end if
+        try move(c, n, acc(n), try cat(c, try num(c, at), "(%rdi)"))
+        at = at + n
+    end while
+end transfer
+
+native_entry: (c: context) -> none ! syntax.no_room =
+    r: lowering.item = c.plan.r
+    mut i: usize = 0
+    while i < r.parameters do
+        inc i
+        id: usize = lowering.parameter(c.h.t, r, i)
+        if not aggregate(slot(c, id)) then
+            n: usize = c.plan.slots[id - 1].size
+            if i <= 6 then
+                try move(c, n, arg_reg(i, n), try home(c, id))
+            else
+                try carry(c, n, try argument(c, i, n), try home(c, id))
+            end if
+        end if
+    end while
+    --  Preserve every address before a copy can overwrite its register.
+    i = 0
+    while i < r.parameters do
+        inc i
+        if aggregate(slot(c, lowering.parameter(c.h.t, r, i))) then
+            try unary(c, "pushq", try argument(c, i, 8))
+        end if
+    end while
+    while i > 0 do
+        id: usize = lowering.parameter(c.h.t, r, i)
+        s: lowering.slot = slot(c, id)
+        if aggregate(s) then
+            bytes: usize = try frames.slot_bytes(c.plan, id)
+            clear: []u8 = try join(c, try label(c, 1), "_zero_arg_", try num(c, i))
+            done: []u8 = try cat(c, clear, "_done")
+            try ins(c, "popq %rsi")
+            try binary(c, "leaq", try home(c, id), "%rdi")
+            try ins(c, "testq %rsi, %rsi")
+            try unary(c, "jz", clear)
+            try transfer(c, bytes, true)
+            try unary(c, "jmp", done)
+            try raw(c, try cat(c, clear, ":"))
+            try ins(c, "xorl %eax, %eax")
+            try transfer(c, bytes, false)
+            try raw(c, try cat(c, done, ":"))
+        end if
+        dec i
+    end while
+end native_entry
+
+epilogue: (c: context) -> none ! syntax.no_room =
+    if vector_upper(c) and (c.plan.r.c_abi <> 0 or c.h.names.symbols[c.item - 1].visible) then
+        try ins(c, "vzeroupper")
+    end if
+    try preserve(c, true)
+    try windows(c, true)
+    if c.h.coff then
+        try ins(c, "leaq (%rbp), %rsp")
+    else
+        try ins(c, "movq %rbp, %rsp")
+    end if
+    try ins(c, "popq %rbp")
+    try ins(c, "ret")
+end epilogue
+
+leave: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    r: lowering.item = c.plan.r
+    if v.op == 79 then
+        try binary(c, "movl", try val(c, operand(c, id, 1)), "%r10d")
+    elsif r.c_abi <> 0 then
+        try c_result(c, id)
+    else
+        if v.count <> 0 then
+            try load(c, operand(c, id, 1))
+        elsif r.kind >= checking.nominal then
+            try binary(c, "movq", try c_param(c, 1), "%rdi")
+            try binary(c, "leaq", try home(c, r.result), "%rsi")
+            try c_copy(c, u64(try frames.slot_bytes(c.plan, r.result)))
+            try binary(c, "movq", try c_param(c, 1), "%rax")
+        end if
+        if r.faults <> 0 then
+            try ins(c, "xorl %r10d, %r10d")
+        end if
+    end if
+    if not shared then
+        try epilogue(c)
+    elsif v.inside <> r.blocks then
+        try unary(c, "jmp", try cat(c, try label(c, 1), "_epilogue"))
+    end if
+end leave

@@ -135,19 +135,27 @@ def local(name):
 def expression(text):
     # All divisions here have nonnegative operands. Slice endpoints are
     # checked explicitly because Python would silently truncate a slice.
-    if '"' in text:
-        # Only literal byte slices and direct string arguments. Keep contents
-        # out of the operator and identifier rewrites below.
-        text = text.removeprefix('try ')
-        node = ast.parse(text, mode='eval')
-        if isinstance(node.body, ast.Constant) and isinstance(node.body.value, str):
-            return repr(node.body.value.encode())
-        if not isinstance(node.body, ast.Call):
-            raise ValueError('string outside call')
-        for part in node.body.args:
-            if isinstance(part, ast.Constant) and isinstance(part.value, str):
-                part.value = part.value.encode()
-        return ast.unparse(node)
+    # Nested calls can mix byte literals with fallible expressions.
+    # Rewrite operators only between literals, including escaped quotes.
+    parts = re.split(r'("(?:[^"\\]|\\.)*")', text)
+    text = ''.join(piece if i % 2 else operators(piece)
+                   for i, piece in enumerate(parts))
+    node = ast.parse(text, mode='eval')
+    for part in ast.walk(node):
+        if isinstance(part, ast.Constant) and isinstance(part.value, str):
+            part.value = part.value.encode()
+        if not isinstance(part, (ast.Expression, ast.Load, ast.Name, ast.Constant,
+                                 ast.BinOp, ast.Add, ast.Sub, ast.Mult, ast.FloorDiv,
+                                 ast.BitAnd, ast.BitOr, ast.BitXor, ast.LShift, ast.RShift,
+                                 ast.BoolOp, ast.Or, ast.And, ast.Compare, ast.Eq,
+                                 ast.NotEq, ast.Lt, ast.Gt, ast.LtE, ast.GtE,
+                                 ast.UnaryOp, ast.USub, ast.Not, ast.Mod, ast.Subscript,
+                                 ast.Call, ast.Attribute, ast.List)):
+            raise ValueError('expression')
+    return ast.unparse(node)
+
+
+def operators(text):
     text = re.sub(r'(\w+)\.val\b', r'\1[0]', text.replace('sizeof usize', 'word_size'))
     text = re.sub(r'arena\.length\((\w+)\)', r'\1.used', text)
     text = re.sub(r'arena\.release\((\w+)\)', r'\1.release()', text)
@@ -159,17 +167,7 @@ def expression(text):
                   r'view(\1, \2, \3\4)', text)
     text = text.replace('<>', '!=').replace(' / ', ' // ')
     text = re.sub(r'\b(true|false)\b', lambda match: match[0].title(), text)
-    node = ast.parse(text, mode='eval')
-    for part in ast.walk(node):
-        if not isinstance(part, (ast.Expression, ast.Load, ast.Name, ast.Constant,
-                                 ast.BinOp, ast.Add, ast.Sub, ast.Mult, ast.FloorDiv,
-                                 ast.BitAnd, ast.BitOr, ast.BitXor, ast.LShift, ast.RShift,
-                                 ast.BoolOp, ast.Or, ast.And, ast.Compare, ast.Eq,
-                                 ast.NotEq, ast.Lt, ast.Gt, ast.LtE, ast.GtE,
-                                 ast.UnaryOp, ast.USub, ast.Not, ast.Mod, ast.Subscript,
-                                 ast.Call, ast.Attribute, ast.List)):
-            raise ValueError('expression')
-    return ast.unparse(node)
+    return text
 
 
 def translate(root, arch):

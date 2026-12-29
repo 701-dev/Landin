@@ -2,10 +2,12 @@ import compiler/landin/abi
 import compiler/landin/arm64
 import compiler/landin/checking
 import compiler/landin/frames
+import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/optimization
 import compiler/landin/placement
+import compiler/landin/routines
 import compiler/landin/syntax
 import compiler/landin/x86
 
@@ -119,7 +121,8 @@ show_plan: (c: frames.context, s: placement.workspace, regs: []x86.register_stat
     end while
 end show_plan
 
-show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, nodes: []mut optimization.node, objective: usize, debug: bool, arm: bool, report: bool) -> none ! syntax.no_room | bad_input =
+show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, nodes: []mut optimization.node, objective: usize, debug: bool, arm: bool, report: bool, h: hosted.context, cpu: usize) -> none ! syntax.no_room | bad_input =
+    defer lowering.inst_end(w, t)
     mut spans: [16384]optimization.interval = zeroed
     mut mentions: [131072]optimization.mention = zeroed
     mut loops: [32768]placement.loop_entry = zeroed
@@ -141,7 +144,7 @@ show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, n
     mut i: usize = 0
     while i < t.used[0] do
         r: lowering.item = t.items[i]
-        if r.blocks <> 0 then
+        if r.blocks <> 0 and (cpu == 0 or r.datum == 0) then
             live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: mentions[0..<131072])
             s: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values + 1])
             info: placement.usage = try placement.measure(w, t, r, s, objective == 2, objective == 1, true, true)
@@ -174,11 +177,19 @@ show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, n
                     inc reg
                 end while
             end if
+            if cpu <> 0 then
+                active: usize = (lowering.item_view(w, t, r.job) else 0)
+                fail bad_input when active == 0
+            end if
             frame: frames.frame = try frames.layout(plan, count, saved, 18446744073709551615)
             if not fits or frame.size > 2147483647 then
+                fail bad_input when cpu <> 0
                 number(51)
                 number(i + 1)
                 _ = putchar(10)
+            elsif cpu <> 0 then
+                try routines.emit(h, plan, frame, regs, arguments, i + 1, cpu)
+                lowering.inst_end(w, t)
             else
                 if frame.size > 0 then
                     try short_frame(plan, count, saved, frame.size - 1)

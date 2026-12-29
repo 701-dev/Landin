@@ -1,0 +1,256 @@
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  A VEX write to an XMM register clears its upper half. A spare
+--  register must therefore be saved whole if any vector uses that half.
+vector_upper: (c: context) -> (yes: bool) =
+    yes = false
+    return when c.level < 3
+    mut id: usize = 1
+    while id <= c.plan.r.values do
+        v: lowering.instruction = inst(c, id)
+        if v.lanes <> 0 and v.lanes * frames.size(v.lane_type) == 32 then
+            yes = true
+            return
+        end if
+        inc id
+    end while
+end vector_upper
+
+vector_suffix: (bytes: usize) -> (s: []u8) =
+    s = suffix(bytes)
+    if bytes == 4 then
+        s = "d"
+    end if
+end vector_suffix
+
+vector_op: (c: context, op: usize, bytes: usize) -> (name: []u8 from c) ! syntax.no_room =
+    tail: []u8 = vector_suffix(bytes)
+    name = ""
+    if op == 33 or op == 38 or op == 39 or op == 42 or op == 43 or op == 74 then
+        mut base: []u8 = "xor"
+        if op == 38 then
+            base = "mul"
+        elsif op == 39 then
+            base = "div"
+        elsif op == 42 then
+            base = "add"
+        elsif op == 43 then
+            base = "sub"
+        elsif op == 74 then
+            base = "fmadd231"
+        end if
+        if bytes == 4 then
+            name = try cat(c, base, "ps")
+        else
+            name = try cat(c, base, "pd")
+        end if
+    elsif op == 41 then
+        name = try cat(c, "pmull", tail)
+    elsif op == 44 then
+        name = try cat(c, "padd", tail)
+    elsif op == 45 then
+        name = try cat(c, "psub", tail)
+    elsif op == 46 then
+        name = try cat(c, "psll", tail)
+    elsif op == 47 then
+        name = try cat(c, "psrl", tail)
+    elsif op == 48 then
+        name = "pand"
+    elsif op == 49 or op == 34 then
+        name = "pxor"
+    elsif op == 50 then
+        name = "por"
+    elsif op == 53 then
+        name = try cat(c, "pcmpeq", tail)
+    else
+        fail syntax.no_room
+    end if
+    if c.level >= 3 then
+        name = try cat(c, "v", name)
+    end if
+end vector_op
+
+vector_broadcast: (c: context, scalar: usize, kind: usize, into: []u8, wide: bool) -> none ! syntax.no_room =
+    bytes: usize = frames.size(kind)
+    if kind == 18 or kind == 19 then
+        source: []u8 = try val(c, scalar)
+        if c.level >= 3 then
+            mut name: []u8 = "vmovddup"
+            if kind == 18 then
+                name = "vbroadcastss"
+            elsif wide then
+                name = "vbroadcastsd"
+            end if
+            try binary(c, name, source, into)
+        elsif kind == 18 then
+            try binary(c, "movss", source, into)
+            try ins(c, "shufps $0, %xmm0, %xmm0")
+        elsif c.level >= 2 then
+            try binary(c, "movddup", source, into)
+        else
+            try binary(c, "movsd", source, into)
+            try binary(c, "unpcklpd", into, into)
+        end if
+        return
+    end if
+    try load(c, scalar)
+    mut prefix: []u8 = ""
+    if c.level >= 3 then
+        prefix = "v"
+    end if
+    if bytes == 8 then
+        try binary(c, try cat(c, prefix, "movq"), "%rax", "%xmm0")
+    else
+        try binary(c, try cat(c, prefix, "movd"), "%eax", "%xmm0")
+    end if
+    if c.level >= 3 then
+        try binary(c, try cat(c, "vpbroadcast", vector_suffix(bytes)), "%xmm0", into)
+    elsif bytes == 8 then
+        try ins(c, "pshufd $0x44, %xmm0, %xmm0")
+    else
+        if bytes == 1 then
+            try ins(c, "punpcklbw %xmm0, %xmm0")
+        end if
+        if bytes <= 2 then
+            try ins(c, "pshuflw $0, %xmm0, %xmm0")
+        end if
+        try ins(c, "pshufd $0, %xmm0, %xmm0")
+    end if
+end vector_broadcast
+
+vector_apply: (c: context, id: usize, v: lowering.instruction, into: []u8, mov: []u8, wide: bool) -> none ! syntax.no_room =
+    op: usize = v.lane_op
+    bytes: usize = frames.size(v.lane_type)
+    name: []u8 = try vector_op(c, op, bytes)
+    left: []u8 = try val(c, operand(c, id, 1))
+    if op == 74 then
+        fail syntax.no_room when c.level < 3
+        mut held: []u8 = "%xmm1"
+        mut whole: []u8 = "%xmm1"
+        if wide then
+            held = "%ymm1"
+        end if
+        if wide or vector_upper(c) then
+            whole = "%ymm1"
+        end if
+        try binary(c, mov, try val(c, operand(c, id, 3)), into)
+        try ins(c, "subq $32, %rsp")
+        try binary(c, "vmovdqu", whole, "(%rsp)")
+        try binary(c, mov, try val(c, operand(c, id, 2)), held)
+        try binary(c, name, left, try join(c, held, ", ", into))
+        try binary(c, "vmovdqu", "(%rsp)", whole)
+        try ins(c, "addq $32, %rsp")
+        return
+    end if
+    mut dest: []u8 = into
+    if c.level >= 3 then
+        dest = try join(c, into, ", ", into)
+    end if
+    if op == 34 then
+        if c.level >= 3 then
+            try binary(c, "vpcmpeqd", into, dest)
+        else
+            try binary(c, "pcmpeqd", into, dest)
+        end if
+        try binary(c, name, left, dest)
+        return
+    end if
+    mut right: []u8 = ""
+    if op == 33 then
+        prefix: []u8 = hosted.word(c.h, c.h.prefix)
+        if bytes == 4 then
+            right = try cat(c, prefix, "landin_vector_sign_f32(%rip)")
+        else
+            right = try cat(c, prefix, "landin_vector_sign_f64(%rip)")
+        end if
+    elsif op == 46 or op == 47 then
+        try load(c, operand(c, id, 2))
+        right = try val(c, id)
+        try binary(c, "movq", "%rax", right)
+    else
+        right = try val(c, operand(c, id, 2))
+    end if
+    try binary(c, mov, left, into)
+    try binary(c, name, right, dest)
+end vector_apply
+
+--  The reference plan places every vector in memory. Whole moves go
+--  through the scratch register, individual lanes use their byte offset.
+vector: (c: context, id: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    bytes: usize = frames.size(v.lane_type)
+    wide: bool = v.lanes * bytes == 32
+    fail syntax.no_room when wide and c.level < 3
+    mut scratch: []u8 = "%xmm0"
+    mut prefix: []u8 = ""
+    if wide then
+        scratch = "%ymm0"
+    end if
+    if c.level >= 3 then
+        prefix = "v"
+    end if
+    mov: []u8 = try cat(c, prefix, "movupd")
+    if v.op == 14 or v.op == 15 then
+        try binary(c, "movq", try val(c, operand(c, id, 1)), "%rcx")
+    end if
+    if v.op == lowering.load then
+        try binary(c, mov, try home(c, usize(v.payload)), scratch)
+    elsif v.op == lowering.store then
+        try binary(c, mov, try val(c, operand(c, id, 1)), scratch)
+        try binary(c, mov, scratch, try home(c, usize(v.payload)))
+        return
+    elsif v.op == 14 then
+        try binary(c, mov, "(%rcx)", scratch)
+    elsif v.op == 15 then
+        try binary(c, mov, try val(c, operand(c, id, 2)), scratch)
+        try binary(c, mov, scratch, "(%rcx)")
+        return
+    elsif v.op == 69 then
+        try vector_broadcast(c, operand(c, id, 1), v.lane_type, scratch, wide)
+    elsif v.op == 70 then
+        try vector_apply(c, id, v, scratch, mov, wide)
+    elsif v.op == 71 then
+        source: usize = operand(c, id, 1)
+        element: []u8 = try cell(c, c.plan.values[source - 1].offset - usize(v.payload) * bytes)
+        if v.lane_type == 18 or v.lane_type == 19 then
+            mut scalar: []u8 = "movsd"
+            if bytes == 4 then
+                scalar = "movss"
+            end if
+            name: []u8 = try cat(c, prefix, scalar)
+            try binary(c, name, element, "%xmm0")
+            try binary(c, name, "%xmm0", try val(c, id))
+        else
+            try move(c, bytes, element, acc(bytes))
+            try save(c, id, acc(bytes))
+        end if
+        return
+    elsif v.op == 72 then
+        scalar: usize = operand(c, id, 2)
+        floating: bool = v.lane_type == 18 or v.lane_type == 19
+        if not floating then
+            try load(c, scalar)
+        end if
+        try binary(c, mov, try val(c, operand(c, id, 1)), scratch)
+        try binary(c, mov, scratch, try val(c, id))
+        if floating then
+            try move(c, bytes, try val(c, scalar), acc(bytes))
+        end if
+        element: []u8 = try cell(c, c.plan.values[id - 1].offset - usize(v.payload) * bytes)
+        try move(c, bytes, acc(bytes), element)
+        return
+    elsif v.op == 73 then
+        try binary(c, mov, try val(c, operand(c, id, 1)), scratch)
+        try binary(c, try cat(c, prefix, "pmovmskb"), scratch, "%eax")
+        try ins(c, "testl %eax, %eax")
+        try ins(c, "setne %al")
+        try save(c, id, "%al")
+        return
+    else
+        fail syntax.no_room
+    end if
+    try binary(c, mov, scratch, try val(c, id))
+end vector
