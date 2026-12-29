@@ -1405,6 +1405,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 motion_only, vectors_only)):
             readers = dict(semantic)
             for arch in ("x86_64", "arm64"):
+                aggregate_cases.controls(output / f"{arch}.py", host, frame)
                 cached = py_compile.compile(str(output / f"{arch}.py"), doraise=True)
                 readers[arch + "-python"] = PYTHON + [cached]
             with probe_stack(readers, output, 320) as probes:

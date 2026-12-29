@@ -34,6 +34,9 @@ end main
             "if k == 0 then q.x = 9 else n = read(p, q, k - 1) end if n = p.x",
             params=", k: i32", args=", 2", other=other)
         yield "foreign-" + suffix, caller("touch(addr q) n = p.x", FOREIGN, other=other)
+    yield "indirect-retain", caller("f(q) n = p.x", FOREIGN +
+        "relay: (inout r: pair) -> none = touch(addr r) end relay\n",
+        ", f: (inout x: pair) -> none", ", relay", "a")
     yield "retained", caller("relay(q) n = p.x", FOREIGN +
         "relay: (inout r: pair) -> none = touch(addr r) end relay\n", other="a")
     yield "recursive-retain", caller("relay(q, 2) n = p.x", FOREIGN + """
@@ -45,6 +48,14 @@ end relay
 public main: () -> (code: i32) = code = read(zeroed) end main
 """
     yield "two", PAIR + """public both: (a: pair, b: pair) -> (n: i32) = n = a.x + b.y end both
+"""
+    yield "array", """public first: (a: [4]i32) -> (n: i32) = n = a[0] end first
+"""
+    yield "forward", PAIR + """read: (p: pair) -> (n: i32) = n = p.x end read
+public relay: (p: pair) -> (n: i32) = n = read(p) end relay
+"""
+    yield "generic", PAIR + """identity: (t: type, x: t) -> (r: t) = x end identity
+public test: (p: pair) -> (n: i32) = q := identity(p) n = q.x end test
 """
     yield "address", PAIR + """public read: (p: pair) -> (n: i32) =
     ptr_p := addr p
@@ -67,12 +78,25 @@ public relay: (inout s: []u8) -> (n: usize) = n = both(s, shorten(s)) end relay
     for i in 0..<k do n = n + a[i] end for
 end scan
 """
+    leaf = PAIR + """mut mark: i32 = 0
+read: (p: pair) -> (n: i32) = mark = 1 n = p.x end read
+"""
     for count in (16, 17):
-        yield f"bound-{count}", PAIR + """read: (p: pair) -> (n: i32) = n = p.x end read
+        yield f"bound-{count}", leaf + """relay: (inout p: pair) -> (n: i32) = n = read(p) end relay
 public main: () -> (code: i32) =
     code = 0
-""" + "".join(f"    a{i}: pair = (x: {i}, y: 0) code = code + read(a{i})\n"
+""" + "".join(f"    mut a{i}: pair = (x: {i}, y: 0) code = code + relay(a{i})\n"
               for i in range(count)) + "end main\n"
+    for name, call in (("seeded", "left(a, 2)"), ("unseeded", "read(a)")):
+        yield name, leaf + f"""left: (inout p: pair, k: i32) -> (n: i32) =
+    if k == 0 then n = read(p) else n = right(p, k - 1) end if
+end left
+right: (inout p: pair, k: i32) -> (n: i32) = n = left(p, k) end right
+public main: () -> (code: i32) =
+    mut a: pair = zeroed
+    code = {call}
+end main
+"""
 
 
 def coverage(name, objective, narrow, data):
@@ -91,20 +115,26 @@ def coverage(name, objective, narrow, data):
         raise ValueError(f"{name}: incomplete facts")
     if not objective and (homes or before != after):
         raise ValueError(f"{name}: disabled pass changed unit")
+    if name in ("seeded", "unseeded", "bound-16", "bound-17"):
+        safe = name in ("seeded", "bound-16")
+        if facts[0][4] != int(not safe) or fences[0][2] != int(safe):
+            raise ValueError(f"{name}: wrong conflict or fence")
     if name == "bound-16" and len(facts[0][6:]) != 16:
         raise ValueError("lost a private root")
     if name == "bound-17" and not facts[0][5]:
         raise ValueError("missing widening")
-    if name in ("retained", "recursive-retain") and sum(r[2] for r in facts) != 2:
+    if name in ("retained", "recursive-retain", "indirect-retain") and sum(r[2] for r in facts) != 2:
         raise ValueError(f"{name}: missing retention")
     expected = 0
     if name.startswith("loop-"):
         expected = int(int(name[5:]) > (2 if narrow else 4))
-    elif name in ("two", "result", "slice"):
+    elif name == "generic":
+        expected = 1 + int(objective == 2)
+    elif name in ("two", "result", "slice", "forward"):
         expected = 2
-    elif name in ("zero", "slice-barrier", "bound-16", "bound-17") or name.startswith("after-"):
+    elif name in ("zero", "array", "slice-barrier") or name.startswith("after-"):
         expected = 1
-    elif name.endswith("-apart") and not name.startswith("recursive-"):
+    elif name in ("seeded", "bound-16") or (name.endswith("-apart") and not name.startswith("recursive-")):
         expected = int(objective == 2)
     if len(homes) != (expected if objective else 0):
         raise ValueError(f"{name}/{objective}/{narrow}: unexpected homes {homes}")
@@ -113,7 +143,7 @@ def coverage(name, objective, narrow, data):
     if name.startswith("slice") and (not copies(before) or copies(before) - copies(after) != int(name == "slice" and objective != 0)):
         raise ValueError(f"{name}: wrong copy decision")
     runs = 0
-    if name.endswith(("-apart", "-overlap")) or name in ("zero", "retained", "recursive-retain"):
+    if name.endswith(("-apart", "-overlap")) or name in ("zero", "retained", "recursive-retain", "indirect-retain"):
         result = execute(before)
         writes = [] if name in ("zero", "branch-apart") else [9]
         if result != (0 if name == "zero" else 4, writes) or result != execute(rows[split+1:]):
@@ -145,3 +175,59 @@ def compare(reference, programs, output, host, frame, run):
             totals.update(counts)
             digest.update(response)
     print("aggregates", len(cases), "requests", totals, digest.hexdigest(), flush=True)
+
+
+def controls(reader, host, frame):
+    """Reuse the translated probe with one shortened pool or bad home."""
+    source, marker, _ = reader.read_text().partition("sys.exit(main())")
+    if not marker:
+        raise ValueError("not a translated reader")
+    ns = {}
+    exec(compile(source, str(reader), "exec"), ns)
+    opt = ns["optimization"]
+    original = opt.in_place
+    cases = dict(probes())
+    tested = []
+
+    def drive(name, hook, expected):
+        opt.in_place = hook
+        stream = io.BytesIO((65412).to_bytes(2, "big") + frame(host(cases[name])))
+        ns.update(getchar=lambda: next(iter(stream.read(1)), -1), putchar=lambda n: n)
+        if ns["main"]() != expected:
+            raise ValueError(f"{name}: unexpected control result")
+
+    for field in (*opt.aggregate_work._fields, "homes"):
+        def short(w, t, objective, work, seen, queue):
+            if field == "homes":
+                t = t._replace(slots=ns["view"](t.slots, 0, t.used[1]))
+            else:
+                work = work._replace(**{field: []})
+            try:
+                original(w, t, objective, work, seen, queue)
+            except ns["Failure"] as reason:
+                if reason.args != (ns["syntax"].no_room,):
+                    raise
+                tested.append(field)
+                raise
+            raise ValueError(f"accepted short {field}")
+
+        drive("slice", short, 4)
+        if tested[-1:] != [field]:
+            raise ValueError(f"unreached shortage for {field}")
+
+    def corrupt(w, t, objective, work, seen, queue):
+        original(w, t, objective, work, seen, queue)
+        cell = t.slots[0]
+        if not cell.home or not t.slots[1].home:
+            raise ValueError("missing homes")
+        for home in (0, t.items[0].slots + 1, t.slots[1].home, 1):
+            t.slots[0] = cell._replace(home=home)
+            if ns["verifier"].check(w, t, seen, queue):
+                raise ValueError(f"accepted invalid home {home}")
+            tested.append(home)
+        t.slots[0] = cell
+
+    drive("two", corrupt, 0)
+    if len(tested) != len(opt.aggregate_work._fields) + 5:
+        raise ValueError("unreached controls")
+    print("aggregate controls", reader.name, tested, flush=True)

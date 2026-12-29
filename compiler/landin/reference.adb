@@ -462,7 +462,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_411 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_409 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    procedure Show_Types
@@ -959,7 +959,7 @@ procedure Reference is
                      Number (Natural (U.Generic_Template_Of (Id)));
                   end if;
                   Site (U.Origin_Of (Id));
-                  if Header in 65_411 .. 65_512 then
+                  if Header in 65_409 .. 65_512 then
                      Number (9);
                      for K in 1 .. U.Parameter_Count (Id) loop
                         Number (Natural (U.Nth_Parameter (Id, K)));
@@ -1055,7 +1055,7 @@ procedure Reference is
                         if U.Is_Vector_Slot (Id, S) then
                            Number (1);
                         end if;
-                        if Header in 65_411 .. 65_512 then
+                        if Header in 65_409 .. 65_512 then
                            Number (Natural (U.First_Piece (Id, S)));
                         end if;
                         Site (U.Origin_Of (Id, S));
@@ -1294,11 +1294,14 @@ procedure Reference is
             return;
          end if;
          if Header <= 65_416 then
+            if Header <= 65_410 then
+               Inline_Calls (2);
+            end if;
             Snapshot (26);
             I.Compare_Origins (U, Number'Access, Put'Access);
             I.In_Place.Run_On_Verified
               (U, P.Target (Work), Landin.Optimization.Objective'Val
-                 ((65_416 - Header) / 2));
+                 (Natural'Min (2, (65_416 - Header) / 2)));
             Snapshot (27);
             for J in 1 .. U.Item_Count loop
                declare
@@ -1825,7 +1828,7 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
-      if Header in 65_411 .. 65_520 and then not P.Failed (Work) then
+      if Header in 65_409 .. 65_520 and then not P.Failed (Work) then
          Lowered_Code;
          return;
       end if;
@@ -2319,7 +2322,7 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_411 .. 65_524 then
+   if Header in 65_409 .. 65_524 then
       Project ((if Header = 65_421 then Landin.Targets.Linux_Arm64
                 elsif Header = 65_420 then Landin.Targets.RV32
                 elsif Header in 65_417 .. 65_426 or else Header mod 2 = 0
