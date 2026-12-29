@@ -1,6 +1,7 @@
 import compiler/landin/checking
 import compiler/landin/frames
 import compiler/landin/lowering
+import compiler/landin/optimization
 import compiler/landin/syntax
 
 --  The address instruction owns the bounds check even when its address
@@ -18,10 +19,9 @@ index_check: (c: context, v: lowering.instruction, n: usize, length: usize) -> n
 end index_check
 
 index_shape: (c: context, v: lowering.instruction) -> (shape: checking.row) ! syntax.no_room =
-    fail syntax.no_room when v.mode <> 2 or v.root == 0 or v.base <> 0 or v.path <> 0 or v.payload <> 0
-    cell: lowering.slot = slot(c, v.root)
-    fail syntax.no_room when cell.shape == 0
-    shape = c.plan.w.rows[cell.shape]
+    p: packed_place = try packed_origin(c, v)
+    fail syntax.no_room when p.shape == 0
+    shape = c.plan.w.rows[p.shape]
     fail syntax.no_room when shape.kind <> checking.fixed_array
 end index_shape
 
@@ -32,8 +32,9 @@ index_address: (c: context, id: usize, v: lowering.instruction) -> none ! syntax
     try index_check(c, v, n, usize(shape.length))
     return when c.p.values[id - 1].anchor == id
 
-    stride: usize = usize(c.plan.w.rows[shape.element].size)
-    try load_slot(c, v.root, 2)
+    e: optimization.byte_extent = try optimization.extent(c.plan.w, shape.element)
+    stride: usize = usize(e.size)
+    try locate(c, v, 2)
     if stride == 1 then
         try three(c, "adds", "r2", "r2", try reg(c, n))
     else
@@ -115,12 +116,9 @@ index_indirect: (c: context, id: usize, v: lowering.instruction) -> none ! synta
 end index_indirect
 
 element: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
-    fail syntax.no_room when v.mode == 0 or v.path <> 0 or v.base <> 0 or v.payload <> 0
-    s: lowering.slot = slot(c, v.root)
-    fail syntax.no_room when s.shape == 0
-    shape: checking.row = c.plan.w.rows[s.shape]
-    fail syntax.no_room when shape.kind <> checking.fixed_array
-    bytes: usize = usize(c.plan.w.rows[shape.element].size)
+    shape: checking.row = try index_shape(c, v)
+    e: optimization.byte_extent = try optimization.extent(c.plan.w, shape.element)
+    bytes: usize = usize(e.size)
     fail syntax.no_room when bytes <> 1 and bytes <> 2 and bytes <> 4 and bytes <> 8
     write: bool = v.op == 21
     index: usize = try read_operand(c, operand(c, id, 1), 4)

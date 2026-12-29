@@ -259,6 +259,8 @@ instruction: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.n
         if not status_in_register(c, c.state[record_at], id, v) then
             try local_access(c, id, v)
         end if
+    elsif op == 7 or op == 8 then
+        try slice_address(c, id, v)
     elsif op == 11 then
         try range_check(c, id, v)
     elsif op == 13 then
@@ -281,6 +283,12 @@ instruction: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.n
         try clear_array(c, v)
     elsif op == 25 then
         try fill_array(c, id, v)
+    elsif op >= 26 and op <= 29 then
+        try variant_access(c, id, v)
+    elsif op >= 30 and op <= 32 then
+        try measure(c, id, v)
+    elsif op == 12 or op == 61 then
+        try convert_integer(c, id, v)
     elsif op == 9 or op == 10 or (op >= 53 and op <= 58) then
         a: usize = operand(c, id, 1)
         from_value: lowering.instruction = inst(c, a)
@@ -307,6 +315,8 @@ instruction: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.n
     elsif op == 60 then
         try address(c, 0, sym(c, usize(v.payload)))
         try store(c, id, 0)
+    elsif op >= 62 and op <= 65 then
+        try evidence(c, id, v)
     elsif op == 66 or op == 67 then
         try invoke(c, id, v)
     elsif op == 68 then

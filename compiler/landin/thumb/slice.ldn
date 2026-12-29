@@ -1,0 +1,47 @@
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+slice_address: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    element: optimization.byte_extent = try optimization.extent(c.plan.w, v.shape)
+    if v.op == 8 then
+        try immediate(c, 0, element.alignment)
+        try store(c, id, 0)
+        return
+    end if
+
+    --  The operands are the base, available length, lower bound and upper
+    --  bound. An inclusive end must name an element, even at a single index.
+    try load(c, operand(c, id, 4), 4)
+    try load(c, operand(c, id, 3), 2)
+    if v.loose == 0 then
+        try load(c, operand(c, id, 2), 0)
+        try emit(c, "cmp r4, r0")
+        mut outside: []u8 = "hi"
+        if v.payload <> 0 then
+            outside = "cs"
+        end if
+        try branch(c, outside, try trap_label(c))
+        try emit(c, "cmp r2, r4")
+        try branch(c, "hi", try trap_label(c))
+    end if
+    try load(c, operand(c, id, 1), 0)
+
+    --  Byte strides add directly. A power-of-two stride, including the
+    --  word stride, shifts the offset once before the same addition.
+    stride: usize = usize(element.size)
+    if stride <> 1 then
+        mut shift: usize = 0
+        while shift < 31 and (usize(1) << shift) < stride do
+            inc shift
+        end while
+        if (usize(1) << shift) == stride then
+            try three(c, "lsls", "r2", "r2", try hash_num(c, shift))
+        else
+            try immediate(c, 4, stride)
+            try emit(c, "muls r2, r4, r2")
+        end if
+    end if
+    try emit(c, "adds r0, r0, r2")
+    try store(c, id, 0)
+end slice_address

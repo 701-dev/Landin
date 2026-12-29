@@ -249,6 +249,7 @@ body: (c: context, probe: bool, record: bool) -> none ! syntax.no_room =
     if not probe then
         try shorten(c, start)
         compact(c, start)
+        try align_heads(c, start)
     end if
 end body
 
@@ -277,7 +278,8 @@ public routine: (h: hosted.context, p: cortex.context, id: usize, serial: []mut 
     mut barriers: [16384]usize = zeroed
     empty: frames.frame = zeroed
     initial: cortex.frame = zeroed
-    c: context = (h: h, p: p, item: id, plan: p.plan, serial: serial, frame: empty, state: state[0..<24], literals: literals[0..<32], carries: carries[0..<16], read: read[0..<73728], branches: sites[0..<16384], branch_labels: labels[0..<32768], branch_barriers: barriers[0..<16384], parts: parts, layout: initial)
+    prefix: usize = try hosted.data_prefix(h)
+    c: context = (h: h, p: p, item: id, data_prefix: prefix, plan: p.plan, serial: serial, frame: empty, state: state[0..<24], literals: literals[0..<32], carries: carries[0..<16], read: read[0..<73728], branches: sites[0..<16384], branch_labels: labels[0..<32768], branch_barriers: barriers[0..<16384], parts: parts, layout: initial)
     first: usize = h.o.used[0]
     saved: usize = serial[0]
     record: bool = not p.plan.reference and not p.info.has_assembly and p.machine <> 2

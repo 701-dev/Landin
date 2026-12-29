@@ -154,7 +154,7 @@ convert_integer: (c: context, id: usize, v: lowering.instruction) -> none ! synt
     from_sign: bool = signed(from_value.kind)
     dest_sign: bool = signed(v.kind)
     relaxed: bool = v.loose <> 0
-    from_integer: bool = from_value.kind >= 6 and from_value.kind <= 17
+    from_integer: bool = v.op == 9 and from_value.kind >= 6 and from_value.kind <= 17
     dest_integer: bool = v.kind >= 6 and v.kind <= 17
     fail syntax.no_room when from_width > 64 or dest_width > 64
     done: []u8 = try fresh(c)

@@ -145,6 +145,25 @@ evidence_label: (c: context, id: usize) -> none ! syntax.no_room =
     try decimal(c.o, u128(id))
 end evidence_label
 
+thumb_evidence_symbols: (c: context, first: usize, last: usize, start: bool) -> none ! syntax.no_room =
+    return when not thumb_target(c)
+    mut j: usize = first
+    while j <= last do
+        if start then
+            try append(c.o, "\t.type ")
+            try evidence_label(c, j)
+            try line(c.o, ", %object")
+        else
+            try append(c.o, "\t.size ")
+            try evidence_label(c, j)
+            try append(c.o, ", . - ")
+            try evidence_label(c, j)
+            try octet(c.o, 10)
+        end if
+        inc j
+    end while
+end thumb_evidence_symbols
+
 evidence: (c: context, live: []mut usize) -> none ! syntax.no_room | invalid =
     w: checking.table = c.w
     t: lowering.table = c.t
@@ -202,6 +221,12 @@ evidence: (c: context, live: []mut usize) -> none ! syntax.no_room | invalid =
             try section(c, tables, i, false)
         end if
         try amount(c.o, ".balign ", u128(word_bytes(c)))
+        first: usize = i
+        mut last: usize = i
+        if shared then
+            inc last
+        end if
+        try thumb_evidence_symbols(c, first, last, true)
         try evidence_label(c, i)
         try line(c.o, ":")
         if shared then
@@ -237,6 +262,7 @@ evidence: (c: context, live: []mut usize) -> none ! syntax.no_room | invalid =
                 inc j
             end while
         end if
+        try thumb_evidence_symbols(c, first, last, false)
         inc i
     end while
 end evidence

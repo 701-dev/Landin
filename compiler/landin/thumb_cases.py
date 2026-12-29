@@ -115,7 +115,17 @@ def cases():
                   if not cpu and not objective and name in
                   ("split", "flatten", "holes", "alias", "packed-fields", "packed-array-snapshot",
                    "packed-construction"))
-    common.update((name, src) for name, src, _ in lowering_cases.cases() if name == "targets-image")
+    storage = {
+        "targets-image", "ops-pointer", "ops-slice", "ops-slice-size", "ops-callback",
+        "sh-nested", "sh-pointer", "sh-slice", "layout", "nested-layout", "array-layout",
+        "variant-local-tag", "variant-module-alias", "variant-module-array-zero",
+        "variant-match-selects-tag", "variant-module-case-image-is-distinct",
+        "variant-struct-payloads", "nested-variant-parts", "generic-evidence-indirect",
+        "any-converts-to-parents",
+    }
+    common.update((name, src) for name, src, _ in lowering_cases.cases() if name in storage)
+    if storage - common.keys():
+        raise ValueError(f"missing Thumb cases {storage - common.keys()}")
     for cpu, (_, core) in enumerate(cortex_reference.PROFILES):
         for objective in range(3):
             for name, source in common.items():
@@ -175,6 +185,12 @@ def coverage(key, cpu, name, assembly, evidence):
         raise ValueError(f"{key}: helper shadows a user symbol")
     if name == "sqrt-fma" and not (b"vsqrt.f64" in assembly and b"vfma.f32" in assembly):
         raise ValueError(f"{key}: missing VFP operation")
+    if name == "any-converts-to-parents" and not (
+            b".type Llandin_evidence_" in assembly and b".size Llandin_evidence_" in assembly
+            and b"R_ARM_ABS32" in elf):
+        raise ValueError(f"{key}: missing evidence table or ancestor address")
+    if name == "sh-nested" and (b"\t.balign 4\n.L1_2:" in assembly) != (cpu > 0 and "-2-" in key):
+        raise ValueError(f"{key}: wrong loop alignment")
     if name == "checked" and not sites:
         raise ValueError(f"{key}: no arithmetic trap")
     if name == "conversions":

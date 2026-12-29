@@ -14,6 +14,7 @@ packed_part: (c: context, p: packed_place, field: usize, variant: usize) -> (q: 
     w: checking.table = c.plan.w
     q = p
     if p.shape == 0 then
+        q.offset = p.offset + (field - 1) * 4
         return
     end if
     r: checking.row = frames.frame_record(c.plan, p.shape)
@@ -39,6 +40,11 @@ packed_part: (c: context, p: packed_place, field: usize, variant: usize) -> (q: 
         end if
     else
         q.shape = 0
+        mut width: usize = 4
+        if r.kind == 10 or r.kind == 15 then
+            width = 8
+        end if
+        q.offset = p.offset + (field - 1) * width
     end if
 end packed_part
 
@@ -55,9 +61,14 @@ packed_origin: (c: context, v: lowering.instruction) -> (p: packed_place) ! synt
     if v.base <> 0 then
         p = try packed_part(c, p, v.base, 0)
     end if
+    p = try follow_path(c, p, v.path)
+end packed_origin
+
+follow_path: (c: context, start: packed_place, path: usize) -> (p: packed_place) ! syntax.no_room =
+    p = start
     mut done: usize = 0
-    while done <> v.path do
-        mut index: usize = v.path
+    while done <> path do
+        mut index: usize = path
         while c.h.t.paths[index - 1].previous <> done do
             index = c.h.t.paths[index - 1].previous
         end while
@@ -65,7 +76,7 @@ packed_origin: (c: context, v: lowering.instruction) -> (p: packed_place) ! synt
         p = try packed_part(c, p, step.field, step.variant)
         done = index
     end while
-end packed_origin
+end follow_path
 
 --  Packed carriers store the declared bit encoding instead of the
 --  ordinary atom code. Validate every extraction, even a discarded one.
@@ -242,3 +253,21 @@ packed_access: (c: context, id: usize, v: lowering.instruction) -> (handled: boo
         try packed_general(c, value, shape, bytes, mask, write)
     end if
 end packed_access
+
+measure: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    mut n: usize = 4
+    if v.op == 32 then
+        mut first: packed_place = zeroed
+        first.shape = v.shape
+        p: packed_place = try follow_path(c, first, v.path)
+        n = p.offset
+    elsif v.shape <> 0 then
+        size: optimization.byte_extent = try optimization.extent(c.h.w, v.shape)
+        n = usize(size.size)
+        if v.op == 31 then
+            n = size.alignment
+        end if
+    end if
+    try immediate(c, 0, n)
+    try store(c, id, 0)
+end measure

@@ -1,0 +1,54 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+--  Clear only the selected payload, then publish its zero-based tag.
+select_variant: (c: context, v: lowering.instruction, p: packed_place) -> none ! syntax.no_room =
+    w: checking.table = c.plan.w
+    which: usize = usize(v.payload)
+    payload: optimization.byte_extent = try optimization.variant_case_extent(w, p.shape, which)
+    variant_shape: checking.row = w.rows[p.shape]
+    mut address: lowering.instruction = v
+    address.base = 0
+    address.path = 0
+    if payload.size <> 0 then
+        start: usize = usize(try optimization.variant_payload_offset(w, p.shape))
+        try locate(c, address, 0)
+        try add_offset(c, 0, p.offset)
+        try add_offset(c, 0, start)
+        try block_bytes(c, usize(payload.size), false, variant_shape.alignment >= 4 and start % 4 == 0)
+    end if
+    try locate(c, address, 2)
+    try add_offset(c, 2, p.offset)
+    try immediate(c, 0, which - 1)
+    try packed_memory(c, true, frames.target_size(c.plan, variant_shape.element), 0)
+end select_variant
+
+variant_access: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    p: packed_place = try packed_origin(c, v)
+    fail syntax.no_room when p.shape == 0
+    if v.op == 28 then
+        try select_variant(c, v, p)
+        return
+    end if
+    mut member: packed_place = p
+    if v.op <> 26 then
+        member = try packed_part(c, p, v.extra, usize(v.payload))
+    end if
+    mut address: lowering.instruction = v
+    address.base = 0
+    address.path = 0
+    try locate(c, address, 2)
+    try add_offset(c, 2, member.offset)
+    if v.op == 29 then
+        value: usize = operand(c, id, 1)
+        input: lowering.instruction = inst(c, value)
+        try load(c, value, 0)
+        try packed_memory(c, true, frames.target_size(c.plan, input.kind), 0)
+    else
+        try packed_memory(c, false, frames.target_size(c.plan, v.kind), 0)
+        try store(c, id, 0)
+    end if
+end variant_access

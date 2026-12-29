@@ -335,3 +335,72 @@ shorten: (c: context, start: usize) -> none ! syntax.no_room =
     end while
     branch_copy(o, cursor, limit)
 end shorten
+
+--  Align a Thumb-2 loop only after a transfer with no fall-through.
+--  The padding precedes the whole run of labels sharing the address.
+align_heads: (c: context, start: usize) -> none ! syntax.no_room =
+    return when not c.p.speed or not c.p.thumb2
+    o: hosted.output = c.h.o
+    last: usize = o.used[0]
+    mut pos: usize = start
+    mut count: usize = 0
+    mut leaves: bool = false
+    mut first: usize = last
+    prefix: []u8 = try cat(c, try local(c), "_")
+    while pos < last do
+        mut stop: usize = pos
+        while stop < last and o.bytes[stop] <> 10 do
+            inc stop
+        end while
+        line: []u8 = o.bytes[pos..<stop]
+        n: usize = lenof line
+        if n > 1 and line[0] == 9 then
+            if line[1] <> 46 then
+                space: usize = find(line, 32)
+                word: []u8 = line[1..<space]
+                leaves = modules.same(word, "b") or modules.same(word, "b.n") or modules.same(word, "b.w") or modules.same(word, "bx") or modules.same(word, "udf") or (modules.same(word, "pop") and asm_contains(line, "pc"))
+                first = last
+            end if
+        elsif leaves and n > 1 and line[n - 1] == 58 then
+            if first == last then
+                first = pos
+            end if
+            if starts(line, prefix) then
+                mut at: usize = lenof prefix
+                mut block: usize = 0
+                while at < n - 1 and line[at] >= 48 and line[at] <= 57 and block <= c.plan.r.blocks do
+                    block = block * 10 + usize(line[at]) - 48
+                    inc at
+                end while
+                if at == n - 1 and block > 0 and block <= c.plan.r.blocks and c.p.s.loops[block - 1].head then
+                    fail syntax.no_room when count >= lenof c.branch_barriers
+                    c.branch_barriers[count] = first
+                    inc count
+                    leaves = false
+                end if
+            end if
+        end if
+        pos = stop + 1
+    end while
+
+    --  Branch shortening has finished. Its offsets can now hold the
+    --  insertion points, in increasing order for a single backward copy.
+    padding: []u8 = "\t.balign 4\n"
+    mut extra: usize = count * lenof padding
+    fail syntax.no_room when extra > lenof o.bytes - last
+    o.used[0] = last + extra
+    pos = last
+    while count > 0 do
+        dec count
+        while pos > c.branch_barriers[count] do
+            dec pos
+            o.bytes[pos + extra] = o.bytes[pos]
+        end while
+        mut j: usize = lenof padding
+        while j > 0 do
+            dec j
+            dec extra
+            o.bytes[pos + extra] = padding[j]
+        end while
+    end while
+end align_heads
