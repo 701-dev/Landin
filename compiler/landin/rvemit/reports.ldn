@@ -38,7 +38,8 @@ failure: (c: context, reason: usize) -> (name: []u8 from c) ! syntax.no_room =
     n: usize = c.reports.counts[0]
     fail syntax.no_room when n >= lenof c.reports.edges
     name = try fresh(c)
-    c.reports.edges[n] = (id: c.p.s.sequence[c.tick[0] - 1], label: c.serial[0], reason: reason)
+    site: edge = (id: c.p.s.sequence[c.tick[0] - 1], label: c.serial[0], reason: reason)
+    c.reports.edges[n] = site
     inc c.reports.counts[0]
 end failure
 

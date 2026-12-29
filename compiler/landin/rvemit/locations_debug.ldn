@@ -32,7 +32,8 @@ public remember: (p: riscv.context, d: debug.context, item: usize, homes: usize)
             end if
         end if
         d.homes[r.slot_base + i] = cell
-        d.gaps[r.slot_base + i] = (first: place.gap_from, last: place.gap_through)
+        gap: debug.gap = (first: place.gap_from, last: place.gap_through)
+        d.gaps[r.slot_base + i] = gap
         inc i
     end while
 end remember
