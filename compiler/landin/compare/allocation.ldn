@@ -1,0 +1,142 @@
+import compiler/landin/abi
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/optimization
+import compiler/landin/placement
+import compiler/landin/syntax
+import compiler/landin/x86
+
+show_location: (tag: usize, loc: x86.location) -> none =
+    number(tag)
+    number(loc.kind)
+    number(loc.size)
+    number(loc.reg)
+    number(loc.home)
+    number(loc.first)
+    number(loc.last)
+    local_flag(loc.address_required)
+    local_flag(loc.forwarded)
+    local_flag(loc.zero_extended)
+    number(loc.offset)
+    _ = putchar(10)
+end show_location
+
+show_plan: (c: x86.context, item: usize, frame: x86.frame, report: bool) -> none ! syntax.no_room =
+    number(45)
+    number(item)
+    number(c.r.slots)
+    number(c.r.values)
+    number(frame.spill_count)
+    number(frame.spill_total)
+    number(frame.save_count)
+    number(frame.save_total)
+    number(frame.size)
+    mut i: usize = 1
+    mut save: usize = 0
+    while i <= 5 do
+        if c.regs[i].used then
+            number(c.frame_work.saves[save])
+            inc save
+        else
+            number(0)
+        end if
+        inc i
+    end while
+    i = 12
+    while i <= 26 do
+        local_flag(c.regs[i].used)
+        inc i
+    end while
+    _ = putchar(10)
+    i = 0
+    while i < c.r.slots do
+        show_location(46, c.slots[i])
+        if report then
+            number(48)
+            number(c.s.live.spans[i].first)
+            number(c.s.live.spans[i].last)
+            number(c.slots[i].rule)
+            _ = putchar(10)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < c.r.slots do
+        inc i
+        mut field: usize = 0
+        count: usize = x86.field_samples(c, i)
+        while field < count do
+            inc field
+            number(50)
+            number(i)
+            number(field)
+            number(try x86.field_offset(c, i, field))
+            _ = putchar(10)
+        end while
+    end while
+    i = 0
+    while i < c.r.values do
+        show_location(47, c.values[i])
+        if report then
+            number(49)
+            number(c.s.values[i].start)
+            number(c.s.values[i].last)
+            number(c.values[i].rule)
+            _ = putchar(10)
+        end if
+        inc i
+    end while
+end show_plan
+
+show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, nodes: []mut optimization.node, objective: usize, debug: bool, report: bool) -> none ! syntax.no_room | bad_input =
+    mut spans: [16384]optimization.interval = zeroed
+    mut mentions: [131072]optimization.mention = zeroed
+    mut loops: [32768]placement.loop_entry = zeroed
+    mut slots: [16384]placement.slot_use = zeroed
+    mut values: [73728]placement.value_use = zeroed
+    mut sequence: [73728]usize = zeroed
+    mut calls: [73729]usize = zeroed
+    mut cells: [16384]x86.location = zeroed
+    mut defs: [73728]x86.location = zeroed
+    mut regs: [27]x86.register_state = zeroed
+    mut arguments: [260]abi.location = zeroed
+    mut uses: [73728]usize = zeroed
+    mut spills: [73728]x86.spill_extent = zeroed
+    mut saves: [5]usize = zeroed
+    mut starts: [16384]usize = zeroed
+    mut fields: [131072]usize = zeroed
+    work: x86.frame_workspace = (spills: spills[0..<73728], saves: saves[0..<5], slot_fields: starts[0..<16384], field_offsets: fields[0..<131072])
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        if r.blocks <> 0 then
+            live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: mentions[0..<131072])
+            s: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values + 1])
+            info: placement.usage = try placement.measure(w, t, r, s, objective == 2, objective == 1, true, true)
+            c: x86.context = (w: w, t: t, r: r, s: s, info: info, speed: objective == 2, debug: debug, reference: objective == 0, slots: cells[0..<r.slots], values: defs[0..<r.values], regs: regs[0..<27], arguments: arguments[0..<260], immediate_uses: uses[0..<r.values], frame_work: work)
+            count := x86.make(c) else (reason)
+                fail syntax.no_room when reason == syntax.no_room
+                fail bad_input
+            end
+            frame: x86.frame = try x86.layout(c, count, 2147483647)
+            if frame.size > 0 then
+                try short_frame(c, count, frame.size - 1)
+            end if
+            exact: x86.frame = try x86.layout(c, count, frame.size)
+            if report then
+                show_symbol(w, units, r, i)
+            end if
+            try show_plan(c, i + 1, exact, report)
+        end if
+        inc i
+    end while
+end show_allocation
+
+short_frame: (c: x86.context, count: usize, limit: usize) -> none ! bad_input =
+    unexpected := x86.layout(c, count, limit) else begin
+        return
+    end
+    _ = unexpected
+    fail bad_input
+end short_frame

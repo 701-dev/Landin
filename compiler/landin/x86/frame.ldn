@@ -1,0 +1,324 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+public spill_extent: type = struct
+    size: usize
+    offset: usize
+end spill_extent
+
+--  Spill homes and saved-register homes are in ascending Ada order.
+--  Slot fields hold one-based starts into the record-relative offsets.
+public frame_workspace: type = struct
+    spills: []mut spill_extent
+    saves: []mut usize
+    slot_fields: []mut usize
+    field_offsets: []mut usize
+end frame_workspace
+
+public frame: type = struct
+    size: usize
+    spill_count: usize
+    spill_total: usize
+    save_count: usize
+    save_total: usize
+    fields: usize
+end frame
+
+--  Hosted x86-64 uses these stack and scalar alignment facts under
+--  both calling conventions. Home offsets are distances below the frame pointer.
+frame_alignment: usize = 16
+frame_word: usize = 8
+frame_object_limit: u64 = 18446744073709551615
+
+public size: (kind: usize) -> (bytes: usize) =
+    bytes = 0
+    if kind == 6 or kind == 11 or kind == 20 then
+        bytes = 1
+    elsif kind == 7 or kind == 12 then
+        bytes = 2
+    elsif kind == 8 or kind == 13 or kind == 18 or kind == checking.atoms then
+        bytes = 4
+    elsif kind == 9 or kind == 14 or kind == 16 or kind == 17 or kind == 19 or kind == checking.pointer or kind == checking.callable then
+        bytes = frame_word
+    elsif kind == 10 or kind == 15 then
+        bytes = 16
+    end if
+end size
+
+frame_extent: type = struct
+    bytes: u64
+    alignment: usize
+end frame_extent
+
+frame_scalar: (bytes: usize) -> (extent: frame_extent) =
+    extent = zeroed
+    extent.bytes = u64(bytes)
+    extent.alignment = bytes
+    if extent.alignment > frame_alignment then
+        extent.alignment = frame_alignment
+    end if
+end frame_scalar
+
+frame_add: (left: u64, right: u64, limit: u64) -> (total: u64) ! syntax.no_room =
+    fail syntax.no_room when left > limit or right > limit - left
+    total = left + right
+end frame_add
+
+frame_align: (below: u64, alignment: usize, limit: u64) -> (offset: u64) ! syntax.no_room =
+    fail syntax.no_room when alignment == 0 or alignment > frame_alignment or frame_alignment % alignment <> 0
+    step: u64 = u64(alignment)
+    padding: u64 = (step - below % step) % step
+    offset = try frame_add(below, padding, limit)
+end frame_align
+
+frame_place: (below: usize, extent: frame_extent, maximum: usize) -> (offset: usize) ! syntax.no_room =
+    limit: u64 = u64(maximum)
+    end_byte: u64 = try frame_add(u64(below), extent.bytes, limit)
+    aligned: u64 = try frame_align(end_byte, extent.alignment, limit)
+    offset = usize(aligned)
+end frame_place
+
+frame_record: (c: context, id: usize) -> (shape: checking.row) =
+    shape = c.w.rows[id]
+    if id <= lenof c.w.store.items and c.w.store.items[id - 1].kind == syntax.k_return_list then
+        shape.element = id
+    end if
+end frame_record
+
+--  The checker has already measured declared records and variants.
+--  Lowering can also introduce result bundles and array descriptors
+--  with shape information only. Measure those from their fields or elements.
+frame_shape: (c: context, id: usize) -> (extent: frame_extent) ! syntax.no_room =
+    extent = zeroed
+    fail syntax.no_room when id == 0 or id >= lenof c.w.rows
+    shape: checking.row = c.w.rows[id]
+    if shape.kind == checking.fixed_array then
+        element: frame_extent = try frame_shape(c, shape.element)
+        extent.alignment = element.alignment
+        if shape.length == 0 then
+            extent.alignment = 1
+        end if
+        fail syntax.no_room when element.bytes <> 0 and shape.length > frame_object_limit / element.bytes
+        extent.bytes = shape.length * element.bytes
+    elsif shape.kind == checking.slice or shape.kind == checking.erased_type or shape.kind == 10 or shape.kind == 15 then
+        extent = (bytes: u64(frame_word) * 2, alignment: frame_word)
+    elsif shape.kind == checking.nominal or shape.kind == checking.variant_kind then
+        if shape.alignment <> 0 then
+            extent = (bytes: shape.size, alignment: usize(shape.alignment))
+        else
+            extent = try frame_fields(c, id, 0)
+        end if
+    else
+        extent = frame_scalar(size(shape.kind))
+        fail syntax.no_room when extent.alignment == 0
+    end if
+end frame_shape
+
+--  first is a one-based index in the caller's field-offset buffer.
+--  Zero requests the extent alone for a nested record.
+frame_fields: (c: context, id: usize, first: usize) -> (extent: frame_extent) ! syntax.no_room =
+    shape: checking.row = frame_record(c, id)
+    fail syntax.no_room when shape.element == 0 or shape.element > lenof c.w.store.items
+    count: usize = checking.target_result_count(c.w, shape)
+    extent = (bytes: 0, alignment: 1)
+    mut i: usize = 1
+    if shape.alignment <> 0 then
+        extent = (bytes: shape.size, alignment: usize(shape.alignment))
+        if first <> 0 then
+            while i <= count do
+                mut offset: u64 = 0
+                if shape.policy <> 2 then
+                    offset = checking.field_offset(c.w, shape, i)
+                end if
+                c.frame_work.field_offsets[first + i - 2] = usize(offset)
+                inc i
+            end while
+        end if
+        return
+    end if
+    while i <= count do
+        field: usize = checking.target_result_part(c.w, shape, i)
+        part: usize = checking.field_type(c.w, id, field)
+        held: frame_extent = try frame_shape(c, part)
+        mut alignment: usize = held.alignment
+        if shape.policy == 3 then
+            alignment = 1
+        elsif shape.policy == 1 and i == count and c.w.rows[part].kind == checking.fixed_array and c.w.rows[part].length == 0 then
+            element: frame_extent = try frame_shape(c, c.w.rows[part].element)
+            alignment = element.alignment
+        end if
+        at: u64 = try frame_align(extent.bytes, alignment, frame_object_limit)
+        if first <> 0 then
+            c.frame_work.field_offsets[first + i - 2] = usize(at)
+        end if
+        extent.bytes = try frame_add(at, held.bytes, frame_object_limit)
+        if alignment > extent.alignment then
+            extent.alignment = alignment
+        end if
+        inc i
+    end while
+    extent.bytes = try frame_align(extent.bytes, extent.alignment, frame_object_limit)
+end frame_fields
+
+frame_slot_extent: (c: context, s: lowering.slot, first: usize) -> (extent: frame_extent) ! syntax.no_room =
+    if s.kind == checking.nominal and s.address == 0 then
+        extent = try frame_fields(c, s.shape, first)
+    elsif s.kind == checking.fixed_array and s.address == 0 then
+        extent = try frame_shape(c, s.shape)
+    else
+        extent = frame_scalar(size(s.kind))
+    end if
+end frame_slot_extent
+
+--  Two elements fix the stride even for a very large array.
+public field_samples: (c: context, id: usize) -> (count: usize) =
+    count = 0
+    return when c.slots[id - 1].kind <> 1
+    s: lowering.slot = slot(c, id)
+    if s.kind == checking.fixed_array then
+        shape: checking.row = c.w.rows[s.shape]
+        count = 2
+        if shape.kind == checking.fixed_array and shape.length < 2 then
+            count = usize(shape.length)
+        end if
+    elsif s.kind == checking.nominal then
+        count = checking.target_result_count(c.w, frame_record(c, s.shape))
+    end if
+end field_samples
+
+--  Match Slot_Layout's cached record offsets and its computed array stride.
+--  Field positions start at one and use the workspace filled by layout.
+public field_offset: (c: context, id: usize, field: usize) -> (offset: usize) ! syntax.no_room =
+    fail syntax.no_room when id == 0 or id > c.r.slots or field == 0
+    fail syntax.no_room when c.slots[id - 1].kind <> 1
+    s: lowering.slot = slot(c, id)
+    below: usize = c.slots[id - 1].offset
+    mut above: usize = 0
+    if s.kind == checking.fixed_array then
+        shape: checking.row = c.w.rows[s.shape]
+        if shape.kind == checking.fixed_array then
+            fail syntax.no_room when u64(field) > shape.length
+            element: frame_extent = try frame_shape(c, shape.element)
+            fail syntax.no_room when element.bytes <> 0 and u64(field - 1) > u64(below) / element.bytes
+            above = usize(u64(field - 1) * element.bytes)
+        else
+            fail syntax.no_room when field > 2 or field - 1 > below / frame_word
+            above = (field - 1) * frame_word
+        end if
+    else
+        first: usize = c.frame_work.slot_fields[id - 1]
+        fail syntax.no_room when first == 0
+        shape: checking.row = frame_record(c, s.shape)
+        fail syntax.no_room when field > checking.target_result_count(c.w, shape)
+        above = c.frame_work.field_offsets[first + field - 2]
+    end if
+    fail syntax.no_room when above > below
+    offset = below - above
+end field_offset
+
+public layout: (c: context, spills: usize, maximum: usize) -> (result: frame) ! syntax.no_room =
+    work: frame_workspace = c.frame_work
+    fail syntax.no_room when spills > lenof work.spills or c.r.slots > lenof work.slot_fields
+    fail syntax.no_room when c.r.slots > lenof c.slots or c.r.values > lenof c.values or lenof c.regs <= 5
+    result = zeroed
+    result.spill_count = spills
+
+    --  Make has already assigned every scalar a home in the reference plan.
+    --  Reference_Frame widens vector homes only when the plan has no saves.
+    mut reg: usize = 1
+    while reg <= 5 do
+        if c.regs[reg].used then
+            inc result.save_count
+        end if
+        inc reg
+    end while
+    fail syntax.no_room when result.save_count > lenof work.saves
+    reference_frame: bool = c.reference and result.save_count == 0
+
+    mut below: usize = 0
+    mut id: usize = 1
+    while id <= c.r.slots do
+        mut offset: usize = 0
+        work.slot_fields[id - 1] = 0
+        if c.slots[id - 1].kind == 1 then
+            s: lowering.slot = slot(c, id)
+            mut first: usize = 0
+            if s.kind == checking.nominal and s.address == 0 then
+                fail syntax.no_room when s.shape == 0 or s.shape >= lenof c.w.rows
+                shape: checking.row = frame_record(c, s.shape)
+                fail syntax.no_room when shape.element == 0 or shape.element > lenof c.w.store.items
+                count: usize = checking.target_result_count(c.w, shape)
+                fail syntax.no_room when count > lenof work.field_offsets - result.fields
+                first = result.fields + 1
+                work.slot_fields[id - 1] = first
+                result.fields = result.fields + count
+            end if
+            extent: frame_extent = try frame_slot_extent(c, s, first)
+            below = try frame_place(below, extent, maximum)
+            offset = below
+        end if
+        c.slots[id - 1].offset = offset
+        inc id
+    end while
+
+    mut i: usize = 0
+    while i < spills do
+        blank: spill_extent = zeroed
+        work.spills[i] = blank
+        inc i
+    end while
+    id = 1
+    while id <= c.r.values do
+        place: location = c.values[id - 1]
+        if place.kind == 1 then
+            fail syntax.no_room when place.home == 0 or place.home > spills
+            v: lowering.instruction = inst(c, id)
+            mut bytes: usize = place.size
+            if reference_frame and v.kind == checking.fixed_array then
+                bytes = 32
+            end if
+            work.spills[place.home - 1].size = bytes
+        end if
+        inc id
+    end while
+    i = 0
+    while i < spills do
+        bytes: usize = work.spills[i].size
+        mut extent: frame_extent = frame_scalar(bytes)
+        if bytes == 0 then
+            extent.alignment = 1
+        end if
+        below = try frame_place(below, extent, maximum)
+        work.spills[i].offset = below
+        result.spill_total = result.spill_total + bytes
+        inc i
+    end while
+    i = 0
+    while i < result.save_count do
+        below = try frame_place(below, frame_scalar(frame_word), maximum)
+        work.saves[i] = below
+        result.save_total = result.save_total + frame_word
+        inc i
+    end while
+
+    id = 1
+    while id <= c.r.values do
+        home: usize = c.values[id - 1].home
+        mut offset: usize = 0
+        if home <> 0 then
+            fail syntax.no_room when home > spills
+            v: lowering.instruction = inst(c, id)
+            mut held: usize = size(v.kind)
+            if v.kind == checking.fixed_array then
+                held = 16
+            end if
+            fail syntax.no_room when held == 0 or held > work.spills[home - 1].size
+            offset = work.spills[home - 1].offset
+        end if
+        c.values[id - 1].offset = offset
+        inc id
+    end while
+    total: u64 = try frame_align(u64(below), frame_alignment, u64(maximum))
+    result.size = usize(total)
+end layout

@@ -1,0 +1,112 @@
+import compiler/landin/abi
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/placement
+import compiler/landin/syntax
+
+extend_slots: (c: context) -> none =
+    mut i: usize = 0
+    while i < c.r.slots do
+        loc: location = c.slots[i]
+        c.slots[i].zero_extended = not c.info.has_assembly and loc.kind == 2 and ((loc.size <= 2 and c.s.slots[i].parameter == 0) or parameter_extended(c, i + 1))
+        inc i
+    end while
+    i = 0
+    while i < c.r.values do
+        inc i
+        v: lowering.instruction = inst(c, i)
+        if v.op == lowering.store then
+            target: usize = usize(v.payload) - 1
+            id: usize = operand(c, i, 1)
+            op: usize = c.t.values[c.r.value_base + id - 1].op
+            held: location = c.values[id - 1]
+            if not ((op == 14 or op == 20 or op == 0) and not packed_part(c, id)) and not (held.kind == 2 and held.reg <> c.slots[target].reg) then
+                c.slots[target].zero_extended = false
+            end if
+        end if
+    end while
+end extend_slots
+
+--  The caller supplies a fresh placement.measure with all three
+--  policies enabled. The x86 scan consumes the scratch, including the
+--  eligibility and next-access columns. Remeasure before another plan.
+public make: (c: context) -> (spills: usize) ! syntax.no_room | abi.invalid | abi.stack_limit =
+    fail syntax.no_room when lenof c.regs < 27 or lenof c.slots < c.r.slots or lenof c.values < c.r.values or lenof c.immediate_uses < c.r.values
+    mut i: usize = 0
+    blank: register_state = zeroed
+    while i < 27 do
+        c.regs[i] = blank
+        inc i
+    end while
+    declared(c)
+    i = 0
+    while i < c.r.slots do
+        inc i
+        cell: lowering.slot = slot(c, i)
+        mut loc: location = zeroed
+        loc.kind = 1
+        loc.size = 8
+        loc.home = i
+        loc.rule = rule_unoptimized_home
+        if cell.kind >= 6 and cell.kind <= 20 then
+            loc.size = size(cell.kind)
+        elsif not c.reference and cell.vector <> 0 and cell.address == 0 then
+            loc.size = slot_vector_size(c, i)
+        end if
+        c.slots[i - 1] = loc
+        arg: usize = c.s.slots[i - 1].parameter
+        if arg == 1 then
+            c.regs[7].arriving = i
+        elsif arg == 2 then
+            c.regs[6].arriving = i
+        elsif arg == 5 or arg == 6 then
+            c.regs[arg + 3].arriving = i
+        end if
+        if not c.reference and c.info.has_assembly and c.s.live.spans[i - 1].first <= c.s.live.spans[i - 1].last then
+            c.s.live.spans[i - 1].first = 0
+            c.s.live.spans[i - 1].last = c.r.values
+        end if
+        --  Shared measurement counts entry and return as uses. The
+        --  x86 ranking counts only actual references in the body.
+        if not c.info.has_assembly then
+            if arg <> 0 then
+                c.s.slots[i - 1].uses = c.s.slots[i - 1].uses - 1
+            end if
+            if not c.info.c_entry and c.r.result == i then
+                c.s.slots[i - 1].uses = c.s.slots[i - 1].uses - 1
+            end if
+        end if
+    end while
+    i = 0
+    mut traffic: usize = c.info.traffic
+    spills = 0
+    while i < c.r.values do
+        inc i
+        v: lowering.instruction = inst(c, i)
+        mut loc: location = zeroed
+        loc.size = 8
+        if (v.kind >= 6 and v.kind <= 20) or v.kind == checking.fixed_array then
+            loc.kind = 1
+            loc.size = size(v.kind)
+            if v.kind == checking.fixed_array then
+                loc.size = vector_size(c, i)
+                inc traffic
+            end if
+            if c.reference then
+                inc spills
+                loc.home = spills
+                loc.rule = rule_unoptimized_home
+            end if
+            loc.float_eligible = float_result(v)
+        end if
+        c.values[i - 1] = loc
+    end while
+    return when c.reference
+    --  Slot zero in the register table is the small-routine policy.
+    --  Count vector definitions as well as scalar traffic on x86.
+    c.regs[0].used = traffic >= 12
+    try analyze(c)
+    place_intervals(c)
+    spills = scan(c)
+    extend_slots(c)
+end make

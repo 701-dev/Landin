@@ -7,8 +7,10 @@ through block layout or compare individual passes against Ada.
 The [hosted C ABI planners](#hosted-c-abi-plans) compare argument and
 result locations before instruction selection. The
 [placement analysis](#hosted-placement-analysis) measures when slots and
-values are live in the resulting block order. The production optimizer
-and all emitters are still in Ada.
+values are live in the resulting block order. The
+[x86-64 allocator](#hosted-x86-64-allocation-and-frames) assigns registers
+and frame homes and explains each choice. The production optimizer and
+all emitters are still in Ada.
 
 ## Comparison boundaries
 
@@ -1131,3 +1133,95 @@ under their respective options. Four of the 120 loop heads followed
 a block at least as deeply nested. The SHA-256 of the Ada responses
 in order was
 `02b8a6757409ff201dcf65edbb610abf32bd28b31c0df14fd39c8cc171863a73`.
+
+## Hosted x86-64 allocation and frames
+
+The [allocator](../../compiler/landin/x86/make.ldn) works on verified
+IR in block layout order. It starts with the shared placement tables.
+The x86-64 rules count references in the body, discounting the entry
+and return uses added by the shared analysis. For a C call, the
+[ABI plan](../../compiler/landin/abi/plans.ldn) identifies the arguments
+whose addresses the caller needs. An ordinary scalar argument can stay
+in a register.
+
+The first pass [reserves registers](../../compiler/landin/x86/intervals.ldn)
+for slots by decreasing weight, breaking ties by slot number. A parameter
+tries its incoming register first. The [scan](../../compiler/landin/x86/scan.ldn)
+can use the gaps between reservations. For example, it can compute a
+value directly in the register of the slot whose first store consumes it.
+It can also open a shorter interval at a store or reuse a spill home
+after the last read of a value of the same width.
+
+The [frame planner](../../compiler/landin/x86/frame.ldn) lays out
+addressable slots, spill homes and saved registers in that order.
+Offsets count bytes down from the frame pointer. The reader retries
+every nonempty frame one byte short, checks the refusal and repeats
+the layout at the exact limit.
+
+Run from the root as for the [placement comparison](#hosted-placement-analysis).
+Use a fresh output directory.
+
+```sh
+out=$(mktemp -d)
+./scripts/dev-build.sh
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
+python3 compiler/landin/compare.py --allocation-only "$refine" "$out/ada/reference" "$out/plans"
+```
+
+To inspect a single source file, pass the compiled reader to
+[allocation.py](../../compiler/landin/allocation.py). The default is
+Linux at x86-64-v3 and speed. The optional report goes to standard
+error. Standard output holds the verified IR and the numeric plan.
+
+```sh
+cat > "$out/call.ldn" <<'LANDIN'
+extern(c) other: (x: f64) -> (r: f64)
+public f: (x: f64, y: f64) -> (r: f64) =
+    r = (x + y) + other(y)
+end f
+LANDIN
+python3 compiler/landin/allocation.py "$out/plans/x86_64" "$out/call.ldn" --notes > "$out/plan"
+```
+
+The report lists slots and values by identity within each symbol.
+Live intervals are inclusive positions in layout order. Zero means
+entry. A value with no separate location can still have uses, as an
+immediate or a forwarded memory operand does. In this example the
+first sum lives from position three through six, across the call at
+five. Its report reads
+
+```text
+/f#2 value=3 location=home#1(-24(%rbp)) live=3..6 rule=live-across-call
+```
+
+With unsigned 32-bit wrapping additions instead, the sum lives in
+`%rbx`, which the callee preserves. A different case gives twenty
+parameters overlapping intervals. Ten can take general registers or
+thirteen can take vector registers. The remaining parameters stay in
+the frame. The report distinguishes a slot pinned by a traversal
+alias from one that lost a register to a competing interval.
+
+The [comparison](../../compiler/landin/allocation_cases.py) requests
+Linux, FreeBSD and Windows plans. Each system runs the copy loop at
+x86-64-v1 through v4 and v3-crypto at none, size, speed and speed with
+locals retained. The C boundary runs on all three systems too. These
+are target plans produced on Linux. Ada still emits every program.
+
+Tags 65363 through 65304 select system, level and profile. Subtract
+60 to request the report. Row 45 contains the frame totals, offsets
+of saved registers and the set of vector registers used. Rows 46
+and 47 give the slots and values. Row 50 gives every record field
+offset and the first two elements of each array where present, enough
+to check the stride. Only the report adds symbols in row 31 and
+intervals and deciding rules in rows 48 and 49. Removing those rows
+must leave the entire Ada response byte for byte.
+
+Both Python translations and both compiled readers (native Linux
+x86-64 and Linux arm64 under QEMU) agreed with Ada on 188 requests
+covering 276 routines, 2,520 slots and 8,963 values. The plans included
+250 saved registers, 99 spill homes in optimized routines and 444 field
+and array offsets. The four reports agreed and their plans remained
+byte-identical to the ordinary requests. The SHA-256 of the concatenated
+Ada responses in request order was
+`6fa327efee58816f967785362c0b2599bc90703cdfa9a41b1778ce97edc8592f`.

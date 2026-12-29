@@ -1,0 +1,185 @@
+import compiler/landin/abi
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/placement
+import compiler/landin/syntax
+
+float_result: (v: lowering.instruction) -> (yes: bool) =
+    op: usize = v.op
+    if v.kind == checking.fixed_array then
+        yes = op == 3 or op == 69 or op == 70 or op == 72 or op == 14
+    else
+        yes = is_sse(v.kind) and (op == 0 or op == 3 or op == 20 or op == 18 or op == 14 or op == 16 or op == 42 or op == 43 or op == 38 or op == 39 or op == 36 or op == 71 or op == 74 or op == 10 or op == 33 or op == 37 or op == 9 or op == 66 or op == 67)
+    end if
+end float_result
+
+float_use: (op: usize, n: usize) -> (yes: bool) =
+    yes = op == 4 or op == 78 or op == 42 or op == 43 or op == 38 or op == 39 or op == 36 or op == 37 or op == 74 or op == 10 or op == 33 or (op >= 53 and op <= 58) or (op >= 69 and op <= 73) or stores_operand(op, n)
+end float_use
+
+pin: (c: context, id: usize) -> none =
+    if c.values[id - 1].kind <> 0 then
+        c.values[id - 1].address_required = true
+    end if
+end pin
+
+--  C marshalling needs the address of the callee and of aggregates.
+--  Ordinary scalar arguments can still arrive from registers.
+pin_call: (c: context, id: usize) -> none ! syntax.no_room | abi.invalid | abi.stack_limit =
+    p: abi.plan = try abi.make(c.w, c.t, c.r, id, c.arguments, 18446744073709551615)
+    return when not p.present
+    pin(c, id)
+    v: lowering.instruction = inst(c, id)
+    offset: usize = v.count - p.count
+    mut n: usize = 0
+    while n < v.count do
+        inc n
+        if n <= offset or c.arguments[n - offset].aggregate then
+            pin(c, operand(c, id, n))
+        end if
+    end while
+end pin_call
+
+--  Prefix counts in layout order. Assembly disallows all caller saves
+--  but does not count as a call in the scan.
+prefixes: (c: context) -> none =
+    mut args: usize = 0
+    mut wide: usize = 0
+    mut ten: usize = 0
+    mut eleven: usize = 0
+    mut p: usize = 0
+    while p < c.r.values do
+        inc p
+        id: usize = at_pos(c, p)
+        v: lowering.instruction = inst(c, id)
+        if c.info.has_assembly then
+            c.s.calls[p] = c.s.calls[p - 1]
+            if v.op == lowering.call or v.op == 67 or is_switch(c, id) then
+                c.s.calls[p] = c.s.calls[p] + 1
+            end if
+        end if
+        if touches(c, id, 6) then
+            inc args
+        end if
+        if touches(c, id, 8) then
+            inc wide
+        end if
+        if touches(c, id, 10) then
+            inc ten
+        end if
+        if touches(c, id, 11) then
+            inc eleven
+        end if
+        c.values[id - 1].args = args
+        c.values[id - 1].wide = wide
+        c.values[id - 1].ten = ten
+        c.values[id - 1].eleven = eleven
+        if c.speed then
+            c.values[id - 1].use_depth = c.s.live.nodes[c.s.values[id - 1].block - 1].depth
+        end if
+    end while
+end prefixes
+
+--  Written-after also applies to stores on this target. The two
+--  backwards cursors are block-local even when layout reorders blocks.
+next_access: (c: context) -> none =
+    mut p: usize = c.r.values
+    while p <> 0 do
+        id: usize = at_pos(c, p)
+        v: lowering.instruction = inst(c, id)
+        if v.op == lowering.store or v.op == lowering.load then
+            i: usize = usize(v.payload) - 1
+            write: usize = c.slots[i].next
+            read: usize = c.slots[i].read_until
+            block: usize = c.s.values[id - 1].block
+            c.s.values[id - 1].written_after = placement.infinity
+            if write <> 0 and c.s.values[write - 1].block == block then
+                c.s.values[id - 1].written_after = start(c, write)
+            end if
+            if v.op == lowering.store then
+                c.slots[i].next = id
+                c.slots[i].stores = c.slots[i].stores + 1
+            else
+                c.values[id - 1].loaded_after = placement.infinity
+                if read <> 0 and c.s.values[read - 1].block == block then
+                    c.values[id - 1].loaded_after = start(c, read)
+                end if
+                c.slots[i].read_until = id
+            end if
+        end if
+        dec p
+    end while
+    while p < c.r.slots do
+        c.slots[p].read_until = 0
+        c.slots[p].next = 0
+        inc p
+    end while
+end next_access
+
+reference_depth: (c: context, id: usize, depth: usize) -> none =
+    if depth > c.slots[id - 1].ref_depth then
+        c.slots[id - 1].ref_depth = depth
+    end if
+end reference_depth
+
+analyze: (c: context) -> none ! syntax.no_room | abi.invalid | abi.stack_limit =
+    prefixes(c)
+    next_access(c)
+    omit_immediates(c)
+    mut i: usize = 0
+    while i < c.r.bindings do
+        a: lowering.source_binding = c.t.bindings[c.r.alias_base + i]
+        if a.mode == 2 and a.initialized <> 0 then
+            c.slots[a.root - 1].rule = rule_pinned_alias
+        elsif a.mode == 1 then
+            cell: lowering.slot = slot(c, a.root)
+            if a.base <> 0 or a.path <> 0 or cell.kind == checking.nominal or cell.kind == checking.fixed_array then
+                c.slots[a.root - 1].rule = rule_pinned_alias
+            end if
+        end if
+        inc i
+    end while
+    mut id: usize = 0
+    while id < c.r.values do
+        inc id
+        v: lowering.instruction = inst(c, id)
+        op: usize = v.op
+        depth: usize = c.s.live.nodes[c.s.values[id - 1].block - 1].depth
+        mut n: usize = 0
+        while n < v.count do
+            inc n
+            arg: usize = operand(c, id, n)
+            if not float_use(op, n) then
+                c.values[arg - 1].float_eligible = false
+            end if
+            if c.speed then
+                c.values[arg - 1].use_depth = later(c.values[arg - 1].use_depth, depth)
+            end if
+            if op == 78 and c.info.c_entry then
+                pin(c, arg)
+            end if
+        end while
+        if op == 66 or op == 67 then
+            try pin_call(c, id)
+            if v.extra <> 0 then
+                c.slots[v.extra - 1].rule = rule_failure_slot
+            end if
+        elsif op == 3 or op == 4 then
+            reference_depth(c, usize(v.payload), depth)
+        elsif op == 5 or op == 6 or (op >= 18 and op <= 29) then
+            if v.mode == 2 then
+                reference_depth(c, v.root, depth)
+            end if
+            if (op == 22 or op == 23) and v.from_mode == 2 then
+                reference_depth(c, v.from_root, depth)
+            end if
+        end if
+        if last(c, id) == start(c, id) + 1 then
+            next: usize = at_pos(c, last(c, id))
+            if (op >= 53 and op <= 58 and c.t.values[c.r.value_base + next - 1].op == lowering.branch and c.s.values[id - 1].block == c.s.values[next - 1].block) or flags_choice(c, id) then
+                c.values[id - 1].kind = 0
+                c.values[id - 1].rule = rule_flags
+            end if
+        end if
+    end while
+end analyze

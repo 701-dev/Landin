@@ -27,7 +27,9 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     end if
     debug: bool = profile == 5
     mut level: optimization.vector_level = selected_level(w, 3)
-    if header < 65368 then
+    if header < 65364 then
+        level = selected_level(w, (65363 - header) / 4 % 5 + 1)
+    elsif header < 65368 then
         level = selected_level(w, 6)
     end if
     options: optimization.pipeline_options = (objective: objective, mode: mode, keep_locals: debug, level: level)
@@ -178,7 +180,11 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     end if
     try snapshot(w, inl_dest, seen, queue, 27)
     if placing then
-        try show_placement(w, inl_dest, slot_work.nodes, objective == 2)
+        if header < 65364 then
+            try show_allocation(w, inl_dest, units, slot_work.nodes, objective, debug, header < 65304)
+        else
+            try show_placement(w, inl_dest, slot_work.nodes, objective == 2)
+        end if
         done = 1
         return
     end if
@@ -187,37 +193,40 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     done = 1
 end compare_pipeline
 
---  Keep the reference decision records intact. Extra rows (31 to 35,
---  37 and 38) belong to the private build report only.
+--  Both optional reports name routines by the same symbol and job.
+show_symbol: (w: checking.table, units: []modules.unit, r: lowering.item, i: usize) -> none =
+    number(31)
+    number(i + 1)
+    number(r.job)
+    number(r.source)
+    number(r.first)
+    number(r.limit)
+    mut decl: usize = r.declaration
+    if decl == 0 then
+        decl = r.template
+    end if
+    key: usize = w.work[r.job].routine
+    if decl == 0 and key <> 0 then
+        decl = w.meanings[key - 1].declared
+    end if
+    if decl <> 0 then
+        src: usize = w.declarations[decl - 1].source
+        symbol(w, units[w.owners[src - 1].owner - 1].logical)
+        symbol(w, w.declarations[decl - 1].name)
+    else
+        number(0)
+        number(0)
+    end if
+    _ = putchar(10)
+end show_symbol
+
 show_pipeline_notes: (w: checking.table, t: lowering.table, units: []modules.unit, report: optimization.pipeline_report, copies: optimization.copy_work) -> none =
     mut i: usize = 0
     mut block_base: usize = 0
     mut slot_base: usize = 0
     while i < t.used[0] do
         r: lowering.item = t.items[i]
-        number(31)
-        number(i + 1)
-        number(r.job)
-        number(r.source)
-        number(r.first)
-        number(r.limit)
-        mut decl: usize = r.declaration
-        if decl == 0 then
-            decl = r.template
-        end if
-        key: usize = w.work[r.job].routine
-        if decl == 0 and key <> 0 then
-            decl = w.meanings[key - 1].declared
-        end if
-        if decl <> 0 then
-            src: usize = w.declarations[decl - 1].source
-            symbol(w, units[w.owners[src - 1].owner - 1].logical)
-            symbol(w, w.declarations[decl - 1].name)
-        else
-            number(0)
-            number(0)
-        end if
-        _ = putchar(10)
+        show_symbol(w, units, r, i)
         mut stage: usize = 0
         while stage <= 11 do
             n: optimization.pass_size = report.sizes[stage * t.used[0] + i]

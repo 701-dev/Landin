@@ -173,12 +173,16 @@ project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, name
     g: modules.graph = (units: units[0..<257], files: files[0..<257], nodes: nodes[0..<4096], reports: reports[0..<4096], used: progress[0..<1])
     mut target: modules.target = try modules.linux_x86_64(names)
     if header <= 65385 then
-        if header < 65368 or (header >= 65379 and header <= 65382) then
+        mut allocation: usize = header
+        if allocation < 65304 then
+            allocation = allocation + 60
+        end if
+        if (header >= 65364 and header < 65368) or (header >= 65379 and header <= 65382) then
             target = try modules.linux_arm64(names)
         end if
-        if header == 65384 or header == 65381 then
+        if header == 65384 or header == 65381 or (allocation >= 65324 and allocation < 65344) then
             target.system = try scanning.intern(names, "freebsd")
-        elsif header == 65383 then
+        elsif header == 65383 or allocation < 65324 then
             target.system = try scanning.intern(names, "windows")
             target.abi = try scanning.intern(names, "c_win64_llp64")
         elsif header == 65380 then
