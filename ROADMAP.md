@@ -5673,14 +5673,13 @@ Exit evidence: compare retained and inlined calls, reasons, growth
 limits, verified IR, traps and inline origins against Ada across profiles.
 
 Done: The [inlining comparison](roadmap/inputs/backends.md#inlining)
-matched Ada on 757 verified units and 37 refusals. It checks 5,883
-decisions, growth limits, the trapping addition and 5,430 inline sites.
-Anonymous result bundles stay calls. Copies respect `escaping into`
-and preserve atom set identity across generic recovery arms. The checker
-traces shared parameters and results through the resolved calls so
-a nested recovery or an earlier specialization can supply the set
-even if another arm was checked first. Lowering now numbers generic
-calls inside a concrete arm before later calls in the same block.
+matched Ada on 805 verified units and 37 refusals. It checks 5,968
+decisions, growth limits, the trapping addition and 5,491 inline sites.
+Anonymous result bundles stay calls. Copies respect `escaping into`.
+The checker tracks when a recovery binding acquires its type, including
+when a generic call delays error propagation. Lowering uses the same
+order to number specializations. The comparison checks which recovery
+supplies a shared instance's atom set and which caller slots it can read.
 Copied generic slots now use their original instance. Scalar forwarding
 distinguishes sealed failure codes and reloads fresh assembly outputs.
 The comparison reserves space for the expanded cleanup stress case.

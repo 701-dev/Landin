@@ -347,7 +347,7 @@ python3 compiler/landin/compare.py --inlining-only "$refine" "$out/ada/reference
 The [comparison](../../compiler/landin/inlining_cases.py) starts each
 request with fresh lowering and verifies the unit before and after the
 pass. Tags 65,488 through 65,483 pair Linux x86-64 and RV32 for each of
-`none`, `size` and `speed`. Every lowering input runs at speed. Twenty-six
+`none`, `size` and `speed`. Every lowering input runs at speed. Thirty-four
 additional groups run all three ways. RV32 keeps every call. On Linux,
 size and speed both redirect calls through simple forwarding routines.
 Only speed copies bodies.
@@ -385,21 +385,24 @@ A sealed failure status and the ordinary atom bound by a recovery arm
 occupy different slots. Two atom sets can have the same members and
 still need separate storage. The [checker](../../compiler/landin/checking/discovery.ldn)
 keeps each call's deduction until the error sets and call targets
-have settled. It then traces the storage identity of each shared
-atom parameter and result. Starting in declaration order, it visits
-syntax slots and enters each new specialization at its first call.
-A block's final expression occupies its first slot. Only deductions
-that depend on an inferred error binding wait for a later visit.
-This lets a call in a nested recovery use a declared set even when
-the outer recovery binds an inferred set.
+have settled. It then traces the storage identity of shared atom
+parameters and results through the resolved calls.
 
-The comparison checks the caller, site and slot of the argument
-read in place. It varies the order of declared and inferred sets,
-nests recoveries and reaches a competing call through a specialization
-before or after a direct caller. Lowering assigns routine numbers
-to calls inside a concrete recovery before moving to the next call
-in the enclosing block. Otherwise the later call takes the number
-that belongs to the first generic routine in the arm.
+The checker first visits ordinary locals that need their initializers
+to infer a type. When a generic call is ready, it visits the arguments
+needed for deduction and enters the selected body before walking the
+arguments' recovery arms. A block's final expression occupies its first
+syntax slot. Lowering uses the order in which the checker first reached
+these specializations to assign routine numbers.
+
+An unresolved `try` call can keep the caller's inferred error set open.
+The checker follows those edges and revisits the bodies as sets become
+available. An independent call inside a recovery can proceed while
+the error binding waits. A loop whose bound needs that binding has to
+wait as a whole. The comparison checks which caller, site and slot
+supply an argument read in place. It varies the order of recovery arms,
+the number of rounds needed to settle a set and the position of a
+competing call in an argument, a generic body or a local initializer.
 
 A fresh assembly output can be reloaded after a copy. The cleanup
 stress case grows past 65,536 instructions. The driver
@@ -419,16 +422,16 @@ because the address cannot cross a copy. Both translations also exercise
 short workspaces and corrupt site, slot, block and alias origins. Ada
 does not see those mutations.
 
-At `fc971e1cc`, both Python translations, the Linux x86-64 binary
+At `356f548e8`, both Python translations, the Linux x86-64 binary
 and the Linux arm64 binary under QEMU matched Ada byte for byte
-on 794 requests in 345 groups. The reference returned 757 verified
-units and 37 expected refusals. It reported 5,422 decisions to copy
-and 461 to keep a call. Eight existing sites came along with their
-enclosing bodies, giving 5,430 sites in all, 195 of them nested.
-The comparison covers 14,697 copied slots, 7,730 copied blocks and
-4,856 inline aliases. The SHA-256 over Ada responses in request
+on 842 requests in 353 groups. The reference returned 805 verified
+units and 37 expected refusals. It reported 5,483 decisions to copy
+and 485 to keep a call. Eight existing sites came along with their
+enclosing bodies, giving 5,491 sites in all, 206 of them nested.
+The comparison covers 14,905 copied slots, 7,862 copied blocks and
+4,886 inline aliases. The SHA-256 over Ada responses in request
 order was
-`6229eda68555af44307b86ed3414d8c5ffeb8cce56e59556fbc68cc5aa7349cc`.
+`5099841e08e7352ce3f54b03183f44507980635b19ce32fa3a22f615409233fd`.
 
 A separate Linux x86-64 survey compared 750 single-file runtime
 and positive fixtures and 15 probes at each objective. It found
