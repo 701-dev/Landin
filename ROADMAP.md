@@ -6069,7 +6069,7 @@ carry native transport, emission, firmware and execution evidence.
 
 ### R37.330 — RISC-V native transport and frames
 
-Status: planned
+Status: active
 Depends on: R37.33
 
 Port Landin routine entry, calls, results and frame layout at both
