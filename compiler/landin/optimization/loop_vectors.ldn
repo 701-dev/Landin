@@ -5,7 +5,7 @@ import compiler/landin/verifier
 
 --  All candidates are read from the original routine. Each copy is
 --  appended after its original blocks, leaving their identities intact.
-loop_item: (b: loop_body, d: builder, report: vector_report) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
+loop_item: (b: loop_body, d: builder, report: site_report) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
     changed = false
     try vector_copy_item(d)
     r: lowering.item = b.r
@@ -38,7 +38,7 @@ loop_item: (b: loop_body, d: builder, report: vector_report) -> (changed: bool) 
         if b.work.tree[i].position <> 0 then
             plan: loop_plan = loop_analyse(b, i + 1)
             if plan.compare <> 0 then
-                try record_vector(report, d.index + 1, i + 1, 8, plan.reason, plan.lanes, plan.count, lenof b.order, loop_code(b, plan.compare))
+                try record_site(report, d.index + 1, i + 1, 8, plan.reason, plan.lanes, plan.count, lenof b.order, loop_code(b, plan.compare))
             end if
             if plan.lanes <> 0 then
                 try loop_expand(b, d, plan)
@@ -50,11 +50,11 @@ loop_item: (b: loop_body, d: builder, report: vector_report) -> (changed: bool) 
 end loop_item
 
 public loop_vectors: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, level: vector_level, work: loop_work, seen: []mut usize, queue: []mut usize) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
-    empty: vector_report = (rows: [], used: [])
+    empty: site_report = (rows: [], used: [])
     changed = try reported_loops(w, t, dest, objective, level, work, seen, queue, empty)
 end loop_vectors
 
-reported_loops: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, level: vector_level, work: loop_work, seen: []mut usize, queue: []mut usize, report: vector_report) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
+reported_loops: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, level: vector_level, work: loop_work, seen: []mut usize, queue: []mut usize, report: site_report) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
     changed = false
     return when objective <> 2 or w.target.hosted == 0 or level.width == 0
     try begin_slots(t, dest)

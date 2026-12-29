@@ -78,10 +78,27 @@ def notes(data, profile):
                 f"callee={symbols[callee]} within={symbols.get(within, '-')} weight={weight} depth={depth}",
                 allowance if why in (0, 4, 9) else "-")
         elif tag == 35:
-            _, item, head, stage, why, lanes, metric, cap, *site = r
-            add(item, stage, site, "vectorize" if lanes else "scalar",
-                (LOOPS if stage == 8 else STEPS)[why],
-                f"header={head} lanes={lanes} {'blocks' if stage == 8 else 'copies'}={metric}", cap)
+            _, item, head, stage, why, choice, metric, cap, *site = r
+            if stage == 4:
+                add(item, stage, site, "vector" if choice else "scalar",
+                    "vector-slot" if choice else "ordinary-slot",
+                    f"slot={head} address={metric} vector={choice}", "-")
+            elif stage == 6:
+                add(item, stage, site, "select" if choice else "branch",
+                    ("diamond", "shape", "arm-or-update", "recurrence")[why],
+                    f"block={head} join={choice} updates={metric}", cap)
+            elif stage == 7:
+                add(item, stage, site, "keep" if why else "hoist",
+                    ("invariant", "live-budget", "across-call")[why],
+                    f"value={head} held={metric}" if why else
+                    f"value={head} slot={choice} preheader={metric}", cap if why else "-")
+            elif stage == 10:
+                add(item, stage, site, "substitute", "stable-source",
+                    f"slot={head} kind={choice} inline={metric}", "-")
+            else:
+                add(item, stage, site, "vectorize" if choice else "scalar",
+                    (LOOPS if stage == 8 else STEPS)[why],
+                    f"header={head} lanes={choice} {'blocks' if stage == 8 else 'copies'}={metric}", cap)
         elif tag == 30:
             _, item, slot, home = r
             add(item, 10, (slot,), "address" if home else "keep",

@@ -145,19 +145,19 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     work: optimization.pipeline_work = (transport: transport, instances: spec_s, copies: inl_work, simplify_work: proof_work, selection: cond_selection, motion: move_work, loops: vec_loops, steps: step_steps, aggregates: agg_s, local_copies: copies, layout_working: arrange_layout)
     mut sizes: [6144]optimization.pass_size = zeroed
     mut decisions: [32768]optimization.decision = zeroed
-    mut notes: [65536]optimization.vector_note = zeroed
+    mut notes: [262144]optimization.site_note = zeroed
     mut count: [1]usize = zeroed
     mut homes: [16384]optimization.transport_note = zeroed
     mut proof_notes: [181248]optimization.simplification_note = zeroed
     mut proof_args: [131072]usize = zeroed
     mut proof_counts: [2]usize = zeroed
     quiet: optimization.simplification_report = (notes: [], operands: [], used: [])
-    empty: optimization.vector_report = (rows: [], used: [])
-    mut report: optimization.pipeline_report = (sizes: [], instances: [], transport: [], layout_notes: [], vectors: empty, simplification: quiet)
+    empty: optimization.site_report = (rows: [], used: [])
+    mut report: optimization.pipeline_report = (sizes: [], instances: [], transport: [], layout_notes: [], sites: empty, simplification: quiet)
     if enabled then
         proofs: optimization.simplification_report = (notes: proof_notes[0..<181248], operands: proof_args[0..<131072], used: proof_counts[0..<2])
-        recorded: optimization.vector_report = (rows: notes[0..<65536], used: count[0..<1])
-        report = (sizes: sizes[0..<6144], instances: spec_decisions[0..<512], transport: homes[0..<16384], layout_notes: decisions[0..<32768], vectors: recorded, simplification: proofs)
+        recorded: optimization.site_report = (rows: notes[0..<262144], used: count[0..<1])
+        report = (sizes: sizes[0..<6144], instances: spec_decisions[0..<512], transport: homes[0..<16384], layout_notes: decisions[0..<32768], sites: recorded, simplification: proofs)
     end if
     try snapshot(w, t, seen, queue, 26)
     try optimization.optimize(w, t, inl_dest, options, work, report)
@@ -263,14 +263,14 @@ show_pipeline_notes: (w: checking.table, t: lowering.table, units: []modules.uni
         inc i
     end while
     i = 0
-    while i < report.vectors.used[0] do
-        v: optimization.vector_note = report.vectors.rows[i]
+    while i < report.sites.used[0] do
+        v: optimization.site_note = report.sites.rows[i]
         number(35)
         number(v.item)
-        number(v.head)
+        number(v.site)
         number(v.stage)
         number(v.reason)
-        number(v.lanes)
+        number(v.choice)
         number(v.metric)
         number(v.ceiling)
         location(v.source, v.first, v.limit)

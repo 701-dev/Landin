@@ -46,6 +46,7 @@ selection_body: type = struct
 end selection_body
 
 selection_plan: type = struct
+    reason: usize
     yes: usize
     no: usize
     join: usize
@@ -344,6 +345,8 @@ end selection_recurs
 
 selection_consider: (s: selection_body, head: usize, touched: []mut usize) -> (plan: selection_plan) =
     plan = zeroed
+    plan.reason = 1
+    touched[0] = 0
     last: lowering.instruction = selection_end(s, head)
     return when last.op <> lowering.branch or s.work.nodes[head - 1].order == 0
     taken: usize = usize(last.payload)
@@ -353,7 +356,7 @@ selection_consider: (s: selection_body, head: usize, touched: []mut usize) -> (p
     join: usize = selection_meets(s, taken, yes)
     return when join == head or join == yes or join == no or join <> selection_meets(s, last.extra, no)
     part: lowering.block = selection_block(s, head)
-    touched[0] = 0
+    plan.reason = 2
     return when not selection_qualifies(s, yes, head, 1, touched) or not selection_qualifies(s, no, head, 2, touched)
     mut i: usize = 1
     while i <= touched[0] do
@@ -362,8 +365,10 @@ selection_consider: (s: selection_body, head: usize, touched: []mut usize) -> (p
         inc i
     end while
     condition: usize = s.t.operands[last.start]
+    plan.reason = 3
     return when selection_recurs(s, head, condition)
     tail: usize = part.start + part.count - 1
+    plan.reason = 0
     plan.yes = yes
     plan.no = no
     plan.join = join
@@ -550,7 +555,7 @@ selection_candidate: (r: lowering.item) -> (yes: bool) =
     yes = r.datum == 0 and r.foreign == 0 and r.blocks <> 0
 end selection_candidate
 
-selection_needed: (w: checking.table, t: lowering.table, work: selection_work) -> (yes: bool) ! syntax.no_room =
+selection_needed: (w: checking.table, t: lowering.table, work: selection_work, report: site_report) -> (yes: bool) ! syntax.no_room =
     yes = false
     mut touched: [5]usize = zeroed
     mut i: usize = 0
@@ -562,9 +567,15 @@ selection_needed: (w: checking.table, t: lowering.table, work: selection_work) -
             mut head: usize = 1
             while head <= r.blocks do
                 plan: selection_plan = selection_consider(s, head, touched[0..<5])
+                if lenof report.rows <> 0 then
+                    last: lowering.instruction = selection_end(s, head)
+                    if last.op == lowering.branch then
+                        try record_site(report, i + 1, head, 6, plan.reason, plan.join, touched[0], selection_choice_limit, last)
+                    end if
+                end if
                 if plan.join <> 0 then
                     yes = true
-                    return
+                    return when lenof report.rows == 0
                 end if
                 inc head
             end while
@@ -624,9 +635,14 @@ end selection_rebuild
 --  The rebuilt runs, including cursors, need
 --  disjoint backing. Paths, origins and assembly operands are shared with t.
 public if_conversion: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, work: selection_work, seen: []mut usize, queue: []mut usize) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
+    empty: site_report = (rows: [], used: [])
+    changed = try reported_if_conversion(w, t, dest, objective, work, seen, queue, empty)
+end if_conversion
+
+reported_if_conversion: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, work: selection_work, seen: []mut usize, queue: []mut usize, report: site_report) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
     changed = false
     return when objective == 0
-    needed: bool = try selection_needed(w, t, work)
+    needed: bool = try selection_needed(w, t, work, report)
     return when not needed
     try begin_slots(t, dest)
     mut i: usize = 0
@@ -646,4 +662,4 @@ public if_conversion: (w: checking.table, t: lowering.table, dest: lowering.tabl
     sound: bool = try verifier.check(w, dest, seen, queue)
     fail invalid_rewrite when not sound
     changed = true
-end if_conversion
+end reported_if_conversion

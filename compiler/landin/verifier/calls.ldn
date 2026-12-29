@@ -175,12 +175,12 @@ calls_join: (t: lowering.table, r: lowering.item, v: lowering.instruction, id: u
     --  status load and its test, then uses the test in a select.
     stop: usize = part.start + part.count - 1
     mut at: usize = next + 1
-    return when at >= stop
+    return when at >= stop - 1
     mut test: lowering.instruction = t.values[r.value_base + at]
     while test.op <> 59 do
         return when diverges or test.op == 4 or test.op == 66 or test.op == 67
         inc at
-        return when at >= stop
+        return when at >= stop - 1
         test = t.values[r.value_base + at]
     end while
     return when test.count <> 1 or t.operands[test.start] <> next + 1

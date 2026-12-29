@@ -1,7 +1,6 @@
 import compiler/landin/checking
 import compiler/landin/lowering
 import compiler/landin/syntax
-import compiler/landin/verifier
 
 public pipeline_options: type = struct
     objective: usize
@@ -38,7 +37,7 @@ public pipeline_report: type = struct
     transport: []mut transport_note
     layout_notes: []mut decision
     simplification: simplification_report
-    vectors: vector_report
+    sites: site_report
 end pipeline_report
 
 boundary: (w: checking.table, t: lowering.table, work: simplification_work, report: pipeline_report, stage: usize) -> none ! syntax.no_room | invalid_rewrite =
@@ -51,6 +50,24 @@ boundary: (w: checking.table, t: lowering.table, work: simplification_work, repo
         r: lowering.item = t.items[i]
         logged: pass_size = (slots: r.slots, blocks: r.blocks, values: r.values)
         report.sizes[stage * count + i] = logged
+        if stage == 4 or stage == 10 then
+            mut j: usize = 0
+            while j < r.slots do
+                cell: lowering.slot = t.slots[r.slot_base + j]
+                if (stage == 4 and cell.kind == checking.fixed_array) or (stage == 10 and cell.local_kind <> 0) then
+                    mut site: lowering.instruction = zeroed
+                    site.source = cell.source
+                    site.first = cell.first
+                    site.limit = cell.limit
+                    if stage == 4 then
+                        try record_site(report.sites, i + 1, j + 1, stage, 0, cell.vector, cell.address, 0, site)
+                    else
+                        try record_site(report.sites, i + 1, j + 1, stage, 0, cell.local_kind, cell.inlined, 0, site)
+                    end if
+                end if
+                inc j
+            end while
+        end if
         inc i
     end while
 end boundary
@@ -65,8 +82,8 @@ public optimize: (w: checking.table, old: lowering.table, dest: lowering.table, 
     s: simplification_work = work.simplify_work
     seen: []mut usize = s.seen
     queue: []mut usize = s.queue
-    if lenof report.vectors.used <> 0 then
-        report.vectors.used[0] = 0
+    if lenof report.sites.used <> 0 then
+        report.sites.used[0] = 0
     end if
     try boundary(w, old, s, report, 0)
     _ = try distinct_scalars(w, old, dest, objective == 2, work.transport, report.transport)
@@ -86,25 +103,25 @@ public optimize: (w: checking.table, old: lowering.table, dest: lowering.table, 
         spare = previous_unit
     end if
     try boundary(w, current, s, report, 5)
-    if try if_conversion(w, current, spare, objective, work.selection, seen, queue) then
+    if try reported_if_conversion(w, current, spare, objective, work.selection, seen, queue, report.sites) then
         previous_unit: lowering.table = current
         current = spare
         spare = previous_unit
     end if
     try boundary(w, current, s, report, 6)
-    if try hoist(w, current, spare, objective, work.motion, seen, queue) then
+    if try reported_hoist(w, current, spare, objective, work.motion, seen, queue, report.sites) then
         previous_unit: lowering.table = current
         current = spare
         spare = previous_unit
     end if
     try boundary(w, current, s, report, 7)
-    if try reported_loops(w, current, spare, objective, options.level, work.loops, seen, queue, report.vectors) then
+    if try reported_loops(w, current, spare, objective, options.level, work.loops, seen, queue, report.sites) then
         previous_unit: lowering.table = current
         current = spare
         spare = previous_unit
     end if
     try boundary(w, current, s, report, 8)
-    if try reported_steps(w, current, spare, objective, options.level, work.steps, seen, queue, report.vectors) then
+    if try reported_steps(w, current, spare, objective, options.level, work.steps, seen, queue, report.sites) then
         current = spare
     end if
     try boundary(w, current, s, report, 9)

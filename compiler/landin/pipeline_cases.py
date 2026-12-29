@@ -7,6 +7,7 @@ import io
 import aggregate_cases
 import aggregate_execution
 import inlining_cases
+import motion_cases
 import pipeline
 import proof_behavior
 import specialization_cases
@@ -21,7 +22,9 @@ def probes():
         yield name, dict(aggregate_cases.probes())[name]
     for name in ("weight", "budget"):
         yield name, dict(inlining_cases.extra())[name]
-    for name in ("copy", "search-u8", "steps-trap", "steps-f64", "steps-budget"):
+    for name in ("minimum", "cost-7", "float-loop", "float-call"):
+        yield name, dict(motion_cases.probes())[name]
+    for name in ("array-wide-lanes", "copy", "search-u8", "steps-trap", "steps-f64", "steps-budget"):
         yield name, dict(vector_cases.probes())[name]
     for name in ("across-try", "specialization-speed-growth"):
         yield name, dict(specialization_cases.extra())[name]
@@ -51,7 +54,7 @@ def coverage(name, bits, profile, data):
     selected = [r for r in rows if r[0] == 15 and r[4]]
     copied = [r for r in rows if r[0] == 10 and not r[3]]
     refused = [r for r in rows if r[0] == 10 and r[3] == 9]
-    packed = [r for r in rows if r[0] == 35 and r[5]]
+    packed = [r for r in rows if r[0] == 35 and r[3] in (8, 9) and r[5]]
     if len(copied) != sum(r[0] == 11 for r in after) and name == "budget":
         raise ValueError("missing copy origins")
     if name == "budget" and speed and (not refused or not copied):

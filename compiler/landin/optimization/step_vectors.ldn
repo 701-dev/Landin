@@ -256,7 +256,7 @@ step_expand: (b: step_body, d: builder, p: step_plan) -> none ! syntax.no_room =
     d.dest.values[at].payload = u128(entry)
 end step_expand
 
-step_item: (b: step_body, d: builder, width: usize, report: vector_report) -> (changed: bool) ! syntax.no_room =
+step_item: (b: step_body, d: builder, width: usize, report: site_report) -> (changed: bool) ! syntax.no_room =
     try vector_copy_item(d)
     changed = false
     return when b.r.datum <> 0 or b.r.foreign <> 0 or b.r.blocks == 0
@@ -296,7 +296,7 @@ step_item: (b: step_body, d: builder, width: usize, report: vector_report) -> (c
                 end if
             end if
             if initial.compare <> 0 then
-                try record_vector(report, d.index + 1, i, 9, why, lanes, initial.total, step_max, step_code(b, initial.compare))
+                try record_site(report, d.index + 1, i, 9, why, lanes, initial.total, step_max, step_code(b, initial.compare))
             end if
         end if
         inc i
@@ -304,11 +304,11 @@ step_item: (b: step_body, d: builder, width: usize, report: vector_report) -> (c
 end step_item
 
 public step_vectors: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, level: vector_level, work: step_work, seen: []mut usize, queue: []mut usize) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
-    empty: vector_report = (rows: [], used: [])
+    empty: site_report = (rows: [], used: [])
     changed = try reported_steps(w, t, dest, objective, level, work, seen, queue, empty)
 end step_vectors
 
-reported_steps: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, level: vector_level, work: step_work, seen: []mut usize, queue: []mut usize, report: vector_report) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
+reported_steps: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, level: vector_level, work: step_work, seen: []mut usize, queue: []mut usize, report: site_report) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
     changed = false
     return when objective <> 2 or w.target.hosted == 0 or level.width == 0 or not level.x86
     fail syntax.no_room when lenof work.copies < 512 or lenof work.groups < 256 or lenof work.units < 768 or lenof work.order < 768 or lenof work.heap < 768
