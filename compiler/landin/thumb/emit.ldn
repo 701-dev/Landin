@@ -68,6 +68,15 @@ enter: (c: context, probe: bool) -> none ! syntax.no_room =
                 try unary(c, "push", try low_list(c))
             end if
         else
+            --  The interrupt runs on the main stack. Clear the fibre's
+            --  limit until the interrupted context resumes.
+            if c.layout.kept <> 0 then
+                try address(c, 0, try cat(c, hosted.word(c.h, c.data_prefix), "landin_stack_limit"))
+                try emit(c, "ldr r1, [r0]")
+                try emit(c, "movs r2, #0")
+                try emit(c, "str r2, [r0]")
+                try emit(c, "push {r1, r2}")
+            end if
             try emit(c, "push {r4, r5, r6, r7}")
             try emit(c, "mov r4, r11")
             try emit(c, "mov r5, lr")
@@ -106,6 +115,11 @@ epilogue: (c: context) -> none ! syntax.no_room =
         try emit(c, "mov r11, r6")
         try emit(c, "add sp, #8")
         try emit(c, "pop {r4, r5, r6, r7}")
+        if c.layout.kept <> 0 then
+            try emit(c, "pop {r0, r1}")
+            try address(c, 1, try cat(c, hosted.word(c.h, c.data_prefix), "landin_stack_limit"))
+            try emit(c, "str r0, [r1]")
+        end if
     end if
     try emit(c, "bx lr")
 end epilogue

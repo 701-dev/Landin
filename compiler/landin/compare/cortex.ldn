@@ -210,7 +210,7 @@ select_cortex: (w: checking.table, t: lowering.table, nodes: []mut optimization.
         fpu = "fpv5-d16"
     end if
     hosted.rank_atoms(h)
-    try thumb.preamble(h, levels[(64165 - header) / 3], fpu)
+    try thumb.preamble(h, levels[(64165 - header) / 3 % 5], fpu)
     output: [1]hosted.context = [h]
     try cortex_routines(w, t, nodes, objective, header, output)
 end select_cortex
@@ -237,7 +237,7 @@ cortex_routines: (w: checking.table, t: lowering.table, nodes: []mut optimizatio
     mut results: [73728]cortex.place = zeroed
     mut masks: [73729]u64 = zeroed
     mut parts: [260]abi.target_part = zeroed
-    prepared: bool = cortex.prepares(t)
+    prepared: bool = header < 64136 or cortex.prepares(t)
     mut phase: usize = 0
     mut ok: bool = true
     while phase < 2 and ok do
