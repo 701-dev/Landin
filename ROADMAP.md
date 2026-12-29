@@ -77,7 +77,7 @@ completes); each may run beside anything and is never the next
 item.
 
 ```text
-Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.32, R37.33, R37.34, R37.35, R37.36, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
+Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.315, R37.316, R37.317, R37.318, R37.32, R37.33, R37.34, R37.35, R37.36, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
 Continuous: R16.87 onward, R22.110 onward, R29.50 onward, R32.20 onward
 ```
 
@@ -5741,20 +5741,136 @@ writes and Boolean fields in record arrays. A private launcher isolates
 fixture outputs from the chosen compiler's installation. It caught an
 injected failure and passed again with Ada. The ESP helper checks the
 halted PC and trap base before cleanup and reads trap counts only at
-the expected stop, settling `SR-4645`. Under Q-1688's default, R37.31
+the expected stop, settling `SR-4645`. As Q-1688 decided, R37.31
 through R37.39 carry the remaining comparisons. Ada remains in use.
 Gate run 52370476088 and boards run 52464328007 passed.
 
 ### R37.31 — Optimization and pass decisions
 
-Status: planned
+Status: complete
 Depends on: R37.30
 
-Port the remaining analyses, rewrites and optimization pipeline. Keep
-the verifier at the pass boundaries. Add opt-in pass and bailout
-reporting through `--notes` or build reports. Name each routine and
-site, the decision and reason, and the metric and limit by symbol name.
-Split further at measured pass boundaries when needed.
+Port block layout as the first independently comparable rewrite.
+Verify the unit before and after the pass. Report decisions by symbol
+and block on request. Split the remaining work at the
+[measured pass boundaries](roadmap/inputs/backends.md#block-layout).
+
+Exit evidence: compare the laid-out IR, origins and behaviour with Ada
+at every objective on both widths. Check reporting on and off, ordering,
+forwarding cycles, multiple exits, preheader placement and short storage.
+
+Done: The [layout comparison](roadmap/inputs/backends.md#block-layout)
+matched Ada on 698 units and 34 refusals. All 219 returns and 63 traps
+agreed with machine code. Synthetic graphs exercised hosted preheader
+placement. The translator now accepts conditional breaks and the private
+probe has room for both the graph and the decisions. R37.310 through
+R37.318 carry the remaining passes and their combined evidence before
+emission. Ada still runs the production pipeline.
+
+### R37.310 — Distinct scalar transport and general rewriting
+
+Status: planned
+Depends on: R37.31
+
+Port general IR compaction and insertion, then the pipeline's first
+pass. Rewrite signatures, arguments, results and homes together. Extend
+the verifier to the resulting IR. Keep it at each pass boundary through
+R37.318. Carry opt-in decisions and bailouts through each pass.
+
+Exit evidence: compare verified units, calling conventions and behaviour
+against Ada at every objective. Exercise address escapes, foreign and
+erased signatures, fallible results and short scratch space.
+
+### R37.311 — Specialization and its analyses
+
+Status: planned
+Depends on: R37.310
+
+Port dominance, effects, target shape measurement, specialization policy
+and the specialization rewrite.
+
+Exit evidence: compare trees, effects, target extents, decisions and
+verified IR against Ada. Exercise recursive calls, evidence, each
+specialization mode and exhausted budgets on both widths.
+
+### R37.312 — Inlining
+
+Status: planned
+Depends on: R37.311
+
+Port call selection, cloning, argument and result transport and inline
+site provenance.
+
+Exit evidence: compare retained and inlined calls, reasons, growth
+limits, verified IR, traps and inline origins against Ada across profiles.
+
+### R37.313 — Vector slots and scalar replacement
+
+Status: planned
+Depends on: R37.312
+
+Port whole vector operations on slots and scalar replacement of small
+aggregates, including the debugger's pieces and homes.
+
+Exit evidence: compare verified IR and decisions on both widths with Ada.
+Vary lane indices, partial, escaping and aliased writes, parameter and
+result slots, optimization and debug settings.
+
+### R37.314 — Simplification and proofs
+
+Status: planned
+Depends on: R37.313
+
+Port the simplifier, bit casts and identities. Preserve checked operations,
+observable effects and origins. Split at further measured boundaries if
+needed.
+
+Exit evidence: compare verified IR, decisions and behaviour against Ada
+across profiles, including trap sites, joins, dead code, retained locals
+and exhausted proof budgets.
+
+### R37.315 — Conditional selection and loop invariants
+
+Status: planned
+Depends on: R37.314
+
+Port if-conversion and hoisting, including the creation of preheaders.
+
+Exit evidence: compare decisions, effects, origins and verified IR against
+Ada. Exercise speculative traps, nested loops, conflicting memory effects
+and layout of preheaders across calls.
+
+### R37.316 — Loop and step vectorization
+
+Status: planned
+Depends on: R37.315
+
+Port both vector rewrites and their target feature checks.
+
+Exit evidence: compare verified IR, decisions and behaviour against Ada
+on supported and unsupported levels, including tails, overlap, alignment,
+traps and exhausted budgets.
+
+### R37.317 — Aggregate origins and in-place reads
+
+Status: planned
+Depends on: R37.316
+
+Port whole-program origins and the in-place parameter rewrite.
+
+Exit evidence: compare alias and retention facts, homes, decisions and
+verified behaviour against Ada for recursive, direct, indirect and
+foreign calls, overlapping arguments and writes before the last read.
+
+### R37.318 — Optimization pipeline and pass reports
+
+Status: planned
+Depends on: R37.317
+
+Run all passes in Ada's order through block layout. Complete any remaining
+analyses and rewrites. Keep verification at pass boundaries. Expose
+opt-in pass and bailout reporting through `--notes` or build reports.
+Name each routine and site, decision, reason, metric and limit by symbol.
 
 Exit evidence: compare optimized IR and behaviour against Ada across
 profiles, including traps, origins, inlining, specialization, vectors
@@ -5764,7 +5880,7 @@ and output with reporting on and off. Carry the performance baselines.
 ### R37.32 — Hosted x86-64 and arm64 emission
 
 Status: planned
-Depends on: R37.31
+Depends on: R37.318
 
 Port both emitters and the shared ABI, placement and debug machinery
 they use. Take SR-3050's allocation reports. Include slot and value

@@ -1,3 +1,6 @@
+import compiler/landin/modules
+import compiler/landin/checking
+import compiler/landin/verifier
 import compiler/landin/optimization
 import compiler/landin/lowering
 import compiler/landin/syntax
@@ -52,3 +55,84 @@ show_analysis: (t: lowering.table) -> none ! syntax.no_room | bad_input =
         end while
     end while
 end show_analysis
+
+--  Compare each objective twice. Rebuild the input in the same
+--  storage for the second run, this time without a report buffer.
+show_block_layout: (w: checking.table, t: lowering.table, units: []modules.unit, hosted: bool, seen: []mut usize, queue: []mut usize) -> none ! syntax.no_room | bad_input =
+    mut nodes: [32768]optimization.node = zeroed
+    mut places: [32768]optimization.placement = zeroed
+    mut saved: [32768]lowering.block = zeroed
+    mut notes: [32768]optimization.decision = zeroed
+    mut counts: [512]usize = zeroed
+    mut largest: usize = 0
+    mut i: usize = 0
+    while i < t.used[lowering.entries] do
+        counts[i] = t.items[i].blocks
+        if counts[i] > largest then
+            largest = counts[i]
+        end if
+        inc i
+    end while
+    work: optimization.layout_work = (nodes: nodes[0..<largest], places: places[0..<largest], saved: saved[0..<largest])
+    mut run: usize = 0
+    while run < 6 do
+        if run <> 0 then
+            ok: usize = (attempt_code(w, t) else 0)
+            fail bad_input when ok == 0
+            valid: bool = try verifier.check(w, t, seen, queue)
+            fail bad_input when not valid
+        end if
+        mut stop: usize = 0
+        if run % 2 == 0 then
+            stop = t.used[2]
+        end if
+        try optimization.layout(t, run >= 2, hosted and run >= 4, work, notes[0..<stop])
+        sound: bool = try verifier.check(w, t, seen, queue)
+        fail bad_input when not sound
+        number(6)
+        number(run)
+        _ = putchar(10)
+        if run % 2 == 0 then
+            i = 0
+            mut base: usize = 0
+            while i < t.used[lowering.entries] do
+                r: lowering.item = t.items[i]
+                number(7)
+                number(i + 1)
+                number(counts[i])
+                mut decl: usize = r.declaration
+                if decl == 0 then
+                    decl = r.template
+                end if
+                key: usize = w.work[r.job].routine
+                if decl == 0 and key <> 0 then
+                    decl = w.meanings[key - 1].declared
+                end if
+                if decl <> 0 then
+                    src: usize = w.declarations[decl - 1].source
+                    symbol(w, units[w.owners[src - 1].owner - 1].logical)
+                    symbol(w, w.declarations[decl - 1].name)
+                else
+                    number(0)
+                    number(0)
+                end if
+                _ = putchar(10)
+                mut j: usize = 0
+                while j < counts[i] do
+                    d: optimization.decision = notes[base + j]
+                    number(8)
+                    number(d.destination)
+                    number(d.threaded)
+                    number(d.rotation)
+                    number(d.pulled)
+                    _ = putchar(10)
+                    inc j
+                end while
+                base = base + counts[i]
+                inc i
+            end while
+        end if
+        try show_unit(w, t)
+        inc run
+    end while
+end show_block_layout

@@ -11,6 +11,8 @@ public node: type = struct
     next_first: usize
     next_second: usize
     order: usize
+    last_visit: usize
+    post: usize
     depth: usize
     closing: usize
     tried: usize
@@ -59,7 +61,7 @@ body_depth: (nodes: []mut node, header: usize) -> none =
     end while
 end body_depth
 
-public graph: (t: lowering.table, r: lowering.item, nodes: []mut node) -> none ! syntax.no_room =
+traverse: (t: lowering.table, r: lowering.item, nodes: []mut node, depths: bool) -> none ! syntax.no_room =
     fail syntax.no_room when r.blocks > lenof nodes
     return when r.blocks == 0
     blank: node = zeroed
@@ -90,13 +92,19 @@ public graph: (t: lowering.table, r: lowering.item, nodes: []mut node) -> none !
     end while
     mut height: usize = 1
     mut visits: usize = 1
+    mut finished: usize = 0
     nodes[0].walk = 1
     nodes[0].order = 1
     while height <> 0 do
         b: usize = nodes[height - 1].walk
         if nodes[b - 1].tried == 2 then
             dec height
-            body_depth(nodes, b)
+            nodes[b - 1].last_visit = visits
+            nodes[finished].post = b
+            inc finished
+            if depths then
+                body_depth(nodes, b)
+            end if
         else
             mut dest: usize = nodes[b - 1].first
             if nodes[b - 1].tried == 1 then
@@ -111,4 +119,8 @@ public graph: (t: lowering.table, r: lowering.item, nodes: []mut node) -> none !
             end if
         end if
     end while
+end traverse
+
+public graph: (t: lowering.table, r: lowering.item, nodes: []mut node) -> none ! syntax.no_room =
+    try traverse(t, r, nodes, true)
 end graph
