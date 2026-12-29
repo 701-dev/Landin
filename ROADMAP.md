@@ -6108,7 +6108,7 @@ alignment of 128-bit slots.
 
 ### R37.332 — Linux RV64 integration and debugging
 
-Status: active
+Status: complete
 Depends on: R37.331
 
 Emit complete hosted RV64 programs from verified Landin IR. Include
@@ -6117,6 +6117,14 @@ source locations, unwind information, startup and trap handling.
 Exit evidence: compare linked images, maps, debug information, size
 and stack reports with Ada. Run the RV64 emulator workloads, C ABI
 peers and GDB across processor levels and profiles.
+
+Done: The [Linux RV64 comparison](roadmap/inputs/backends.md#linux-rv64-programs)
+matched Ada on 584 linked images and 2,384 routine frames across
+six processor levels and four profiles. QEMU ran the programs and
+GDB passed 48 sessions. The reader now preserves arguments across
+startup hooks, gives each slice check its own trap site, expands
+long copy branches and dispatches to a selected panic handler.
+Explicit bounds and record types keep both translations working.
 
 ### R37.333 — Cortex-M native transport and frames
 
