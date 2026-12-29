@@ -63,6 +63,10 @@ writes_register: (c: context, r: lowering.item, slot: usize, id: usize) -> (yes:
     pos: usize = r.slot_base + slot - 1
     reg: usize = c.homes[pos].reg
     release: usize = c.homes[pos].release
+    if c.h.w.target.riscv <> 0 then
+        yes = release == id
+        return
+    end if
     yes = op == 68 or release == id or (op == lowering.store and c.homes[r.slot_base + usize(t.values[at].payload) - 1].reg == reg)
     return when yes
     call: bool = op == lowering.call or op == 67 or (op == 13 and t.values[at].payload == 13)
@@ -90,7 +94,12 @@ end writes_register
 narrow: (c: context, r: lowering.item, slot: usize, live: []mut bool) -> (overwriter: usize) =
     overwriter = 0
     home: frames.location = c.homes[r.slot_base + slot - 1]
-    return when home.first == 0 and home.last == 0
+    mut missing: gap = zeroed
+    if lenof c.gaps <> 0 then
+        missing = c.gaps[r.slot_base + slot - 1]
+    end if
+    return when home.first == 0 and home.last == 0 and missing.first == 0
+    mut tick: usize = 0
     keeps: bool = c.h.arm or home.kind == 2 or home.kind == 3
     mut opened: bool = home.first == 0
     mut closed: bool = false
@@ -100,6 +109,7 @@ narrow: (c: context, r: lowering.item, slot: usize, live: []mut bool) -> (overwr
         mut holding: bool = false
         mut id: usize = b.start
         while id < b.start + b.count do
+            inc tick
             if opened and not closed then
                 closed = id == home.last
                 holding = closed and keeps
@@ -114,6 +124,9 @@ narrow: (c: context, r: lowering.item, slot: usize, live: []mut bool) -> (overwr
                     closed = home.first == home.last
                     holding = closed and keeps
                 end if
+            end if
+            if tick >= missing.first and tick <= missing.last then
+                live[id - 1] = false
             end if
             inc id
         end while

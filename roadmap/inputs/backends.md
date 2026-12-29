@@ -13,9 +13,10 @@ values are live in the resulting block order. The
 and frame homes and explain each choice. The
 [hosted data writers](#hosted-symbols-static-data-and-relocations)
 give routines and data their linker names and emit the static part of
-the assembly. The [x86-64](#hosted-x86-64-routine-emission) and
-[arm64](#hosted-arm64-routine-emission) writers emit complete units
-for comparison. The production optimizer and emitters remain in Ada.
+the assembly. The [x86-64](#hosted-x86-64-routine-emission),
+[arm64](#hosted-arm64-routine-emission) and
+[RV64](#linux-rv64-programs) writers emit complete units for
+comparison. The production optimizer and emitters remain in Ada.
 
 ## Comparison boundaries
 
@@ -1826,5 +1827,66 @@ requests produced a byte-identical pair of relocatable objects.
 These are object comparisons for the private reader's verified
 routines and data. The reader reserves 4 MiB for assembly and the
 same amount for compacted text. One routine can use up to 131,072
-lines in the compactor. Linking, startup, debugging and execution
-of hosted RV64 programs belong to R37.332.
+lines in the compactor.
+
+## Linux RV64 programs
+
+Use the build steps in [the C comparison](#risc-v-and-cortex-m-c-abi-plans)
+and give the comparison a new output directory.
+
+```sh
+LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --rv64-only \
+    "$refine" "$out/ada/reference" "$out/rv64"
+```
+
+The [hosted comparison](../../compiler/landin/rv_hosted.py) starts
+with the same source files for Ada and the four Landin readers.
+Tags 64243 through 64196 select `rv64gc`, `rv64gc_zba`,
+`rv64gc_xtheadba`, `rv64gc_zba_xtheadba`, `rv64gc_zkn` and
+`rv64gcv_zvkn` in that order. Subtract eight per level, four for
+full debug information and zero through three for the optimization
+and specialization pairs `none/off`, `size/auto`, `speed/auto` and `size/off`.
+
+Each reader must match Ada's verified IR, frame and register
+decisions and final assembly. The comparison assembles and links
+the two texts separately with the pinned GNU tools. The input
+names within each directory are the same so the maps can be
+compared byte for byte. Each pair retains the relocatable objects,
+executables, maps, section sizes and per-routine stack reports.
+With debug information it also retains the decoded DWARF types,
+source lines, locations and unwind records.
+
+The [entry code](../../compiler/landin/rvemit/startup.ldn) saves
+the C runtime's argument count, argument vector and environment
+across the processor check. A separate static executable starts
+at a naked assembly routine and exits by system call. Its return
+address is undefined and its frame takes no stack space.
+
+The [default reporter](../../compiler/landin/rvemit/reporter.ldn)
+reads a six-byte record after the call, writes the source position
+and reason to standard error and traps. Checks cover all five
+reasons and the location passed through a caller parameter.
+A [selected handler](../../compiler/landin/rvemit/handler.ldn)
+receives the atom code and source site instead. A recursive call,
+a frame larger than the stack and a subtraction that wraps past
+address zero all transfer to the handler before writing below the
+stack. The handler resumes the original stack, where the program
+checks the bytes below the fibre.
+
+The [RV64 debugger tests](../../compiler/tests/rv64/check.py)
+stop at source lines, inspect integer and floating-point values,
+unwind to the caller and check backtraces across a stack switch.
+The reader records the final register or frame home and any gap
+when an inner loop borrows a register. The switch routine describes
+its saves to GDB and the first frame on a new stack ends the trace.
+
+At `f9ca958e0`, all four readers matched Ada on 584 linked
+programs and 2,384 routine frames. Of the 584 programs, 248 carried
+full debug information, 192 linked C peers, 144 produced the
+expected default trap report and 72 recovered through a selected
+handler. The 48 GDB sessions covered both workloads at every level
+and profile. All 584 programs ran under QEMU user emulation.
+
+The C peers and ordinary programs use the Linux LP64D C runtime.
+The startup probes exercise the hook interface and a minimal
+process entry. They do not build a replacement compiler driver.

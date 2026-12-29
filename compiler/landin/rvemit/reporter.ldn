@@ -1,0 +1,121 @@
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+--  The reporter has no libc dependency. It decodes the caller's
+--  six-byte record, writes to fd 2 and traps. Each internal branch
+--  uses the same collision-free local prefix as the routine.
+copy_text: (o: hosted.output, prefix: []u8, name: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\tslli x12, x12, 2\n\tadd x12, x13, x12\n\tlwu x12, 0(x12)\n\tadd x12, x13, x12\n")
+    try hosted.append(o, prefix)
+    try hosted.append(o, name)
+    try hosted.append(o, ":\n\tlbu x14, 0(x12)\n\tbeqz x14, ")
+    try hosted.append(o, prefix)
+    try hosted.append(o, name)
+    try hosted.append(o, "_done\n\tsb x14, 0(x29)\n\taddi x12, x12, 1\n\taddi x29, x29, 1\n\tj ")
+    try hosted.append(o, prefix)
+    try hosted.append(o, name)
+    try hosted.append(o, "\n")
+    try hosted.append(o, prefix)
+    try hosted.append(o, name)
+    try hosted.append(o, "_done:\n")
+end copy_text
+
+digits: (o: hosted.output, prefix: []u8, name: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\tli x5, 58\n\tsb x5, 0(x29)\n\taddi x29, x29, 1\n\taddi x6, x28, 128\n\tli x7, 10\n")
+    try hosted.append(o, prefix)
+    try hosted.append(o, name)
+    try hosted.append(o, ":\n\tremu x5, x14, x7\n\tdivu x14, x14, x7\n\taddi x5, x5, 48\n\taddi x6, x6, -1\n\tsb x5, 0(x6)\n\tbnez x14, ")
+    try hosted.append(o, prefix)
+    try hosted.append(o, name)
+    try hosted.append(o, "\n\taddi x30, x28, 128\n")
+    try hosted.append(o, prefix)
+    try hosted.append(o, name)
+    try hosted.append(o, "_copy:\n\tlbu x5, 0(x6)\n\tsb x5, 0(x29)\n\taddi x29, x29, 1\n\taddi x6, x6, 1\n\tbltu x6, x30, ")
+    try hosted.append(o, prefix)
+    try hosted.append(o, name)
+    try hosted.append(o, "_copy\n")
+end digits
+
+public reporter: (d: debug.context, r: report_table) -> none ! syntax.no_room =
+    return when r.counts[1] == 5
+    h: hosted.context = d.h
+    h.names.scratch.used[0] = 0
+    o: hosted.output = h.o
+    name: []u8 = try stack_label(h, "landin_trap_report")
+    table: []u8 = try stack_label(h, "landin_trap_table")
+    entry: []u8 = try stack_label(h, "landin_trap_entry_")
+    try hosted.append(o, "\t.section .text.landin_trap_report,\"ax\",@progbits\n")
+    try stack_header(o, name)
+    if debug.enabled(d) then
+        try hosted.append(o, "\t.cfi_startproc\n")
+    end if
+    try hosted.append(o, "\taddi sp, sp, -16\n\tsd x8, 0(sp)\n\tsd ra, 8(sp)\n")
+    if debug.enabled(d) then
+        try hosted.append(o, "\t.cfi_def_cfa_offset 16\n\t.cfi_offset x8, -16\n\t.cfi_offset x1, -8\n")
+    end if
+    try hosted.append(o, "\taddi x8, sp, 16\n")
+    if debug.enabled(d) then
+        try hosted.append(o, "\t.cfi_def_cfa x8, 0\n")
+    end if
+    try hosted.append(o, "\taddi sp, sp, -128\n\tlla x13, ")
+    try hosted.append(o, table)
+    try hosted.append(o, "\n\tlhu x10, 0(ra)\n\tlhu x11, 2(ra)\n\tslli x11, x11, 16\n\tor x10, x10, x11\n\tlhu x15, 4(ra)\n\tslli x11, x10, 52\n\tbnez x11, ")
+    try hosted.append(o, name)
+    try hosted.append(o, "_formed\n\tsrli x10, x10, 12\n\tslli x12, x15, 20\n\tor x10, x10, x12\n\tslli x10, x10, 2\n\tadd x10, x13, x10\n\tlwu x12, 0(x10)\n\tadd x10, x13, x12\n\tmv x11, x10\n")
+    try hosted.append(o, name)
+    try hosted.append(o, "_measure:\n\tlbu x12, 0(x11)\n\tbeqz x12, ")
+    try hosted.append(o, name)
+    try hosted.append(o, "_measured\n\taddi x11, x11, 1\n\tj ")
+    try hosted.append(o, name)
+    try hosted.append(o, "_measure\n")
+    try hosted.append(o, name)
+    try hosted.append(o, "_measured:\n\tsub x11, x11, x10\n\tj ")
+    try hosted.append(o, name)
+    try hosted.append(o, "_line\n")
+    try hosted.append(o, name)
+    try hosted.append(o, "_formed:\n\tmv x28, sp\n\tmv x29, sp\n\tslli x12, x15, 51\n\tsrli x12, x12, 51\n")
+    try copy_text(o, name, "_file")
+    try hosted.append(o, "\tsrli x14, x10, 12\n")
+    try digits(o, name, "_row")
+    try hosted.append(o, "\tslli x14, x10, 52\n\tsrli x14, x14, 52\n")
+    try digits(o, name, "_column")
+    try hosted.append(o, "\tsrli x12, x15, 13\n")
+    try copy_text(o, name, "_kind")
+    try hosted.append(o, "\tmv x10, x28\n\tsub x11, x29, x28\n")
+    try hosted.append(o, name)
+    try hosted.append(o, "_line:\n\tmv x12, x11\n\tmv x11, x10\n\tli x10, 2\n\tli x17, 64\n\tecall\n\tunimp\n")
+    if debug.enabled(d) then
+        try hosted.append(o, "\t.cfi_endproc\n")
+    end if
+    try stack_end(o, name)
+    try hosted.append(o, "\t.section .rodata.landin_trap_table,\"a\",@progbits\n\t.p2align 2\n")
+    try hosted.append(o, table)
+    try hosted.append(o, ":\n")
+    mut i: usize = 0
+    while i < r.counts[1] do
+        if r.strings[i].last == 0 then
+            try hosted.append(o, "\t.4byte 0\n")
+        else
+            try hosted.append(o, "\t.4byte ")
+            try hosted.append(o, entry)
+            try hosted.decimal(o, u128(i))
+            try hosted.append(o, "-")
+            try hosted.append(o, table)
+            try hosted.append(o, "\n")
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.counts[1] do
+        if r.strings[i].last <> 0 then
+            try hosted.append(o, entry)
+            try hosted.decimal(o, u128(i))
+            try hosted.append(o, ":\n\t.asciz ")
+            try debug.quoted(o, stored(r, i))
+            try hosted.append(o, "\n")
+        end if
+        inc i
+    end while
+    try hosted.append(o, "\t.byte 0\n")
+end reporter

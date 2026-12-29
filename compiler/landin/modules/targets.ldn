@@ -117,9 +117,23 @@ feature: (facts: target, word: []u8) -> (v: value) =
         v = boolean(facts.riscv == 0 and not facts.arm)
     elsif among(word, "i m c zicsr zifencei") then
         v = boolean(facts.riscv <> 0)
-    elsif among(word, "a f d") then
+    elsif same(word, "a") then
+        v = boolean(facts.riscv <> 0 and facts.riscv <> 7)
+    elsif same(word, "zba") then
+        v = boolean(facts.riscv == 2 or facts.riscv == 4)
+    elsif same(word, "xtheadba") then
+        v = boolean(facts.riscv == 3 or facts.riscv == 4)
+    elsif same(word, "zkn") then
+        v = boolean(facts.riscv == 5)
+    elsif same(word, "zbkb") then
+        v = boolean(facts.riscv == 5 or facts.riscv == 9)
+    elsif same(word, "zbb") then
+        v = boolean(facts.riscv == 9)
+    elsif among(word, "v zvkn") then
+        v = boolean(facts.riscv == 6)
+    elsif among(word, "f d") then
         v = boolean(facts.riscv <> 0 and facts.bits == 64)
-    elsif among(word, "avx512f avx512bw avx512cd avx512dq avx512vl aesni pclmulqdq sha lse crc32 rdm aes pmull sha2 sha512 sha3 thumb2 idiv dsp zba xtheadba zkn zbkb v zvkn zbb salt fp fp_dp cache") then
+    elsif among(word, "avx512f avx512bw avx512cd avx512dq avx512vl aesni pclmulqdq sha lse crc32 rdm aes pmull sha2 sha512 sha3 thumb2 idiv dsp salt fp fp_dp cache") then
         v = boolean(false)
     end if
 end feature

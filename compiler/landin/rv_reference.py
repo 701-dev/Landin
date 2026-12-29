@@ -13,7 +13,25 @@ DISPATCH = """                  if RV_Plans then
                      declare
                         Text : Ada.Strings.Unbounded.Unbounded_String;
                         OK : Boolean := True;
+                        Main : I.Item_Id := I.No_Item;
+                        Panic : aliased Landin.Panics.Plan;
+                        Problem : Ada.Strings.Unbounded.Unbounded_String;
+                        Info : aliased Landin.Debugging.Information
+                          (P.Trees (Work), P.Sources (Work));
                      begin
+                        if RV_Hosted then
+                           Landin.Panics.Prepare (Work, Panic, Problem);
+                           if Ada.Strings.Unbounded.Length (Problem) > 0 then
+                              raise Program_Error with
+                                Ada.Strings.Unbounded.To_String (Problem);
+                           end if;
+                        end if;
+                        if RV_Debug then
+                           for J in 1 .. P.Source_Count (Work) loop
+                              Info.Append (P.Source
+                                (Work, P.Nth_Source (Work, J)));
+                           end loop;
+                        end if;
                         for J in 1 .. U.Item_Count loop
                            declare
                               Id : constant I.Item_Id := I.Item_Id (J);
@@ -21,6 +39,20 @@ DISPATCH = """                  if RV_Plans then
                               if U.Block_Count (Id) > 0
                                 and then I."=" (U.Kind_Of (Id), I.Routine)
                               then
+                                 if RV_Hosted then
+                                    declare
+                                       D : constant I.Declaration_Id :=
+                                         U.Declares (Id);
+                                    begin
+                                       if Natural (D) /= 0
+                                         and then Data.Module_Path_Of (D) = ""
+                                         and then P.Identities (Work).Spelling
+                                           (Data.Name_Of (D)) = "main"
+                                       then
+                                          Main := Id;
+                                       end if;
+                                    end;
+                                 end if;
                                  Number (80);
                                  Number (J);
                                  if not Landin.Backend.RiscV
@@ -44,7 +76,11 @@ DISPATCH = """                  if RV_Plans then
                            Landin.Backend.RiscV.Observed.Emit
                              (U, Data, P.Identities (Work).all, Facts,
                               Options, Text, Report, Number'Access,
-                              Put'Access, Level => Level);
+                              Put'Access, Hosted_Entry => Main,
+                              Debug => (if RV_Debug then Info'Access
+                                        else null),
+                              Panic => (if RV_Hosted then Panic'Access
+                                        else null), Level => Level);
                            Put (ASCII.LF);
                            declare
                               Rendered : constant String :=
@@ -223,7 +259,21 @@ def instrument(body):
         ("                  if Recording /= null then\n                     declare\n                        Placed", """                  First_Pass := False;
 """),
         ("                  Landin.Build_Reports.Append (Report, Pending);",
-         "                  Observe_Plan (Item, Chosen, Pending.Stack_Bytes);\n"),
+         """                  if Pending.Naked then
+                     if Pending.Stack_Bytes /= 0 then
+                        raise Program_Error with "naked entry reserves stack";
+                     end if;
+                     Trace (84);
+                     Trace (Index);
+                     for Field in 1 .. 11 loop
+                        Trace (0);
+                     end loop;
+                     Trace (Natural (Limit_Margin));
+                     EOL (ASCII.LF);
+                  else
+                     Observe_Plan (Item, Chosen, Pending.Stack_Bytes);
+                  end if;
+"""),
     ):
         body = insert(body, marker, code)
     return insert(body, "\n            case Op is", """
@@ -282,12 +332,21 @@ end Observed;
             source = source.replace(PACKAGE + suffix, OBSERVER + suffix)
         (output / f"landin-backend-riscv-observed.{ext}").write_text(source)
     main = (HERE / "reference.adb").read_text()
-    main = insert(main, "   Target_Plans : constant", """   RV_Plans : constant Boolean := Tag in 64_271 .. 64_297;
+    main = insert(main, "   Target_Plans : constant", """   RV_Hosted : constant Boolean := Tag in 64_196 .. 64_243;
+   RV_Plans : constant Boolean := RV_Hosted or Tag in 64_271 .. 64_297;
+   RV_Debug : constant Boolean :=
+     RV_Hosted and then (64_243 - Tag) mod 8 >= 4;
+   RV_CPU : constant Natural :=
+     (if RV_Hosted then (64_243 - Tag) / 8
+      elsif RV_Plans then (64_297 - Tag) / 3 else 0);
+   RV_Profile : constant Natural :=
+     (if RV_Hosted then (64_243 - Tag) mod 4
+      elsif RV_Plans then (64_297 - Tag) mod 3 else 0);
 """)
     main = before_condition(main, "Target_Plans then 65_385",
-                  "RV_Plans then 65_363 - (64_297 - Tag) mod 3\n      ")
+                  "RV_Plans then 65_363\n        - (if RV_Profile = 3 then 1 else RV_Profile)\n      ")
     main = before_condition(main, "Tag = 64_305 then Landin.Targets.Linux_RV64",
-                  "RV_Plans and Tag >= 64_280 then Landin.Targets.Linux_RV64\n"
+                  "RV_Plans and RV_CPU < 6 then Landin.Targets.Linux_RV64\n"
                   "                elsif RV_Plans then Landin.Targets.RV32\n                ")
     # Checking needs the selected ISA too. Otherwise RV32IMAC rejects
     # read-modify-write operations before selection ever sees them.
@@ -296,13 +355,17 @@ end Observed;
     main = replace_once(main, "Work : aliased P.Compilation := P.Create (Facts);",
         """Work : aliased P.Compilation := P.Create
         (Facts, (if RV_Plans then
-           (case (64_297 - Tag) / 3 is
+           (case RV_CPU is
 """ + levels + """             when others => raise Program_Error)
          else Landin.Targets.Levels.Default_Level (Facts)));""")
     main = before_condition(main, "not Allocating then L.Default_Level (Facts)",
                             "RV_Plans then P.Level (Work)\n               ")
+    main = replace_once(main, " Keep_Locals => Profile = 5);",
+                        "\n               Keep_Locals => Profile = 5 or RV_Debug);")
+    main = replace_once(main, "when 0 | 3 => O.Off,",
+                        "when 0 | 3 => O.Off,\n                     when 1 =>\n                       (if RV_Profile = 3 then O.Off else O.Auto),")
     main = insert(main, "                  --  arm_reference.py inserts", DISPATCH)
-    (output / "reference.adb").write_text(f"with {OBSERVER};\n" + main)
+    (output / "reference.adb").write_text(f"with {OBSERVER};\nwith Landin.Panics;\n" + main)
     subprocess.run(["gprbuild", "-p", "-P", project], check=True,
                    env=dict(os.environ, REFERENCE_OUTPUT=str(reference.parent)))
     return output / "obj/reference"

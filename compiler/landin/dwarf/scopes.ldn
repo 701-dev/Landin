@@ -203,7 +203,9 @@ routine: (d: state, item: usize, abstract: bool) -> none ! syntax.no_room =
         try address(d.c, "begin", item, 0)
         try address(d.c, "end", item, 0)
         try u(o, 1)
-        if d.c.h.arm then
+        if d.c.h.w.target.riscv <> 0 then
+            try put(o, "\t.byte 88")
+        elsif d.c.h.arm then
             try put(o, "\t.byte 109")
         else
             try put(o, "\t.byte 0x56")

@@ -101,7 +101,7 @@ public start: (c: context, item: usize) -> none ! syntax.no_room =
         end while
     end if
     try mark(c, o, "begin", item, 0)
-    if c.h.arm then
+    if c.h.arm or c.h.w.target.riscv <> 0 then
         try row(c, o, item, 0)
     end if
     if c.h.arm or not c.h.coff then

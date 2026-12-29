@@ -20,17 +20,16 @@ slice_address: (c: context, id: usize, v: lowering.instruction) -> none ! syntax
     end if
     first: usize = try read(c, lower, 6, 16)
     if v.loose == 0 then
-        target: []u8 = try trap(c)
         mark(c, ending)
         mark(c, length)
         if v.payload <> 0 then
-            try branch(c, "bgeu", try join(c, try reg(c, ending), ", ", try reg(c, length)), target)
+            try branch(c, "bgeu", try join(c, try reg(c, ending), ", ", try reg(c, length)), try trap(c))
         else
-            try branch(c, "bltu", try join(c, try reg(c, length), ", ", try reg(c, ending)), target)
+            try branch(c, "bltu", try join(c, try reg(c, length), ", ", try reg(c, ending)), try trap(c))
         end if
         if lower <> upper then
             mark(c, first)
-            try branch(c, "bltu", try join(c, try reg(c, ending), ", ", try reg(c, first)), target)
+            try branch(c, "bltu", try join(c, try reg(c, ending), ", ", try reg(c, first)), try trap(c))
         end if
     end if
     base: usize = try read(c, operand(c, id, 1), 5, 16)

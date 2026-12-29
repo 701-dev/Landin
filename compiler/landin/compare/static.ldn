@@ -35,7 +35,7 @@ show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes
     mut pooled: [73728]bool = zeroed
     mut d: debug.context = debug.disabled(c)
     if symbols_on then
-        d = (h: c, homes: homes[0..<16384], layouts: layouts[0..<512], trapped: trapped[0..<73728], scopes: scopes, stack: false)
+        d = (h: c, homes: homes[0..<16384], layouts: layouts[0..<512], gaps: [], trapped: trapped[0..<73728], scopes: scopes, stack: false)
     end if
     if cpu <> 0 then
         if c.arm then
@@ -101,7 +101,7 @@ show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes
 end show_static
 
 debug_sections: (base: debug.context, stack: bool) -> none ! syntax.no_room =
-    d: debug.context = (h: base.h, homes: base.homes, layouts: base.layouts, trapped: base.trapped, scopes: base.scopes, stack: stack)
+    d: debug.context = (h: base.h, homes: base.homes, layouts: base.layouts, gaps: base.gaps, trapped: base.trapped, scopes: base.scopes, stack: stack)
     if d.h.coff then
         try codeview.sections(d)
     else

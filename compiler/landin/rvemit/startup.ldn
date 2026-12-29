@@ -1,0 +1,78 @@
+import compiler/landin/checking
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  Only a definition with the library link name installs a hook.
+--  Preserve libc's argc, argv and envp across the earlier level check.
+startup: (c: context) -> none ! syntax.no_room =
+    mut check: usize = 0
+    mut init: usize = 0
+    mut i: usize = 0
+    while i < c.h.t.used[0] do
+        r: lowering.item = c.h.t.items[i]
+        inc i
+        if r.link_name <> 0 and r.datum == 0 and r.foreign == 0 then
+            name: []u8 = hosted.word(c.h, r.link_name)
+            if modules.same(name, "_landin_host_check_level") then
+                check = i
+            elsif modules.same(name, "_landin_host_initialize_arguments") then
+                init = i
+            end if
+        end if
+    end while
+    if check <> 0 then
+        try ins(c, "addi sp, sp, -32")
+        try ins(c, "sd a0, 0(sp)")
+        try ins(c, "sd a1, 8(sp)")
+        try ins(c, "sd a2, 16(sp)")
+        try unary(c, "call", sym(c, check))
+        clobber(c)
+        try ins(c, "ld a0, 0(sp)")
+        try ins(c, "ld a1, 8(sp)")
+        try ins(c, "ld a2, 16(sp)")
+        try ins(c, "addi sp, sp, 32")
+    end if
+    if init <> 0 then
+        try unary(c, "call", sym(c, init))
+        clobber(c)
+    end if
+end startup
+
+public naked: (w: checking.table, r: lowering.item) -> (yes: bool) =
+    yes = r.declaration <> 0 and w.store.items[checking.declared(w, r.declaration) - 1].machine == 2
+end naked
+
+--  A process entry runs before any caller has made a frame. Keep the
+--  raw assembly's spacing and labels, without operand substitution.
+process_entry: (c: context) -> none ! syntax.no_room =
+    if debug.enabled(c.d) then
+        try ins(c, ".cfi_undefined ra")
+    end if
+    mut i: usize = 0
+    while i < c.plan.r.values do
+        id: usize = c.p.s.sequence[i]
+        v: lowering.instruction = inst(c, id)
+        try debug.mark(c.d, c.h.o, "value", c.item, id)
+        try debug.row(c.d, c.h.o, c.item, id)
+        if v.op == 68 then
+            text: []u8 = hosted.word(c.h, usize(v.payload))
+            mut start: usize = 0
+            while start < lenof text do
+                mut stop: usize = start
+                while stop < lenof text and text[stop] <> 10 do
+                    inc stop
+                end while
+                if stop > start then
+                    try ins(c, text[start..<stop])
+                end if
+                start = stop + 1
+            end while
+        end if
+        try debug.mark(c.d, c.h.o, "after", c.item, id)
+        inc i
+    end while
+    try ins(c, "unimp")
+end process_entry

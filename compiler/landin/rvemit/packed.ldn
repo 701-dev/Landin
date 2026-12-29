@@ -36,7 +36,7 @@ packed_atom: (c: context, shape: usize, encode: bool, pair: bool) -> none ! synt
         try raw(c, try cat(c, later, ":"))
         inc i
     end while
-    try unary(c, "j", try trap(c))
+    try unary(c, "j", try failure(c, 2))
     try raw(c, try cat(c, done, ":"))
 end packed_atom
 
@@ -105,7 +105,7 @@ packed_pair: (c: context, value: usize, shape: usize, mask: u128, store: bool) -
         try immediate(c, 14, outside >> 32)
         try arith(c, "and", 14, 11, 14)
         try arith(c, "or", 7, 7, 14)
-        try branch(c, "bnez", "x7", try trap(c))
+        try branch(c, "bnez", "x7", try failure(c, 2))
     end if
     try two(c, "mv", 16, 10)
     try two(c, "mv", 17, 11)
@@ -188,12 +188,12 @@ packed_field: (c: context, id: usize, v: lowering.instruction, p: part) -> none 
     try load(c, value, 5)
     try packed_atom(c, shape, true, false)
     if pair then
-        try branch(c, "bnez", "x27", try trap(c))
+        try branch(c, "bnez", "x27", try failure(c, 2))
     end if
     if element then
         try two(c, "not", 18, 28)
         try arith(c, "and", 7, 5, 18)
-        try branch(c, "bnez", "x7", try trap(c))
+        try branch(c, "bnez", "x7", try failure(c, 2))
         try arith(c, "sll", 5, 5, 29)
         try arith(c, "sll", 28, 28, 29)
         try memory(c, false, bytes, 7, 6, "0")
@@ -203,7 +203,7 @@ packed_field: (c: context, id: usize, v: lowering.instruction, p: part) -> none 
     else
         if field.bits < bits then
             try three(c, "srli", 7, 5, try num(c, field.bits))
-            try branch(c, "bnez", "x7", try trap(c))
+            try branch(c, "bnez", "x7", try failure(c, 2))
         end if
         try memory(c, false, bytes, 7, 6, "0")
         try immediate(c, 18, mask << u128(field.low))

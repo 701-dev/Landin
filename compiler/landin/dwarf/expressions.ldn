@@ -18,10 +18,15 @@ slot_expression: (c: debug.context, at: usize, indirect: bool, address_only: boo
     o: hosted.output = c.h.names.scratch
     fail syntax.no_room when at >= lenof c.homes
     home: frames.location = c.homes[at]
+    rv: bool = c.h.w.target.riscv <> 0
     return when home.kind == 0 or (c.h.arm and home.omitted)
-    if home.kind == 1 then
+    if home.kind == 1 and (not rv or home.reg == 0) then
         try put(o, "\t.byte 0x91")
-        try amount(o, "\t.sleb128 -", u64(home.offset))
+        mut offset: usize = home.offset
+        if rv then
+            offset = offset + 16
+        end if
+        try amount(o, "\t.sleb128 -", u64(offset))
         if indirect then
             try put(o, "\t.byte 0x06")
         end if
@@ -30,12 +35,14 @@ slot_expression: (c: debug.context, at: usize, indirect: bool, address_only: boo
     return when address_only and not indirect
     fail syntax.no_room when home.reg == 0
     mut reg: usize = home.reg - 1
-    if not c.h.arm then
+    if rv then
+        reg = home.reg
+    elsif not c.h.arm then
         --  No DWARF YMM location exists.
         return when home.kind == 3 and (home.size == 32 or indirect)
         reg = try x86_register(home.reg)
     end if
-    if c.h.arm and reg >= 64 then
+    if (c.h.arm and reg >= 64) or (rv and reg >= 32) then
         return when address_only
         try put(o, "\t.byte 0x90")
         try u(o, reg)
