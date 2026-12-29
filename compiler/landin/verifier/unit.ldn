@@ -57,6 +57,11 @@ prepared: (t: lowering.table) -> (ok: bool) =
                 inc omitted
             end if
             return when s.home > r.slots
+            if s.local_kind <> 0 then
+                return when s.kind <> 16 or s.address <> 1 or s.shape == 0 or s.home <> 0 or s.hoisted
+                return when s.local_kind <> checking.nominal and s.local_kind <> checking.fixed_array
+                return when home < before or home + 1 == r.result or s.carrier <> 0 or s.piece <> 0 or s.piece_owner <> 0
+            end if
             return when s.has_alias > 1 or s.piece > r.slots or s.piece_owner > home
             return when s.carrier > r.slots or (s.carrier <> 0 and s.piece <> 0 and (s.has_alias <> 0 or s.piece <> s.carrier))
             inc home
@@ -272,7 +277,23 @@ origins: (t: lowering.table) -> (ok: bool) =
                     old.kind = saved.kind
                     old.address = 0
                 end if
-                return when old.inlined <> 0 or cell.kind <> old.kind or cell.shape <> old.shape or cell.address <> old.address
+                --  D4760 can change a local in either body independently.
+                if old.local_kind <> 0 then
+                    old.kind = old.local_kind
+                    old.address = 0
+                end if
+                return when old.inlined <> 0 or cell.shape <> old.shape
+                if cell.local_kind <> 0 then
+                    return when cell.local_kind <> old.kind or old.address <> 0
+                else
+                    return when cell.kind <> old.kind or cell.address <> old.address
+                end if
+                if cell.carrier <> 0 then
+                    return when old.piece <= cell.original or cell.carrier <> cell.piece or cell.carrier <= j + 1
+                    return when cell.carrier - (j + 1) <> old.piece - cell.original
+                    scalar: lowering.slot = t.slots[r.slot_base + cell.carrier - 1]
+                    return when scalar.original <> old.piece or scalar.inlined <> cell.inlined
+                end if
                 return when cell.source <> old.source or cell.first <> old.first or cell.limit <> old.limit
                 return when cell.declaration <> 0 and cell.declaration <> old.declaration
             end if

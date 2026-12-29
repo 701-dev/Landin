@@ -815,6 +815,9 @@ metadata: (w: checking.table, t: lowering.table, r: lowering.item, id: usize) ->
         return when result_bundle and s.shape <> r.shape
         return when not lowering.origin_view(w, t, r, s.inlined)
         return when not images_slot(w, s, result_bundle)
+        if s.local_kind <> 0 then
+            return when s.local_kind <> lowering.sh_carrier(w.rows[s.shape].kind)
+        end if
         if s.piece <> 0 and s.carrier == 0 then
             return when not valid_pieces(w, t, r, s, i + 1)
         end if
@@ -822,9 +825,14 @@ metadata: (w: checking.table, t: lowering.table, r: lowering.item, id: usize) ->
         if r.datum == 0 and r.c_abi == 0 and s.kind == checking.nominal and s.convention == 0 and (i < last or (i == last and r.result <> 0 and r.faults == 0)) then
             kind = lowering.transported(t, s.shape)
         end if
+        --  A copied first piece keeps its scalar link. Origins has
+        --  already checked the corresponding pair in the callee.
+        if s.inlined <> 0 and s.carrier <> 0 then
+            kind = lowering.transported(t, s.shape)
+        end if
         return when (kind == 0) <> (s.carrier == 0)
         if s.carrier <> 0 then
-            return when s.carrier <= previous or (i == last and r.result_home == 0)
+            return when s.carrier <= previous or (s.inlined == 0 and i == last and r.result_home == 0)
             previous = s.carrier
             scalar: lowering.slot = t.slots[r.slot_base + s.carrier - 1]
             return when scalar.kind <> kind or scalar.shape <> 0 or scalar.declaration <> 0 or scalar.address <> 0 or scalar.signature <> 0

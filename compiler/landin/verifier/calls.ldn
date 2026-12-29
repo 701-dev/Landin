@@ -142,10 +142,11 @@ calls_failure_test: (t: lowering.table, r: lowering.item, v: lowering.instructio
     return when v.count <> 1 or v.kind <> 20 or v.payload <> 0 or v.extra <> 0 or id < 3
     code: lowering.instruction = operand(t, r, v, 0)
     return when code.op <> lowering.load or code.kind <> 8 or not calls_failure_slot(t, r, code.payload)
-    return when t.operands[v.start] <> id - 1
-    mut producer: lowering.instruction = t.values[r.value_base + id - 3]
-    if producer.op == lowering.store and id >= 4 then
-        producer = t.values[r.value_base + id - 4]
+    loaded: usize = t.operands[v.start]
+    return when loaded < 2 or loaded >= id
+    mut producer: lowering.instruction = t.values[r.value_base + loaded - 2]
+    if producer.op == lowering.store and loaded >= 3 then
+        producer = t.values[r.value_base + loaded - 3]
     end if
     ok = producer.inside == v.inside and (producer.op == 66 or producer.op == 67) and u128(producer.extra) == code.payload
 end calls_failure_test
@@ -161,19 +162,42 @@ calls_join: (t: lowering.table, r: lowering.item, v: lowering.instruction, id: u
         end if
         return
     end if
-    return when not calls_failure_slot(t, r, u128(v.extra)) or left < 3 or left > 4
+    return when not calls_failure_slot(t, r, u128(v.extra)) or left < 3
     mut next: usize = id
     saved: lowering.instruction = t.values[r.value_base + next]
     if saved.op == lowering.store then
         return when saved.count <> 1 or t.operands[saved.start] <> id or saved.payload == u128(v.extra)
         inc next
     end if
-    return when left - (next - id) <> 3
     code: lowering.instruction = t.values[r.value_base + next]
-    test: lowering.instruction = t.values[r.value_base + next + 1]
-    branch: lowering.instruction = t.values[r.value_base + next + 2]
     return when code.op <> lowering.load or code.kind <> 8 or code.payload <> u128(v.extra)
-    return when test.op <> 59 or test.count <> 1 or t.operands[test.start] <> next + 1
+    --  If-conversion inserts speculative arm operands between the
+    --  status load and its test, then uses the test in a select.
+    stop: usize = part.start + part.count - 1
+    mut at: usize = next + 1
+    return when at >= stop
+    mut test: lowering.instruction = t.values[r.value_base + at]
+    while test.op <> 59 do
+        return when diverges or test.op == 4 or test.op == 66 or test.op == 67
+        inc at
+        return when at >= stop
+        test = t.values[r.value_base + at]
+    end while
+    return when test.count <> 1 or t.operands[test.start] <> next + 1
+    branch: lowering.instruction = t.values[r.value_base + stop - 1]
+    if branch.op == lowering.jump and not diverges then
+        mut k: usize = at + 1
+        while k < stop - 1 do
+            select_value: lowering.instruction = t.values[r.value_base + k]
+            if select_value.op == 75 and select_value.count == 3 and t.operands[select_value.start] == at + 1 then
+                ok = true
+                return
+            end if
+            inc k
+        end while
+        return
+    end if
+    return when at <> next + 1 or stop <> at + 2
     return when branch.op <> lowering.branch or branch.count <> 1 or t.operands[branch.start] <> next + 2
     return when branch.payload == u128(branch.extra)
     if diverges then

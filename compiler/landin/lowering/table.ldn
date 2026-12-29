@@ -83,6 +83,7 @@ public slot: type = struct
     inlined: usize
     original: usize
     hoisted: bool
+    local_kind: usize
 end slot
 
 public copy_site: type = struct

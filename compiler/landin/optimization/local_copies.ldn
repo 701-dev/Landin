@@ -1009,7 +1009,8 @@ lc_rewrite: (b: local_copy_body, first: usize) -> (past: usize) ! syntax.no_room
                 put.first = v.first
                 put.limit = v.limit
                 b.t.values[at] = address_value
-                b.work.additions[past] = (before: at + 2, code: put, left: id, right: 0)
+                logged: addition = (before: at + 2, code: put, left: id, right: 0)
+                b.work.additions[past] = logged
                 inc past
             elsif v.op == lowering.store and lc_live(b, lc_candidate(b, lc_carried(b, usize(v.payload)))) then
                 b.s.keep[at] = 0
@@ -1048,6 +1049,7 @@ lc_rewrite: (b: local_copy_body, first: usize) -> (past: usize) ! syntax.no_room
             old: lowering.slot = b.t.slots[at]
             mut cell: lowering.slot = zeroed
             cell.kind = 16
+            cell.local_kind = old.kind
             cell.address = 1
             cell.shape = old.shape
             cell.declaration = old.declaration

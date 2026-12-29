@@ -242,8 +242,9 @@ loop_analyse: (b: loop_body, head: usize) -> (p: loop_plan) =
     return when p.count == 0
     p.reason = 3
     p = loop_counter(b, p)
+    return when p.counter == 0
     p.reason = 4
-    return when p.counter == 0 or not loop_prepare(b, p)
+    return when not loop_prepare(b, p)
     p.reason = 5
     values: []mut loop_value = b.work.values
     bound: lowering.instruction = loop_code(b, p.bound)

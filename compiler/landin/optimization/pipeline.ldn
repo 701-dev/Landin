@@ -48,7 +48,8 @@ boundary: (w: checking.table, t: lowering.table, work: simplification_work, repo
     mut i: usize = 0
     while i < count do
         r: lowering.item = t.items[i]
-        report.sizes[stage * count + i] = (slots: r.slots, blocks: r.blocks, values: r.values)
+        logged: pass_size = (slots: r.slots, blocks: r.blocks, values: r.values)
+        report.sizes[stage * count + i] = logged
         inc i
     end while
 end boundary
