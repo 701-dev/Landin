@@ -311,7 +311,15 @@ cortex_routines: (w: checking.table, t: lowering.table, nodes: []mut optimizatio
                     _ = putchar(10)
                     area: usize = try cortex_calls(c, parts)
                     if selecting then
-                        try thumb.routine(output[0].h, output[0].d, c, i, serial, parts, entry.staging, area)
+                        selected: cortex.frame = try thumb.routine(output[0].h, output[0].d, c, i, serial, parts, entry.staging, area)
+                        if debug.enabled(output[0].d) then
+                            number(84)
+                            number(i)
+                            cortex_bytes(selected.homes)
+                            cortex_bytes(selected.stack)
+                            number(selected.margin)
+                            _ = putchar(10)
+                        end if
                     else
                         try cortex_plan(c, i, entry.staging, area)
                     end if

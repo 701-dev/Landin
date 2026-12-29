@@ -352,7 +352,7 @@ end body
 
 --  Probe for leaf eligibility and the low register save set. Rewind
 --  the stream and serial together before the definitive emission.
-attempt: (base: context, count: usize, staging: usize, area: usize, record: bool) -> none ! syntax.no_room =
+attempt: (base: context, count: usize, staging: usize, area: usize, record: bool) -> (layout: cortex.frame) ! syntax.no_room =
     mut c: context = base
     c.frame = try frames.layout(c.plan, count, 0, cortex.maximum)
     c.layout = cortex.finish(c.p, c.frame, staging, area, true, 240)
@@ -363,9 +363,10 @@ attempt: (base: context, count: usize, staging: usize, area: usize, record: bool
     c.h.o.used[0] = first
     c.serial[0] = serial
     try body(c, false, record)
+    layout = c.layout
 end attempt
 
-public routine: (h: hosted.context, d: debug.context, p: cortex.context, id: usize, serial: []mut usize, parts: []mut abi.target_part, staging: usize, area: usize) -> none ! syntax.no_room =
+public routine: (h: hosted.context, d: debug.context, p: cortex.context, id: usize, serial: []mut usize, parts: []mut abi.target_part, staging: usize, area: usize) -> (layout: cortex.frame) ! syntax.no_room =
     mut state: [24]usize = zeroed
     mut literals: [32]literal = zeroed
     mut carries: [16]usize = zeroed
@@ -381,7 +382,7 @@ public routine: (h: hosted.context, d: debug.context, p: cortex.context, id: usi
     saved: usize = serial[0]
     record: bool = not p.plan.reference and not p.info.has_assembly and p.machine <> 2
     mut count: usize = try cortex.make(p, record, false)
-    try attempt(c, count, staging, area, record)
+    layout = try attempt(c, count, staging, area, record)
     return when not record
     mut round: usize = 0
     while round < 3 do
@@ -389,7 +390,7 @@ public routine: (h: hosted.context, d: debug.context, p: cortex.context, id: usi
         break when not cortex.held(p)
         h.o.used[0] = first
         serial[0] = saved
-        try attempt(c, count, staging, area, true)
+        layout = try attempt(c, count, staging, area, true)
         return when cortex.holds(p)
         inc round
     end while
@@ -397,6 +398,6 @@ public routine: (h: hosted.context, d: debug.context, p: cortex.context, id: usi
         h.o.used[0] = first
         serial[0] = saved
         count = try cortex.make(p, false, false)
-        try attempt(c, count, staging, area, false)
+        layout = try attempt(c, count, staging, area, false)
     end if
 end routine
