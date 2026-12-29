@@ -20,6 +20,7 @@ def cases():
                  "darwin-stack-composite-slots", "darwin-varargs-stack-slots",
                  "windows-arm64-variadic-split", "windows-variadic-floats"):
         yield name, (FIXTURES / "abi" / name / "program.ldn").read_text(), 0
+    yield "signatures", (FIXTURES / "positive/r440-c-signatures/program.ldn").read_text(), 0
     yield "homogeneous", """quad: type = layout(c) struct
     members: [4]f64
 end quad
@@ -62,7 +63,10 @@ def compare(reference, programs, output, host, frame, run):
     def check(request):
         target, name, source, error = request
         key = f"abi-{target}-{name}"
-        data = (65385 - TARGETS.index(target)).to_bytes(2, "big") + frame(host(source))
+        tag = 65385 - TARGETS.index(target)
+        body = frame(host(source))
+        data = tag.to_bytes(2, "big") + body
+        collisions = (tag - 7).to_bytes(2, "big") + body
         (output / f"{key}.in").write_bytes(data)
         expected = run([reference], output / f"{key}.ada", data)
         counts = coverage(target, name, expected, error)
@@ -70,8 +74,28 @@ def compare(reference, programs, output, host, frame, run):
             path = output / f"{key}.{label}"
             if run(command, path, data) != expected:
                 raise ValueError(f"{path} differs from Ada")
+            if run(command, path.with_suffix("." + label + "-collisions"), collisions) != expected:
+                raise ValueError(f"{path}: hash chain changed ABI plan")
         return counts, expected
 
+    # Plan parity alone would miss two promoted types in the same bank.
+    # Tag 65520 also checks individual instructions and their origins.
+    lowered = 0
+    for name, source, error in cases():
+        if error or ("var" not in name and name != "signatures"):
+            continue
+        key = f"abi-lowering-{name}"
+        data = (65520).to_bytes(2, "big") + frame(host(source))
+        expected = run([reference], output / f"{key}.ada", data)
+        status, unit = expected.split(b"\n", 1)
+        if int(status) or not unit:
+            raise ValueError(f"{key}: no lowered unit")
+        for label, command in programs.items():
+            path = output / f"{key}.{label}"
+            if run(command, path, data) != expected + unit:
+                raise ValueError(f"{path}: wrong lowering or refill")
+        lowered += 1
+    print("verified variadic lowering", lowered)
     digest = hashlib.sha256()
     requests = [(target, *case) for target in TARGETS for case in cases()]
     total = Counter()
