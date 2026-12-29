@@ -4,7 +4,8 @@ import compiler/landin/optimization
 import compiler/landin/syntax
 import compiler/landin/verifier
 
---  Only for the straight-line synthetic controls, matching Compare_Bits.
+--  Only for the synthetic controls, matching Compare_Bits. In the
+--  inlined caller retain stores and never forward across a block edge.
 --  A shift stands for a rotation. Bypass anonymous scalar spills and
 --  the view binding so both passes see the intended argument graphs.
 prepare_bits: (t: lowering.table, work: optimization.bit_work) -> none ! syntax.no_room | optimization.invalid_rewrite =
@@ -34,13 +35,13 @@ prepare_bits: (t: lowering.table, work: optimization.bit_work) -> none ! syntax.
                 value: usize = t.operands[v.start]
                 if cell.address == 0 and (cell.declaration == 0 or t.values[r.value_base + value - 1].op == 11) then
                     work.slots[index].writer = value
-                    if cell.declaration == 0 then
+                    if cell.declaration == 0 and r.blocks == 1 then
                         work.keep[at] = 0
                     end if
                 end if
             elsif v.op == lowering.load then
                 writer: usize = work.slots[usize(v.payload) - 1].writer
-                if writer <> 0 then
+                if writer <> 0 and t.values[r.value_base + writer - 1].inside == v.inside then
                     work.ids[k] = writer
                     work.keep[at] = 0
                 end if
@@ -61,7 +62,8 @@ run_bits: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut
     mut objective: usize = profile % 3
     if profile == 6 then
         objective = 2
-    elsif profile >= 3 then
+    end if
+    if profile >= 3 then
         try prepare_bits(t, work)
         ready: bool = try verifier.check(w, t, seen, queue)
         fail bad_input when not ready

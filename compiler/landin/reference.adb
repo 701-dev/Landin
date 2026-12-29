@@ -937,7 +937,7 @@ procedure Reference is
                I.Compare_Bits
                  (U, P.Target (Work), Landin.Optimization.Objective'Val
                     (if Profile = 6 then 2 else Profile mod 3),
-                  Profile in 3 .. 5);
+                  Profile >= 3);
                Origins;
             end;
          elsif Header <= 65_482 then

@@ -158,8 +158,20 @@ def decisions(name, width, profile, rows):
         raise ValueError(f"{name}: no verified code")
     if name == "join" and (ops[77], ops[42], ops[43]) != (1, 1, 1):
         raise ValueError("lost branch or trapping operation")
-    if name == "inline" and profile == 6 and any(r[0] == 11 for r in rows) != (width == 64):
-        raise ValueError("missing copied origin")
+    if name == "inline" and profile == 6:
+        sites = [r for r in rows if r[0] == 11]
+        if len(sites) != int(width == 64):
+            raise ValueError("wrong number of inline sites")
+        if sites:
+            owner, site = sites[0][1:3]
+            block, = [r[2] for r in rows if r[0] == 14 and r[1] == owner and r[3] == site]
+            copied = [r for r in code if r[1] == block]
+            if [r[2] for r in copied if r[2] in (34, 48, 49)] != [49, 48, 49]:
+                raise ValueError("missing choice rewrite inside the inline site")
+            insertion, = [r for r in copied if r[2] == 48]
+            result = next(r for r in reversed(copied) if r[2] == 49)
+            if insertion[-3:] != result[-3:]:
+                raise ValueError("inserted AND lost the inlined expression's span")
     if profile < 3 or profile == 6:
         return Counter(verified=1), None
     enabled = profile != 3

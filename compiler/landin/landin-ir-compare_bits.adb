@@ -11,7 +11,7 @@ procedure Landin.IR.Compare_Bits
 is
    use type Landin.Optimization.Objective;
 
-   --  Build synthetic inputs from the comparison's straight-line probes.
+   --  Build synthetic inputs from the comparison probes.
    --  Bypass scalar spills and the view binding, mark word conversions
    --  unchecked and use constant left shifts as rotation placeholders.
    --  No production pass performs this substitution.
@@ -56,10 +56,15 @@ is
                              = Range_Check)
                         then
                            Saved (S) := Arg;
-                           Keep (At_Code) := Natural (Cell.Declaration) /= 0;
+                           Keep (At_Code) := Natural (Cell.Declaration) /= 0
+                             or else R.Blocks.Count /= 1;
                         end if;
                      end;
-                  elsif C.Op = Load and then Saved (S) /= No_Value then
+                  elsif C.Op = Load and then Saved (S) /= No_Value
+                    and then Into.Code
+                      (R.Values.First + Positive (Saved (S))).In_Block
+                        = C.In_Block
+                  then
                      Alias (V) := Saved (S);
                      Keep (At_Code) := False;
                   elsif C.Op = Shift_Left then
