@@ -202,6 +202,15 @@ routine: (d: state, item: usize, abstract: bool) -> none ! syntax.no_room =
     if not abstract then
         try address(d.c, "begin", item, 0)
         try address(d.c, "end", item, 0)
+        if d.c.h.w.target.bits == 32 then
+            try hosted.append(o, "\t.uleb128 ")
+            try hosted.decimal(o, u128(r.source))
+            try hosted.append(o, ",")
+            try hosted.decimal(o, u128(debug.line(d.c, r.source, r.first)))
+            try hosted.append(o, ",")
+            try amount(o, "", u64(debug.column(d.c, r.source, r.first)))
+            return
+        end if
         try u(o, 1)
         if d.c.h.w.target.riscv <> 0 then
             try put(o, "\t.byte 88")

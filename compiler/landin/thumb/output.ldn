@@ -1,5 +1,6 @@
 import compiler/landin/abi
 import compiler/landin/cortex
+import compiler/landin/debug
 import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
@@ -20,6 +21,7 @@ end literal
 
 context: type = struct
     h: hosted.context
+    d: debug.context
     plan: frames.context
     p: cortex.context
     item: usize

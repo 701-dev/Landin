@@ -1,0 +1,54 @@
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+--  Directives describe the selected instructions. They do not take part
+--  in register-use discovery, literal pool distances or branch selection.
+cfi: (c: context, directive: []u8) -> none ! syntax.no_room =
+    return when not debug.enabled(c.d)
+    try hosted.append(c.h.o, "\t")
+    try hosted.append(c.h.o, directive)
+    try hosted.append(c.h.o, "\n")
+end cfi
+
+cfa: (c: context, bytes: usize) -> none ! syntax.no_room =
+    return when not debug.enabled(c.d)
+    try cfi(c, try cat(c, ".cfi_def_cfa_offset ", try num(c, bytes)))
+end cfa
+
+saved: (c: context, name: []u8, offset: usize) -> none ! syntax.no_room =
+    return when not debug.enabled(c.d)
+    try cfi(c, try join(c, ".cfi_offset ", name, try cat(c, ", -", try num(c, offset))))
+end saved
+
+pushed: (c: context) -> (bytes: usize) =
+    bytes = 24 + c.layout.kept
+    if c.layout.leaf then
+        bytes = c.layout.stack - c.layout.homes - c.layout.outgoing
+    end if
+end pushed
+
+low_cfi: (c: context, restore: bool) -> none ! syntax.no_room =
+    return when not debug.enabled(c.d)
+    mut offset: usize = pushed(c)
+    if not c.layout.leaf then
+        offset = offset - 8
+    end if
+    if restore then
+        try cfa(c, c.layout.kept)
+    else
+        try cfa(c, offset)
+    end if
+    mut i: usize = 4
+    while i <= 7 do
+        if (c.layout.low & bit(i)) <> 0 then
+            if restore then
+                try cfi(c, try cat(c, ".cfi_restore ", try reg(c, i)))
+            else
+                try saved(c, try reg(c, i), offset)
+                offset = offset - 4
+            end if
+        end if
+        inc i
+    end while
+end low_cfi

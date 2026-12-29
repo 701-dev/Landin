@@ -181,7 +181,9 @@ project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, name
     elsif header < 64868 then
         request_tag = header + 518
     end if
-    if header < 64196 then
+    if header < 64106 then
+        target = try modules.rv32(names)
+    elsif header < 64196 then
         target = try modules.cortex_m(names)
         cpu: usize = (64195 - header) / 3 % 5
         target.thumb2 = cpu <> 0
@@ -229,7 +231,9 @@ project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, name
     elsif (header <= 65416 and header % 2 == 1) or header == 65420 or header == 65527 or header == 65523 or header == 65521 or header == 65519 or header == 65517 or header == 65515 or header == 65511 or (header >= 65427 and header <= 65506 and header % 2 == 1) then
         target = try modules.rv32(names)
     end if
-    if header >= 64196 and header < 64244 then
+    if header < 64106 then
+        target.riscv = 7 + (64105 - header) / 3
+    elsif header >= 64196 and header < 64244 then
         target.riscv = 1 + (64243 - header) / 8
     elsif header >= 64244 and header <= 64297 then
         target.riscv = 1 + (64297 - header) / 3

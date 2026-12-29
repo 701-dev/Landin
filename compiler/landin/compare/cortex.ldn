@@ -2,6 +2,8 @@ import compiler/landin/abi
 import compiler/landin/checking
 import compiler/landin/cortex
 import compiler/landin/frames
+import compiler/landin/debug
+import compiler/landin/dwarf
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
@@ -179,12 +181,35 @@ cortex_plan: (c: cortex.context, id: usize, staging: usize, area: usize) -> none
     end if
 end cortex_plan
 
+--  Description sources belong to the separate firmware writer. Their
+--  file numbers follow the application in the driver's debug inventory.
+description_files: (d: debug.context, directory: []mut u8) -> (last: usize) ! syntax.no_room | bad_input =
+    last = try read_bytes(directory, false)
+    mut name: [65535]u8 = zeroed
+    count: usize = try size()
+    mut i: usize = 0
+    while i < count do
+        inc i
+        n: usize = try read_bytes(name, false)
+        try hosted.append(d.h.o, "\t.file ")
+        try hosted.decimal(d.h.o, u128(lenof d.h.w.slots + i))
+        try hosted.append(d.h.o, " ")
+        try debug.quoted(d.h.o, name[0..<n])
+        try hosted.append(d.h.o, "\n")
+    end while
+end description_files
+
+thumb_output: type = struct
+    h: hosted.context
+    d: debug.context
+end thumb_output
+
 show_cortex: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize, units: []modules.unit, header: usize) -> none ! syntax.no_room | bad_input =
     defer lowering.inst_end(w, t)
     if header < 64166 then
         try select_cortex(w, t, nodes, objective, units, header)
     else
-        try cortex_routines(w, t, nodes, objective, header, [])
+        try cortex_routines(w, t, nodes, objective, header, [], [])
     end if
 end show_cortex
 
@@ -211,11 +236,20 @@ select_cortex: (w: checking.table, t: lowering.table, nodes: []mut optimization.
     end if
     hosted.rank_atoms(h)
     try thumb.preamble(h, levels[(64165 - header) / 3 % 5], fpu)
-    output: [1]hosted.context = [h]
-    try cortex_routines(w, t, nodes, objective, header, output)
+    mut layouts: [1]frames.frame = zeroed
+    mut directory: [65535]u8 = zeroed
+    mut last: usize = 0
+    mut d: debug.context = debug.disabled(h)
+    if header < 64121 then
+        d = (h: try hosted.thumb_debug(h), homes: [], layouts: layouts[0..<1], gaps: [], trapped: [], scopes: [], stack: false)
+        try debug.preamble(d)
+        last = try description_files(d, directory)
+    end if
+    output: [1]thumb_output = [(h: h, d: d)]
+    try cortex_routines(w, t, nodes, objective, header, output, directory[0..<last])
 end select_cortex
 
-cortex_routines: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize, header: usize, output: []hosted.context) -> none ! syntax.no_room | bad_input =
+cortex_routines: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize, header: usize, output: []thumb_output, directory: []u8) -> none ! syntax.no_room | bad_input =
     selecting: bool = lenof output <> 0
     mut serial: [2]usize = zeroed
     mut spans: [16384]optimization.interval = zeroed
@@ -237,7 +271,7 @@ cortex_routines: (w: checking.table, t: lowering.table, nodes: []mut optimizatio
     mut results: [73728]cortex.place = zeroed
     mut masks: [73729]u64 = zeroed
     mut parts: [260]abi.target_part = zeroed
-    prepared: bool = header < 64136 or cortex.prepares(t)
+    prepared: bool = (header >= 64121 and header < 64136) or cortex.prepares(t)
     mut phase: usize = 0
     mut ok: bool = true
     while phase < 2 and ok do
@@ -276,7 +310,7 @@ cortex_routines: (w: checking.table, t: lowering.table, nodes: []mut optimizatio
                     _ = putchar(10)
                     area: usize = try cortex_calls(c, parts)
                     if selecting then
-                        try thumb.routine(output[0], c, i, serial, parts, entry.staging, area)
+                        try thumb.routine(output[0].h, output[0].d, c, i, serial, parts, entry.staging, area)
                     else
                         try cortex_plan(c, i, entry.staging, area)
                     end if
@@ -286,10 +320,15 @@ cortex_routines: (w: checking.table, t: lowering.table, nodes: []mut optimizatio
         inc phase
     end while
     if selecting and ok then
-        h: hosted.context = output[0]
+        d: debug.context = output[0].d
+        h: hosted.context = output[0].h
         mut work: [512]hosted.datum = zeroed
-        try thumb.helpers(h, serial[1])
+        try thumb.helpers(h, serial[1], debug.enabled(d))
         try thumb.data(h, work)
+        if debug.enabled(d) then
+            try dwarf.sections(d, directory)
+        end if
+        try hosted.append(h.o, "\t.section .note.GNU-stack,\"\",%progbits\n")
         _ = putchar(10)
         mut index: usize = 0
         while index < h.o.used[0] do

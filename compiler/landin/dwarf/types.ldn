@@ -161,10 +161,15 @@ spelling: (kind: usize) -> (s: []u8) =
     s = names[kind - 6]
 end spelling
 
-base_type: (o: hosted.output, kind: usize) -> none ! syntax.no_room =
+base_type: (c: debug.context, kind: usize) -> none ! syntax.no_room =
+    o: hosted.output = c.h.o
     try u(o, 4)
     try string(o, spelling(kind))
-    try u(o, frames.size(kind))
+    if kind == 16 or kind == 17 then
+        try u(o, c.h.w.target.bits / 8)
+    else
+        try u(o, frames.size(kind))
+    end if
     if kind == 20 then
         try u(o, 2)
     elsif kind == 18 or kind == 19 then
@@ -184,7 +189,7 @@ atom_type: (d: state, desc: description) -> none ! syntax.no_room =
     while i <= d.c.h.w.rows[desc.shape].members do
         decl: usize = checking.atom_at(d.c.h.w, desc.shape, i)
         if d.c.h.names.holders[decl - 1] == 0 then
-            try base_type(o, 8)
+            try base_type(d.c, 8)
             return
         end if
         inc i
@@ -239,9 +244,9 @@ slice_type: (d: state, desc: description) -> none ! syntax.no_room =
     else
         try string(o, "slice")
     end if
-    try extent(o, 16)
+    try extent(o, u64(d.c.h.w.target.bits / 4))
     try member(d.c, "ptr", try pointer_type(d, desc.item, desc.shape), 0)
-    try member(d.c, "len", try scalar(d, desc.item, 16), 8)
+    try member(d.c, "len", try scalar(d, desc.item, 16), u64(d.c.h.w.target.bits / 8))
     try u(o, 0)
 end slice_type
 
@@ -252,7 +257,7 @@ emit_type: (d: state, index: usize) -> none ! syntax.no_room =
     try put(d.c.h.o, ":")
     if desc.kind == checking.pointer then
         try u(d.c.h.o, 5)
-        try u(d.c.h.o, 8)
+        try u(d.c.h.o, d.c.h.w.target.bits / 8)
         try type_ref(d.c, try describe(d, desc.item, desc.shape, 0, 0, 0))
     elsif desc.kind == checking.slice then
         try slice_type(d, desc)
@@ -265,8 +270,8 @@ emit_type: (d: state, index: usize) -> none ! syntax.no_room =
     elsif desc.kind == checking.variant_kind then
         try variant_type(d, desc, index)
     elsif desc.kind == checking.callable then
-        try base_type(d.c.h.o, 16)
+        try base_type(d.c, 16)
     else
-        try base_type(d.c.h.o, desc.kind)
+        try base_type(d.c, desc.kind)
     end if
 end emit_type

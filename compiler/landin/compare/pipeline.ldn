@@ -228,10 +228,10 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     if plans then
         try snapshot(w, inl_dest, seen, queue, 27)
         fail bad_input when not try verifier.check(w, inl_dest, seen, queue)
-        if header < 64196 then
+        if header >= 64106 and header < 64196 then
             try show_cortex(w, inl_dest, slot_work.nodes, objective, units, header)
         else
-            try show_riscv(w, inl_dest, slot_work.nodes, objective, units, scopes, keep, hosted_rv)
+            try show_riscv(w, inl_dest, slot_work.nodes, objective, units, scopes, keep or header < 64106, hosted_rv)
         end if
         done = 1
         return

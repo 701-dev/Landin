@@ -1,5 +1,6 @@
 import compiler/landin/abi
 import compiler/landin/cortex
+import compiler/landin/debug
 import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
@@ -30,6 +31,9 @@ save_bank: (c: context, write: bool) -> none ! syntax.no_room =
         while i <= last do
             at_sp: usize = c.layout.staged + c.layout.high + (i - first) * 8
             try vfp_home(c, write, c.layout.homes - at_sp, try reg(c, 16 + i))
+            if not write and debug.enabled(c.d) then
+                try cfi(c, try cat(c, ".cfi_restore ", try reg(c, 16 + i)))
+            end if
             inc i
         end while
     else
@@ -43,6 +47,17 @@ save_bank: (c: context, write: bool) -> none ! syntax.no_room =
             op = "vstmia"
         end if
         try binary(c, op, "r6", try join(c, "{", bank, "}"))
+    end if
+    if debug.enabled(c.d) and (write or not c.layout.leaf) then
+        mut i: usize = first
+        while i <= last do
+            if write then
+                try saved(c, try reg(c, 16 + i), pushed(c) + c.layout.homes - c.layout.staged - c.layout.high - (i - first) * 8)
+            else
+                try cfi(c, try cat(c, ".cfi_restore ", try reg(c, 16 + i)))
+            end if
+            inc i
+        end while
     end if
 end save_bank
 
@@ -59,6 +74,14 @@ save_high: (c: context, write: bool) -> none ! syntax.no_room =
         op = "strd"
     end if
     try three(c, op, "r8", "r10", address_text)
+    if write then
+        offset: usize = pushed(c) + c.layout.homes - c.layout.staged
+        try saved(c, "r8", offset)
+        try saved(c, "r10", offset - 4)
+    else
+        try cfi(c, ".cfi_restore r8")
+        try cfi(c, ".cfi_restore r10")
+    end if
 end save_high
 
 enter: (c: context, probe: bool) -> none ! syntax.no_room =
@@ -67,6 +90,7 @@ enter: (c: context, probe: bool) -> none ! syntax.no_room =
             if c.layout.low <> 0 then
                 try unary(c, "push", try low_list(c))
             end if
+            try low_cfi(c, false)
         else
             --  The interrupt runs on the main stack. Clear the fibre's
             --  limit until the interrupted context resumes.
@@ -76,24 +100,36 @@ enter: (c: context, probe: bool) -> none ! syntax.no_room =
                 try emit(c, "movs r2, #0")
                 try emit(c, "str r2, [r0]")
                 try emit(c, "push {r1, r2}")
+                try cfa(c, 8)
             end if
             try emit(c, "push {r4, r5, r6, r7}")
+            try low_cfi(c, false)
             try emit(c, "mov r4, r11")
             try emit(c, "mov r5, lr")
             try emit(c, "push {r4, r5}")
+            try cfa(c, 24 + c.layout.kept)
+            try saved(c, "r11", 24 + c.layout.kept)
+            if c.p.machine == 0 then
+                try saved(c, "lr", 20)
+            end if
             try emit(c, "mov r11, sp")
+            try cfi(c, ".cfi_def_cfa_register r11")
         end if
     end if
     try reserve(c, c.layout.homes)
     if not probe then
         try save_bank(c, true)
         try save_high(c, true)
+        if c.layout.leaf then
+            try cfa(c, pushed(c) + c.layout.homes)
+        end if
     end if
     try parameters(c, try plan_for(c, 0))
 end enter
 
 epilogue: (c: context) -> none ! syntax.no_room =
     c.state[record_at] = lenof c.p.writes
+    try cfi(c, ".cfi_remember_state")
     try save_high(c, false)
     try save_bank(c, false)
     if c.layout.leaf then
@@ -103,25 +139,38 @@ epilogue: (c: context) -> none ! syntax.no_room =
         elsif c.layout.homes > 0 then
             try binary(c, "add", "sp", try hash_num(c, c.layout.homes))
         end if
+        try cfa(c, pushed(c))
         if c.layout.low <> 0 then
             try unary(c, "pop", try low_list(c))
         end if
+        try low_cfi(c, true)
     else
         try emit(c, "mov r6, r11")
         try emit(c, "mov sp, r6")
+        if debug.enabled(c.d) then
+            try cfi(c, try cat(c, ".cfi_def_cfa sp, ", try num(c, 24 + c.layout.kept)))
+        end if
         try emit(c, "ldr r7, [r6, #4]")
         try emit(c, "ldr r6, [r6]")
         try emit(c, "mov lr, r7")
+        if c.p.machine == 0 then
+            try cfi(c, ".cfi_restore lr")
+        end if
         try emit(c, "mov r11, r6")
+        try cfi(c, ".cfi_restore r11")
         try emit(c, "add sp, #8")
+        try cfa(c, 16 + c.layout.kept)
         try emit(c, "pop {r4, r5, r6, r7}")
+        try low_cfi(c, true)
         if c.layout.kept <> 0 then
             try emit(c, "pop {r0, r1}")
+            try cfa(c, 0)
             try address(c, 1, try cat(c, hosted.word(c.h, c.data_prefix), "landin_stack_limit"))
             try emit(c, "str r0, [r1]")
         end if
     end if
     try emit(c, "bx lr")
+    try cfi(c, ".cfi_restore_state")
 end epilogue
 
 --  Match the spelling that Drop_Moves sees, including inline assembly.
@@ -238,6 +287,16 @@ body: (c: context, probe: bool, record: bool) -> none ! syntax.no_room =
     try binary(c, ".type", name, "%function")
     try emit(c, ".thumb_func")
     try put(c, try cat(c, name, ":"))
+    if debug.enabled(c.d) then
+        try debug.mark(c.d, c.h.o, "begin", c.item, 0)
+        try debug.row(c.d, c.h.o, c.item, 0)
+        try cfi(c, ".cfi_startproc simple")
+        try cfi(c, ".cfi_return_column lr")
+        try cfi(c, ".cfi_def_cfa sp, 0")
+        if c.p.machine <> 0 then
+            try cfi(c, ".cfi_undefined lr")
+        end if
+    end if
     i = 0
     if c.p.machine == 2 then
         while i < c.plan.r.values do
@@ -264,6 +323,7 @@ body: (c: context, probe: bool, record: bool) -> none ! syntax.no_room =
             end if
             inc i
             c.state[record_at] = i
+            try debug.row(c.d, c.h.o, c.item, id)
             if id <> c.state[fused_branch] then
                 try instruction(c, id, v)
             end if
@@ -281,6 +341,7 @@ body: (c: context, probe: bool, record: bool) -> none ! syntax.no_room =
         try flush(c, false)
         c.state[pool_active] = 0
     end if
+    try debug.finish(c.d, c.item)
     try binary(c, ".size", name, try cat(c, ". - ", name))
     if not probe and c.p.machine <> 2 then
         try shorten(c, start)
@@ -304,7 +365,7 @@ attempt: (base: context, count: usize, staging: usize, area: usize, record: bool
     try body(c, false, record)
 end attempt
 
-public routine: (h: hosted.context, p: cortex.context, id: usize, serial: []mut usize, parts: []mut abi.target_part, staging: usize, area: usize) -> none ! syntax.no_room =
+public routine: (h: hosted.context, d: debug.context, p: cortex.context, id: usize, serial: []mut usize, parts: []mut abi.target_part, staging: usize, area: usize) -> none ! syntax.no_room =
     mut state: [24]usize = zeroed
     mut literals: [32]literal = zeroed
     mut carries: [16]usize = zeroed
@@ -315,7 +376,7 @@ public routine: (h: hosted.context, p: cortex.context, id: usize, serial: []mut 
     empty: frames.frame = zeroed
     initial: cortex.frame = zeroed
     prefix: usize = try hosted.data_prefix(h)
-    c: context = (h: h, p: p, item: id, data_prefix: prefix, plan: p.plan, serial: serial, frame: empty, state: state[0..<24], literals: literals[0..<32], carries: carries[0..<16], read: read[0..<73728], branches: sites[0..<16384], branch_labels: labels[0..<32768], branch_barriers: barriers[0..<16384], parts: parts, layout: initial)
+    c: context = (h: h, d: d, p: p, item: id, data_prefix: prefix, plan: p.plan, serial: serial, frame: empty, state: state[0..<24], literals: literals[0..<32], carries: carries[0..<16], read: read[0..<73728], branches: sites[0..<16384], branch_labels: labels[0..<32768], branch_barriers: barriers[0..<16384], parts: parts, layout: initial)
     first: usize = h.o.used[0]
     saved: usize = serial[0]
     record: bool = not p.plan.reference and not p.info.has_assembly and p.machine <> 2

@@ -1,6 +1,7 @@
 import compiler/landin/abi
 import compiler/landin/checking
 import compiler/landin/debug
+import compiler/landin/dwarf
 import compiler/landin/resolution
 import compiler/landin/frames
 import compiler/landin/hosted
@@ -198,9 +199,14 @@ show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.nod
         fail bad_input
     end
     try rvemit.preamble(h, handler <> 0)
+    mut directory: [65535]u8 = zeroed
+    mut last: usize = 0
     if symbols_on then
         d = (h: h, homes: cache[0..<16384], layouts: layouts[0..<512], gaps: absent[0..<16384], trapped: [], scopes: scopes, stack: stacks <> 0)
         try debug.preamble(d)
+        if w.target.bits == 32 then
+            last = try description_files(d, directory)
+        end if
     end if
     mut spans: [16384]optimization.interval = zeroed
     mut mentions: [131072]optimization.mention = zeroed
@@ -286,7 +292,7 @@ show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.nod
                     else
                         try rv_show_frame(c, i, area, homes)
                     end if
-                    if symbols_on and not bare then
+                    if symbols_on and w.target.bits == 64 and not bare then
                         try rvemit.remember(c, d, i, homes)
                     end if
                 end if
@@ -303,9 +309,11 @@ show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.nod
         if stacks <> 0 then
             try rvemit.stack_helpers(d, reports)
         end if
-        try rvemit.pair_helpers(h)
+        try rvemit.pair_helpers(h, symbols_on)
         try rvemit.reporter(d, reports)
-        if symbols_on then
+        if symbols_on and w.target.bits == 32 then
+            try dwarf.sections(d, directory[0..<last])
+        elsif symbols_on then
             try debug_sections(d, stacks <> 0)
         end if
         try hosted.append(h.o, "\t.section .note.GNU-stack,\"\",@progbits\n")
