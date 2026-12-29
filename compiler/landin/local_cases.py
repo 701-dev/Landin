@@ -4,8 +4,6 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
 
-import bit_cases
-import lowering_cases
 import slot_cases
 
 
@@ -120,6 +118,61 @@ def requests(host, frame):
         yield name, bits, profile, negative, tag.to_bytes(2, "big") + data[2:]
 
 
+def coverage(name, width, profile, rows):
+    """Require the named probes to reach their decisions, even on a match."""
+    code = [r for r in rows if r[0] == 4]
+    ops = Counter(r[2] for r in code)
+    choices = [r for r in rows if r[0] == 19]
+    enabled = profile != 0
+    key = f"{name}-{width}-{profile}"
+
+    def require(ok):
+        if not ok:
+            raise ValueError(f"{key}: missing local decision")
+
+    require(code and (enabled or not choices))
+    if name.startswith("product-"):
+        selected = enabled and name == f"product-{width}-0"
+        require(ops[52] == int(selected))
+        require(sum(r[4] for r in code if r[2] in (38, 42)) == 7 * int(selected))
+    elif name == "rotation":
+        require(ops[51] == int(enabled and width == 64))
+    elif name == "constants" and enabled:
+        require(not ops[77] and not ops[39] and [r[5] for r in code if r[2] == 16] == [1, 4])
+        require(any(r[2] == 0 and r[5] == 38 for r in code))
+        require(any(r[6] == 39 for r in choices))
+    elif name == "repeat" and enabled:
+        require(ops[38] == 1 and ops[42] == 1 and not ops[50])
+        require(any(r[2] == 42 and r[5] == r[6] for r in code))
+    elif name == "checked":
+        # Discard both overwritten stores, keep both possible traps
+        # and their original operation spans even with retained locals.
+        sites = [(r[2], r[4], r[-2:]) for r in code if r[2] in (42, 39)]
+        require(sites == [(42, 0, [74, 79]), (39, 0, [88, 98])])
+        if enabled:
+            require(sum(r[2] == 4 and r[5] == 4 for r in code) == int(profile == 3))
+    elif name == "observed" and enabled:
+        require(ops[66] == 1 and ops[4] == (3 if profile == 3 else 1))
+        if profile == 3:
+            require([r[2] for r in code if r[2] in (4, 66)] == [4, 66, 4, 4])
+    elif name == "merge" and enabled:
+        require(ops[77] == 1 and any(r[2] == 3 and r[5] == 5 for r in code))
+    elif name in ("through", "through-call") and enabled:
+        require(ops[15] == 1 and ops[14] == int(name == "through-call"))
+    elif name == "lane-index" and enabled:
+        require(any(r[0] == 17 and r[3] for r in rows) == (width == 64))
+    elif name == "signed" and enabled:
+        require(any(r[2] == 0 and r[5:7] == [47, 1] for r in code))
+    elif name == "wrapping" and enabled:
+        require(not ops[38] and any(r[2] == 9 and r[4] and code[r[5] - 1][2] == 3 for r in code))
+    elif name == "inline-pieces" and profile == 4 and width == 64:
+        require(any(r[0] == 14 and r[3] for r in rows))
+    elif name == "ranged-checks-at-their-edges":
+        require(any(r[0] == 17 and r[2] for r in rows))
+    return Counter(choices=len(choices), aliases=sum(r[1] != r[2] for r in choices),
+                   dropped=sum(not r[5] for r in choices))
+
+
 def compare(reference, programs, output, host, frame, run):
     def check(request):
         name, width, profile, negative, data = request
@@ -132,7 +185,7 @@ def compare(reference, programs, output, host, frame, run):
         counts = Counter(refused=1) if negative else Counter(verified=1)
         if not negative:
             rows = [list(map(int, row.split())) for row in lines]
-            counts.update(choices=sum(r[0] == 19 for r in rows))
+            counts.update(coverage(name, width, profile, rows))
         for label, command in programs.items():
             path = output / f"{key}.{label}"
             if run(command, path, data) != expected:
@@ -149,3 +202,47 @@ def compare(reference, programs, output, host, frame, run):
             totals.update(counts)
             digest.update(response)
     print("local", len(cases), "requests", totals, digest.hexdigest(), flush=True)
+
+
+def controls(reader, host, frame):
+    """Exhaust each scratch slice and start again from the verified input."""
+    src, marker, _ = reader.read_text().partition("sys.exit(main())")
+    if not marker:
+        raise ValueError("not a translated reader")
+    ns = {}
+    exec(compile(src, str(reader), "exec"), ns)
+    opt = ns["optimization"]
+    original = opt.local_rewrites
+    tested = []
+
+    def exercise(name):
+        inline = name == "late_nodes"
+        text = dict(slot_cases.extra())["inline-pieces"] if inline else dict(probes())["constants"]
+        tag = 65448 if inline else 65452
+        stream = io.BytesIO(tag.to_bytes(2, "big") + frame(host(text)))
+        ns.update(getchar=lambda: next(iter(stream.read(1)), -1), putchar=lambda n: n)
+        return ns["main"]()
+
+    for field in [k for k in opt.local_work._fields if k != "fold"] + [
+            "fold." + k for k in opt.fold_work._fields]:
+        def short(w, t, objective, debug, work):
+            if field.startswith("fold."):
+                smaller = work._replace(fold=work.fold._replace(**{field[5:]: []}))
+            else:
+                smaller = work._replace(**{field: []})
+            try:
+                original(w, t, objective, debug, smaller)
+            except ns["Failure"] as reason:
+                if reason.args != (ns["syntax"].no_room,):
+                    raise
+                tested.append(field)
+                raise
+            raise ValueError(f"accepted short {field}")
+
+        opt.local_rewrites = short
+        if exercise(field) != 4 or not tested or tested[-1] != field:
+            raise ValueError(f"missed short {field}")
+    opt.local_rewrites = original
+    if exercise("late_nodes") or exercise("fold"):
+        raise ValueError("retry with fresh storage failed")
+    print("short local work", len(tested), flush=True)

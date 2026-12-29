@@ -25,6 +25,7 @@ public local_slot: type = struct
     late: usize
     pending: usize
     stored: usize
+    stored_at: usize
     first: usize
     written: usize
 end local_slot
@@ -311,7 +312,7 @@ local_sweep: (b: local_body, work: local_work, index: usize) -> none ! syntax.no
         if v.op == 3 and b.slots[usize(v.payload) - 1].eligible then
             slot: usize = usize(v.payload)
             cell: local_slot = b.slots[slot - 1]
-            if cell.stored >= reset then
+            if cell.stored_at >= reset then
                 b.values[id - 1].alias = cell.stored
                 b.keep[id - 1] = 0
                 edit = false
@@ -346,6 +347,7 @@ local_sweep: (b: local_body, work: local_work, index: usize) -> none ! syntax.no
             k: usize = usize(v.payload) - 1
             given: usize = local_arg(b, v, 0)
             b.slots[k].stored = given
+            b.slots[k].stored_at = id
             b.slots[k].first = 0
             if b.slots[k].total == 1 and b.r.blocks > 1 and b.t.slots[b.r.slot_base + k].inlined <> 0 and local_literal(b, local_code(b, given)) then
                 b.slots[k].late = given

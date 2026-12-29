@@ -493,14 +493,15 @@ calls_indirect: (w: checking.table, t: lowering.table, r: lowering.item, v: lowe
         producer: lowering.item = t.items[usize(fn.payload) - 1]
         result: usize = lowering.inst_view_key(w, t, producer.job, producer.shape)
         return when not images_types_match(w, sig, result, images_type_depth)
-    elsif fn.op == 18 or fn.op == 20 then
-        place: storage_shape = storage_place(w, t, r, fn.mode, fn.root, fn.base, fn.path)
-        if fn.op == 20 then
-            element: storage_shape = storage_element(w, place)
-            return when not images_types_match(w, sig, element.descriptor, images_type_depth)
-        else
-            return when not images_types_match(w, sig, place.descriptor, images_type_depth)
+    elsif fn.op == 18 or fn.op == 20 or fn.op == 27 then
+        mut place: storage_shape = storage_place(w, t, r, fn.mode, fn.root, fn.base, fn.path)
+        if fn.op == 27 or (fn.op == 20 and fn.payload <> 0) then
+            place = storage_payload(w, place, fn.payload, fn.extra)
         end if
+        if fn.op == 20 then
+            place = storage_path(w, t, storage_element(w, place), fn.below)
+        end if
+        return when not images_types_match(w, sig, place.descriptor, images_type_depth)
     elsif fn.op == 16 then
         return when fn.payload == 0 or fn.payload > u128(t.used[0])
         target: lowering.item = t.items[usize(fn.payload) - 1]

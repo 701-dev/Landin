@@ -5,6 +5,7 @@ shadows just the comparison driver and compiles a private copy of the
 current simplifier under a distinct unit name. Fail on moved seams.
 """
 from pathlib import Path
+import os
 import subprocess
 
 HERE = Path(__file__).resolve().parent
@@ -68,7 +69,7 @@ DISPATCH = """         if Header <= 65_456 then
          elsif Header <= 65_470 then"""
 
 
-def build(output):
+def build(output, reference):
     output.mkdir()
     project = output / "local.gpr"
     project.write_text(f'''project Local extends "{HERE / 'reference.gpr'}" is
@@ -120,5 +121,6 @@ end Local;
         raise ValueError("missing local comparison dispatch")
     (output / "reference.adb").write_text("with Landin.IR.Local_Reference;\n"
                                          + main.replace(seam, DISPATCH))
-    subprocess.run(["gprbuild", "-p", "-P", project], check=True)
+    subprocess.run(["gprbuild", "-p", "-P", project], check=True,
+                   env=dict(os.environ, REFERENCE_OUTPUT=str(reference.parent)))
     return output / "obj/reference"

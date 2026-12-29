@@ -1397,7 +1397,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 resolution_only, projects_only, types_only, expressions_only, instances_only,
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
                 specialization_only, inlining_only, slots_only, bits_only)):
-            observed = local_reference.build(output / "observation")
+            observed = local_reference.build(output / "observation", reference)
             for arch in ("x86_64", "arm64"):
                 local_cases.controls(output / f"{arch}.py", host, frame)
             with probe_stack(semantic, output, 160) as probes:
