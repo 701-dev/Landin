@@ -1,0 +1,36 @@
+import compiler/landin/abi
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Entry arguments lie above the saved frame pointer and link register.
+--  Outgoing calls also need space for indirect C arguments below SP.
+public check_calls: (plan: frames.context, args: []mut abi.location, limit: u64) -> (ok: bool) ! syntax.no_room | abi.invalid | abi.stack_limit =
+    fail abi.stack_limit when limit < 16
+    entry: abi.plan = try abi.make(plan.w, plan.t, plan.r, 0, args, limit - 16)
+    fail abi.stack_limit when not entry.present and u64(plan.r.parameters) > (limit - 16) / 8
+    mut i: usize = 0
+    while i < plan.r.values do
+        v: lowering.instruction = plan.t.values[plan.r.value_base + i]
+        inc i
+        if v.op == lowering.call or v.op == 67 then
+            call: abi.plan = try abi.make(plan.w, plan.t, plan.r, i, args, limit)
+            if call.present then
+                mut bytes: u64 = call.stack_bytes
+                mut j: usize = 0
+                while j < call.count do
+                    inc j
+                    loc: abi.location = args[j]
+                    if loc.indirect then
+                        bytes = try abi.align(bytes, loc.alignment, limit)
+                        bytes = try abi.plus(bytes, loc.bytes, limit)
+                    end if
+                end while
+                _ = try abi.align(bytes, 16, limit)
+            else
+                fail abi.stack_limit when u64(v.count) > (limit - 15) / 8
+            end if
+        end if
+    end while
+    ok = true
+end check_calls

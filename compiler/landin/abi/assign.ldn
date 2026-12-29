@@ -8,12 +8,12 @@ public plan: type = struct
     count: usize
 end plan
 
-plus: (start: u64, bytes: u64, maximum: u64) -> (past: u64) ! stack_limit =
+public plus: (start: u64, bytes: u64, maximum: u64) -> (past: u64) ! stack_limit =
     fail stack_limit when start > maximum or bytes > maximum - start
     past = start + bytes
 end plus
 
-align: (start: u64, boundary: u64, maximum: u64) -> (past: u64) ! stack_limit =
+public align: (start: u64, boundary: u64, maximum: u64) -> (past: u64) ! stack_limit =
     used: u64 = start % boundary
     past = start
     if used <> 0 then

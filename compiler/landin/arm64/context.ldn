@@ -1,0 +1,124 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/placement
+
+--  Register keys are the Ada number plus one. Zero means no register.
+--  x0..x7 are offered backwards. x19..x28, v0..v6, d8..d15 and
+--  v18..v31 are offered forwards. Only d8..d15 survive as low halves.
+public register_state: type = struct
+    named: bool
+    saved: bool
+    held: bool
+    busy: usize
+    value_until: usize
+    upcoming: usize
+    alias_of: usize
+    alias_until: usize
+end register_state
+
+public context: type = struct
+    plan: frames.context
+    s: placement.workspace
+    info: placement.usage
+    speed: bool
+    debug: bool
+    regs: []mut register_state
+end context
+
+inst: (c: context, id: usize) -> (v: lowering.instruction) =
+    v = c.plan.t.values[c.plan.r.value_base + id - 1]
+end inst
+
+slot: (c: context, id: usize) -> (cell: lowering.slot) =
+    cell = c.plan.t.slots[c.plan.r.slot_base + id - 1]
+end slot
+
+operand: (c: context, id: usize, n: usize) -> (v: usize) =
+    v = c.plan.t.operands[c.plan.t.values[c.plan.r.value_base + id - 1].start + n - 1]
+end operand
+
+last: (c: context, id: usize) -> (p: usize) =
+    p = c.s.values[id - 1].last
+end last
+
+later: (a: usize, b: usize) -> (n: usize) =
+    n = a
+    if b > a then
+        n = b
+    end if
+end later
+
+vector_slot: (c: context, id: usize) -> (yes: bool) =
+    cell: lowering.slot = slot(c, id)
+    yes = cell.kind == checking.fixed_array and cell.vector <> 0
+end vector_slot
+
+in_v: (kind: usize) -> (yes: bool) =
+    yes = kind == 18 or kind == 19 or kind == checking.fixed_array
+end in_v
+
+public preserved: (reg: usize) -> (yes: bool) =
+    yes = (reg >= 20 and reg <= 29) or (reg >= 73 and reg <= 80)
+end preserved
+
+mark: (c: context, reg: usize) -> none =
+    c.regs[reg].held = true
+    if preserved(reg) then
+        c.regs[reg].saved = true
+    end if
+end mark
+
+--  Saving a register pays only at twelve or more scalar references.
+fits: (c: context, reg: usize, p: usize, finish: usize, vector: bool) -> (yes: bool) =
+    saving: bool = c.info.traffic >= 12
+    if vector then
+        yes = not c.info.has_assembly and not placement.calls_in(c.s, p, finish) and (not preserved(reg) or saving)
+    elsif reg <= 8 then
+        yes = not c.info.has_assembly and not placement.calls_in(c.s, p + 1, finish)
+    elsif reg >= 83 then
+        yes = not c.info.has_assembly and not placement.calls_in(c.s, p + 1, finish - 1)
+    else
+        yes = saving
+    end if
+end fits
+
+gap: (c: context, reg: usize, finish: usize) -> (yes: bool) =
+    next: usize = c.regs[reg].upcoming
+    yes = next == 0 or finish < c.s.live.spans[next - 1].first
+end gap
+
+clear_run: (c: context, first: usize, through: usize, p: usize, finish: usize, vector: bool) -> (reg: usize) =
+    reg = 0
+    return when not fits(c, first, p, finish, vector)
+    mut i: usize = first
+    while i <= through do
+        mut key: usize = i
+        if first == 1 then
+            key = through + 1 - i
+        end if
+        if not c.regs[key].named and c.regs[key].busy < p and gap(c, key, finish) then
+            reg = key
+            return
+        end if
+        inc i
+    end while
+end clear_run
+
+free_register: (c: context, p: usize, finish: usize, kind: usize) -> (reg: usize) =
+    vector: bool = kind == checking.fixed_array
+    if in_v(kind) then
+        reg = clear_run(c, 83, 96, p, finish, vector)
+        if reg == 0 and vector then
+            reg = clear_run(c, 65, 71, p, finish, true)
+        end if
+        if reg == 0 then
+            reg = clear_run(c, 73, 80, p, finish, vector)
+        end if
+    else
+        reg = clear_run(c, 1, 8, p, finish, false)
+        if reg == 0 then
+            reg = clear_run(c, 20, 29, p, finish, false)
+        end if
+    end if
+end free_register

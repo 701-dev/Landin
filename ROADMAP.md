@@ -6083,7 +6083,7 @@ for the report left every plan byte unchanged.
 
 ### R37.322 — Hosted arm64 allocation and frames
 
-Status: planned
+Status: complete
 Depends on: R37.321
 
 Port arm64 allocation and frame layout. Complete SR-3050's hosted
@@ -6094,6 +6094,14 @@ Exit evidence: compare with Ada across processor levels, systems and
 profiles. Exercise spills, saved registers, addressability limits,
 call crossings and vector pressure. Check both reports in symbol
 order with different hash orders, with placement unchanged.
+
+Done: The [arm64 comparison](roadmap/inputs/backends.md#hosted-arm64-allocation-and-frames)
+matched Ada on 275 routines and two frame refusals. It caught the
+private reader treating arm64 assembly operands as x86-64 registers
+and counting unoptimized vector cells as scalar homes. Both hosted
+reports now explain every slot and value in symbol order, with
+identical plans under different name hashes. The debugging guide
+completes SR-3050's allocation request. Its other requests remain open.
 
 ### R37.323 — Hosted symbols, static data and relocations
 

@@ -1,0 +1,207 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/placement
+
+give_slot: (c: context, id: usize, reg: usize, first: usize, finish: usize, rule: usize) -> none =
+    mut loc: frames.location = c.plan.slots[id - 1]
+    loc.kind = 2
+    if reg >= 65 then
+        loc.kind = 3
+    end if
+    loc.home = 0
+    loc.reg = reg
+    if vector_slot(c, id) then
+        loc.size = 16
+    end if
+    loc.rule = rule
+    if first <> 0 or finish < c.plan.r.values then
+        if first <> 0 then
+            loc.first = c.s.sequence[first - 1]
+        end if
+        loc.last = c.s.sequence[finish - 1]
+    end if
+    c.plan.slots[id - 1] = loc
+    mark(c, reg)
+end give_slot
+
+--  Each register has a list of reservations in layout order. A slot
+--  may be offered a gap in that list long after its neighbours.
+reserve: (c: context, id: usize, reg: usize, rule: usize) -> (yes: bool) =
+    span: optimization.interval = c.s.live.spans[id - 1]
+    yes = false
+    mut next: usize = c.regs[reg].upcoming
+    mut prev: usize = 0
+    while next <> 0 and c.s.live.spans[next - 1].first <= span.last do
+        return when c.s.live.spans[next - 1].last >= span.first
+        prev = next
+        next = c.plan.slots[prev - 1].next
+    end while
+    if prev == 0 then
+        c.regs[reg].upcoming = id
+    else
+        c.plan.slots[prev - 1].next = id
+    end if
+    c.plan.slots[id - 1].next = next
+    c.plan.slots[id - 1].placed = true
+    give_slot(c, id, reg, span.first, span.last, rule)
+    yes = true
+end reserve
+
+offer: (c: context, id: usize, first: usize, through: usize) -> (yes: bool) =
+    yes = true
+    mut i: usize = first
+    while i <= through do
+        mut key: usize = i
+        if first == 1 then
+            key = through + 1 - i
+        end if
+        return when reserve(c, id, key, frames.rule_weighted_interval)
+        inc i
+    end while
+    yes = false
+end offer
+
+place: (c: context, id: usize, incoming: bool) -> none =
+    return when c.plan.slots[id - 1].placed
+    span: optimization.interval = c.s.live.spans[id - 1]
+    free: bool = not placement.calls_in(c.s, span.first, span.last)
+    s: lowering.slot = slot(c, id)
+    arg: usize = c.s.slots[id - 1].parameter
+    if incoming then
+        if free and not in_v(s.kind) and arg > 0 and arg <= 8 then
+            _ = reserve(c, id, arg, frames.rule_incoming_register)
+        end if
+        return
+    end if
+    c.plan.slots[id - 1].rule = frames.rule_no_free_interval
+    if in_v(s.kind) then
+        vector: bool = vector_slot(c, id)
+        if free then
+            leaf: bool = c.s.calls[c.plan.r.values] == 0
+            return when vector and leaf and offer(c, id, 65, 71)
+            return when offer(c, id, 83, 96)
+            return when vector and not leaf and offer(c, id, 65, 71)
+        elsif vector then
+            c.plan.slots[id - 1].rule = frames.rule_vector_call
+            return
+        end if
+        return when c.info.traffic >= 12 and offer(c, id, 73, 80)
+    else
+        return when free and arg == 0 and offer(c, id, 1, 8)
+        return when c.info.traffic >= 12 and offer(c, id, 20, 25)
+    end if
+    if not free then
+        c.plan.slots[id - 1].rule = frames.rule_live_across_call
+    elsif c.info.traffic < 12 then
+        c.plan.slots[id - 1].rule = frames.rule_save_threshold
+    end if
+end place
+
+candidate: (c: context, id: usize) -> (yes: bool) =
+    i: usize = id - 1
+    s: lowering.slot = slot(c, id)
+    cell: placement.slot_use = c.s.slots[i]
+    span: optimization.interval = c.s.live.spans[i]
+    yes = false
+    if not cell.eligible then
+        return when c.plan.slots[i].rule == frames.rule_failure_slot
+        if c.plan.slots[i].omitted then
+            c.plan.slots[i].rule = frames.rule_indexed_product
+        elsif c.plan.slots[i].alias then
+            c.plan.slots[i].rule = frames.rule_pinned_alias
+        elsif c.info.c_entry and (cell.parameter <> 0 or c.plan.r.result == id) then
+            c.plan.slots[i].rule = frames.rule_c_boundary
+        elsif s.kind == checking.nominal or s.kind == checking.fixed_array then
+            c.plan.slots[i].rule = frames.rule_aggregate_home
+        else
+            c.plan.slots[i].rule = frames.rule_address_required
+        end if
+    elsif not c.debug and cell.uses == 0 and span.first > span.last and id <> c.plan.r.result and s.declaration <> 0 and s.address == 0 and s.kind <> checking.fixed_array and s.kind <> checking.nominal then
+        c.plan.slots[i].kind = 0
+        c.plan.slots[i].home = 0
+        c.plan.slots[i].rule = frames.rule_unused_local
+    else
+        c.plan.slots[i].rule = frames.rule_too_few_references
+        yes = cell.uses >= 2 and not c.plan.slots[i].deferred and span.first <= span.last
+    end if
+end candidate
+
+place_intervals: (c: context) -> none =
+    --  Stable by slot identity for equal weights. Reserve every
+    --  parameter's own register before offering any other register.
+    mut count: usize = 0
+    mut i: usize = 0
+    while i < c.plan.r.slots do
+        inc i
+        if candidate(c, i) then
+            mut j: usize = count
+            while j > 0 do
+                prior: usize = c.plan.slots[j - 1].order
+                break when c.s.slots[prior - 1].weight >= c.s.slots[i - 1].weight
+                c.plan.slots[j].order = prior
+                dec j
+            end while
+            c.plan.slots[j].order = i
+            inc count
+        end if
+    end while
+    mut round: usize = 0
+    while round < 2 do
+        i = 0
+        while i < count do
+            place(c, c.plan.slots[i].order, round == 0)
+            inc i
+        end while
+        inc round
+    end while
+end place_intervals
+
+open_intervals: (c: context, p: usize) -> none =
+    mut reg: usize = 1
+    while reg <= 96 do
+        id: usize = c.regs[reg].upcoming
+        if id <> 0 and c.s.live.spans[id - 1].first == p then
+            c.regs[reg].busy = c.s.live.spans[id - 1].last
+            c.regs[reg].upcoming = c.plan.slots[id - 1].next
+        end if
+        inc reg
+    end while
+end open_intervals
+
+open_store: (c: context, id: usize, p: usize) -> none =
+    s: usize = c.plan.values[id - 1].opening
+    return when s == 0 or c.plan.slots[s - 1].placed
+    finish: usize = c.s.slots[s - 1].last
+    value: usize = operand(c, id, 1)
+    stored: usize = c.plan.values[value - 1].reg
+    state: register_state = c.regs[stored]
+    dies: usize = last(c, value)
+    shares: bool = c.speed and c.plan.slots[s - 1].stores == 1 and stored <> 0 and (finish <= dies or state.busy <= dies or (state.alias_of == value and state.busy <= state.alias_until))
+    cell: lowering.slot = slot(c, s)
+    mut reg: usize = 0
+    mut rule: usize = frames.rule_open_at_store
+    if stored <> 0 and not state.named and (state.busy == p or finish == p or shares) and gap(c, stored, finish) and fits(c, stored, p, finish, vector_slot(c, s)) then
+        reg = stored
+        rule = frames.rule_share_stored_value
+        if shares then
+            c.regs[reg].alias_until = finish
+            if state.alias_of == value then
+                c.regs[reg].alias_until = later(state.alias_until, finish)
+            end if
+            c.regs[reg].alias_of = value
+        end if
+    else
+        reg = free_register(c, p, finish, cell.kind)
+    end if
+    if reg == 0 then
+        c.plan.slots[s - 1].rule = frames.rule_no_free_interval
+        if placement.calls_in(c.s, p, finish) then
+            c.plan.slots[s - 1].rule = frames.rule_live_across_call
+        end if
+        return
+    end if
+    give_slot(c, s, reg, p, finish, rule)
+    c.regs[reg].busy = later(c.regs[reg].busy, finish)
+end open_store

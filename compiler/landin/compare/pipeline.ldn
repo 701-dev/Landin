@@ -27,7 +27,18 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     end if
     debug: bool = profile == 5
     mut level: optimization.vector_level = selected_level(w, 3)
-    if header < 65364 then
+    if header < 65244 then
+        arm_level: usize = (65243 - header) / 4 % 4
+        if arm_level == 0 then
+            level = selected_level(w, 6)
+        elsif arm_level == 1 then
+            level = optimization.vector_features(w, "armv8.1-a")
+        elsif arm_level == 2 then
+            level = optimization.vector_features(w, "armv8-a+crypto")
+        else
+            level = optimization.vector_features(w, "armv8-a+crypto+sha3")
+        end if
+    elsif header < 65364 then
         level = selected_level(w, (65363 - header) / 4 % 5 + 1)
     elsif header < 65368 then
         level = selected_level(w, 6)
@@ -181,7 +192,7 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     try snapshot(w, inl_dest, seen, queue, 27)
     if placing then
         if header < 65364 then
-            try show_allocation(w, inl_dest, units, slot_work.nodes, objective, debug, header < 65304)
+            try show_allocation(w, inl_dest, units, slot_work.nodes, objective, debug, header < 65244, header < 65180 or (header >= 65244 and header < 65304))
         else
             try show_placement(w, inl_dest, slot_work.nodes, objective == 2)
         end if

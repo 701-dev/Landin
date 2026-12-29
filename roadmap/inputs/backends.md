@@ -8,8 +8,9 @@ The [hosted C ABI planners](#hosted-c-abi-plans) compare argument and
 result locations before instruction selection. The
 [placement analysis](#hosted-placement-analysis) measures when slots and
 values are live in the resulting block order. The
-[x86-64 allocator](#hosted-x86-64-allocation-and-frames) assigns registers
-and frame homes and explains each choice. The production optimizer and
+[x86-64](#hosted-x86-64-allocation-and-frames) and
+[arm64](#hosted-arm64-allocation-and-frames) allocators assign registers
+and frame homes and explain each choice. The production optimizer and
 all emitters are still in Ada.
 
 ## Comparison boundaries
@@ -1152,7 +1153,7 @@ value directly in the register of the slot whose first store consumes it.
 It can also open a shorter interval at a store or reuse a spill home
 after the last read of a value of the same width.
 
-The [frame planner](../../compiler/landin/x86/frame.ldn) lays out
+The [frame planner](../../compiler/landin/frames/frame.ldn) lays out
 addressable slots, spill homes and saved registers in that order.
 Offsets count bytes down from the frame pointer. The reader retries
 every nonempty frame one byte short, checks the refusal and repeats
@@ -1225,3 +1226,73 @@ and array offsets. The four reports agreed and their plans remained
 byte-identical to the ordinary requests. The SHA-256 of the concatenated
 Ada responses in request order was
 `6fa327efee58816f967785362c0b2599bc90703cdfa9a41b1778ce97edc8592f`.
+
+## Hosted arm64 allocation and frames
+
+The [arm64 allocator](../../compiler/landin/arm64/make.ldn) reserves
+each eligible parameter's own argument register first. It offers the
+remaining [slot intervals](../../compiler/landin/arm64/intervals.ldn)
+registers in decreasing order of weight, breaking ties by slot number.
+The scan can use gaps between reservations and give a slot the register
+of the value first stored into it. If several slots can share an address,
+the scan looks for a register free through the last use of all of them.
+
+A folded address keeps its [base slot](../../compiler/landin/arm64/reach.ldn)
+live through the indirect access. A fused vector product can read a
+lane straight from its original vector. In that case the
+[analysis](../../compiler/landin/arm64/analysis.ldn) extends the vector's
+interval through the product and omits the broadcast and extract when
+no other consumer needs them.
+
+The [frame layout](../../compiler/landin/frames/frame.ldn) is shared with
+x86-64. The unoptimized arm64 plan numbers only scalar homes, but its
+frame also reserves 32 bytes for each vector. The report calls these
+unnumbered cells `frame` and gives their offsets from `x29`. Optimized
+vectors take 16 bytes each. A spill home becomes available for another
+value of the same width after its last read.
+
+Run the [allocation comparison](#hosted-x86-64-allocation-and-frames)
+above for both architectures. The arm64 allocator is private to Ada's
+emitter. [The observer](../../compiler/landin/arm_reference.py) builds
+a copy of that package under a different name in the output directory.
+It reads the result of `Allocate` and `Frame_For` and uses the original
+emitter's `Frame_Is_Addressable` for preflight. Only the Landin reader
+records the rule at each choice. The
+[debugging guide](../../compiler/ada/README.md#finding-a-slot-or-value-after-allocation)
+shows how to read the reports side by side.
+
+Arm64 uses tags 65243 through 65180, with 16 positions per system in
+Linux, FreeBSD, Darwin and Windows order. Each level has four profiles
+in the same order as x86-64. All four systems support `armv8-a` and
+`armv8.1-a`. Only Linux supports `armv8-a+crypto` and
+`armv8-a+crypto+sha3`. Subtract 64 for notes. On either architecture,
+subtract another 248 to force name collisions. The reports must agree
+byte for byte and removing the notes must recover the Ada plan.
+
+Arm64 row 45 adds the offsets of x19 through x28 and d8 through d15
+to the frame totals, followed by 96 flags naming every register held.
+The register key in rows 46 and 47 is one plus the register number for
+x registers and 65 plus the number for v registers. Zero means no
+register. Slot rows include the register's first and last instruction
+identities and unused and omitted flags. Value rows include the address
+requirement, indexed operand and omission flag. Row 51 identifies a
+routine whose frame or call exceeds the address limit.
+
+The 185 arm64 requests in the digest covered all ten supported system
+and level pairs at four profiles. They compared 275 routines, 2,630 slots,
+8,204 values, 236 saved registers, 111 optimized spill homes and 774
+field and array offsets. With 28 live vector slots the pressure case
+had no spills. With 30, the allocator found 29 registers and spilled.
+An unoptimized byte array of 2,147,483,632 bytes fit. The next byte
+forced the aligned frame over the limit, and both readers refused
+that request and one for 2,147,483,648 bytes.
+
+The SHA-256 of the concatenated arm64 Ada responses in request order was
+`cc70615139703fc0b83900714c04984c4d5b72a0bf9e10b32c5161827e587a0f`.
+The 188 x86-64 requests reproduced the digest above.
+
+Outside the digests, the same three frame sizes exercise x86-64
+preflight. An arm64 routine reading its ninth integer
+argument twice has too little traffic to justify saving a register
+(`save-threshold`). Eight invalid arm64 assembly blocks check L0330,
+including a reserved register, an undeclared alias and a branch.

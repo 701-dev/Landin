@@ -1,0 +1,95 @@
+import compiler/landin/lowering
+
+--  A folded indirect access still reads its original address slot.
+--  Follow at most eight temporary slots and eight loads in the block.
+find: (ids: []usize, id: usize) -> (index: usize) =
+    index = 0
+    while index < lenof ids do
+        inc index
+        return when ids[index - 1] == id
+    end while
+    index = 0
+end find
+
+reach: (c: context, id: usize) -> (finish: usize) =
+    mut slots: [8]usize = zeroed
+    mut loads: [8]usize = zeroed
+    mut reads: [8]usize = zeroed
+    mut ns: usize = 0
+    mut nl: usize = 0
+    mut pending: usize = c.plan.values[id - 1].references
+    mut count: usize = 0
+    mut p: usize = c.s.values[id - 1].start
+    mut reached: usize = 0
+    finish = 0
+    while pending <> 0 do
+        return when p >= c.plan.r.values or count == 32
+        other: usize = c.s.sequence[p]
+        inc p
+        return when c.s.values[other - 1].block <> c.s.values[id - 1].block
+        v: lowering.instruction = inst(c, other)
+        mut first: usize = 0
+        if v.count <> 0 then
+            first = operand(c, other, 1)
+        end if
+        load: usize = find(loads[0..<nl], first)
+        mut cell: usize = 0
+        if v.op == lowering.load or v.op == lowering.store then
+            cell = usize(v.payload)
+        end if
+        carrier: usize = find(slots[0..<ns], cell)
+        mut relevant: bool = true
+        if (v.op == 14 or v.op == 15) and (first == id or load <> 0) then
+            if v.op == 15 then
+                value: usize = operand(c, other, 2)
+                return when value == id or find(loads[0..<nl], value) <> 0
+            end if
+            reached = p
+        elsif v.op == lowering.store and first == id then
+            s: lowering.slot = slot(c, cell)
+            refs: usize = c.plan.slots[cell - 1].references
+            return when s.address == 0 or s.declaration <> 0 or c.plan.slots[cell - 1].alias or refs < 2 or ns == 8 or carrier <> 0
+            slots[ns] = cell
+            reads[ns] = refs - 1
+            pending = pending + reads[ns]
+            inc ns
+        elsif v.op == lowering.load and carrier <> 0 then
+            refs: usize = c.plan.values[other - 1].references
+            return when nl == 8 or refs == 0 or reads[carrier - 1] == 0
+            reads[carrier - 1] = reads[carrier - 1] - 1
+            loads[nl] = other
+            pending = pending + refs
+            inc nl
+        else
+            mut i: usize = 0
+            while i < v.count do
+                inc i
+                read: usize = operand(c, other, i)
+                return when read == id or find(loads[0..<nl], read) <> 0
+            end while
+            return when v.op == lowering.store and carrier <> 0
+            relevant = false
+        end if
+        if relevant then
+            inc count
+            dec pending
+        end if
+    end while
+    finish = reached
+end reach
+
+extend_addresses: (c: context) -> none =
+    mut i: usize = 0
+    while i < c.plan.r.values do
+        inc i
+        v: lowering.instruction = inst(c, i)
+        if v.mode == 2 and (v.op == 6 or (v.op == 5 and v.count == 0)) then
+            reached: usize = reach(c, i)
+            s: usize = v.root - 1
+            if c.s.live.spans[s].first <= c.s.live.spans[s].last and reached > c.s.live.spans[s].last then
+                c.s.live.spans[s].last = reached
+            end if
+            c.s.slots[s].last = later(c.s.slots[s].last, reached)
+        end if
+    end while
+end extend_addresses

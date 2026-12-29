@@ -1,0 +1,164 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/placement
+import core/text/scanning
+
+--  Assembly declares x19..x28 or v8..v15 by name.
+declared: (c: context, key: usize) -> none =
+    name: []u8 = scanning.spelling(c.plan.w.names, key) else []
+    n: usize = checking.arm_register(name, false)
+    return when not preserved(n)
+    c.regs[n].named = true
+    c.regs[n].saved = true
+end declared
+
+--  Hold counts the remaining consumers before becoming a last-use
+--  position. The second multiplicand has priority over the first.
+index_products: (c: context) -> none =
+    values: []mut frames.location = c.plan.values
+    mut i: usize = 0
+    while i < c.plan.r.values do
+        inc i
+        v: lowering.instruction = inst(c, i)
+        product: bool = v.op == 70 and v.lane_op == 74
+        mut j: usize = v.count
+        while j > 0 do
+            b: usize = operand(c, i, j)
+            arg: lowering.instruction = inst(c, b)
+            mut keep: bool = true
+            if product and j <= 2 and values[i - 1].indexed == 0 and arg.op == 69 then
+                e: usize = operand(c, b, 1)
+                extract: lowering.instruction = inst(c, e)
+                if extract.op == 71 then
+                    source: usize = operand(c, e, 1) - 1
+                    values[i - 1].indexed = j
+                    values[b - 1].omitted = true
+                    c.s.values[source].last = later(c.s.values[source].last, c.s.values[i - 1].start)
+                    keep = false
+                end if
+            elsif v.op == lowering.store and arg.op == 69 then
+                s: usize = usize(v.payload) - 1
+                keep = not c.s.slots[s].eligible or c.s.slots[s].uses <> 1
+            end if
+            if keep then
+                values[b - 1].hold = values[b - 1].hold + 1
+            end if
+            dec j
+        end while
+    end while
+    i = 0
+    while i < c.plan.r.values do
+        if values[i].omitted then
+            if values[i].hold <> 0 then
+                values[i].omitted = false
+            elsif c.plan.t.values[c.plan.r.value_base + i].op == 69 then
+                e: usize = operand(c, i + 1, 1) - 1
+                values[e].hold = values[e].hold - 1
+                values[e].omitted = values[e].hold == 0
+            end if
+        end if
+        inc i
+    end while
+end index_products
+
+count_references: (c: context) -> (product: bool) =
+    product = false
+    mut i: usize = 0
+    while i < c.plan.r.bindings do
+        a: lowering.source_binding = c.plan.t.bindings[c.plan.r.alias_base + i]
+        if a.mode == 2 and a.initialized <> 0 then
+            c.plan.slots[a.root - 1].alias = true
+        elsif a.mode == 1 then
+            cell: lowering.slot = slot(c, a.root)
+            if a.base <> 0 or a.path <> 0 or cell.kind == checking.nominal or cell.kind == checking.fixed_array then
+                c.plan.slots[a.root - 1].alias = true
+            end if
+        end if
+        inc i
+    end while
+    i = 0
+    while i < c.plan.r.values do
+        inc i
+        v: lowering.instruction = inst(c, i)
+        product = product or (v.op == 70 and v.lane_op == 74)
+        mut j: usize = 0
+        while j < v.count do
+            inc j
+            k: usize = operand(c, i, j) - 1
+            c.plan.values[k].references = c.plan.values[k].references + 1
+        end while
+        mut root: usize = 0
+        if v.op == lowering.load or v.op == lowering.store then
+            root = usize(v.payload)
+        elsif v.op == 5 or v.op == 6 or (v.op >= 18 and v.op <= 29) then
+            if v.mode <> 0 then
+                root = v.root
+            end if
+            if (v.op == 22 or v.op == 23) and v.from_mode <> 0 then
+                k: usize = v.from_root - 1
+                c.plan.slots[k].references = c.plan.slots[k].references + 1
+            end if
+        elsif (v.op == 66 or v.op == 67) and v.extra <> 0 then
+            root = v.extra
+            c.plan.slots[root - 1].rule = frames.rule_failure_slot
+        end if
+        if root <> 0 then
+            c.plan.slots[root - 1].references = c.plan.slots[root - 1].references + 1
+        end if
+    end while
+end count_references
+
+--  A single-block temporary can start at its first store. At speed,
+--  delay assigning a register if several slots can share the value.
+prepare_stores: (c: context) -> none =
+    slots: []mut frames.location = c.plan.slots
+    values: []mut frames.location = c.plan.values
+    mut i: usize = 0
+    while i < c.plan.r.values do
+        values[i].hold = last(c, i + 1)
+        inc i
+        v: lowering.instruction = inst(c, i)
+        if v.op == lowering.store then
+            s: usize = usize(v.payload) - 1
+            if values[operand(c, i, 1) - 1].omitted then
+                values[i - 1].omitted = true
+                slots[s].omitted = true
+                c.s.slots[s].eligible = false
+            else
+                slots[s].stores = slots[s].stores + 1
+            end if
+        end if
+    end while
+    i = 0
+    while i < c.plan.r.slots do
+        cell: placement.slot_use = c.s.slots[i]
+        s: lowering.slot = slot(c, i + 1)
+        if cell.eligible and not cell.across_blocks and cell.parameter == 0 and (c.speed or s.declaration == 0) and cell.first <> 0 then
+            id: usize = c.s.sequence[cell.first - 1]
+            v: lowering.instruction = inst(c, id)
+            if v.op == lowering.store then
+                values[id - 1].opening = i + 1
+                if slots[i].stores == 1 then
+                    source: usize = operand(c, id, 1)
+                    slots[i].chained = source
+                    values[source - 1].stores = values[source - 1].stores + 1
+                end if
+            end if
+        end if
+        inc i
+    end while
+    i = 0
+    while c.speed and i < c.plan.r.slots do
+        source: usize = slots[i].chained
+        if source <> 0 then
+            v: lowering.instruction = inst(c, source)
+            finish: usize = c.s.slots[i].last
+            if not in_v(v.kind) and (last(c, source) >= finish or values[source - 1].stores >= 2) then
+                slots[i].deferred = true
+                values[source - 1].hold = later(values[source - 1].hold, finish)
+            end if
+        end if
+        inc i
+    end while
+end prepare_stores

@@ -1,4 +1,5 @@
 import compiler/landin/checking
+import compiler/landin/frames
 import compiler/landin/lowering
 import compiler/landin/optimization
 import compiler/landin/placement
@@ -7,7 +8,7 @@ import compiler/landin/placement
 touch_count: (c: context, reg: usize, p: usize) -> (n: usize) =
     n = 0
     return when p == 0
-    row: location = c.values[at_pos(c, p) - 1]
+    row: frames.location = c.values[at_pos(c, p) - 1]
     if reg <= 7 then
         n = row.args
     elsif reg <= 9 then
@@ -117,9 +118,9 @@ reserve: (c: context, id: usize, reg: usize) -> (yes: bool) =
     if reg <= 5 or reg >= 12 then
         c.regs[reg].used = true
     end if
-    c.slots[id - 1].rule = rule_weighted_interval
+    c.slots[id - 1].rule = frames.rule_weighted_interval
     if c.regs[reg].arriving == id then
-        c.slots[id - 1].rule = rule_incoming_register
+        c.slots[id - 1].rule = frames.rule_incoming_register
     end if
     c.s.slots[id - 1].eligible = false
     if span.first > 0 or span.last < c.r.values then
@@ -133,7 +134,7 @@ end reserve
 
 place_interval: (c: context, id: usize) -> none =
     span: optimization.interval = c.s.live.spans[id - 1]
-    c.slots[id - 1].rule = rule_no_free_interval
+    c.slots[id - 1].rule = frames.rule_no_free_interval
     if sse_slot(c, id) then
         mut reg: usize = 12
         while reg <= 26 do
@@ -171,13 +172,13 @@ candidate: (c: context, id: usize) -> (yes: bool) =
     cell: placement.slot_use = c.s.slots[id - 1]
     s: lowering.slot = slot(c, id)
     if not cell.eligible then
-        return when c.slots[id - 1].rule == rule_pinned_alias or c.slots[id - 1].rule == rule_failure_slot
+        return when c.slots[id - 1].rule == frames.rule_pinned_alias or c.slots[id - 1].rule == frames.rule_failure_slot
         if c.info.c_entry and (cell.parameter <> 0 or c.r.result == id) then
-            c.slots[id - 1].rule = rule_c_boundary
+            c.slots[id - 1].rule = frames.rule_c_boundary
         elsif s.kind == checking.nominal or (s.kind == checking.fixed_array and s.vector == 0) then
-            c.slots[id - 1].rule = rule_aggregate_home
+            c.slots[id - 1].rule = frames.rule_aggregate_home
         else
-            c.slots[id - 1].rule = rule_address_required
+            c.slots[id - 1].rule = frames.rule_address_required
         end if
         return
     end if
@@ -186,15 +187,15 @@ candidate: (c: context, id: usize) -> (yes: bool) =
     if not c.info.has_assembly and not c.debug and cell.uses == 0 and cell.parameter == 0 and span.first > span.last and id <> c.r.result and s.declaration <> 0 and s.address == 0 and s.kind <> checking.fixed_array and s.kind <> checking.nominal then
         c.slots[id - 1].kind = 0
         c.slots[id - 1].home = 0
-        c.slots[id - 1].rule = rule_unused_local
+        c.slots[id - 1].rule = frames.rule_unused_local
         return
     end if
-    c.slots[id - 1].rule = rule_too_few_references
+    c.slots[id - 1].rule = frames.rule_too_few_references
     return when cell.uses == 0 or (cell.parameter == 0 and cell.uses < 2) or span.first > span.last or c.slots[id - 1].deferred
     if sse_slot(c, id) then
-        c.slots[id - 1].rule = rule_sse_disabled
+        c.slots[id - 1].rule = frames.rule_sse_disabled
         return when not sse_enabled(c)
-        c.slots[id - 1].rule = rule_sse_call_crossing
+        c.slots[id - 1].rule = frames.rule_sse_call_crossing
         return when span.last > 1 and placement.calls_in(c.s, span.first, span.last - 1)
     end if
     yes = true

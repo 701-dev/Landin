@@ -1,4 +1,5 @@
 import compiler/landin/checking
+import compiler/landin/frames
 import compiler/landin/lowering
 import compiler/landin/optimization
 import compiler/landin/placement
@@ -70,7 +71,7 @@ second_operand_in: (c: context, id: usize, reg: usize) -> (yes: bool) =
     v: lowering.instruction = inst(c, id)
     yes = false
     return when (v.op <> 70 and v.op <> 72) or v.count < 2
-    second: location = c.values[operand(c, id, 2) - 1]
+    second: frames.location = c.values[operand(c, id, 2) - 1]
     yes = second.kind == 3 and second.reg == reg
 end second_operand_in
 
@@ -93,7 +94,7 @@ holds_variable: (c: context, id: usize) -> (yes: bool) =
     v: lowering.instruction = inst(c, id)
     return when v.op <> lowering.load
     home: usize = slot_read(c, id)
-    held: location = c.slots[home - 1]
+    held: frames.location = c.slots[home - 1]
     yes = described(c, home) and held.kind == 2 and c.values[id - 1].reg == held.reg
 end holds_variable
 
@@ -152,10 +153,10 @@ rewrites: (c: context, id: usize, left: usize) -> (home: usize) =
     return when left == 0 or c.info.has_assembly
     read: lowering.instruction = inst(c, left)
     return when read.op <> lowering.load
-    source: location = c.values[left - 1]
+    source: frames.location = c.values[left - 1]
     return when source.kind <> 2
     target: usize = slot_read(c, left)
-    held: location = c.slots[target - 1]
+    held: frames.location = c.slots[target - 1]
     reg: usize = source.reg
     pos: usize = start(c, id)
     cell: lowering.slot = slot(c, target)
@@ -164,7 +165,7 @@ rewrites: (c: context, id: usize, left: usize) -> (home: usize) =
     v: lowering.instruction = inst(c, id)
     mut which: usize = 2
     while which <= v.count do
-        other: location = c.values[operand(c, id, which) - 1]
+        other: frames.location = c.values[operand(c, id, which) - 1]
         return when other.kind == 2 and other.reg == reg
         inc which
     end while
@@ -263,7 +264,7 @@ overwrites: (c: context, id: usize) -> (home: usize) =
     end while
 
     target: usize = slot_read(c, at_pos(c, store_at))
-    held: location = c.slots[target - 1]
+    held: frames.location = c.slots[target - 1]
     span: optimization.interval = c.s.live.spans[target - 1]
     finish: usize = last(c, current)
     cell: lowering.slot = slot(c, target)
@@ -274,7 +275,7 @@ overwrites: (c: context, id: usize) -> (home: usize) =
     if v.op <> 70 or v.lane_op <> 74 then
         mut which: usize = 2
         while which <= v.count do
-            other: location = c.values[operand(c, id, which) - 1]
+            other: frames.location = c.values[operand(c, id, which) - 1]
             return when other.kind == held.kind and other.reg == held.reg
             inc which
         end while
@@ -294,7 +295,7 @@ opens_at_store: (c: context, id: usize, position: usize) -> (home: usize) =
     store_at: usize = rewrite_first_store(c, id)
     return when store_at == 0
     target: usize = slot_read(c, at_pos(c, store_at))
-    held: location = c.slots[target - 1]
+    held: frames.location = c.slots[target - 1]
     span: optimization.interval = c.s.live.spans[target - 1]
     cell: lowering.slot = slot(c, target)
     return when not held.placed or cell.address <> 0
@@ -310,7 +311,7 @@ opens_at_store: (c: context, id: usize, position: usize) -> (home: usize) =
     v: lowering.instruction = inst(c, id)
     mut which: usize = 2
     while which <= v.count do
-        other: location = c.values[operand(c, id, which) - 1]
+        other: frames.location = c.values[operand(c, id, which) - 1]
         return when other.kind == held.kind and other.reg == held.reg
         inc which
     end while
@@ -331,8 +332,8 @@ narrows_in_place: (c: context, id: usize) -> (yes: bool) =
     return when c.s.values[at_pos(c, finish) - 1].block <> c.s.values[id - 1].block
     source: usize = operand(c, id, 1)
     input: lowering.instruction = inst(c, source)
-    held: location = c.values[source - 1]
-    return when not rewrite_integer(input.kind) or held.kind <> 2 or size(v.kind) >= size(input.kind)
+    held: frames.location = c.values[source - 1]
+    return when not rewrite_integer(input.kind) or held.kind <> 2 or frames.size(v.kind) >= frames.size(input.kind)
     reg: usize = held.reg
     return when not rewrite_reservation_clear(c, reg, finish)
     return when rewrite_caller_saved(reg) and not untouched(c, reg, pos, finish)
@@ -341,12 +342,12 @@ narrows_in_place: (c: context, id: usize) -> (yes: bool) =
         between: usize = at_pos(c, p)
         use_at: lowering.instruction = inst(c, between)
         if use_at.op == lowering.store then
-            target: location = c.slots[usize(use_at.payload) - 1]
+            target: frames.location = c.slots[usize(use_at.payload) - 1]
             return when target.kind == 2 and target.reg == reg
         end if
         chain: usize = c.values[between - 1].chained
         if chain <> 0 then
-            target: location = c.slots[chain - 1]
+            target: frames.location = c.slots[chain - 1]
             return when target.kind == 2 and target.reg == reg
         end if
         inc p
@@ -357,20 +358,20 @@ end narrows_in_place
 --  D4715. Moving an unchanged four-byte parameter into a GP register
 --  clears the upper half, except when entry leaves it where it arrived.
 parameter_extended: (c: context, id: usize) -> (yes: bool) =
-    held: location = c.slots[id - 1]
+    held: frames.location = c.slots[id - 1]
     yes = c.s.slots[id - 1].parameter <> 0 and not c.info.c_entry and not c.info.has_assembly and held.stores == 0 and held.kind == 2 and held.size == 4 and held.reg >= 1 and held.reg <= 11 and (not rewrite_caller_saved(held.reg) or c.regs[held.reg].arriving <> id)
 end parameter_extended
 
 widens_in_place: (c: context, id: usize) -> (yes: bool) =
     yes = false
     v: lowering.instruction = inst(c, id)
-    return when v.op <> 9 or c.values[id - 1].address_required or not rewrite_unsigned(v.kind) or size(v.kind) <> 8
+    return when v.op <> 9 or c.values[id - 1].address_required or not rewrite_unsigned(v.kind) or frames.size(v.kind) <> 8
     source: usize = operand(c, id, 1)
     input: lowering.instruction = inst(c, source)
     return when input.op <> lowering.load or not rewrite_unsigned(input.kind)
     home: usize = usize(input.payload)
-    read: location = c.values[source - 1]
-    held: location = c.slots[home - 1]
+    read: frames.location = c.values[source - 1]
+    held: frames.location = c.slots[home - 1]
     yes = parameter_extended(c, home) and read.kind == 2 and read.reg == held.reg and held.placed and last(c, id) <= c.s.live.spans[home - 1].last
 end widens_in_place
 
@@ -378,7 +379,7 @@ holds_right: (c: context, id: usize, reg: usize) -> (yes: bool) =
     yes = false
     v: lowering.instruction = inst(c, id)
     return when (v.op <> 38 and v.op <> 39 and v.op <> 42 and v.op <> 43) or not rewrite_float(v.kind)
-    right: location = c.values[operand(c, id, 2) - 1]
-    left: location = c.values[operand(c, id, 1) - 1]
+    right: frames.location = c.values[operand(c, id, 2) - 1]
+    left: frames.location = c.values[operand(c, id, 1) - 1]
     yes = right.kind == 3 and right.reg == reg and not (left.kind == 3 and left.reg == reg)
 end holds_right

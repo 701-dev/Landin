@@ -467,7 +467,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_304 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_180 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    procedure Show_Types
@@ -1093,7 +1093,7 @@ procedure Reference is
                      Number (Natural (U.Generic_Template_Of (Id)));
                   end if;
                   Site (U.Origin_Of (Id));
-                  if Header in 65_304 .. 65_512 then
+                  if Header in 65_180 .. 65_512 then
                      Number (9);
                      for K in 1 .. U.Parameter_Count (Id) loop
                         Number (Natural (U.Nth_Parameter (Id, K)));
@@ -1189,7 +1189,7 @@ procedure Reference is
                         if U.Is_Vector_Slot (Id, S) then
                            Number (1);
                         end if;
-                        if Header in 65_304 .. 65_512 then
+                        if Header in 65_180 .. 65_512 then
                            Number (Natural (U.First_Piece (Id, S)));
                         end if;
                         Site (U.Origin_Of (Id, S));
@@ -1560,7 +1560,14 @@ procedure Reference is
             end Show;
          begin
             for J in 1 .. U.Item_Count loop
-               if U.Block_Count (I.Item_Id (J)) > 0 then
+               if U.Block_Count (I.Item_Id (J)) > 0
+                 and then not Landin.Backend.X86_64.Frame_Is_Addressable
+                   (U, I.Item_Id (J), Facts, Options)
+               then
+                  Number (51);
+                  Number (J);
+                  Put (ASCII.LF);
+               elsif U.Block_Count (I.Item_Id (J)) > 0 then
                   declare
                      Id : constant I.Item_Id := I.Item_Id (J);
                      Plan : constant X.Plan := X.Make (U, Id, Facts, Options);
@@ -1644,6 +1651,13 @@ procedure Reference is
             Facts : constant Landin.Targets.Target_Facts := P.Target (Work);
             Level : constant L.Feature_Level :=
               (if not Allocating then L.Default_Level (Facts)
+               elsif Header < 65_244 then
+                 (case (65_243 - Header) / 4 mod 4 is
+                     when 0 => L.Level_Named (Facts, "armv8-a"),
+                     when 1 => L.Level_Named (Facts, "armv8.1-a"),
+                     when 2 => L.Level_Named (Facts, "armv8-a+crypto"),
+                     when others =>
+                        L.Level_Named (Facts, "armv8-a+crypto+sha3"))
                else (case (65_363 - Header) / 4 mod 5 is
                        when 0 => L.Level_Named (Facts, "x86-64-v1"),
                        when 1 => L.Level_Named (Facts, "x86-64-v2"),
@@ -1662,6 +1676,10 @@ procedure Reference is
             if Placing then
                Snapshot (27);
                if Allocating then
+                  --  arm_reference.py inserts the arm64 observer here.
+                  if Header < 65_244 then
+                     raise Program_Error with "build the arm64 observer";
+                  end if;
                   Allocation (Options);
                else
                   Placement (Profile >= 2);
@@ -2261,7 +2279,7 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
-      if Header in 65_304 .. 65_520 and then not P.Failed (Work) then
+      if Header in 65_180 .. 65_520 and then not P.Failed (Work) then
          Lowered_Code;
          return;
       end if;
@@ -2755,8 +2773,12 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_304 .. 65_524 then
-      Project ((if Header < 65_324 then Landin.Targets.Windows_X86_64
+   if Header in 65_180 .. 65_524 then
+      Project ((if Header < 65_196 then Landin.Targets.Windows_Arm64
+                elsif Header < 65_212 then Landin.Targets.Darwin_Arm64
+                elsif Header < 65_228 then Landin.Targets.FreeBSD_Arm64
+                elsif Header < 65_244 then Landin.Targets.Linux_Arm64
+                elsif Header < 65_324 then Landin.Targets.Windows_X86_64
                 elsif Header < 65_344 then Landin.Targets.FreeBSD_X86_64
                 elsif Header < 65_364 then Landin.Targets.Linux_X86_64
                 elsif Header < 65_368 then Landin.Targets.Linux_Arm64

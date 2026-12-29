@@ -1,0 +1,181 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/placement
+
+--  Selection reads a float instruction's operands before writing its
+--  result. A dying operand may occupy the destination until then.
+dies_into: (c: context, id: usize, reg: usize, p: usize) -> (yes: bool) =
+    v: lowering.instruction = inst(c, id)
+    op: usize = v.op
+    yes = false
+    return when c.regs[reg].busy <> p or (v.kind <> 18 and v.kind <> 19)
+    return when op <> 42 and op <> 43 and op <> 38 and op <> 39 and op <> 36 and op <> 74
+    mut i: usize = 0
+    while i < v.count do
+        inc i
+        arg: usize = operand(c, id, i)
+        if c.plan.values[arg - 1].reg == reg and last(c, arg) == p then
+            yes = true
+            return
+        end if
+    end while
+end dies_into
+
+--  A store at the last use either opens the next reservation or
+--  overwrites an existing slot whose former contents are already dead.
+last_store: (c: context, id: usize, p: usize, product: bool) -> (reg: usize) =
+    reg = 0
+    finish: usize = last(c, id)
+    store: lowering.instruction = inst(c, c.s.sequence[finish - 1])
+    return when store.op <> lowering.store
+    s: usize = usize(store.payload)
+    loc: frames.location = c.plan.slots[s - 1]
+    key: usize = loc.reg
+    return when not loc.placed
+    state: register_state = c.regs[key]
+    span: optimization.interval = c.s.live.spans[s - 1]
+    if state.upcoming == s and span.first == finish and (state.busy < p or dies_into(c, id, key, p)) then
+        c.plan.values[id - 1].rule = frames.rule_stored_into
+        reg = key
+        return
+    end if
+    return when not c.speed or c.info.has_assembly or span.first > p or span.last < finish
+    return when product and vector_slot(c, s) and state.value_until > p
+    mut i: usize = p
+    while i + 1 < finish do
+        other: usize = c.s.sequence[i]
+        inc i
+        v: lowering.instruction = inst(c, other)
+        return when v.op == lowering.load and usize(v.payload) == s
+        mut n: usize = 0
+        while n < v.count do
+            inc n
+            arg: usize = operand(c, other, n)
+            return when arg <> id and c.plan.values[arg - 1].reg == key
+        end while
+    end while
+    c.plan.values[id - 1].rule = frames.rule_overwrite_slot
+    reg = key
+end last_store
+
+--  A value used again after a store can be computed in that slot if
+--  the slot remains intact until its last use. Bound the search to 32.
+early_store: (c: context, id: usize, p: usize) -> (reg: usize) =
+    reg = 0
+    finish: usize = last(c, id)
+    return when not c.speed or c.info.has_assembly or finish - p > 32
+    mut at: usize = p
+    mut s: usize = 0
+    while at + 1 < finish do
+        other: usize = c.s.sequence[at]
+        inc at
+        v: lowering.instruction = inst(c, other)
+        if v.op == lowering.store and operand(c, other, 1) == id then
+            s = usize(v.payload)
+            break
+        end if
+    end while
+    return when s == 0 or not c.plan.slots[s - 1].placed
+    key: usize = c.plan.slots[s - 1].reg
+    span: optimization.interval = c.s.live.spans[s - 1]
+    state: register_state = c.regs[key]
+    return when span.last < finish
+    if span.first <= p then
+        return when state.value_until > p
+    else
+        return when span.first <> at or state.busy > p or state.upcoming <> s
+        return when state.busy == p and c.plan.t.values[c.plan.r.value_base + id - 1].op <> 14 and not dies_into(c, id, key, p)
+    end if
+    mut i: usize = p
+    while i < finish do
+        v: lowering.instruction = inst(c, c.s.sequence[i])
+        inc i
+        return when i <> at and (v.op == lowering.store or (v.op == lowering.load and i < at)) and usize(v.payload) == s
+    end while
+    reg = key
+end early_store
+
+--  An in-place vector result can run right up to a reservation when
+--  its final use is the store into that very slot.
+take_vector: (c: context, id: usize, p: usize) -> (reg: usize) =
+    reg = 0
+    v: lowering.instruction = inst(c, id)
+    return when v.op <> 70 and v.op <> 72
+    finish: usize = last(c, id)
+    store: lowering.instruction = inst(c, c.s.sequence[finish - 1])
+    mut i: usize = 0
+    while i < v.count do
+        inc i
+        source: usize = operand(c, id, i)
+        key: usize = c.plan.values[source - 1].reg
+        arg: lowering.instruction = inst(c, source)
+        if arg.kind == checking.fixed_array and key >= 65 and last(c, source) == p and c.regs[key].busy <= p then
+            next: usize = c.regs[key].upcoming
+            if gap(c, key, finish) or (store.op == lowering.store and usize(store.payload) == next and c.s.live.spans[next - 1].first == finish) then
+                reg = key
+                return
+            end if
+        end if
+    end while
+end take_vector
+
+choose: (c: context, id: usize, p: usize, product: bool) -> (reg: usize) =
+    v: lowering.instruction = inst(c, id)
+    finish: usize = last(c, id)
+    vector: bool = v.kind == checking.fixed_array
+    if v.op == lowering.load then
+        s: usize = usize(v.payload) - 1
+        loc: frames.location = c.plan.slots[s]
+        reg = loc.reg
+        if reg <> 0 and fits(c, reg, p, finish, vector) then
+            mut through: usize = c.s.live.spans[s].last
+            if not loc.placed then
+                through = c.s.slots[s].last
+            end if
+            if finish <= c.s.values[id - 1].written_after and finish <= through then
+                c.plan.values[id - 1].rule = frames.rule_read_in_place
+                return
+            elsif through == p and c.regs[reg].busy <= p and gap(c, reg, finish) then
+                c.plan.values[id - 1].rule = frames.rule_last_slot_read
+                return
+            end if
+        end if
+    elsif v.op == 9 and v.kind >= 6 and v.kind <= 17 then
+        source: usize = operand(c, id, 1)
+        arg: lowering.instruction = inst(c, source)
+        reg = c.plan.values[source - 1].reg
+        if arg.kind >= 6 and arg.kind <= 17 and reg <> 0 and reg < 65 and last(c, source) == p and not c.regs[reg].named and c.regs[reg].busy <= p and gap(c, reg, finish) and fits(c, reg, p, finish, false) then
+            c.plan.values[id - 1].rule = frames.rule_integer_conversion
+            return
+        end if
+    end if
+    reg = last_store(c, id, p, product)
+    return when reg <> 0 and fits(c, reg, p, finish, vector)
+    reg = early_store(c, id, p)
+    if reg <> 0 and fits(c, reg, p, finish, vector) then
+        c.plan.values[id - 1].rule = frames.rule_compute_before_store
+        return
+    end if
+    reg = take_vector(c, id, p)
+    if reg <> 0 and fits(c, reg, p, finish, vector) then
+        c.plan.values[id - 1].rule = frames.rule_take_vector
+        return
+    end if
+    hold: usize = c.plan.values[id - 1].hold
+    if hold > finish and not in_v(v.kind) then
+        reg = free_register(c, p, hold, v.kind)
+        if reg <> 0 then
+            c.plan.values[id - 1].rule = frames.rule_deferred_store
+            return
+        end if
+    end if
+    reg = free_register(c, p, finish, v.kind)
+    c.plan.values[id - 1].rule = frames.rule_free_gp
+    if preserved(reg) and placement.calls_in(c.s, p + 1, finish - 1) then
+        c.plan.values[id - 1].rule = frames.rule_saved_across_call
+    elsif in_v(v.kind) then
+        c.plan.values[id - 1].rule = frames.rule_free_v
+    end if
+end choose

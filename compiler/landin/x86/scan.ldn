@@ -1,4 +1,5 @@
 import compiler/landin/checking
+import compiler/landin/frames
 import compiler/landin/lowering
 import compiler/landin/placement
 
@@ -10,23 +11,23 @@ open_store: (c: context, id: usize, pos: usize) -> none =
     finish: usize = c.s.slots[target - 1].last
     fp: bool = sse_slot(c, target)
     if fp and not sse_enabled(c) then
-        c.slots[target - 1].rule = rule_sse_disabled
+        c.slots[target - 1].rule = frames.rule_sse_disabled
         return
     elsif fp and crosses_call(c, pos, finish) then
-        c.slots[target - 1].rule = rule_sse_call_crossing
+        c.slots[target - 1].rule = frames.rule_sse_call_crossing
         return
     end if
     mut bank: usize = 2
     if fp then
         bank = 3
     end if
-    stored: location = c.values[operand(c, id, 1) - 1]
+    stored: frames.location = c.values[operand(c, id, 1) - 1]
     mut reg: usize = 0
     if stored.kind == bank and (c.slots[target - 1].alias or clear(c, stored.reg, pos, finish)) then
         reg = stored.reg
-        c.slots[target - 1].rule = rule_share_stored_value
+        c.slots[target - 1].rule = frames.rule_share_stored_value
     else
-        c.slots[target - 1].rule = rule_no_free_interval
+        c.slots[target - 1].rule = frames.rule_no_free_interval
         mut n: usize = 1
         while n <= 15 do
             if fp then
@@ -40,7 +41,7 @@ open_store: (c: context, id: usize, pos: usize) -> none =
             inc n
         end while
         return when n > 15
-        c.slots[target - 1].rule = rule_open_at_store
+        c.slots[target - 1].rule = frames.rule_open_at_store
     end if
     c.slots[target - 1].kind = bank
     c.slots[target - 1].reg = reg
@@ -72,7 +73,7 @@ protect_address: (c: context, id: usize, pos: usize) -> none =
     mut i: usize = 0
     while i < c.t.values[c.r.value_base + load - 1].count do
         inc i
-        held: location = c.values[operand(c, load, i) - 1]
+        held: frames.location = c.values[operand(c, load, i) - 1]
         if held.kind == 2 then
             c.regs[held.reg].named = true
             c.regs[held.reg].busy = later(c.regs[held.reg].busy, pos + 1)
@@ -88,7 +89,7 @@ assign: (c: context, id: usize, reg: usize, rule: usize) -> none =
     c.values[id - 1].reg = reg
     c.values[id - 1].rule = rule
     --  Reads, widening and overwrites use an already reserved lifetime.
-    if rule <> rule_read_in_place and rule <> rule_zero_extended_parameter and rule <> rule_overwrite_slot then
+    if rule <> frames.rule_read_in_place and rule <> frames.rule_zero_extended_parameter and rule <> frames.rule_overwrite_slot then
         c.regs[reg].busy = later(c.regs[reg].busy, last(c, id))
     end if
 end assign
@@ -99,7 +100,7 @@ reuse_released: (c: context, id: usize, bank: usize) -> (yes: bool) =
     return when target == 0 or c.slots[target - 1].kind <> bank
     reg: usize = c.slots[target - 1].reg
     if clear(c, reg, start(c, id), last(c, id)) then
-        assign(c, id, reg, rule_last_slot_read)
+        assign(c, id, reg, frames.rule_last_slot_read)
         yes = true
     end if
 end reuse_released
@@ -109,13 +110,13 @@ reuse: (c: context, id: usize, left: usize, bank: usize) -> none =
     finish: usize = last(c, id)
     if bank == 2 then
         if c.values[id - 1].chained <> 0 or rewrites(c, id, left) <> 0 then
-            assign(c, id, c.slots[c.values[id - 1].chained - 1].reg, rule_rewrite_chain)
+            assign(c, id, c.slots[c.values[id - 1].chained - 1].reg, frames.rule_rewrite_chain)
             return
         elsif widens_in_place(c, id) then
-            assign(c, id, c.values[operand(c, id, 1) - 1].reg, rule_zero_extended_parameter)
+            assign(c, id, c.values[operand(c, id, 1) - 1].reg, frames.rule_zero_extended_parameter)
             return
         elsif narrows_in_place(c, id) then
-            assign(c, id, c.values[operand(c, id, 1) - 1].reg, rule_narrow_in_place)
+            assign(c, id, c.values[operand(c, id, 1) - 1].reg, frames.rule_narrow_in_place)
             return
         end if
     end if
@@ -123,20 +124,20 @@ reuse: (c: context, id: usize, left: usize, bank: usize) -> none =
     if target <> 0 and c.slots[target - 1].kind == bank then
         dest: usize = c.slots[target - 1].reg
         if not c.regs[dest].named and c.regs[dest].value_until <= pos then
-            assign(c, id, dest, rule_overwrite_slot)
+            assign(c, id, dest, frames.rule_overwrite_slot)
             return
         end if
     end if
     opening: usize = opens_at_store(c, id, pos)
     if opening <> 0 and c.slots[opening - 1].kind == bank then
-        assign(c, id, c.slots[opening - 1].reg, rule_compute_before_store)
+        assign(c, id, c.slots[opening - 1].reg, frames.rule_compute_before_store)
         return
     end if
     return when bank == 3 and reuse_released(c, id, bank)
     if left <> 0 and c.values[left - 1].kind == bank then
         reg: usize = c.values[left - 1].reg
         if (not holds_variable(c, left) or c.t.values[c.r.value_base + id - 1].op == 12 or widens(c, id)) and clear(c, reg, pos, finish) and (reg < 20 or not placement.calls_in(c.s, pos, finish)) then
-            assign(c, id, reg, rule_inherit_left)
+            assign(c, id, reg, frames.rule_inherit_left)
             return
         end if
     end if
@@ -144,7 +145,7 @@ reuse: (c: context, id: usize, left: usize, bank: usize) -> none =
     if into <> 0 and c.slots[into - 1].kind == bank then
         dest: usize = c.slots[into - 1].reg
         if clear(c, dest, pos, finish) then
-            assign(c, id, dest, rule_stored_into)
+            assign(c, id, dest, frames.rule_stored_into)
             return
         end if
     end if
@@ -161,7 +162,7 @@ place_gp: (c: context, id: usize, left: usize) -> none =
         while n <= 11 do
             reg: usize = gp_order(n)
             if (round == 2 or not c.regs[reg].variable_held) and clear(c, reg, start(c, id), last(c, id)) then
-                assign(c, id, reg, rule_free_gp)
+                assign(c, id, reg, frames.rule_free_gp)
                 if reg <= 5 then
                     c.regs[reg].used = true
                 end if
@@ -205,7 +206,7 @@ place_sse: (c: context, id: usize, left: usize, spills: usize) -> (count: usize)
         held: usize = state.holder
         if not second_operand_in(c, id, reg) and not holds_right(c, id, reg) then
             if clear(c, reg, pos, finish) then
-                assign(c, id, reg, rule_free_sse)
+                assign(c, id, reg, frames.rule_free_sse)
                 c.regs[reg].holder = id
                 c.regs[reg].used = true
                 return
@@ -222,9 +223,9 @@ place_sse: (c: context, id: usize, left: usize, spills: usize) -> (count: usize)
     c.values[victim - 1].kind = 1
     c.values[victim - 1].reg = 0
     c.values[victim - 1].home = count
-    c.values[victim - 1].rule = rule_evicted
+    c.values[victim - 1].rule = frames.rule_evicted
     release_later(c, victim)
-    assign(c, id, reg, rule_shorter_interval)
+    assign(c, id, reg, frames.rule_shorter_interval)
     c.regs[reg].busy = finish
     c.regs[reg].holder = id
 end place_sse
@@ -241,14 +242,14 @@ place_value: (c: context, id: usize, pos: usize, spills: usize) -> (count: usize
     left: usize = inherited(c, id)
     if read_in_place(c, id) then
         home: usize = slot_read(c, id)
-        assign(c, id, c.slots[home - 1].reg, rule_read_in_place)
+        assign(c, id, c.slots[home - 1].reg, frames.rule_read_in_place)
         c.slots[home - 1].read_until = later(c.slots[home - 1].read_until, last(c, id))
     elsif folds(c, id) then
-        forward(c, id, rule_fold_load)
+        forward(c, id, frames.rule_fold_load)
     elsif not c.values[id - 1].address_required and not is_sse(c.t.values[c.r.value_base + id - 1].kind) then
         place_gp(c, id, left)
     elsif sse_enabled(c) and float_forwardable(c, id) then
-        forward(c, id, rule_float_memory_operand)
+        forward(c, id, frames.rule_float_memory_operand)
     elsif sse_enabled(c) and c.values[id - 1].float_eligible and not c.values[id - 1].address_required and not crosses_call(c, pos, last(c, id)) then
         count = place_sse(c, id, left, count)
     end if
@@ -256,7 +257,7 @@ place_value: (c: context, id: usize, pos: usize, spills: usize) -> (count: usize
     if reg <> 0 then
         c.regs[reg].value_until = later(c.regs[reg].value_until, last(c, id))
     elsif c.values[id - 1].kind == 1 and forwardable(c, id) then
-        forward(c, id, rule_forward_to_next)
+        forward(c, id, frames.rule_forward_to_next)
     end if
 end place_value
 
@@ -268,7 +269,7 @@ scan: (c: context) -> (spills: usize) =
     while pos < c.r.values do
         mut old: usize = c.values[pos].release
         while old <> 0 do
-            loc: location = c.values[old - 1]
+            loc: frames.location = c.values[old - 1]
             c.values[loc.home - 1].next_free = free[loc.size]
             free[loc.size] = loc.home
             old = loc.next_release
@@ -289,13 +290,13 @@ scan: (c: context) -> (spills: usize) =
                     home = spills
                 end if
                 c.values[id - 1].home = home
-                c.values[id - 1].rule = rule_register_pressure
+                c.values[id - 1].rule = frames.rule_register_pressure
                 if c.values[id - 1].address_required then
-                    c.values[id - 1].rule = rule_abi_address
+                    c.values[id - 1].rule = frames.rule_abi_address
                 elsif crosses_call(c, pos, last(c, id)) then
-                    c.values[id - 1].rule = rule_live_across_call
+                    c.values[id - 1].rule = frames.rule_live_across_call
                 elsif is_sse(c.t.values[c.r.value_base + id - 1].kind) and (not c.values[id - 1].float_eligible or not sse_enabled(c)) then
-                    c.values[id - 1].rule = rule_sse_ineligible
+                    c.values[id - 1].rule = frames.rule_sse_ineligible
                 end if
                 release_later(c, id)
             end if
