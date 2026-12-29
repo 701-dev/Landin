@@ -223,8 +223,8 @@ slice its caller supplies, and running out of it traps
 `stack_exhausted`. The engine's own call stack is separate, and the
 slice does not bound it: running out of that ends the whole run as a
 host failure, and no Landin panic handler is guaranteed to run, even
-when the slice has room left. [Browser execution](../spec-targets.md#browser-execution) states
-both.
+when the slice has room left. [Browser
+execution](../spec-targets.md#browser-execution) states both.
 
 ## How the project tests these targets
 
@@ -285,8 +285,8 @@ state the rules they implement.
 
 ### Freestanding WebAssembly
 
-`Landin.Backend.Wasm` emits the [core module](../spec-targets.md#freestanding-webassembly)
-in memory. The driver publishes that buffer through the same platform
+`Landin.Backend.Wasm` emits the
+[core module](../spec-targets.md#freestanding-webassembly) in memory. The driver publishes that buffer through the same platform
 interface it uses for other artifacts. There is no assembly file or
 external linker. Instantiation installs active data segments, then,
 when repeated array data needs expansion, a private initializer copies

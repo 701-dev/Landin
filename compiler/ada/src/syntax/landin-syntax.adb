@@ -286,8 +286,11 @@ package body Landin.Syntax is
    function Import_Count (Of_Tree : Tree) return Natural is
       (Of_Tree.Import_Prefix_Length);
 
-   function Nth_Import (Of_Tree : Tree; Index : Positive) return Node_Id
+   function Nth_Prelude_Item (Of_Tree : Tree; Index : Positive) return Node_Id
      is (Nth_Item (Of_Tree, Root (Of_Tree), Index));
+
+   function Nth_Import (Of_Tree : Tree; Index : Positive) return Node_Id
+     is (Nth_Prelude_Item (Of_Tree, Index));
 
    function Import_Segment_Count
      (Of_Tree : Tree; Id : Node_Id) return Natural

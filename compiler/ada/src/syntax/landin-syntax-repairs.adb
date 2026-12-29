@@ -613,7 +613,7 @@ package body Landin.Syntax.Repairs is
          Insert := 1;
          if Landin.Syntax.Import_Count (Parsed) > 0 then
             Insert := Natural (Landin.Syntax.Where
-              (Parsed, Landin.Syntax.Nth_Import
+              (Parsed, Landin.Syntax.Nth_Prelude_Item
                  (Parsed, Landin.Syntax.Import_Count (Parsed))).Last) + 1;
             declare
                Line_Last : constant Natural := Line_Stop (Bytes, Insert);

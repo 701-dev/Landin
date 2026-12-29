@@ -206,3 +206,69 @@ public replay: (list: []command, data: []u8, pixels: []mut u8,
         end for
     end for
 end replay
+
+--- Half-open bounds in whole pixels, relative to the destination.
+public box: type = struct
+    x: i32
+    y: i32
+    right: i32
+    bottom: i32
+end box
+
+lower: (a: i32, b: i32) -> (v: i32) =
+    v = if a < b then a else b end if
+end lower
+
+higher: (a: i32, b: i32) -> (v: i32) =
+    v = if a > b then a else b end if
+end higher
+
+span: (pixels: []mut u8, row: usize, left: i32, right: i32, colour: u32) -> none =
+    return when left >= right
+    for col in left..<right do
+        at := row + usize(col) * 4
+        mut v := colour
+        if (colour & 255) <> 255 then v = over(colour, read_pixel(pixels, at)) end if
+        pixels[at] = u8(v >> 24)
+        pixels[at + 1] = u8((v >> 16) & 255)
+        pixels[at + 2] = u8((v >> 8) & 255)
+        pixels[at + 3] = u8(v & 255)
+    end for
+end span
+
+-- A negative inset selects a fill. Derive the hole before clipping so
+-- the clip cannot introduce a new edge. Widen before adding the inset.
+draw: (pixels: []mut u8, width: usize, height: usize, stride: usize,
+       area: box, cut: box, inset: i64, colour: u32) -> none ! invalid =
+    fail invalid when width > 25000000 or height > 25000000
+    try extent(lenof pixels, width * 4, height, stride)
+    return when inset == 0 or (colour & 255) == 0
+    left := higher(0, higher(area.x, cut.x))
+    top := higher(0, higher(area.y, cut.y))
+    right := lower(i32(width), lower(area.right, cut.right))
+    bottom := lower(i32(height), lower(area.bottom, cut.bottom))
+    return when left >= right or top >= bottom
+    hole := inset > 0 and i64(area.right) - i64(area.x) > 2 * inset and
+            i64(area.bottom) - i64(area.y) > 2 * inset
+    for y in top..<bottom do
+        row := usize(y) * stride
+        if hole and i64(y) >= i64(area.y) + inset and i64(y) < i64(area.bottom) - inset then
+            span(pixels, row, left, lower(right, i32(i64(area.x) + inset)), colour)
+            span(pixels, row, higher(left, i32(i64(area.right) - inset)), right, colour)
+        else
+            span(pixels, row, left, right, colour)
+        end if
+    end for
+end draw
+
+--- Composite an RRGGBBAA rectangle inside cut on a straight RGBA8 surface.
+public fill_rect: (pixels: []mut u8, width: usize, height: usize, stride: usize,
+                   area: box, cut: box, colour: u32) -> none ! invalid =
+    try draw(pixels, width, height, stride, area, cut, -1, colour)
+end fill_rect
+
+--- Composite the inner border once, including corners. Thickness is in pixels.
+public stroke_rect: (pixels: []mut u8, width: usize, height: usize, stride: usize,
+                     area: box, cut: box, thickness: u32, colour: u32) -> none ! invalid =
+    try draw(pixels, width, height, stride, area, cut, i64(thickness), colour)
+end stroke_rect

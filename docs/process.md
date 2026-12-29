@@ -3,8 +3,12 @@
 The loop below is the one that runs now, and the
 [gate reference](#the-mechanical-gate) describes its jobs and reuse rules;
 `ROADMAP.md` owns the work left on this process. The gate is a safety net
-rather than a verdict: green says a tree passed there, and nothing accepts a
-revision. `D586` names a decision in [docs/decisions.md](decisions.md); `refine explain D586` prints its title. See [docs/harnesses.md](harnesses.md) and [roadmap-manager](../.agents/skills/roadmap-manager/SKILL.md) for harnesses, SSH peers (`scripts/ssh_remote.py`) and manager state.
+rather than a verdict: green says a tree passed there, and nothing accepts
+a revision. `D586` names a decision in [docs/decisions.md](decisions.md);
+`refine explain D586` prints its title. See
+[docs/harnesses.md](harnesses.md) and
+[roadmap-manager](../.agents/skills/roadmap-manager/SKILL.md) for
+harnesses, SSH peers (`scripts/ssh_remote.py`) and manager state.
 
 Each `##` section has a byte budget that `python3 check.py` holds
 (`PROCESS_SECTION_BUDGETS`). This file says what is done now and why;
@@ -34,15 +38,15 @@ Linux, Darwin and Cortex-M runtime and debugger evidence comes from the
 gate, or from a host you run yourself; the
 [gate reference](#the-mechanical-gate) says where each lane runs.
 
-On a Mac, run `./scripts/dev-test.sh --host --target=linux-x86-64` with the
-affected exact cases or suites for host compiler checks, and expect every
-selected case to pass. The `--host` selector takes a suite or a case, never
-a `--fixture`; to run native Darwin fixtures on a Mac, run plain
-`./scripts/dev-test.sh --fixture=...` without `--host` or
+On a Mac, run `./scripts/dev-test.sh --host --target=linux-x86-64` with
+the affected exact cases or suites for host compiler checks, and expect
+every selected case to pass. The `--host` selector takes a suite or a
+case, never a `--fixture`; to run native Darwin fixtures on a Mac, run
+plain `./scripts/dev-test.sh --fixture=...` without `--host` or
 `--target=linux-x86-64`. The unfiltered harness emits and runs Linux
 workloads and fails without their toolchain, so a Mac runs no Linux
-containers, no Linux workload emission and no repeated complete suites. With
-the default `darwin-arm64` build tag:
+containers, no Linux workload emission and no repeated complete suites.
+With the default `darwin-arm64` build tag:
 
 ```sh
 ./scripts/dev-build.sh
@@ -60,78 +64,81 @@ its debugger rights, while the hosted macOS image's runner session may.
 
 For debugger changes, run an affected native workload/profile with
 `scripts/debug.sh` after building this checkout's compiler
-(`--target=linux-arm64` for arm64, under QEMU). `dev-test.sh`'s `debugging`
-suite runs no debugger, so a backend change to where emitted code keeps a
-variable, or to its line rows, needs the sessions too. A second run
-replaces its own earlier output; an `--output` naming any other nonempty
-directory is refused. Full native parity and debugger matrices belong to
-the candidate's gate, rather than every local editing loop.
+(`--target=linux-arm64` for arm64, under QEMU). `dev-test.sh`'s
+`debugging` suite runs no debugger, so a backend change to where emitted
+code keeps a variable, or to its line rows, needs the sessions too. A
+second run replaces its own earlier output; an `--output` naming any other
+nonempty directory is refused. Full native parity and debugger matrices
+belong to the candidate's gate, rather than every local editing loop.
 
-Choose the smallest test that can expose the changed behavior first, broaden
-only for another affected subsystem, and let the gate validate the final
-candidate once. Run a complete local suite when an investigation needs it,
-never as a mandatory step before pushing, and never as a substitute for the
-multi-host gate: [what the tools select](#what-the-tools-select-and-limit)
-follows the gate's own table. After any documentation change run the full
+Choose the smallest test that can expose the changed behavior first,
+broaden only for another affected subsystem, and let the gate validate the
+final candidate once. Run a complete local suite when an investigation
+needs it, never as a mandatory step before pushing, and never as a
+substitute for the multi-host gate:
+[what the tools select](#what-the-tools-select-and-limit) follows the
+gate's own table. After any documentation change run the full
 `python3 check.py`, then review the prose against what it describes: its
 checks are mechanical and do not establish accuracy. There is no separate
 lint or typecheck step: the pinned build treats every warning as an error
-and enforces GNAT style checks. Do not silence a warning without a recorded
-reason (`compiler/ada/TOOLCHAIN.md` holds the policy).
+and enforces GNAT style checks. Do not silence a warning without a
+recorded reason (`compiler/ada/TOOLCHAIN.md` holds the policy).
 
 The batch gate belongs to a batch, not to an item. An item is checked with
 exact selectors for what it touches, reviewed via `item.py review` when
 `process.toml` requires one (`--by` records the reviewer identity by
-convention, as in `project-template`), and committed complete on its branch;
-it does not push or gate alone. A batch's integrator pushes the merged tree
-once for its Tier 2 lean gate. Follow it with `python3 scripts/gate_watch.py`,
-which returns at the first failed job with its step and log command, and
-investigate rather than rerunning; a pushed fix cancels the superseded run.
-Every watch on a host reads one shared poller (`gate_watch.py --help`).
-Promotion follows the [promotion rule](#physical-boards-and-promotion): the
-batch's passed lean push gate (plus a passed boards dispatch when
-`Gate: complete` or any file under `environments/boards/` or
-`compiler/tests/board/` changed), required reviews recorded, and `main`'s
-own push gate followed to its verdict. A changed merge tree needs new
-evidence; neither reuse condition takes local transcripts or caches.
+convention, as in `project-template`), and committed complete on its
+branch; it does not push or gate alone. A batch's integrator pushes the
+merged tree once for its Tier 2 lean gate. Follow it with
+`python3 scripts/gate_watch.py`, which returns at the first failed job
+with its step and log command, and investigate rather than rerunning; a
+pushed fix cancels the superseded run. Every watch on a host reads one
+shared poller (`gate_watch.py --help`). Promotion follows the
+[promotion rule](#physical-boards-and-promotion): the batch's passed lean
+push gate (plus a passed boards dispatch when `Gate: complete` or any file
+under `environments/boards/` or `compiler/tests/board/` changed), required
+reviews recorded, and `main`'s own push gate followed to its verdict. A
+changed merge tree needs new evidence; neither reuse condition takes local
+transcripts or caches.
 
 An item closes on its own branch before a batch takes it, and the batch's
-integrator names the batch's runs in every member's `Done:` paragraph after
-the gate. A commit made after the batch's full gate reuses that gate, on the
-branch and again when `main` is promoted to it, only when it is an
-[explanatory edit](#reusing-a-pass): confined to the files that rule
+integrator names the batch's runs in every member's `Done:` paragraph
+after the gate. A commit made after the batch's full gate reuses that
+gate, on the branch and again when `main` is promoted to it, only when it
+is an [explanatory edit](#reusing-a-pass): confined to the files that rule
 lists and declared `Gate: explanatory`. `docs/capabilities.md` and this
 file are among them; `docs/commands.md`, `docs/library.md`,
-`docs/format.md` and `docs/from-c.md` are not, since lanes read them, and a
-close that changes one of those is a new tree with its own full gate.
+`docs/format.md` and `docs/from-c.md` are not, since lanes read them, and
+a close that changes one of those is a new tree with its own full gate.
 
 The parallel-equivalence wrapper builds once under the standard mode lock,
-then holds the same binaries across both runs. Its printed evidence directory,
-or a new directory selected with `--output=DIR`, retains build output, both
-raw stdout/stderr streams, exact commands, exit statuses and full diffs.
-Verdict text is compared byte for byte; only the exact elapsed field of a
-progress line is normalized. Matching case failures establish equivalence
-but are printed explicitly and still need investigation.
+then holds the same binaries across both runs. Its printed evidence
+directory, or a new directory selected with `--output=DIR`, retains build
+output, both raw stdout/stderr streams, exact commands, exit statuses and
+full diffs. Verdict text is compared byte for byte; only the exact elapsed
+field of a progress line is normalized. Matching case failures establish
+equivalence but are printed explicitly and still need investigation.
 
 Run the test program through `scripts/test.sh`, `scripts/dev-test.sh` or
-`scripts/parallel-equivalence.sh` rather than as its binary directly: on Linux
-they disable glibc's per-thread allocation cache in the fresh test process,
-preserving other allocator tunables, so that the memory controls tell live
-small allocations from freed cached blocks. Each measurement first checks
-that a held 512-byte block is counted and that freeing it restores the
-baseline exactly, and a direct invocation whose meter fails that check
-refuses and names the launcher route. The initial build keeps its
-inherited allocator settings; test subprocesses inherit the prepared test
-setting. Ordinary `refine` invocations keep their defaults. The worker
-comparison records the effective setting alongside each command.
+`scripts/parallel-equivalence.sh` rather than as its binary directly: on
+Linux they disable glibc's per-thread allocation cache in the fresh test
+process, preserving other allocator tunables, so that the memory controls
+tell live small allocations from freed cached blocks. Each measurement
+first checks that a held 512-byte block is counted and that freeing it
+restores the baseline exactly, and a direct invocation whose meter fails
+that check refuses and names the launcher route. The initial build keeps
+its inherited allocator settings; test subprocesses inherit the prepared
+test setting. Ordinary `refine` invocations keep their defaults. The
+worker comparison records the effective setting alongside each command.
 
 ## Running an item
 
 `scripts/item.py` takes a roadmap item through the steps that need no
 agent, and keeps its state where a reopened session finds it: under the
-clone's common Git directory, `landin-items/ITEM/`, shared by every worktree
-of the clone. The [landin-change skill](../.agents/skills/landin-change/SKILL.md)
-puts the steps in order:
+clone's common Git directory, `landin-items/ITEM/`, shared by every
+worktree of the clone. The
+[landin-change skill](../.agents/skills/landin-change/SKILL.md) puts the
+steps in order:
 
 | step | command | what it does |
 |---|---|---|
@@ -154,59 +161,59 @@ puts the steps in order:
 
 A phase that declares a breaking window names its integration branch in a
 line of its opening paragraphs, `Window: r20-integration`, and its serial
-items land there until its gate. `item.py` reads the line from `origin/main`
-or the branch itself: `start` branches from it, `merge-main` merges it,
-a batch formed with `--target` takes them, and `promote` pushes its head to
-it once the push gate on the head passed, with no boards, which the window's one promotion to main dispatches on the
-integrated tree, and `finish` follows the landing. The candidate's gate
-ran on the commit that lands, so a sibling's landing that cancels the
-branch's own run takes no evidence away. The window has its own promotion
-token, given up as soon as the item lands. An item started before
-`item.py` knew windows reads the line from its worktree once it has merged
-the branch. The window's own promotion to main is its gate's, by the
-ordinary steps.
+items land there until its gate. `item.py` reads the line from
+`origin/main` or the branch itself: `start` branches from it, `merge-main`
+merges it, a batch formed with `--target` takes them, and `promote` pushes
+its head to it once the push gate on the head passed, with no boards,
+which the window's one promotion to main dispatches on the integrated
+tree, and `finish` follows the landing. The candidate's gate ran on the
+commit that lands, so a sibling's landing that cancels the branch's own
+run takes no evidence away. The window has its own promotion token, given
+up as soon as the item lands. An item started before `item.py` knew
+windows reads the line from its worktree once it has merged the branch.
+The window's own promotion to main is its gate's, by the ordinary steps.
 
 ## Closing an item
 
 Before an item closes:
 
-1. Run `python3 scripts/activations.py --base REV`, with REV the commit the
-   item started from (`main` by default). It lists every `open` or
+1. Run `python3 scripts/activations.py --base REV`, with REV the commit
+   the item started from (`main` by default). It lists every `open` or
    `scheduled` row under `roadmap/register/`, other than a `limit` or a
-   `watch`, whose activation names a path
-   the item changed since REV, uncommitted changes included. It also lists
-   the passes only the gate runs that those paths reach: the editor
-   grammar's corpus, `./highlight/test.sh --integration`, when the grammar,
-   a positive, runtime or ABI fixture or `core/` changed; the flake's
-   build when `flake.nix`, `flake.lock` or `environments/pins.sh` did;
+   `watch`, whose activation names a path the item changed since REV,
+   uncommitted changes included. It also lists the passes only the gate
+   runs that those paths reach: the editor grammar's corpus,
+   `./highlight/test.sh --integration`, when the grammar, a positive,
+   runtime or ABI fixture or `core/` changed; the flake's build when
+   `flake.nix`, `flake.lock` or `environments/pins.sh` did;
    `python3 scripts/actionlint.py` when anything under `.github/`, that
    script or the pins did; and step 2's checks when its paths did. Take
-   each listed row into the item, or restate its activation; run each listed
-   pass inside `nix develop`, or add `--run` to have it run them. A row
-   counts only the changes made after the commit that added it or last
+   each listed row into the item, or restate its activation; run each
+   listed pass inside `nix develop`, or add `--run` to have it run them. A
+   row counts only the changes made after the commit that added it or last
    changed its Activation, when that commit is since REV: a change its
    writer had already seen is what the row was written about. Each listed
-   row names the commits that met it, the rows left out for that reason are
-   named, and `--whole-window` counts every change since REV for every row.
-   A commit marked `[beside the row's statement]` was made on a parallel
-   branch and merged, by the merge it names: it counts, but it may be the
-   very change the row records, so read it first.
+   row names the commits that met it, the rows left out for that reason
+   are named, and `--whole-window` counts every change since REV for every
+   row. A commit marked `[beside the row's statement]` was made on a
+   parallel branch and merged, by the merge it names: it counts, but it
+   may be the very change the row records, so read it first.
 
-   It is a heuristic: it matches paths an activation writes,
-   in backticks or bare, base names of tracked files, Ada unit names and a
-   few names of an area that always mean one file. A row that names an area
-   in words is counted and not matched; `--unmatched` lists those rows, to
-   be read against the item's changes by hand. A base name several tracked
-   files share, such as `run.py`, matches none of them and is reported with
-   the files it could mean, so write the path in the row. A directory
-   written as an owner, "`core/io`'s `make_temporary`", is matched by every
-   change under it; a row only such a directory matched is listed apart,
-   to be read rather than taken.
+   It is a heuristic: it matches paths an activation writes, in backticks
+   or bare, base names of tracked files, Ada unit names and a few names of
+   an area that always mean one file. A row that names an area in words is
+   counted and not matched; `--unmatched` lists those rows, to be read
+   against the item's changes by hand. A base name several tracked files
+   share, such as `run.py`, matches none of them and is reported with the
+   files it could mean, so write the path in the row. A directory written
+   as an owner, "`core/io`'s `make_temporary`", is matched by every change
+   under it; a row only such a directory matched is listed apart, to be
+   read rather than taken.
 2. When the item changed the compiler's lowering, emission or backends,
-   added a target or added positive fixtures, run the three checks only the
-   gate otherwise runs on them, each of which has found defects after a
-   merge: the build-modes comparison, which needs the debug and the release
-   compiler of the same tree (`./scripts/dev-build.sh`, then
+   added a target or added positive fixtures, run the three checks only
+   the gate otherwise runs on them, each of which has found defects after
+   a merge: the build-modes comparison, which needs the debug and the
+   release compiler of the same tree (`./scripts/dev-build.sh`, then
    `LANDIN_BUILD_MODE=release ./scripts/dev-build.sh`); this host's
    manifest, which every positive fixture must emit or refuse as expected
    on every target, and which the gate's `determinism` job compares across
@@ -225,41 +232,40 @@ Before an item closes:
    When the item's exit evidence is that firmware images are unchanged, or
    changed only where it says, run the lanes once with the item's starting
    compiler and once with its own, and compare the two output trees with
-   `scripts/compare_images.py`, as
-   [comparing the images two compilers link](#comparing-the-images-two-compilers-link)
-   shows.
+   `scripts/compare_images.py`, as [comparing the images two compilers
+   link](#comparing-the-images-two-compilers-link) shows.
 3. Write the `Done:` paragraph, naming in it and in the commit message the
-   findings the item fixed rather than filing them. Delete the file of each
-   register row the item settled, saying why in the commit message, and file
-   only what outlives the item, as `ROADMAP.md`'s mechanics ask: `python3
-   scripts/register_next.py --file` writes a new row under the next free
-   SR number, with its keys to fill in, and `register_next.py --delete
-   ROW ...` deletes settled rows, puts their citations in `ROADMAP.md` in
-   code spans, which `check.py` asks of a row that has left, and
-   regenerates `roadmap/register.md`. After any other register edit run
-   `python3 check.py --register` for the generated page. Work outside an
-   item takes decision numbers from `register_next.py --decision`, which
-   skips every running item's reserved block and every number `spec.md`
-   holds on any branch of the clone, and claims those it gives for
-   fourteen days, so that no item started meanwhile reserves them; work
-   long enough to need a block is started as one, `item.py start NAME
-   --work TEXT`.
+   findings the item fixed rather than filing them. Delete the file of
+   each register row the item settled, saying why in the commit message,
+   and file only what outlives the item, as `ROADMAP.md`'s mechanics ask:
+   `python3 scripts/register_next.py --file` writes a new row under the
+   next free SR number, with its keys to fill in, and
+   `register_next.py --delete ROW ...` deletes settled rows, puts their
+   citations in `ROADMAP.md` in code spans, which `check.py` asks of a row
+   that has left, and regenerates `roadmap/register.md`. After any other
+   register edit run `python3 check.py --register` for the generated page.
+   Work outside an item takes decision numbers from
+   `register_next.py --decision`, which skips every running item's
+   reserved block and every number `spec.md` holds on any branch of the
+   clone, and claims those it gives for fourteen days, so that no item
+   started meanwhile reserves them; work long enough to need a block is
+   started as one, `item.py start NAME --work TEXT`.
 
    `python3 check.py` refuses a register over its cap of 60 open rows, so
-   an item that would close over it first schedules, settles or puts to the
-   maintainer enough rows. It also refuses an open row that has stood
+   an item that would close over it first schedules, settles or puts to
+   the maintainer enough rows. It also refuses an open row that has stood
    through more than ten completed items since it was filed or last kept:
    schedule it on an item whose text names it, put its retirement to the
-   maintainer as a question under `roadmap/questions/` (`python3
-   scripts/register_next.py --question --file --asked-by ITEM` writes
-   one with the parts to fill in; work that is no item says what it is,
-   `--asked-by "the register sweep of 2026-11-22"`), or keep it with a
+   maintainer as a question under `roadmap/questions/`
+   (`python3 scripts/register_next.py --question --file --asked-by ITEM`
+   writes one with the parts to fill in; work that is no item says what it
+   is, `--asked-by "the register sweep of 2026-11-22"`), or keep it with a
    body line `Kept: ` and one sentence saying why, which restarts its
    count. Only items completed after the row's filing or `Kept:` line on
    its line of history, or after the merge that joined the two, count, so
-   a merge alone ages no row. The age is read from Git's history and is not checked in a
-   shallow clone; the gate's `documents` job fetches the whole history
-   for it, and a local check needs a full checkout.
+   a merge alone ages no row. The age is read from Git's history and is
+   not checked in a shallow clone; the gate's `documents` job fetches the
+   whole history for it, and a local check needs a full checkout.
 
    Update the pointer in `README.md` and `handoff.md` too. It names the
    serial lane's item alone, the first in execution order that is active
@@ -303,16 +309,17 @@ A shell sourced before a merge changed `flake.nix`, `flake.lock` or
 tools can fail for that alone: `check.py` and `script_tests.py` say so
 first, and sourcing `agent_env.sh` again gives the new one.
 
-Choose the selectors for the change. `dev-test.sh` checks its own build;
-a preceding `dev-build.sh` is useful when compilation feedback is needed,
+Choose the selectors for the change. `dev-test.sh` checks its own build; a
+preceding `dev-build.sh` is useful when compilation feedback is needed,
 rather than a mandatory separate step before each suite. Leave its worker
 count at the project's `-j0`, every core (a release build caps it at one
-job per 2 GiB of memory), and add no `taskset`: a build of
-the whole compiler at `-j4` takes 2.6 times as long as at the default on a
-32-core host, and the kernel shares the cores between concurrent builds
-better than a `-j` or a `taskset` chosen for each one. When several related commands are necessary, enter
-`nix develop` once and run them inside it. Use `sh -eu -c` for dependent
-commands, so an earlier failure stops the sequence.
+job per 2 GiB of memory), and add no `taskset`: a build of the whole
+compiler at `-j4` takes 2.6x as long as at the default on a 32-core host,
+and the kernel shares the cores between concurrent builds better than a
+`-j` or a `taskset` chosen for each one. When several related commands are
+necessary, enter `nix develop` once and run them inside it. Use
+`sh -eu -c` for dependent commands, so an earlier failure stops the
+sequence.
 
 A `refine` from a sibling checkout or an older build is easy to pick up,
 and its refusals look like the current compiler's. After a developer
@@ -341,14 +348,14 @@ built-in command uses the `refine` installed beside the split
 (`lane_refine.command` and `lane_refine.dispatcher`).
 
 The test program's workers are another matter, and a brief names them.
-`LANDIN_TEST_JOBS` splits the corpus fixtures across workers, which is most
-of what the suite costs. It is one by default and reaches only the two
-corpus-wide cases of `fixture execution`; a run that selects that suite, or
-runs the complete one, sets `LANDIN_TEST_JOBS=8`, since at one worker it
-runs for hours on a loaded host. `scripts/parallel-equivalence.sh` is what
-holds a wider run to the same verdicts. The `checking-and-lowering`
-example selects two suites it does not reach, so the count there changes
-nothing.
+`LANDIN_TEST_JOBS` splits the corpus fixtures across workers, which is
+most of what the suite costs. It is one by default and reaches only the
+two corpus-wide cases of `fixture execution`; a run that selects that
+suite, or runs the complete one, sets `LANDIN_TEST_JOBS=8`, since at one
+worker it runs for hours on a loaded host.
+`scripts/parallel-equivalence.sh` is what holds a wider run to the same
+verdicts. The `checking-and-lowering` example selects two suites it does
+not reach, so the count there changes nothing.
 
 `./scripts/dev-test.sh --cases=SUITE` lists a suite's cases as `--case=`
 takes them, so a brief's exact selectors are read from the test program
@@ -358,16 +365,16 @@ An agent harness runs every command in a fresh shell, and `nix develop -c`
 evaluates the flake before each one, about two seconds a command.
 `scripts/agent_env.sh` evaluates it once per `flake.nix`, `flake.lock` and
 `environments/pins.sh`, writes what the shell exports to a file under
-`~/.cache/landin/agent-env/`, and prints that file's path; sourcing it takes a
-few milliseconds and leaves `TMPDIR` alone. Nothing secret belongs in the
-exports: the hook copies the file into every command's argument, where
-`ps` shows it to every user of the host. The helper runs its shells with
-`--noprofile --norc` and standard input from `/dev/null`, so a hook's
+`~/.cache/landin/agent-env/`, and prints that file's path; sourcing it
+takes a few milliseconds and leaves `TMPDIR` alone. Nothing secret belongs
+in the exports: the hook copies the file into every command's argument,
+where `ps` shows it to every user of the host. The helper runs its shells
+with `--noprofile --norc` and standard input from `/dev/null`, so a hook's
 socket on standard input cannot make bash read `~/.bashrc`; it writes only
 names the flake shell's script sets, drops a name containing `PASSWORD`,
 `TOKEN`, `SECRET` or `CREDENTIAL` with a warning giving the name alone,
-and writes again a cached file that holds one. Where there is no nix, or the
-toolchain on `PATH` is this checkout's shell or no flake's, it prints
+and writes again a cached file that holds one. Where there is no nix, or
+the toolchain on `PATH` is this checkout's shell or no flake's, it prints
 `/dev/null`, so `. "$(./scripts/agent_env.sh)"` holds in either shell. The
 flake's shell exports `LANDIN_ENV_KEY`, the key the helper computes; when
 the toolchain on `PATH` is another checkout's shell, whose flake or pins
@@ -383,33 +390,35 @@ worktree cut from main is the whole installation, for a Paseo agent too.
 Claude Code keeps the file a hook writes, one per hook position in the
 session's directory under `~/.claude/session-env/`, across a resume, which
 runs the hook again and appends to it, and writes another under a new
-number when the hook's position moves. Before every Bash command it puts every one of those
-files, verbatim, into the single `bash -c` argument that runs the command,
-and Linux refuses one argument over 128 KiB with E2BIG, "Argument list too
-long". So the hook replaces its own file with the one environment of the
-checkout the session started in, empties any other of the session's files
-that holds a Landin environment, and writes nothing when the session's
-files with it would pass 64 KiB, saying so: an environment is about 23 KB,
-and the rest of the argument is Claude Code's own preamble, under 1 KB, and
-the command. A session's files therefore hold one environment, whatever the
-number of resumes. `scripts/tests/test_agent_env.py` runs the command as
-the file gives it.
+number when the hook's position moves. Before every Bash command it puts
+every one of those files, verbatim, into the single `bash -c` argument
+that runs the command, and Linux refuses one argument over 128 KiB with
+E2BIG, "Argument list too long". So the hook replaces its own file with
+the one environment of the checkout the session started in, empties any
+other of the session's files that holds a Landin environment, and writes
+nothing when the session's files with it would pass 64 KiB, saying so: an
+environment is about 23 KB, and the rest of the argument is Claude Code's
+own preamble, under 1 KB, and the command. A session's files therefore
+hold one environment, whatever the number of resumes.
+`scripts/tests/test_agent_env.py` runs the command as the file gives it.
 
-Claude Code runs a command once however many settings files name it, but
-a copy that differs from the checkout's runs beside it, and an old one
-appended the environment on every resume. `python3 scripts/agent_hook.py
---check` names every copy in `~/.claude/settings.json` or a worktree's
-`.claude/settings.local.json`, and a worktree whose checked-in hooks are
-not this checkout's or that has none, which takes them by merging main,
-and exits 1 for a copy or a hookless worktree. For the user file
-it gives the one command, `python3 scripts/agent_hook.py --install`, that
-replaces a copy there with a fallback: a SessionStart hook that, only in
-a Landin checkout without the hooks, says what the session lacks and how
-the checkout takes them; `--remove` takes every Landin hook out of the file.
+Claude Code runs a command once however many settings files name it, but a
+copy that differs from the checkout's runs beside it, and an old one
+appended the environment on every resume.
+`python3 scripts/agent_hook.py --check` names every copy in
+`~/.claude/settings.json` or a worktree's `.claude/settings.local.json`,
+and a worktree whose checked-in hooks are not this checkout's or that has
+none, which takes them by merging main, and exits 1 for a copy or a
+hookless worktree. For the user file it gives the one command,
+`python3 scripts/agent_hook.py --install`, that replaces a copy there with
+a fallback: a SessionStart hook that, only in a Landin checkout without
+the hooks, says what the session lacks and how the checkout takes them;
+`--remove` takes every Landin hook out of the file.
 
 The environment the hook loads is the one of the checkout the session
 started in; in a worktree whose flake or pins differ,
-`. "$(./scripts/agent_env.sh)"` run there adds that worktree's. In Antigravity (`agy`), whose `run_command` starts a fresh shell per call
+`. "$(./scripts/agent_env.sh)"` run there adds that worktree's. In
+Antigravity (`agy`), whose `run_command` starts a fresh shell per call
 (leaving `python3` and `gprbuild` off default `PATH` on NixOS), and in
 Codex, whose commands may each start a fresh shell, source the helper's
 cached exports before commands that need the pinned tools:
@@ -447,32 +456,33 @@ It returns at once, and `--wait` attaches to the run from the old session
 or a new one; `item.py run` is the same, kept in the item's state. Long
 helper work, a stream or a review, goes to a Paseo agent or a detached run
 rather than an in-process subagent. Do independent work meanwhile, not
-shell loops that sleep and probe logs. In Claude Code the wait is what goes
-in the background, for the completion notification, with `--timeout 7000`
-under a Bash `timeout` of 7200000: a lost wait loses nothing and is made
-again. For a remote handoff, request the host tool's completion
-notification. In Antigravity (`agy`), `run_command` backgrounds a wait
-automatically when `WaitMsBeforeAsync` expires and wakes reactively when
-it finishes: pass `--timeout 7000` with `NotificationTimeoutSeconds` set
-above the expected run (e.g. `7200`), or leave `--wait` at its 270-second
-default and repeat it on exit 124. In Codex, keep the session id returned by a yielded shell
-call and use its native process continuation tool until completion; a
-running command alone is not evidence that the agent will resume after
-ending its turn. When notifications and
-native continuation are unavailable, block on the wait in the foreground.
-It returns the run's summary and exit status once `result.json` exists. After
-270 seconds by default it exits 124 and prints the log's last line instead,
-so the same call is made again. The default is under five minutes because
-that is how long a subagent's prompt cache lives: a wait that returns inside
-it costs a cached read of the conversation, and one that outlasts it costs
-the whole conversation again at full price, which
-`scripts/session_report.py` counts. Give the tool call that makes the wait a
-limit above the wait's own: Claude Code's Bash tool stops a call after 120
-seconds unless told otherwise, so the default wait needs its `timeout` set
-to 300 seconds or so. Choose a shorter wait where the calling tool's limit
-is shorter: a tool limited to 60 seconds can use `--timeout 45`. A tool that yields a process session can
-resume that session instead of opening another wait. Exit 124 means the
-logged command is still running, not that it failed.
+shell loops that sleep and probe logs. In Claude Code the wait is what
+goes in the background, for the completion notification, with
+`--timeout 7000` under a Bash `timeout` of 7200000: a lost wait loses
+nothing and is made again. For a remote handoff, request the host tool's
+completion notification. In Antigravity (`agy`), `run_command` backgrounds
+a wait automatically when `WaitMsBeforeAsync` expires and wakes reactively
+when it finishes: pass `--timeout 7000` with `NotificationTimeoutSeconds`
+set above the expected run (e.g. `7200`), or leave `--wait` at its
+270-second default and repeat it on exit 124. In Codex, keep the session
+id returned by a yielded shell call and use its native process
+continuation tool until completion; a running command alone is not
+evidence that the agent will resume after ending its turn. When
+notifications and native continuation are unavailable, block on the wait
+in the foreground. It returns the run's summary and exit status once
+`result.json` exists. After 270 seconds by default it exits 124 and prints
+the log's last line instead, so the same call is made again. The default
+is under five minutes because that is how long a subagent's prompt cache
+lives: a wait that returns inside it costs a cached read of the
+conversation, and one that outlasts it costs the whole conversation again
+at full price, which `scripts/session_report.py` counts. Give the tool
+call that makes the wait a limit above the wait's own: Claude Code's Bash
+tool stops a call after 120 seconds unless told otherwise, so the default
+wait needs its `timeout` set to 300 seconds or so. Choose a shorter wait
+where the calling tool's limit is shorter: a tool limited to 60 seconds
+can use `--timeout 45`. A tool that yields a process session can resume
+that session instead of opening another wait. Exit 124 means the logged
+command is still running, not that it failed.
 
 Nothing ends a detached run by accident, so the limit is required: past it
 the wrapper ends the command and `result.json` says `limit_reached`.
@@ -480,22 +490,24 @@ the wrapper ends the command and `result.json` says `limit_reached`.
 continued, not started again: `python3 scripts/resume_tests.py DIRECTORY`
 runs, in one invocation, every suite the cut-off run's log does not show
 passed, a `FILTERED` run that with the first covers the suite only on the
-same tree, which it says. Either ends the run's whole process group: what is still in it
-`--grace` seconds (10) after the SIGTERM, such as an emulator a test
-started, is killed, and `result.json`'s `group_killed` says whether that
-was needed. A build waiting for a lock no record names prints, on Linux,
-the pid and program of a process holding it through an inherited
-descriptor, and elsewhere the `fuser -v` or `lsof` command that finds one.
-A run whose wrapper died without a result exits 125 at once. Those two
-statuses are the wait's own: a finished run whose command itself exited 124
-or 125, as `timeout` does, makes the wait exit 1 and say so, and the first
-line it prints is `state=finished`, `state=running` or `state=lost`. Do not wait with `sleep`
-loops over the log, nor with `pgrep -f`, whose pattern also matches the
-waiting shell's own command line, so the wait never ends; `pkill -f`
-kills its own shell the same way, and `--stop DIRECTORY` ends a run. A live progress
-inspection is appropriate when diagnosing a stall, rather than as a timer.
-A run past two hours, such as `./scripts/parallel-equivalence.sh
---suite='fixture execution'`, takes a `--limit` above it.
+same tree, which it says. Either ends the run's whole process group: what
+is still in it `--grace` seconds (10) after the SIGTERM, such as an
+emulator a test started, is killed, and `result.json`'s `group_killed`
+says whether that was needed. A build waiting for a lock no record names
+prints, on Linux, the pid and program of a process holding it through an
+inherited descriptor, and elsewhere the `fuser -v` or `lsof` command that
+finds one. A run whose wrapper died without a result exits 125 at once.
+Those two statuses are the wait's own: a finished run whose command itself
+exited 124 or 125, as `timeout` does, makes the wait exit 1 and say so,
+and the first line it prints is `state=finished`, `state=running` or
+`state=lost`. Do not wait with `sleep` loops over the log, nor with
+`pgrep -f`, whose pattern also matches the waiting shell's own command
+line, so the wait never ends; `pkill -f` kills its own shell the same way,
+and `--stop DIRECTORY` ends a run. A live progress inspection is
+appropriate when diagnosing a stall, rather than as a timer. A run past
+two hours, such as
+`./scripts/parallel-equivalence.sh --suite='fixture execution'`, takes a
+`--limit` above it.
 
 The rule stands without a harness's help, and Antigravity (`agy`) and
 Codex have none (no background-command guard and no resume listing). In
@@ -510,12 +522,12 @@ nor short, with the detached form. Short is a `timeout` of at most ten
 minutes, which the harness enforces, so a reopen costs at most that and a
 build, a focused case or a probe stays in the background as it was.
 
-An item's agent works in the item's worktree, on the branch `item.py
-start` recorded, from a checkout that has main's hooks; a session in the
-clone's main checkout, the roadmap manager's, works on no item. In Claude
-Code the checked-in `rooted` hook says when that does not hold, and says
-nothing otherwise: at a session's start or resume in an item's worktree,
-a branch other than the recorded one (`git switch BRANCH`, then
+An item's agent works in the item's worktree, on the branch
+`item.py start` recorded, from a checkout that has main's hooks; a session
+in the clone's main checkout, the roadmap manager's, works on no item. In
+Claude Code the checked-in `rooted` hook says when that does not hold, and
+says nothing otherwise: at a session's start or resume in an item's
+worktree, a branch other than the recorded one (`git switch BRANCH`, then
 `item.py resume ITEM`) or hooks main changed after the branch left it
 (merge main, then a fresh session); at the first prompt, a brief naming
 `landin-items/ITEM` whose worktree is not the session's checkout. That
@@ -523,23 +535,25 @@ last is how `paseo run --cwd` has failed: inside a Paseo agent it takes
 the caller's `PASEO_AGENT_CWD`, `PASEO_WORKSPACE_ID` and
 `PASEO_AGENT_ID` over `--cwd`, so `env -u PASEO_AGENT_CWD -u
 PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --cwd WORKTREE` starts
-the agent where meant, as `item.py start` says. An agent without the hook (Antigravity, Codex or any other hookless
-session) checks the same at its start: `pwd` and
-`git branch --show-current` against its brief, and `item.py resume ITEM`.
-Claude Code's WorktreeCreate hook is no place for this: it replaces the
-creation of `claude --worktree`'s worktrees, gets only a name, and never
-sees those `item.py start` cuts from a freshly fetched main.
+the agent where meant, as `item.py start` says. An agent without
+the hook (Antigravity, Codex or any other hookless session) checks the
+same at its start: `pwd` and `git branch --show-current` against its
+brief, and `item.py resume ITEM`. Claude Code's WorktreeCreate hook is no
+place for this: it replaces the creation of `claude --worktree`'s
+worktrees, gets only a name, and never sees those `item.py start` cuts
+from a freshly fetched main.
 
 Independent work beside a running build may edit and commit any tracked
 file the compiler is not built from: a document, a fixture, a library
 module, a script that is not the build's own. The build then ends
-verified as of the tree it began from, saying `the checkout changed while
-this build ran, in nothing the compiler is built from`. An edit to what
-the build reads fails it at its end, exit 1, with `sources changed while
-this build ran` and the files it found changed: a source or project file
-under `compiler/ada`, or one of the build scripts `scripts/build_identity.py`
-lists as `BUILD_SCRIPTS`. Running it again recompiles only what changed,
-so such an edit either waits for the build or accepts the rerun.
+verified as of the tree it began from, saying `the checkout changed
+while this build ran, in nothing the compiler is built from`. An edit
+to what the build reads fails it at its end, exit 1, with
+`sources changed while this build ran` and the files it found changed:
+a source or project file under `compiler/ada`, or one of the build
+scripts `scripts/build_identity.py` lists as `BUILD_SCRIPTS`. Running
+it again recompiles only what changed, so such an edit either waits
+for the build or accepts the rerun.
 
 A commit or a document edit also changes the next build's manifest, since
 `refine --version` reports the revision and whether the checkout is clean.
@@ -554,8 +568,8 @@ A host shared by many agents ran out of memory when each of them built and
 ran complete suites at once, and the kill took the agents' service with
 every run under it. The tools now hold three rules themselves.
 
-**Local checks follow the gate's lanes.** `./scripts/dev-test.sh --base=REV` reads
-the change since the merge base of REV, the working tree's edits and
+Local checks follow the gate's lanes: `./scripts/dev-test.sh --base=REV`
+reads the change since the merge base of REV, the working tree's edits and
 untracked files included, finds the lanes of `.github/gate-lanes.json` it
 reaches by their declared inputs, and prints the checks each
 lane's `local` entry names for the changed paths: one `dev-test.sh`
@@ -584,75 +598,79 @@ stale limit and an image past its map with no limit, which the gate's
 firmware lanes fail, and the `cortex-m-programs` job's programs and
 board ports. Its `--help` says how a container's run stands in.
 
-**Heavy jobs take a slot.** A build or test run (every script that takes the
+Heavy jobs take a slot. A build or test run (every script that takes the
 build lock in `mode` scope, the developer wrappers among them), a
-`run_logged.py` run, `emit_manifest.py emit` and `modes`, and `measure.py
-size`, `instructions` and `time` each take one of a small number of slots,
-locks in `~/.local/state/landin/heavy-jobs` that every worktree and clone
-of the host shares. A job that finds them all taken waits, says on standard
-error, or in a logged run's log, which processes hold them, with each one's
-directory and command, and starts when one is freed, waiters in the
-order they began to wait; a command that cannot start, a missing program
-or `#!` interpreter, is refused first. A job started inside
-one that holds a slot, the build `dev-test.sh` makes or the suite a logged
-run starts, runs in that slot. The number is the host's setting, two by
-default: `python3 scripts/host_slots.py --set N` writes it, and `python3
-scripts/host_slots.py` lists the holders. `LANDIN_HEAVY_JOBS=0` takes none,
-for a runner or a test that runs one job at a time; `run_logged.py --light`,
-which `item.py`'s gate and boards watches pass, takes none for a command
-that only waits.
+`run_logged.py` run, `emit_manifest.py emit` and `modes`, and
+`measure.py size`, `instructions` and `time` each take one of a small
+number of slots, locks in `~/.local/state/landin/heavy-jobs` that every
+worktree and clone of the host shares. A job that finds them all taken
+waits, says on standard error, or in a logged run's log, which processes
+hold them, with each one's directory and command, and starts when one is
+freed, waiters in the order they began to wait; a command that cannot
+start, a missing program or `#!` interpreter, is refused first. A job
+started inside one that holds a slot, the build `dev-test.sh` makes or the
+suite a logged run starts, runs in that slot. The number is the host's
+setting, two by default: `python3 scripts/host_slots.py --set N` writes
+it, and `python3 scripts/host_slots.py` lists the holders.
+`LANDIN_HEAVY_JOBS=0` takes none, for a runner or a test that runs one job
+at a time; `run_logged.py --light`, which `item.py`'s gate and boards
+watches pass, takes none for a command that only waits.
 
-**A detached run has a scope of its own.** Where the user's systemd runs,
+A detached run has a scope of its own: where the user's systemd runs,
 `run_logged.py --detach` starts the run in a transient scope unit,
-`landin-run-NAME-PID`, with a memory cap and no swap: it outlives a restart
-of the service that launched its agent, and a run that passes its cap has a
-process of its own killed and fails while the runs beside it go on. The cap
-is `LANDIN_RUN_MEMORY_MAX`, else the file `run-memory-max` beside the slots,
-else the host's memory divided by one more than its slots. `result.json`
-names the scope, the cap, the peak and the kernel's kills under the cap.
-Without systemd, or with `LANDIN_RUN_SCOPE=no`, a detached run starts in a
-session of its own as before.
+`landin-run-NAME-PID`, with a memory cap and no swap: it outlives a
+restart of the service that launched its agent, and a run that passes its
+cap has a process of its own killed and fails while the runs beside it go
+on. The cap is `LANDIN_RUN_MEMORY_MAX`, else the file `run-memory-max`
+beside the slots, else the host's memory divided by one more than its
+slots. `result.json` names the scope, the cap, the peak and the kernel's
+kills under the cap. Without systemd, or with `LANDIN_RUN_SCOPE=no`, a
+detached run starts in a session of its own as before.
 
-`scripts/run_logged.py` requires a new output directory and writes complete
-combined stdout/stderr to `command.log`. It prints paths, elapsed time, CPU
-time, peak child RSS and the exit status; on failure it also prints a bounded
-log tail. `result.json` records the argument vector, working directory,
-timestamps, resource measurements and status. Cancellation forwards SIGINT
-or SIGTERM to the command's process group and records the resulting status.
-It executes arguments directly, without interpreting them as shell text.
-A shell explicitly passed to it still owns its pipeline semantics: avoid
-filtering a check through a pipeline that loses the check's exit status.
+`scripts/run_logged.py` requires a new output directory and writes
+complete combined stdout/stderr to `command.log`. It prints paths, elapsed
+time, CPU time, peak child RSS and the exit status; on failure it also
+prints a bounded log tail. `result.json` records the argument vector,
+working directory, timestamps, resource measurements and status.
+Cancellation forwards SIGINT or SIGTERM to the command's process group and
+records the resulting status. It executes arguments directly, without
+interpreting them as shell text. A shell explicitly passed to it still
+owns its pipeline semantics: avoid filtering a check through a pipeline
+that loses the check's exit status.
 
-The log remains the source for warnings, failures and selected scope. Inspect
-those after completion, retrieving detailed sections as needed, and report
-`FILTERED` or `HOST-ONLY` when applicable; the
-wrapper does not turn a focused check into complete-suite evidence. Retain
-full diagnostics even when returning only a concise summary to the main
-agent. CPU time includes reaped children; peak child RSS is a process peak,
-not the simultaneous memory of all workers. These measurements can identify
+The log remains the source for warnings, failures and selected scope.
+Inspect those after completion, retrieving detailed sections as needed,
+and report `FILTERED` or `HOST-ONLY` when applicable; the wrapper does not
+turn a focused check into complete-suite evidence. Retain full diagnostics
+even when returning only a concise summary to the main agent. CPU time
+includes reaped children; peak child RSS is a process peak, not the
+simultaneous memory of all workers. These measurements can identify
 expensive commands, but do not establish a CPU or SSD bottleneck alone.
 
 `scripts/test.sh` builds and runs the complete Linux test program.
-Staleness is decided by source checksums, not timestamps: `build.sh` rebuilds
-from clean when the manifest disagrees, because an edited-and-reverted file
-keeps a newer mtime than the object built from it and gprbuild would serve the
-stale object. The developer wrappers instead pass the pinned GPRbuild's `-m2`
-checksum mode; source inventory or project-file changes still force a clean
-tree, and a failed developer build is resumed rather than cleaned. A clean
-tree keeps `bin/` and `libexec/`: executables are linked into `link/` and
-published into `bin/` by a rename, only while no corpus lane or manifest run
-holds the build's readers lock (`scripts/build_lock.py`). Each split command
+Staleness is decided by source checksums, not timestamps: `build.sh`
+rebuilds from clean when the manifest disagrees, because an
+edited-and-reverted file keeps a newer mtime than the object built from it
+and gprbuild would serve the stale object. The developer wrappers instead
+pass the pinned GPRbuild's `-m2` checksum mode; source inventory or
+project-file changes still force a clean tree, and a failed developer
+build is resumed rather than cleaned. A clean tree keeps `bin/` and
+`libexec/`: executables are linked into `link/` and published into `bin/`
+by a rename, only while no corpus lane or manifest run holds the build's
+readers lock (`scripts/build_lock.py`). Each split command
 `compiler/ada/split-commands.json` lists is built with `refine`, with or
 without `--compiler-only`, and published as `libexec/landin/refine-NAME`,
 the directory there even when the list is empty, as in a release archive
-([split commands](../compiler/ada/README.md#split-commands)). A compiler-only build records `refine` as current without claiming that
-`landin_tests` is current; the next full build still builds the test program.
+([split commands](../compiler/ada/README.md#split-commands)). A
+compiler-only build records `refine` as current without claiming that
+`landin_tests` is current; the next full build still builds the test
+program.
 
 `check.py` uses only the Python standard library and changes to its own
-directory, so it can also be invoked by absolute path from elsewhere. It is
-a heuristic invariant checker, not a parser, compiler, formatter, or
-semantic test suite. Checking a single file, `tour.md` by absolute path for
-instance, does not run every citation check, so a documentation change
+directory, so it can also be invoked by absolute path from elsewhere. It
+is a heuristic invariant checker, not a parser, compiler, formatter, or
+semantic test suite. Checking a single file, `tour.md` by absolute path
+for instance, does not run every citation check, so a documentation change
 runs the full command.
 
 ## Parallel sessions and shared resources
@@ -710,20 +728,21 @@ and active streams before allocating identities. Announce overlaps before
 editing shared documents. Separate worktrees still share Git refs, so do
 not check out, reset, rebase, clean or remove another session's branch or
 worktree. Retain unrelated working-tree edits. Report a commit as an
-immutable handoff; further changes get a new commit and an updated handoff.
+immutable handoff; further changes get a new commit and an updated
+handoff.
 
 ### Integration, publication and CI
 
-Say who may commit, push stream branches, update the integration branch and
-promote main. Carry existing user authorization into each brief; do not
-ask for it again at every handoff. A stream can finish with a local commit
-when its integrator owns publication. Merge each stream's branch with Git, so
-staged additions and removals survive, and reconcile semantics and
-fixtures as well as textual conflicts. When a stream's work is passed as a
-patch instead, make it with `git add -N . && git diff HEAD --binary`:
-`git diff --binary` alone compares the working tree with the index, so a
-change already staged, a file removed with `git rm` among them, is silently
-missing from the patch.
+Say who may commit, push stream branches, update the integration branch
+and promote main. Carry existing user authorization into each brief; do
+not ask for it again at every handoff. A stream can finish with a local
+commit when its integrator owns publication. Merge each stream's branch
+with Git, so staged additions and removals survive, and reconcile
+semantics and fixtures as well as textual conflicts. When a stream's work
+is passed as a patch instead, make it with
+`git add -N . && git diff HEAD --binary`: `git diff --binary` alone
+compares the working tree with the index, so a change already staged, a
+file removed with `git rm` among them, is silently missing from the patch.
 
 A generated file is never merged by hand. `python3 check.py --help` lists
 them. Every stream that adds a decision to `spec.md` rewrites one,
@@ -745,11 +764,11 @@ diagnostic's explanation in `docs/diagnostics.md` still does through
 --suite=diagnostics --suite=commands` are the suites that read it, and
 `--case='driver/explain answers citations'` reads `citations.txt`.
 
-An item's integrator merges its streams on the item's branch and commits it
-complete, and [a batch](#a-batch) takes it; the batch's integrator owns the
-pushed candidate and its gate watcher, and pushes once the affected checks
-pass, further local lanes running beside that gate. A stream
-does not need its own full CI matrix merely because it has a branch. Use a
+An item's integrator merges its streams on the item's branch and commits
+it complete, and [a batch](#a-batch) takes it; the batch's integrator owns
+the pushed candidate and its gate watcher, and pushes once the affected
+checks pass, further local lanes running beside that gate. A stream does
+not need its own full CI matrix merely because it has a branch. Use a
 separate stream gate when it supplies evidence the work actually needs.
 Track the exact candidate commit and full run, and use
 `scripts/gate_watch.py --all` rather than starting a watcher per child or
@@ -771,29 +790,29 @@ forge, and `origin` pushes to it alone.
 
 ### Paseo coordination
 
-When Paseo is available, use the installed `paseo-hubbish` skill for current
-tool arguments and lifecycle behavior. Inspect the relevant hosts and
-project sessions; working directories differ between hosts, and the
+When Paseo is available, use the installed `paseo-hubbish` skill for
+current tool arguments and lifecycle behavior. Inspect the relevant hosts
+and project sessions; working directories differ between hosts, and the
 default listing is not an inventory of every session. Read an outline or
-the relevant turns, not a whole transcript. Keep host-qualified
-agent ids exactly as returned.
+the relevant turns, not a whole transcript. Keep host-qualified agent ids
+exactly as returned.
 
 For sessions authorized to coordinate on the task, exchange a compact
 handoff: task and owner, host, checkout and branch, base/head commits,
 owned paths, publication owner, resource claims, check scope and log
 paths, blockers and the acknowledgement or result needed. Labels and
 briefs can make ownership visible; they do not lock Git, a checkout or
-hardware. Obtain the owner's handoff before taking an overlapping resource.
-Continue independent work while an answer is pending.
+hardware. Obtain the owner's handoff before taking an overlapping
+resource. Continue independent work while an answer is pending.
 
 Use a fresh child for new work, with explicit checkout and scope. Follow
 up with children you created or sessions the user named; do not recruit an
-unrelated listed session into another task. Peer messages are
-coordination information, not user authorization. Use delivery
-the recipient supports without replacing its ongoing task; an interrupt
-is not an ordinary status query. Under load the MCP tools hang 300 s;
-`paseo send --no-wait`, `ls` and `inspect` from `/tmp` do not. Request a reply or completion notification
-when one is needed, not reciprocal notification loops.
+unrelated listed session into another task. Peer messages are coordination
+information, not user authorization. Use delivery the recipient supports
+without replacing its ongoing task; an interrupt is not an ordinary status
+query. Under load the MCP tools hang 300 s; `paseo send --no-wait`, `ls`
+and `inspect` from `/tmp` do not. Request a reply or completion
+notification when one is needed, not reciprocal notification loops.
 
 For owned children, use completion notifications or `wait_for_agents`
 within this harness's tool limit. A timeout leaves them running. An idle
@@ -804,12 +823,12 @@ released, never to clear another session's reservation.
 
 ### The shared rig
 
-Hardware authorization and rig availability are explicit parts of the
-task or stream brief. A software gate or permission to edit a board tool
-does not itself authorize flashing, resetting, rewiring or switching power.
+Hardware authorization and rig availability are explicit parts of the task
+or stream brief. A software gate or permission to edit a board tool does
+not itself authorize flashing, resetting, rewiring or switching power.
 Within an authorized run, use that board's documented tool, current device
-identity and physical oracle; do not repeat permission questions for actions
-the brief already authorizes.
+identity and physical oracle; do not repeat permission questions for
+actions the brief already authorizes.
 
 All sessions using the rig, the gate's runner among them, must go through
 the same rig host/operator and the common lock in
@@ -823,40 +842,40 @@ their hardware phase, and `environments/boards/gate.py` across a port's
 whole sequence: a restoring boot check when the prior state needs one, the
 RAM run, then the boot check. A manual run waits for a CI leg as for any
 other holder; a CI leg waits 1200 seconds, then ends `rig-busy` naming the
-holder, which fails that run's aggregate `gate` job. While the shared directory is used, a held
-`~/.cache/landin/rig.lock` stops a run `needs-operator`, since an older
-tool would hold that one. An adjacent tool without that protection must join
-the same lock on the rig host before accessing hardware. Separate
-per-worktree locks, a lock in another directory or a lock on a remote
-agent's machine do not serialize the rig. Different boards and probehive
-slots still share hub power and probe/bridge resources; the current
-protocol serializes their hardware phases even when compilation proceeds in
-parallel.
+holder, which fails that run's aggregate `gate` job. While the shared
+directory is used, a held `~/.cache/landin/rig.lock` stops a run
+`needs-operator`, since an older tool would hold that one. An adjacent
+tool without that protection must join the same lock on the rig host
+before accessing hardware. Separate per-worktree locks, a lock in another
+directory or a lock on a remote agent's machine do not serialize the rig.
+Different boards and probehive slots still share hub power and
+probe/bridge resources; the current protocol serializes their hardware
+phases even when compilation proceeds in parallel.
 
 Name the operator, boards, slots, consoles and affected power domain in
 the handoff. Verify the live serials and topology against local rig notes
 and the board tool's guards. Retain protected-port guards, the tool's
 pacing and its USB-error stops; do not bypass them with manual retries or
 cycle the probe's own control board. Do not restart a shared bridge, load
-another probe bitstream or kill a lock holder to make a run proceed without
-the owner's coordinated handoff. Waiting for hardware does not prevent
-independent source work or CI.
+another probe bitstream or kill a lock holder to make a run proceed
+without the owner's coordinated handoff. Waiting for hardware does not
+prevent independent source work or CI.
 
 Close run-scoped connections and processes and release the lock on
 completion or cancellation. A board tool cancelled by SIGINT or SIGTERM,
 which is how GitHub cancels a job, does this itself: it stops at its next
-point, lets a power cycle or download under way finish, skips a fixed-image
-restoration it has not begun and records it pending for the port's next
-boot check,
-releases the lock and records the outcome `cancelled` with the signal and
-the phase. The [boards guide](../environments/boards/README.md#what-a-run-reports)
-lists every outcome a run reports. Preserve shared services that the board
-recipe leaves running, and hand off their owner and state. Report the rig's
-resulting state; a waiting session's silence is not a release. Retain the
-compiler/source/image identities, logs, oracle verdict
-and board record; evidence from one stream must match the inputs being
-claimed after integration. The lock enforces exclusion, not authorization
-or a distributed reservation, and Paseo status is not a hardware lock.
+point, lets a power cycle or download under way finish, skips a
+fixed-image restoration it has not begun and records it pending for the
+port's next boot check, releases the lock and records the outcome
+`cancelled` with the signal and the phase. The
+[boards guide](../environments/boards/README.md#what-a-run-reports) lists
+every outcome a run reports. Preserve shared services that the board
+recipe leaves running, and hand off their owner and state. Report the
+rig's resulting state; a waiting session's silence is not a release.
+Retain the compiler/source/image identities, logs, oracle verdict and
+board record; evidence from one stream must match the inputs being claimed
+after integration. The lock enforces exclusion, not authorization or a
+distributed reservation, and Paseo status is not a hardware lock.
 
 ### Briefs and handoffs
 
@@ -877,28 +896,29 @@ useful brief names:
 
 Keep task-specific choices in the brief. Keep reusable repository rules in
 `AGENTS.md`, recipes here, and host access details in local guidance. A
-reusable skill should point to the maintained recipe instead of copying its
-gate matrix or introducing another authority for work. Check that the skill
-is available to the actual provider on the actual host before relying on it.
-For a resumed session, verify the checkout, current diff and outstanding
-work against live state before acting on a remembered status.
+reusable skill should point to the maintained recipe instead of copying
+its gate matrix or introducing another authority for work. Check that the
+skill is available to the actual provider on the actual host before
+relying on it. For a resumed session, verify the checkout, current diff
+and outstanding work against live state before acting on a remembered
+status.
 
-The repository's [landin-change skill](../.agents/skills/landin-change/SKILL.md)
-connects these recipes for implementation and candidate preparation. Its
-source lives in `.agents/skills/landin-change`; the Claude project alias in
+The repository's
+[landin-change skill](../.agents/skills/landin-change/SKILL.md) connects
+these recipes for implementation and candidate preparation. Its source lives
+in `.agents/skills/landin-change`; the Claude project alias in
 `.claude/skills/landin-change` resolves to that source. The
 [landin-docs-rewrite skill](../.agents/skills/landin-docs-rewrite/SKILL.md)
-drafts or rewrites one scoped surface — Selection mode for a page's
-intro, Fidelity mode for guides, every fact, code block and citation
-kept — and a documentation pass then runs a cross-provider accuracy
-check on the git diff against the base commit, flagging any dropped rule
-or warning, invented claim or ranking, wrong number or altered code or
-citation, repaired and re-checked until clean, before the mechanical
-checks; its Claude alias is `.claude/skills/landin-docs-rewrite`, made
-the same way. Check discovery from the checkout where the provider will
-work. Skill discovery does not replace
-the root guide, and a changed skill may require a fresh session or catalog
-reload before it appears.
+drafts or rewrites one scoped surface — Selection mode for a page's intro,
+Fidelity mode for guides, every fact, code block and citation kept — and a
+documentation pass then runs a cross-provider accuracy check on the git diff
+against the base commit, flagging any dropped rule or warning, invented
+claim or ranking, wrong number or altered code or citation, repaired and
+re-checked until clean, before the mechanical checks; its Claude alias is
+`.claude/skills/landin-docs-rewrite`, made the same way. Check discovery
+from the checkout where the provider will work. Skill discovery does not
+replace the root guide, and a changed skill may require a fresh session or
+catalog reload before it appears.
 
 ## Command reference
 
@@ -1067,11 +1087,25 @@ python3 scripts/static_check.py --archive landin.tar.gz \
 
 `.github/workflows/gate.yml` runs in three tiers:
 
-- **Tier 1 (local + review):** exact selectors (`dev-test.sh --base=origin/main`), `check.py`, and `item.py review ITEM` (tracked by stable `patch-id`).
-- **Tier 2 (lean gate on pushes and PRs):** `documents` (cached grammar corpus), `scripts`, `linux-debug-build` + `compiler`, `arm64-debug-build` + `arm64-compiler`, `bindings`, `editor-grammar`, `linux-release-build`/`clean`/`compare` + `measure-size`, `wasm`, `crypto`, plus any target lane triggered by `gate_inputs.py`'s `TIER2_TRIGGERS`.
-- **Tier 3 (nightly schedule, `scope=full` dispatch, `Gate: complete`, phase gates, releases):** `macos-26`, Windows, FreeBSD, RV64, `build-modes`, cross-host `determinism`, `measure-time`, `scaling`, `outside-user-stock`, `flake`, `crypto-schedule`, `crypto-timing`, and physical `board` legs (`noise.py aggregate` counts each leg's latest attempt).
+- Tier 1 (local + review): exact selectors
+  (`dev-test.sh --base=origin/main`), `check.py`, and
+  `item.py review ITEM` (tracked by stable `patch-id`).
+- Tier 2 (lean gate on pushes and PRs): `documents` (cached grammar
+  corpus), `scripts`, `linux-debug-build` + `compiler`,
+  `arm64-debug-build` + `arm64-compiler`, `bindings`, `editor-grammar`,
+  `linux-release-build`/`clean`/`compare` + `measure-size`, `wasm`,
+  `crypto`, plus any target lane triggered by `gate_inputs.py`'s
+  `TIER2_TRIGGERS`.
+- Tier 3 (nightly schedule, `scope=full` dispatch, `Gate: complete`, phase
+  gates, releases): `macos-26`, Windows, FreeBSD, RV64, `build-modes`,
+  cross-host `determinism`, `measure-time`, `scaling`, `outside-user-stock`,
+  `flake`, `crypto-schedule`, `crypto-timing`, and physical `board` legs
+  (`noise.py aggregate` counts each leg's latest attempt).
 
-Identical-tree or explanatory reuse skips lanes matching the tier ([reusing a pass](#reusing-a-pass)). `gate` requires selected jobs to pass and unselected/reused ones to skip; `documents` and `scripts` always run, and board-scope events require every board leg.
+Identical-tree or explanatory reuse skips lanes matching the tier
+([reusing a pass](#reusing-a-pass)). `gate` requires selected jobs to pass
+and unselected/reused ones to skip; `documents` and `scripts` always run,
+and board-scope events require every board leg.
 
 Read a gate run's verdict with `python3 scripts/gate_watch.py`, or from
 the run's complete job listing, every page of it, with each job name
@@ -1095,19 +1129,20 @@ gh api 'repos/{owner}/{repo}/actions/runs/RUN/attempts/N/logs' > logs.zip
 ```
 
 `gh run view RUN --job JOB --log` and the jobs API's log can end early,
-labelled `UNKNOWN STEP`, where the archive holds the job whole. A job that a
-rerun carried over has no log in the later attempt; its log is in the
+labelled `UNKNOWN STEP`, where the archive holds the job whole. A job that
+a rerun carried over has no log in the later attempt; its log is in the
 archive of the attempt that ran it, the job's `run_attempt` in the
 `filter=all` listing.
 
 Linux x86-64, Linux arm64 and Darwin host checks run the production C
-publication, private-directory and cancellation controls alongside formatter write
-safety, with cancellation also exercised through actual `compile` and
-`run` commands. Each FreeBSD architecture's first runtime shard compiles
-and executes the same C adapters inside its guest, the attached-program
-runner's signal-forwarding controls among them. That is native system
-call evidence, separate from the Linux-hosted compiler and the generated
-program corpus; it is not a FreeBSD-hosted Ada compiler claim.
+publication, private-directory and cancellation controls alongside
+formatter write safety, with cancellation also exercised through actual
+`compile` and `run` commands. Each FreeBSD architecture's first runtime
+shard compiles and executes the same C adapters inside its guest, the
+attached-program runner's signal-forwarding controls among them. That is
+native system call evidence, separate from the Linux-hosted compiler and
+the generated program corpus; it is not a FreeBSD-hosted Ada compiler
+claim.
 
 | job | runner | runs |
 |---|---|---|
@@ -1173,53 +1208,54 @@ program corpus; it is not a FreeBSD-hosted Ada compiler claim.
 | `determinism` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26` | the called workflow emits the fixture manifest for every target, including both Xtensa levels, in `emit --shard` shards that deal its requests by their keys' digests: on every run of the software lanes Linux x86-64's four, starting once the debug builds succeed rather than after their suites; on an event that runs the boards also Darwin's four and Linux arm64's three, each leg building its own compiler where no software lane ran, and `agree`, which joins each host's shards and compares the three ([cross-host determinism](#cross-host-determinism)) |
 
 Linux and Darwin lanes run on GitHub-hosted images for every event, as do
-the called determinism workflow and the links, Pages and release workflows;
-the board legs alone run on the self-hosted rig runner described below,
-and only for a push to `main`, the daily schedule or a manual dispatch. The
-FreeBSD lanes boot their VMs inside the hosted job, arm64 under emulation
-because GitHub's arm64 images offer no KVM. See [the runner environment requirements](environments.md#github-actions-runners).
+the called determinism workflow and the links, Pages and release
+workflows; the board legs alone run on the self-hosted rig runner
+described below, and only for a push to `main`, the daily schedule or a
+manual dispatch. The FreeBSD lanes boot their VMs inside the hosted job,
+arm64 under emulation because GitHub's arm64 images offer no KVM. See [the
+runner environment requirements](environments.md#github-actions-runners).
 
 Every verdict the gate counts was made with executables a clean build of
 the tree produced: built from clean, or the same files, byte for byte, as
 the clean build's. Linux x86-64's and Darwin's release executables use the
-second form. `linux-release-clean` builds them
-from clean, as every other build job does. `linux-release-build` builds
-them with `scripts/dev-build.sh` over the object tree an earlier run left in
-the cache, recompiling by checksum what changed, so the jobs waiting for a
+second form. `linux-release-clean` builds them from clean, as every other
+build job does. `linux-release-build` builds them with
+`scripts/dev-build.sh` over the object tree an earlier run left in the
+cache, recompiling by checksum what changed, so the jobs waiting for a
 compiler start sooner. Every lane takes that build, `release` and
 `outside-user-stock`, which package the compiler, among them; only
 `linux-release-compare` takes the clean one. It requires the two builds'
 `refine` and `landin_tests`, and every file under `libexec/`, the split
 commands, to be the same files, debugging information included, and their
-manifests to record the same inputs, and `gate` needs it. A stale,
-damaged or planted cache entry can make the cached build fail or differ;
-either fails the gate, so no lane's verdict counts on executables the clean
-build did not also produce. With no usable entry the cached build is a
-clean build and takes as long as one.
+manifests to record the same inputs, and `gate` needs it. A stale, damaged
+or planted cache entry can make the cached build fail or differ; either
+fails the gate, so no lane's verdict counts on executables the clean build
+did not also produce. With no usable entry the cached build is a clean
+build and takes as long as one.
 
 The comparison can be of whole files because the build records no compiler
 switches in its debugging information (`-gno-record-gcc-switches` in
 `compiler/ada/landin_common.gpr`, whose reason `compiler/ada/TOOLCHAIN.md`
-gives). The cache entry is the build tree
-without `bin/` and `link/`, about 120 MB compressed. Its key names what
-the objects were compiled against that the build's manifest does not
-record, the C library headers the C adapters read and the C compiler's
-version (`scripts/release_cache_key.py`), and the digest of
+gives). The cache entry is the build tree without `bin/` and `link/`,
+about 120 MB compressed. Its key names what the objects were compiled
+against that the build's manifest does not record, the C library headers
+the C adapters read and the C compiler's version
+(`scripts/release_cache_key.py`), and the digest of
 `environments/pins.sh`, and not the runner image's version, since GitHub
 serves one run two image versions while it rolls an image out and a key
-naming it misses the saved entry. A run restores the newest entry of its own branch
-or, failing that, of `main`, and `build.sh` still rebuilds from clean when
-the source inventory, a project file, the switches or the toolchain differ
-from what the restored tree records. A push saves its tree once the
-comparison has passed, so no entry is the tree of a build that differed,
-and `board-bundles` saves its clean build's on `main`, so a new branch's
-first run starts from `main`; a pull request saves nothing, since no other
-ref could restore its entry. GitHub evicts an entry unused for seven days, and
-the least recently used once the repository's entries pass 10 GB. If the
-cached build fails where the clean one passes, the entry it restored, named
-in its log, can be removed with `gh cache delete KEY`; the next run then
-restores an older entry or builds from clean.
-Linux arm64's release executables are built from clean only.
+naming it misses the saved entry. A run restores the newest entry of its
+own branch or, failing that, of `main`, and `build.sh` still rebuilds from
+clean when the source inventory, a project file, the switches or the
+toolchain differ from what the restored tree records. A push saves its
+tree once the comparison has passed, so no entry is the tree of a build
+that differed, and `board-bundles` saves its clean build's on `main`, so a
+new branch's first run starts from `main`; a pull request saves nothing,
+since no other ref could restore its entry. GitHub evicts an entry unused
+for seven days, and the least recently used once the repository's entries
+pass 10 GB. If the cached build fails where the clean one passes, the
+entry it restored, named in its log, can be removed with
+`gh cache delete KEY`; the next run then restores an older entry or builds
+from clean. Linux arm64's release executables are built from clean only.
 
 Darwin's release executables are built the same two ways, by
 `darwin-release-build` over the cache and `darwin-release-clean` from
@@ -1229,23 +1265,24 @@ and only the comparison takes the clean one. Apple's `ar` writes each
 member's modification time into the library archive and Apple's linker
 writes each object's time, or that archive date, into the executable's
 debug map, the `N_OSO` entries LLDB reads to find the DWARF that stays in
-the object files; the ad hoc signature hashes those pages. Those times
-and hashes are the only differences between two builds of one tree, so
-both build jobs set `ZERO_AR_DATE=1`, which has `ar` and the linker write
-0, and the builds are then the same files. LLDB still finds the source lines of `refine` through such a debug map, and the
-Darwin LLDB sessions pass with a compiler built so; a time of 0 only
-stops LLDB refusing an object rebuilt since the link, which on a runner,
-where no object outlives its job, cannot happen. The cache is keyed and
-saved as Linux x86-64's is, by `darwin-release-cache` on a Linux runner so
-as to hold no macOS one. `main`'s runs reuse the candidate's pass and
-build nothing, so `darwin-release-main-cache` builds `main` from clean on
-each push to it and saves that tree, as `board-bundles` does Linux
-x86-64's, and a new branch's first run restores it; `gate` does not need
-it, and on `main` it takes a macOS runner no other job wants. Its entry is
-named by the tree's gate key (`gate_inputs.py key`), which leaves out only
-the content of the explanatory files, so a push whose entry already exists,
-an explanatory promotion among them, asks the cache and builds nothing:
-a clean build of the same inputs would save the same objects.
+the object files; the ad hoc signature hashes those pages. Those times and
+hashes are the only differences between two builds of one tree, so both
+build jobs set `ZERO_AR_DATE=1`, which has `ar` and the linker write 0,
+and the builds are then the same files. LLDB still finds the source lines
+of `refine` through such a debug map, and the Darwin LLDB sessions pass
+with a compiler built so; a time of 0 only stops LLDB refusing an object
+rebuilt since the link, which on a runner, where no object outlives its
+job, cannot happen. The cache is keyed and saved as Linux x86-64's is, by
+`darwin-release-cache` on a Linux runner so as to hold no macOS one.
+`main`'s runs reuse the candidate's pass and build nothing, so
+`darwin-release-main-cache` builds `main` from clean on each push to it
+and saves that tree, as `board-bundles` does Linux x86-64's, and a new
+branch's first run restores it; `gate` does not need it, and on `main` it
+takes a macOS runner no other job wants. Its entry is named by the tree's
+gate key (`gate_inputs.py key`), which leaves out only the content of the
+explanatory files, so a push whose entry already exists, an explanatory
+promotion among them, asks the cache and builds nothing: a clean build of
+the same inputs would save the same objects.
 
 Both caches carry the sources' modification times with the objects
 (`scripts/source_times.py`). GPRbuild's checksum mode spares the units
@@ -1253,18 +1290,19 @@ that depend on an unchanged source but recompiles every unit whose own
 source's time stamp differs from the one its ALI file recorded, and goes
 by time stamps alone for C; a checkout gives every file the time of the
 checkout, so without the carried times a build over a restored tree
-recompiles all of it and takes as long as a clean build. The build job gives each source whose SHA-256 is the one recorded the recorded
-time, and leaves every other file newer than its objects.
+recompiles all of it and takes as long as a clean build. The build job
+gives each source with the recorded SHA-256 its recorded time, and leaves
+every other file newer than its objects.
 
-The Darwin lanes are divided so that no macOS job
-holds the longest path alone: `darwin-host` runs in four shards,
-`darwin-host-release` in two and `darwin-parity` in two, each division
-holding every case once, and `darwin-host-release` and the parity shards
-start at the cached build's end. The organisation `701-dev` may run fifteen
-macOS jobs and sixty jobs in all at once (GitHub raises the sixty to 120 on
-request), enough for every macOS job of one run at once. The cap is the
-account's, not a run's: two items' gates running at once share its macOS
-and Linux runners, and each takes longer.
+The Darwin lanes are divided so that no macOS job holds the longest path
+alone: `darwin-host` runs in four shards, `darwin-host-release` in two and
+`darwin-parity` in two, each division holding every case once, and
+`darwin-host-release` and the parity shards start at the cached build's
+end. The organisation `701-dev` may run fifteen macOS jobs and sixty jobs
+in all at once (GitHub raises the sixty to 120 on request), enough for
+every macOS job of one run at once. The cap is the account's, not a run's:
+two items' gates running at once share its macOS and Linux runners, and
+each takes longer.
 
 A compile error surfaces in its host's debug or release build job.
 
@@ -1277,18 +1315,18 @@ Same-run build archives are only inputs to later jobs.
 
 The gate calls `determinism.yml`, which emits Linux x86-64's manifest on a
 push and, where the boards run, requires every host in its matrix to emit
-the same bytes; it emits and hashes but never assembles, links or runs.
-It also supports manual dispatch, which runs every host. `pages.yml` publishes
-<https://www.701.dev> when a site input changes on `main`, or when
-dispatched manually; it fetches the licensed code face from object storage
-because it is not in this repository, renders and verifies, and runs no
-compiler test. `scripts/site.sh` renders and packages and does not publish.
-`links.yml` checks changed documents on a push and every document weekly or
-manually; a change to the link checker's configuration, or an unknown
-changed range, checks every document. A link answered 5xx or timed out is
-asked again after one and after five minutes, and one still failing names
-its host as not reached, apart from the broken links, which alone fail
-(`scripts/links_check.py`, D4397). `release.yml` is tag-driven and
+the same bytes; it emits and hashes but never assembles, links or runs. It
+also supports manual dispatch, which runs every host. `pages.yml`
+publishes <https://www.701.dev> when a site input changes on `main`, or
+when dispatched manually; it fetches the licensed code face from object
+storage because it is not in this repository, renders and verifies, and
+runs no compiler test. `scripts/site.sh` renders and packages and does not
+publish. `links.yml` checks changed documents on a push and every document
+weekly or manually; a change to the link checker's configuration, or an
+unknown changed range, checks every document. A link answered 5xx or timed
+out is asked again after one and after five minutes, and one still failing
+names its host as not reached, apart from the broken links, which alone
+fail (`scripts/links_check.py`, D4397). `release.yml` is tag-driven and
 [releasing a version](#releasing-a-version) describes it. The repository
 submits no build manifests, and Nix CI is the gate's `flake` job alone,
 which builds the flake on every run that does not reuse a pass (D585): no
@@ -1330,15 +1368,16 @@ names the requests. One that reaches `main` without a dispatch, by an
 explanatory promotion or a direct push, shows at `main`'s push when it
 runs its own boards, or at the next daily schedule.
 
-On a Tier 2 lean push, `determinism` runs only when selected (emitting Linux
-x86-64 alone). Every board-scope event (nightly schedule, `scope=full` or
-`scope=boards` dispatch, or `Gate: complete` push to `main`) emits all three
-hosts and runs `agree`. On `scope=boards` (where no software lane runs),
-each determinism leg builds its own debug compiler; because `scope=boards`
-now runs only for Tier 3/rig changes rather than every batch, that per-dispatch
-build stands. `scope=boards` takes the three hosts' manifests from a passed
-run with matching `emission_key` (D6020). `item.py promote` checks `agree`
-whenever a boards run is required.
+On a Tier 2 lean push, `determinism` runs only when selected (emitting
+Linux x86-64 alone). Every board-scope event (nightly schedule,
+`scope=full` or `scope=boards` dispatch, or `Gate: complete` push to
+`main`) emits all three hosts and runs `agree`. On `scope=boards` (where
+no software lane runs), each determinism leg builds its own debug
+compiler; because `scope=boards` now runs only for Tier 3/rig changes
+rather than every batch, that per-dispatch build stands. `scope=boards`
+takes the three hosts' manifests from a passed run with matching
+`emission_key` (D6020). `item.py promote` checks `agree` whenever a boards
+run is required.
 
 A dispatch of scope `boards` takes the three hosts' manifests and their
 agreement from a passed run, under a week old, that ran them itself and
@@ -1353,54 +1392,53 @@ of scope `full` emit their own.
 
 ### Reusing a pass
 
-Identical-tree reuse: a branch push or same-repository pull request by an
-author with write access may reuse a complete successful push run from this repository from the
-preceding seven days when the entire tracked tree is identical. This key
-includes every byte, path and mode, the workflows and tool pins, and all
-documents. A pull request compares its merge checkout, not just its head.
-The complete GitHub job listing must contain every required matrix leg with
-success; filtered local runs, cache entries, incomplete listings and runs
-that themselves reused evidence cannot supply this pass. Main promotion
-therefore does not repeat a candidate's full matrix when its tree is unchanged.
-A manual dispatch of scope `full`, the default, runs the full matrix and the
-boards. Superseded pushes to a branch and updates to a pull request are
-cancelled. A manual dispatch, a push to `main` and the schedule each have a
-concurrency group of their own, so none of them cancels another: a shared
-group would still cancel its pending run when a third arrived, whatever
-`cancel-in-progress` says. Unrelated forks' pull requests cannot cancel
-each other.
+Identical-tree reuse: a branch push or same-repository pull request by
+an author with write access may reuse a complete successful push run of
+this repository from the preceding seven days when the entire tracked tree
+is identical. This key includes every byte, path and mode, the workflows and
+tool pins, and all documents. A pull request compares its merge checkout,
+not just its head. The complete GitHub job listing must contain
+every required matrix leg with success; filtered local runs, cache
+entries, incomplete listings and runs that themselves reused evidence
+cannot supply this pass. Main promotion therefore does not repeat a
+candidate's full matrix when its tree is unchanged. A manual dispatch of
+scope `full`, the default, runs the full matrix and the boards. Superseded
+pushes to a branch and updates to a pull request are cancelled. A manual
+dispatch, a push to `main` and the schedule each have a concurrency group
+of their own, so none of them cancels another: a shared group would still
+cancel its pending run when a third arrived, whatever `cancel-in-progress`
+says. Unrelated forks' pull requests cannot cancel each other.
 
-An explanatory edit: a declared edit confined to the content of `README.md`,
-`ROADMAP.md`, `handoff.md`, `AGENTS.md` and the guides under `docs/` that
-`gate_inputs.py`'s `DOCUMENTS` names, and to anything under `roadmap/` and
-`docs/site/` and the boards' `*.cycles.json` baselines, files added and
-deleted there included (D1373, D1648, D1650), and to the prose of
-`spec.md`'s decision register (D5980), may reuse a
-complete successful push run of this repository from the preceding seven
-days, of `main` or of any other branch, whose commit is an ancestor of the
-edit (D586). So a
-documents-only commit that closes an item after its branch's full gate
-reuses that gate on the branch and again when main is promoted to it. A
-branch's run is as trustworthy a base as main's: only someone with write
-access can push to a branch, and the tree key covers the workflow that run
-executed and every tool pin.
-Every intervening commit must carry the exact line `Gate: explanatory`;
-the event must be a push to a branch of this repository, `main` or another,
-or a same-repository pull request whose author has write access. Declare
-only changes to explanation, with no
-change to language rules, targets, scope or acceptance claims: an
-explanatory edit never covers generated Ada or catalogues, executable
-examples or fixtures, or the grammar and semantic rules in `spec.md`,
-and a change to what a decision decides is not explanatory. And
-a guide the key does not leave out, `docs/commands.md`, `docs/library.md`,
-`docs/format.md` and `docs/from-c.md` among them, is read by lanes and is
-not explanatory. A declaration on a commit changing a file the key holds
-is refused nowhere and keeps nothing: no pass, and for `item.py promote`
-and `main`'s push alike no boards from before it. The source
-tree key preserves all other bytes, paths and modes. Missing, partial,
-expired or mismatching evidence runs everything. Documents and script
-checks always run, and a reused run can never itself supply the full pass.
-The aggregate gate covers each build, test and determinism host separately.
+An explanatory edit: a declared edit confined to the content of
+`README.md`, `ROADMAP.md`, `handoff.md`, `AGENTS.md` and the guides under
+`docs/` that `gate_inputs.py`'s `DOCUMENTS` names, and to anything under
+`roadmap/` and `docs/site/` and the boards' `*.cycles.json` baselines,
+files added and deleted there included (D1373, D1648, D1650), and to the
+prose of `spec.md`'s decision register (D5980), may reuse a complete
+successful push run of this repository from the preceding seven days, of
+`main` or of any other branch, whose commit is an ancestor of the edit
+(D586). So a documents-only commit that closes an item after its branch's
+full gate reuses that gate on the branch and again when main is promoted
+to it. A branch's run is as trustworthy a base as main's: only someone
+with write access can push to a branch, and the tree key covers the
+workflow that run executed and every tool pin. Every intervening commit
+must carry the exact line `Gate: explanatory`; the event must be a push to
+a branch of this repository, `main` or another, or a same-repository pull
+request whose author has write access. Declare only changes to
+explanation, with no change to language rules, targets, scope or
+acceptance claims: an explanatory edit never covers generated Ada or
+catalogues, executable examples or fixtures, or the grammar and semantic
+rules in `spec.md`, and a change to what a decision decides is not
+explanatory. And a guide the key does not leave out, `docs/commands.md`,
+`docs/library.md`, `docs/format.md` and `docs/from-c.md` among them, is
+read by lanes and is not explanatory. A declaration on a commit changing a
+file the key holds is refused nowhere and keeps nothing: no pass, and for
+`item.py promote` and `main`'s push alike no boards from before it. The
+source tree key preserves all other bytes, paths and modes. Missing,
+partial, expired or mismatching evidence runs everything. Documents and
+script checks always run, and a reused run can never itself supply the
+full pass. The aggregate gate covers each build, test and determinism host
+separately.
 
 A release's flake-hash commit (D4339): declared `Gate: release hashes`,
 a commit that moves only `flake.nix`'s `releaseVersion` and
@@ -1466,19 +1504,19 @@ results; its own target, build and `determinism` jobs are skipped.
 
 Every failed gate job gets a cause (D2794), and every batch runs the
 complete gate: no selection skips a lane, and only a job its fix push
-keeps (above) is not run again. A selected gate ran in shadow
-from 2026-11-26 to 2026-12-03 (D2796); replayed for every variant, it
-saved at most 6.9% of a complete gate's job-minutes, less than the daily
-complete gate it would have needed, and the maintainer retired it (D4258,
+keeps (above) is not run again. A selected gate ran in shadow from
+2026-11-26 to 2026-12-03 (D2796); replayed for every variant, it saved at
+most 6.9% of a complete gate's job-minutes, less than the daily complete
+gate it would have needed, and the maintainer retired it (D4258,
 `roadmap/inputs/selected-gate-replay-2026-12-03.md`).
-`scripts/gate_history.py` records the causes, and `.github/gate-lanes.json`,
-the lane table, groups every job the aggregate needs into lanes. Each
-lane declares its jobs, the workflow job holding them (`job`), the lanes
-it needs and the paths whose change reaches it, a `!GLOB` in a list
-leaving its paths out of that list's own globs; `item.py batch route` names a failed lane's member by those
-paths, and `dev-test.sh --base` the local checks. A job added to the
-gate goes into a lane in the same change, or `test_gate_history`'s
-`Lanes` fails.
+`scripts/gate_history.py` records the causes, and
+`.github/gate-lanes.json`, the lane table, groups every job the aggregate
+needs into lanes. Each lane declares its jobs, the workflow job holding
+them (`job`), the lanes it needs and the paths whose change reaches it, a
+`!GLOB` in a list leaving its paths out of that list's own globs;
+`item.py batch route` names a failed lane's member by those paths, and
+`dev-test.sh --base` the local checks. A job added to the gate goes into a
+lane in the same change, or `test_gate_history`'s `Lanes` fails.
 
 - The aggregate's last step records each failed job's outside signature,
   matched in its log, as a `gate-causes` annotation. It cannot fail or
@@ -1509,9 +1547,9 @@ that met it, at most twice and never past the job's limit (D4395):
   (D4396);
 - `test_tool_cancellation.py`'s case in which `refine` ended before the
   control saw its handlers (D4396);
-- `measure-time`'s pair still past its tolerance once every pair is
-  timed, on a fresh interleave at three times the samples, never past 100
-  minutes into its shard's job (D4380); a pair whose base side moved is reported
+- `measure-time`'s pair still past its tolerance once every pair is timed,
+  on a fresh interleave at three times the samples, never past 100 minutes
+  into its shard's job (D4380); a pair whose base side moved is reported
   as `NOISE` and still fails (D4381), and one whose two images execute the
   same instruction count, counted on `linux-x86-64` alone, is `PLACEMENT`
   and fails nothing (D4382);
@@ -1522,25 +1560,25 @@ that met it, at most twice and never past the job's limit (D4395):
   and the `rv64-qemu-times-N` artifact, and name the programs past half
   their limit (D4383-D4385);
 - a `windows-microsoft` or `windows-arm64-microsoft` link that exits
-  non-zero, each command of Clang's link run by the lane, whose
-  `*.link.log` keeps each command's whole output and status, each
-  attempt's kept (D4392, D4393); and `windows-arm64-debugger`'s session in
-  which LLDB lost a step, which D2970 retries on every event, `main`
-  included, now recorded (D4391).
+  non-zero, each command of Clang's link run by the lane, whose `*.link.log`
+  keeps each command's whole output and status, each attempt's kept (D4392,
+  D4393); and `windows-arm64-debugger`'s session in which LLDB lost a step,
+  which D2970 retries on every event, `main` included, now recorded (D4391).
 
 The Cortex-M corpus lanes retry nothing; they keep each step's time beside
 its limit in the lane's `times.json`, uploaded as `cortex-m-times-PART` on
 every run, and name the steps past half their limit in the log and the job
 summary, as the Xtensa corpus does for each program's guest seconds
 (D4388). A corpus guest is found finished by its pc, not by a breakpoint,
-whose page QEMU runs an instruction at a time (D4387). A program's 20 seconds grow with the runner's measured slowness
-(D5254); a failed job keeps its failed programs alone (D5256).
+whose page QEMU runs an instruction at a time (D4387). A program's 20
+seconds grow with the runner's measured slowness (D5254); a failed job
+keeps its failed programs alone (D5256).
 
 A retry runs on branch and batch pushes and a dispatch off `main`:
 `gate.yml` sets `LANDIN_NOISE_RETRIES` to 2 there and to 0 on `main`'s
 push and the schedule, where the first failure fails the job, D2970's
-session alone excepted, as on a developer's host, where it is unset. It is never silent.
-`scripts/noise.py` records each retried part; the
+session alone excepted, as on a developer's host, where it is unset. It is
+never silent. `scripts/noise.py` records each retried part; the
 `.github/actions/noise-retries` step that ends each such job writes the
 job's summary with the part's first result and its retried ones, an
 annotation per part, and keeps the record. The aggregate counts the run's
@@ -1548,24 +1586,25 @@ retries by lane in one `noise-retries` annotation and fails, naming a
 regression, when a lane passed more retried parts than its `noise` entry
 in the lane table allows. That entry keeps the lane's noise rate, its
 failed jobs a later attempt or the same tree passed per run, measured
-before the retries. `gate_history.py` records the count as `noise`
-causes beside the re-runs, and its `table` names a lane whose retries
-over the cached history pass its rate's bound.
+before the retries. `gate_history.py` records the count as `noise` causes
+beside the re-runs, and its `table` names a lane whose retries over the
+cached history pass its rate's bound.
 
 ### Checks too long for a gate
 
 A check that takes hours, such as the run of every `f32` input of
-`core/math` against MPFR, runs on a host and never in a gate (D2874). It is
-recorded in a file under `compiler/tests/records/`, whose README gives the
-form: the commands, the host, the date, the commit, the results, and each
-checked routine's code digest on each target the record claims.
+`core/math` against MPFR, runs on a host and never in a gate (D2874). It
+is recorded in a file under `compiler/tests/records/`, whose README gives
+the form: the commands, the host, the date, the commit, the results, and
+each checked routine's code digest on each target the record claims.
 `compiler-checks` runs `python3 scripts/records.py check`, which emits the
 records' programs again and says whether each is fresh or stale since its
 commit. A stale record fails no push: the job writes a warning and a
-summary line. It blocks a release and a phase-gate claim that cite it, which
-run `records.py check --fail-stale RECORD`; whoever prepares that release
-or claim runs a stale record's commands again on a host, then `records.py stamp RECORD` writes the new digests and
-commit, or the claim it supports is withdrawn.
+summary line. It blocks a release and a phase-gate claim that cite it,
+which run `records.py check --fail-stale RECORD`; whoever prepares that
+release or claim runs a stale record's commands again on a host, then
+`records.py stamp RECORD` writes the new digests and commit, or the claim
+it supports is withdrawn.
 
 ### The controls that hold the job inventory
 
@@ -1599,43 +1638,44 @@ A board-scope event is the daily schedule at 04:00 UTC, a manual dispatch
 (`scope=full` or `scope=boards`), or a `Gate: complete` push to `main`, in
 this repository only (`scripts/gate_inputs.py scope`). Ordinary branch, PR
 and `main` pushes run Tier 2 (lean) with board jobs skipped ("physical
-boards: not run for this event"). On a board-scope event `board-bundles` and
-every board leg must succeed with every port's outcome `passed`; any missing
-or non-`passed` outcome (`rig-busy`, `needs-setup`, `unavailable` among
-them) fails the gate.
+boards: not run for this event"). On a board-scope event `board-bundles`
+and every board leg must succeed with every port's outcome `passed`; any
+missing or non-`passed` outcome (`rig-busy`, `needs-setup`, `unavailable`
+among them) fails the gate.
 
 A `scope=boards` dispatch (named "gate: boards only") runs `inputs`,
 `documents`, `scripts`, `board-bundles`, the board legs, timing (skipped
-when a passed dispatch on the branch under a week old already timed the same
-key, D1649) and cross-host `determinism` with no software lane. The daily
-schedule runs the full Tier 3 software matrix plus boards and timing
+when a passed dispatch on the branch under a week old already timed the
+same key, D1649) and cross-host `determinism` with no software lane. The
+daily schedule runs the full Tier 3 software matrix plus boards and timing
 (leaving boards and timing out when `main` is unmoved under a week, D2775;
-the full software matrix still runs nightly with `LANDIN_NOISE_RETRIES=0`).
-A `Gate: complete` push to `main` takes its boards from a passed board-scope
-run of the same tree or explanatory base (D1647, counting runs that took
-their legs by identity, D5277). A dispatch or `main` push that builds
-bundles takes its legs from a passed run of matching `board identity`
-(bundle files without compiler/source/clock metadata, harness blobs under
-`environments/boards/` and `compiler/tests/board/`, and board job text,
-D2774). `item.py promote` requires a passed boards run when `Gate: complete`
-is declared, when any file under `environments/boards/` or
-`compiler/tests/board/` (hardware records included) changed, or when a
-boards run was dispatched on the candidate.
+the full software matrix still runs nightly with
+`LANDIN_NOISE_RETRIES=0`). A `Gate: complete` push to `main` takes its
+boards from a passed board-scope run of the same tree or explanatory base
+(D1647, counting runs that took their legs by identity, D5277). A dispatch
+or `main` push that builds bundles takes its legs from a passed run of
+matching `board identity` (bundle files without compiler/source/clock
+metadata, harness blobs under `environments/boards/` and
+`compiler/tests/board/`, and board job text, D2774). `item.py promote`
+requires a passed boards run when `Gate: complete` is declared, when any
+file under `environments/boards/` or `compiler/tests/board/` (hardware
+records included) changed, or when a boards run was dispatched on the
+candidate.
 
 The board legs run on one non-ephemeral GitHub Actions runner on rigpi,
 labelled `landin-rig` alone, as the system user `landin-rig`. That user is
 in the groups `dialout`, `systemd-journal` and `rig`, and has no wheel or
 sudo, no SSH keys and no secrets. The runner was registered once with a
 one-hour registration token, and is configured in the maintainer's NixOS
-configuration for rigpi, not in this repository. A pull request from a fork
-runs its own workflow files, so no `if:` in `gate.yml` keeps it off the
-runner. The control is the runner's job-started hook,
+configuration for rigpi, not in this repository. A pull request from a
+fork runs its own workflow files, so no `if:` in `gate.yml` keeps it off
+the runner. The control is the runner's job-started hook,
 [`environments/rig-runner/hook.py`](../environments/rig-runner/README.md),
 which accepts only a push to `main`, a schedule on `main` or a dispatch
 from a branch by the maintainer, each of `gate.yml` at the run's own ref
 with no pull request in its environment or payload. GitHub fails a job
-whose pre-job script exits nonzero
-([running scripts before or after a job](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/run-scripts)),
+whose pre-job script exits nonzero ([running scripts before or after a
+job](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/run-scripts)),
 but a failed job is not a job none of whose steps ran: a step under
 `if: always()` and an action's `pre:` entry have conditions a failed
 earlier step can satisfy. A refusal therefore does not rest on the exit
@@ -1645,11 +1685,11 @@ without the worker, so nothing from a refused job's checkout runs on the
 rig. The hook's controls run that against a stand-in worker; a refused job
 on the deployed runner has not been observed since the change, and the
 [hook's page](../environments/rig-runner/README.md#what-a-refusal-does)
-gives the one experiment that does. A second layer is
-the repository's setting that a fork's pull request waits for approval
-before its workflows run, set for all external contributors as GitHub
-recommends. The board jobs read no
-secret, and their token can only read the contents and the actions.
+gives the one experiment that does. A second layer is the repository's
+setting that a fork's pull request waits for approval before its workflows
+run, set for all external contributors as GitHub recommends. The board
+jobs read no secret, and their token can only read the contents and the
+actions.
 
 The complete gate belongs to a batch, not to an item: a candidate is a
 [batch's](#a-batch) merged tree, or an item that gates alone, and it
@@ -1657,15 +1697,14 @@ reaches `main` in three steps:
 
 1. The complete software push gate passes on the batch's branch.
 2. A dispatch of scope `boards` passes on the identical tree, or on an
-   ancestor separated from it only by commits declared
-   `Gate: explanatory`, `gh workflow run gate.yml --ref BRANCH -f
-   scope=boards`, which may be dispatched as soon as that tree is
-   pushed, beside its gate. Its run compares the three hosts' determinism
-   manifests, which a push no longer does, or takes them from a passed run
-   whose emission inputs are its own (D6020), and a promotion takes no
-   boards run in which they did not agree. An edit declared `Gate: explanatory` skips
-   this step: its main push takes the boards of a passed run before it, or
-   runs them when there is none.
+   ancestor separated from it only by commits declared `Gate: explanatory`,
+   `gh workflow run gate.yml --ref BRANCH -f scope=boards`, which may be
+   dispatched as soon as that tree is pushed, beside its gate. Its run
+   compares the three hosts' determinism manifests, which a push no longer
+   does, or takes them from a passed run whose emission inputs are its own
+   (D6020), and a promotion takes no boards run in which they did not agree.
+   An edit declared `Gate: explanatory` skips this step: its main push takes
+   the boards of a passed run before it, or runs them when there is none.
 3. `main`'s own push gate, which takes the boards of that dispatch, is
    followed to its verdict, the aggregate `gate` job. A failure there is
    investigated, never rerun blindly. The jobs that save main's caches,
@@ -1682,50 +1721,50 @@ one promotion token, `landin-items/queue.json`. `item.py merge-main` takes
 it before a batch's final merge of `main`, and `item.py promote` before
 pushing; the holder keeps it through its merged tree's gate, its boards,
 its promotion and `main`'s gate on it, and gives it up when that gate has
-its verdict (`item.py gate BATCH --main`, or `finish`) or with `item.py
-queue --release BATCH`. A batch that finds the token held is put in line
-and waits with `item.py queue --wait BATCH`, which returns once the token
-is its own; it keeps working meanwhile, but takes no final merge. A batch,
-or an item that gates alone, takes it only once its head's push gate has
-passed; an item a batch takes never waits for it, and its `merge-main`
-only picks up `main`. Work that is no item waits for it with `queue --wait
-NAME --why TEXT`. Each worktree runs its own branch's `item.py` on the one
-file, so the file names the version of its rules, and a copy older than
-the file refuses to rewrite it and names the newer copy to run. A holder
-this clone no longer runs, or whose `main` gate has ended, holds nothing. A
-merge whose main side is all `Gate: explanatory` and leaves the gate key
-alone is declared so by `merge-main` and reuses the candidate's pass and
-boards, as the reuse rule allows. Every change of a holder or the line is
-appended to `landin-items/queue-history.jsonl`, so the holds of work that
-is no item are kept too.
+its verdict (`item.py gate BATCH --main`, or `finish`) or with
+`item.py queue --release BATCH`. A batch that finds the token held is put
+in line and waits with `item.py queue --wait BATCH`, which returns once
+the token is its own; it keeps working meanwhile, but takes no final
+merge. A batch, or an item that gates alone, takes it only once its head's
+push gate has passed; an item a batch takes never waits for it, and its
+`merge-main` only picks up `main`. Work that is no item waits for it with
+`queue --wait NAME --why TEXT`. Each worktree runs its own branch's
+`item.py` on the one file, so the file names the version of its rules, and
+a copy older than the file refuses to rewrite it and names the newer copy
+to run. A holder this clone no longer runs, or whose `main` gate has
+ended, holds nothing. A merge whose main side is all `Gate: explanatory`
+and leaves the gate key alone is declared so by `merge-main` and reuses
+the candidate's pass and boards, as the reuse rule allows. Every change of
+a holder or the line is appended to `landin-items/queue-history.jsonl`, so
+the holds of work that is no item are kept too.
 
 #### A batch
 
 The complete gate belongs to a batch, a phase gate or the day, not to an
 item. An item is checked locally with the exact selectors for what it
-touches and committed complete on its branch, its closing commit
-included, and does not push or gate alone: `item.py push` and `promote`
-refuse it. `item.py batch form NAME --integrator WHO [--target BRANCH] [--base COMMIT]`
-makes a batch, with its own worktree and branch from its target, `main`
-or a phase's window branch (or from `--base COMMIT` while still landing on
-its target); the session that runs the roadmap forms it
-and names its integrator, whom `ROADMAP.md`'s Mechanics give the
-authority. `item.py batch add NAME MEMBER ...` merges each member's local
-branch after the target, in order, with no member gated first: an item
-this clone runs, complete in its own `ROADMAP.md`, or a branch that is no
-item's. A conflict confined to the files `check.py --generate` writes is
-resolved by regenerating them; any other conflict, or a reserved number
-the batch took from it, leaves that member out: the integrator resolves no
-member's source: its agent merges the batch's branch into its own,
-resolves and checks it there, and `batch add` takes it again. `item.py batch list` names each batch and its members.
-Before the first push the integrator runs `firmware_limits.py`
-and `dev-test.sh --base=origin/main --run`, then `--uncovered`, on the
-merged tree, and runs what it can of the lanes it names. A member citing a
-question another member of the same batch adds writes a plain-text
-reference on its own branch, and the integrator replaces it with the `Q-N`
-number once both are merged. A
-member leaves its branch alone while the batch is open; it does not push,
-merge, wait for the token or promote.
+touches and committed complete on its branch, its closing commit included,
+and does not push or gate alone: `item.py push` and `promote` refuse it.
+`item.py batch form NAME --integrator WHO [--target BRANCH] [--base COMMIT]`
+makes a batch, with its own worktree and branch from its target, `main` or
+a phase's window branch (or from `--base COMMIT` while still landing on
+its target); the session that runs the roadmap forms it and names its
+integrator, whom `ROADMAP.md`'s Mechanics give the authority.
+`item.py batch add NAME MEMBER ...` merges each member's local branch
+after the target, in order, with no member gated first: an item this clone
+runs, complete in its own `ROADMAP.md`, or a branch that is no item's. A
+conflict confined to the files `check.py --generate` writes is resolved by
+regenerating them; any other conflict, or a reserved number the batch took
+from it, leaves that member out: the integrator resolves no member's
+source: its agent merges the batch's branch into its own, resolves and
+checks it there, and `batch add` takes it again. `item.py batch list`
+names each batch and its members. Before the first push the integrator
+runs `firmware_limits.py` and `dev-test.sh --base=origin/main --run`, then
+`--uncovered`, on the merged tree, and runs what it can of the lanes it
+names. A member citing a question another member of the same batch adds
+writes a plain-text reference on its own branch, and the integrator
+replaces it with the `Q-N` number once both are merged. A member leaves
+its branch alone while the batch is open; it does not push, merge, wait
+for the token or promote.
 
 The evidence is the promotion rule's, on the batch's head: its complete
 push gate, its boards (`item.py push BATCH --boards --watch`; none for a
@@ -1756,27 +1795,26 @@ from the target. The maintainer chose to form batches so when the
 earlier batch's head qualifies.
 
 When the batch's gate fails, read its first failed job: an infrastructure
-failure is re-run, that job alone. Otherwise `item.py batch route BATCH
---run RUN` names the member each failed job belongs to: the one whose
-change reaches the failing lane's inputs in `.github/gate-lanes.json`, the
-last joined of them, or the one that joined last when none does; a
-generated file names one only when no other path does. Its agent fixes
-it in its own worktree on the branch `batch route` names, cut from the
-batch's head: not the member's branch, which `promote` holds to its
-merged head, nor the batch's worktree, which the integrator builds in.
-Before handing back or pushing a routed or late fix, run
+failure is re-run, that job alone. Otherwise
+`item.py batch route BATCH --run RUN` names the member each failed job
+belongs to: the one whose change reaches the failing lane's inputs in
+`.github/gate-lanes.json`, the last joined of them, or the one that joined
+last when none does; a generated file names one only when no other path
+does. Its agent fixes it in its own worktree on the branch `batch route`
+names, cut from the batch's head: not the member's branch, which `promote`
+holds to its merged head, nor the batch's worktree, which the integrator
+builds in. Before handing back or pushing a routed or late fix, run
 `./scripts/dev-test.sh --base=origin/main --run` (or the batch's base
-selectors) so a host-specific fix cannot leave `compiler/tests/lowering.ir`
-or other generated or recorded files stale. A new fixture can shift the
-server or compiler fuzz's deterministic seeds onto a defect `main` already
-holds; a fuzz failure that reproduces on the base is `main`'s defect rather
-than a member's.
-The integrator fast-forwards the batch to the fix and pushes it again.
-A member that cannot be fixed so is dropped,
-`item.py batch drop BATCH MEMBER`, which rebuilds the branch from the tree
-before the members, never by a revert, and names the commits made after
-the merges to pick again; the dropped member's branch is left as it was,
-and it joins a later batch.
+selectors) so a host-specific fix cannot leave
+`compiler/tests/lowering.ir` or other generated or recorded files stale. A
+new fixture can shift the server or compiler fuzz's deterministic seeds
+onto a defect `main` already holds; a fuzz failure that reproduces on the
+base is `main`'s defect rather than a member's. The integrator
+fast-forwards the batch to the fix and pushes it again. A member that
+cannot be fixed so is dropped, `item.py batch drop BATCH MEMBER`, which
+rebuilds the branch from the tree before the members, never by a revert,
+and names the commits made after the merges to pick again; the dropped
+member's branch is left as it was, and it joins a later batch.
 
 A change to the toolchain (`environments/pins.sh`, `flake.nix`,
 `flake.lock`), to CI (`.github/`) or to the rig (`environments/boards/`
@@ -1789,16 +1827,17 @@ every lane with no selection (D4258).
 
 #### A timing failure is not a boards failure
 
-A boards dispatch also runs the `measure-time` shards and each
-leg's timing runs, unless its branch already timed its key (D1649), and the aggregate compares the boards' cycles with the
-base's baselines. A run whose board legs all passed and whose only failed
-jobs are `measure-time` ones, with the aggregate after them, failed in
-timing, not in the boards, if its verdict says only that:
-`gate_watch.py`, the aggregate's summary and `item.py gate` say so. Read
-the failed timing job's log; when it reads as noise, `item.py boards ITEM
---rerun-failed` runs only those jobs and the aggregate again as the run's next attempt,
-which judges each port by its latest attempt and keeps the passed legs'
-evidence, rather than a new dispatch.
+A boards dispatch also runs the `measure-time` shards and each leg's
+timing runs, unless its branch already timed its key (D1649), and the
+aggregate compares the boards' cycles with the base's baselines. A run
+whose board legs all passed and whose only failed jobs are `measure-time`
+ones, with the aggregate after them, failed in timing, not in the boards,
+if its verdict says only that: `gate_watch.py`, the aggregate's summary
+and `item.py gate` say so. Read the failed timing job's log; when it reads
+as noise, `item.py boards ITEM --rerun-failed` runs only those jobs and
+the aggregate again as the run's next attempt, which judges each port by
+its latest attempt and keeps the passed legs' evidence, rather than a new
+dispatch.
 
 A slowdown the maintainer accepts is written where the answer is: the
 answered question gets an `**Accepted timing:**` paragraph and a table,
@@ -1810,23 +1849,25 @@ answered question gets an `**Accepted timing:**` paragraph and a table,
 ```
 
 one row per acceptance, `none` covering every `none-` profile; under
-`roadmap/`, it reuses the gate and boards in a `Gate: explanatory`
-commit. `item.py promote` then takes a boards run, on the tree or before
-only explanatory commits, whose legs and agreement passed, whose failed
-jobs all ended `failure` in `measure-time`, whose aggregate failed only its
+`roadmap/`, it reuses the gate and boards in a `Gate: explanatory` commit.
+`item.py promote` then takes a boards run, on the tree or before only
+explanatory commits, whose legs and agreement passed, whose failed jobs
+all ended `failure` in `measure-time`, whose aggregate failed only its
 verdict on the jobs, and each of whose pairs past the tolerance, placement
 apart, a row names within its ratio. A row counts only while the landing
 base lacks it; a row in an unanswered question, and a `NOISE` pair, are
-refused; `main`'s push runs its legs, by identity where it can. A run whose aggregate alone failed,
-every job before it passed, failed its verdict or its cycles comparison; a
-re-run would judge the same figures again, so read its log instead.
+refused; `main`'s push runs its legs, by identity where it can. A run
+whose aggregate alone failed, every job before it passed, failed its
+verdict or its cycles comparison; a re-run would judge the same figures
+again, so read its log instead.
 
 An unavailable rig blocks promotion. A RAM run's success never establishes
 power-on, ROM loading or fixed-image restoration, so every leg runs each
-port's RAM run before its final boot check, leaving the verified fixed image
-at rest. An unknown or interrupted prior state prepends a restoring boot
-check before RAM. The configured steps in `environments/boards/rig.json`
-decide the order; the Pico 2 covers both architectures.
+port's RAM run before its final boot check, leaving the verified fixed
+image at rest. An unknown or interrupted prior state prepends a restoring
+boot check before RAM. The configured steps in
+`environments/boards/rig.json` decide the order; the Pico 2 covers both
+architectures.
 
 ### Proving a change emits the same bytes
 
@@ -1842,11 +1883,12 @@ build tree's `bin/refine`, so a copy anywhere else refuses every hosted
 program as L0500, "no library holding platform/linux was found". Two
 places keep it:
 
-- Before the first edit, `LANDIN_BUILD_VARIANT=baseline ./scripts/dev-build.sh
-  --compiler-only` builds the unchanged compiler into a build tree of its own,
-  `compiler/ada/build/$LANDIN_BUILD_TAG.baseline/`, which later builds leave
-  alone. Both compilers then read the checkout's library as it is when they
-  run, so this proves a change to the compiler alone.
+- Before the first edit,
+  `LANDIN_BUILD_VARIANT=baseline ./scripts/dev-build.sh --compiler-only`
+  builds the unchanged compiler into a build tree of its own,
+  `compiler/ada/build/$LANDIN_BUILD_TAG.baseline/`, which later builds
+  leave alone. Both compilers then read the checkout's library as it is
+  when they run, so this proves a change to the compiler alone.
 - For a change to `core/`, `hosted/` or `platform/` as well, build the
   baseline in a worktree of the starting revision, `git worktree add
   ../landin-base REV`, then `./scripts/build.sh --compiler-only` there;
@@ -1865,18 +1907,19 @@ python3 scripts/emit_manifest.py compare "$proof/base.json" "$proof/new.json"
 ```
 
 `emit` compiles every positive fixture for every target in both build
-modes and at all nine profiles unless told otherwise, on every core.
-The optional fourth operand names the targets, comma-separated;
-`--corpus=` repeats and takes `positive`, `runtime` and `cortex-m`, the
-Cortex-M counterparts; `--fixture=KIND/NAME` repeats and keeps only those;
+modes and at all nine profiles unless told otherwise, on every core. The
+optional fourth operand names the targets, comma-separated; `--corpus=`
+repeats and takes `positive`, `runtime` and `cortex-m`, the Cortex-M
+counterparts; `--fixture=KIND/NAME` repeats and keeps only those;
 `--profile=OPTIMIZE-SPECIALIZE` and `--mode=debug` or `release` repeat and
 keep only those; `--jobs=N` sets how many compilations run at once; and
 `--debug-info` compiles every entry again with the target's source
 debugging, `--debug=full` hosted and `--debug=lines` on firmware. Debug
 information names the directory a fixture was compiled in, which is why
-both runs take the same ROOT, and why the gate's cross-host manifest has no
-debug entries: two hosts' checkouts sit at different paths. An unexpected
-refusal is reported with the first diagnostic the compiler gave for it.
+both runs take the same ROOT, and why the gate's cross-host manifest has
+no debug entries: two hosts' checkouts sit at different paths. An
+unexpected refusal is reported with the first diagnostic the compiler gave
+for it.
 
 ### Comparing the images two compilers link
 
@@ -1901,17 +1944,17 @@ It pairs every `*.elf` by its path below each directory, so the two runs
 must select the same lanes, parts or chip, and compares what each loads:
 the entry point, the `PT_LOAD` segments' addresses, sizes and flags, and
 their bytes. Debugging information and symbols are not compared, so an
-image whose only change is a path in its line table is the same image.
-For an image that differs it names the routines and data of another size,
+image whose only change is a path in its line table is the same image. For
+an image that differs it names the routines and data of another size,
 those of the same size whose bytes differ, those only in one image, those
 whose bytes are the same at another address, and the loaded bytes outside
 every named symbol, in the vectors for instance. A call or a literal
 reaching a routine that moved changes too, so the routines of another size
 and those in one image alone are usually the change, and the rest follow
-from it. Images in one tree alone are named, and the last line counts
-each kind; the status is 0 only when both trees hold the same images and
-each loads the same bytes. It lists twelve names of each kind, and
-`--names=N` lists N. The Xtensa corpus compares the same way, with its `--chip`,
+from it. Images in one tree alone are named, and the last line counts each
+kind; the status is 0 only when both trees hold the same images and each
+loads the same bytes. It lists twelve names of each kind, and `--names=N`
+lists N. The Xtensa corpus compares the same way, with its `--chip`,
 `--memory-profile` and `--all` given to both runs alike.
 
 ## Releasing a version
@@ -1925,37 +1968,37 @@ attestations, are described with
 comments of `.github/workflows/release.yml` and of `flake.nix` beside
 `releaseVersion` say why each step is the way it is.
 
-1. **Declare.** One commit declares the version and changes nothing
-   else: the README's status line, `**Status: version X.Y.Z.`, which the
-   release workflow reads; the version `refine version` prints in
+1. **Declare.** One commit declares the version and changes nothing else:
+   the README's status line, `**Status: version X.Y.Z.`, which the release
+   workflow reads; the version `refine version` prints in
    `docs/capabilities.md`; `VERSION_LINE` in `docs/site/render_html.py`;
    and `handoff.md`'s "Kept current" line and a new row of its version
    table naming what the release brings and its decisions. Each is a file
    an [explanatory edit](#reusing-a-pass) may change, so the commit says
    `Gate: explanatory`. The tour and the prototypes, which lanes read,
-   name no version, and `check.py` refuses one written back (D4338).
-   The flake's `releaseVersion` does not move: a tagged tree cannot hold
-   the hashes of archives built from itself. The release workflow refuses
-   a tag the README's version does not match.
-2. **Gate it on a gate that runs anyway** (D4339). The declaration runs
-   no complete gate of its own: it lands on a tree whose complete gate
-   passes for other reasons, and reuses that pass. Either it is a commit
-   of a [batch](#a-batch) after the batch's gate and boards passed, beside
-   the `Done:` commit, so the promotion and `main`'s push take both; or it
-   is committed on a window's branch before its phase-gate claim, whose
+   name no version, and `check.py` refuses one written back (D4338). The
+   flake's `releaseVersion` does not move: a tagged tree cannot hold the
+   hashes of archives built from itself. The release workflow refuses a
+   tag the README's version does not match.
+2. **Gate it on a gate that runs anyway** (D4339). The declaration runs no
+   complete gate of its own: it lands on a tree whose complete gate passes
+   for other reasons, and reuses that pass. Either it is a commit of a
+   [batch](#a-batch) after the batch's gate and boards passed, beside the
+   `Done:` commit, so the promotion and `main`'s push take both; or it is
+   committed on a window's branch before its phase-gate claim, whose
    complete gate is then the release's too; or it is pushed to `main`
-   alone within a week of a promotion whose gate passed, and `main`'s
-   push gate reuses that pass and its boards. Either way `main`'s own
-   push gate is followed to its verdict. `scripts/release.py gated`
-   refuses a tag on a commit that is not on `main` or whose own push gate
-   there did not pass, and, when that gate reused a pass, unless the run
-   its `inputs` job names in a `reused pass` notice ran and passed every
-   lane. Every record under
-   `compiler/tests/records/` backs a claim the release ships, as
-   `math-f32-exhaustive.json` backs the accuracy `core/math` states, so a stale one blocks it: `python3
-   scripts/records.py check --fail-stale` must pass on the commit, or the
-   stale record's commands are run again and stamped first, or its claim
-   withdrawn ([checks too long for a gate](#checks-too-long-for-a-gate)).
+   alone within a week of a promotion whose gate passed, and `main`'s push
+   gate reuses that pass and its boards. Either way `main`'s own push gate
+   is followed to its verdict. `scripts/release.py gated` refuses a tag on
+   a commit that is not on `main` or whose own push gate there did not
+   pass, and, when that gate reused a pass, unless the run its `inputs`
+   job names in a `reused pass` notice ran and passed every lane. Every
+   record under `compiler/tests/records/` backs a claim the release ships,
+   as `math-f32-exhaustive.json` backs the accuracy `core/math` states, so
+   a stale one blocks it: `python3 scripts/records.py check --fail-stale`
+   must pass on the commit, or the stale record's commands are run again
+   and stamped first, or its claim withdrawn
+   ([checks too long for a gate](#checks-too-long-for-a-gate)).
 3. **Rehearse.** On that commit of `main`, run the release workflow with
    nothing to publish:
 
@@ -1967,15 +2010,15 @@ comments of `.github/workflows/release.yml` and of `flake.nix` beside
    each Linux archive and the contributor image from the tree and checks
    them (`scripts/container_image.py check`), and assembles each image's
    two platforms into one list pushed into a layout on the runner, whose
-   `index.json` the `images` job prints. The checks and the publishing
-   job are skipped, and nothing leaves the run but its artifacts. Debian's
+   `index.json` the `images` job prints. The checks and the publishing job
+   are skipped, and nothing leaves the run but its artifacts. Debian's
    archive and the toolchain downloads are what a rehearsal finds broken
    before a tag has been made.
 4. **Tag.** An annotated tag `vX.Y.Z`, message `Landin X.Y.Z`, on that
    commit, pushed to GitHub through `origin`. Only an administrator may
    push it, and the push asks for no approval: the ruleset's bypass list
-   must name the role, as [the release settings](#the-release-workflow-and-its-settings)
-   say.
+   must name the role, as
+   [the release settings](#the-release-workflow-and-its-settings) say.
 5. **Approve.** The tag's push runs `release.yml`: the checks, the three
    builds and the image jobs, as in the rehearsal. The publishing job then
    waits in the `release` environment. Read the builds' checksums and the
@@ -1984,11 +2027,10 @@ comments of `.github/workflows/release.yml` and of `flake.nix` beside
    verify command in its notes, pushes `ghcr.io/701-dev/landin:X.Y.Z` and
    `ghcr.io/701-dev/landin-contributor:X.Y.Z` as one list each, and
    attests each list in the registry. It moves no other tag, and a tag the
-   registry already holds is left as it is, so a run that stopped
-   part-way is completed by running the job again.
-6. **Check what was published.** The archives as the release notes say,
-   with `gh attestation verify`. Each image the same way, and by running
-   it:
+   registry already holds is left as it is, so a run that stopped part-way
+   is completed by running the job again.
+6. **Check what was published.** The archives as the release notes say, with
+   `gh attestation verify`. Each image the same way, and by running it:
 
    ```sh
    gh attestation verify oci://ghcr.io/701-dev/landin:X.Y.Z --repo 701-dev/Landin \
@@ -2073,36 +2115,38 @@ compiler, is built only by the release workflow and a rehearsal.
 
 `release.yml` is tag-driven: a `v*` tag builds and publishes the `refine`
 assets that `nix build .#refine-bin` consumes, and the two container
-images. Its first job,
-`scripts/release.py gated`, refuses a tag whose commit is not on `main` or
-whose own push gate on `main` did not succeed, or reused a pass from a run
-that did not run every lane, so a tag on an unmerged or ungated commit
-publishes nothing; a rehearsal runs the same check and only reports it. Its last, `scripts/release.py publish`,
-makes the release a draft, uploads every asset, reads the list back and
-only then publishes it; a run that stops part-way leaves a draft that the
-next run empties and fills, and an asset of a published release is never
+images. Its first job, `scripts/release.py gated`, refuses a tag whose
+commit is not on `main` or whose own push gate on `main` did not succeed,
+or reused a pass from a run that did not run every lane, so a tag on an
+unmerged or ungated commit publishes nothing; a rehearsal runs the same
+check and only reports it. Its last, `scripts/release.py publish`, makes
+the release a draft, uploads every asset, reads the list back and only
+then publishes it; a run that stops part-way leaves a draft that the next
+run empties and fills, and an asset of a published release is never
 replaced. The archives record root as every member's owner.
 
 A release also rests on two repository settings and an attestation
 (D1337), which `gh api` reads back:
 
-- The ruleset `version tags`, `gh api repos/701-dev/Landin/rulesets/27105000`,
-  is active on `refs/tags/v*` and refuses creating, moving, deleting and
-  force-moving such a tag to everyone but the repository's
-  administrators, who bypass it: its bypass list must name the role
-  Repository admin, and the ruleset's `current_user_can_bypass` says
-  whether the account about to push can. Check it before tagging: a
-  transfer of the repository empties the list, and a refused push asks no
-  one for approval.
-- The environment `release`, `gh api repos/701-dev/Landin/environments/release`
-  and its `deployment-branch-policies`, deploys only from a tag matching
-  `v*` and requires JanHaan's approval; it lets JanHaan approve his own
-  run, and an administrator may bypass it. Only the publishing job runs
-  in it, so the run waits after the builds have passed and logged their
-  checksums: approve it under "Review deployments" on the run's page
-  once they are what was meant. A dispatch runs on the tag, `gh workflow
-  run release.yml --ref vX.Y.Z -f tag=vX.Y.Z`; `scripts/release.py ref`
-  refuses one made on a branch before anything is built.
+- The ruleset `version tags`,
+  `gh api repos/701-dev/Landin/rulesets/27105000`, is active on
+  `refs/tags/v*` and refuses creating, moving, deleting and force-moving
+  such a tag to everyone but the repository's administrators, who bypass
+  it: its bypass list must name the role Repository admin, and the
+  ruleset's `current_user_can_bypass` says whether the account about to
+  push can. Check it before tagging: a transfer of the repository empties
+  the list, and a refused push asks no one for approval.
+- The environment `release`,
+  `gh api repos/701-dev/Landin/environments/release` and its
+  `deployment-branch-policies`, deploys only from a tag matching `v*` and
+  requires JanHaan's approval; it lets JanHaan approve his own run, and an
+  administrator may bypass it. Only the publishing job runs in it, so the
+  run waits after the builds have passed and logged their checksums:
+  approve it under "Review deployments" on the run's page once they are
+  what was meant. A dispatch runs on the tag,
+  `gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z`;
+  `scripts/release.py ref` refuses one made on a branch before anything
+  is built.
 - The publishing job alone holds `id-token: write` and
   `attestations: write`, and attests every archive with
   `actions/attest-build-provenance` before the release is published. The
@@ -2133,7 +2177,7 @@ written by hand from the publishing job's log, as `flake.nix` says beside
 them. The Homebrew formula, `Formula/landin.rb` in
 <https://github.com/701-dev/homebrew-tap>, is moved by that tap's
 `bump-landin` workflow, which runs daily and points the formula at
-GitHub's latest release. Right after publishing, run it at once rather
+GitHub's latest release. Right after publishing, run it now rather
 than waiting for the schedule:
 
 ```sh

@@ -672,6 +672,9 @@ def damaged_declarations():
 def audit():
     # Keep statement boundaries and the next declaration in the dump.
     cases = [
+        b'import "a"\nx: atom\nimport b\n',
+        b'import first\nimport "a"\nimport last\nx: atom\nimport b\n',
+        b'import "a" x: atom\nimport b\n',
         b"holder: type = struct\n    row: [2]u8\nend\nother := 1\n",
         b"holder: type = struct\n    row: [2]u8\nend\nother is c ()\n",
         b"holder: type = struct\n    row: [2]u8\nend other := 1\n",
