@@ -1,0 +1,113 @@
+import compiler/landin/syntax
+
+scalar_start: (c: context, width: u64) -> none ! syntax.no_room =
+    if width == 1 then
+        try append(c.o, "\t.byte ")
+    elsif width == 2 and c.arm then
+        try append(c.o, "\t.short ")
+    elsif width == 2 then
+        try append(c.o, "\t.word ")
+    elsif width == 4 then
+        try append(c.o, "\t.long ")
+    else
+        try append(c.o, "\t.quad ")
+    end if
+end scalar_start
+
+signed: (o: output, negative: usize, n: u128) -> none ! syntax.no_room =
+    if negative <> 0 and n <> 0 then
+        try octet(o, 45)
+    end if
+    try decimal(o, n)
+end signed
+
+scalar: (c: context, width: u64, negative: usize, n: u128) -> none ! syntax.no_room =
+    try scalar_start(c, width)
+    try signed(c.o, negative, n)
+    try octet(c.o, 10)
+end scalar
+
+--  Short literal runs inside a repeated body avoid another assembler
+--  fragment per copy. Count bytes, including alignment gaps.
+zeros: (o: output, count: u64, nested: bool) -> none ! syntax.no_room =
+    return when count == 0
+    if nested and count <= 16 then
+        try append(o, "\t.byte 0")
+        mut j: u64 = 1
+        while j < count do
+            try append(o, ", 0")
+            inc j
+        end while
+        try octet(o, 10)
+    else
+        try amount(o, ".zero ", u128(count))
+    end if
+end zeros
+
+--  Spell a base-256 digit as a stack of bounded repetition directives.
+--  Neither storage nor assembler nesting grows with the element count.
+open_run: (o: output, digit: u64, place: u64) -> (levels: usize) ! syntax.no_room =
+    levels = 0
+    if digit > 1 then
+        try amount(o, ".rept ", u128(digit))
+        inc levels
+    end if
+    mut p: u64 = place
+    while p > 1 do
+        try directive(o, ".rept 256")
+        inc levels
+        p = p / 256
+    end while
+end open_run
+
+close_run: (o: output, levels: usize) -> none ! syntax.no_room =
+    mut i: usize = 0
+    while i < levels do
+        try directive(o, ".endr")
+        inc i
+    end while
+end close_run
+
+highest: (count: u64) -> (p: u64) =
+    p = 1
+    while p <= count / 256 do
+        p = p * 256
+    end while
+end highest
+
+run: (c: context, count: u64, width: u64, negative: usize, n: u128, nested: bool) -> none ! syntax.no_room =
+    return when count == 0
+    if n == 0 then
+        try zeros(c.o, count * width, nested)
+    elsif nested and count * width <= 16 then
+        try scalar_start(c, width)
+        mut i: u64 = 0
+        while i < count do
+            if i <> 0 then
+                try append(c.o, ", ")
+            end if
+            try signed(c.o, negative, n)
+            inc i
+        end while
+        try octet(c.o, 10)
+    elsif width <= 4 then
+        try append(c.o, "\t.fill ")
+        try decimal(c.o, u128(count))
+        try append(c.o, ", ")
+        try decimal(c.o, u128(width))
+        try append(c.o, ", ")
+        try signed(c.o, negative, n)
+        try octet(c.o, 10)
+    else
+        mut p: u64 = highest(count)
+        while p > 0 do
+            digit: u64 = count / p % 256
+            if digit <> 0 then
+                levels: usize = try open_run(c.o, digit, p)
+                try scalar(c, width, negative, n)
+                try close_run(c.o, levels)
+            end if
+            p = p / 256
+        end while
+    end if
+end run

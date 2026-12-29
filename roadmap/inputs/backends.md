@@ -10,8 +10,10 @@ result locations before instruction selection. The
 values are live in the resulting block order. The
 [x86-64](#hosted-x86-64-allocation-and-frames) and
 [arm64](#hosted-arm64-allocation-and-frames) allocators assign registers
-and frame homes and explain each choice. The production optimizer and
-all emitters are still in Ada.
+and frame homes and explain each choice. The
+[hosted data writers](#hosted-symbols-static-data-and-relocations)
+give routines and data their linker names and emit the static part of
+the assembly. The production optimizer and all emitters are still in Ada.
 
 ## Comparison boundaries
 
@@ -1296,3 +1298,58 @@ preflight. An arm64 routine reading its ninth integer
 argument twice has too little traffic to justify saving a register
 (`save-threshold`). Eight invalid arm64 assembly blocks check L0330,
 including a reserved register, an undeclared alias and a branch.
+
+## Hosted symbols, static data and relocations
+
+The [symbol allocator](../../compiler/landin/hosted/symbols.ldn) reserves
+all source and external spellings before it qualifies a duplicate with
+its module path. Each base remembers the first suffix still worth
+trying. An import named `.L1_1` also forces a longer local label prefix
+on ELF. On Windows the writer redirects such an import to its link
+name in `.drectve`. The direction reverses for an export.
+
+The [data writer](../../compiler/landin/hosted/data.ldn) reads verified
+items in order. Arm64 keeps that order. On x86-64, constants precede
+evidence tables, then come writable images and finally reservations
+in increasing size order. References keep their item numbers until
+the writer spells the target and byte offset. A view of two elements
+starting at index two of a `u32` array emits an address plus eight
+bytes followed by the length two. An immutable image that needs a
+relocation still goes in writable data, as in Ada.
+
+Run the [comparison](../../compiler/landin/static_cases.py) in the
+pinned Linux shell.
+
+```sh
+out=$(mktemp -d)
+./scripts/dev-build.sh
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
+python3 compiler/landin/compare.py --static-only "$refine" "$out/ada/reference" "$out/images"
+```
+
+Tags 64867 through 64861 select Linux, FreeBSD and Windows on x86-64,
+then Linux, FreeBSD, Darwin and Windows on arm64. Subtract seven to
+put every spelling on one hash chain. Both inputs keep declaration and
+instruction order fixed. The native x86-64 reader, arm64 reader under
+QEMU and both Python translations must return identical bytes.
+
+The [Ada reference](../../compiler/landin/reference.adb) runs the
+unoptimized pipeline and calls the production emitters directly.
+The comparison checks the routine list, visibility, labels and imports
+and compares the complete static region byte for byte. It assembles
+each version with the same Ada routine text and trailer. GNU assemblers
+accept explicit `.L` imports on ELF that LLVM treats as temporaries.
+Clang assembles Mach-O and COFF. The two `llvm-objdump-19 -h -s -t -r`
+outputs must agree after replacing the input paths. This checks section
+contents, symbol tables and relocations before linking. It excludes
+routine selection, startup code supplied by the driver and runtime
+page permissions.
+
+The 26 projects on seven targets gave 182 comparisons, covering 378
+defined routines and 56 imports. The datum and evidence sections
+contained 2,065 relocations. In particular, a repeated callback
+produced 258 addresses, and the project with a callback, a subslice
+and three text references produced five. The SHA-256 of the 4,828
+lines of static assembly in request order was
+`38cabe61c2f6c9fcd0d447178ca307646938ae0287b7552721ca66126302c17c`.

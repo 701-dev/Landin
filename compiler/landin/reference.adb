@@ -1,5 +1,7 @@
 --  Test only. Use binary stdio so every byte survives the comparison.
 with Interfaces.C;
+with Ada.Strings.Unbounded;
+with Landin.Backend.Arm64;
 with Landin.Configuration;
 with Landin.Driver.Loading;
 with Landin.Modules;
@@ -465,7 +467,10 @@ procedure Reference is
       end loop;
    end Show_Issues;
 
-   Header : constant Natural := Size;
+   Request : constant Natural := Size;
+   Static_Data : constant Boolean := Request in 64_861 .. 64_867;
+   Header : constant Natural :=
+     (if Static_Data then Request + 518 else Request);
    Count  : constant Natural :=
      (if Header >= 65_531 or Header in 65_180 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
@@ -1751,6 +1756,71 @@ procedure Reference is
          if P.Failed (Work) then
             Show_Issues (P.Report (Work), False);
             return;
+         end if;
+         if Static_Data then
+            declare
+               use type I.Item_Kind;
+               package L renames Landin.Targets.Levels;
+               Facts : constant Landin.Targets.Target_Facts := P.Target (Work);
+               Level : constant L.Feature_Level := L.Default_Level (Facts);
+               Options : constant Landin.Optimization.Options :=
+                 (Optimize => Landin.Optimization.None,
+                  Specialize => Landin.Optimization.Off);
+               Report : Landin.Build_Reports.Report;
+               Text : Ada.Strings.Unbounded.Unbounded_String;
+               Main : I.Item_Id := I.No_Item;
+            begin
+               I.Pipeline.Run_Passes (U, Facts, Level, Options, Report);
+               I.Pipeline.Verify_Passes (U, Facts);
+               for J in 1 .. U.Item_Count loop
+                  declare
+                     Id : constant I.Item_Id := I.Item_Id (J);
+                     D : constant I.Declaration_Id := U.Declares (Id);
+                  begin
+                     if U.Kind_Of (Id) = I.Routine and then Natural (D) /= 0
+                       and then Data.Module_Path_Of (D) = ""
+                       and then P.Identities (Work).Spelling (Data.Name_Of (D))
+                         = "main" and then not U.Is_External (Id)
+                     then
+                        Main := Id;
+                     end if;
+                  end;
+               end loop;
+               --  Check the complete routine list independently of the
+               --  spellings observed in the assembly and the object.
+               for J in 1 .. U.Item_Count loop
+                  declare
+                     Id : constant I.Item_Id := I.Item_Id (J);
+                  begin
+                     if U.Kind_Of (Id) = I.Routine then
+                        Number (J);
+                        Number (Boolean'Pos (U.Is_External (Id)));
+                        Number (Boolean'Pos (Landin.Backend.Is_Exported
+                          (U, Data, Id, Main)));
+                        Put (ASCII.LF);
+                     end if;
+                  end;
+               end loop;
+               Put (ASCII.LF);
+               if Header >= 65_383 then
+                  Landin.Backend.X86_64.Emit
+                    (U, Data, P.Identities (Work).all, Facts, Options,
+                     Text, Report, Main, Level => Level);
+               else
+                  Landin.Backend.Arm64.Emit
+                    (U, Data, P.Identities (Work).all, Facts, Options,
+                     Text, Report, Main, Level => Level);
+               end if;
+               declare
+                  Rendered : constant String :=
+                    Ada.Strings.Unbounded.To_String (Text);
+               begin
+                  for Ch of Rendered loop
+                     Put (Ch);
+                  end loop;
+               end;
+               return;
+            end;
          end if;
          if Header in 65_379 .. 65_385 then
             Hosted_Plans;

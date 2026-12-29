@@ -1,0 +1,249 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+public invalid: atom
+
+public datum: type = struct
+    id: usize
+    size: u64
+    align: u64
+    kind: usize
+    absent: bool
+    target: usize
+    negative: usize
+    magnitude: u128
+end datum
+
+--  Scalar values use the same static folder as descriptor leaves.
+--  References are definition numbers until their final rendering.
+describe: (c: context, id: usize) -> (p: datum) ! invalid =
+    w: checking.table = c.w
+    r: lowering.item = c.t.items[id - 1]
+    p = zeroed
+    p.id = id
+    p.kind = constant_data
+    if r.text_width <> 0 then
+        p.align = u64(r.text_width)
+        p.size = u64(r.image_count) * p.align
+        return
+    end if
+    key: usize = checking.declared(w, r.declaration)
+    n: syntax.node = checking.node(w, key)
+    shape: checking.row = w.rows[r.shape]
+    p.size = shape.size
+    p.align = shape.alignment
+    p.target = r.text_target
+    mut moves: bool = false
+    if r.kind == checking.nominal or r.kind == checking.fixed_array then
+        p.absent = p.target == 0 and r.image_count == 0 and r.descriptor_count == 0 and r.view_present == 0
+        mut i: usize = 0
+        while i < r.descriptor_count do
+            if c.t.descriptors[r.descriptors + i].target <> 0 then
+                moves = true
+            end if
+            inc i
+        end while
+    else
+        init: usize = checking.child(w, key, 2)
+        if shape.kind == checking.callable then
+            p.target = usize(c.t.values[r.value_base].payload)
+        elsif r.kind == 20 then
+            p.magnitude = u128(r.bool_image)
+        elsif p.target == 0 and init <> 0 and w.store.items[init - 1].kind <> syntax.k_zeroed_literal then
+            mut v: lowering.instruction = c.t.values[r.value_base]
+            --  A copied atom loads the other initializer, whose declaration
+            --  is a binding. Only the final atom has a runtime code.
+            if shape.kind == checking.atoms then
+                mut remaining: usize = c.t.used[0]
+                while v.op == lowering.read_datum do
+                    fail invalid when remaining == 0
+                    dec remaining
+                    source: lowering.item = c.t.items[usize(v.payload) - 1]
+                    v = c.t.values[source.value_base]
+                end while
+            end if
+            if v.op == lowering.atom_op then
+                p.magnitude = u128(c.names.holders[usize(v.payload) - 1])
+            elsif v.op == 6 then
+                p.target = v.root
+            elsif v.op == lowering.number and (r.values == 2 or (r.values == 4 and c.t.values[r.value_base + 1].op == 9 and c.t.values[r.value_base + 2].op == 11)) then
+                p.magnitude = v.payload
+                p.negative = v.extra
+            else
+                mut source: usize = init
+                if w.store.items[init - 1].kind == syntax.k_pointer_conversion then
+                    source = checking.child(w, init, 1)
+                end if
+                value: checking.value = checking.image_value(w, source, r.kind)
+                fail invalid when value.kind == 0
+                p.magnitude = value.magnitude
+                p.negative = value.negative
+            end if
+        end if
+        p.absent = p.target == 0 and p.magnitude == 0
+    end if
+    if n.thread <> 0 then
+        p.kind = thread_data
+    elsif n.writable <> 0 or moves or p.target <> 0 then
+        p.kind = written_data
+        if p.absent then
+            p.kind = reserved
+        end if
+    end if
+end describe
+
+body_image: (c: context, p: datum) -> none ! syntax.no_room =
+    r: lowering.item = c.t.items[p.id - 1]
+    shape: checking.row = c.w.rows[r.shape]
+    if p.absent then
+        try amount(c.o, ".zero ", u128(p.size))
+    elsif r.text_width <> 0 then
+        try numeric(c, r.image, r.image_count, p.align)
+    elsif r.view_present == 0 and shape.kind == checking.slice and p.target <> 0 then
+        units: usize = c.t.items[p.target - 1].image_count
+        try view_image(c, r.shape, p.target, 0, u128(units - 1))
+    elsif r.view_present <> 0 then
+        try view_image(c, r.shape, r.text_target, r.view_start, r.view_count)
+    elsif p.target <> 0 then
+        try append(c.o, "\t.quad ")
+        try line(c.o, name(c, p.target))
+    elsif r.kind == checking.nominal then
+        mut d: lowering.image_part = zeroed
+        d.form = 5
+        d.count = c.w.store.items[shape.element - 1].slots
+        roots: tree = (parts: r.descriptors + d.count, numbers: r.image + d.count)
+        try fields(c, roots, r.shape, d, true, false)
+    elsif r.descriptor_count <> 0 then
+        base: tree = (parts: r.descriptors + 1, numbers: r.image)
+        try field_image(c, base, r.shape, c.t.descriptors[r.descriptors], false)
+    elsif r.kind == checking.fixed_array then
+        prefix: usize = r.image_count - r.repeated
+        try numeric(c, r.image + r.repeated, prefix, p.align)
+        if r.repeated <> 0 then
+            v: checking.value = c.t.images[r.image]
+            try run(c, shape.length - u64(prefix), p.align, v.negative, v.magnitude, false)
+        end if
+    else
+        try scalar(c, p.size, p.negative, p.magnitude)
+    end if
+end body_image
+
+object: (c: context, p: datum) -> none ! syntax.no_room =
+    r: lowering.item = c.t.items[p.id - 1]
+    o: output = c.o
+    label: []u8 = name(c, p.id)
+    reserve: bool = p.kind >= reserved
+    if c.arm and reserve then
+        try section(c, written_data, p.id, false)
+    else
+        try section(c, p.kind, p.id, false)
+    end if
+    if c.names.symbols[p.id - 1].visible then
+        try append(o, "\t.globl ")
+        try line(o, label)
+    end if
+    if reserve and c.mach then
+        try mach_reserve(c, label, p.size, p.align, p.kind == thread_data)
+        return
+    end if
+    if c.arm then
+        if reserve then
+            try section(c, p.kind, p.id, true)
+        end if
+        try amount(o, ".balign ", u128(p.align))
+        try object_type(c, label)
+    else
+        try object_type(c, label)
+        try amount(o, ".align ", u128(p.align))
+    end if
+    try append(o, label)
+    try line(o, ":")
+    try body_image(c, p)
+    packed: bool = r.kind == checking.nominal and c.w.rows[r.shape].policy == 2
+    if not c.mach and not c.coff then
+        try append(o, "\t.size ")
+        try append(o, label)
+        try append(o, ", ")
+        if (c.arm or packed) and not p.absent then
+            try append(o, ".-")
+            try line(o, label)
+        else
+            try decimal(o, u128(p.size))
+            try octet(o, 10)
+        end if
+    elsif not c.arm and r.descriptor_count <> 0 and not packed then
+        --  The x86 COFF writer retains an empty size line here.
+        try directive(o, "")
+    end if
+    if reserve and c.arm then
+        try directive(o, ".popsection")
+    end if
+end object
+
+public emit: (c: context, work: []mut datum) -> (length: usize) ! syntax.no_room | invalid =
+    c.o.used[0] = 0
+    rank_atoms(c)
+    mut count: usize = 0
+    mut thread: bool = false
+    mut i: usize = 0
+    while i < c.t.used[0] do
+        if c.t.items[i].datum <> 0 then
+            fail syntax.no_room when count >= lenof work
+            p: datum = try describe(c, i + 1)
+            work[count] = p
+            thread = thread or p.kind == thread_data
+            inc count
+        end if
+        inc i
+    end while
+    if c.arm then
+        i = 0
+        while i < count do
+            try object(c, work[i])
+            inc i
+        end while
+    else
+        i = 0
+        while i < count do
+            if work[i].kind == constant_data then
+                try object(c, work[i])
+            end if
+            inc i
+        end while
+        try evidence(c, c.names.tried)
+        mut saved: usize = 0
+        i = 0
+        while i < count do
+            p: datum = work[i]
+            if p.kind == written_data then
+                try object(c, p)
+            elsif p.kind >= reserved then
+                --  Smallest first, with declaration order breaking ties.
+                mut j: usize = saved
+                while j > 0 and work[j - 1].size > p.size do
+                    work[j] = work[j - 1]
+                    dec j
+                end while
+                work[j] = p
+                inc saved
+            end if
+            inc i
+        end while
+        i = 0
+        while i < saved do
+            try object(c, work[i])
+            inc i
+        end while
+    end if
+    if c.arm then
+        try evidence(c, c.names.tried)
+    end if
+    if c.coff then
+        try alternates(c)
+        if thread then
+            try tls_directory(c)
+        end if
+    end if
+    length = c.o.used[0]
+end emit

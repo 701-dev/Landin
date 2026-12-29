@@ -418,7 +418,7 @@ public field_offset: (w: table, shape: row, position: usize) -> (offset: u64) =
     end if
 end field_offset
 
-atom_at: (w: table, id: usize, n: usize) -> (index: usize) =
+public atom_at: (w: table, id: usize, n: usize) -> (index: usize) =
     r: row = w.rows[id]
     index = r.owner
     return when index <> 0

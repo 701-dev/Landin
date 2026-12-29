@@ -2506,7 +2506,10 @@ checks registers, spill homes and frame offsets on Linux, FreeBSD and
 Windows for x86-64 and arm64, and on Darwin for arm64. The private
 [allocation report](../compiler/ada/README.md#finding-a-slot-or-value-after-allocation)
 gives the location, live interval and deciding rule for each slot and value.
-`refine` still uses Ada for these passes.
+The [static data comparison](../compiler/landin/static_cases.py) checks
+routine symbols and static images for the same targets. With Ada routine
+text held fixed, it compares section contents, symbols and relocations
+in ELF, Mach-O and COFF objects. `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
 programs in accelerated VMs, where it also builds and tests `refine` on
