@@ -1,0 +1,246 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  Use the checker's register numbers. A template mention reserves all
+--  widths, whereas a placeholder reserves only the chosen operand.
+asm_mentions: (text: []u8, taken: []mut usize) -> none =
+    mut lower: [5]u8 = zeroed
+    mut i: usize = 0
+    while i < lenof text do
+        ch: u8 = text[i]
+        if (ch == 123 or ch == 125) and i + 1 < lenof text and text[i + 1] == ch then
+            i = i + 2
+        elsif ch == 123 then
+            while i < lenof text and text[i] <> 125 do
+                inc i
+            end while
+            inc i
+        elsif checking.asm_word(ch) then
+            first: usize = i
+            while i < lenof text and checking.asm_word(text[i]) do
+                if i - first < lenof lower then
+                    mut b: u8 = text[i]
+                    if b >= 65 and b <= 90 then
+                        b = b + 32
+                    end if
+                    lower[i - first] = b
+                end if
+                inc i
+            end while
+            if i - first <= lenof lower then
+                length: usize = i - first
+                reg: usize = checking.asm_register(lower[0..<length], false, true, true)
+                taken[reg] = 1
+            end if
+        else
+            inc i
+        end if
+    end while
+end asm_mentions
+
+asm_choose: (c: context, text: []u8, parts: []lowering.ops_operand, chosen: []mut usize) -> none ! syntax.no_room =
+    mut taken: [97]usize = zeroed
+    asm_mentions(text, taken)
+    mut i: usize = 0
+    while i < lenof parts do
+        if parts[i].register <> 0 then
+            name: []u8 = hosted.word(c.h, parts[i].register)
+            chosen[i] = checking.asm_register(name, false, true, false)
+            fail syntax.no_room when chosen[i] == 0
+            taken[chosen[i]] = 1
+        end if
+        inc i
+    end while
+    i = 0
+    while i < lenof parts do
+        if chosen[i] == 0 then
+            mut reg: usize = 1
+            mut limit: usize = 19
+            if parts[i].kind == 18 or parts[i].kind == 19 then
+                reg = 65
+                limit = 97
+            end if
+            while reg < limit and (taken[reg] <> 0 or (reg >= 73 and reg <= 80)) do
+                inc reg
+            end while
+            fail syntax.no_room when reg == limit
+            taken[reg] = 1
+            chosen[i] = reg
+        end if
+        inc i
+    end while
+end asm_choose
+
+asm_reg: (c: context, reg: usize, size: usize) -> (s: []u8 from c) ! syntax.no_room =
+    mut prefix: []u8 = "x"
+    mut index: usize = reg - 1
+    if reg >= 65 then
+        index = reg - 65
+        prefix = "d"
+        if size == 4 then
+            prefix = "s"
+        end if
+    elsif size <= 4 then
+        prefix = "w"
+    end if
+    s = try cat(c, prefix, try num(c, index))
+end asm_reg
+
+asm_size: (kind: usize) -> (size: usize) =
+    size = 8
+    if kind == 6 or kind == 11 or kind == 20 then
+        size = 1
+    elsif kind == 7 or kind == 12 then
+        size = 2
+    elsif kind == 8 or kind == 13 or kind == 18 then
+        size = 4
+    end if
+end asm_size
+
+asm_line: (c: context, text: []u8, parts: []lowering.ops_operand, chosen: []usize) -> none ! syntax.no_room =
+    mut i: usize = 0
+    mut limit: usize = lenof text
+    while i < limit and text[i] == 32 do
+        inc i
+    end while
+    while limit > i and text[limit - 1] == 32 do
+        dec limit
+    end while
+    return when i == limit
+    --  The assembler chooses the size of a user instruction.
+    inc c.state[3]
+    try hosted.append(c.h.o, "\t")
+    while i < limit do
+        ch: u8 = text[i]
+        if (ch == 123 or ch == 125) and i + 1 < limit and text[i + 1] == ch then
+            try hosted.append(c.h.o, text[i..<i + 1])
+            i = i + 2
+        elsif ch == 123 then
+            inc i
+            first: usize = i
+            while i < limit and text[i] <> 125 do
+                inc i
+            end while
+            fail syntax.no_room when i == limit
+            mut j: usize = 0
+            while j < lenof parts do
+                if modules.same(hosted.word(c.h, parts[j].name), text[first..<i]) then
+                    break
+                end if
+                inc j
+            end while
+            fail syntax.no_room when j == lenof parts
+            try hosted.append(c.h.o, try asm_reg(c, chosen[j], asm_size(parts[j].kind)))
+            inc i
+        else
+            try hosted.append(c.h.o, text[i..<i + 1])
+            inc i
+        end if
+    end while
+    try hosted.append(c.h.o, "\n")
+end asm_line
+
+free_reg: (pending: []usize) -> (index: usize) =
+    index = 18
+    while index > 0 and pending[index] <> 0 do
+        dec index
+    end while
+end free_reg
+
+asm_store: (c: context, p: lowering.ops_operand, pending: []usize, source: []u8) -> none ! syntax.no_room =
+    addr_reg: []u8 = try asm_reg(c, free_reg(pending), 8)
+    try frame_address(c, c.plan.slots[p.output - 1].offset, addr_reg)
+    try memory(c, true, asm_size(p.kind), source, addr_reg)
+end asm_store
+
+assembly: (c: context, id: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    text: []u8 = hosted.word(c.h, usize(v.payload))
+    finish: usize = v.extra + v.assembly_count
+    parts: []lowering.ops_operand = c.h.t.assembly_parts[v.extra..<finish]
+    mut chosen: [256]usize = zeroed
+    fail syntax.no_room when lenof parts > lenof chosen
+    try asm_choose(c, text, parts, chosen)
+    mut pending: [97]usize = zeroed
+    mut bank: usize = 0
+    mut i: usize = 0
+    --  Address float inputs while x15 is still free.
+    while bank < 2 do
+        mut inputs: usize = 0
+        i = 0
+        while i < lenof parts do
+            p: lowering.ops_operand = parts[i]
+            reg: usize = chosen[i]
+            if p.output <> 0 then
+                pending[reg] = 1
+            end if
+            if p.direction == 0 or p.direction == 2 then
+                inc inputs
+                a: usize = operand(c, id, inputs)
+                if bank == 0 and reg >= 65 then
+                    try load(c, a, try asm_reg(c, reg, asm_size(p.kind)))
+                elsif bank == 1 and reg < 65 then
+                    name: []u8 = try asm_reg(c, reg, 8)
+                    try frame_address(c, c.plan.values[a - 1].offset, name)
+                    try memory(c, false, asm_size(p.kind), name, name)
+                    try extend(c, name, p.kind)
+                end if
+            end if
+            inc i
+        end while
+        inc bank
+    end while
+    i = 0
+    while i < lenof text do
+        first: usize = i
+        while i < lenof text and text[i] <> 10 do
+            inc i
+        end while
+        try asm_line(c, text[first..<i], parts, chosen)
+        inc i
+    end while
+    --  When every scratch register holds an output, set one aside
+    --  until all the other stores have released their registers.
+    mut aside: usize = lenof parts
+    mut temp: []u8 = ""
+    if free_reg(pending) == 0 then
+        mut j: usize = 16
+        while j < 40 and pending[65 + j % 32] <> 0 do
+            inc j
+        end while
+        aside = 0
+        while parts[aside].output == 0 or chosen[aside] >= 65 do
+            inc aside
+        end while
+        name: []u8 = try asm_reg(c, chosen[aside], 8)
+        if j == 40 then
+            try binary(c, "str", name, "[sp, #-16]!")
+        else
+            temp = try asm_reg(c, 65 + j % 32, 8)
+            try binary(c, "fmov", temp, name)
+        end if
+        pending[chosen[aside]] = 0
+    end if
+    i = 0
+    while i < lenof parts do
+        if parts[i].output <> 0 and i <> aside then
+            try asm_store(c, parts[i], pending, try asm_reg(c, chosen[i], asm_size(parts[i].kind)))
+            pending[chosen[i]] = 0
+        end if
+        inc i
+    end while
+    if aside < lenof parts then
+        reg: usize = free_reg(pending)
+        pending[reg] = 1
+        name: []u8 = try asm_reg(c, reg, 8)
+        if lenof temp == 0 then
+            try binary(c, "ldr", name, "[sp], #16")
+        else
+            try binary(c, "fmov", name, temp)
+        end if
+        try asm_store(c, parts[aside], pending, name)
+    end if
+end assembly

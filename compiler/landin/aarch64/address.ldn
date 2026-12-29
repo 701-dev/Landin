@@ -1,0 +1,103 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+address: (c: context, reg: []u8, name: []u8, imported: bool) -> none ! syntax.no_room =
+    mut page: []u8 = name
+    mut low: []u8 = try cat(c, ":lo12:", name)
+    if c.h.mach then
+        if imported then
+            page = try cat(c, name, "@GOTPAGE")
+            low = try cat(c, name, "@GOTPAGEOFF")
+        else
+            page = try cat(c, name, "@PAGE")
+            low = try cat(c, name, "@PAGEOFF")
+        end if
+    elsif imported and c.h.coff then
+        if name[0] == 34 then
+            n: usize = lenof name
+            page = try cat(c, "\"__imp_", name[1..<n])
+        else
+            page = try cat(c, "__imp_", name)
+        end if
+        low = try cat(c, ":lo12:", page)
+    elsif imported then
+        page = try cat(c, ":got:", name)
+        low = try cat(c, ":got_lo12:", name)
+    end if
+    try binary(c, "adrp", reg, page)
+    if imported then
+        try ternary(c, "ldr", reg, try cat(c, "[", reg), try cat(c, low, "]"))
+    else
+        try ternary(c, "add", reg, reg, low)
+    end if
+end address
+
+--  ELF's thread pointer and Windows' TLS array both give the base
+--  before the linker's two relocations place the cell within it.
+thread_base: (c: context, reg: []u8, scratch: []u8, name: []u8) -> (low: []u8 from c) ! syntax.no_room =
+    mut high: []u8 = "#:tprel_hi12:"
+    mut suffix: []u8 = "#:tprel_lo12_nc:"
+    if c.h.coff then
+        high = "#:secrel_hi12:"
+        suffix = "#:secrel_lo12:"
+        try binary(c, "adrp", scratch, "_tls_index")
+        last: usize = lenof scratch
+        try ternary(c, "ldr", try cat(c, "w", scratch[1..<last]), try cat(c, "[", scratch), ":lo12:_tls_index]")
+        try binary(c, "ldr", reg, "[x18, #88]")
+        try ternary(c, "ldr", reg, try cat(c, "[", reg), try cat(c, scratch, ", lsl #3]"))
+    else
+        try binary(c, "mrs", reg, "tpidr_el0")
+    end if
+    try ternary(c, "add", reg, reg, try join(c, high, name, ", lsl #12"))
+    low = try cat(c, suffix, name)
+end thread_base
+
+limit_load: (c: context, reg: []u8, scratch: []u8) -> none ! syntax.no_room =
+    prefix: []u8 = hosted.word(c.h, c.h.prefix)
+    mut low: []u8 = scratch
+    if c.h.mach then
+        name: []u8 = try cat(c, prefix, "landin_limit_slot")
+        try binary(c, "mrs", reg, "tpidrro_el0")
+        try ternary(c, "and", reg, reg, "#0xfffffffffffffff8")
+        try binary(c, "adrp", scratch, try cat(c, name, "@PAGE"))
+        try ternary(c, "ldr", scratch, try cat(c, "[", scratch), try cat(c, name, "@PAGEOFF]"))
+    else
+        low = try thread_base(c, reg, scratch, try cat(c, prefix, "landin_stack_limit"))
+    end if
+    try ternary(c, "ldr", reg, try cat(c, "[", reg), try cat(c, low, "]"))
+end limit_load
+
+datum_address: (c: context, reg: []u8, id: usize) -> none ! syntax.no_room =
+    name: []u8 = sym(c, id)
+    decl: usize = c.h.t.items[id - 1].declaration
+    if decl <> 0 then
+        node: syntax.node = checking.node(c.h.w, checking.declared(c.h.w, decl))
+        if node.thread <> 0 then
+            if c.h.mach then
+                preserve_x0: bool = not modules.same(reg, "x0")
+                if preserve_x0 then
+                    try ins(c, "str x0, [sp, #-16]!")
+                end if
+                try binary(c, "adrp", "x0", try cat(c, name, "@TLVPPAGE"))
+                try ternary(c, "ldr", "x0", "[x0", try cat(c, name, "@TLVPPAGEOFF]"))
+                try ins(c, "ldr x16, [x0]")
+                try ins(c, "blr x16")
+                if preserve_x0 then
+                    try binary(c, "mov", reg, "x0")
+                    try ins(c, "ldr x0, [sp], #16")
+                end if
+            else
+                mut scratch: []u8 = "x16"
+                if modules.same(reg, scratch) then
+                    scratch = "x17"
+                end if
+                low: []u8 = try thread_base(c, reg, scratch, name)
+                try ternary(c, "add", reg, reg, low)
+            end if
+            return
+        end if
+    end if
+    try address(c, reg, name, false)
+end datum_address

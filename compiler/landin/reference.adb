@@ -468,10 +468,12 @@ procedure Reference is
    end Show_Issues;
 
    Request : constant Natural := Size;
-   Routines : constant Boolean := Request in 64_839 .. 64_853;
+   Arm_Routines : constant Boolean := Request in 64_823 .. 64_838;
+   Routines : constant Boolean := Request in 64_823 .. 64_853;
    Static_Data : constant Boolean := Request in 64_861 .. 64_867;
    Header : constant Natural :=
-     (if Routines then 65_385 - (64_853 - Request) / 5
+     (if Arm_Routines then 65_382 - (64_838 - Request) / 4
+      elsif Routines then 65_385 - (64_853 - Request) / 5
       elsif Static_Data then Request + 518 else Request);
    Count  : constant Natural :=
      (if Header >= 65_531 or Header in 65_180 .. 65_529 then Size else Header);
@@ -1766,6 +1768,13 @@ procedure Reference is
                Facts : constant Landin.Targets.Target_Facts := P.Target (Work);
                Level : constant L.Feature_Level :=
                  (if not Routines then L.Default_Level (Facts)
+                  elsif Arm_Routines then
+                    (case (64_838 - Request) mod 4 is
+                       when 0 => L.Level_Named (Facts, "armv8-a"),
+                       when 1 => L.Level_Named (Facts, "armv8.1-a"),
+                       when 2 => L.Level_Named (Facts, "armv8-a+crypto"),
+                       when others =>
+                          L.Level_Named (Facts, "armv8-a+crypto+sha3"))
                   else (case (64_853 - Request) mod 5 is
                           when 0 => L.Level_Named (Facts, "x86-64-v1"),
                           when 1 => L.Level_Named (Facts, "x86-64-v2"),

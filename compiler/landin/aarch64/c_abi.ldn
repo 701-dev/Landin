@@ -1,0 +1,220 @@
+import compiler/landin/abi
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  A zero id requests the entry signature. A non-C call has no plan.
+c_plan: (c: context, id: usize) -> (p: abi.plan) ! syntax.no_room =
+    built := abi.make(c.h.w, c.h.t, c.plan.r, id, c.args, 2147483647) else begin
+        fail syntax.no_room
+    end
+    p = built
+end c_plan
+
+--  Registers are one-based in the plan. x13 addresses the object.
+--  An aggregate may end partway through its final register, so transfer
+--  each byte separately without reading or writing beyond the object.
+c_chunk: (c: context, loc: abi.location, index: usize, store: bool) -> none ! syntax.no_room =
+    reg: []u8 = try num(c, abi.register_at(loc, index) - 1)
+    if not loc.aggregate then
+        mut bank: []u8 = "x"
+        if loc.float_bytes == 4 then
+            bank = "s"
+        elsif loc.float_bytes == 8 then
+            bank = "d"
+        end if
+        try memory(c, store, usize(loc.bytes), try cat(c, bank, reg), "x13")
+        return
+    end if
+    mut stride: usize = 8
+    if loc.float_bytes <> 0 then
+        stride = usize(loc.float_bytes)
+    end if
+    offset: usize = (index - 1) * stride
+    if not store then
+        try ins(c, "mov x14, #0")
+    elsif loc.float_bytes <> 0 then
+        try binary(c, "fmov", "x14", try cat(c, "d", reg))
+    else
+        try binary(c, "mov", "x14", try cat(c, "x", reg))
+    end if
+    mut i: usize = 0
+    while i < stride and offset + i < usize(loc.bytes) do
+        place: []u8 = try join(c, "[x13, #", try num(c, offset + i), "]")
+        shift: []u8 = try imm(c, 8 * i)
+        if store then
+            try ternary(c, "lsr", "x17", "x14", shift)
+            try binary(c, "strb", "w17", place)
+        else
+            try binary(c, "ldrb", "w17", place)
+            try ternary(c, "orr", "x14", "x14", try cat(c, "x17, lsl ", shift))
+        end if
+        inc i
+    end while
+    if not store then
+        if loc.float_bytes <> 0 then
+            try binary(c, "fmov", try cat(c, "d", reg), "x14")
+        else
+            try binary(c, "mov", try cat(c, "x", reg), "x14")
+        end if
+    end if
+end c_chunk
+
+c_transfer: (c: context, loc: abi.location, store: bool) -> none ! syntax.no_room =
+    mut i: usize = 1
+    while i <= loc.chunks do
+        try c_chunk(c, loc, i, store)
+        inc i
+    end while
+end c_transfer
+
+c_entry: (c: context) -> none ! syntax.no_room =
+    p: abi.plan = try c_plan(c, 0)
+    fail syntax.no_room when not p.present
+    r: lowering.item = c.plan.r
+    mut hidden: usize = 0
+    if c.args[0].aggregate then
+        hidden = 1
+        if c.args[0].indirect then
+            try ins(c, "mov x9, x8")
+        else
+            try frame_address(c, c.plan.slots[r.result - 1].offset, "x9")
+        end if
+        try store_slot(c, lowering.parameter(c.h.t, r, 1), "x9")
+    end if
+    mut i: usize = 1
+    while i <= p.count do
+        loc: abi.location = c.args[i]
+        id: usize = lowering.parameter(c.h.t, r, i + hidden)
+        offset: usize = c.plan.slots[id - 1].offset
+        fail syntax.no_room when loc.split
+        if loc.on_stack or loc.indirect then
+            if loc.on_stack then
+                try ins(c, "mov x10, x29")
+                try add_offset(c, "x10", 16 + usize(loc.stack_at))
+                if loc.indirect then
+                    try ins(c, "ldr x10, [x10]")
+                end if
+            else
+                try binary(c, "mov", "x10", try arg_reg(c, loc.reg1))
+            end if
+            try frame_address(c, offset, "x9")
+            try copy_block(c, usize(loc.bytes))
+        else
+            try frame_address(c, offset, "x13")
+            try c_transfer(c, loc, true)
+        end if
+        inc i
+    end while
+end c_entry
+
+--  Copies for indirect arguments follow the stack arguments. Their
+--  addresses remain valid through the call and use their own alignment.
+c_area: (c: context, p: abi.plan) -> (bytes: u64) ! abi.stack_limit =
+    bytes = p.stack_bytes
+    mut i: usize = 1
+    while i <= p.count do
+        loc: abi.location = c.args[i]
+        if loc.indirect then
+            bytes = try abi.align(bytes, loc.alignment, 2147483647)
+            c.args[i].copy_at = bytes
+            bytes = try abi.plus(bytes, loc.bytes, 2147483647)
+        end if
+        inc i
+    end while
+    bytes = try abi.align(bytes, 16, 2147483647)
+end c_area
+
+c_argument: (c: context, loc: abi.location, value: usize) -> none ! syntax.no_room =
+    at: usize = usize(loc.stack_at)
+    if loc.indirect then
+        try load(c, value, "x10")
+        try stack_address(c, "x9", usize(loc.copy_at))
+        try copy_block(c, usize(loc.bytes))
+        try stack_address(c, "x13", usize(loc.copy_at))
+        if not loc.on_stack then
+            try binary(c, "mov", try arg_reg(c, loc.reg1), "x13")
+        elsif at <= 32760 and at % 8 == 0 then
+            try binary(c, "str", "x13", try join(c, "[sp, #", try num(c, at), "]"))
+        else
+            try stack_address(c, "x9", at)
+            try ins(c, "str x13, [x9]")
+        end if
+    elsif loc.split then
+        --  Windows variadic calls can split an argument across x7 and SP.
+        try load(c, value, "x13")
+        try c_chunk(c, loc, 1, false)
+        try ins(c, "add x10, x13, #8")
+        try stack_address(c, "x9", at)
+        try copy_block(c, usize(loc.bytes) - 8)
+    else
+        mut base: []u8 = "x13"
+        if loc.on_stack then
+            base = "x10"
+        end if
+        if loc.aggregate then
+            try load(c, value, base)
+        else
+            try frame_address(c, c.plan.values[value - 1].offset, base)
+        end if
+        if loc.on_stack then
+            try stack_address(c, "x9", at)
+            try copy_block(c, usize(loc.bytes))
+        else
+            try c_transfer(c, loc, false)
+            if not loc.aggregate then
+                arg: lowering.instruction = inst(c, value)
+                try extend(c, try arg_reg(c, loc.reg1), arg.kind)
+            end if
+        end if
+    end if
+end c_argument
+
+c_call: (c: context, id: usize, p: abi.plan, offset: usize) -> none ! syntax.no_room =
+    answer: abi.location = c.args[0]
+    mut skip: usize = offset
+    if answer.aggregate then
+        inc skip
+    end if
+    bytes := c_area(c, p) else begin
+        fail syntax.no_room
+    end
+    try reserve(c, usize(bytes))
+    mut i: usize = 1
+    while i <= p.count do
+        try c_argument(c, c.args[i], operand(c, id, i + skip))
+        inc i
+    end while
+    if answer.indirect then
+        try load(c, operand(c, id, offset + 1), "x8")
+    end if
+    try branch_call(c, id)
+    if not answer.indirect and answer.bytes > 0 then
+        if answer.aggregate then
+            try load(c, operand(c, id, offset + 1), "x13")
+        else
+            try frame_address(c, c.plan.values[id - 1].offset, "x13")
+        end if
+        try c_transfer(c, answer, true)
+    end if
+    try restore_stack(c, usize(bytes))
+end c_call
+
+c_result: (c: context, id: usize) -> none ! syntax.no_room =
+    --  Calls borrow the same argument workspace as the entry.
+    _ = try c_plan(c, 0)
+    loc: abi.location = c.args[0]
+    r: lowering.item = c.plan.r
+    return when loc.bytes == 0
+    if loc.indirect then
+        try load_slot(c, lowering.parameter(c.h.t, r, 1), "x9")
+        try frame_address(c, c.plan.slots[r.result - 1].offset, "x10")
+        try copy_block(c, usize(loc.bytes))
+        return
+    elsif loc.aggregate then
+        try frame_address(c, c.plan.slots[r.result - 1].offset, "x13")
+    else
+        try frame_address(c, c.plan.values[operand(c, id, 1) - 1].offset, "x13")
+    end if
+    try c_transfer(c, loc, false)
+    try extend(c, "x0", r.kind)
+end c_result

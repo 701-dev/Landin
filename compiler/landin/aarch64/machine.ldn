@@ -1,0 +1,151 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Layout mirrors the switcher's restore sequence. Reserve the limit
+--  margin after rounding the top down, even for unchecked code.
+prepare_stack: (c: context, id: usize) -> none ! syntax.no_room =
+    mut record: usize = 160
+    mut bytes: usize = 176
+    if c.h.coff then
+        record = 176
+        bytes = 208
+    end if
+    try load(c, operand(c, id, 1), "x10")
+    try load(c, operand(c, id, 2), "x11")
+    try ins(c, "add x11, x10, x11")
+    try ins(c, "and x11, x11, #0xfffffffffffffff0")
+    try ins(c, "sub x11, x11, x10")
+    try binary(c, "cmp", "x11", try imm(c, bytes + 640))
+    try trap(c, id, "b.lt", "stack")
+    try ins(c, "add x10, x10, x11")
+    try ternary(c, "sub", "x10", "x10", try imm(c, bytes))
+    try load(c, operand(c, id, 3), "x12")
+    try load(c, operand(c, id, 4), "x13")
+    try address(c, "x14", try runtime_name(c.h, "stack_start"), false)
+    try ins(c, "add x14, x14, #4")
+    try ternary(c, "stp", "xzr", "x14", try join(c, "[x10, #", try num(c, record), "]"))
+    try ins(c, "stp x12, x13, [x10]")
+    mut i: usize = 16
+    while i < record do
+        try ternary(c, "stp", "xzr", "xzr", try join(c, "[x10, #", try num(c, i), "]"))
+        i = i + 16
+    end while
+    try ternary(c, "add", "x14", "x10", try imm(c, bytes))
+    try ins(c, "sub x14, x14, x11")
+    try ins(c, "add x14, x14, #640")
+    try ins(c, "str x14, [x10, #144]")
+    if c.h.coff then
+        try ins(c, "sub x13, x14, #640")
+        try ins(c, "add x12, x10, #208")
+        try ins(c, "stp x12, x13, [x10, #152]")
+        try ins(c, "str x13, [x10, #168]")
+        try ins(c, "stp xzr, xzr, [x10, #192]")
+    end if
+    try save(c, id, "x10")
+end prepare_stack
+
+atomic_update: (c: context, id: usize, op: usize, order: usize, n: usize, again: []u8) -> none ! syntax.no_room =
+    mut a: []u8 = "w9"
+    mut b: []u8 = "w11"
+    mut d: []u8 = "w12"
+    if n == 8 then
+        a = "x9"
+        b = "x11"
+        d = "x12"
+    end if
+    try load(c, operand(c, id, 2), "x11")
+    if op == 5 then
+        try load(c, operand(c, id, 3), "x12")
+    end if
+    suffix: []u8 = mem_suffix(n)
+    if c.level == 2 then
+        halves: [6][]u8 = ["", "", "a", "l", "al", "al"]
+        ending: []u8 = try cat(c, halves[order], suffix)
+        if op == 5 then
+            try binary(c, "mov", a, b)
+            try ternary(c, try cat(c, "cas", ending), a, d, "[x10]")
+        elsif op == 4 then
+            try ternary(c, try cat(c, "ldadd", ending), b, a, "[x10]")
+        else
+            try ternary(c, try cat(c, "swp", ending), b, a, "[x10]")
+        end if
+        return
+    end if
+    mut read_op: []u8 = "ldxr"
+    mut write_op: []u8 = "stxr"
+    if order == 2 or order >= 4 then
+        read_op = "ldaxr"
+    end if
+    if order >= 3 then
+        write_op = "stlxr"
+    end if
+    try raw(c, try cat(c, again, ":"))
+    try binary(c, try cat(c, read_op, suffix), a, "[x10]")
+    if op == 5 then
+        try binary(c, "cmp", a, b)
+        try unary(c, "b.ne", try cat(c, again, "_mismatch"))
+    elsif op == 4 then
+        try ternary(c, "add", d, a, b)
+    else
+        try binary(c, "mov", d, b)
+    end if
+    try ternary(c, try cat(c, write_op, suffix), "w13", d, "[x10]")
+    try binary(c, "cbnz", "w13", again)
+    if op == 5 then
+        try unary(c, "b", try cat(c, again, "_done"))
+        try raw(c, try cat(c, again, "_mismatch:"))
+        try ins(c, "clrex")
+        try raw(c, try cat(c, again, "_done:"))
+    end if
+end atomic_update
+
+machine: (c: context, id: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    op: usize = usize(v.payload)
+    order: usize = v.extra / 256 % 256
+    again: []u8 = try fresh(c)
+    if op == 12 then
+        try prepare_stack(c, id)
+    elsif op == 13 then
+        try load(c, operand(c, id, 1), "x9")
+        try load(c, operand(c, id, 2), "x10")
+        try unary(c, "bl", try runtime_name(c.h, "stack_switch"))
+    elsif op == 9 then
+        if order == 2 then
+            try ins(c, "dmb ishld")
+        else
+            try ins(c, "dmb ish")
+        end if
+    elsif op == 10 then
+        try ins(c, "dmb sy")
+    elsif op == 11 then
+        try ins(c, "dsb sy")
+    elsif op <> 8 then
+        n: usize = asm_size(v.extra % 256)
+        mut reg: []u8 = "w9"
+        if n == 8 then
+            reg = "x9"
+        end if
+        try load(c, operand(c, id, 1), "x10")
+        if n > 1 then
+            try binary(c, "tst", "x10", try imm(c, n - 1))
+            try trap(c, id, "b.ne", "conversion")
+        end if
+        if op == 2 or op == 7 then
+            try load(c, operand(c, id, 2), "x9")
+            if op == 7 or order == 1 then
+                try memory(c, true, n, "x9", "x10")
+            else
+                try binary(c, try cat(c, "stlr", mem_suffix(n)), reg, "[x10]")
+            end if
+            return
+        elsif op == 6 or (op == 1 and order == 1) then
+            try memory(c, false, n, "x9", "x10")
+        elsif op == 1 then
+            try binary(c, try cat(c, "ldar", mem_suffix(n)), reg, "[x10]")
+        else
+            try atomic_update(c, id, op, order, n, again)
+        end if
+        try save(c, id, "x9")
+    end if
+end machine
