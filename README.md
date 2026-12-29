@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.335 — RV32 and Cortex-M firmware startup and placement.**
+**Next roadmap item: R37.336 — RV32 and Cortex-M debugging and execution (planned).**
 
 ## Questions, bugs and ideas
 

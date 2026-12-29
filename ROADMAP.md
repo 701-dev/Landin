@@ -6172,7 +6172,7 @@ VFP and all permitted atomic load and store orderings.
 
 ### R37.335 — RV32 and Cortex-M firmware startup and placement
 
-Status: active
+Status: complete
 Depends on: R37.334
 
 Port shared firmware emission and both targets' startup, vectors,
@@ -6182,6 +6182,14 @@ device descriptions, boot stages and SRAM placement.
 Exit evidence: compare linked images, maps, symbols, stack and size
 limits with Ada for each affected description in boot and SRAM modes.
 Exercise region overflow, custom scripts and image refusals.
+
+Done: The [firmware writer](roadmap/inputs/backends.md#firmware-startup-and-placement)
+matched Ada across 18 descriptions in boot and SRAM modes. With
+controls, four readers agreed on 51 linked pairs and 16 refusals.
+Thumb now saves and restores the interrupted stack limit. A custom
+script exposed a skipped Hazard3 ROM check in Ada. Both RP2350
+cores now check the image type and window. The translator handles
+assignments inside strings and repeated records with slice fields.
 
 ### R37.336 — RV32 and Cortex-M debugging and execution
 

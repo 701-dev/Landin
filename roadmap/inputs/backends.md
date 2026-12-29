@@ -16,7 +16,9 @@ give routines and data their linker names and emit the static part of
 the assembly. The [x86-64](#hosted-x86-64-routine-emission),
 [arm64](#hosted-arm64-routine-emission) and
 [RV64](#linux-rv64-programs) writers emit complete units for
-comparison. The production optimizer and emitters remain in Ada.
+comparison. The [firmware writer](#firmware-startup-and-placement)
+emits startup code and linker scripts for Cortex-M and RV32.
+The production optimizer and emitters remain in Ada.
 
 ## Comparison boundaries
 
@@ -2049,3 +2051,76 @@ counts programs whose object bytes changed between size and speed.
 | M7 with FPv5-D16 | 237 | 262 | 159 | 299,284 | 29 |
 | M33 | 228 | 388 | 159 | 299,104 | 29 |
 | Total | 1,149 | 1,895 | 795 | 1,509,532 | 129 |
+
+## Firmware startup and placement
+
+On Linux x86-64, in the development shell after a debug build,
+give the [comparison](../../compiler/landin/firmware_cases.py)
+a fresh directory on a filesystem that permits execution.
+
+```sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+python3 compiler/landin/firmware_cases.py "$refine" "$(mktemp -d)/firmware"
+```
+
+The [Landin writer](../../compiler/landin/firmware) takes the
+regions and section assignments of a boot description, a handler
+per bound slot, the item placements and the names of the entry and
+runtime symbols. It chooses the executable region for an SRAM load
+and derives the vector address, stack bounds and space available to
+code, static data and the whole SRAM image. The same selection
+drives the linker script and reset's copy and clear loops. Loading
+into SRAM drops the RP2040 flash stage but preserves the reset
+stages for power supplies and watchdogs.
+
+On Cortex-M the writer selects the reserved, unhandled and bound
+slots and emits reset with the selected cache and floating point
+setup. On RV32 it writes the entry jump, trap frames, exception
+recording, Hazard3 external dispatch and CLIC table. An out-of-range
+jump to a naked handler needs a landing in the destination region
+to restore the temporary register. With prepared stacks both cores
+save and clear the interrupted limit and restore it on return.
+
+The harness reads the literal directives in the shipped descriptions.
+It gives the [probe](../../compiler/landin/firmware_probe/main.ldn)
+the corresponding typed facts and the bindings of the small program
+it writes. Both Linux executables and both Python translations must
+agree before linking. Translating this closure exposed two missing
+cases in the bootstrap. An assignment inside a linker-script string
+is part of the argument to the writer. An array initialized with
+repeated immutable records can replace one element independently
+of the others.
+
+The first build uses Ada throughout. In the second, a private adapter
+compares and substitutes the Landin startup assembly, boot stage
+directives, item sections and generated script before invoking the
+same assembler and linker. For non-debug Cortex-M builds the separate
+Thumb selector also compiles the interrupt routine from source.
+The two builds share the Ada driver, description validation, remaining
+routine and datum bodies, the description's naked stage body, object
+sealing, ESP packaging and reports. The driver has no Landin dependency.
+
+Compare the assembly, objects, scripts, ELF files, maps, symbol tables,
+stack reports, firmware figures and ESP application images. Check the
+Landin limits against the report and the linked stack symbols.
+For a custom script retain the linker's output even if the driver
+refuses to publish it. Landin checks the RP2040 checksum and the
+RP2350 IMAGE_DEF words and location from the linked sections.
+The last 20 bytes in the first 4 KiB fit exactly. Putting the
+block at offset 4096 exposed a missing Hazard3 check in Ada.
+The entry jump and the image block now receive separate checks.
+
+At `8b93e6e9e` all four readers agreed on the 18 descriptions
+in both layouts. The two references, seven device descriptions
+and nine emulator descriptions produced 34 matching linked pairs.
+The micro:bit and SiFive E descriptions with read-only data in
+RAM both lack writable executable memory and refused an SRAM
+load. The 34 images also matched the compiler at `c54aa5c27809`.
+
+Including controls, 51 pairs matched and 16 requests were refused.
+The controls vary the instruction level, debug lines, prepared
+stacks, archives, named sections and custom scripts. They exhaust
+flash and SRAM, overlap the stack, overflow SCRATCH_X by eight
+bytes, shorten the reserved stack, corrupt boot2 and move or
+change the architecture of either core's image block. The independent
+ROM checks covered 13 linked sections, including the refused images.

@@ -181,8 +181,10 @@ its contracts: [Cortex-M](target-cortex-m.md), [RV32](target-rv32.md),
   registers, calls an `extern(interrupt)` routine and unwinds to mepc
   (D680, D686). An exception's mcause, mepc, mtval and sp are recorded in
   `_landin_firmware_trap_*` cells any probe reads as memory (D656).
-  `rp2350-image-block` carries RISC-V's IMAGE_DEF (D682),
-  and `esp-app-image` is built: a description names its chip with
+  For `rp2350-image-block`, refine checks that the linked IMAGE_DEF
+  carries the RISC-V image type and fits in the first 4 KiB of flash,
+  including when a developer supplies the linker script (D638, D682).
+  For `esp-app-image`, a description names its chip with
   `compiler.esp_image`, may stop its watchdogs in a stage before reset,
   and refine writes `OUT.bin` beside the executable and reads it back
   (D683-D685), which the ESP32-C3's ROM boots on Espressif's QEMU.
