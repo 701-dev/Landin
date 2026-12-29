@@ -110,6 +110,42 @@ epilogue: (c: context) -> none ! syntax.no_room =
     try emit(c, "bx lr")
 end epilogue
 
+--  Match the spelling that Drop_Moves sees, including inline assembly.
+--  Only the source must look like rN or rNN. A register alias and its
+--  number are different operands here, even if they share a clobber bit.
+move_comma: (line: []u8) -> (comma: usize) =
+    comma = 0
+    n: usize = lenof line
+    return when n <= 6 or not starts(line, "\tmov ") or find(line, 35) <> n
+    mut i: usize = 5
+    while i + 1 < n do
+        if line[i] == 44 and line[i + 1] == 32 then
+            if (n == i + 4 or n == i + 5) and line[i + 2] == 114 then
+                comma = i
+            end if
+            return
+        end if
+        inc i
+    end while
+end move_comma
+
+redundant_move: (line: []u8, previous: []u8) -> (drop: bool) =
+    drop = false
+    comma: usize = move_comma(line)
+    return when comma == 0
+    first: usize = comma + 2
+    last: usize = lenof line
+    dest: []u8 = line[5..<comma]
+    source: []u8 = line[first..<last]
+    drop = modules.same(dest, source) or modules.same(line, previous)
+    return when drop
+    prior: usize = move_comma(previous)
+    return when prior == 0
+    start: usize = prior + 2
+    limit: usize = lenof previous
+    drop = modules.same(previous[5..<prior], source) and modules.same(previous[start..<limit], dest)
+end redundant_move
+
 --  Remove only direct spill stores whose home no load read. Keep all
 --  address calculations and the effects they had on allocation.
 compact: (c: context, start: usize) -> none =
@@ -135,25 +171,11 @@ compact: (c: context, start: usize) -> none =
             skip = c.read[key - 1] == 0
         elsif c.state[recording] <> 0 and starts(line, "@~>") then
             skip = false
-        elsif not skip then
-            mut drop: bool = false
-            if starts(line, "\tmov r") and starts(previous, "\tmov r") then
-                --  Register names above r9 have two digits.
-                a: usize = find(previous, 44)
-                b: usize = find(line, 44)
-                if a < lenof previous and b < lenof line then
-                    old_source: usize = a + 1
-                    new_source: usize = b + 1
-                    last_old: usize = lenof previous
-                    last_new: usize = lenof line
-                    dest: u64 = reg_bit(line[5..<b])
-                    source: u64 = reg_bit(line[new_source..<last_new])
-                    drop = dest <> 0 and source <> 0 and (modules.same(previous, line) or (dest == reg_bit(previous[old_source..<last_old]) and source == reg_bit(previous[5..<a])))
-                end if
-            end if
-            if not drop then
-                first: usize = o.used[0]
-                branch_copy(o, pos, stop + 1)
+        elsif not skip and not redundant_move(line, previous) then
+            debug_line: bool = starts(line, "\t.loc ") or starts(line, "\t.cfi_")
+            first: usize = o.used[0]
+            branch_copy(o, pos, stop + 1)
+            if not debug_line then
                 tail: usize = o.used[0] - 1
                 previous = o.bytes[first..<tail]
             end if
@@ -246,7 +268,7 @@ body: (c: context, probe: bool, record: bool) -> none ! syntax.no_room =
         c.state[pool_active] = 0
     end if
     try binary(c, ".size", name, try cat(c, ". - ", name))
-    if not probe then
+    if not probe and c.p.machine <> 2 then
         try shorten(c, start)
         compact(c, start)
         try align_heads(c, start)

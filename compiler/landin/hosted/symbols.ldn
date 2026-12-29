@@ -90,6 +90,8 @@ prefix_for: (c: context, dotted: bool, declared_names: bool) -> (prefix: usize) 
 end prefix_for
 
 --  Retained local symbols remain visible to the firmware linker.
+--  prefix_for rewinds names.scratch. Cache this ID before emitting a
+--  routine whose operands or literal labels still refer to that buffer.
 public data_prefix: (c: context) -> (prefix: usize) ! syntax.no_room =
     prefix = try prefix_for(c, false, true)
 end data_prefix

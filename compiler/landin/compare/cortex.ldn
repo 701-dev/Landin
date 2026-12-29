@@ -181,7 +181,15 @@ end cortex_plan
 
 show_cortex: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize, units: []modules.unit, header: usize) -> none ! syntax.no_room | bad_input =
     defer lowering.inst_end(w, t)
-    mut serial: [2]usize = zeroed
+    if header < 64166 then
+        try select_cortex(w, t, nodes, objective, units, header)
+    else
+        try cortex_routines(w, t, nodes, objective, header, [])
+    end if
+end show_cortex
+
+--  Keep the output buffers and symbol allocation off the planner path.
+select_cortex: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize, units: []modules.unit, header: usize) -> none ! syntax.no_room | bad_input =
     mut bytes: [4194304]u8 = zeroed
     mut scratch: [4194304]u8 = zeroed
     mut counts: [2]usize = zeroed
@@ -195,18 +203,21 @@ show_cortex: (w: checking.table, t: lowering.table, nodes: []mut optimization.no
         fail syntax.no_room when reason == syntax.no_room
         fail bad_input
     end
-    mut work: [512]hosted.datum = zeroed
     h.o.used[0] = 0
-    selecting: bool = header < 64166
-    if selecting then
-        levels: [5][]u8 = ["", "armv7-m", "armv7e-m", "armv7e-m", "armv8-m.main"]
-        mut fpu: []u8 = ""
-        if w.target.vfp then
-            fpu = "fpv5-d16"
-        end if
-        hosted.rank_atoms(h)
-        try thumb.preamble(h, levels[(64165 - header) / 3], fpu)
+    levels: [5][]u8 = ["", "armv7-m", "armv7e-m", "armv7e-m", "armv8-m.main"]
+    mut fpu: []u8 = ""
+    if w.target.vfp then
+        fpu = "fpv5-d16"
     end if
+    hosted.rank_atoms(h)
+    try thumb.preamble(h, levels[(64165 - header) / 3], fpu)
+    output: [1]hosted.context = [h]
+    try cortex_routines(w, t, nodes, objective, header, output)
+end select_cortex
+
+cortex_routines: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize, header: usize, output: []hosted.context) -> none ! syntax.no_room | bad_input =
+    selecting: bool = lenof output <> 0
+    mut serial: [2]usize = zeroed
     mut spans: [16384]optimization.interval = zeroed
     mut mentions: [131072]optimization.mention = zeroed
     mut loops: [32768]placement.loop_entry = zeroed
@@ -265,7 +276,7 @@ show_cortex: (w: checking.table, t: lowering.table, nodes: []mut optimization.no
                     _ = putchar(10)
                     area: usize = try cortex_calls(c, parts)
                     if selecting then
-                        try thumb.routine(h, c, i, serial, parts, entry.staging, area)
+                        try thumb.routine(output[0], c, i, serial, parts, entry.staging, area)
                     else
                         try cortex_plan(c, i, entry.staging, area)
                     end if
@@ -275,13 +286,15 @@ show_cortex: (w: checking.table, t: lowering.table, nodes: []mut optimization.no
         inc phase
     end while
     if selecting and ok then
+        h: hosted.context = output[0]
+        mut work: [512]hosted.datum = zeroed
         try thumb.helpers(h, serial[1])
         try thumb.data(h, work)
         _ = putchar(10)
         mut index: usize = 0
         while index < h.o.used[0] do
-            _ = putchar(i32(bytes[index]))
+            _ = putchar(i32(h.o.bytes[index]))
             inc index
         end while
     end if
-end show_cortex
+end cortex_routines

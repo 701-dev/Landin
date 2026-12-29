@@ -2,6 +2,7 @@
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+from pathlib import Path
 
 import allocation_cases
 import cortex_cases
@@ -44,6 +45,10 @@ ASM = """public f: (seed: u32) -> (v: u32) =
     v = assembler.block("mov {r}, {s}", in s: u32 at r1 = seed, out r: u32 at r2)
 end f
 """
+SELF_MOVE = ASM.replace("mov {r}, {s}", "mov {r}, {r}")
+MOVE_PAIRS = ASM.replace("mov {r}, {s}",
+                         r"mov {r}, {s}\nmov {r}, {s}\nmov {r}, {r}\nmov {s}, {r}")
+NAKED_MOVES = cortex_cases.NAKED.replace("bx lr", r"\tmov r1, r1\n\tmov ip, r1\n\tmov ip, r1\nbx lr")
 VFP = """public f: (seed: f64) -> (v: f64) =
     v = assembler.block("vneg.f64 {r}, {s}", in s: f64 at d1 = seed, out r: f64 at d2)
 end f
@@ -102,6 +107,14 @@ def cases():
                   conversions=rv_cases.CONVERT, integer=INTEGER, widen=cortex_cases.WIDEN,
                   floating=SOFT, assembly=ASM, naked=cortex_cases.NAKED, irq=cortex_cases.IRQ)
     common["float-pressure"] = allocation_cases.pressure("f64", "+")
+    common["self-move"] = SELF_MOVE
+    common["move-pairs"] = MOVE_PAIRS
+    common["naked-moves"] = NAKED_MOVES
+    common["orders"] = Path("compiler/tests/fixtures/runtime/atomic-accesses-at-every-ordering/main.ldn").read_text()
+    # A firmware budget overrun still permits routine, helper and data emission.
+    # An unaddressable frame prevents emission of the entire unit.
+    common["over-budget"] = cortex_cases.large(4073) + SOFT + STORAGE
+    common["address-limit"] = cortex_cases.large(2**32 - 63) + SOFT + STORAGE
     common.update(record=cortex_cases.AGGREGATE, array=rv_cases.INDEX, boundary=rv_cases.boundary(),
                   pressure=allocation_cases.pressure("u64", "+%"), frame=cortex_cases.large(4072),
                   narrow=NARROW, compare=COMPARE, product=PRODUCT, small=SMALL, collision=COLLISION,
@@ -167,6 +180,22 @@ def coverage(key, cpu, name, assembly, evidence):
             raise ValueError(f"{key}: missing long transfer across inline assembly")
     if name == "pools" and not cpu and assembly.count(b"\t.balign 4\n") < 2:
         raise ValueError(f"{key}: missing intermediate literal pool")
+    if name == "self-move" and b"\tmov r2, r2\n" in assembly:
+        raise ValueError(f"{key}: retained a self-move")
+    if name == "move-pairs" and (assembly.count(b"\tmov r2, r1\n") != 1
+                                 or b"\tmov r2, r2\n" in assembly or b"\tmov r1, r2\n" in assembly):
+        raise ValueError(f"{key}: expected one surviving move")
+    if name == "naked-moves" and b"\tmov r1, r1\n\tmov ip, r1\n\tmov ip, r1\n" not in assembly:
+        raise ValueError(f"{key}: changed verbatim naked assembly")
+    if name == "over-budget" and (b"callback" not in elf or (not cpu and b"\nlandin.fmul:\n" not in assembly)):
+        raise ValueError(f"{key}: missing data or helper after over-budget frame")
+    if name == "orders":
+        if core == "M33":
+            for op in (b"lda", b"stl", b"ldab", b"stlb", b"ldah", b"stlh"):
+                if assembly.count(b"\t" + op + b" ") != 2:
+                    raise ValueError(f"{key}: wrong ordered access count for {op}")
+        if assembly.count(b"\tdmb sy\n") != (0 if core == "M33" else 15):
+            raise ValueError(f"{key}: wrong barrier count")
     if name == "ordered":
         expected = (b"\tlda ", b"\tstl ") if core == "M33" else (b"\tdmb sy",)
         if not all(op in assembly for op in expected):
@@ -210,13 +239,21 @@ def compare(observer, programs, output, host, frame, run):
         tag = 64195 - cpu * 3 - objective
         request = frame(host(source))
         trace = run([observer], output / f"{key}.trace", tag.to_bytes(2, "big") + request)
-        header, _, assembly = trace.partition(b"\n\n")
-        if not assembly or not header.startswith(b" 0\n 27\n"):
-            raise ValueError(f"{key}: no verified assembly")
+        header, separator, assembly = trace.partition(b"\n\n")
+        refused = name == "address-limit"
+        if not header.startswith(b" 0\n 27\n"):
+            raise ValueError(f"{key}: no verified IR")
+        if refused:
+            if separator or b" 80 1 0" not in header.splitlines():
+                raise ValueError(f"{key}: expected an address refusal without assembly")
+        elif not assembly:
+            raise ValueError(f"{key}: missing assembly")
+        if name == "over-budget" and b" 80 1 1 0" not in header.splitlines():
+            raise ValueError(f"{key}: expected an addressable over-budget frame")
         # Strip the planner's intermediate frames and observed register writes.
         rows = [line for line in header.splitlines()
                 if not line.startswith((b" 84 ", b" 86 ", b" 87 ", b" 90 ", b" 91 "))]
-        expected = b"\n".join(rows) + b"\n\n" + assembly
+        expected = trace if refused else b"\n".join(rows) + b"\n\n" + assembly
         (output / f"{key}.ada").write_bytes(expected)
         data = (tag - 30).to_bytes(2, "big") + request
         (output / f"{key}.in").write_bytes(data)
@@ -228,6 +265,8 @@ def compare(observer, programs, output, host, frame, run):
                 crowded = (tag - 45).to_bytes(2, "big") + request
                 if run(command, output / f"{key}.crowded.{label}", crowded) != expected:
                     raise ValueError(f"{key}: hash order changed {label}")
+        if refused:
+            return cpu, Counter(refused=1), expected
         actual = (output / f"{key}.x86_64").read_bytes().partition(b"\n\n")[2]
         ada = object_evidence(output, key, "ada", assembly, run)
         landin = object_evidence(output, key, "landin", actual, run)
