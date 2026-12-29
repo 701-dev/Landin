@@ -6087,7 +6087,7 @@ on RV64. R37.331 replaces the selector observations supplied by Ada.
 
 ### R37.331 — RISC-V selection and compaction
 
-Status: planned
+Status: active
 Depends on: R37.330
 
 Port instruction selection, routine and static data emission and
