@@ -295,6 +295,9 @@ storage: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.in
         end if
     end if
 end storage
+
+--  A u32 carrier alone cannot distinguish an atom set from an
+--  ordinary integer. Its load can trap even when the value is dead.
 public load_checks_atom: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction) -> (yes: bool) =
     yes = false
     return when v.kind <> 8

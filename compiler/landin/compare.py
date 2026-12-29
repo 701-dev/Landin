@@ -2,6 +2,7 @@
 import argparse
 from contextlib import contextmanager
 import hashlib
+import py_compile
 from pathlib import Path
 import re
 import resource
@@ -1399,7 +1400,15 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
                 specialization_only, inlining_only, slots_only, bits_only, local_only)):
             observed = local_reference.build(output / "proof-observation", reference, proofs=True)
-            with probe_stack(semantic, output, 224) as probes:
+            # Each request still gets a fresh process. Compile each
+            # deterministic translation once for this many invocations.
+            readers = dict(semantic)
+            for arch in ("x86_64", "arm64"):
+                script = output / f"{arch}.py"
+                proof_cases.controls(script, host, frame)
+                cached = py_compile.compile(str(script), doraise=True)
+                readers[arch + "-python"] = PYTHON + [cached]
+            with probe_stack(readers, output, 224) as probes:
                 proof_cases.compare(observed, probes, output, host, frame, run)
         if proof_only:
             return

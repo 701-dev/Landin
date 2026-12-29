@@ -2,6 +2,7 @@
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import io
 
 import local_cases
 import proof_behavior
@@ -26,6 +27,26 @@ PADDING_LOOPS = 64
 
 def probes():
     yield from proof_behavior.probes()
+    # Both products reach the second sweep. A folded datum still
+    # differs from an equal literal when the lane read is replaced.
+    yield "revisit-datum", """limit: u32 = 8
+public f: (a: [4]u32, n: u32) -> (r: u32) =
+    b: [4]u32 = a +% a
+    x: usize = 1
+    r = b[x + 1] +% ((n * limit) +% (n * 8))
+end f
+"""
+    yield "signed-quotient", """public f: (a: i32) -> (r: i8) =
+    r = 0
+    if a >= -257 then
+        if a < 256 then r = i8(a / 2) end if
+    end if
+end f
+"""
+    yield "large-product", """public f: (a: u64) -> (r: u64) =
+    r = a * a
+end f
+"""
     # Ada Proved_Checks: a passed checked subtraction bounds an index.
     yield "length-subtract-0", """public f: (s: []u8) -> (r: u8) =
     r = s[lenof s - 1]
@@ -182,7 +203,14 @@ def coverage(name, width, profile, rows):
 
     checked = (1, 0, 0)
     proved = (1, 1, 0)
-    if name.startswith("length-subtract-"):
+    if name == "revisit-datum":
+        require(bool(repeats) == (width == 64), "expected lane rewrite")
+        require(sum(row[2] == 38 for row in code) == 2, "lost datum truth")
+    elif name == "signed-quotient":
+        expect(CONVERSION, [proved])
+    elif name == "large-product":
+        expect(38, [checked])
+    elif name.startswith("length-subtract-"):
         waived = name.endswith("-1")
         expect(SUBTRACT, [proved if waived else checked])
         expect(SLICE_ADDRESS, [checked if waived else proved])
@@ -235,7 +263,6 @@ def coverage(name, width, profile, rows):
 
 
 def compare(reference, programs, output, host, frame, run):
-    """Drop-in comparison with the same arguments as local_cases.compare."""
     def check(request):
         name, width, profile, _, data = request
         key = f"proof-{name}-{width}-{profile}"
@@ -264,3 +291,57 @@ def compare(reference, programs, output, host, frame, run):
             totals.update(counts)
             digest.update(response)
     print("proof", len(cases), "requests", totals, digest.hexdigest(), flush=True)
+
+
+def controls(reader, host, frame):
+    """Run with short scratch, then check a fresh run without a report."""
+    source, marker, _ = reader.read_text().partition("sys.exit(main())")
+    if not marker:
+        raise ValueError("not a translated reader")
+    ns = {}
+    exec(compile(source, str(reader), "exec"), ns)
+    opt = ns["optimization"]
+    original = opt.simplify
+    data = (65442).to_bytes(2, "big") + frame(host(dict(probes())["join-0"]))
+
+    def exercise(wrapper, status):
+        opt.simplify = wrapper
+        stream = io.BytesIO(data)
+        ns.update(getchar=lambda: next(iter(stream.read(1)), -1), putchar=lambda n: n)
+        if ns["main"]() != status:
+            raise ValueError("unexpected simplifier control status")
+
+    exhausted = []
+    for field in opt.proof_work._fields:
+        def short(w, t, dest, objective, debug, work, report):
+            small = work._replace(proofs=work.proofs._replace(**{field: []}))
+            try:
+                original(w, t, dest, objective, debug, small, report)
+            except ns["Failure"] as reason:
+                if reason.args != (ns["syntax"].no_room,):
+                    raise
+                exhausted.append(field)
+                raise
+            raise ValueError(f"accepted short {field}")
+
+        exercise(short, 4)
+    if tuple(exhausted) != opt.proof_work._fields:
+        raise ValueError("missed proof storage shortage")
+
+    def retry(w, t, dest, objective, debug, work, report):
+        empty = report._replace(notes=[], operands=[], used=[])
+        result = original(w, t, dest, objective, debug, work, empty)
+        unit = dest if result else t
+        verify = ns["verifier"].check
+        if not verify(w, unit, work.seen, work.queue):
+            raise ValueError("invalid result without observations")
+        # A width proof on an instruction other than a shift is invalid.
+        before = unit.values[0]
+        unit.values[0] = before._replace(within_width=True)
+        if verify(w, unit, work.seen, work.queue):
+            raise ValueError("accepted a width proof on a non-shift")
+        unit.values[0] = before
+        return result
+
+    exercise(retry, 0)
+    print("short proof work", len(exhausted), "invalid width rejected", flush=True)

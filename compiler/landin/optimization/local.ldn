@@ -1,6 +1,5 @@
---  Keep the original value ids and the
---  per-routine facts until demand has finished with them. Only then
---  may rewrite discard unreachable blocks and pack the surviving runs.
+--  Keep the original value ids and per-routine facts through demand.
+--  Only then may rewrite discard unreachable blocks and pack the runs.
 import compiler/landin/checking
 import compiler/landin/lowering
 import compiler/landin/syntax

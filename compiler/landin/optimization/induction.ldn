@@ -27,14 +27,6 @@ induction_amount: (b: local_body, v: lowering.instruction) -> (amount: i128) =
     end if
 end induction_amount
 
-induction_lowest: (kind: usize, bits: usize) -> (low: i128) =
-    low = 0
-    if fold_signed(kind) then
-        edge: u128 = u128(1) << u128(local_width(kind, bits) - 1)
-        low = 0 - i128(edge)
-    end if
-end induction_lowest
-
 --  D2207 and D2491. Two steps cancel the counted flag. The
 --  remaining first store must strictly dominate both uses in the step.
 induction_stores: (p: proof_body, id: usize, slot: usize) -> none =
@@ -129,7 +121,7 @@ induction_partners: (p: proof_body, head: usize) -> none =
             base: i128 = proof_number(b, init)
             step: lowering.instruction = induction_step(b, p.slots[k].step_store)
             amount: i128 = induction_amount(b, step)
-            low: i128 = induction_lowest(step.kind, b.bits)
+            low: i128 = proof_low(b, induction_stored(b, p.slots[k].step_store))
             first: usize = b.t.values[b.r.value_base + p.slots[k].first_store - 1].inside
             step_block: usize = b.t.values[b.r.value_base + p.slots[k].step_store - 1].inside
             mut other: usize = head

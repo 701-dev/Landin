@@ -3,7 +3,6 @@
 import compiler/landin/checking
 import compiler/landin/lowering
 import compiler/landin/syntax
-import compiler/landin/verifier
 
 public proof_slot: type = struct
     frozen: bool
@@ -174,7 +173,12 @@ end proof_setup
 proof_length: (p: proof_body, v: lowering.instruction) -> none =
     b: local_body = p.b
     return when v.shape == 0 or v.count < 2
-    shape: checking.row = b.w.rows[v.shape]
+    mut job: usize = b.r.job
+    site: usize = b.t.blocks[b.r.block_base + v.inside - 1].inlined
+    if site <> 0 then
+        job = b.t.items[b.t.sites[b.r.site_base + site - 1].callee - 1].job
+    end if
+    shape: checking.row = b.w.rows[lowering.inst_view_key(b.w, b.t, job, v.shape)]
     kind: usize = lowering.sh_carrier(shape.kind)
     return when not copy_scalar_kind(kind) or shape.size <= 1
     mut id: usize = local_arg(b, v, 1)
