@@ -71,6 +71,21 @@ end f
     end while
 end scan
 """
+    for name, update in (("packed-read", ""), ("packed-write", " c.word = r")):
+        yield name, f"""wire: type = layout(c, packed) struct
+    kind: u8
+    word: u32
+    half: u16
+end wire
+public scan: (inout c: wire, n: usize) -> (r: u32) =
+    r = 0
+    mut i: usize = 0
+    while i < n do
+        r = r +% c.word +% u32(c.half){update}
+        i = i +% 1
+    end while
+end scan
+"""
     yield "inline-pieces", box + """get: (b: box) -> (x: usize) =
     mut local: box = b
     local.work = local.step
@@ -170,6 +185,9 @@ def coverage(key, expected, name, width, profile, negative):
                  "two-stores": 0, "trapped-read": 0, "escape": 0, "partial-write": 0}
     if name in additions and added != (additions[name] if promote else 0):
         raise ValueError(f"{key}: incorrect promotion")
+    if name in ("packed-read", "packed-write") and (
+            added or ops[14] != 2 or ops[15] != int(name == "packed-write")):
+        raise ValueError(f"{key}: cached a byte-packed field")
     if name == "cache" and promote:
         if (ops[14], ops[15], ops[77], ops[78]) != (2, 2, 5, 2):
             raise ValueError(f"{key}: missing first-visit guard or conditional flush")

@@ -106,7 +106,8 @@ public scalar_replacement: (w: checking.table, t: lowering.table, d: lowering.ta
     defer lowering.inst_end(w, t)
     try begin_slots(t, d)
     speed: bool = objective == 2
-    promote: bool = speed and not keep_locals and w.target.riscv == 0
+    --  Of the comparison targets only x86-64 permits promotion.
+    promote: bool = speed and not keep_locals and w.target.bits == 64
     mut i: usize = 0
     while i < t.used[0] do
         r: lowering.item = t.items[i]

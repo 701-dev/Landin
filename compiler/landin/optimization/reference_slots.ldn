@@ -31,7 +31,10 @@ reference_slots: (b: builder, work: slot_work) -> (plan: reference_plan) ! synta
     while i < r.parameters do
         s: usize = lowering.parameter(t, r, i + 1)
         if p[s - 1].record_address then
-            return when root <> 0
+            --  Only direct scalar fields of this root can reach the
+            --  cache. In layout(c, packed) every such address carries
+            --  the unaligned access requirement, even at offset zero.
+            return when root <> 0 or p[s - 1].byte_packed
             root = s
         end if
         inc i

@@ -29,6 +29,7 @@ public slot_plan: type = struct
     cache: usize
     atom_value: bool
     record_address: bool
+    byte_packed: bool
     leaf: bool
 end slot_plan
 
@@ -51,6 +52,7 @@ slot_shape: (w: checking.table, s: lowering.slot, plans: []mut slot_plan, fields
     end if
     if s.address <> 0 then
         plans[at].record_address = row.kind == checking.nominal
+        plans[at].byte_packed = row.policy == 3
         plans[at].leaf = row.kind >= 6 and row.kind <= 20 and row.kind <> 10 and row.kind <> 15 and s.packed_field == 0
         return
     end if
