@@ -150,7 +150,7 @@ proof_upper: (p: proof_body, id: usize) -> (n: i128) =
     n = p.values[id - 1].upper
     slot: usize = proof_subject(p, p.values[id - 1].term)
     if slot <> 0 and p.slots[slot - 1].upper <> 0 then
-        bound: proof_bound = p.undo[p.slots[slot - 1].upper - 1]
+        bound: proof_bound = p.history[p.slots[slot - 1].upper - 1]
         mut limit: i128 = proof_limit(p, bound.term, v.inside, proof_high(p.b, id))
         if bound.strict and limit > proof_low(p.b, id) then
             limit = limit - 1
@@ -183,7 +183,7 @@ proof_lower: (p: proof_body, id: usize, counted: bool) -> (n: i128) =
     end if
     slot: usize = proof_subject(p, info.term)
     if slot <> 0 and p.slots[slot - 1].lower <> 0 then
-        bound: proof_bound = p.undo[p.slots[slot - 1].lower - 1]
+        bound: proof_bound = p.history[p.slots[slot - 1].lower - 1]
         mut limit: i128 = proof_low(p.b, id)
         if proof_constant(p, bound.term) then
             limit = proof_number(p.b, bound.term)
@@ -280,7 +280,7 @@ proof_below: (p: proof_body, left: usize, right: usize, block: usize) -> (yes: b
     slot: usize = proof_subject(p, p.values[left - 1].term)
     target: usize = p.values[right - 1].term
     if slot <> 0 and p.slots[slot - 1].upper <> 0 then
-        fact: proof_bound = p.undo[p.slots[slot - 1].upper - 1]
+        fact: proof_bound = p.history[p.slots[slot - 1].upper - 1]
         return when fact.strict and proof_same(p, fact.term, target)
         limit: usize = proof_entry(p, fact.term)
         if limit <> 0 and proof_dominates(p, limit, block) then
@@ -316,7 +316,7 @@ proof_partner_high: (p: proof_body, id: usize, block: usize) -> (n: i128) =
     return when other.stored_in == block
     proof_consult(p, s.partner)
     return when other.upper == 0
-    fact: proof_bound = p.undo[other.upper - 1]
+    fact: proof_bound = p.history[other.upper - 1]
     mut limit: i128 = n
     if proof_constant(p, fact.term) then
         limit = proof_number(p.b, fact.term)

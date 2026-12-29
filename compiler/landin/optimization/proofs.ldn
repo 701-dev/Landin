@@ -77,7 +77,7 @@ public proof_work: type = struct
     slots: []mut proof_slot
     values: []mut proof_value
     blocks: []mut proof_block
-    undo: []mut proof_bound
+    history: []mut proof_bound
     bad: []mut usize
 end proof_work
 
@@ -89,7 +89,7 @@ proof_body: type = struct
     slots: []mut proof_slot
     values: []mut proof_value
     blocks: []mut proof_block
-    undo: []mut proof_bound
+    history: []mut proof_bound
     bad: []mut usize
     state: []mut usize
 end proof_body
@@ -328,7 +328,7 @@ proof_walk: (p: proof_body, reached: usize) -> none ! syntax.no_room =
         limit: usize = p.state[proof_top]
         proof_pop(p, mark)
         while mark < limit do
-            fact: proof_bound = p.undo[mark]
+            fact: proof_bound = p.history[mark]
             if fact.persistent then
                 try proof_push(p, fact)
             end if
@@ -355,7 +355,7 @@ prove_checks: (b: local_body, work: local_work, scratch: proof_work) -> none ! s
     --  counting predecessors or testing strict dominance.
     counts: tree_counts = try dominance(b.t, b.r, work.nodes, work.tree)
     mut state: [4]usize = zeroed
-    p: proof_body = (b: b, items: work.items, tree: work.tree, nodes: work.nodes, slots: scratch.slots, values: scratch.values, blocks: scratch.blocks, undo: scratch.undo, bad: scratch.bad, state: state[0..<4])
+    p: proof_body = (b: b, items: work.items, tree: work.tree, nodes: work.nodes, slots: scratch.slots, values: scratch.values, blocks: scratch.blocks, history: scratch.history, bad: scratch.bad, state: state[0..<4])
     proof_setup(p)
     proof_exits(p, counts.reached)
     proof_induction(p)

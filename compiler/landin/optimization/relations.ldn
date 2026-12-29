@@ -9,14 +9,14 @@ proof_both: usize = 3
 
 proof_push: (p: proof_body, fact: proof_bound) -> none ! syntax.no_room =
     top: usize = p.state[proof_top]
-    fail syntax.no_room when top == lenof p.undo
+    fail syntax.no_room when top == lenof p.history
     k: usize = fact.slot - 1
-    p.undo[top] = fact
+    p.history[top] = fact
     if fact.upper then
-        p.undo[top].previous = p.slots[k].upper
+        p.history[top].previous = p.slots[k].upper
         p.slots[k].upper = top + 1
     else
-        p.undo[top].previous = p.slots[k].lower
+        p.history[top].previous = p.slots[k].lower
         p.slots[k].lower = top + 1
     end if
     p.state[proof_top] = top + 1
@@ -26,7 +26,7 @@ proof_pop: (p: proof_body, mark: usize) -> none =
     mut top: usize = p.state[proof_top]
     while top > mark do
         dec top
-        fact: proof_bound = p.undo[top]
+        fact: proof_bound = p.history[top]
         if fact.upper then
             p.slots[fact.slot - 1].upper = fact.previous
         else

@@ -43,9 +43,9 @@ show_simplification: (w: checking.table, t: lowering.table, dest: lowering.table
     mut slots: [16384]optimization.proof_slot = zeroed
     mut values: [73728]optimization.proof_value = zeroed
     mut blocks: [32768]optimization.proof_block = zeroed
-    mut undo: [73728]optimization.proof_bound = zeroed
+    mut history: [73728]optimization.proof_bound = zeroed
     mut bad: [147456]usize = zeroed
-    proofs: optimization.proof_work = (slots: slots[0..<16384], values: values[0..<73728], blocks: blocks[0..<32768], undo: undo[0..<73728], bad: bad[0..<147456])
+    proofs: optimization.proof_work = (slots: slots[0..<16384], values: values[0..<73728], blocks: blocks[0..<32768], history: history[0..<73728], bad: bad[0..<147456])
     mut bit_slots: [16384]optimization.bit_slot = zeroed
     mut insertions: [8192]optimization.addition = zeroed
     bits: optimization.bit_work = (keep: local.keep, uses: scratch.uses, slots: bit_slots[0..<16384], insertions: insertions[0..<8192], nodes: scratch.nodes, ids: scratch.ids)
