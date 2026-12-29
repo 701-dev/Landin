@@ -6041,7 +6041,7 @@ debug data and the integrated evidence. Ada still emits every program.
 
 ### R37.320 — Hosted placement analysis
 
-Status: planned
+Status: complete
 Depends on: R37.32
 
 Port shared placement analysis over verified, optimized IR. Preserve
@@ -6051,6 +6051,14 @@ Exit evidence: compare slot eligibility, uses, weights and intervals,
 value definitions and last uses, call crossings, address requirements
 and loop heads with Ada. Include debug homes, inline aliases, C calls,
 assembly and exhausted scratch space.
+
+Done: The [placement comparison](roadmap/inputs/backends.md#hosted-placement-analysis)
+matched Ada on 328 routine instances for Linux x86-64 and arm64.
+Of 6,158 values, 2,346 had a layout position different from their
+identity. The readers checked all eight policy combinations, including
+an inlined alias carried by an address, and retried with exact scratch
+space after refusals. Scalar transport now copies source bindings with their counts,
+so traversal aliases survive verification in a fresh table.
 
 ### R37.321 — Hosted x86-64 allocation and frames
 

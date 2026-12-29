@@ -1,4 +1,4 @@
-"""Compare sources, tokens, syntax trees, diagnostics, projects, resolution, checking, lowering, optimization and hosted C ABI plans from the repository root on Linux x86-64."""
+"""Compare sources, tokens, syntax trees, diagnostics, projects, resolution, checking, lowering, optimization, hosted C ABI plans and placement from the repository root on Linux x86-64."""
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -26,6 +26,7 @@ import vector_cases
 import aggregate_cases
 import pipeline_cases
 import abi_cases
+import placement_cases
 import proof_cases
 import local_cases
 import local_reference
@@ -1367,7 +1368,7 @@ def probe_stack(programs, output, mib):
         resource.setrlimit(resource.RLIMIT_STACK, (soft, hard))
 
 
-def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False, scalar_only=False, lowering_only=False, liveness_only=False, layout_only=False, transport_only=False, specialization_only=False, inlining_only=False, slots_only=False, bits_only=False, local_only=False, proof_only=False, motion_only=False, vectors_only=False, aggregates_only=False, pipeline_only=False, abi_only=False):
+def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False, scalar_only=False, lowering_only=False, liveness_only=False, layout_only=False, transport_only=False, specialization_only=False, inlining_only=False, slots_only=False, bits_only=False, local_only=False, proof_only=False, motion_only=False, vectors_only=False, aggregates_only=False, pipeline_only=False, abi_only=False, placement_only=False):
     if vocabulary.REMOVED.read_text() != vocabulary.members():
         raise ValueError("stale removed members, run python3 compiler/landin/vocabulary.py")
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
@@ -1403,7 +1404,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
     if soft != resource.RLIM_INFINITY and soft < 32 << 20:
         resource.setrlimit(resource.RLIMIT_STACK, (32 << 20, hard))
     try:
-        if abi_only or not any((
+        if placement_only or abi_only or not any((
                 resolution_only, projects_only, types_only, expressions_only, instances_only,
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
                 specialization_only, inlining_only, slots_only, bits_only, local_only, proof_only,
@@ -1413,8 +1414,11 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 cached = py_compile.compile(str(output / f"{arch}.py"), doraise=True)
                 readers[arch + "-python"] = PYTHON + [cached]
             with probe_stack(readers, output, 512) as probes:
-                abi_cases.compare(reference, probes, output, host, frame, run)
-        if abi_only:
+                if not abi_only:
+                    placement_cases.compare(reference, probes, output, host, frame, run)
+                if not placement_only:
+                    abi_cases.compare(reference, probes, output, host, frame, run)
+        if placement_only or abi_only:
             return
         if pipeline_only or not any((
                 resolution_only, projects_only, types_only, expressions_only, instances_only,
@@ -1710,6 +1714,7 @@ if __name__ == "__main__":
     mode.add_argument("--specialization-only", action="store_true")
     mode.add_argument("--motion-only", action="store_true")
     mode.add_argument("--pipeline-only", action="store_true")
+    mode.add_argument("--placement-only", action="store_true")
     mode.add_argument("--abi-only", action="store_true")
     mode.add_argument("--aggregates-only", action="store_true")
     mode.add_argument("--vectors-only", action="store_true")
@@ -1726,4 +1731,4 @@ if __name__ == "__main__":
     mode.add_argument("--instances-only", action="store_true")
     mode.add_argument("--expressions-only", action="store_true")
     args = parser.parse_args()
-    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only, args.flow_only, args.scalar_only, args.lowering_only, args.liveness_only, args.layout_only, args.transport_only, args.specialization_only, args.inlining_only, args.slots_only, args.bits_only, args.local_only, args.proof_only, args.motion_only, args.vectors_only, args.aggregates_only, args.pipeline_only, args.abi_only)
+    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only, args.flow_only, args.scalar_only, args.lowering_only, args.liveness_only, args.layout_only, args.transport_only, args.specialization_only, args.inlining_only, args.slots_only, args.bits_only, args.local_only, args.proof_only, args.motion_only, args.vectors_only, args.aggregates_only, args.pipeline_only, args.abi_only, args.placement_only)

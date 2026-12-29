@@ -6,8 +6,15 @@ import compiler/landin/syntax
 
 --  The private reader owns all storage, just as for isolated passes.
 compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, header: usize, seen: []mut usize, queue: []mut usize) -> (done: usize) ! syntax.no_room | optimization.invalid_rewrite | bad_input =
-    profile: usize = (65409 - header) / 4
-    enabled: bool = (65409 - header) % 4 < 2
+    placing: bool = header < 65372
+    mut profile: usize = (65409 - header) / 4
+    if placing then
+        profile = (65371 - header) % 4
+        if profile == 3 then
+            profile = 5
+        end if
+    end if
+    enabled: bool = not placing and (65409 - header) % 4 < 2
     mut objective: usize = profile
     if profile > 2 then
         objective = 2
@@ -19,7 +26,10 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
         mode = 2
     end if
     debug: bool = profile == 5
-    level: optimization.vector_level = selected_level(w, 3)
+    mut level: optimization.vector_level = selected_level(w, 3)
+    if header < 65368 then
+        level = selected_level(w, 6)
+    end if
     options: optimization.pipeline_options = (objective: objective, mode: mode, keep_locals: debug, level: level)
     mut carriers: [6145]usize = zeroed
     mut inl_items: [512]lowering.item = zeroed
@@ -159,12 +169,19 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
         recorded: optimization.site_report = (rows: notes[0..<262144], used: count[0..<1])
         report = (sizes: sizes[0..<6144], instances: spec_decisions[0..<512], transport: homes[0..<16384], layout_notes: decisions[0..<32768], sites: recorded, simplification: proofs)
     end if
-    try snapshot(w, t, seen, queue, 26)
+    if not placing then
+        try snapshot(w, t, seen, queue, 26)
+    end if
     try optimization.optimize(w, t, inl_dest, options, work, report)
     if enabled then
         show_pipeline_notes(w, inl_dest, units, report, inl_work)
     end if
     try snapshot(w, inl_dest, seen, queue, 27)
+    if placing then
+        try show_placement(w, inl_dest, slot_work.nodes, objective == 2)
+        done = 1
+        return
+    end if
     show_parameter_homes(inl_dest)
     try show_unused(inl_dest, options, slot_work.nodes)
     done = 1

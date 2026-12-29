@@ -1,0 +1,274 @@
+--  Shared input to hosted allocators. All ids and layout positions start
+--  at one. Only sequence and the call prefix use layout order as a key.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+public value_use: type = struct
+    block: usize
+    start: usize
+    last: usize
+    written_after: usize
+    address_required: bool
+end value_use
+
+public slot_use: type = struct
+    eligible: bool
+    parameter: usize
+    uses: usize
+    weight: usize
+    first: usize
+    last: usize
+    first_block: usize
+    across_blocks: bool
+    store_block: usize
+    next_store: usize
+end slot_use
+
+public loop_entry: type = struct
+    head: bool
+    entered_within: bool
+end loop_entry
+
+public workspace: type = struct
+    live: optimization.workspace
+    loops: []mut loop_entry
+    slots: []mut slot_use
+    values: []mut value_use
+    sequence: []mut usize
+    calls: []mut usize
+end workspace
+
+public usage: type = struct
+    c_entry: bool
+    has_assembly: bool
+    traffic: usize
+end usage
+
+--  Match the reference's saturating weights and absent next store.
+public infinity: usize = 2147483647
+
+--  calls[p] counts clobbers through position p, including p itself.
+public calls_in: (s: workspace, first: usize, last: usize) -> (found: bool) =
+    --  Slot spans can start at entry, before the first instruction.
+    mut prior: usize = 0
+    if first <> 0 then
+        prior = first - 1
+    end if
+    found = last >= first and s.calls[last] > s.calls[prior]
+end calls_in
+
+index_values: (t: lowering.table, r: lowering.item, s: workspace) -> none =
+    mut tick: usize = 0
+    s.calls[0] = 0
+    mut b: usize = 0
+    while b < r.blocks do
+        part: lowering.block = t.blocks[r.block_base + b]
+        inc b
+        mut i: usize = 0
+        while i < part.count do
+            id: usize = part.start + i
+            v: lowering.instruction = t.values[r.value_base + id - 1]
+            s.sequence[tick] = id
+            s.calls[tick + 1] = s.calls[tick]
+            inc tick
+            --  Stack switch resumes with only callee-saved registers.
+            if v.op == lowering.call or v.op == 67 or v.op == 68 or (v.op == 13 and v.payload == 13) then
+                s.calls[tick] = s.calls[tick] + 1
+            end if
+            use_at: value_use = (block: b, start: tick, last: tick, written_after: 0, address_required: false)
+            s.values[id - 1] = use_at
+            inc i
+        end while
+    end while
+end index_values
+
+index_slots: (t: lowering.table, r: lowering.item, s: workspace, free_carriers: bool, vectors: bool) -> none =
+    mut i: usize = 0
+    blank: slot_use = zeroed
+    while i < r.slots do
+        s.slots[i] = blank
+        inc i
+    end while
+    i = 0
+    while i < r.parameters do
+        inc i
+        s.slots[lowering.parameter(t, r, i) - 1].parameter = i
+    end while
+    i = 0
+    while i < r.slots do
+        cell: lowering.slot = t.slots[r.slot_base + i]
+        boundary: bool = s.slots[i].parameter <> 0 or i + 1 == r.result
+        if cell.kind == checking.fixed_array then
+            s.slots[i].eligible = vectors and cell.vector <> 0 and cell.address == 0 and not boundary
+        else
+            s.slots[i].eligible = cell.kind <> checking.nominal and not (boundary and r.c_abi <> 0)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.bindings do
+        a: lowering.source_binding = t.bindings[r.alias_base + i]
+        if a.mode == 1 then
+            cell: lowering.slot = t.slots[r.slot_base + a.root - 1]
+            if a.base <> 0 or a.path <> 0 or cell.kind == checking.nominal or cell.kind == checking.fixed_array then
+                s.slots[a.root - 1].eligible = false
+            end if
+        elsif a.mode == 2 and (not free_carriers or a.initialized <> 0) then
+            s.slots[a.root - 1].eligible = false
+        end if
+        inc i
+    end while
+end index_slots
+
+count_use: (s: workspace, id: usize, at: value_use, speed: bool) -> none =
+    mut cell: slot_use = s.slots[id - 1]
+    if cell.first == 0 or at.start < cell.first then
+        cell.first = at.start
+    end if
+    if at.start > cell.last then
+        cell.last = at.start
+    end if
+    if cell.first_block == 0 then
+        cell.first_block = at.block
+    elsif cell.first_block <> at.block then
+        cell.across_blocks = true
+    end if
+    cell.uses = cell.uses + 1
+    mut step: usize = 1
+    if speed then
+        mut depth: usize = s.live.nodes[at.block - 1].depth
+        while depth <> 0 and step < 4096 do
+            step = step * 8
+            dec depth
+        end while
+    end if
+    if cell.weight > infinity - step then
+        cell.weight = infinity
+    else
+        cell.weight = cell.weight + step
+    end if
+    s.slots[id - 1] = cell
+end count_use
+
+reach: (s: workspace, mode: usize, id: usize, at: value_use, speed: bool) -> none =
+    if mode == 1 then
+        s.slots[id - 1].eligible = false
+    elsif mode == 2 then
+        count_use(s, id, at, speed)
+    end if
+end reach
+
+addressed: (w: checking.table, t: lowering.table, v: lowering.instruction) -> (yes: bool) =
+    yes = v.op == 68
+    if v.op == lowering.call then
+        yes = t.items[usize(v.payload) - 1].c_abi <> 0
+    elsif v.op == 67 and v.payload <> 0 then
+        yes = w.store.items[checking.signature_node(w, usize(v.payload)) - 1].c_abi <> 0
+    end if
+end addressed
+
+read_value: (s: workspace, id: usize, pos: usize, home: bool) -> none =
+    if pos > s.values[id - 1].last then
+        s.values[id - 1].last = pos
+    end if
+    if home then
+        s.values[id - 1].address_required = true
+    end if
+end read_value
+
+--  Walk by identity, even after layout. The first block recorded for a
+--  slot is the block of its first use in this walk, not its earliest tick.
+scan: (w: checking.table, t: lowering.table, r: lowering.item, s: workspace, speed: bool) -> (info: usage) =
+    info = zeroed
+    info.c_entry = r.c_abi <> 0
+    mut i: usize = 0
+    while i < r.values do
+        at: value_use = s.values[i]
+        v: lowering.instruction = t.values[r.value_base + i]
+        op: usize = v.op
+        home: bool = addressed(w, t, v)
+        if home then
+            s.values[i].address_required = true
+        end if
+        if v.kind >= 6 and v.kind <= 20 then
+            info.traffic = info.traffic + 1
+        end if
+        info.traffic = info.traffic + v.count
+        mut j: usize = 0
+        while j < v.count do
+            read_value(s, t.operands[v.start + j], at.start, home or (op == 78 and info.c_entry))
+            inc j
+        end while
+        if op == 64 then
+            --  Evidence_Self reads the receiver through its projection.
+            projection: lowering.instruction = t.values[r.value_base + t.operands[v.start] - 1]
+            read_value(s, t.operands[projection.start], at.start, false)
+        elsif op == lowering.load or op == lowering.store then
+            count_use(s, usize(v.payload), at, speed)
+        elsif op == 5 or op == 6 or (op >= 18 and op <= 29) then
+            if op == 22 or op == 23 then
+                reach(s, v.from_mode, v.from_root, at, speed)
+            end if
+            reach(s, v.mode, v.root, at, speed)
+        elsif op == lowering.call or op == 67 then
+            if v.extra <> 0 then
+                s.slots[v.extra - 1].eligible = false
+            end if
+        elsif op == 68 then
+            info.has_assembly = true
+        end if
+        inc i
+    end while
+end scan
+
+--  The next write matters only in the load's own block.
+stores: (t: lowering.table, r: lowering.item, s: workspace) -> none =
+    mut pos: usize = r.values
+    while pos <> 0 do
+        i: usize = s.sequence[pos - 1] - 1
+        v: lowering.instruction = t.values[r.value_base + i]
+        if v.op == lowering.store or v.op == lowering.load then
+            j: usize = usize(v.payload) - 1
+            if v.op == lowering.store then
+                s.slots[j].store_block = s.values[i].block
+                s.slots[j].next_store = pos
+            elsif s.slots[j].store_block == s.values[i].block then
+                s.values[i].written_after = s.slots[j].next_store
+            else
+                s.values[i].written_after = infinity
+            end if
+        end if
+        dec pos
+    end while
+end stores
+
+--  A verified routine needs one row per block, slot and value, one
+--  extra call boundary, and optimization.analyze's mention space.
+--  Discard scratch on failure. The next measurement resets every row.
+public measure: (w: checking.table, t: lowering.table, r: lowering.item, s: workspace, speed: bool, debugger_spans: bool, free_carriers: bool, vectors: bool) -> (info: usage) ! syntax.no_room =
+    fail syntax.no_room when r.slots > lenof s.slots or r.blocks > lenof s.loops
+    fail syntax.no_room when r.values > lenof s.values or r.values > lenof s.sequence or r.values >= lenof s.calls
+    _ = try optimization.analyze(t, r, s.live)
+    find_heads(s, r.blocks)
+    index_values(t, r, s)
+    index_slots(t, r, s, free_carriers, vectors)
+    info = scan(w, t, r, s, speed)
+    return when info.has_assembly
+    stores(t, r, s)
+    mut i: usize = 0
+    while i < r.slots do
+        if s.slots[i].parameter <> 0 then
+            s.slots[i].uses = s.slots[i].uses + 1
+        end if
+        if not info.c_entry and i + 1 == r.result then
+            s.slots[i].uses = s.slots[i].uses + 1
+        end if
+        if not speed and debugger_spans and t.slots[r.slot_base + i].declaration <> 0 and s.live.spans[i].first <= s.live.spans[i].last then
+            s.live.spans[i].first = 0
+            s.live.spans[i].last = r.values
+        end if
+        inc i
+    end while
+end measure
