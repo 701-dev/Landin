@@ -427,7 +427,7 @@ copy_plan_item: (t: lowering.table, s: copy_work, scan: copy_scan, caller: usize
                     s.plans[at] = kind
                     inc count
                 end if
-                decision: copy_decision = (caller: caller, callee: callee, source: v.source, first: v.first, limit: v.limit, reason: why, cost: fact.cost, depth: v.call_depth, within: within)
+                decision: copy_decision = (caller: caller, callee: callee, source: v.source, first: v.first, limit: v.limit, reason: why, cost: fact.cost, depth: v.call_depth, within: within, allowance: 64)
                 s.rows[row] = decision
                 s.counts[0] = row + 1
             end if
@@ -454,6 +454,7 @@ copy_plan_item: (t: lowering.table, s: copy_work, scan: copy_scan, caller: usize
         id: usize = scan.candidates[0]
         row: usize = scan.last[id - 1]
         price: usize = s.rows[row].cost
+        s.rows[row].allowance = budget
         if price <= budget then
             budget = budget - price
             s.rows[row].reason = 0

@@ -226,6 +226,7 @@ step_collect: (b: step_body, head: usize, width: usize) -> (p: step_plan) =
     end while
     return when preheader == 0
 
+    p.compare = compare
     mut stores: usize = 0
     mut lane: usize = 0
     mut length: usize = 0
@@ -263,7 +264,10 @@ step_collect: (b: step_body, head: usize, width: usize) -> (p: step_plan) =
                 end if
             end if
             --  There must be room for at least two copies.
-            return when length == step_max / 2
+            if length == step_max / 2 then
+                p.total = (length + 1) * 2
+                return
+            end if
             mut blank: step_copy = zeroed
             blank.original = i
             b.work.copies[length] = blank
@@ -283,6 +287,7 @@ step_collect: (b: step_body, head: usize, width: usize) -> (p: step_plan) =
         bytes = 4
     end if
     lanes: usize = width / bytes
+    p.total = length * lanes
     return when lanes < 2 or length > step_max / lanes
     p = (head: head, preheader: preheader, compare: compare, counter_load: counter_load, bound: bound, lane: lane, lanes: lanes, length: length, total: length * lanes, groups: 0, ordered: 0)
 end step_collect

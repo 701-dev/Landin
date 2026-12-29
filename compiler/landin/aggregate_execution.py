@@ -71,6 +71,16 @@ def execute(rows):
                         values[index] = record[field]
                     else:
                         values[index] = record, field
+                elif op == 22:
+                    # An inlined by-value argument may still need a snapshot.
+                    sm, src, sf, sp, dm, dst, df, dp = a
+                    if sf or sp or df or dp or sm not in (1, 2) or dm not in (1, 2):
+                        raise ValueError("expected a whole pair copy")
+                    source, start = slots[src] if sm == 2 else (slots[src], 0)
+                    target, end = slots[dst] if dm == 2 else (slots[dst], 0)
+                    if start or end:
+                        raise ValueError("expected a pair base")
+                    target.update(source)
                 elif op in (14, 15):
                     record, field = values[a[1]]
                     if op == 15:

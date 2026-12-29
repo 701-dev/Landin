@@ -46,6 +46,7 @@ selection_body: type = struct
 end selection_body
 
 selection_plan: type = struct
+    reason: usize
     yes: usize
     no: usize
     join: usize
@@ -247,10 +248,10 @@ selection_update: (s: selection_body, v: lowering.instruction, id: usize, last: 
 end selection_update
 
 --  touched[0] counts the following slot ids, in first-store order.
-selection_qualifies: (s: selection_body, arm: usize, head: usize, side: usize, touched: []mut usize) -> (fits: bool) =
-    fits = true
+selection_qualifies: (s: selection_body, arm: usize, head: usize, side: usize, touched: []mut usize) -> (reason: usize) =
+    reason = 0
     return when arm == 0
-    fits = false
+    reason = 2
     part: lowering.block = selection_block(s, arm)
     last: usize = part.start + part.count - 1
     work: selection_work = s.work
@@ -266,7 +267,10 @@ selection_qualifies: (s: selection_body, arm: usize, head: usize, side: usize, t
             return when not state.private_slot or (state.head == head and state.updated)
             if state.head <> head then
                 n: usize = touched[0]
-                return when n == selection_choice_limit
+                if n == selection_choice_limit then
+                    reason = 5
+                    return
+                end if
                 touched[n + 1] = at + 1
                 touched[0] = n + 1
                 work.slots[at].head = head
@@ -293,12 +297,15 @@ selection_qualifies: (s: selection_body, arm: usize, head: usize, side: usize, t
             return when update == 0 and not selection_speculates(s, v)
             if v.op <> lowering.number and v.op <> lowering.truth then
                 inc cost
-                return when cost > selection_arm_limit
+                if cost > selection_arm_limit then
+                    reason = 4
+                    return
+                end if
             end if
         end if
         inc id
     end while
-    fits = true
+    reason = 0
 end selection_qualifies
 
 selection_writes: (s: selection_body, head: usize, slot: usize) -> (yes: bool) =
@@ -344,6 +351,8 @@ end selection_recurs
 
 selection_consider: (s: selection_body, head: usize, touched: []mut usize) -> (plan: selection_plan) =
     plan = zeroed
+    plan.reason = 1
+    touched[0] = 0
     last: lowering.instruction = selection_end(s, head)
     return when last.op <> lowering.branch or s.work.nodes[head - 1].order == 0
     taken: usize = usize(last.payload)
@@ -353,8 +362,11 @@ selection_consider: (s: selection_body, head: usize, touched: []mut usize) -> (p
     join: usize = selection_meets(s, taken, yes)
     return when join == head or join == yes or join == no or join <> selection_meets(s, last.extra, no)
     part: lowering.block = selection_block(s, head)
-    touched[0] = 0
-    return when not selection_qualifies(s, yes, head, 1, touched) or not selection_qualifies(s, no, head, 2, touched)
+    plan.reason = selection_qualifies(s, yes, head, 1, touched)
+    return when plan.reason <> 0
+    plan.reason = selection_qualifies(s, no, head, 2, touched)
+    return when plan.reason <> 0
+    plan.reason = 2
     mut i: usize = 1
     while i <= touched[0] do
         state: selection_slot = s.work.slots[touched[i] - 1]
@@ -362,8 +374,10 @@ selection_consider: (s: selection_body, head: usize, touched: []mut usize) -> (p
         inc i
     end while
     condition: usize = s.t.operands[last.start]
+    plan.reason = 3
     return when selection_recurs(s, head, condition)
     tail: usize = part.start + part.count - 1
+    plan.reason = 0
     plan.yes = yes
     plan.no = no
     plan.join = join
@@ -550,7 +564,7 @@ selection_candidate: (r: lowering.item) -> (yes: bool) =
     yes = r.datum == 0 and r.foreign == 0 and r.blocks <> 0
 end selection_candidate
 
-selection_needed: (w: checking.table, t: lowering.table, work: selection_work) -> (yes: bool) ! syntax.no_room =
+selection_needed: (w: checking.table, t: lowering.table, work: selection_work, report: site_report) -> (yes: bool) ! syntax.no_room =
     yes = false
     mut touched: [5]usize = zeroed
     mut i: usize = 0
@@ -562,9 +576,23 @@ selection_needed: (w: checking.table, t: lowering.table, work: selection_work) -
             mut head: usize = 1
             while head <= r.blocks do
                 plan: selection_plan = selection_consider(s, head, touched[0..<5])
+                if lenof report.rows <> 0 then
+                    last: lowering.instruction = selection_end(s, head)
+                    if last.op == lowering.branch then
+                        mut metric: usize = touched[0]
+                        mut ceiling: usize = selection_choice_limit
+                        if plan.reason == 4 then
+                            ceiling = selection_arm_limit
+                            metric = ceiling + 1
+                        elsif plan.reason == 5 then
+                            metric = ceiling + 1
+                        end if
+                        try record_site(report, i + 1, head, 6, plan.reason, plan.join, metric, ceiling, last)
+                    end if
+                end if
                 if plan.join <> 0 then
                     yes = true
-                    return
+                    return when lenof report.rows == 0
                 end if
                 inc head
             end while
@@ -624,9 +652,14 @@ end selection_rebuild
 --  The rebuilt runs, including cursors, need
 --  disjoint backing. Paths, origins and assembly operands are shared with t.
 public if_conversion: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, work: selection_work, seen: []mut usize, queue: []mut usize) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
+    empty: site_report = (rows: [], used: [])
+    changed = try reported_if_conversion(w, t, dest, objective, work, seen, queue, empty)
+end if_conversion
+
+reported_if_conversion: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, work: selection_work, seen: []mut usize, queue: []mut usize, report: site_report) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
     changed = false
     return when objective == 0
-    needed: bool = try selection_needed(w, t, work)
+    needed: bool = try selection_needed(w, t, work, report)
     return when not needed
     try begin_slots(t, dest)
     mut i: usize = 0
@@ -646,4 +679,4 @@ public if_conversion: (w: checking.table, t: lowering.table, dest: lowering.tabl
     sound: bool = try verifier.check(w, dest, seen, queue)
     fail invalid_rewrite when not sound
     changed = true
-end if_conversion
+end reported_if_conversion

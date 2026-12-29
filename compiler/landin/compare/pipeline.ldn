@@ -1,0 +1,350 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+--  The private reader owns all storage, just as for isolated passes.
+compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, header: usize, seen: []mut usize, queue: []mut usize) -> (done: usize) ! syntax.no_room | optimization.invalid_rewrite | bad_input =
+    profile: usize = (65409 - header) / 4
+    enabled: bool = (65409 - header) % 4 < 2
+    mut objective: usize = profile
+    if profile > 2 then
+        objective = 2
+    end if
+    mut mode: usize = 1
+    if profile == 0 or profile == 3 then
+        mode = 0
+    elsif profile == 4 then
+        mode = 2
+    end if
+    debug: bool = profile == 5
+    level: optimization.vector_level = selected_level(w, 3)
+    options: optimization.pipeline_options = (objective: objective, mode: mode, keep_locals: debug, level: level)
+    mut carriers: [6145]usize = zeroed
+    mut inl_items: [512]lowering.item = zeroed
+    mut inl_slots: [16384]lowering.slot = zeroed
+    mut inl_blocks: [32768]lowering.block = zeroed
+    mut inl_values: [73728]lowering.instruction = zeroed
+    mut inl_operands: [65536]usize = zeroed
+    mut inl_assembly: [1024]lowering.ops_operand = zeroed
+    mut inl_used: [32]usize = zeroed
+    mut inl_sites: [4096]lowering.copy_site = zeroed
+    mut inl_bindings: [4096]lowering.source_binding = zeroed
+    inl_dest: lowering.table = (sites: inl_sites[0..<4096], bindings: inl_bindings[0..<4096], carriers: carriers[0..<6145], items: inl_items[0..<512], slots: inl_slots[0..<16384], blocks: inl_blocks[0..<32768], values: inl_values[0..<73728], operands: inl_operands[0..<65536], assembly_parts: inl_assembly[0..<1024], used: inl_used[0..<32], text_work: t.text_work, images: t.images, descriptors: t.descriptors, symbols: t.symbols, variant_aliases: t.variant_aliases, aliases: t.aliases, locals: t.locals, rests: t.rests, paths: t.paths, cleanups: t.cleanups, witnesses: t.witnesses, live_jobs: t.live_jobs, providers: t.providers)
+    mut inl_facts: [512]optimization.copy_facts = zeroed
+    mut inl_plans: [73728]usize = zeroed
+    mut inl_rows: [16384]optimization.copy_decision = zeroed
+    mut inl_counts: [1]usize = zeroed
+    mut inl_scratch: [294912]usize = zeroed
+    mut inl_reads: [73728]usize = zeroed
+    mut inl_plain: [16384]usize = zeroed
+    mut inl_dropped: [73728]usize = zeroed
+    mut inl_there: [65536]usize = zeroed
+    mut inl_fields: [65536]usize = zeroed
+    mut inl_live: [73728]optimization.live_value = zeroed
+    mut inl_edges: [32768]usize = zeroed
+    mut inl_copied: [73728]usize = zeroed
+    mut inl_places: [16384]optimization.home = zeroed
+    inl_work: optimization.copy_work = (facts: inl_facts[0..<512], plans: inl_plans[0..<73728], rows: inl_rows[0..<16384], counts: inl_counts[0..<1], scratch: inl_scratch[0..<294912], reads: inl_reads[0..<73728], plain: inl_plain[0..<16384], dropped: inl_dropped[0..<73728], there: inl_there[0..<65536], fields: inl_fields[0..<65536], live: inl_live[0..<73728], blocks: inl_edges[0..<32768], copied: inl_copied[0..<73728], places: inl_places[0..<16384])
+
+    mut spec_items: [512]optimization.instance_state = zeroed
+    mut spec_slots: [8192]optimization.slot_state = zeroed
+    mut spec_values: [49152]optimization.value_state = zeroed
+    mut spec_nodes: [32768]optimization.node = zeroed
+    mut spec_tree: [32768]optimization.dominator = zeroed
+    mut spec_ids: [49152]usize = zeroed
+    mut spec_keep: [49152]usize = zeroed
+    mut spec_eligible: [4096]usize = zeroed
+    mut spec_decisions: [512]optimization.specialization = zeroed
+    spec_s: optimization.specialization_work = (items: spec_items[0..<512], slots: spec_slots[0..<8192], values: spec_values[0..<49152], nodes: spec_nodes[0..<32768], tree: spec_tree[0..<32768], ids: spec_ids[0..<49152], keep: spec_keep[0..<49152], eligible: spec_eligible[0..<4096])
+
+    mut slot_ids: [73728]usize = zeroed
+    mut slot_uses: [73728]usize = zeroed
+    mut slot_edits: [73728]usize = zeroed
+    mut slot_plans: [16384]optimization.slot_plan = zeroed
+    mut slot_fields: [65536]optimization.slot_part = zeroed
+    mut slot_refs: [4]optimization.reference_field = zeroed
+    mut slot_nodes: [32768]optimization.node = zeroed
+    slot_work: optimization.slot_work = (ids: slot_ids[0..<73728], uses: slot_uses[0..<73728], edits: slot_edits[0..<73728], plans: slot_plans[0..<16384], fields: slot_fields[0..<65536], refs: slot_refs[0..<4], nodes: slot_nodes[0..<32768])
+
+    mut local_items: [512]optimization.local_item = zeroed
+    mut local_keep: [73728]usize = zeroed
+    mut local_values: [73728]optimization.local_value = zeroed
+    mut local_slots: [16384]optimization.local_slot = zeroed
+    mut local_nodes: [32768]optimization.node = zeroed
+    mut local_late: [32768]optimization.node = zeroed
+    mut local_tree: [32768]optimization.dominator = zeroed
+    mut local_reads: [262144]usize = zeroed
+    mut local_data: [512]optimization.fold_datum = zeroed
+    mut local_pending: [512]optimization.fold_frame = zeroed
+    mut local_numbers: [73728]optimization.fold_cell = zeroed
+    mut local_cells: [16384]optimization.fold_cell = zeroed
+    local_fold: optimization.fold_work = (data: local_data[0..<512], pending: local_pending[0..<512], values: local_numbers[0..<73728], slots: local_cells[0..<16384])
+    local_work: optimization.local_work = (items: local_items[0..<512], keep: local_keep[0..<73728], values: local_values[0..<73728], slots: local_slots[0..<16384], nodes: local_nodes[0..<32768], late_nodes: local_late[0..<32768], tree: local_tree[0..<32768], reads: local_reads[0..<262144], fold: local_fold)
+
+    mut proof_slots: [16384]optimization.proof_slot = zeroed
+    mut proof_values: [73728]optimization.proof_value = zeroed
+    mut proof_blocks: [32768]optimization.proof_block = zeroed
+    mut proof_history: [73728]optimization.proof_bound = zeroed
+    mut proof_bad: [147456]usize = zeroed
+    proof_proofs: optimization.proof_work = (slots: proof_slots[0..<16384], values: proof_values[0..<73728], blocks: proof_blocks[0..<32768], history: proof_history[0..<73728], bad: proof_bad[0..<147456])
+    mut proof_bit_slots: [16384]optimization.bit_slot = zeroed
+    mut proof_insertions: [8192]optimization.addition = zeroed
+    proof_bits: optimization.bit_work = (keep: local_work.keep, uses: slot_work.uses, slots: proof_bit_slots[0..<16384], insertions: proof_insertions[0..<8192], nodes: slot_work.nodes, ids: slot_work.ids)
+    proof_work: optimization.simplification_work = (slots: slot_work, local: local_work, proofs: proof_proofs, bits: proof_bits, seen: seen, queue: queue)
+
+    mut cond_selection_values: [73728]optimization.selection_value = zeroed
+    mut cond_selection_slots: [16384]optimization.selection_slot = zeroed
+    cond_selection: optimization.selection_work = (nodes: slot_work.nodes, ids: slot_work.ids, keep: local_work.keep, values: cond_selection_values[0..<73728], slots: cond_selection_slots[0..<16384])
+
+    mut move_slots: [16384]optimization.motion_slot = zeroed
+    mut move_values: [73728]optimization.motion_value = zeroed
+    mut move_blocks: [32768]optimization.motion_block = zeroed
+    mut move_moves: [73728]optimization.motion_move = zeroed
+    move_work: optimization.motion_work = (slots: move_slots[0..<16384], values: move_values[0..<73728], blocks: move_blocks[0..<32768], moves: move_moves[0..<73728], nodes: slot_work.nodes, tree: local_work.tree, ids: slot_work.ids)
+
+    mut vec_slots: [16384]optimization.loop_slot = zeroed
+    mut vec_values: [73728]optimization.loop_value = zeroed
+    mut vec_blocks: [32768]optimization.loop_block = zeroed
+    vec_loops: optimization.loop_work = (values: vec_values[0..<73728], slots: vec_slots[0..<16384], blocks: vec_blocks[0..<32768], nodes: slot_work.nodes, tree: local_work.tree)
+
+    mut step_cells: [16384]optimization.step_slot = zeroed
+    mut step_copies: [512]optimization.step_copy = zeroed
+    mut step_groups: [256]optimization.step_group = zeroed
+    mut step_units: [768]optimization.step_unit = zeroed
+    mut step_edges: [8192]optimization.step_edge = zeroed
+    mut step_order: [768]usize = zeroed
+    mut step_heap: [768]usize = zeroed
+    step_steps: optimization.step_work = (slots: step_cells[0..<16384], nodes: slot_work.nodes, copies: step_copies[0..<512], groups: step_groups[0..<256], units: step_units[0..<768], edges: step_edges[0..<8192], order: step_order[0..<768], heap: step_heap[0..<768])
+
+    mut agg_items: [512]optimization.aggregate_item = zeroed
+    mut agg_slots: [16384]optimization.aggregate_slot = zeroed
+    mut agg_code: [73728]optimization.aggregate_code = zeroed
+    mut agg_nodes: [32768]optimization.node = zeroed
+    mut agg_keep: [73728]usize = zeroed
+    mut agg_ids: [73728]usize = zeroed
+    mut agg_marks: [90112]usize = zeroed
+    mut agg_pending: [90112]usize = zeroed
+    mut agg_roots: [1810432]usize = zeroed
+    agg_s: optimization.aggregate_work = (items: agg_items[0..<512], slots: agg_slots[0..<16384], code: agg_code[0..<73728], nodes: agg_nodes[0..<32768], keep: agg_keep[0..<73728], ids: agg_ids[0..<73728], marks: agg_marks[0..<90112], pending: agg_pending[0..<90112], roots: agg_roots[0..<1810432])
+
+    mut arrange_places: [32768]optimization.placement = zeroed
+    mut arrange_saved: [32768]lowering.block = zeroed
+    arrange_layout: optimization.layout_work = (nodes: slot_work.nodes, places: arrange_places[0..<32768], saved: arrange_saved[0..<32768])
+
+    transport: optimization.transport_work = (nodes: slot_work.nodes, ids: slot_work.ids, homes: inl_work.places, keep: local_work.keep)
+    mut copy_slots: [16384]optimization.local_copy_slot = zeroed
+    mut copy_values: [73728]optimization.local_copy_value = zeroed
+    mut copy_blocks: [32768]optimization.local_copy_block = zeroed
+    mut copy_views: [16384]usize = zeroed
+    mut copy_fills: [73728]usize = zeroed
+    mut copy_state: [1016384]usize = zeroed
+    mut copy_additions: [16384]optimization.addition = zeroed
+    copies: optimization.local_copy_work = (slots: copy_slots[0..<16384], values: copy_values[0..<73728], blocks: copy_blocks[0..<32768], tree: local_work.tree, views: copy_views[0..<16384], fills: copy_fills[0..<73728], state: copy_state[0..<1016384], additions: copy_additions[0..<16384])
+    work: optimization.pipeline_work = (transport: transport, instances: spec_s, copies: inl_work, simplify_work: proof_work, selection: cond_selection, motion: move_work, loops: vec_loops, steps: step_steps, aggregates: agg_s, local_copies: copies, layout_working: arrange_layout)
+    mut sizes: [6144]optimization.pass_size = zeroed
+    mut decisions: [32768]optimization.decision = zeroed
+    mut notes: [262144]optimization.site_note = zeroed
+    mut count: [1]usize = zeroed
+    mut homes: [16384]optimization.transport_note = zeroed
+    mut proof_notes: [181248]optimization.simplification_note = zeroed
+    mut proof_args: [131072]usize = zeroed
+    mut proof_counts: [2]usize = zeroed
+    quiet: optimization.simplification_report = (notes: [], operands: [], used: [])
+    empty: optimization.site_report = (rows: [], used: [])
+    mut report: optimization.pipeline_report = (sizes: [], instances: [], transport: [], layout_notes: [], sites: empty, simplification: quiet)
+    if enabled then
+        proofs: optimization.simplification_report = (notes: proof_notes[0..<181248], operands: proof_args[0..<131072], used: proof_counts[0..<2])
+        recorded: optimization.site_report = (rows: notes[0..<262144], used: count[0..<1])
+        report = (sizes: sizes[0..<6144], instances: spec_decisions[0..<512], transport: homes[0..<16384], layout_notes: decisions[0..<32768], sites: recorded, simplification: proofs)
+    end if
+    try snapshot(w, t, seen, queue, 26)
+    try optimization.optimize(w, t, inl_dest, options, work, report)
+    if enabled then
+        show_pipeline_notes(w, inl_dest, units, report, inl_work)
+    end if
+    try snapshot(w, inl_dest, seen, queue, 27)
+    show_parameter_homes(inl_dest)
+    try show_unused(inl_dest, options, slot_work.nodes)
+    done = 1
+end compare_pipeline
+
+--  Keep the reference decision records intact. Extra rows (31 to 35,
+--  37 and 38) belong to the private build report only.
+show_pipeline_notes: (w: checking.table, t: lowering.table, units: []modules.unit, report: optimization.pipeline_report, copies: optimization.copy_work) -> none =
+    mut i: usize = 0
+    mut block_base: usize = 0
+    mut slot_base: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        number(31)
+        number(i + 1)
+        number(r.job)
+        number(r.source)
+        number(r.first)
+        number(r.limit)
+        mut decl: usize = r.declaration
+        if decl == 0 then
+            decl = r.template
+        end if
+        key: usize = w.work[r.job].routine
+        if decl == 0 and key <> 0 then
+            decl = w.meanings[key - 1].declared
+        end if
+        if decl <> 0 then
+            src: usize = w.declarations[decl - 1].source
+            symbol(w, units[w.owners[src - 1].owner - 1].logical)
+            symbol(w, w.declarations[decl - 1].name)
+        else
+            number(0)
+            number(0)
+        end if
+        _ = putchar(10)
+        mut stage: usize = 0
+        while stage <= 11 do
+            n: optimization.pass_size = report.sizes[stage * t.used[0] + i]
+            number(32)
+            number(i + 1)
+            number(stage)
+            number(n.slots)
+            number(n.blocks)
+            number(n.values)
+            _ = putchar(10)
+            mut j: usize = 0
+            if stage == 0 then
+                while j < n.slots do
+                    h: optimization.transport_note = report.transport[slot_base + j]
+                    if h.reason <> 0 or h.scalar <> 0 then
+                        number(33)
+                        number(i + 1)
+                        number(j + 1)
+                        number(h.reason)
+                        number(h.scalar)
+                        number(h.piece)
+                        _ = putchar(10)
+                    end if
+                    inc j
+                end while
+                slot_base = slot_base + n.slots
+            elsif stage == 10 then
+                while j < n.blocks do
+                    d: optimization.decision = report.layout_notes[block_base + j]
+                    number(37)
+                    number(i + 1)
+                    number(j + 1)
+                    number(d.destination)
+                    number(d.threaded)
+                    number(d.rotation)
+                    number(d.pulled)
+                    _ = putchar(10)
+                    inc j
+                end while
+                block_base = block_base + n.blocks
+            end if
+            inc stage
+        end while
+        inc i
+    end while
+    i = 0
+    while i < report.simplification.used[0] do
+        note: optimization.simplification_note = report.simplification.notes[i]
+        if note.id <> 0 and (note.keep == 0 or note.alias <> note.id or note.within_width or note.loose <> 0) then
+            number(38)
+            number(note.item)
+            number(note.id)
+            number(note.op)
+            number(note.keep)
+            number(note.alias)
+            local_flag(note.within_width)
+            number(note.loose)
+            local_flag(note.revisit)
+            _ = putchar(10)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < report.sites.used[0] do
+        v: optimization.site_note = report.sites.rows[i]
+        number(35)
+        number(v.item)
+        number(v.site)
+        number(v.stage)
+        number(v.reason)
+        number(v.choice)
+        number(v.metric)
+        number(v.ceiling)
+        location(v.source, v.first, v.limit)
+        inc i
+    end while
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        if r.template <> 0 then
+            d: optimization.specialization = report.instances[i]
+            number(15)
+            number(i + 1)
+            number(r.template)
+            --  Normalize the opaque checker handle by looking up its item.
+            position: usize = (lowering.inst_target(t, d.instance) else 0)
+            number(position)
+            number(d.selected)
+            number(d.reason)
+            number(d.entries)
+            number(d.depth)
+            wide_number(u128(d.represented))
+            number(d.score)
+            number(d.growth)
+            number(d.direct)
+            number(d.retained)
+            number(d.fallback)
+            _ = putchar(10)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < t.used[0] do
+        mut j: usize = 0
+        while j < copies.counts[0] do
+            d: optimization.copy_decision = copies.rows[j]
+            if d.caller == i + 1 then
+                number(34)
+                number(d.allowance)
+                _ = putchar(10)
+                number(10)
+                number(d.caller)
+                number(d.callee)
+                number(d.reason)
+                number(d.cost)
+                number(d.depth)
+                number(d.within)
+                location(d.source, d.first, d.limit)
+            end if
+            inc j
+        end while
+        inc i
+    end while
+end show_pipeline_notes
+
+--  Compare the post-layout frame policy separately from parameter homes.
+show_unused: (t: lowering.table, options: optimization.pipeline_options, nodes: []mut optimization.node) -> none ! syntax.no_room =
+    mut spans: [16384]optimization.interval = zeroed
+    mut uses: [131072]optimization.mention = zeroed
+    work: optimization.workspace = (nodes: nodes, spans: spans[0..<16384], uses: uses[0..<131072])
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        _ = try optimization.analyze(t, r, work)
+        mut id: usize = 1
+        while id <= r.slots do
+            if optimization.unused_local(t, r, id, spans[id - 1], options) then
+                number(36)
+                number(i + 1)
+                number(id)
+                _ = putchar(10)
+            end if
+            inc id
+        end while
+        inc i
+    end while
+end show_unused

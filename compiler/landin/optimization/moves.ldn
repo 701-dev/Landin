@@ -79,6 +79,7 @@ motion_add: (b: motion_body, d: builder, entry: usize, id: usize, existing: usiz
     move: motion_move = (preheader: entry, value: id, slot: slot, address: array_shape <> 0, existing: existing <> 0)
     b.work.moves[index - 1] = move
     b.counters[move_count] = index
+    try record_site(b.report, d.index + 1, id, 7, 0, slot, entry, 0, motion_code(b, id))
 end motion_add
 
 --  Walk uses before definitions. Remaking a root in the preheader
@@ -102,6 +103,18 @@ motion_choose: (b: motion_body, d: builder, h: usize, entry: usize, start: usize
         elsif motion_claim(b, v.kind) then
             values[id - 1].root = try motion_add(b, d, entry, id, 0, 0)
             return
+        else
+            mut why: usize = 1
+            mut held: usize = b.counters[held_int]
+            mut ceiling: usize = b.integers
+            if motion_float(v.kind) then
+                held = b.counters[held_float]
+                ceiling = b.floats
+                if b.x86 and b.counters[has_call] <> 0 then
+                    why = 2
+                end if
+            end if
+            try record_site(b.report, d.index + 1, id, 7, why, 0, held, ceiling, v)
         end if
     end if
     mut i: usize = 0

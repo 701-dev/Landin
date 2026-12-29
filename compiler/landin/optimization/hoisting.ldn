@@ -92,6 +92,7 @@ motion_body: type = struct
     arm: bool
     rv: bool
     counters: []mut usize
+    report: site_report
 end motion_body
 
 move_count: usize = 0
@@ -389,6 +390,11 @@ end motion_item
 --  As for scalar replacement, share unchanged pools. On success
 --  changed tells the caller which of the two tables holds the result.
 public hoist: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, work: motion_work, seen: []mut usize, queue: []mut usize) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
+    empty: site_report = (rows: [], used: [])
+    changed = try reported_hoist(w, t, dest, objective, work, seen, queue, empty)
+end hoist
+
+reported_hoist: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, work: motion_work, seen: []mut usize, queue: []mut usize, report: site_report) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
     changed = false
     return when objective <> 2 or w.target.hosted == 0
     arch: []u8 = scanning.spelling(w.names, w.target.arch) else []
@@ -411,7 +417,7 @@ public hoist: (w: checking.table, t: lowering.table, dest: lowering.table, objec
     mut i: usize = 0
     while i < t.used[0] do
         mut counters: [5]usize = zeroed
-        b: motion_body = (w: w, t: t, r: t.items[i], work: work, integers: integers, floats: floats, x86: x86, arm: arm, rv: rv, counters: counters[0..<5])
+        b: motion_body = (w: w, t: t, r: t.items[i], work: work, integers: integers, floats: floats, x86: x86, arm: arm, rv: rv, counters: counters[0..<5], report: report)
         d: builder = (old: t, dest: dest, index: i, ids: work.ids, homes: [])
         try motion_item(b, d)
         changed = changed or counters[move_count] <> 0
@@ -421,4 +427,4 @@ public hoist: (w: checking.table, t: lowering.table, dest: lowering.table, objec
         sound: bool = try verifier.check(w, dest, seen, queue)
         fail invalid_rewrite when not sound
     end if
-end hoist
+end reported_hoist

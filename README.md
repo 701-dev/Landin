@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.318 — Optimization pipeline and pass reports (planned).**
+**Next roadmap item: R37.32 — Hosted x86-64 and arm64 emission (planned).**
 
 ## Questions, bugs and ideas
 

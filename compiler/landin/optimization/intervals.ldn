@@ -166,3 +166,10 @@ public analyze: (t: lowering.table, r: lowering.item, w: workspace) -> (used: us
         budget = extend_span(r, w, i, budget)
     end while
 end analyze
+
+--  Keep the pipeline options with the unit when assigning frame homes.
+--  A debugger can still need a named scalar whose last use disappeared.
+public unused_local: (t: lowering.table, r: lowering.item, id: usize, span: interval, options: pipeline_options) -> (unused: bool) =
+    cell: lowering.slot = t.slots[r.slot_base + id - 1]
+    unused = not options.keep_locals and span.first > span.last and id <> r.result and cell.declaration <> 0 and cell.address == 0 and not shaped(cell)
+end unused_local

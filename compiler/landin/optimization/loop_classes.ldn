@@ -223,6 +223,7 @@ end loop_checked_use
 --  A zero lane count denotes a rejected candidate.
 loop_analyse: (b: loop_body, head: usize) -> (p: loop_plan) =
     p = zeroed
+    p.reason = 1
     p.head = head
     tail: usize = loop_last(b, head)
     term: lowering.instruction = loop_code(b, tail)
@@ -236,10 +237,15 @@ loop_analyse: (b: loop_body, head: usize) -> (p: loop_plan) =
         return when v.op <> 0 and v.op <> 3 and id <> p.compare
         inc id
     end while
+    p.reason = 2
     p = loop_schedule(b, p, term)
     return when p.count == 0
+    p.reason = 3
     p = loop_counter(b, p)
-    return when p.counter == 0 or not loop_prepare(b, p)
+    return when p.counter == 0
+    p.reason = 4
+    return when not loop_prepare(b, p)
+    p.reason = 5
     values: []mut loop_value = b.work.values
     bound: lowering.instruction = loop_code(b, p.bound)
     if bound.op == 3 and b.work.slots[usize(bound.payload) - 1].addressed then
@@ -258,6 +264,7 @@ loop_analyse: (b: loop_body, head: usize) -> (p: loop_plan) =
         end while
         inc i
     end while
+    p.reason = 6
     return when p.lane_type == 0
     i = 0
     while i < b.r.slots do
@@ -265,6 +272,7 @@ loop_analyse: (b: loop_body, head: usize) -> (p: loop_plan) =
         return when step <> 0 and (p.exits or values[step - 1].category <> loop_invariant)
         inc i
     end while
+    p.reason = 7
     mut width: usize = b.level.width
     if p.exits and width > 16 then
         width = 16
@@ -294,6 +302,7 @@ loop_analyse: (b: loop_body, head: usize) -> (p: loop_plan) =
         end while
         inc i
     end while
+    p.reason = 8
     mut written: usize = 0
     i = 0
     while i < p.streams do
@@ -306,6 +315,7 @@ loop_analyse: (b: loop_body, head: usize) -> (p: loop_plan) =
         inc i
     end while
     return when p.exits == (written <> 0)
+    p.reason = 9
     if written == 0 then
         p.watched = 0
     else
@@ -322,5 +332,6 @@ loop_analyse: (b: loop_body, head: usize) -> (p: loop_plan) =
             inc i
         end while
     end if
+    p.reason = 0
     p.lanes = lanes
 end loop_analyse

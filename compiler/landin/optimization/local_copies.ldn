@@ -1,0 +1,1110 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+local_copy_walk_bound: usize = 1000000
+
+public local_copy_slot: type = struct
+    pinned: bool
+    candidate: bool
+    lost: bool
+    was_lost: bool
+    filled: bool
+    exposed: bool
+    root: bool
+    not_carrier: bool
+    not_view: bool
+    target: usize
+    view_id: usize
+    view_store: usize
+    many_stores: bool
+    position: usize
+    last_fill: usize
+    stamp: usize
+    fill_first: usize
+    fill_next: usize
+    fill_limit: usize
+end local_copy_slot
+
+public local_copy_value: type = struct
+    uses: usize
+    user: usize
+    argument: usize
+    carrying: bool
+    epoch: usize
+    fill_epoch: usize
+end local_copy_value
+
+public local_copy_block: type = struct
+    rank: usize
+    incoming: usize
+    outgoing: usize
+    fresh: bool
+end local_copy_block
+
+public local_copy_work: type = struct
+    slots: []mut local_copy_slot
+    values: []mut local_copy_value
+    blocks: []mut local_copy_block
+    tree: []mut dominator
+    views: []mut usize
+    fills: []mut usize
+    state: []mut usize
+    additions: []mut addition
+end local_copy_work
+
+local_copy_body: type = struct
+    t: lowering.table
+    r: lowering.item
+    s: aggregate_work
+    work: local_copy_work
+end local_copy_body
+
+lc_code: (b: local_copy_body, id: usize) -> (v: lowering.instruction) =
+    v = b.t.values[b.r.value_base + id - 1]
+end lc_code
+
+lc_arg: (b: local_copy_body, v: lowering.instruction, a: usize) -> (id: usize) =
+    id = b.t.operands[v.start + a]
+end lc_arg
+
+lc_slot: (b: local_copy_body, id: usize) -> (s: lowering.slot) =
+    s = b.t.slots[b.r.slot_base + id - 1]
+end lc_slot
+
+lc_whole: (v: lowering.instruction) -> (yes: bool) =
+    yes = v.base == 0 and v.path == 0 and v.below == 0 and v.payload == 0 and v.extra == 0
+end lc_whole
+
+lc_carried: (b: local_copy_body, id: usize) -> (target: usize) =
+    target = 0
+    if id <> 0 then
+        target = b.work.slots[id - 1].target
+    end if
+end lc_carried
+
+lc_frame: (b: local_copy_body, mode: usize, root: usize) -> (id: usize) =
+    id = 0
+    if mode == 1 then
+        id = root
+    elsif mode == 2 then
+        id = lc_carried(b, root)
+    end if
+end lc_frame
+
+lc_candidate: (b: local_copy_body, id: usize) -> (c: usize) =
+    c = 0
+    if id <> 0 and b.work.slots[id - 1].candidate then
+        c = id
+    end if
+end lc_candidate
+
+lc_live: (b: local_copy_body, c: usize) -> (yes: bool) =
+    yes = c <> 0 and not b.work.slots[c - 1].lost
+end lc_live
+
+lc_lose: (b: local_copy_body, c: usize) -> (changed: bool) =
+    changed = lc_live(b, c)
+    if changed then
+        b.work.slots[c - 1].lost = true
+    end if
+end lc_lose
+
+lc_source: (b: local_copy_body, v: lowering.instruction) -> (c: usize) =
+    c = lc_candidate(b, lc_frame(b, v.from_mode, v.from_root))
+end lc_source
+
+lc_fills: (b: local_copy_body, v: lowering.instruction) -> (c: usize) =
+    c = 0
+    return when v.op <> 22 or not lc_whole(v) or v.from_base <> 0 or v.from_path <> 0
+    dest: usize = lc_frame(b, v.mode, v.root)
+    src: usize = lc_frame(b, v.from_mode, v.from_root)
+    if (v.from_mode == 2 and src == 0) or (src <> 0 and src <> dest and b.t.slots[b.r.slot_base + src - 1].address == 0) then
+        c = lc_candidate(b, dest)
+    end if
+end lc_fills
+
+lc_view: (b: local_copy_body, mode: usize, root: usize) -> (view_id: usize) =
+    view_id = 0
+    if mode == 2 and root <> 0 and b.work.slots[root - 1].view_id <> 0 then
+        view_id = root
+    end if
+end lc_view
+
+lc_address: (b: local_copy_body, v: lowering.instruction) -> (c: usize) =
+    c = 0
+    return when v.op <> 5 and v.op <> 6
+    view_id: usize = lc_view(b, v.mode, v.root)
+    if view_id <> 0 then
+        c = b.work.slots[view_id - 1].view_id
+    elsif v.count == 0 then
+        c = lc_candidate(b, lc_frame(b, v.mode, v.root))
+    end if
+end lc_address
+
+lc_read_view: (b: local_copy_body, v: lowering.instruction) -> (view_id: usize) =
+    view_id = 0
+    if v.op == 18 or v.op == 20 or v.op == 5 or v.op == 6 then
+        view_id = lc_view(b, v.mode, v.root)
+    elsif v.op == 14 then
+        view_id = lc_view(b, 2, usize(v.payload))
+    elsif v.op == 22 or v.op == 23 or v.op == 26 or v.op == 27 then
+        view_id = lc_view(b, v.from_mode, v.from_root)
+    end if
+end lc_read_view
+
+lc_read_candidate: (b: local_copy_body, id: usize, v: lowering.instruction) -> (c: usize) =
+    c = 0
+    if v.op == 18 or v.op == 20 then
+        c = lc_candidate(b, lc_frame(b, v.mode, v.root))
+    elsif v.op == 22 or v.op == 23 or v.op == 26 or v.op == 27 then
+        c = lc_source(b, v)
+    elsif not b.work.values[id - 1].carrying then
+        c = lc_address(b, v)
+    end if
+end lc_read_candidate
+
+lc_reaches: (b: local_copy_body, id: usize) -> (yes: bool) =
+    yes = id == 0 or b.t.slots[b.r.slot_base + id - 1].address <> 0 or b.work.slots[id - 1].exposed or b.work.slots[id - 1].root
+end lc_reaches
+
+lc_has_body: (r: lowering.item) -> (yes: bool) =
+    yes = r.datum == 0 and r.foreign == 0 and r.blocks <> 0
+end lc_has_body
+
+lc_hazard: (b: local_copy_body, v: lowering.instruction) -> (yes: bool) =
+    yes = false
+    return when effects(v.op) / 2 % 2 == 0
+    if v.op == lowering.store then
+        yes = b.work.slots[usize(v.payload) - 1].exposed
+    elsif v.op == 19 or v.op == 21 or read_place_whole_write(v.op) then
+        yes = not lc_live(b, lc_fills(b, v)) and lc_reaches(b, lc_frame(b, v.mode, v.root))
+    elsif v.op == lowering.call then
+        callee: lowering.item = b.t.items[usize(v.payload) - 1]
+        yes = not lc_has_body(callee) or b.s.items[usize(v.payload) - 1].outside
+        if not yes and stores_result(b.t, callee) then
+            dest: lowering.instruction = lc_code(b, lc_arg(b, v, 0))
+            yes = dest.op <> 5 or dest.count <> 0 or lc_reaches(b, lc_frame(b, dest.mode, dest.root))
+        end if
+    else
+        yes = true
+    end if
+end lc_hazard
+
+lc_fix: (b: local_copy_body, id: usize) -> none =
+    if id <> 0 then
+        b.work.slots[id - 1].pinned = true
+    end if
+end lc_fix
+
+lc_candidates: (w: checking.table, b: local_copy_body) -> (found: bool) =
+    found = false
+    r: lowering.item = b.r
+    blank: local_copy_slot = zeroed
+    mut i: usize = 0
+    while i < r.slots do
+        b.work.slots[i] = blank
+        inc i
+    end while
+    i = 1
+    while i <= r.parameters do
+        lc_fix(b, lowering.parameter(b.t, r, i))
+        inc i
+    end while
+    lc_fix(b, r.result)
+    if r.result_home <> 0 then
+        lc_fix(b, 1)
+        lc_fix(b, r.result_home)
+    end if
+    i = 0
+    while i < r.bindings do
+        a: lowering.source_binding = b.t.bindings[r.alias_base + i]
+        if a.mode == 2 then
+            lc_fix(b, a.root)
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= r.slots do
+        lc_fix(b, b.t.slots[b.r.slot_base + i - 1].home)
+        inc i
+    end while
+    i = 1
+    while i <= r.values do
+        v: lowering.instruction = lc_code(b, i)
+        if v.op == 68 then
+            mut j: usize = 0
+            while j < v.assembly_count do
+                lc_fix(b, b.t.assembly_parts[v.extra + j].output)
+                inc j
+            end while
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= r.slots do
+        cell: lowering.slot = lc_slot(b, i)
+        if not b.work.slots[i - 1].pinned and shaped(cell) and cell.vector == 0 and cell.evidence == 0 and cell.carrier == 0 and cell.piece == 0 and cell.omitted == 0 then
+            mut eligible: bool = cell.kind == checking.fixed_array
+            if not eligible and cell.shape <> 0 then
+                mut job: usize = r.job
+                if cell.inlined <> 0 then
+                    job = b.t.items[b.t.sites[r.site_base + cell.inlined - 1].callee - 1].job
+                end if
+                shape: usize = lowering.inst_view_key(w, b.t, job, cell.shape)
+                row: checking.row = w.rows[shape]
+                eligible = row.element <> 0 and checking.target_result_count(w, row) <> 0
+            end if
+            b.work.slots[i - 1].candidate = eligible
+            found = found or eligible
+        end if
+        inc i
+    end while
+end lc_candidates
+
+lc_spoil: (b: local_copy_body, id: usize, view_too: bool) -> none =
+    return when id == 0
+    b.work.slots[id - 1].not_carrier = true
+    if view_too then
+        b.work.slots[id - 1].not_view = true
+    end if
+end lc_spoil
+
+lc_reach: (b: local_copy_body, mode: usize, root: usize, rewritable: bool, read: bool) -> none =
+    return when mode <> 2
+    if not read then
+        b.work.slots[root - 1].not_view = true
+    end if
+    if not rewritable then
+        b.work.slots[root - 1].not_carrier = true
+    end if
+end lc_reach
+
+lc_carrier_use: (b: local_copy_body, v: lowering.instruction, id: usize) -> none =
+    if v.op == lowering.store then
+        slot: usize = usize(v.payload)
+        value: lowering.instruction = lc_code(b, lc_arg(b, v, 0))
+        old: usize = lc_carried(b, slot)
+        if value.op == 5 and value.mode == 1 and value.root <> 0 and value.root <> slot and lc_whole(value) and value.count == 0 and b.t.slots[b.r.slot_base + value.root - 1].address == 0 and (old == 0 or old == value.root) then
+            b.work.slots[slot - 1].target = value.root
+        else
+            b.work.slots[slot - 1].not_carrier = true
+        end if
+    elsif v.op == lowering.load then
+        slot: usize = usize(v.payload)
+        lc_spoil(b, slot, false)
+        use: local_copy_value = b.work.values[id - 1]
+        if use.uses <> 1 then
+            b.work.slots[slot - 1].not_view = true
+        else
+            reader: lowering.instruction = lc_code(b, use.user)
+            if reader.op <> 14 or reader.payload <> v.payload then
+                b.work.slots[slot - 1].not_view = true
+            end if
+        end if
+    elsif v.op == 19 or v.op == 21 then
+        if v.mode <> 0 then
+            lc_spoil(b, v.root, true)
+        end if
+    elsif v.op == 14 or v.op == 15 then
+        lc_spoil(b, usize(v.payload), v.op == 15)
+    elsif v.op == 22 or v.op == 23 then
+        lc_reach(b, v.from_mode, v.from_root, true, true)
+        lc_reach(b, v.mode, v.root, true, false)
+    elsif v.op == 26 or v.op == 27 then
+        lc_reach(b, v.from_mode, v.from_root, true, true)
+    elsif v.op == 5 or v.op == 6 then
+        lc_reach(b, v.mode, v.root, true, true)
+    elsif read_place_whole_write(v.op) then
+        lc_reach(b, v.mode, v.root, true, false)
+    elsif v.op <> 18 and v.op <> 20 then
+        if v.op == lowering.call or v.op == 67 then
+            lc_spoil(b, v.extra, true)
+        end if
+        lc_reach(b, v.mode, v.root, false, false)
+        lc_reach(b, v.from_mode, v.from_root, false, false)
+    end if
+end lc_carrier_use
+
+lc_carriers: (b: local_copy_body) -> none =
+    r: lowering.item = b.r
+    blank: local_copy_value = zeroed
+    mut i: usize = 0
+    while i < r.values do
+        b.work.values[i] = blank
+        inc i
+    end while
+    i = 1
+    while i <= r.values do
+        v: lowering.instruction = lc_code(b, i)
+        mut a: usize = 0
+        while a < v.count do
+            pos: usize = lc_arg(b, v, a) - 1
+            b.work.values[pos].uses = b.work.values[pos].uses + 1
+            b.work.values[pos].user = i
+            b.work.values[pos].argument = a
+            inc a
+        end while
+        inc i
+    end while
+    i = 1
+    while i <= r.slots do
+        cell: lowering.slot = lc_slot(b, i)
+        if b.work.slots[i - 1].pinned or cell.address == 0 or cell.declaration <> 0 then
+            lc_spoil(b, i, true)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.bindings do
+        a: lowering.source_binding = b.t.bindings[r.alias_base + i]
+        if a.mode == 1 then
+            lc_spoil(b, a.root, true)
+        end if
+        inc i
+    end while
+    i = 1
+    while i <= r.values do
+        lc_carrier_use(b, lc_code(b, i), i)
+        inc i
+    end while
+    i = 0
+    while i < r.slots do
+        if b.work.slots[i].not_carrier then
+            b.work.slots[i].target = 0
+        else
+            b.work.slots[i].not_view = true
+        end if
+        inc i
+    end while
+    --  Seed views from known addresses, then discard views with an
+    --  unsupported reaching definition, including dependent views.
+    mut moving: bool = true
+    while moving do
+        moving = false
+        i = 1
+        while i <= r.values do
+            v: lowering.instruction = lc_code(b, i)
+            if v.op == lowering.store then
+                pos: usize = usize(v.payload) - 1
+                if not b.work.slots[pos].not_view then
+                    c: usize = lc_address(b, lc_code(b, lc_arg(b, v, 0)))
+                    old: usize = b.work.slots[pos].view_id
+                    if c <> 0 and c <> old then
+                        moving = true
+                        if old == 0 then
+                            b.work.slots[pos].view_id = c
+                        else
+                            b.work.slots[pos].not_view = true
+                            b.work.slots[pos].view_id = 0
+                        end if
+                    end if
+                end if
+            end if
+            inc i
+        end while
+    end while
+    moving = true
+    while moving do
+        moving = false
+        i = 1
+        while i <= r.values do
+            v: lowering.instruction = lc_code(b, i)
+            if v.op == lowering.store then
+                pos: usize = usize(v.payload) - 1
+                c: usize = b.work.slots[pos].view_id
+                if c <> 0 and c <> lc_address(b, lc_code(b, lc_arg(b, v, 0))) then
+                    b.work.slots[pos].view_id = 0
+                    moving = true
+                end if
+            end if
+            inc i
+        end while
+    end while
+    i = 1
+    while i <= r.values do
+        v: lowering.instruction = lc_code(b, i)
+        if v.op == lowering.store then
+            pos: usize = usize(v.payload) - 1
+            if b.work.slots[pos].view_id <> 0 then
+                if b.work.slots[pos].view_store == 0 then
+                    b.work.slots[pos].view_store = i
+                else
+                    b.work.slots[pos].many_stores = true
+                end if
+            end if
+        end if
+        inc i
+    end while
+end lc_carriers
+
+lc_classify_address: (w: checking.table, b: local_copy_body, id: usize, v: lowering.instruction) -> none =
+    slot: usize = lc_frame(b, v.mode, v.root)
+    within: usize = lc_address(b, v)
+    u: local_copy_value = b.work.values[id - 1]
+    mut passed: bool = false
+    mut allowed: bool = false
+    mut carrying: bool = false
+    if u.uses == 1 then
+        reader: lowering.instruction = lc_code(b, u.user)
+        if reader.op == lowering.call and reader.inside == v.inside and u.user > id then
+            role: usize = aggregate_argument(w, b.t, b.r, reader, u.argument)
+            passed = role == aggregate_value or (role == aggregate_result and v.op == 5)
+            if role == aggregate_value then
+                callee: lowering.item = b.t.items[usize(reader.payload) - 1]
+                formal: usize = aggregate_formal(b.t, reader, u.argument)
+                allowed = true
+                if lc_has_body(callee) and formal <> 0 then
+                    old: usize = b.s.items[usize(reader.payload) - 1].callers + formal - callee.slot_base
+                    proof: aggregate_slot = b.s.slots[old - 1]
+                    allowed = not (proof.candidate and not proof.lost and proof.fenced)
+                end if
+            end if
+        elsif reader.op == lowering.store then
+            saved: usize = usize(reader.payload)
+            carrying = slot <> 0 and lc_carried(b, saved) == slot
+            allowed = carrying or (within <> 0 and b.work.slots[saved - 1].view_id == within)
+        end if
+    end if
+    b.work.values[id - 1].carrying = carrying
+    if slot <> 0 then
+        if not (passed or carrying) then
+            b.work.slots[slot - 1].exposed = true
+        end if
+        if v.count <> 0 or not allowed then
+            _ = lc_lose(b, lc_candidate(b, slot))
+        end if
+    elsif not allowed then
+        _ = lc_lose(b, within)
+    end if
+end lc_classify_address
+
+lc_classify: (w: checking.table, b: local_copy_body) -> (tracked: usize) =
+    tracked = 0
+    mut id: usize = 1
+    while id <= b.r.values do
+        v: lowering.instruction = lc_code(b, id)
+        if v.op == lowering.load or v.op == lowering.store then
+            _ = lc_lose(b, lc_candidate(b, usize(v.payload)))
+        elsif v.op == 22 then
+            filling: usize = lc_fills(b, v)
+            if filling == 0 then
+                _ = lc_lose(b, lc_candidate(b, lc_frame(b, v.mode, v.root)))
+            else
+                b.work.slots[filling - 1].filled = true
+            end if
+        elsif v.op == 5 or v.op == 6 then
+            lc_classify_address(w, b, id, v)
+        elsif v.op <> 18 and v.op <> 20 and v.op <> 26 and v.op <> 27 then
+            _ = lc_lose(b, lc_candidate(b, lc_frame(b, v.mode, v.root)))
+            if v.op == lowering.call or v.op == 67 then
+                _ = lc_lose(b, lc_candidate(b, v.extra))
+            end if
+        end if
+        inc id
+    end while
+    id = 1
+    while id <= b.r.slots do
+        if not b.work.slots[id - 1].filled then
+            _ = lc_lose(b, lc_candidate(b, id))
+        end if
+        if lc_live(b, lc_candidate(b, id)) then
+            inc tracked
+        end if
+        inc id
+    end while
+    id = 0
+    while id < b.r.slots do
+        if lc_live(b, b.work.slots[id].view_id) then
+            inc tracked
+        end if
+        inc id
+    end while
+end lc_classify
+
+lc_roots: (b: local_copy_body) -> none =
+    mut i: usize = 0
+    while i < b.r.slots do
+        b.work.slots[i].root = false
+        inc i
+    end while
+    i = 1
+    while i <= b.r.values do
+        v: lowering.instruction = lc_code(b, i)
+        if lc_live(b, lc_fills(b, v)) then
+            root: usize = lc_frame(b, v.from_mode, v.from_root)
+            if root <> 0 and not lc_live(b, lc_candidate(b, root)) then
+                b.work.slots[root - 1].root = true
+            end if
+        end if
+        inc i
+    end while
+end lc_roots
+
+local_copy_walk: type = struct
+    state: []mut usize
+    exits: []mut usize
+    width: usize
+    live_count: usize
+end local_copy_walk
+
+lc_enter: (b: local_copy_body, walk: local_copy_walk, block: usize) -> none =
+    mut bit: usize = 1
+    if block == 1 then
+        bit = 0
+    end if
+    mut j: usize = 0
+    while j < walk.width do
+        walk.state[j] = bit
+        inc j
+    end while
+    mut edge: usize = b.s.nodes[block - 1].incoming
+    while edge <> 0 do
+        offset: usize = (source(edge) - 1) * walk.width
+        j = 0
+        while j < walk.width do
+            if walk.exits[offset + j] == 0 then
+                walk.state[j] = 0
+            end if
+            inc j
+        end while
+        edge = previous(b.s.nodes, edge)
+    end while
+end lc_enter
+
+lc_clean: (b: local_copy_body, walk: local_copy_walk, c: usize) -> (yes: bool) =
+    yes = false
+    if c <> 0 then
+        pos: usize = b.work.slots[c - 1].position
+        yes = pos <> 0 and walk.state[pos - 1] <> 0
+    end if
+end lc_clean
+
+lc_filled_since: (b: local_copy_body, c: usize, stamp: usize, taken: usize) -> (yes: bool) =
+    yes = b.work.slots[c - 1].stamp == stamp and b.work.slots[c - 1].last_fill > taken
+end lc_filled_since
+
+lc_walk_block: (b: local_copy_body, walk: local_copy_walk, block: usize, stamp: usize, check: bool) -> (lost: bool) =
+    lost = false
+    part: lowering.block = b.t.blocks[b.r.block_base + block - 1]
+    mut id: usize = part.start
+    while id < part.start + part.count do
+        v: lowering.instruction = lc_code(b, id)
+        filling: usize = lc_fills(b, v)
+        if check then
+            view_id: usize = lc_read_view(b, v)
+            if view_id <> 0 then
+                cell: local_copy_slot = b.work.slots[view_id - 1]
+                if not lc_clean(b, walk, cell.view_id) or walk.state[cell.position - 1] == 0 then
+                    lost = lc_lose(b, cell.view_id) or lost
+                end if
+            end if
+            c: usize = lc_read_candidate(b, id, v)
+            if c <> 0 and not lc_clean(b, walk, c) then
+                lost = lc_lose(b, c) or lost
+            end if
+            if v.op == lowering.call then
+                mut a: usize = 0
+                while a < v.count do
+                    taken: usize = lc_arg(b, v, a)
+                    arg: usize = lc_address(b, lc_code(b, taken))
+                    if arg <> 0 and (not lc_clean(b, walk, arg) or lc_filled_since(b, arg, stamp, taken)) then
+                        lost = lc_lose(b, arg) or lost
+                    end if
+                    inc a
+                end while
+            end if
+        end if
+        if v.op == lowering.store then
+            cell: local_copy_slot = b.work.slots[usize(v.payload) - 1]
+            if cell.view_id <> 0 then
+                mut fresh: usize = 1
+                if lc_filled_since(b, cell.view_id, stamp, lc_arg(b, v, 0)) then
+                    fresh = 0
+                end if
+                walk.state[cell.position - 1] = fresh
+            end if
+        end if
+        if lc_live(b, filling) then
+            src: usize = lc_source(b, v)
+            pos: usize = b.work.slots[filling - 1].position - 1
+            mut clean: usize = 1
+            if lc_live(b, src) and not lc_clean(b, walk, src) then
+                clean = 0
+            end if
+            walk.state[pos] = clean
+            b.work.slots[filling - 1].last_fill = id
+            b.work.slots[filling - 1].stamp = stamp
+            mut j: usize = walk.live_count
+            while j < walk.width do
+                view_id: usize = b.work.views[j - walk.live_count]
+                if b.work.slots[view_id - 1].view_id == filling then
+                    walk.state[j] = 0
+                end if
+                inc j
+            end while
+        elsif lc_hazard(b, v) then
+            mut j: usize = 0
+            while j < walk.live_count do
+                walk.state[j] = 0
+                inc j
+            end while
+        end if
+        inc id
+    end while
+end lc_walk_block
+
+lc_walk: (b: local_copy_body, tracked: usize) -> none ! syntax.no_room =
+    try traverse(b.t, b.r, b.s.nodes, false)
+    mut live_count: usize = 0
+    mut i: usize = 0
+    while i < b.r.slots do
+        if lc_live(b, lc_candidate(b, i + 1)) then
+            inc live_count
+            b.work.slots[i].position = live_count
+        end if
+        inc i
+    end while
+    return when live_count == 0
+    fail syntax.no_room when tracked - live_count > lenof b.work.views
+    mut width: usize = live_count
+    i = 0
+    while i < b.r.slots do
+        if lc_live(b, b.work.slots[i].view_id) then
+            b.work.views[width - live_count] = i + 1
+            inc width
+            b.work.slots[i].position = width
+        else
+            b.work.slots[i].view_id = 0
+        end if
+        inc i
+    end while
+    words: usize = b.r.blocks * width
+    fail syntax.no_room when words + width > lenof b.work.state
+    stop: usize = words + width
+    walk: local_copy_walk = (state: b.work.state[words..<stop], exits: b.work.state[0..<words], width: width, live_count: live_count)
+    mut again: bool = true
+    while again do
+        lc_roots(b)
+        i = 0
+        while i < words do
+            walk.exits[i] = 1
+            inc i
+        end while
+        i = 0
+        while i < b.r.slots do
+            b.work.slots[i].stamp = 0
+            inc i
+        end while
+        mut stamp: usize = 0
+        mut moving: bool = true
+        while moving do
+            moving = false
+            i = 0
+            while i < b.r.blocks do
+                if b.s.nodes[i].order <> 0 then
+                    lc_enter(b, walk, i + 1)
+                    inc stamp
+                    _ = lc_walk_block(b, walk, i + 1, stamp, false)
+                    mut j: usize = 0
+                    while j < width do
+                        at: usize = i * width + j
+                        moving = moving or walk.exits[at] <> walk.state[j]
+                        walk.exits[at] = walk.state[j]
+                        inc j
+                    end while
+                end if
+                inc i
+            end while
+        end while
+        again = false
+        i = 0
+        while i < b.r.blocks do
+            if b.s.nodes[i].order <> 0 then
+                lc_enter(b, walk, i + 1)
+                inc stamp
+                again = lc_walk_block(b, walk, i + 1, stamp, true) or again
+            end if
+            inc i
+        end while
+    end while
+end lc_walk
+
+--  In reverse postorder, assign epochs along forward edges first.
+--  A conflicting back edge permanently starts an epoch at its header.
+lc_number: (b: local_copy_body, reached: usize, fills_too: bool) -> none =
+    mut i: usize = 0
+    while i < b.r.blocks do
+        b.work.blocks[i].fresh = false
+        inc i
+    end while
+    mut moving: bool = true
+    while moving do
+        moving = false
+        i = 0
+        while i < reached do
+            block: usize = b.s.nodes[reached - i - 1].post
+            mut edge: usize = b.s.nodes[block - 1].incoming
+            mut found: usize = 0
+            mut agreed: bool = true
+            while edge <> 0 do
+                pred: usize = source(edge) - 1
+                rank: usize = b.work.blocks[pred].rank
+                if rank <> 0 and rank < i + 1 then
+                    epoch: usize = b.work.blocks[pred].outgoing
+                    if found == 0 then
+                        found = epoch
+                    elsif found <> epoch then
+                        agreed = false
+                    end if
+                end if
+                edge = previous(b.s.nodes, edge)
+            end while
+            mut now: usize = found
+            if block == 1 or b.work.blocks[block - 1].fresh or not agreed or found == 0 then
+                now = block
+            end if
+            b.work.blocks[block - 1].incoming = now
+            part: lowering.block = b.t.blocks[b.r.block_base + block - 1]
+            mut id: usize = part.start
+            while id < part.start + part.count do
+                if fills_too then
+                    b.work.values[id - 1].fill_epoch = now
+                else
+                    b.work.values[id - 1].epoch = now
+                end if
+                v: lowering.instruction = lc_code(b, id)
+                if lc_live(b, lc_fills(b, v)) then
+                    if fills_too then
+                        now = b.r.blocks + id
+                    end if
+                elsif lc_hazard(b, v) then
+                    now = b.r.blocks + id
+                end if
+                inc id
+            end while
+            b.work.blocks[block - 1].outgoing = now
+            inc i
+        end while
+        i = 0
+        while i < reached do
+            block: usize = b.s.nodes[reached - i - 1].post
+            mut edge: usize = b.s.nodes[block - 1].incoming
+            while edge <> 0 do
+                pred: usize = source(edge) - 1
+                if b.work.blocks[pred].rank >= i + 1 and not b.work.blocks[block - 1].fresh and b.work.blocks[pred].outgoing <> b.work.blocks[block - 1].incoming then
+                    b.work.blocks[block - 1].fresh = true
+                    moving = true
+                end if
+                edge = previous(b.s.nodes, edge)
+            end while
+            inc i
+        end while
+    end while
+end lc_number
+
+lc_before: (b: local_copy_body, upper: usize, lower: usize) -> (yes: bool) =
+    up: usize = b.t.values[b.r.value_base + upper - 1].inside
+    down: usize = b.t.values[b.r.value_base + lower - 1].inside
+    if up == down then
+        yes = upper < lower
+    else
+        yes = dominates(b.work.tree, up, down)
+    end if
+end lc_before
+
+lc_clean_at: (b: local_copy_body, c: usize, id: usize) -> (yes: bool) =
+    yes = false
+    mut i: usize = b.work.slots[c - 1].fill_first
+    while i < b.work.slots[c - 1].fill_limit do
+        fill: usize = b.work.fills[i]
+        if fill <> id and b.work.values[fill - 1].epoch == b.work.values[id - 1].epoch and lc_before(b, fill, id) then
+            copy: lowering.instruction = lc_code(b, fill)
+            src: usize = lc_source(b, copy)
+            if src == 0 then
+                yes = true
+            else
+                cell: local_copy_slot = b.work.slots[src - 1]
+                mut lost: bool = cell.was_lost
+                if copy.inside == b.t.values[b.r.value_base + id - 1].inside then
+                    lost = cell.lost
+                end if
+                yes = lost or lc_clean_at(b, src, fill)
+            end if
+            return when yes
+        end if
+        inc i
+    end while
+end lc_clean_at
+
+lc_epoch_read: (b: local_copy_body, c: usize, id: usize) -> (lost: bool) =
+    lost = lc_live(b, c) and not lc_clean_at(b, c, id) and lc_lose(b, c)
+end lc_epoch_read
+
+lc_epoch_reads: (b: local_copy_body, id: usize, v: lowering.instruction) -> (lost: bool) =
+    lost = false
+    view_id: usize = lc_read_view(b, v)
+    if view_id <> 0 then
+        cell: local_copy_slot = b.work.slots[view_id - 1]
+        taken: usize = lc_arg(b, lc_code(b, cell.view_store), 0)
+        lost = lc_epoch_read(b, cell.view_id, id)
+        if not lc_before(b, cell.view_store, id) or b.work.values[taken - 1].fill_epoch <> b.work.values[id - 1].fill_epoch then
+            lost = lc_lose(b, cell.view_id) or lost
+        end if
+    end if
+    lost = lc_epoch_read(b, lc_read_candidate(b, id, v), id) or lost
+    if v.op == lowering.call then
+        mut a: usize = 0
+        while a < v.count do
+            taken: usize = lc_arg(b, v, a)
+            c: usize = lc_address(b, lc_code(b, taken))
+            if lc_live(b, c) then
+                lost = lc_epoch_read(b, c, id) or lost
+                mut e: usize = b.work.slots[c - 1].fill_first
+                while e < b.work.slots[c - 1].fill_limit do
+                    fill: usize = b.work.fills[e]
+                    if fill > taken and fill < id and b.t.values[b.r.value_base + fill - 1].inside == v.inside then
+                        lost = lc_lose(b, c) or lost
+                    end if
+                    inc e
+                end while
+            end if
+            inc a
+        end while
+    end if
+end lc_epoch_reads
+
+lc_fill_runs: (b: local_copy_body) -> none ! syntax.no_room =
+    mut id: usize = 1
+    while id <= b.r.values do
+        c: usize = lc_fills(b, lc_code(b, id))
+        if c <> 0 then
+            b.work.slots[c - 1].fill_limit = b.work.slots[c - 1].fill_limit + 1
+        end if
+        inc id
+    end while
+    mut offset: usize = 0
+    id = 0
+    while id < b.r.slots do
+        b.work.slots[id].fill_first = offset
+        b.work.slots[id].fill_next = offset
+        offset = offset + b.work.slots[id].fill_limit
+        b.work.slots[id].fill_limit = offset
+        inc id
+    end while
+    fail syntax.no_room when offset > lenof b.work.fills
+    id = 1
+    while id <= b.r.values do
+        c: usize = lc_fills(b, lc_code(b, id))
+        if c <> 0 then
+            at: usize = b.work.slots[c - 1].fill_next
+            b.work.fills[at] = id
+            b.work.slots[c - 1].fill_next = at + 1
+        end if
+        inc id
+    end while
+end lc_fill_runs
+
+lc_epochs: (b: local_copy_body) -> none ! syntax.no_room =
+    mut i: usize = 0
+    mut any_live: bool = false
+    while i < b.r.slots do
+        if b.work.slots[i].view_id <> 0 and b.work.slots[i].many_stores then
+            _ = lc_lose(b, b.work.slots[i].view_id)
+            b.work.slots[i].view_id = 0
+        end if
+        inc i
+    end while
+    i = 0
+    while i < b.r.slots do
+        any_live = any_live or lc_live(b, lc_candidate(b, i + 1))
+        inc i
+    end while
+    if not any_live then
+        try traverse(b.t, b.r, b.s.nodes, false)
+        return
+    end if
+    fail syntax.no_room when b.r.blocks > lenof b.work.blocks
+    counts: tree_counts = try dominance(b.t, b.r, b.s.nodes, b.work.tree)
+    blank: local_copy_block = zeroed
+    i = 0
+    while i < b.r.blocks do
+        b.work.blocks[i] = blank
+        inc i
+    end while
+    i = 0
+    while i < counts.reached do
+        block: usize = b.s.nodes[counts.reached - i - 1].post
+        b.work.blocks[block - 1].rank = i + 1
+        inc i
+    end while
+    try lc_fill_runs(b)
+    mut again: bool = true
+    while again do
+        i = 0
+        while i < b.r.slots do
+            b.work.slots[i].was_lost = b.work.slots[i].lost
+            inc i
+        end while
+        lc_roots(b)
+        lc_number(b, counts.reached, false)
+        lc_number(b, counts.reached, true)
+        again = false
+        i = 1
+        while i <= b.r.values do
+            v: lowering.instruction = lc_code(b, i)
+            if b.work.blocks[v.inside - 1].rank <> 0 then
+                again = lc_epoch_reads(b, i, v) or again
+            end if
+            inc i
+        end while
+    end while
+end lc_epochs
+
+--  Replace the copy by its address calculation, then store that result
+--  before the next original instruction, even if that instruction drops.
+lc_rewrite: (b: local_copy_body, first: usize) -> (past: usize) ! syntax.no_room =
+    past = first
+    mut found: bool = false
+    mut i: usize = 0
+    while i < b.r.values and not found do
+        v: lowering.instruction = lc_code(b, i + 1)
+        found = b.s.nodes[v.inside - 1].order <> 0 and lc_live(b, lc_fills(b, v))
+        inc i
+    end while
+    return when not found
+    mut id: usize = 1
+    while id <= b.r.values do
+        at: usize = b.r.value_base + id - 1
+        mut v: lowering.instruction = b.t.values[at]
+        if b.s.nodes[v.inside - 1].order <> 0 then
+            filling: usize = lc_fills(b, v)
+            if lc_live(b, filling) then
+                fail syntax.no_room when past >= lenof b.work.additions
+                mut address_value: lowering.instruction = zeroed
+                address_value.kind = 16
+                address_value.inside = v.inside
+                address_value.source = v.source
+                address_value.first = v.first
+                address_value.limit = v.limit
+                src: usize = lc_source(b, v)
+                if lc_live(b, src) then
+                    address_value.op = lowering.load
+                    address_value.payload = u128(src)
+                elsif v.from_mode == 2 then
+                    address_value.op = lowering.load
+                    address_value.payload = u128(v.from_root)
+                else
+                    address_value.op = 5
+                    address_value.mode = v.from_mode
+                    address_value.root = v.from_root
+                end if
+                mut put: lowering.instruction = zeroed
+                put.op = lowering.store
+                put.kind = 1
+                put.payload = u128(filling)
+                put.count = 1
+                put.inside = v.inside
+                put.source = v.source
+                put.first = v.first
+                put.limit = v.limit
+                b.t.values[at] = address_value
+                logged: addition = (before: at + 2, code: put, left: id, right: 0)
+                b.work.additions[past] = logged
+                inc past
+            elsif v.op == lowering.store and lc_live(b, lc_candidate(b, lc_carried(b, usize(v.payload)))) then
+                b.s.keep[at] = 0
+                b.s.keep[b.r.value_base + lc_arg(b, v, 0) - 1] = 0
+            else
+                dest: usize = lc_frame(b, v.mode, v.root)
+                src: usize = lc_frame(b, v.from_mode, v.from_root)
+                if lc_live(b, lc_candidate(b, dest)) then
+                    v.mode = 2
+                    v.root = dest
+                end if
+                if lc_live(b, lc_candidate(b, src)) then
+                    v.from_mode = 2
+                    v.from_root = src
+                end if
+                b.t.values[at] = v
+            end if
+        end if
+        inc id
+    end while
+    i = 0
+    while i < b.r.bindings do
+        at: usize = b.r.alias_base + i
+        a: lowering.source_binding = b.t.bindings[at]
+        root: usize = lc_frame(b, a.mode, a.root)
+        if lc_live(b, lc_candidate(b, root)) then
+            b.t.bindings[at].mode = 2
+            b.t.bindings[at].root = root
+        end if
+        inc i
+    end while
+    i = 0
+    while i < b.r.slots do
+        if lc_live(b, lc_candidate(b, i + 1)) then
+            at: usize = b.r.slot_base + i
+            old: lowering.slot = b.t.slots[at]
+            mut cell: lowering.slot = zeroed
+            cell.kind = 16
+            cell.local_kind = old.kind
+            cell.address = 1
+            cell.shape = old.shape
+            cell.declaration = old.declaration
+            cell.source = old.source
+            cell.first = old.first
+            cell.limit = old.limit
+            cell.has_alias = old.has_alias
+            cell.inlined = old.inlined
+            cell.original = old.original
+            b.t.slots[at] = cell
+        end if
+        inc i
+    end while
+end lc_rewrite
+
+--  Run after rehome_parameters, while aggregate slot analysis still uses
+--  the old bases. No caller links are needed after outside_summaries.
+public read_local_copies: (w: checking.table, t: lowering.table, s: aggregate_work, work: local_copy_work) -> none ! syntax.no_room | invalid_rewrite =
+    fail syntax.no_room when t.used[3] > lenof s.keep
+    mut i: usize = 0
+    while i < t.used[3] do
+        s.keep[i] = 1
+        inc i
+    end while
+    mut shift: usize = 0
+    i = 0
+    while i < t.used[0] do
+        s.items[i].callers = t.items[i].slot_base - shift
+        shift = shift + s.items[i].additions
+        inc i
+    end while
+    mut past: usize = 0
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        if lc_has_body(r) then
+            fail syntax.no_room when r.slots > lenof work.slots or r.values > lenof work.values
+            b: local_copy_body = (t: t, r: r, s: s, work: work)
+            if lc_candidates(w, b) then
+                lc_carriers(b)
+                tracked: usize = lc_classify(w, b)
+                if tracked <> 0 then
+                    if tracked > local_copy_walk_bound / r.blocks then
+                        try lc_epochs(b)
+                    else
+                        try lc_walk(b, tracked)
+                    end if
+                    past = try lc_rewrite(b, past)
+                end if
+            end if
+        end if
+        inc i
+    end while
+    if past <> 0 then
+        length: usize = t.used[3]
+        try rewrite(t, s.keep[0..<length], work.additions[0..<past], s.nodes, s.ids)
+    end if
+end read_local_copies

@@ -46,8 +46,25 @@ compare_aggregates: (w: checking.table, t: lowering.table, header: usize, seen: 
         inc i
     end while
     try optimization.in_place(w, t, objective, s, seen, queue)
+    if header == 65410 then
+        mut copy_tree: [32768]optimization.dominator = zeroed
+        mut copy_slots: [16384]optimization.local_copy_slot = zeroed
+        mut copy_values: [73728]optimization.local_copy_value = zeroed
+        mut copy_blocks: [32768]optimization.local_copy_block = zeroed
+        mut copy_views: [16384]usize = zeroed
+        mut copy_fills: [73728]usize = zeroed
+        mut copy_state: [1016384]usize = zeroed
+        mut copy_additions: [16384]optimization.addition = zeroed
+        copies: optimization.local_copy_work = (slots: copy_slots[0..<16384], values: copy_values[0..<73728], blocks: copy_blocks[0..<32768], tree: copy_tree[0..<32768], views: copy_views[0..<16384], fills: copy_fills[0..<73728], state: copy_state[0..<1016384], additions: copy_additions[0..<16384])
+        try optimization.read_local_copies(w, t, s, copies)
+    end if
     try snapshot(w, t, seen, queue, 27)
-    i = 0
+    show_parameter_homes(t)
+    done = 1
+end compare_aggregates
+
+show_parameter_homes: (t: lowering.table) -> none =
+    mut i: usize = 0
     while i < t.used[0] do
         r: lowering.item = t.items[i]
         mut p: usize = 1
@@ -62,5 +79,4 @@ compare_aggregates: (w: checking.table, t: lowering.table, header: usize, seen: 
         end while
         inc i
     end while
-    done = 1
-end compare_aggregates
+end show_parameter_homes

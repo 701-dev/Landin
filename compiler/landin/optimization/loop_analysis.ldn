@@ -61,6 +61,7 @@ loop_body: type = struct
 end loop_body
 
 loop_plan: type = struct
+    reason: usize
     head: usize
     preheader: usize
     latch: usize

@@ -256,7 +256,7 @@ step_expand: (b: step_body, d: builder, p: step_plan) -> none ! syntax.no_room =
     d.dest.values[at].payload = u128(entry)
 end step_expand
 
-step_item: (b: step_body, d: builder, width: usize) -> (changed: bool) ! syntax.no_room =
+step_item: (b: step_body, d: builder, width: usize, report: site_report) -> (changed: bool) ! syntax.no_room =
     try vector_copy_item(d)
     changed = false
     return when b.r.datum <> 0 or b.r.foreign <> 0 or b.r.blocks == 0
@@ -281,12 +281,22 @@ step_item: (b: step_body, d: builder, width: usize) -> (changed: bool) ! syntax.
     while i <= b.r.blocks do
         if b.work.nodes[i - 1].order <> 0 then
             initial: step_plan = step_collect(b, i, width)
-            if initial.head <> 0 and step_copy_body(b, initial) then
+            mut why: usize = 1
+            mut lanes: usize = 0
+            if initial.total > step_max then
+                why = 2
+            elsif initial.head <> 0 and step_copy_body(b, initial) then
+                why = 3
                 plan: step_plan = try step_packing(b, initial)
                 if plan.ordered <> 0 then
+                    why = 0
+                    lanes = plan.lanes
                     try step_expand(b, d, plan)
                     changed = true
                 end if
+            end if
+            if initial.compare <> 0 then
+                try record_site(report, d.index + 1, i, 9, why, lanes, initial.total, step_max, step_code(b, initial.compare))
             end if
         end if
         inc i
@@ -294,6 +304,11 @@ step_item: (b: step_body, d: builder, width: usize) -> (changed: bool) ! syntax.
 end step_item
 
 public step_vectors: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, level: vector_level, work: step_work, seen: []mut usize, queue: []mut usize) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
+    empty: site_report = (rows: [], used: [])
+    changed = try reported_steps(w, t, dest, objective, level, work, seen, queue, empty)
+end step_vectors
+
+reported_steps: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, level: vector_level, work: step_work, seen: []mut usize, queue: []mut usize, report: site_report) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
     changed = false
     return when objective <> 2 or w.target.hosted == 0 or level.width == 0 or not level.x86
     fail syntax.no_room when lenof work.copies < 512 or lenof work.groups < 256 or lenof work.units < 768 or lenof work.order < 768 or lenof work.heap < 768
@@ -302,7 +317,7 @@ public step_vectors: (w: checking.table, t: lowering.table, dest: lowering.table
     while i < t.used[0] do
         b: step_body = (w: w, t: t, r: t.items[i], work: work)
         d: builder = (old: t, dest: dest, index: i, ids: [], homes: [])
-        expanded: bool = try step_item(b, d, level.width)
+        expanded: bool = try step_item(b, d, level.width, report)
         changed = changed or expanded
         inc i
     end while
@@ -310,4 +325,4 @@ public step_vectors: (w: checking.table, t: lowering.table, dest: lowering.table
         sound: bool = try verifier.check(w, dest, seen, queue)
         fail invalid_rewrite when not sound
     end if
-end step_vectors
+end reported_steps

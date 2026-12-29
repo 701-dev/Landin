@@ -270,7 +270,7 @@ The register is one file a row under `roadmap/register/`, and roadmap
 identities are cited in `ROADMAP.md` and the files under `roadmap/` and
 nowhere else.
 
-**Next roadmap item: R37.318 — Optimization pipeline and pass reports (planned).**
+**Next roadmap item: R37.32 — Hosted x86-64 and arm64 emission (planned).**
 
 ## Versions
 
