@@ -136,6 +136,9 @@ packed_general: (c: context, value: usize, shape: usize, bytes: usize, mask: u12
         try emit(c, "ands r0, r4")
         try emit(c, "ands r1, r5")
         try packed_atom(c, shape, false)
+        if c.plan.w.rows[shape].kind == checking.atoms then
+            try validate_atoms(c, value, shape, 0)
+        end if
         try store(c, value, 0)
         return
     end if
