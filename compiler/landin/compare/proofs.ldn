@@ -39,7 +39,7 @@ show_proofs: (report: optimization.simplification_report) -> none =
     end while
 end show_proofs
 
-show_simplification: (w: checking.table, t: lowering.table, dest: lowering.table, seen: []mut usize, queue: []mut usize, objective: usize, debug: bool, scratch: optimization.slot_work, local: optimization.local_work, motion: bool) -> none ! syntax.no_room | optimization.invalid_rewrite | bad_input =
+show_simplification: (w: checking.table, t: lowering.table, dest: lowering.table, seen: []mut usize, queue: []mut usize, objective: usize, debug: bool, scratch: optimization.slot_work, local: optimization.local_work, profile: usize) -> none ! syntax.no_room | optimization.invalid_rewrite | bad_input =
     mut slots: [16384]optimization.proof_slot = zeroed
     mut values: [73728]optimization.proof_value = zeroed
     mut blocks: [32768]optimization.proof_block = zeroed
@@ -55,11 +55,11 @@ show_simplification: (w: checking.table, t: lowering.table, dest: lowering.table
     mut used: [2]usize = zeroed
     report: optimization.simplification_report = (notes: notes[0..<181248], operands: args[0..<131072], used: used[0..<2])
     changed: bool = try optimization.simplify(w, t, dest, objective, debug, work, report)
-    if motion then
+    if profile >= 16 then
         if changed then
-            try show_motion(w, dest, t, objective, scratch, local, seen, queue)
+            try show_motion(w, dest, t, objective, scratch, local, seen, queue, profile)
         else
-            try show_motion(w, t, dest, objective, scratch, local, seen, queue)
+            try show_motion(w, t, dest, objective, scratch, local, seen, queue, profile)
         end if
         return
     end if

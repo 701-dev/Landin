@@ -11,17 +11,18 @@ lift_stable: (w: checking.table, key: usize, is_array: bool) -> (yes: bool) =
     yes = k == syntax.k_name_reference or (not is_array and (k == syntax.k_integer_literal or k == syntax.k_float_literal))
 end lift_stable
 
---  The private driver supplies x86-64-v3 or rv32imc.
+--  The private driver supplies x86-64-v3, armv8-a or rv32imc.
 lift_vector: (b: builder, op: usize, kind: usize, length: u64) -> (yes: bool) =
     yes = false
     return when b.w.target.riscv <> 0 or length < 2 or length > 32 or sh_wide(kind) or kind == 16 or kind == 17
     widths: [14]u64 = [1, 2, 4, 8, 16, 1, 2, 4, 8, 16, 0, 0, 4, 8]
     width: u64 = widths[kind - 6]
     return when length * width <> 16 and length * width <> 32
+    return when b.w.target.arm and length * width <> 16
     if kind >= 18 then
         yes = op == add or op == subtract or op == multiply or op == 39 or op == negate or op == 74
     else
-        yes = op == 44 or op == 45 or (op == 41 and (width == 2 or width == 4))
+        yes = op == 44 or op == 45 or (op == 41 and (width == 2 or width == 4 or (b.w.target.arm and width == 1)))
     end if
 end lift_vector
 

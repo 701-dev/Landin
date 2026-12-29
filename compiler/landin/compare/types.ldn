@@ -164,9 +164,11 @@ end checked
 
 show_types: (store: syntax.forest, files: usize, slots: []sources.record, bytes: []u8, lines: []usize, names: scanning.table, header: usize, data: resolution.table, n: resolution.counts, owners: []modules.file, configuration: modules.request) -> none ! bad_input | scanning.full | syntax.no_room =
     fail bad_input when n.reports <> 0
-    mut target: modules.target = try modules.linux_x86_64(names)
-    if header == 65525 or header == 65523 or header == 65521 or header == 65519 or header == 65517 or header == 65515 or header == 65511 or (header <= 65506 and header % 2 == 1) then
+    mut target: modules.target = configuration.facts
+    if header == 65525 then
         target = try modules.rv32(names)
+    elsif header == 65526 then
+        target = try modules.linux_x86_64(names)
     end if
     mut facts: [16385]checking.fact = zeroed
     mut rows: [6145]checking.row = zeroed

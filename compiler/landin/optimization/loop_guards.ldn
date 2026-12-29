@@ -1,0 +1,266 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+loop_magnitude: (offset: i128) -> (n: usize) =
+    if offset < 0 then
+        n = usize(-offset)
+    else
+        n = usize(offset)
+    end if
+end loop_magnitude
+
+loop_count: (e: loop_emitter, counter: usize) -> (count: usize) ! syntax.no_room =
+    bound: usize = try loop_remake(e, e.p.bound)
+    if e.p.down then
+        count = try loop_binary(e, 45, counter, bound)
+    else
+        count = try loop_binary(e, 45, bound, counter)
+    end if
+end loop_count
+
+loop_guard_steps: (e: loop_emitter) -> none ! syntax.no_room =
+    b: loop_body = e.b
+    mut i: usize = 0
+    while i < b.r.slots do
+        cell: loop_slot = b.work.slots[i]
+        if cell.step <> 0 and not loop_one(loop_code(b, cell.step)) then
+            step: usize = try loop_remake(e, cell.step)
+            one: usize = try loop_literal(e, 1)
+            try loop_guard(e, try loop_binary(e, 53, step, one))
+        end if
+        inc i
+    end while
+    i = 0
+    while i < b.r.slots do
+        if b.work.slots[i].checked_step then
+            mut covered: bool = false
+            mut j: usize = 0
+            while j < e.p.streams do
+                id: usize = b.work.values[j].listed_stream
+                stream: loop_value = b.work.values[id - 1]
+                if b.t.values[b.r.value_base + id - 1].loose == 0 and stream.index_slot == i + 1 and stream.offset >= 0 then
+                    covered = true
+                    break
+                end if
+                inc j
+            end while
+            if not covered then
+                first: usize = try loop_load(e, i + 1)
+                run: usize = try loop_load(e, e.run)
+                last: usize = try loop_binary(e, 44, first, run)
+                again: usize = try loop_load(e, i + 1)
+                try loop_guard(e, try loop_binary(e, 58, last, again))
+            end if
+        end if
+        inc i
+    end while
+end loop_guard_steps
+
+loop_room: (e: loop_emitter, original_length: usize) -> (room: usize) ! syntax.no_room =
+    length: usize = try loop_remake(e, original_length)
+    run: usize = try loop_load(e, e.run)
+    room = try loop_binary(e, 45, length, run)
+end loop_room
+
+--  Upward: first = slot + offset, and first + run <= length.
+loop_bounds_up: (e: loop_emitter, stream: loop_value, original_length: usize) -> none ! syntax.no_room =
+    run: usize = try loop_load(e, e.run)
+    length: usize = try loop_remake(e, original_length)
+    try loop_guard(e, try loop_binary(e, 56, run, length))
+    k: usize = loop_magnitude(stream.offset)
+    if stream.offset > 0 then
+        ahead: usize = try loop_literal(e, k)
+        room: usize = try loop_room(e, original_length)
+        try loop_guard(e, try loop_binary(e, 56, ahead, room))
+        first: usize = try loop_load(e, stream.index_slot)
+        left: usize = try loop_room(e, original_length)
+        offset: usize = try loop_literal(e, k)
+        most: usize = try loop_binary(e, 45, left, offset)
+        try loop_guard(e, try loop_binary(e, 56, first, most))
+    elsif stream.offset < 0 then
+        first: usize = try loop_load(e, stream.index_slot)
+        behind: usize = try loop_literal(e, k)
+        try loop_guard(e, try loop_binary(e, 58, first, behind))
+        again: usize = try loop_load(e, stream.index_slot)
+        offset: usize = try loop_literal(e, k)
+        lowest: usize = try loop_binary(e, 45, again, offset)
+        left: usize = try loop_room(e, original_length)
+        try loop_guard(e, try loop_binary(e, 56, lowest, left))
+    else
+        first: usize = try loop_load(e, stream.index_slot)
+        left: usize = try loop_room(e, original_length)
+        try loop_guard(e, try loop_binary(e, 56, first, left))
+    end if
+end loop_bounds_up
+
+--  Downward: last = slot + offset below length, and run <= last + 1.
+loop_bounds_down: (e: loop_emitter, stream: loop_value, original_length: usize) -> none ! syntax.no_room =
+    k: usize = loop_magnitude(stream.offset)
+    mut op: usize = 45
+    if stream.offset > 0 then
+        op = 44
+        last: usize = try loop_load(e, stream.index_slot)
+        length: usize = try loop_remake(e, original_length)
+        try loop_guard(e, try loop_binary(e, 55, last, length))
+        ahead: usize = try loop_literal(e, k)
+        fence: usize = try loop_remake(e, original_length)
+        again: usize = try loop_load(e, stream.index_slot)
+        left: usize = try loop_binary(e, 45, fence, again)
+        try loop_guard(e, try loop_binary(e, 55, ahead, left))
+    else
+        last: usize = try loop_load(e, stream.index_slot)
+        behind: usize = try loop_literal(e, k)
+        try loop_guard(e, try loop_binary(e, 58, last, behind))
+        again: usize = try loop_load(e, stream.index_slot)
+        offset: usize = try loop_literal(e, k)
+        highest: usize = try loop_binary(e, 45, again, offset)
+        fence: usize = try loop_remake(e, original_length)
+        try loop_guard(e, try loop_binary(e, 55, highest, fence))
+    end if
+    run: usize = try loop_load(e, e.run)
+    last: usize = try loop_load(e, stream.index_slot)
+    offset: usize = try loop_literal(e, k)
+    highest: usize = try loop_binary(e, op, last, offset)
+    one: usize = try loop_literal(e, 1)
+    above: usize = try loop_binary(e, 44, highest, one)
+    try loop_guard(e, try loop_binary(e, 56, run, above))
+end loop_bounds_down
+
+loop_element: (e: loop_emitter, id: usize) -> (address_id: usize) ! syntax.no_room =
+    stream: loop_value = e.b.work.values[id - 1]
+    mut index: usize = try loop_load(e, stream.index_slot)
+    if stream.offset <> 0 then
+        mut op: usize = 44
+        if stream.offset < 0 then
+            op = 45
+        end if
+        offset: usize = try loop_literal(e, loop_magnitude(stream.offset))
+        index = try loop_binary(e, op, index, offset)
+    end if
+    address_id = try loop_address(e, id, index)
+end loop_element
+
+loop_guard_overlap: (e: loop_emitter, written: usize, read: usize) -> none ! syntax.no_room =
+    stored_at: usize = try loop_element(e, written)
+    read_at: usize = try loop_element(e, read)
+    mut apart: usize = 0
+    if e.p.down then
+        apart = try loop_binary(e, 45, read_at, stored_at)
+    else
+        apart = try loop_binary(e, 45, stored_at, read_at)
+    end if
+    one: usize = try loop_literal(e, 1)
+    past: usize = try loop_binary(e, 45, apart, one)
+    span: usize = try loop_literal(e, e.p.lanes * loop_bytes(e.p.lane_type) - 1)
+    try loop_guard(e, try loop_binary(e, 58, past, span))
+end loop_guard_overlap
+
+loop_storage_bytes: (kind: usize, bits: usize) -> (size: usize) =
+    size = loop_bytes(kind)
+    return when size <> 0
+    if kind == 20 then
+        size = 1
+    elsif kind == 10 or kind == 15 then
+        size = 16
+    else
+        size = bits / 8
+    end if
+end loop_storage_bytes
+
+--  This comparison covers all bytes stored by the vector loop, not
+--  just one vector. The field width is its scalar storage width.
+loop_guard_watch: (e: loop_emitter, written: usize, watch: usize) -> none ! syntax.no_room =
+    read: lowering.instruction = loop_code(e.b, watch)
+    width: usize = loop_storage_bytes(read.kind, e.b.w.target.bits)
+    element: usize = loop_bytes(e.p.lane_type)
+    mut address: lowering.instruction = fresh_code(e.site, 6, 16)
+    address.mode = 1
+    if read.op == 18 then
+        address.root = read.root
+        address.base = read.base
+        address.path = read.path
+    else
+        address.root = usize(read.payload)
+    end if
+    run: usize = try loop_load(e, e.run)
+    size: usize = try loop_literal(e, element)
+    stored_bytes: usize = try loop_binary(e, 41, run, size)
+    stored_at: usize = try loop_element(e, written)
+    mut lowest: usize = stored_at
+    if e.p.down then
+        again: usize = try loop_load(e, e.run)
+        one: usize = try loop_literal(e, 1)
+        below: usize = try loop_binary(e, 45, again, one)
+        bytes: usize = try loop_literal(e, element)
+        span: usize = try loop_binary(e, 41, below, bytes)
+        lowest = try loop_binary(e, 45, stored_at, span)
+    end if
+    field_at: usize = try loop_emit(e, address, 0, 0)
+    last_byte: usize = try loop_literal(e, width - 1)
+    field_end: usize = try loop_binary(e, 44, field_at, last_byte)
+    distance: usize = try loop_binary(e, 45, field_end, lowest)
+    widened: usize = try loop_literal(e, width - 1)
+    reach: usize = try loop_binary(e, 44, stored_bytes, widened)
+    try loop_guard(e, try loop_binary(e, 58, distance, reach))
+end loop_guard_watch
+
+loop_guards: (e: loop_emitter) -> none ! syntax.no_room =
+    b: loop_body = e.b
+    test: usize = try loop_remake(e, e.p.compare)
+    if e.p.continue_on then
+        try loop_guard(e, test)
+    else
+        try loop_branch(e, test, e.p.head, loop_current(e) + 1)
+        try loop_open(e, e.p.head)
+    end if
+    first: usize = try loop_load(e, e.p.counter)
+    count: usize = try loop_count(e, first)
+    vector: usize = try loop_literal(e, e.p.lanes)
+    try loop_guard(e, try loop_binary(e, 58, count, vector))
+    counter: usize = try loop_load(e, e.p.counter)
+    total: usize = try loop_count(e, counter)
+    mask: usize = try loop_literal(e, e.p.lanes - 1)
+    over: usize = try loop_binary(e, 48, total, mask)
+    run: usize = try loop_binary(e, 45, total, over)
+    try loop_store(e, e.run, run)
+    mut op: usize = 44
+    if e.p.down then
+        op = 45
+    end if
+    end_at: usize = try loop_binary(e, op, counter, run)
+    try loop_store(e, e.stop, end_at)
+    try loop_guard_steps(e)
+    mut i: usize = 0
+    mut written: usize = 0
+    while i < e.p.streams do
+        id: usize = b.work.values[i].listed_stream
+        stream: loop_value = b.work.values[id - 1]
+        code: lowering.instruction = loop_code(b, id)
+        if stream.stores then
+            written = id
+        end if
+        if code.loose == 0 then
+            original_length: usize = loop_arg(b, code, 1)
+            if e.p.down then
+                try loop_bounds_down(e, stream, original_length)
+            else
+                try loop_bounds_up(e, stream, original_length)
+            end if
+        end if
+        inc i
+    end while
+    return when written == 0
+    i = 0
+    while i < e.p.streams do
+        read: usize = b.work.values[i].listed_stream
+        if b.work.values[read - 1].loads and not loop_same_slice(b, read, written) then
+            try loop_guard_overlap(e, written, read)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < e.p.watched do
+        try loop_guard_watch(e, written, b.work.values[i].listed_watch)
+        inc i
+    end while
+end loop_guards

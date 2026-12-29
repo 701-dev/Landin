@@ -779,3 +779,65 @@ features. The first snapshots contained 42 choices. Hoisting changed
 12 short scratch arrays and two invalid inline slot origins. The SHA-256
 over the Ada responses in request order was
 `ce3e9e3ea56ef344853df64853354fefa72ab1529eb39832f3b5330489ce7528`.
+
+## Loop and step vectorization
+
+Build both readers as in [Slot intervals](#slot-intervals) and choose a
+fresh directory for the results.
+
+```sh
+python3 compiler/landin/compare.py --vectors-only "$refine" "$out/ada/reference" "$out/vectors"
+```
+
+[The comparison](../../compiler/landin/vector_cases.py) takes snapshots
+after hoisting, after loop vectorization and after step vectorization.
+Each reader verifies each unit before printing its instructions,
+operands, effects, source locations and debugger homes. A change between
+consecutive snapshots identifies the pass that rewrote the routine.
+Tags 65426 through 65417 select x86-64-v1 through v4, v3-crypto,
+Armv8-A, RV32IMC and three further x86-64-v3 profiles with optimization
+off, size optimization or inlining before speed optimization. The level
+override applies to the two vector passes. Earlier stages use the
+target's default level. Fixed-array probes at that level check that
+Armv8-A accepts a 16-byte vector of byte products and keeps an
+eight-element array of 32-bit floats out of a single register.
+
+[Loop vectorization](../../compiler/landin/optimization/loop_vectors.ldn)
+makes a guarded copy of a counted loop. The probes distinguish the
+directions of a one-element overlap. A load that would read a previous
+lane's store keeps the loop scalar. A load ahead of the store can run on
+lanes. A search always uses 16 bytes, even at levels with 32-byte
+registers. If a lane matches, the scalar loop resumes at the start of
+that vector to find the first match. A 64-bit equality test and a
+32-bit lane multiply need SSE4.1 on x86-64. Only arm64 takes the
+byte multiply.
+
+[Step vectorization](../../compiler/landin/optimization/step_vectors.ldn)
+can pack independent divisions even when a running sum keeps the whole
+loop scalar. It tries groups in program order and drops a group if its
+dependencies would form a cycle. One probe divides the running result
+itself and stays scalar. Another has 223 instructions per step before
+packing. Two copies fit the 512-instruction budget at x86-64-v2, while
+four exceed it at v3. Arm64 keeps the divisions scalar at speed.
+
+[A small interpreter](../../compiler/landin/vector_execution.py) runs
+the common IR projection before and after the passes on selected inputs.
+It compares the return value, memory and trap site, and counts executed
+lane operations to distinguish the vector path from scalar fallback.
+The cases include empty and short slices, whole vectors and tails,
+element-aligned addresses offset from a vector boundary, overlapping
+slices, a short source that traps after earlier writes, and checked
+addition that overflows inside a group or in the tail. Each vector
+transfer must use the exact byte address reached from the slice base.
+This detects rounding an address to a register boundary. It does not
+test the alignment requirements of emitted machine instructions.
+
+Both Linux readers (native x86-64 and arm64 under QEMU) and both Python
+translations matched Ada byte for byte on 380 requests. Loop
+vectorization changed 152 responses and step vectorization changed 38.
+Six responses changed at both stages. The interpreter compared 693
+executions of rewritten IR with the scalar originals. Each translation
+rejected 13 undersized scratch arrays, two packed loads with the wrong
+lane type for the address slot and a whole-array transfer with the
+wrong length. The SHA-256 over the Ada responses in request order was
+`683b0e7632c811417d08492659041a6d26a80e478159af1fd91e9de9c463eb9e`.

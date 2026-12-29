@@ -21,7 +21,7 @@ snapshot: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut
     try show_origins(w, t, true)
 end snapshot
 
-show_motion: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, scratch: optimization.slot_work, local: optimization.local_work, seen: []mut usize, queue: []mut usize) -> none ! syntax.no_room | optimization.invalid_rewrite | bad_input =
+show_motion: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, scratch: optimization.slot_work, local: optimization.local_work, seen: []mut usize, queue: []mut usize, profile: usize) -> none ! syntax.no_room | optimization.invalid_rewrite | bad_input =
     mut selection_values: [73728]optimization.selection_value = zeroed
     mut selection_slots: [16384]optimization.selection_slot = zeroed
     selection: optimization.selection_work = (nodes: scratch.nodes, ids: scratch.ids, keep: local.keep, values: selection_values[0..<73728], slots: selection_slots[0..<16384])
@@ -32,7 +32,9 @@ show_motion: (w: checking.table, t: lowering.table, dest: lowering.table, object
         result = dest
         spare = t
     end if
-    try snapshot(w, result, seen, queue, 21)
+    if profile < 21 then
+        try snapshot(w, result, seen, queue, 21)
+    end if
     mut slots: [16384]optimization.motion_slot = zeroed
     mut values: [73728]optimization.motion_value = zeroed
     mut blocks: [32768]optimization.motion_block = zeroed
@@ -40,9 +42,15 @@ show_motion: (w: checking.table, t: lowering.table, dest: lowering.table, object
     work: optimization.motion_work = (slots: slots[0..<16384], values: values[0..<73728], blocks: blocks[0..<32768], moves: moves[0..<73728], nodes: scratch.nodes, tree: local.tree, ids: scratch.ids)
     moved: bool = try optimization.hoist(w, result, spare, objective, work, seen, queue)
     if moved then
+        old: lowering.table = result
         result = spare
+        spare = old
     end if
     try snapshot(w, result, seen, queue, 22)
+    if profile >= 21 then
+        try show_vectors(w, result, spare, objective, profile - 20, scratch, local, seen, queue)
+        return
+    end if
     mut places: [32768]optimization.placement = zeroed
     mut saved: [32768]lowering.block = zeroed
     layout: optimization.layout_work = (nodes: scratch.nodes, places: places[0..<32768], saved: saved[0..<32768])

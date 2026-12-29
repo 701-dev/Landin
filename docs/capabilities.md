@@ -2487,7 +2487,11 @@ trap locations and debugger homes. It then compares
 [conditional selection](../compiler/landin/optimization/selection.ldn)
 and [loop-invariant code motion](../compiler/landin/optimization/hoisting.ldn).
 Each comparison checks the instructions, their effects and their source
-locations. A final layout check follows the loop entry across a call.
+locations. A separate layout check follows the loop entry across a call.
+The [vector comparison](../compiler/landin/vector_cases.py) checks when
+a whole loop can run on lanes and when only independent steps can share
+a division instruction. It compares verified IR on x86-64, arm64 and
+RV32 and interprets selected loops to check tails, overlap and traps.
 `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD

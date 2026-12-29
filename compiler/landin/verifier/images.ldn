@@ -226,7 +226,7 @@ images_slot: (w: checking.table, s: lowering.slot, result_bundle: bool) -> (ok: 
         lane: usize = w.rows[shape.element].kind
         return when not images_scalar(lane) or lane == 16 or lane == 17 or lane == 20
         total: usize = usize(shape.length) * images_bits(w, lane)
-        return when total <> 128 and total <> 256
+        return when total <> 128 and (total <> 256 or w.target.arm)
     end if
     ok = true
 end images_slot

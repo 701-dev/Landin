@@ -20,6 +20,9 @@ with Landin.IR.If_Conversion;
 with Landin.IR.Hoisting;
 with Landin.IR.Simplification;
 with Landin.IR.Vector_Slots;
+with Landin.IR.Loop_Vectors;
+with Landin.IR.Step_Vectors;
+with Landin.Targets.Levels;
 with Landin.IR.Scalar_Replacement;
 with Landin.IR.Compare_Bits;
 with Landin.Build_Reports;
@@ -457,7 +460,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_427 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_417 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    procedure Show_Types
@@ -954,7 +957,7 @@ procedure Reference is
                      Number (Natural (U.Generic_Template_Of (Id)));
                   end if;
                   Site (U.Origin_Of (Id));
-                  if Header in 65_427 .. 65_512 then
+                  if Header in 65_417 .. 65_512 then
                      Number (9);
                      for K in 1 .. U.Parameter_Count (Id) loop
                         Number (Natural (U.Nth_Parameter (Id, K)));
@@ -1050,7 +1053,7 @@ procedure Reference is
                         if U.Is_Vector_Slot (Id, S) then
                            Number (1);
                         end if;
-                        if Header in 65_427 .. 65_512 then
+                        if Header in 65_417 .. 65_512 then
                            Number (Natural (U.First_Piece (Id, S)));
                         end if;
                         Site (U.Origin_Of (Id, S));
@@ -1290,7 +1293,23 @@ procedure Reference is
          end if;
          if Header <= 65_436 then
             declare
-               Profile : constant Natural := (65_436 - Header) / 2;
+               Facts : constant Landin.Targets.Target_Facts := P.Target (Work);
+               Vectors : constant Boolean := Header < 65_427;
+               Profile : constant Natural :=
+                 (if not Vectors then (65_436 - Header) / 2
+                  elsif Header = 65_419 then 0
+                  elsif Header = 65_418 then 1
+                  elsif Header = 65_417 then 4
+                  else 2);
+               package Levels renames Landin.Targets.Levels;
+               Level : constant Levels.Feature_Level :=
+                 (case Header is
+                     when 65_426 => Levels.Level_Named (Facts, "x86-64-v1"),
+                     when 65_425 => Levels.Level_Named (Facts, "x86-64-v2"),
+                     when 65_423 => Levels.Level_Named (Facts, "x86-64-v4"),
+                     when 65_422 =>
+                        Levels.Level_Named (Facts, "x86-64-v3-crypto"),
+                     when others => Levels.Default_Level (Facts));
                Objective : constant Landin.Optimization.Objective :=
                  Landin.Optimization.Objective'Val (Natural'Min (Profile, 2));
             begin
@@ -1305,9 +1324,20 @@ procedure Reference is
                I.Verifier.Verify_Pass (U, P.Target (Work));
 
                I.If_Conversion.Run_On_Verified (U, P.Target (Work), Objective);
-               Snapshot (21);
+               if not Vectors then
+                  Snapshot (21);
+               end if;
                I.Hoisting.Run_On_Verified (U, P.Target (Work), Objective);
                Snapshot (22);
+               if Vectors then
+                  I.Loop_Vectors.Run_On_Verified
+                    (U, Facts, Level, Objective);
+                  Snapshot (24);
+                  I.Step_Vectors.Run_On_Verified
+                    (U, Facts, Level, Objective);
+                  Snapshot (25);
+                  return;
+               end if;
                I.Layout.Run_On_Verified (U, P.Target (Work), Objective);
                Snapshot (23);
                return;
@@ -1767,7 +1797,7 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
-      if Header in 65_427 .. 65_520 and then not P.Failed (Work) then
+      if Header in 65_417 .. 65_520 and then not P.Failed (Work) then
          Lowered_Code;
          return;
       end if;
@@ -2261,8 +2291,10 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_427 .. 65_524 then
-      Project ((if Header in 65_428 .. 65_524 and then Header mod 2 = 0
+   if Header in 65_417 .. 65_524 then
+      Project ((if Header = 65_421 then Landin.Targets.Linux_Arm64
+                elsif Header = 65_420 then Landin.Targets.RV32
+                elsif Header < 65_427 or else Header mod 2 = 0
                 then Landin.Targets.Linux_X86_64
                 else Landin.Targets.RV32), True);
       return;

@@ -1,0 +1,326 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+
+loop_lane_input: (category: usize) -> (yes: bool) =
+    yes = category == loop_lane or category == loop_invariant
+end loop_lane_input
+
+loop_multiply: (level: vector_level, size: usize) -> (yes: bool) =
+    yes = (size == 1 and level.mul8) or (size == 2 and level.mul16) or (size == 4 and level.mul32) or (size == 8 and level.mul64)
+end loop_multiply
+
+loop_spread_value: (b: loop_body, at: usize, id: usize) -> none =
+    b.work.values[at].listed_spread = id
+    if b.work.values[id - 1].spread_at == 0 then
+        b.work.values[id - 1].spread_at = at + 1
+    end if
+end loop_spread_value
+
+--  Classify in body order. A value's stream is named by the original
+--  slice address. Keeping the separate encounter-order lists preserves
+--  the order of the guards and broadcasts.
+loop_classify: (b: loop_body, input: loop_plan, id: usize) -> (p: loop_plan) =
+    p = input
+    values: []mut loop_value = b.work.values
+    slots: []mut loop_slot = b.work.slots
+    return when values[id - 1].category == loop_step
+    v: lowering.instruction = loop_code(b, id)
+    op: usize = v.op
+    mut invariant: bool = true
+    mut lane_inputs: bool = true
+    mut any_lanes: bool = false
+    mut a: usize = 0
+    while a < v.count do
+        category: usize = values[loop_arg(b, v, a) - 1].category
+        invariant = invariant and category == loop_invariant
+        lane_inputs = lane_inputs and loop_lane_input(category)
+        any_lanes = any_lanes or category == loop_lane
+        inc a
+    end while
+    lanewise: bool = lane_inputs and any_lanes and loop_agrees(p.lane_type, v.kind)
+    float: bool = motion_float(v.kind)
+    mut result: usize = 0
+    mut watch: usize = 0
+    mut lane_kind: usize = v.kind
+    if op == 0 then
+        result = loop_invariant
+    elsif op == 3 then
+        slot: usize = usize(v.payload)
+        cell: loop_slot = slots[slot - 1]
+        if slot == p.counter or cell.step <> 0 then
+            result = loop_uniform
+            values[id - 1].index_slot = slot
+        elsif cell.temporary then
+            result = cell.category
+            if result == loop_uniform then
+                values[id - 1].stream = cell.holding
+            end if
+        elsif cell.stores == 0 and not shaped(loop_slot_of(b, slot)) then
+            result = loop_invariant
+            watch = slot
+        end if
+    elsif op == 18 then
+        if v.mode == 1 and slots[v.root - 1].stores == 0 and not (v.root == p.counter) and b.t.slots[b.r.slot_base + v.root - 1].address == 0 and v.kind >= 6 and v.kind <= 20 and v.extra == 0 then
+            result = loop_invariant
+            watch = v.root
+        end if
+    elsif loop_sum(op) then
+        wrapping: bool = op >= 44 or v.loose <> 0
+        if invariant then
+            if float or wrapping then
+                result = loop_invariant
+            end if
+        elsif float then
+            if lanewise then
+                result = loop_lane
+            end if
+        else
+            left: loop_value = values[loop_arg(b, v, 0) - 1]
+            right: lowering.instruction = loop_code(b, loop_arg(b, v, 1))
+            if left.category == loop_uniform and left.index_slot <> 0 and right.op == 0 and right.extra == 0 and right.payload < 64 and v.kind == 16 then
+                result = loop_uniform
+                values[id - 1].index_slot = left.index_slot
+                mut offset: i128 = i128(right.payload)
+                if not loop_adds(op) then
+                    offset = -offset
+                end if
+                values[id - 1].offset = left.offset + offset
+            elsif wrapping and lanewise then
+                result = loop_lane
+            end if
+        end if
+    elsif op == 38 or op == 41 or op == 39 or op == 33 then
+        multiply: bool = op == 38 or op == 41
+        if float or (multiply and (op == 41 or v.loose <> 0)) then
+            if invariant then
+                result = loop_invariant
+            elsif lanewise and (float or loop_multiply(b.level, loop_bytes(v.kind))) then
+                result = loop_lane
+            end if
+        end if
+    elsif op == 34 or (op >= 48 and op <= 50) then
+        if invariant then
+            result = loop_invariant
+        elsif local_integer(v.kind) and lanewise then
+            result = loop_lane
+        end if
+    elsif op == 46 or op == 47 then
+        if v.kind >= 7 and v.kind <= 9 then
+            if invariant then
+                result = loop_invariant
+            elsif values[loop_arg(b, v, 0) - 1].category == loop_lane and values[loop_arg(b, v, 1) - 1].category == loop_invariant and loop_agrees(p.lane_type, v.kind) then
+                result = loop_lane
+            end if
+        end if
+    elsif op >= 53 and op <= 58 then
+        if invariant then
+            result = loop_invariant
+        elsif op <= 54 then
+            kind: usize = b.t.values[b.r.value_base + loop_arg(b, v, 0) - 1].kind
+            if local_integer(kind) and lane_inputs and any_lanes and loop_agrees(p.lane_type, kind) and (not b.level.x86 or loop_bytes(kind) < 8 or b.level.sse41) then
+                lane_kind = kind
+                result = loop_mask
+            end if
+        end if
+    elsif op == 7 then
+        base: usize = loop_arg(b, v, 0)
+        length: usize = loop_arg(b, v, 1)
+        index: usize = loop_arg(b, v, 2)
+        element: checking.row = vector_element(b.w, b.t, b.r, v)
+        if values[base - 1].category == loop_invariant and values[length - 1].category == loop_invariant and index == loop_arg(b, v, 3) and values[index - 1].category == loop_uniform and values[index - 1].index_slot <> 0 and loop_bytes(element.kind) <> 0 and element.bits == 0 then
+            sum: lowering.instruction = loop_code(b, index)
+            if v.loose == 0 or ((sum.op <> 42 and sum.op <> 43) or sum.loose <> 0) then
+                values[id - 1].index_slot = values[index - 1].index_slot
+                values[id - 1].offset = values[index - 1].offset
+                values[id - 1].stream = id
+                values[p.streams].listed_stream = id
+                p.streams = p.streams + 1
+                result = loop_uniform
+            end if
+        end if
+    elsif op == 4 then
+        slot: usize = usize(v.payload)
+        cell: loop_slot = slots[slot - 1]
+        if slot == p.counter or cell.step <> 0 then
+            result = loop_step
+        elsif cell.temporary then
+            stored: loop_value = values[loop_arg(b, v, 0) - 1]
+            mut marker: usize = loop_uniform
+            if stored.category == loop_lane then
+                marker = loop_lane
+            end if
+            lane_kind = b.t.slots[b.r.slot_base + slot - 1].kind
+            if (stored.category == loop_lane or stored.category == loop_uniform or stored.category == loop_invariant) and (cell.category == 0 or cell.category == marker) and (marker <> loop_lane or loop_agrees(p.lane_type, lane_kind)) then
+                slots[slot - 1].category = marker
+                if b.t.slots[b.r.slot_base + slot - 1].address == 0 then
+                    result = loop_uniform
+                elsif stored.stream <> 0 and (cell.holding == 0 or cell.holding == stored.stream) then
+                    slots[slot - 1].holding = stored.stream
+                    result = loop_uniform
+                end if
+                if result <> 0 and marker == loop_lane then
+                    p.lane_type = lane_kind
+                end if
+            end if
+        end if
+    elsif op == 14 or op == 15 then
+        address_id: usize = loop_arg(b, v, 0)
+        stream: usize = values[address_id - 1].stream
+        if stream <> 0 and loop_reads(loop_code(b, address_id), usize(v.payload)) then
+            if op == 14 then
+                if v.shape == 0 and loop_agrees(p.lane_type, v.kind) then
+                    values[stream - 1].loads = true
+                    result = loop_lane
+                end if
+            else
+                arg: usize = loop_arg(b, v, 1)
+                category: usize = values[arg - 1].category
+                lane_kind = b.t.values[b.r.value_base + arg - 1].kind
+                if loop_lane_input(category) and loop_agrees(p.lane_type, lane_kind) then
+                    values[stream - 1].stores = true
+                    if category == loop_invariant then
+                        loop_spread_value(b, p.spread, arg)
+                        p.spread = p.spread + 1
+                    end if
+                    p.lane_type = lane_kind
+                    result = loop_uniform
+                end if
+            end if
+        end if
+    elsif op == lowering.branch then
+        category: usize = values[loop_arg(b, v, 0) - 1].category
+        target: usize = usize(v.payload)
+        if category == loop_mask and loop_inside(b, p, target) <> loop_inside(b, p, v.extra) and target <> p.head and v.extra <> p.head then
+            p.exits = true
+            result = loop_uniform
+        elsif (category == loop_invariant or category == loop_uniform) and loop_inside(b, p, target) and loop_inside(b, p, v.extra) then
+            result = loop_uniform
+        end if
+    elsif op == lowering.jump then
+        target: usize = usize(v.payload)
+        if loop_inside(b, p, target) or (v.inside == p.latch and target == p.head) then
+            result = loop_uniform
+        end if
+    end if
+    if watch <> 0 and slots[watch - 1].addressed then
+        values[p.watched].listed_watch = id
+        p.watched = p.watched + 1
+    end if
+    if result == loop_lane or result == loop_mask then
+        p.lane_type = lane_kind
+    end if
+    values[id - 1].category = result
+end loop_classify
+
+loop_checked_use: (b: loop_body, v: lowering.instruction, a: usize, category: usize) -> (ok: bool) =
+    used: usize = loop_arg(b, v, a)
+    sum: lowering.instruction = loop_code(b, used)
+    ok = true
+    return when b.work.values[used - 1].category <> loop_uniform or (sum.op <> 42 and sum.op <> 43) or sum.loose <> 0
+    ok = b.t.values[b.r.value_base + loop_arg(b, sum, 0) - 1].op == 3 and ((v.op == 7 and a >= 2 and v.loose == 0) or (v.op == 4 and category == loop_step))
+end loop_checked_use
+
+--  A zero lane count denotes a rejected candidate.
+loop_analyse: (b: loop_body, head: usize) -> (p: loop_plan) =
+    p = zeroed
+    p.head = head
+    tail: usize = loop_last(b, head)
+    term: lowering.instruction = loop_code(b, tail)
+    return when term.op <> lowering.branch
+    p.compare = loop_arg(b, term, 0)
+    compare: lowering.instruction = loop_code(b, p.compare)
+    return when compare.inside <> head or compare.op < 55 or compare.op > 58
+    mut id: usize = b.t.blocks[b.r.block_base + head - 1].start
+    while id < tail do
+        v: lowering.instruction = loop_code(b, id)
+        return when v.op <> 0 and v.op <> 3 and id <> p.compare
+        inc id
+    end while
+    p = loop_schedule(b, p, term)
+    return when p.count == 0
+    p = loop_counter(b, p)
+    return when p.counter == 0 or not loop_prepare(b, p)
+    values: []mut loop_value = b.work.values
+    bound: lowering.instruction = loop_code(b, p.bound)
+    if bound.op == 3 and b.work.slots[usize(bound.payload) - 1].addressed then
+        values[0].listed_watch = p.bound
+        p.watched = 1
+    end if
+    mut i: usize = 0
+    while i < p.count do
+        block_id: usize = b.order[i]
+        last: usize = loop_last(b, block_id)
+        id = b.t.blocks[b.r.block_base + block_id - 1].start
+        while id <= last do
+            p = loop_classify(b, p, id)
+            return when values[id - 1].category == 0
+            inc id
+        end while
+        inc i
+    end while
+    return when p.lane_type == 0
+    i = 0
+    while i < b.r.slots do
+        step: usize = b.work.slots[i].step
+        return when step <> 0 and (p.exits or values[step - 1].category <> loop_invariant)
+        inc i
+    end while
+    mut width: usize = b.level.width
+    if p.exits and width > 16 then
+        width = 16
+    end if
+    lanes: usize = width / loop_bytes(p.lane_type)
+    return when lanes < 2
+    i = 0
+    while i < p.count do
+        block_id: usize = b.order[i]
+        last: usize = loop_last(b, block_id)
+        id = b.t.blocks[b.r.block_base + block_id - 1].start
+        while id <= last do
+            v: lowering.instruction = loop_code(b, id)
+            category: usize = values[id - 1].category
+            mut a: usize = 0
+            while a < v.count do
+                return when not loop_checked_use(b, v, a, category)
+                read: usize = loop_arg(b, v, a)
+                shift: bool = a == 1 and (v.op == 46 or v.op == 47)
+                if (category == loop_lane or category == loop_mask) and v.op <> 3 and v.op <> 14 and not shift and values[read - 1].category == loop_invariant and values[read - 1].spread_at == 0 then
+                    loop_spread_value(b, p.spread, read)
+                    p.spread = p.spread + 1
+                end if
+                inc a
+            end while
+            inc id
+        end while
+        inc i
+    end while
+    mut written: usize = 0
+    i = 0
+    while i < p.streams do
+        stream: loop_value = values[values[i].listed_stream - 1]
+        return when (not stream.loads and not stream.stores) or (p.down and stream.index_slot <> p.counter)
+        if stream.stores then
+            return when written <> 0
+            written = values[i].listed_stream
+        end if
+        inc i
+    end while
+    return when p.exits == (written <> 0)
+    if written == 0 then
+        p.watched = 0
+    else
+        i = 0
+        while i < p.streams do
+            read: usize = values[i].listed_stream
+            if values[read - 1].loads and loop_same_slice(b, read, written) then
+                mut ahead: i128 = values[written - 1].offset - values[read - 1].offset
+                if p.down then
+                    ahead = -ahead
+                end if
+                return when ahead > 0 and ahead < i128(lanes)
+            end if
+            inc i
+        end while
+    end if
+    p.lanes = lanes
+end loop_analyse

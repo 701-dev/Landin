@@ -1,0 +1,313 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+step_expansion: type = struct
+    body: step_body
+    plan: step_plan
+    dest: builder
+    site: lowering.instruction
+end step_expansion
+
+step_plain_code: (e: step_expansion, op: usize, kind: usize) -> (v: lowering.instruction) =
+    v = fresh_code(e.site, op, kind)
+    v.inside = e.dest.dest.items[e.dest.index].blocks
+end step_plain_code
+
+step_vector_code: (e: step_expansion, op: usize, kind: usize) -> (v: lowering.instruction) =
+    v = step_plain_code(e, op, kind)
+    v.lanes = e.plan.lanes
+    v.lane_type = e.plan.lane
+end step_vector_code
+
+step_number: (e: step_expansion, value: usize) -> (id: usize) ! syntax.no_room =
+    mut v: lowering.instruction = step_plain_code(e, 0, 16)
+    v.payload = u128(value)
+    id = try slot_emit(e.dest, v, 0, 0)
+end step_number
+
+step_original: (e: step_expansion, original: usize) -> (id: usize) ! syntax.no_room =
+    mut v: lowering.instruction = step_code(e.body, original)
+    v.inside = e.dest.dest.items[e.dest.index].blocks
+    id = try slot_emit(e.dest, v, 0, 0)
+end step_original
+
+step_jump: (e: step_expansion, target: usize) -> none ! syntax.no_room =
+    mut v: lowering.instruction = step_plain_code(e, lowering.jump, 1)
+    v.payload = u128(target)
+    _ = try slot_emit(e.dest, v, 0, 0)
+end step_jump
+
+step_branch: (e: step_expansion, condition: usize, target: usize) -> none ! syntax.no_room =
+    mut v: lowering.instruction = step_plain_code(e, lowering.branch, 1)
+    v.payload = u128(target)
+    v.extra = e.plan.head
+    _ = try slot_emit(e.dest, v, condition, 0)
+end step_branch
+
+step_invariant: (b: step_body, id: usize) -> (yes: bool) =
+    each: step_copy = b.work.copies[id - 1]
+    yes = true
+    return when b.t.values[b.r.value_base + each.original - 1].op == 0
+    yes = each.kind == step_slot_read and b.work.slots[each.slot - 1].write == 0
+end step_invariant
+
+step_broadcast_slots: (e: step_expansion, head: lowering.block) -> none ! syntax.no_room =
+    b: step_body = e.body
+    p: step_plan = e.plan
+    copies: []mut step_copy = b.work.copies
+    mut i: usize = 0
+    while i < p.groups do
+        g: step_group = b.work.groups[i]
+        if not g.loads then
+            mut a: usize = 0
+            while a < 2 do
+                arg: step_operand = step_group_arg(g, a)
+                if arg.kind == step_same and copies[arg.id - 1].spread_slot == 0 and step_invariant(b, arg.id) then
+                    mut slot: lowering.slot = zeroed
+                    slot.kind = checking.fixed_array
+                    slot.shape = try vector_shape(b.w, p.lane, p.lanes)
+                    slot.vector = 1
+                    slot.source = head.source
+                    slot.first = head.first
+                    slot.limit = head.limit
+                    cell: usize = try new_slot(e.dest, slot)
+                    copies[arg.id - 1].spread_slot = cell
+                    one: usize = try step_original(e, copies[arg.id - 1].original)
+                    all: usize = try slot_emit(e.dest, step_vector_code(e, 69, checking.fixed_array), one, 0)
+                    mut store: lowering.instruction = step_vector_code(e, 4, 1)
+                    store.payload = u128(cell)
+                    _ = try slot_emit(e.dest, store, all, 0)
+                end if
+                inc a
+            end while
+        end if
+        inc i
+    end while
+end step_broadcast_slots
+
+--  Cache scalar extracts and broadcasts within the steps block.
+step_scalar: (e: step_expansion, id: usize) -> (value: usize) ! syntax.no_room =
+    b: step_body = e.body
+    each: step_copy = b.work.copies[id - 1]
+    value = each.made
+    return when value <> 0 or each.group == 0
+    old: lowering.instruction = step_code(b, each.original)
+    mut extract: lowering.instruction = step_vector_code(e, 71, e.plan.lane)
+    extract.source = old.source
+    extract.first = old.first
+    extract.limit = old.limit
+    extract.payload = u128((id - 1) / e.plan.length)
+    value = try slot_emit(e.dest, extract, b.work.groups[each.group - 1].made, 0)
+    b.work.copies[id - 1].made = value
+end step_scalar
+
+step_lanes_of: (e: step_expansion, g: step_group, a: usize) -> (value: usize) ! syntax.no_room =
+    b: step_body = e.body
+    p: step_plan = e.plan
+    operand: step_operand = step_group_arg(g, a)
+    if operand.kind == step_grouped then
+        value = b.work.groups[operand.id - 1].made
+    elsif operand.kind == step_same then
+        each: step_copy = b.work.copies[operand.id - 1]
+        value = each.spread
+        return when value <> 0
+        if each.spread_slot <> 0 then
+            mut load: lowering.instruction = step_vector_code(e, 3, checking.fixed_array)
+            load.payload = u128(each.spread_slot)
+            value = try slot_emit(e.dest, load, 0, 0)
+        else
+            one: usize = try step_scalar(e, operand.id)
+            value = try slot_emit(e.dest, step_vector_code(e, 69, checking.fixed_array), one, 0)
+        end if
+        b.work.copies[operand.id - 1].spread = value
+    else
+        mut pos: usize = g.position - 1
+        first: usize = try step_scalar(e, step_input(b.work.copies[pos], a))
+        value = try slot_emit(e.dest, step_vector_code(e, 69, checking.fixed_array), first, 0)
+        mut k: usize = 1
+        while k < p.lanes do
+            pos = pos + p.length
+            lane: usize = try step_scalar(e, step_input(b.work.copies[pos], a))
+            mut insert: lowering.instruction = step_vector_code(e, 72, checking.fixed_array)
+            insert.payload = u128(k)
+            value = try slot_emit(e.dest, insert, value, lane)
+            inc k
+        end while
+    end if
+end step_lanes_of
+
+step_through: (e: step_expansion, address: usize, load: lowering.instruction) -> (id: usize) ! syntax.no_room =
+    mut read: lowering.instruction = load
+    read.inside = e.dest.dest.items[e.dest.index].blocks
+    mut store: lowering.instruction = fresh_code(read, 4, 1)
+    store.payload = load.payload
+    _ = try slot_emit(e.dest, store, address, 0)
+    id = try slot_emit(e.dest, read, 0, 0)
+end step_through
+
+step_make_scalar: (e: step_expansion, id: usize) -> (value: usize) ! syntax.no_room =
+    b: step_body = e.body
+    each: step_copy = b.work.copies[id - 1]
+    mut v: lowering.instruction = step_code(b, each.original)
+    v.inside = e.dest.dest.items[e.dest.index].blocks
+    if step_restepped(e.plan, each, id) then
+        base: usize = try step_scalar(e, each.base)
+        delta: usize = try step_number(e, usize(each.offset))
+        v.op = 44
+        v.loose = 0
+        value = try slot_emit(e.dest, v, base, delta)
+    else
+        mut args: [4]usize = zeroed
+        mut a: usize = 0
+        while a < v.count do
+            args[a] = try step_scalar(e, step_input(each, a))
+            inc a
+        end while
+        if each.kind == step_read then
+            address: usize = step_arg(b, v, 0)
+            args[0] = try step_through(e, args[0], step_code(b, address))
+        end if
+        start: usize = e.dest.dest.used[4]
+        a = 0
+        while a < v.count do
+            try push_arg(e.dest.dest, args[a])
+            inc a
+        end while
+        value = try append_code(e.dest, v, start)
+    end if
+end step_make_scalar
+
+step_make_group: (e: step_expansion, g: step_group) -> (value: usize) ! syntax.no_room =
+    b: step_body = e.body
+    first: step_copy = b.work.copies[g.position - 1]
+    code: lowering.instruction = step_code(b, first.original)
+    if g.loads then
+        --  Use a separate witness so the tail retains its scalar
+        --  home. The new witness still addresses the first lane.
+        mut carrier: lowering.slot = b.t.slots[b.r.slot_base + first.slot - 1]
+        carrier.declaration = 0
+        cell: usize = try new_slot(e.dest, carrier)
+        mut read: lowering.instruction = step_code(b, step_arg(b, code, 0))
+        read.payload = u128(cell)
+        address: usize = try step_scalar(e, first.arg0)
+        witness: usize = try step_through(e, address, read)
+        mut load: lowering.instruction = code
+        load.inside = e.dest.dest.items[e.dest.index].blocks
+        load.payload = u128(cell)
+        load.kind = checking.fixed_array
+        load.lanes = e.plan.lanes
+        load.lane_type = e.plan.lane
+        value = try slot_emit(e.dest, load, witness, 0)
+    else
+        left: usize = try step_lanes_of(e, g, 0)
+        right: usize = try step_lanes_of(e, g, 1)
+        mut v: lowering.instruction = step_vector_code(e, 70, checking.fixed_array)
+        v.lane_op = code.op
+        v.source = code.source
+        v.first = code.first
+        v.limit = code.limit
+        value = try slot_emit(e.dest, v, left, right)
+    end if
+end step_make_group
+
+step_expand: (b: step_body, d: builder, p: step_plan) -> none ! syntax.no_room =
+    head: lowering.block = step_block(b, p.head)
+    site: lowering.instruction = step_code(b, p.compare)
+    e: step_expansion = (body: b, plan: p, dest: d, site: site)
+
+    --  The first guard proves that subtracting lanes - 1 cannot
+    --  wrap. The second runs on every trip of the expanded loop.
+    entry: usize = try slot_block(d, head)
+    width: usize = try step_number(e, p.lanes - 1)
+    bound: usize = try step_original(e, p.bound)
+    enough: usize = try slot_emit(d, step_plain_code(e, 56, 20), width, bound)
+    try step_branch(e, enough, entry + 1)
+
+    init: usize = try slot_block(d, head)
+    try step_broadcast_slots(e, head)
+    try step_jump(e, init + 1)
+
+    again: usize = try slot_block(d, head)
+    counter: usize = try step_original(e, p.counter_load)
+    stop: usize = try step_original(e, p.bound)
+    less: usize = try step_number(e, p.lanes - 1)
+    limit: usize = try slot_emit(d, step_plain_code(e, 45, 16), stop, less)
+    run: usize = try slot_emit(d, step_plain_code(e, 55, 20), counter, limit)
+    try step_branch(e, run, again + 1)
+
+    _ = try slot_block(d, head)
+    mut i: usize = 0
+    while i < p.ordered do
+        unit: usize = b.work.order[i]
+        if unit <= p.total then
+            b.work.copies[unit - 1].made = try step_make_scalar(e, unit)
+        else
+            g: usize = unit - p.total - 1
+            b.work.groups[g].made = try step_make_group(e, b.work.groups[g])
+        end if
+        inc i
+    end while
+    try step_jump(e, again)
+
+    preheader: lowering.block = step_block(b, p.preheader)
+    at: usize = d.dest.items[d.index].value_base + preheader.start + preheader.count - 2
+    d.dest.values[at].payload = u128(entry)
+end step_expand
+
+step_item: (b: step_body, d: builder, width: usize) -> (changed: bool) ! syntax.no_room =
+    try vector_copy_item(d)
+    changed = false
+    return when b.r.datum <> 0 or b.r.foreign <> 0 or b.r.blocks == 0
+    fail syntax.no_room when b.r.slots > lenof b.work.slots
+    mut i: usize = 0
+    blank: step_slot = zeroed
+    while i < b.r.slots do
+        b.work.slots[i] = blank
+        inc i
+    end while
+    i = 1
+    while i <= b.r.values do
+        v: lowering.instruction = step_code(b, i)
+        return when v.op == 68
+        if (v.op == 5 or v.op == 6) and v.mode == 1 and v.root <> 0 then
+            b.work.slots[v.root - 1].taken = true
+        end if
+        inc i
+    end while
+    try traverse(b.t, b.r, b.work.nodes, false)
+    i = 1
+    while i <= b.r.blocks do
+        if b.work.nodes[i - 1].order <> 0 then
+            initial: step_plan = step_collect(b, i, width)
+            if initial.head <> 0 and step_copy_body(b, initial) then
+                plan: step_plan = try step_packing(b, initial)
+                if plan.ordered <> 0 then
+                    try step_expand(b, d, plan)
+                    changed = true
+                end if
+            end if
+        end if
+        inc i
+    end while
+end step_item
+
+public step_vectors: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, level: vector_level, work: step_work, seen: []mut usize, queue: []mut usize) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
+    changed = false
+    return when objective <> 2 or w.target.hosted == 0 or level.width == 0 or not level.x86
+    fail syntax.no_room when lenof work.copies < 512 or lenof work.groups < 256 or lenof work.units < 768 or lenof work.order < 768 or lenof work.heap < 768
+    try begin_slots(t, dest)
+    mut i: usize = 0
+    while i < t.used[0] do
+        b: step_body = (w: w, t: t, r: t.items[i], work: work)
+        d: builder = (old: t, dest: dest, index: i, ids: [], homes: [])
+        expanded: bool = try step_item(b, d, level.width)
+        changed = changed or expanded
+        inc i
+    end while
+    if changed then
+        sound: bool = try verifier.check(w, dest, seen, queue)
+        fail invalid_rewrite when not sound
+    end if
+end step_vectors
