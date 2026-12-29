@@ -21,6 +21,8 @@ end Motion;
                          source.index("            Analysis;\n            return;"))
     stop = source.index("      end Lowered_Code;", start)
     dump = source[start:stop]
+    dump = dump.replace("Number (T.Type_Kind'Pos (U.Measured_Of (Id, V)));",
+                        "Number (T.Type_Kind'Pos\n                                (U.Measured_Of (Id, V)));")
     source = source[:start] + "         Projection;\n" + source[stop:]
     source = insert(source, "      begin\n         Lower.Run", """
          procedure Projection;
@@ -46,8 +48,10 @@ end Motion;
                           I.Effects.Of_Code (U.Op_Of (Id, V));
                      begin
                         Number (20);
-                        Number (Boolean'Pos (E.Reads) + 2 * Boolean'Pos (E.Writes)
-                          + 4 * Boolean'Pos (E.Calls) + 8 * Boolean'Pos (E.Traps)
+                        Number (Boolean'Pos (E.Reads)
+                          + 2 * Boolean'Pos (E.Writes)
+                          + 4 * Boolean'Pos (E.Calls)
+                          + 8 * Boolean'Pos (E.Traps)
                           + 16 * Boolean'Pos (E.Control)
                           + 32 * Boolean'Pos (E.Adjacency));
                         Number (Boolean'Pos (U.Is_Within_Width (Id, V)));
