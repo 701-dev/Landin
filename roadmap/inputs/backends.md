@@ -4,7 +4,9 @@ Ada still builds every shipped command. The separate Landin reader
 computes control flow, slot intervals and dominance. It can run the
 [whole optimization pipeline](#optimization-pipeline-and-pass-reports)
 through block layout or compare individual passes against Ada.
-The production optimizer and all emitters are still in Ada.
+The [hosted C ABI planners](#hosted-c-abi-plans) compare argument and
+result locations before instruction selection. The production optimizer
+and all emitters are still in Ada.
 
 ## Comparison boundaries
 
@@ -965,3 +967,89 @@ Ada still emits the shipped programs. The production size, stack,
 timing and scaling baselines in the
 [migration matrix](production-compiler.md#what-all-three-paths-must-preserve)
 remain the comparison for the emitter.
+
+## Hosted C ABI plans
+
+The separate compiler can now plan how a C argument or result crosses
+a call. The [planner](../../compiler/landin/abi/plans.ldn) reads a
+verified unit, the checked type identities and the target's C ABI.
+A request identifies a routine and a value in it. Value zero selects
+the entry signature. An indirect call skips its function operand,
+and a call returning an aggregate skips the destination address in
+the IR. The planner assigns the hidden result pointer itself when the
+ABI requires one. The caller supplies space for the result followed
+by one location per argument and a byte limit for the outgoing area.
+
+At `b3d9c9ba84e7`, counting bodies and specifications including
+comments under `compiler/ada/src/backend` gives these boundaries.
+
+| Ada packages | Lines |
+|---|---:|
+| `C_ABI` and `AAPCS64_ABI` | 936 |
+| `Placement` | 547 |
+| `X86_64` and its children | 18,488 |
+| `Arm64` and its children | 12,024 |
+| `Debug_Locations`, `Dwarf` and `Codeview` | 5,004 |
+
+The first row has an independent oracle. The other rows still belong
+to Ada. For example, the ABI places an argument in a register at entry,
+but the allocator decides how long it can stay there.
+
+Run from the root in the pinned Linux x86-64 environment.
+
+```sh
+out=$(mktemp -d)
+./scripts/dev-build.sh
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
+python3 compiler/landin/compare.py --abi-only "$refine" "$out/ada/reference" "$out/abi"
+```
+
+The [comparison](../../compiler/landin/abi_cases.py) runs each source
+on seven sets of target facts. Tags 65385 through 65379 select Linux,
+FreeBSD and Windows on x86-64, then Linux, FreeBSD, Darwin and Windows
+on arm64. The [Ada reader](../../compiler/landin/reference.adb) calls
+the production signature and call planners. The two translated and
+two compiled Landin readers repeat the request with one spelling
+hash chain in place of 256, using tags 65378 through 65372. They
+keep the input and instruction order fixed. The reader retries each
+plan with one location missing, with one byte missing from a nonempty
+stack area and with exactly enough of both.
+
+The output includes each carrier's size, alignment, classes and
+register numbers, the used prefix of each bank, aligned stack size,
+stack offsets, indirect arguments, copy offsets and split arguments.
+The tests cover System V rollback when only one bank is full, Win64
+shadow space and copies, arm64 homogeneous floating aggregates,
+Darwin's packed stack arguments and Microsoft's variadic split at x7.
+A separate lowering comparison checks promoted operands and origins.
+The checker used to reject every argument after the fixed prefix,
+and lowering reserved space only for that prefix. An untyped floating
+tail now takes `f64` context. A typed `f32` keeps its type until the
+conversion at the call.
+
+The base translator read 200 files (2,403,718 bytes) for x86-64 in
+2.91 seconds with 25,672 KiB peak RSS. The first translation of the
+planner stopped at `places[0..<count + 1]`. The translator now checks
+this upper bound with the same view operation it uses for a named
+bound. The native aggregate fixture also exceeded the reader's 4,096
+tokens. The reader now supplies 8,192 tokens, spaces and line facts.
+
+At `d263b1a1e` the translator read 204 files (2,424,800 bytes).
+Both translations repeated byte for byte. The comparison took 219
+seconds with peak child RSS of 943 MiB on a shared Linux host. The
+[stream trial](../../compiler/trial/run.py) rebuilt identical binaries
+for both architectures. These measurements do not establish native
+bootstrap costs.
+
+Across 133 requests, all four readers matched Ada on 1,344 entry
+plans and 1,722 calls, including 2,435 stack arguments, two splits
+and 186 caller copies. They also matched the 21 refusals for a label,
+a missing fixed argument or an aggregate in the variadic tail.
+The SHA-256 of the Ada responses in request order was
+`cc1307ea1b90429744b55f64f51cb20f4cf965fcc0b91e112bd84678070b90de`.
+All seven variadic lowering probes matched Ada before and after the
+reader refilled its storage. The production compiler passed five C
+peer fixtures on Linux x86-64 and five on Linux arm64 under QEMU.
+Those executions check the reference implementation. The Landin
+comparison ends at the ABI plans.

@@ -77,7 +77,7 @@ completes); each may run beside anything and is never the next
 item.
 
 ```text
-Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.3140, R37.3141, R37.315, R37.316, R37.317, R37.318, R37.32, R37.33, R37.34, R37.35, R37.36, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
+Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.3140, R37.3141, R37.315, R37.316, R37.317, R37.318, R37.32, R37.320, R37.321, R37.322, R37.323, R37.324, R37.325, R37.326, R37.327, R37.33, R37.34, R37.35, R37.36, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
 Continuous: R16.87 onward, R22.110 onward, R29.50 onward, R32.20 onward
 ```
 
@@ -6017,22 +6017,139 @@ Gate run 52495153388 passed.
 
 ### R37.32 — Hosted x86-64 and arm64 emission
 
-Status: planned
+Status: complete
 Depends on: R37.318
 
-Port both emitters and the shared ABI, placement and debug machinery
-they use. Take SR-3050's allocation reports. Include slot and value
-locations, live intervals and the rule that selected each location.
+Port the C ABI planners shared by routine entry, calls and results
+on hosted x86-64 and arm64. Split the remaining work at the
+[measured emitter boundaries](roadmap/inputs/backends.md#hosted-c-abi-plans)
+under Q-1688 and Q-1753. Keep both emitters, SR-3050's allocation
+reports and all integrated comparisons before R37.33.
+
+Exit evidence: compare classifications, registers, stack offsets,
+caller copies and hidden results with Ada on every supported hosted
+x86-64 and arm64 system. Exercise direct and indirect calls, variadic
+promotions, bank exhaustion, short storage and different hash orders.
+
+Done: The [hosted C ABI comparison](roadmap/inputs/backends.md#hosted-c-abi-plans)
+matched Ada on 1,344 entries and 1,722 calls under two hash layouts.
+The checker and lowering now preserve variadic tails, settling
+`r440-c-signatures` in SR-5170. The translator accepts the result
+slot in a slice bound and the reader has room for the aggregate
+fixture. R37.320 through R37.327 carry placement, both emitters,
+debug data and the integrated evidence. Ada still emits every program.
+
+### R37.320 — Hosted placement analysis
+
+Status: planned
+Depends on: R37.32
+
+Port shared placement analysis over verified, optimized IR. Preserve
+layout order separately from value identities.
+
+Exit evidence: compare slot eligibility, uses, weights and intervals,
+value definitions and last uses, call crossings, address requirements
+and loop heads with Ada. Include debug homes, inline aliases, C calls,
+assembly and exhausted scratch space.
+
+### R37.321 — Hosted x86-64 allocation and frames
+
+Status: planned
+Depends on: R37.320
+
+Port x86-64 allocation and frame layout. Take the x86-64 part of
+SR-3050's opt-in allocation report. Give each slot and value its
+location, live interval and the rule that selected the location.
+
+Exit evidence: compare placements, saved registers, frame offsets and
+sizes against Ada across processor levels, systems and profiles.
+Exercise spills, pinned aliases, competing intervals and call crossings.
+Check that requesting the report leaves placement unchanged.
+
+### R37.322 — Hosted arm64 allocation and frames
+
+Status: planned
+Depends on: R37.321
+
+Port arm64 allocation and frame layout. Complete SR-3050's hosted
+allocation reports and describe them in the debugging guide. Include
+the location, live interval and deciding rule for each slot and value.
+
+Exit evidence: compare with Ada across processor levels, systems and
+profiles. Exercise spills, saved registers, addressability limits,
+call crossings and vector pressure. Check both reports in symbol
+order with different hash orders, with placement unchanged.
+
+### R37.323 — Hosted symbols, static data and relocations
+
+Status: planned
+Depends on: R37.322
+
+Port symbol allocation, section selection and static images for both
+emitters. Include external names, imports, repeated and nested images,
+relocatable references and zero storage.
+
+Exit evidence: compare assembly, section contents, symbol tables and
+relocations with Ada for ELF, Mach-O and COFF. Vary hash order while
+holding declaration and instruction order fixed.
+
+### R37.324 — Hosted x86-64 routine emission
+
+Status: planned
+Depends on: R37.323
+
+Port x86-64 routine entry, return, calls, instruction selection and
+assembly output. Connect the ABI and frame plans. Include vector and
+machine operations, inline assembly, traps and runtime support.
+
+Exit evidence: compare assembly and relocations with Ada across
+processor levels and systems. Run C peers, direct and indirect calls,
+variadic and aggregate transport, spills, traps and vector workloads.
+
+### R37.325 — Hosted arm64 routine emission
+
+Status: planned
+Depends on: R37.324
+
+Port arm64 routine entry, return, calls, instruction selection and
+assembly output. Connect the ABI and frame plans. Include vector and
+machine operations, inline assembly, traps and runtime support.
+
+Exit evidence: compare assembly and relocations with Ada across
+processor levels and systems. Run C peers, direct and indirect calls,
+variadic and aggregate transport, spills, traps and vector workloads.
+
+### R37.326 — Hosted debug locations and unwind records
+
+Status: planned
+Depends on: R37.325
+
+Port shared debug locations, line tables, DWARF, CodeView and unwind
+emission. Connect both emitters and account for saved registers,
+inlined scopes and changes of location.
+
+Exit evidence: compare unwind and debug data against Ada across hosted
+formats and profiles. Run debugger sessions through calls, traps,
+spills and optimized locations on both architectures.
+
+### R37.327 — Integrated hosted emission
+
+Status: planned
+Depends on: R37.326
+
+Complete both hosted emitters and their shared support. Run them
+from the verified Landin pipeline. Keep Ada in production.
 
 Exit evidence: compare assembly, relocations, unwind and debug data,
-ABI peers and execution across supported systems and processor levels.
-Exercise placement reports and spills. Vary hash order independently
-of instruction order. Compare size, stack and timing baselines.
+ABI peers and execution across all supported systems and processor
+levels. Exercise placement reports and spills. Vary hash order
+independently of instruction order. Compare size, stack and timing
+baselines against Ada with reports off and on.
 
 ### R37.33 — RISC-V and Cortex-M emission
 
 Status: planned
-Depends on: R37.32
+Depends on: R37.327
 
 Port hosted RV64, RV32 and Cortex-M emission, firmware startup,
 placement and debug support. Preserve the supported processor levels

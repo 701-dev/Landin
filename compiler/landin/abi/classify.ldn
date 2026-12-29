@@ -1,0 +1,179 @@
+import compiler/landin/checking
+import compiler/landin/modules
+import core/text/scanning
+
+public invalid: atom
+
+public sysv: usize = 1
+public win64: usize = 2
+public aapcs: usize = 3
+public apple: usize = 4
+public windows_arm: usize = 5
+
+public convention: (w: checking.table) -> (abi: usize) ! invalid =
+    name: []u8 = scanning.spelling(w.names, w.target.abi) else []
+    if modules.same(name, "c_sysv_lp64") then
+        abi = sysv
+    elsif modules.same(name, "c_win64_llp64") then
+        abi = win64
+    elsif modules.same(name, "c_aapcs64_lp64") then
+        abi = aapcs
+    elsif modules.same(name, "c_darwin_lp64") then
+        abi = apple
+    elsif modules.same(name, "c_windows_arm64_llp64") then
+        abi = windows_arm
+    else
+        fail invalid
+    end if
+end convention
+
+public general: usize = 1
+public floating: usize = 2
+
+--  Only SysV mixes banks. On arm64 a third or fourth chunk belongs
+--  to the same homogeneous floating aggregate as the first two.
+public location: type = struct
+    bytes: u64
+    alignment: u64
+    aggregate: bool
+    memory: bool
+    indirect: bool
+    float_bytes: u64
+    chunks: usize
+    first: usize
+    second: usize
+    reg1: usize
+    reg2: usize
+    on_stack: bool
+    stack_at: u64
+    split: bool
+    copy_at: u64
+end location
+
+empty: () -> (loc: location) =
+    loc = zeroed
+    loc.alignment = 1
+end empty
+
+scalar: (kind: usize, bytes: u64, arm: bool) -> (loc: location) =
+    loc = empty()
+    loc.bytes = bytes
+    loc.alignment = bytes
+    loc.chunks = 1
+    loc.first = general
+    if kind == 18 or kind == 19 then
+        loc.first = floating
+        if arm then
+            loc.float_bytes = bytes
+        end if
+    end if
+end scalar
+
+--  Traverse only a small SysV object or a possible arm64 HFA.
+--  A fifth member disproves homogeneity even for a huge array.
+visit: (w: checking.table, id: usize, at: u64, arm: bool, prior: location) -> (loc: location) ! invalid =
+    loc = prior
+    r: checking.row = w.rows[id]
+    if r.kind == checking.nominal then
+        mut i: usize = 1
+        while i <= w.store.items[r.element - 1].slots do
+            field: usize = checking.child(w, r.element, i)
+            part: usize = checking.field_type(w, id, field)
+            loc = try visit(w, part, at + checking.field_offset(w, r, i), arm, loc)
+            return when loc.memory
+            inc i
+        end while
+    elsif r.kind == checking.fixed_array then
+        mut j: u64 = 0
+        while j < r.length do
+            return when arm and j == 5
+            loc = try visit(w, r.element, at + j * w.rows[r.element].size, arm, loc)
+            return when loc.memory
+            j = j + 1
+        end while
+    elsif arm then
+        if (r.kind <> 18 and r.kind <> 19) or loc.chunks == 4 or (loc.chunks > 0 and loc.float_bytes <> r.size) then
+            loc.memory = true
+        else
+            loc.float_bytes = r.size
+            loc.chunks = loc.chunks + 1
+        end if
+    else
+        fail invalid when r.alignment == 0 or at + r.size > 16
+        if at % r.alignment <> 0 then
+            loc.memory = true
+            return
+        end if
+        mut bank: usize = general
+        if r.kind == 18 or r.kind == 19 then
+            bank = floating
+        end if
+        if at < 8 and (loc.first == 0 or bank == general) then
+            loc.first = bank
+        end if
+        if at + r.size > 8 and (loc.second == 0 or bank == general) then
+            loc.second = bank
+        end if
+    end if
+end visit
+
+classify: (w: checking.table, id: usize, address: bool, abi: usize, integers: bool) -> (loc: location) ! invalid =
+    arm: bool = abi >= aapcs
+    loc = empty()
+    return when id == 0
+    r: checking.row = w.rows[id]
+    if address or r.kind == checking.callable or r.kind == checking.pointer then
+        loc = scalar(16, 8, arm)
+        return
+    elsif r.kind >= 6 and r.kind <= 20 then
+        loc = scalar(r.kind, r.size, arm)
+        if integers then
+            loc.first = general
+            loc.float_bytes = 0
+        end if
+        return
+    end if
+    fail invalid when (r.kind <> checking.nominal and r.kind <> checking.fixed_array) or r.size == 0
+    loc.aggregate = true
+    loc.bytes = r.size
+    loc.alignment = r.alignment
+    if abi == win64 then
+        base: usize = checking.distinct_part(w, id)
+        if base <> 0 then
+            loc = try classify(w, base, false, abi, false)
+            loc.aggregate = true
+        elsif r.size == 1 or r.size == 2 or r.size == 4 or r.size == 8 then
+            loc.chunks = 1
+            loc.first = general
+        else
+            loc.memory = true
+        end if
+    elsif abi == sysv then
+        if r.size > 16 then
+            loc.memory = true
+        else
+            loc.chunks = usize((r.size + 7) / 8)
+            loc = try visit(w, id, 0, false, loc)
+        end if
+    else
+        if not integers then
+            members: location = try visit(w, id, 0, true, loc)
+            if not members.memory and members.chunks > 0 then
+                loc = members
+                loc.first = floating
+                if loc.chunks > 1 then
+                    loc.second = floating
+                end if
+                return
+            end if
+        end if
+        loc.first = general
+        loc.chunks = 1
+        if r.size > 16 then
+            loc.indirect = true
+        elsif r.size > 8 then
+            loc.chunks = 2
+            loc.second = general
+        end if
+    end if
+end classify

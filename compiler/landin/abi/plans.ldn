@@ -1,0 +1,92 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  A declaration uses the type bindings of its lowering job. An
+--  indirect call instead supplies the callable's own signature view.
+part_type: (w: checking.table, t: lowering.table, job: usize, sig: usize, part: usize) -> (id: usize) =
+    if sig == 0 then
+        id = w.rows[lowering.inst_view_key(w, t, job, part)].identity
+    else
+        id = checking.signature_part(w, sig, part)
+    end if
+    id = lowering.inst_view_key(w, t, job, id)
+end part_type
+
+--  Use only with verified IR. Value zero requests the routine's entry
+--  signature. The other requests name direct or indirect calls in it.
+--  Non-C sites return an empty plan and leave the workspace untouched.
+public make: (w: checking.table, t: lowering.table, routine: lowering.item, value: usize, places: []mut location, maximum: u64) -> (p: plan) ! invalid | stack_limit | syntax.no_room =
+    p = zeroed
+    mut job: usize = routine.job
+    mut sig: usize = 0
+    mut offset: usize = 0
+    mut site: lowering.instruction = zeroed
+    if value <> 0 then
+        site = t.values[routine.value_base + value - 1]
+        if site.op == lowering.call then
+            job = t.items[usize(site.payload) - 1].job
+        elsif site.op == 67 and site.payload <> 0 then
+            sig = usize(site.payload)
+            job = 0
+            offset = 1
+        else
+            return
+        end if
+    end if
+    mut key: usize = 0
+    if sig <> 0 then
+        key = checking.signature_node(w, sig)
+    else
+        return when job == 0 or (value == 0 and routine.datum <> 0)
+        key = w.work[job].routine
+    end if
+    proto: syntax.node = checking.node(w, key)
+    return when proto.c_abi == 0
+    abi: usize = try convention(w)
+    variadic: bool = value <> 0 and proto.variadic <> 0
+    integers: bool = variadic and abi == windows_arm
+    fail syntax.no_room when lenof places == 0
+    results: usize = checking.child(w, key, 1)
+    mut answer: usize = 0
+    if results <> 0 and w.store.items[results - 1].slots > 0 then
+        answer = part_type(w, t, job, sig, checking.child(w, results, 1))
+    end if
+    places[0] = try classify(w, answer, false, abi, false)
+    if places[0].aggregate then
+        inc offset
+    end if
+    mut count: usize = 0
+    mut i: usize = checking.first_parameter(proto)
+    while i <= proto.slots do
+        part: usize = checking.child(w, key, i)
+        if w.store.items[part - 1].kind == syntax.k_parameter then
+            inc count
+            fail syntax.no_room when count >= lenof places
+            id: usize = part_type(w, t, job, sig, part)
+            places[count] = try classify(w, id, w.store.items[part - 1].convention == 1, abi, integers)
+        end if
+        inc i
+    end while
+    fixed_count: usize = count
+    if value <> 0 then
+        fail invalid when site.count < offset + fixed_count or (not variadic and site.count <> offset + fixed_count)
+        while count + offset < site.count do
+            operand: usize = t.operands[site.start + offset + count]
+            kind: usize = t.values[routine.value_base + operand - 1].kind
+            mut bytes: u64 = 8
+            if kind == 8 or kind == 13 then
+                bytes = 4
+            end if
+            inc count
+            fail syntax.no_room when count >= lenof places
+            places[count] = scalar(kind, bytes, abi >= aapcs)
+            if integers then
+                places[count].first = general
+                places[count].float_bytes = 0
+            end if
+        end while
+    end if
+    p = try assign(abi, places[0..<count + 1], fixed_count, variadic, maximum)
+    p.present = true
+end make

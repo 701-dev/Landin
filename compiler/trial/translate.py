@@ -155,8 +155,8 @@ def expression(text):
     text = re.sub(r'\btry ', '', text)
     field = r'(\w+(?:\.\w+)*)'
     text = re.sub(r'\blenof ' + field, r'len(\1)', text)
-    text = re.sub(field + r'\[' + field + r'\.\.<' + field + r'\]',
-                  r'view(\1, \2, \3)', text)
+    text = re.sub(field + r'\[' + field + r'\.\.<' + field + r'( \+ [0-9]+)?\]',
+                  r'view(\1, \2, \3\4)', text)
     text = text.replace('<>', '!=').replace(' / ', ' // ')
     text = re.sub(r'\b(true|false)\b', lambda match: match[0].title(), text)
     node = ast.parse(text, mode='eval')
