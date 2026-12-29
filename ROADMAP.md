@@ -5755,7 +5755,7 @@ demand inputs before compaction.
 
 ### R37.3141 — Check proofs and demand
 
-Status: planned
+Status: active
 Depends on: R37.3140
 
 Port the dominator walk, range and induction proofs and final demand.
