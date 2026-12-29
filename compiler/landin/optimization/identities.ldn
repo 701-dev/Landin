@@ -168,15 +168,17 @@ bit_turn: (b: bit_body, id: usize, early: usize, late: usize, bits: usize) -> (y
         left: usize = bit_arg(b, early, 0)
         bit_drop(b, early)
         bit_set(b, late, v.op, left, right)
-        if b.work.uses[a - 1] == 0 then
-            bit_drop(b, a)
-        end if
     else
         return when b.work.uses[a - 1] <> 1
         b.t.values[b.r.value_base + a - 1].payload = (u128(width) + m.payload - n.payload) % u128(width)
         bit_set(b, late, v.op, early, right)
     end if
     bit_set(b, id, bit_rotate, late, z)
+    --  Both counts can be the same definition. Test after transferring
+    --  the late rotation's count to the result.
+    if m.payload == n.payload and b.work.uses[a - 1] == 0 then
+        bit_drop(b, a)
+    end if
     yes = true
 end bit_turn
 

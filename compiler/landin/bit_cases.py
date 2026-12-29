@@ -317,3 +317,22 @@ def controls(reader, host, frame):
     opt.bit_casts = narrower
     if exercise(dict(views())["view-u64"]) or tested[-1] != "narrower":
         raise ValueError("missing range control")
+
+    # Value numbering can give both rotations the same Number id. Its
+    # last use moves from the second rotation to the final result.
+    def shared_count(w, t, objective, work):
+        early, late = [t.values[i] for i in range(t.used[3]) if t.values[i].op == 51]
+        t.operands[late.start + 1] = t.operands[early.start + 1]
+        if not ns["verifier"].check(w, t, [0], [0]):
+            raise ValueError("invalid shared count witness")
+        identities(w, t, objective, work)
+        turned, = [t.values[i] for i in range(t.used[3]) if t.values[i].op == 51]
+        count = t.values[t.operands[turned.start + 1] - 1]
+        if count.op != 0 or count.payload != 9:
+            raise ValueError("lost shared rotation count")
+        tested.append("shared")
+
+    opt.bit_casts = original
+    opt.identities = shared_count
+    if exercise(dict(expressions())["equal"]) or tested[-1] != "shared":
+        raise ValueError("missing shared count control")
