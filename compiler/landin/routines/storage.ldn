@@ -185,12 +185,19 @@ memory: (c: context, p: address) -> (s: []u8 from c) ! syntax.no_room =
     n: usize = p.base + p.nested
     if p.mode == 1 then
         s = try cell(c, c.plan.slots[p.root - 1].offset - n)
-    elsif p.mode == 2 and c.plan.slots[p.root - 1].kind == 2 and n <= 2147483647 then
+    elsif p.mode == 2 and not c.plan.reference and n <= 2147483647 then
+        --  Even a pointer loaded from its stack home leaves the field
+        --  displacement available to the memory instruction.
+        mut base: []u8 = try home(c, p.root)
+        if c.plan.slots[p.root - 1].kind <> 2 then
+            try binary(c, "movq", base, "%rcx")
+            base = "%rcx"
+        end if
         mut disp: []u8 = ""
         if n <> 0 then
             disp = try num(c, n)
         end if
-        s = try join(c, disp, "(", try cat(c, try home(c, p.root), ")"))
+        s = try join(c, disp, "(", try cat(c, base, ")"))
     elsif p.mode == 2 or (n > 0 and (n > 2147483647 or wide_datum(c, p.root))) then
         mut combined: address = p
         combined.base = n
@@ -338,8 +345,12 @@ storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
             elsif v.count == 0 and p.mode == 2 and c.plan.slots[p.root - 1].kind == 2 and p.base + p.nested <= 2147483647 then
                 try through_slot(c, id, p)
             elsif v.count == 0 and access_at(c, id) <> 0 then
-                try locate(c, p, "%rcx")
-                try deliver_address(c, id, "(%rcx)")
+                if p.mode == 2 and p.base + p.nested <= 2147483647 then
+                    try deliver_address(c, id, try memory(c, p))
+                else
+                    try locate(c, p, "%rcx")
+                    try deliver_address(c, id, "(%rcx)")
+                end if
             elsif v.count == 0 and gp(c, id) then
                 try locate(c, p, try val(c, id))
             elsif v.count == 0 then
