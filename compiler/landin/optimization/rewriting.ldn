@@ -102,8 +102,8 @@ public rewrite: (t: lowering.table, keep: []usize, additions: []addition, nodes:
             old: lowering.instruction = t.values[pos]
             b: usize = nodes[old.inside - 1].order
             insert: bool = cursor < gap and additions[cursor].before == pos - gap + 1
-            if b == 0 or keep[pos - gap] == 0 then
-                fail invalid_rewrite when insert
+            fail invalid_rewrite when insert and b == 0
+            if b == 0 or (keep[pos - gap] == 0 and not insert) then
                 inc j
             else
                 mut v: lowering.instruction = old

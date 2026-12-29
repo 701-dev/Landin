@@ -325,4 +325,4 @@ reported_steps: (w: checking.table, t: lowering.table, dest: lowering.table, obj
         sound: bool = try verifier.check(w, dest, seen, queue)
         fail invalid_rewrite when not sound
     end if
-end step_vectors
+end reported_steps

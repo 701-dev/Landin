@@ -20,6 +20,7 @@ public pipeline_work: type = struct
     loops: loop_work
     steps: step_work
     aggregates: aggregate_work
+    local_copies: local_copy_work
     layout_working: layout_work
 end pipeline_work
 
@@ -73,11 +74,7 @@ public optimize: (w: checking.table, old: lowering.table, dest: lowering.table, 
     _ = try inline_calls(w, dest, old, objective, w.target.hosted == 0, work.copies)
     try boundary(w, dest, s, report, 3)
 
-    mut current: lowering.table = old
-    current.carriers = dest.carriers
-    current.sites = dest.sites
-    current.bindings = dest.bindings
-    current.assembly_parts = dest.assembly_parts
+    mut current: lowering.table = (sites: dest.sites, bindings: dest.bindings, carriers: dest.carriers, items: old.items, slots: old.slots, blocks: old.blocks, values: old.values, operands: old.operands, assembly_parts: dest.assembly_parts, used: old.used, text_work: dest.text_work, images: dest.images, descriptors: dest.descriptors, symbols: dest.symbols, variant_aliases: dest.variant_aliases, aliases: dest.aliases, locals: dest.locals, rests: dest.rests, paths: dest.paths, cleanups: dest.cleanups, witnesses: dest.witnesses, live_jobs: dest.live_jobs, providers: dest.providers)
     mut spare: lowering.table = dest
     try vector_slots(w, dest, current, objective, false, s.slots)
     try boundary(w, current, s, report, 4)
@@ -111,6 +108,9 @@ public optimize: (w: checking.table, old: lowering.table, dest: lowering.table, 
     end if
     try boundary(w, current, s, report, 9)
     try in_place(w, current, objective, work.aggregates, seen, queue)
+    if objective == 2 then
+        try read_local_copies(w, current, work.aggregates, work.local_copies)
+    end if
     try boundary(w, current, s, report, 10)
     try layout(current, objective <> 0, objective == 2 and w.target.hosted <> 0, work.layout_working, report.layout_notes)
     try publish_round(current, dest)
