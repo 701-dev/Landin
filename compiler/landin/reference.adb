@@ -35,6 +35,7 @@ with Landin.Optimization;
 with Landin.Memory;
 with Landin.Backend;
 with Landin.Backend.C_ABI;
+with Landin.Backend.Placement;
 with Landin.Backend.AAPCS64_ABI;
 with Landin.Targets.Layouts;
 with Landin.Provenance;
@@ -465,7 +466,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_379 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_368 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    procedure Show_Types
@@ -1091,7 +1092,7 @@ procedure Reference is
                      Number (Natural (U.Generic_Template_Of (Id)));
                   end if;
                   Site (U.Origin_Of (Id));
-                  if Header in 65_379 .. 65_512 then
+                  if Header in 65_368 .. 65_512 then
                      Number (9);
                      for K in 1 .. U.Parameter_Count (Id) loop
                         Number (Natural (U.Nth_Parameter (Id, K)));
@@ -1187,7 +1188,7 @@ procedure Reference is
                         if U.Is_Vector_Slot (Id, S) then
                            Number (1);
                         end if;
-                        if Header in 65_379 .. 65_512 then
+                        if Header in 65_368 .. 65_512 then
                            Number (Natural (U.First_Piece (Id, S)));
                         end if;
                         Site (U.Origin_Of (Id, S));
@@ -1440,11 +1441,101 @@ procedure Reference is
             end loop;
          end Show_Homes;
 
+         procedure Placement (Speed : Boolean);
+         procedure Placement (Speed : Boolean) is
+            package M renames Landin.Backend.Placement;
+         begin
+            for J in 1 .. U.Item_Count loop
+               declare
+                  Id : constant I.Item_Id := I.Item_Id (J);
+                  Blocks : constant Natural := U.Block_Count (Id);
+                  Slots : constant Natural := U.Slot_Count (Id);
+                  Count : constant Natural := U.Value_Count (Id);
+                  Heads, Within : Landin.Backend.Home_Mask (1 .. Blocks);
+               begin
+                  if Blocks > 0 then
+                     Number (39);
+                     Number (J);
+                     Put (ASCII.LF);
+                     M.Find_Loop_Heads (U, Id, Heads, Within);
+                     for Hosted in Boolean loop
+                        declare
+                           A : M.Usage (Count, Slots, Count + 1);
+                           Calls : M.Counts renames A.Calls_Before.Data.all;
+                        begin
+                           M.Measure
+                             (U, Id, Speed, A, Debugger_Spans => Hosted,
+                              Free_Carriers => Hosted, Vectors => Hosted);
+                           Number (40);
+                           Number (Boolean'Pos (Hosted));
+                           Number (Boolean'Pos (A.C_Entry));
+                           Number (Boolean'Pos (A.Has_Assembly));
+                           Number (A.Traffic);
+                           Number (Slots);
+                           Number (Count);
+                           Number (Blocks);
+                           Number (Calls (1));
+                           Put (ASCII.LF);
+                           for K in 1 .. Slots loop
+                              Number (41);
+                              Number (Boolean'Pos (A.Eligible.Data (K)));
+                              Number (A.Parameter_Of.Data (K));
+                              Number (A.Uses.Data (K));
+                              Number (A.Weights.Data (K));
+                              Number (A.First_Use.Data (K));
+                              Number (A.Last_Use.Data (K));
+                              Number (A.First_Block.Data (K));
+                              Number (Boolean'Pos (A.Across_Blocks.Data (K)));
+                              Number (A.Spans (K).First);
+                              Number (A.Spans (K).Last);
+                              Put (ASCII.LF);
+                           end loop;
+                           for K in 1 .. Count loop
+                              declare
+                                 V : constant I.Value_Id := I.Value_Id (K);
+                                 Pos : constant Positive := A.Starts.Data (K);
+                                 Last : constant Positive := A.Lasts.Data (K);
+                              begin
+                                 Number (42);
+                                 Number (Natural (U.Block_Of (Id, V)));
+                                 Number (Pos);
+                                 Number (Last);
+                                 Number (A.Written_After.Data (K));
+                                 Number (Boolean'Pos
+                                   (A.Address_Required.Data (K)));
+                                 Number (Boolean'Pos
+                                   (Last > Pos + 1 and then
+                                    Calls (Last) > Calls (Pos + 1)));
+                                 Put (ASCII.LF);
+                              end;
+                           end loop;
+                           for K in 1 .. Count loop
+                              Number (43);
+                              Number (A.Sequence.Data (K));
+                              Number (Calls (K + 1));
+                              Put (ASCII.LF);
+                           end loop;
+                           for K in 1 .. Blocks loop
+                              Number (44);
+                              Number (Boolean'Pos (Heads (K)));
+                              Number (Boolean'Pos (Within (K)));
+                              Put (ASCII.LF);
+                           end loop;
+                        end;
+                     end loop;
+                  end if;
+               end;
+            end loop;
+         end Placement;
+
          procedure Pipeline;
          procedure Pipeline is
             package R renames Landin.Build_Reports;
             package O renames Landin.Optimization;
-            Profile : constant Natural := (65_409 - Header) / 4;
+            Placing : constant Boolean := Header <= 65_371;
+            Profile : constant Natural :=
+              (if not Placing then (65_409 - Header) / 4
+               elsif Header = 65_368 then 5 else 65_371 - Header);
             Options : constant O.Options :=
               (Optimize => O.Objective'Val (Natural'Min (Profile, 2)),
                Specialize =>
@@ -1455,11 +1546,18 @@ procedure Reference is
             Facts : constant Landin.Targets.Target_Facts := P.Target (Work);
             Report : R.Report;
          begin
-            Snapshot (26);
+            if not Placing then
+               Snapshot (26);
+            end if;
             I.Pipeline.Run_Passes
               (U, Facts, Landin.Targets.Levels.Default_Level (Facts),
                Options, Report, Keep_Locals => Profile = 5);
             I.Pipeline.Verify_Passes (U, Facts);
+            if Placing then
+               Snapshot (27);
+               Placement (Profile >= 2);
+               return;
+            end if;
             for K in 1 .. Report.Specialization_Count loop
                declare
                   A : constant R.Specialization_Decision :=
@@ -1526,7 +1624,7 @@ procedure Reference is
             Show_Issues (P.Report (Work), False);
             return;
          end if;
-         if Header <= 65_385 then
+         if Header in 65_379 .. 65_385 then
             Hosted_Plans;
             return;
          end if;
@@ -2053,7 +2151,7 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
-      if Header in 65_379 .. 65_520 and then not P.Failed (Work) then
+      if Header in 65_368 .. 65_520 and then not P.Failed (Work) then
          Lowered_Code;
          return;
       end if;
@@ -2547,8 +2645,9 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_379 .. 65_524 then
-      Project ((if Header = 65_385 then Landin.Targets.Linux_X86_64
+   if Header in 65_368 .. 65_524 then
+      Project ((if Header <= 65_371 or Header = 65_385
+                then Landin.Targets.Linux_X86_64
                 elsif Header = 65_384 then Landin.Targets.FreeBSD_X86_64
                 elsif Header = 65_383 then Landin.Targets.Windows_X86_64
                 elsif Header = 65_382 then Landin.Targets.Linux_Arm64

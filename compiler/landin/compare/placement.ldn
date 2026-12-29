@@ -79,18 +79,19 @@ show_placement: (w: checking.table, t: lowering.table, nodes: []mut optimization
             number(i + 1)
             _ = putchar(10)
             live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: mentions[0..<131072])
-            mut s: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values])
+            short: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values])
             --  First omit the trailing call boundary. Then run with one
             --  mention missing and reuse the dirty scratch at exact fit.
-            try short_placement(w, t, r, s, speed)
-            s.calls = calls[0..<r.values + 1]
+            try short_placement(w, t, r, short, speed)
             count: usize = try optimization.analyze(t, r, live)
             if count <> 0 then
                 fewer: usize = count - 1
-                s.live.uses = mentions[0..<fewer]
-                try short_placement(w, t, r, s, speed)
+                limited: optimization.workspace = (nodes: live.nodes, spans: live.spans, uses: mentions[0..<fewer])
+                small: placement.workspace = (live: limited, loops: short.loops, slots: short.slots, values: short.values, sequence: short.sequence, calls: calls[0..<r.values + 1])
+                try short_placement(w, t, r, small, speed)
             end if
-            s.live.uses = mentions[0..<count]
+            exact: optimization.workspace = (nodes: live.nodes, spans: live.spans, uses: mentions[0..<count])
+            s: placement.workspace = (live: exact, loops: short.loops, slots: short.slots, values: short.values, sequence: short.sequence, calls: calls[0..<r.values + 1])
             plain: placement.usage = try placement.measure(w, t, r, s, speed, false, false, false)
             show_usage(r, s, plain, false)
             hosted: placement.usage = try placement.measure(w, t, r, s, speed, true, true, true)
