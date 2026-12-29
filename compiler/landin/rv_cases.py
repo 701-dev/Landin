@@ -72,6 +72,16 @@ end flip
 """
 ROTATE = """public f: (a: u32) -> (r: u32) = (a << 7) | (a >> 25) end f
 """
+ROTATE64 = """public f: (a: u64) -> (r: u64) = (a << 7) | (a >> 57) end f
+"""
+WIDE_SLOT = """public f: (a: i128) -> (r: i128) = a end f
+"""
+WIDE_FIELDS = """pair: type = struct x: u8 w: u128 y: u128 end pair
+public f: (p: pair) -> (r: u128) = p.y +% p.w end f
+"""
+BAD_DATA = """link(symbol: "1a") amount: u16 = 3
+public f: () -> (r: u16) = amount end f
+"""
 UNARY = """public negate: (a: i32) -> (r: i32) = -a end negate
 public flip: (a: u64) -> (r: u64) = ~a end flip
 public negative: (a: f32) -> (r: f32) = -a end negative
@@ -95,6 +105,14 @@ end prepare
 """
 
 
+def asm_symbol(symbol, operand=""):
+    return f"""public f: (a: u32) -> (r: u32) =
+    assembler.block("la t0, {symbol}"{operand})
+    r = a
+end f
+"""
+
+
 def cases():
     static = {n: s for n, s, _ in static_cases.cases()}
     sources = dict(placement_cases.cases())
@@ -104,6 +122,8 @@ def cases():
     for i in range(len(rv_reference.LEVELS)):
         for profile in range(3):
             yield i, profile, "rotate", ROTATE
+            yield i, profile, "rotate64", ROTATE64
+            yield i, profile, "wide-slot", WIDE_SLOT
             yield i, profile, "targets-atomic", extra["targets-atomic"]
             yield i, profile, "long", LONG
             yield i, profile, "index", INDEX
@@ -122,6 +142,12 @@ end quotient
         in s: u32 at general = seed, out r: u32 at general, out _ at x27)
 end clobber
 """
+        yield i, 0, "asm-symbol", asm_symbol("f1")
+        # On RV32 even a saved floating register alias can be a symbol.
+        # A fixed operand still needs a real register of the target.
+        yield i, 0, "asm-saved", asm_symbol("fs0")
+        yield i, 0, "asm-fixed", asm_symbol("f1", ", out _ at f8")
+        yield i, 1, "bad-data", BAD_DATA
         yield i, 0, "outgoing", outgoing()
         yield i, 1, "view-f32", views["view-f32"]
         yield i, 1, "float-asm", FLOAT_ASM
@@ -142,6 +168,7 @@ end clobber
         for name in ("ops-switch", "ops-register", "lift-wide"):
             yield i, 1, name, extra[name]
         for profile in range(3):
+            yield i, profile, "wide-fields", WIDE_FIELDS
             yield i, profile, "unary", UNARY
             yield i, profile, "convert", CONVERT
             yield i, profile, "prepare", PREPARE
@@ -212,12 +239,20 @@ def compare_objects(output, key, cpu, name, expected, actual, run):
     elf, sites, obj = landin
     if name == "references" and not (b"R_RISCV_" in elf and b"data + 8" in elf):
         raise ValueError(f"{key}: missing object relocation")
+    if name in ("asm-symbol", "asm-saved"):
+        symbol = b"f1" if name == "asm-symbol" else b"fs0"
+        if not any(b"R_RISCV_" in row and symbol in row.split() for row in elf.splitlines()):
+            raise ValueError(f"{key}: missing relocation for assembly symbol")
     return Counter(objects=1, traps=len(sites), relocations=elf.count(b"R_RISCV_"),
                    object_bytes=len(obj))
 
 
 def coverage(key, cpu, profile, name, rows):
     pairs = cpu >= 6
+    if (pairs and name == "asm-fixed") or (not pairs and name == "asm-saved"):
+        if rows[:1] != [[1]] or [r[0] for r in rows[1:]] != [330]:
+            raise ValueError(f"{key}: wrong assembly register diagnostic")
+        return
     if pairs and name == "float-asm":
         if len(rows) != 3 or rows[0] != [2] or [r[0] for r in rows[1:]] != [304, 304]:
             raise ValueError(f"{key}: wrong RV32 assembly operand diagnostics")
@@ -226,10 +261,10 @@ def coverage(key, cpu, profile, name, rows):
         if len(rows) != 2 or rows[0] != [1] or rows[1][0] != 344:
             raise ValueError(f"{key}: RV32IMC must refuse compare-exchange")
         return
-    if pairs and name in ("private", "quoted"):
-        count = 1 if name == "private" else 2
+    if name == "bad-data" or (pairs and name in ("private", "quoted")):
+        count = 2 if name == "quoted" else 1
         if rows[:1] != [[count]] or [r[0] for r in rows[1:]] != [347] * count:
-            raise ValueError(f"{key}: wrong RV32 data symbol diagnostic")
+            raise ValueError(f"{key}: wrong data symbol diagnostic")
         return
     if pairs and name in FLOAT_OPS:
         if len(rows) != 2 or rows[0] != [1] or rows[1][0] != FLOAT_OPS[name]:
@@ -237,6 +272,10 @@ def coverage(key, cpu, profile, name, rows):
         return
     if rows[:2] != [[0], [27]] or not any(r[0] == 80 for r in rows):
         raise ValueError(f"{key}: no verified routine")
+    if name == "wide-slot":
+        offsets = [r[-1] for r in rows if r[0] == 86 and r[-2]]
+        if offsets[-2:] != [24, 40]:
+            raise ValueError(f"{key}: wrong i128 slot alignment")
     if name == "outgoing" and not any(r[0] == 84 and r[7] == 96 and r[12] for r in rows):
         raise ValueError(f"{key}: missing outgoing stack check")
     if name.startswith("frame-"):
@@ -287,8 +326,10 @@ def compare(reference, programs, output, host, frame, run):
         accepted = rows[0] == [0] and not any(r[:1] == [80] and not r[2] for r in rows)
         if bool(assembly) != accepted:
             raise ValueError(f"{key}: wrong emission outcome")
-        if name == "rotate" and (b"\trori" in assembly) != (cpu in (4, 8) and profile != 0):
-            raise ValueError(f"{key}: wrong rotate for this objective or level")
+        if name in ("rotate", "rotate64"):
+            levels = (4, 8) if name == "rotate" else (4,)
+            if (b"\trori" in assembly) != (cpu in levels and profile != 0):
+                raise ValueError(f"{key}: wrong rotate for this width, objective or level")
         evidence = Counter()
         if accepted:
             # All four readers agreed byte-for-byte. Assemble one of them

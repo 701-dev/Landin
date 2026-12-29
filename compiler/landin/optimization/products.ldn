@@ -38,7 +38,7 @@ product_rotate: (b: local_body, id: usize) -> none =
     return when width <> 32 and width <> 64
     arch: []u8 = scanning.spelling(b.w.names, b.w.target.arch) else []
     --  RISC-V needs Zbb, Zbkb or Zkn. Default RV32IMC has none.
-    supported: bool = modules.rv_rotate(b.w.target) or modules.among(arch, "x86_64 arm64 cortex_m0")
+    supported: bool = modules.rv_rotate(b.w.target, width) or modules.among(arch, "x86_64 arm64 cortex_m0")
     return when not supported
     mut left: usize = local_arg(b, v, 0)
     mut right: usize = local_arg(b, v, 1)

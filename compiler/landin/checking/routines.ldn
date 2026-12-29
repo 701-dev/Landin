@@ -737,19 +737,24 @@ assertion_layout: (w: table, key: usize) -> none ! syntax.no_room | unsupported 
     end while
 end assertion_layout
 
---  Firmware data must use ASCII identifiers and cannot define the
---  target's runtime helpers. Compare the spelling inside the quotes.
-rv32_data_name: (name: []u8) -> (valid: bool) =
+--  Hosted data allow dots and dollar signs but reserve the entry
+--  name. RV32 firmware requires identifiers and reserves its helpers.
+data_name: (name: []u8, hosted: bool) -> (valid: bool) =
     valid = false
-    return when lenof name == 0 or asm_begins(name, "_landin_firmware_ __aeabi_")
+    return when lenof name == 0 or asm_digit(name[0])
     mut i: usize = 0
     while i < lenof name do
         c: u8 = name[i]
-        return when c <> 95 and not (c >= 65 and c <= 90) and not (c >= 97 and c <= 122) and not (i > 0 and c >= 48 and c <= 57)
+        return when not asm_word(c) and not (hosted and (c == 46 or c == 36))
         inc i
     end while
+    if hosted then
+        valid = not modules.same(name, "main")
+        return
+    end if
+    return when asm_begins(name, "_landin_firmware_ __aeabi_")
     valid = not modules.among(name, "__addsf3 __subsf3 __mulsf3 __divsf3 __adddf3 __subdf3 __muldf3 __divdf3 __eqsf2 __nesf2 __ltsf2 __lesf2 __gtsf2 __gesf2 __eqdf2 __nedf2 __ltdf2 __ledf2 __gtdf2 __gedf2 __extendsfdf2 __truncdfsf2 __floatsisf __floatunsisf __floatdisf __floatundisf __floatsidf __floatunsidf __floatdidf __floatundidf __divdi3 __udivdi3 __moddi3 __umoddi3")
-end rv32_data_name
+end data_name
 
 public program: (w: table, files: usize, owners: []modules.file, layout_assertions: bool) -> none ! syntax.no_room | unsupported =
     try declarations(w, files)
@@ -761,17 +766,17 @@ public program: (w: table, files: usize, owners: []modules.file, layout_assertio
             if sort == 0 or sort == 4 then
                 key: usize = declared(w, index)
                 n: syntax.node = node(w, key)
-                if w.target.hosted == 0 then
-                    if sort == 4 and n.symbol_end <> 0 then
-                        base: usize = w.slots[w.rows[key].source - 1].text_at
-                        first: usize = base + n.symbol + 1
-                        last: usize = base + n.symbol_end - 1
-                        name: []u8 = w.bytes[first..<last]
-                        if not rv32_data_name(name) then
-                            try report(w, 347, key, key, false, false)
-                        end if
+                hosted: bool = w.target.hosted <> 0
+                if sort == 4 and n.symbol_end <> 0 then
+                    base: usize = w.slots[w.rows[key].source - 1].text_at
+                    first: usize = base + n.symbol + 1
+                    last: usize = base + n.symbol_end - 1
+                    name: []u8 = w.bytes[first..<last]
+                    if not data_name(name, hosted) then
+                        try report(w, 347, key, key, false, false)
                     end if
-                elsif n.alignment <> 0 or n.section <> 0 or n.region <> 0 or n.vector <> 0 or n.boot <> 0 or n.keep <> 0 then
+                end if
+                if hosted and (n.alignment <> 0 or n.section <> 0 or n.region <> 0 or n.vector <> 0 or n.boot <> 0 or n.keep <> 0) then
                     try report(w, 347, key, key, true, false)
                 end if
             end if

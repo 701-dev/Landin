@@ -51,8 +51,9 @@ instruction: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.n
     elsif op == 36 or op == 74 or (op >= 38 and op <= 43 and (v.kind == 18 or v.kind == 19)) then
         try floating_op(c, id, v)
     elsif op >= 38 and op <= 52 then
-        fail syntax.no_room when op == 51 and not modules.rv_rotate(c.plan.w.target)
-        if frames.target_size(c.plan, v.kind) > c.word then
+        bytes: usize = frames.target_size(c.plan, v.kind)
+        fail syntax.no_room when op == 51 and not modules.rv_rotate(c.plan.w.target, bytes * 8)
+        if bytes > c.word then
             try pair_op(c, id, v)
         else
             try math(c, id, v)

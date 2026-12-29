@@ -44,8 +44,9 @@ public linux_rv64: (names: scanning.table) -> (facts: target) ! scanning.full =
     facts.abi = try scanning.intern(names, "c_riscv_lp64d")
 end linux_rv64
 
-public rv_rotate: (facts: target) -> (yes: bool) =
-    yes = facts.riscv == 5 or facts.riscv == 9
+public rv_rotate: (facts: target, width: usize) -> (yes: bool) =
+    --  Zkn on RV64 and Zbb/Zbkb on RV32 rotate one register.
+    yes = (facts.riscv == 5 or facts.riscv == 9) and (width == 32 or (width == 64 and facts.bits == 64))
 end rv_rotate
 
 public rv_memory: (facts: target, kind: usize, rmw: bool) -> (yes: bool) =

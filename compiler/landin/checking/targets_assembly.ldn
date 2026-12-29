@@ -297,6 +297,15 @@ public asm_register: (name: []u8, rv: bool, arm: bool, aliases: bool) -> (id: us
     end if
 end asm_register
 
+--  RV32 has no floating register names. A word like f1 may be a
+--  symbol in the template, but cannot designate a fixed operand.
+asm_target_register: (facts: modules.target, name: []u8, aliases: bool) -> (id: usize) =
+    id = asm_register(name, facts.riscv <> 0, facts.arm, aliases)
+    if facts.riscv <> 0 and facts.bits == 32 and id >= 32 then
+        id = 0
+    end if
+end asm_target_register
+
 asm_reserved: (name: []u8, rv: bool, arm: bool) -> (yes: bool) =
     if arm then
         yes = modules.among(name, "sp wsp fp lr x18 w18 x29 w29 x30 w30")
@@ -364,9 +373,9 @@ asm_template: (w: table, key: usize, data: []u8, taken: []mut usize, general: us
             if not asm_digit(c) then
                 name: []u8 = lower[start..<i]
                 return when asm_reserved(name, rv, w.target.arm)
-                reg: usize = asm_register(name, rv, w.target.arm, true)
+                reg: usize = asm_target_register(w.target, name, true)
                 return when taken[reg] == 0 and ((reg > available and reg < 32) or (w.target.arm and reg >= 73 and reg <= 80))
-                return when rv and reg >= 32 and (w.target.bits == 32 or (taken[reg] == 0 and ((reg >= 40 and reg <= 41) or (reg >= 50 and reg <= 59))))
+                return when rv and taken[reg] == 0 and ((reg >= 40 and reg <= 41) or (reg >= 50 and reg <= 59))
                 taken[reg] = 1
             end if
         else
@@ -511,7 +520,7 @@ target_assembly: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupp
         name: []u8 = word(w, reg)
         scalar: bool = modules.same(name, "general")
         vector: bool = modules.same(name, "float")
-        number: usize = asm_register(name, rv, w.target.arm, false)
+        number: usize = asm_target_register(w.target, name, false)
         mut j: usize = 3
         while j < i and a.name <> 0 do
             if w.store.items[child(w, key, j) - 1].name == a.name then
@@ -530,7 +539,7 @@ target_assembly: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupp
             else
                 inc floats
             end if
-        elsif number == 0 or taken[number] <> 0 or (rv and w.target.bits == 32 and number >= 32) then
+        elsif number == 0 or taken[number] <> 0 then
             try report(w, 330, reg, key, false, false)
             fault = true
         else
