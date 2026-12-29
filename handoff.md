@@ -270,7 +270,7 @@ The register is one file a row under `roadmap/register/`, and roadmap
 identities are cited in `ROADMAP.md` and the files under `roadmap/` and
 nowhere else.
 
-**Current roadmap work: R37.314 — Simplification and proofs.**
+**Next roadmap item: R37.3140 — Local simplification and value numbering (planned).**
 
 ## Versions
 
