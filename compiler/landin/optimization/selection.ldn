@@ -248,10 +248,10 @@ selection_update: (s: selection_body, v: lowering.instruction, id: usize, last: 
 end selection_update
 
 --  touched[0] counts the following slot ids, in first-store order.
-selection_qualifies: (s: selection_body, arm: usize, head: usize, side: usize, touched: []mut usize) -> (fits: bool) =
-    fits = true
+selection_qualifies: (s: selection_body, arm: usize, head: usize, side: usize, touched: []mut usize) -> (reason: usize) =
+    reason = 0
     return when arm == 0
-    fits = false
+    reason = 2
     part: lowering.block = selection_block(s, arm)
     last: usize = part.start + part.count - 1
     work: selection_work = s.work
@@ -267,7 +267,10 @@ selection_qualifies: (s: selection_body, arm: usize, head: usize, side: usize, t
             return when not state.private_slot or (state.head == head and state.updated)
             if state.head <> head then
                 n: usize = touched[0]
-                return when n == selection_choice_limit
+                if n == selection_choice_limit then
+                    reason = 5
+                    return
+                end if
                 touched[n + 1] = at + 1
                 touched[0] = n + 1
                 work.slots[at].head = head
@@ -294,12 +297,15 @@ selection_qualifies: (s: selection_body, arm: usize, head: usize, side: usize, t
             return when update == 0 and not selection_speculates(s, v)
             if v.op <> lowering.number and v.op <> lowering.truth then
                 inc cost
-                return when cost > selection_arm_limit
+                if cost > selection_arm_limit then
+                    reason = 4
+                    return
+                end if
             end if
         end if
         inc id
     end while
-    fits = true
+    reason = 0
 end selection_qualifies
 
 selection_writes: (s: selection_body, head: usize, slot: usize) -> (yes: bool) =
@@ -356,8 +362,11 @@ selection_consider: (s: selection_body, head: usize, touched: []mut usize) -> (p
     join: usize = selection_meets(s, taken, yes)
     return when join == head or join == yes or join == no or join <> selection_meets(s, last.extra, no)
     part: lowering.block = selection_block(s, head)
+    plan.reason = selection_qualifies(s, yes, head, 1, touched)
+    return when plan.reason <> 0
+    plan.reason = selection_qualifies(s, no, head, 2, touched)
+    return when plan.reason <> 0
     plan.reason = 2
-    return when not selection_qualifies(s, yes, head, 1, touched) or not selection_qualifies(s, no, head, 2, touched)
     mut i: usize = 1
     while i <= touched[0] do
         state: selection_slot = s.work.slots[touched[i] - 1]
@@ -570,7 +579,15 @@ selection_needed: (w: checking.table, t: lowering.table, work: selection_work, r
                 if lenof report.rows <> 0 then
                     last: lowering.instruction = selection_end(s, head)
                     if last.op == lowering.branch then
-                        try record_site(report, i + 1, head, 6, plan.reason, plan.join, touched[0], selection_choice_limit, last)
+                        mut metric: usize = touched[0]
+                        mut ceiling: usize = selection_choice_limit
+                        if plan.reason == 4 then
+                            ceiling = selection_arm_limit
+                            metric = ceiling + 1
+                        elsif plan.reason == 5 then
+                            metric = ceiling + 1
+                        end if
+                        try record_site(report, i + 1, head, 6, plan.reason, plan.join, metric, ceiling, last)
                     end if
                 end if
                 if plan.join <> 0 then

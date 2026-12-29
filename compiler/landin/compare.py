@@ -1407,6 +1407,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
             readers = dict(semantic)
             for arch in ("x86_64", "arm64"):
                 cached = py_compile.compile(str(output / f"{arch}.py"), doraise=True)
+                pipeline_cases.controls(output / f"{arch}.py", host, frame)
                 readers[arch + "-python"] = PYTHON + [cached]
             with probe_stack(readers, output, 512) as probes:
                 pipeline_cases.compare(reference, probes, output, host, frame, run)

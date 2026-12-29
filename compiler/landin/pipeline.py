@@ -85,8 +85,8 @@ def notes(data, profile):
                     f"slot={head} address={metric} vector={choice}", "-")
             elif stage == 6:
                 add(item, stage, site, "select" if choice else "branch",
-                    ("diamond", "shape", "arm-or-update", "recurrence")[why],
-                    f"block={head} join={choice} updates={metric}", cap)
+                    ("diamond", "shape", "arm-or-update", "recurrence", "arm-cost", "update-count")[why],
+                    f"block={head} join={choice} {'cost' if why == 4 else 'updates'}={metric}", cap)
             elif stage == 7:
                 add(item, stage, site, "keep" if why else "hoist",
                     ("invariant", "live-budget", "across-call")[why],

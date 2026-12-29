@@ -55,6 +55,14 @@ def coverage(name, bits, profile, data):
     copied = [r for r in rows if r[0] == 10 and not r[3]]
     refused = [r for r in rows if r[0] == 10 and r[3] == 9]
     packed = [r for r in rows if r[0] == 35 and r[3] in (8, 9) and r[5]]
+    if bits == 64 and profile == "speed":
+        required = {"minimum": (6, 0), "cost-7": (6, 4), "float-loop": (7, 0),
+                    "float-call": (7, 2), "after-overlap": (10, 0), "array-wide-lanes": (4, 0)}
+        if name in required and not any(r[0] == 35 and tuple(r[3:5]) == required[name] for r in rows):
+            raise ValueError(f"{name}: missing site decision")
+        if name == "cost-7" and not any("reason=arm-cost" in line and "cost=7 limit=6" in line
+                                        for line in report):
+            raise ValueError("missing arm limit")
     if len(copied) != sum(r[0] == 11 for r in after) and name == "budget":
         raise ValueError("missing copy origins")
     if name == "budget" and speed and (not refused or not copied):
@@ -107,6 +115,21 @@ def compare(reference, programs, output, host, frame, run):
         except Exception as error:
             raise ValueError(f"{key}: {error}") from error
 
+    # Isolate local substitution from simplification and layout. Only the
+    # former can remove these whole copies after inlining and rehoming.
+    for name, removed in (("after-overlap", 1), ("generic", 2), ("result", 1), ("slice", 1)):
+        request = (65410).to_bytes(2, "big") + frame(host(dict(aggregate_cases.probes())[name]))
+        key = f"substitution-{name}"
+        expected = run([reference], output / f"{key}.ada", request)
+        rows = pipeline.records(expected)
+        cut = rows.index([27])
+        copies = [sum(r[0] == 4 and r[2] == 22 for r in part) for part in (rows[:cut], rows[cut:])]
+        if copies[0] - copies[1] != removed:
+            raise ValueError(f"{key}: wrong copy count")
+        for label, command in programs.items():
+            if run(command, output / f"{key}.{label}", request) != expected:
+                raise ValueError(f"{key}: {label} differs from Ada")
+    print("local substitution: 4 inline comparisons", flush=True)
     requests = [(n, s, bits, profile) for n, s in probes() for bits in (64, 32)
                 for profile in pipeline.PROFILES]
     counts = Counter()
@@ -116,3 +139,71 @@ def compare(reference, programs, output, host, frame, run):
             digest.update(response)
             counts.update(totals)
     print("pipeline", len(requests), "pairs", counts, digest.hexdigest(), flush=True)
+
+
+def controls(reader, host, frame):
+    """Reject short reports, substitution scratch and forged slot provenance."""
+    source, marker, _ = reader.read_text().partition("sys.exit(main())")
+    if not marker:
+        raise ValueError("not a translated reader")
+    ns = {}
+    exec(compile(source, str(reader), "exec"), ns)
+    opt = ns["optimization"]
+    optimize = opt.optimize
+    substitute = opt.read_local_copies
+    cases = dict(probes())
+
+    def drive(name, isolated=False, expected=0):
+        body = frame(host(cases[name]))
+        data = (65410).to_bytes(2, "big") + body if isolated else pipeline.request("speed", 64, True, body)
+        stream = io.BytesIO(data)
+        buf = bytearray()
+        ns.update(getchar=lambda: next(iter(stream.read(1)), -1), putchar=lambda n: buf.append(n) or n)
+        status = ns["main"]()
+        if status != expected:
+            raise ValueError(f"{name}: control returned {status}, expected {expected}")
+        return bytes(buf)
+
+    for field in ("sizes", "sites"):
+        def short_report(w, old, dest, options, work, report):
+            if field == "sizes":
+                report = report._replace(sizes=ns["view"](report.sizes, 0, 1))
+            else:
+                report = report._replace(sites=report.sites._replace(used=[]))
+            optimize(w, old, dest, options, work, report)
+
+        opt.optimize = short_report
+        drive("minimum", expected=4)
+    opt.optimize = optimize
+    for field in ("slots", "values", "state", "additions"):
+        def short_copy(w, t, s, work):
+            substitute(w, t, s, work._replace(**{field: []}))
+
+        opt.read_local_copies = short_copy
+        drive("after-overlap", True, 4)
+
+    def corrupt(w, t, s, work):
+        substitute(w, t, s, work)
+        for i in range(t.used[1]):
+            cell = t.slots[i]
+            if cell.local_kind:
+                t.slots[i] = cell._replace(local_kind=16)
+                return
+        raise ValueError("no substituted slot")
+
+    opt.read_local_copies = corrupt
+    drive("after-overlap", True, 2)
+    opt.read_local_copies = substitute
+    normal = drive("after-overlap", True)
+    # Force the bounded fallback on the same small, independently checked IR.
+    bound = "local_copy_walk_bound = usize(1000000)"
+    start = "def lc_epochs(b):"
+    if source.count(bound) != 1 or source.count(start) != 1:
+        raise ValueError("cannot instrument epoch walk")
+    source = source.replace(bound, "local_copy_walk_bound = usize(0)")
+    source = source.replace(start, start + "\n        epochs.append(True)")
+    ns = {"epochs": []}
+    exec(compile(source, str(reader), "exec"), ns)
+    if drive("after-overlap", True) != normal or not ns["epochs"]:
+        raise ValueError("epoch walk changed the substituted unit")
+    print("pipeline controls", reader.name, "6 shortages, bad local kind, epoch walk", flush=True)
