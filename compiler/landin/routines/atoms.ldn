@@ -1,0 +1,199 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  A checked call writes zero or an error code. Only a separate copy
+--  saved for cleanup needs a check on reload. A direct callee may raise
+--  a strict subset of the errors declared by the containing routine.
+saved_faults: (c: context, id: usize) -> (faults: usize) =
+    faults = 0
+    return when id == c.plan.r.values
+    after: lowering.instruction = inst(c, id + 1)
+    return when after.op <> 79 or operand(c, id + 1, 1) <> id
+    current: lowering.instruction = inst(c, id)
+    mut source: usize = 0
+    mut i: usize = id
+    while i > 1 do
+        dec i
+        v: lowering.instruction = inst(c, i)
+        if source == 0 then
+            if v.op == lowering.store and v.payload == current.payload then
+                saved: lowering.instruction = inst(c, operand(c, i, 1))
+                return when saved.op <> lowering.load
+                source = usize(saved.payload)
+            end if
+        elsif v.extra == source then
+            if v.op == lowering.call then
+                faults = c.h.t.items[usize(v.payload) - 1].faults
+                return
+            elsif v.op == 67 then
+                faults = c.plan.r.faults
+                return
+            end if
+        end if
+    end while
+end saved_faults
+
+--  Error codes and ordinary atoms share the declaration ranks used in
+--  static images. An atom set can have gaps in that numbering.
+validate_atoms: (c: context, id: usize, shape: usize) -> none ! syntax.no_room =
+    w: checking.table = c.h.w
+    mut count: usize = 0
+    mut faults: usize = 0
+    if shape == 0 then
+        faults = saved_faults(c, id)
+        return when faults == 0
+        mut cursor: usize = faults
+        while cursor <> 0 do
+            inc count
+            cursor = w.cells[cursor].target
+        end while
+    else
+        return when w.rows[shape].kind <> checking.atoms
+        count = w.rows[shape].members
+    end if
+    mut codes: [8192]usize = zeroed
+    fail syntax.no_room when count > lenof codes
+    mut i: usize = 0
+    while i < count do
+        mut declaration: usize = 0
+        if faults <> 0 then
+            declaration = w.cells[faults].id
+            faults = w.cells[faults].target
+        else
+            declaration = checking.atom_at(w, shape, i + 1)
+        end if
+        code: usize = c.h.names.holders[declaration - 1]
+        mut j: usize = i
+        while j > 0 and codes[j - 1] > code do
+            codes[j] = codes[j - 1]
+            dec j
+        end while
+        codes[j] = code
+        inc i
+    end while
+    done: []u8 = try cat(c, try value_label(c, id), "_valid")
+    place: []u8 = try val(c, id)
+    i = 0
+    mut group: usize = 0
+    while i < count do
+        low: usize = codes[i]
+        inc i
+        while i < count and codes[i] <= codes[i - 1] + 1 do
+            inc i
+        end while
+        high: usize = codes[i - 1]
+        inc group
+        try binary(c, "cmpl", try imm(c, low), place)
+        if low == high then
+            if i == count then
+                try trap(c, id, "jne", "conversion")
+            else
+                try unary(c, "je", done)
+            end if
+        elsif i == count then
+            try trap(c, id, "jb", "conversion")
+            try binary(c, "cmpl", try imm(c, high), place)
+            try trap(c, id, "ja", "conversion")
+        else
+            later: []u8 = try join(c, done, "_", try num(c, group))
+            try unary(c, "jb", later)
+            try binary(c, "cmpl", try imm(c, high), place)
+            try unary(c, "jbe", done)
+            try raw(c, try cat(c, later, ":"))
+        end if
+    end while
+    if count == 0 then
+        try ins(c, "ud2")
+    end if
+    try raw(c, try cat(c, done, ":"))
+end validate_atoms
+
+--  Packed storage uses the source encoding, while registers use dense
+--  unit-wide ranks. Keep short maps in source order. Longer maps use an
+--  unsigned binary search of pairs sorted on the incoming representation.
+packed_atom: (c: context, id: usize, shape: usize, encode: bool) -> none ! syntax.no_room =
+    w: checking.table = c.h.w
+    return when w.rows[shape].kind <> checking.atoms
+    count: usize = w.rows[shape].members
+    done: []u8 = try cat(c, try value_label(c, id), "_encoded")
+    mut keys: [8192]usize = zeroed
+    mut values: [8192]usize = zeroed
+    fail syntax.no_room when count > lenof keys
+    mut i: usize = 0
+    while i < count do
+        code: usize = c.h.names.holders[checking.atom_at(w, shape, i + 1) - 1]
+        bits: usize = usize(w.rows[checking.child(w, shape, 2 * (i + 1))].magnitude)
+        mut key: usize = bits
+        mut result: usize = code
+        if encode then
+            key = code
+            result = bits
+        end if
+        if count <= 4 then
+            later: []u8 = try join(c, done, "_", try num(c, i + 1))
+            try binary(c, "movabsq", try imm(c, key), "%r11")
+            try ins(c, "cmpq %r11, %rax")
+            if i + 1 == count then
+                try trap(c, id, "jne", "conversion")
+            else
+                try unary(c, "jne", later)
+            end if
+            try binary(c, "movabsq", try imm(c, result), "%rax")
+            if i + 1 < count then
+                try unary(c, "jmp", done)
+                try raw(c, try cat(c, later, ":"))
+            end if
+        else
+            mut j: usize = i
+            while j > 0 and keys[j - 1] > key do
+                keys[j] = keys[j - 1]
+                values[j] = values[j - 1]
+                dec j
+            end while
+            keys[j] = key
+            values[j] = result
+        end if
+        inc i
+    end while
+    if count == 0 then
+        try ins(c, "ud2")
+    elsif count > 4 then
+        table: []u8 = try cat(c, done, "_table")
+        search: []u8 = try cat(c, done, "_search")
+        lower: []u8 = try cat(c, done, "_lower")
+        found: []u8 = try cat(c, done, "_found")
+        again: []u8 = try cat(c, done, "_loop")
+        try unary(c, "jmp", search)
+        try ins(c, ".p2align 3")
+        try raw(c, try cat(c, table, ":"))
+        i = 0
+        while i < count do
+            try binary(c, ".quad", try num(c, keys[i]), try num(c, values[i]))
+            inc i
+        end while
+        try raw(c, try cat(c, search, ":"))
+        try binary(c, "leaq", try cat(c, table, "(%rip)"), "%r11")
+        try ins(c, "xorl %r8d, %r8d")
+        try binary(c, "movl", try imm(c, count), "%edx")
+        try raw(c, try cat(c, again, ":"))
+        try ins(c, "cmpq %rdx, %r8")
+        try trap(c, id, "jae", "conversion")
+        try ins(c, "leaq (%r8,%rdx), %r9")
+        try ins(c, "shrq $1, %r9")
+        try ins(c, "shlq $4, %r9")
+        try ins(c, "cmpq (%r11,%r9), %rax")
+        try unary(c, "je", found)
+        try unary(c, "jb", lower)
+        try ins(c, "shrq $4, %r9")
+        try ins(c, "leaq 1(%r9), %r8")
+        try unary(c, "jmp", again)
+        try raw(c, try cat(c, lower, ":"))
+        try ins(c, "shrq $4, %r9")
+        try ins(c, "movq %r9, %rdx")
+        try unary(c, "jmp", again)
+        try raw(c, try cat(c, found, ":"))
+        try ins(c, "movq 8(%r11,%r9), %rax")
+    end if
+    try raw(c, try cat(c, done, ":"))
+end packed_atom

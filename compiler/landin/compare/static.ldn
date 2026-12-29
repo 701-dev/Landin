@@ -2,10 +2,12 @@ import compiler/landin/checking
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
+import compiler/landin/optimization
+import compiler/landin/routines
 import compiler/landin/syntax
 
-show_static: (w: checking.table, t: lowering.table, units: []modules.unit) -> none ! syntax.no_room | bad_input =
-    mut bytes: [1048576]u8 = zeroed
+show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes: []mut optimization.node, cpu: usize) -> none ! syntax.no_room | bad_input =
+    mut bytes: [2097152]u8 = zeroed
     mut scratch: [131072]u8 = zeroed
     mut used: [2]usize = zeroed
     mut symbols: [512]hosted.symbol = zeroed
@@ -13,16 +15,29 @@ show_static: (w: checking.table, t: lowering.table, units: []modules.unit) -> no
     mut tried: [8192]usize = zeroed
     temp: hosted.output = (bytes: scratch[0..<131072], used: used[1..<2])
     names: hosted.namespace = (symbols: symbols[0..<512], holders: holders[0..<8192], tried: tried[0..<8192], scratch: temp)
-    result: hosted.output = (bytes: bytes[0..<1048576], used: used[0..<1])
+    result: hosted.output = (bytes: bytes[0..<2097152], used: used[0..<1])
     c := hosted.allocate(w, t, units, names, result) else (reason)
         fail syntax.no_room when reason == syntax.no_room
         fail bad_input
     end
     mut work: [512]hosted.datum = zeroed
-    length := hosted.emit(c, work[0..<512]) else (reason)
+    c.o.used[0] = 0
+    mut stack: bool = false
+    if cpu <> 0 then
+        try hosted.append(c.o, "\t.text\n")
+        hosted.rank_atoms(c)
+        try show_allocation(w, t, units, nodes, 0, false, false, false, c, cpu)
+        stack = try routines.support(c)
+    end if
+    thread := hosted.append_data(c, work[0..<512]) else (reason)
         fail syntax.no_room when reason == syntax.no_room
         fail bad_input
     end
+    if cpu <> 0 then
+        try routines.trailer(c, stack)
+    end if
+    try hosted.finish_data(c, stack or thread)
+    length: usize = c.o.used[0]
     mut i: usize = 0
     while i < t.used[0] do
         if t.items[i].datum == 0 then

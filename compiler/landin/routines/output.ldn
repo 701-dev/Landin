@@ -1,0 +1,252 @@
+import compiler/landin/abi
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+import compiler/landin/x86
+
+--  Operand spellings live until the current instruction is complete.
+--  Traps go to a separate buffer in first-use order, after the exits.
+public context: type = struct
+    h: hosted.context
+    plan: frames.context
+    frame: frames.frame
+    regs: []x86.register_state
+    item: usize
+    level: usize
+    checks: bool
+    args: []mut abi.location
+    traps: hosted.output
+    state: []mut usize
+end context
+
+inst: (c: context, id: usize) -> (v: lowering.instruction) =
+    v = c.h.t.values[c.plan.r.value_base + id - 1]
+end inst
+
+slot: (c: context, id: usize) -> (s: lowering.slot) =
+    s = c.h.t.slots[c.plan.r.slot_base + id - 1]
+end slot
+
+operand: (c: context, id: usize, n: usize) -> (v: usize) =
+    op: lowering.instruction = inst(c, id)
+    v = c.h.t.operands[op.start + n - 1]
+end operand
+
+width: (c: context, id: usize) -> (n: usize) =
+    n = c.plan.values[id - 1].size
+end width
+
+sym: (c: context, id: usize) -> (s: []u8 from c) =
+    s = hosted.name(c.h, id)
+end sym
+
+join: (c: context, a: []u8, b: []u8, d: []u8) -> (s: []u8 from c) ! syntax.no_room =
+    o: hosted.output = c.h.names.scratch
+    first: usize = o.used[0]
+    try hosted.append(o, a)
+    try hosted.append(o, b)
+    try hosted.append(o, d)
+    last: usize = o.used[0]
+    s = o.bytes[first..<last]
+end join
+
+cat: (c: context, a: []u8, b: []u8) -> (s: []u8 from c) ! syntax.no_room =
+    s = try join(c, a, b, "")
+end cat
+
+num: (c: context, n: usize) -> (s: []u8 from c) ! syntax.no_room =
+    o: hosted.output = c.h.names.scratch
+    first: usize = o.used[0]
+    try hosted.decimal(o, u128(n))
+    last: usize = o.used[0]
+    s = o.bytes[first..<last]
+end num
+
+imm: (c: context, n: usize) -> (s: []u8 from c) ! syntax.no_room =
+    s = try cat(c, "$", try num(c, n))
+end imm
+
+cell: (c: context, offset: usize) -> (s: []u8 from c) ! syntax.no_room =
+    s = try join(c, "-", try num(c, offset), "(%rbp)")
+end cell
+
+val: (c: context, id: usize) -> (s: []u8 from c) ! syntax.no_room =
+    fail syntax.no_room when c.plan.values[id - 1].kind <> 1
+    s = try cell(c, c.plan.values[id - 1].offset)
+end val
+
+home: (c: context, id: usize) -> (s: []u8 from c) ! syntax.no_room =
+    s = try cell(c, c.plan.slots[id - 1].offset)
+end home
+
+local: (c: context) -> (s: []u8 from c) ! syntax.no_room =
+    s = try cat(c, hosted.word(c.h, c.h.prefix), try num(c, c.item))
+end local
+
+label: (c: context, block: usize) -> (s: []u8 from c) ! syntax.no_room =
+    s = try join(c, try local(c), "_", try num(c, block))
+end label
+
+raw: (c: context, line: []u8) -> none ! syntax.no_room =
+    try hosted.append(c.h.o, line)
+    try hosted.append(c.h.o, "\n")
+end raw
+
+ins: (c: context, line: []u8) -> none ! syntax.no_room =
+    try hosted.append(c.h.o, "\t")
+    try raw(c, line)
+end ins
+
+unary: (c: context, op: []u8, a: []u8) -> none ! syntax.no_room =
+    try ins(c, try join(c, op, " ", a))
+end unary
+
+xmm: (s: []u8) -> (yes: bool) =
+    yes = lenof s >= 5 and modules.same(s[0..<4], "%xmm")
+end xmm
+
+--  VEX arithmetic reads the old destination as a separate operand.
+--  Memory moves and integer transfers have only two operands.
+binary: (c: context, op: []u8, a: []u8, b: []u8) -> none ! syntax.no_room =
+    try hosted.append(c.h.o, "\t")
+    mut merge: bool = false
+    if c.level >= 3 and op[0] <> 118 and (xmm(a) or xmm(b)) then
+        try hosted.append(c.h.o, "v")
+        merge = xmm(b) and not modules.same(op[0..<3], "mov") and not modules.same(op[0..<3], "uco")
+    end if
+    try hosted.append(c.h.o, op)
+    try hosted.append(c.h.o, " ")
+    try hosted.append(c.h.o, a)
+    try hosted.append(c.h.o, ", ")
+    if merge then
+        try hosted.append(c.h.o, b)
+        try hosted.append(c.h.o, ", ")
+    end if
+    try raw(c, b)
+end binary
+
+move: (c: context, size: usize, src: []u8, dst: []u8) -> none ! syntax.no_room =
+    try binary(c, try cat(c, "mov", suffix(size)), src, dst)
+end move
+
+load: (c: context, id: usize) -> none ! syntax.no_room =
+    n: usize = width(c, id)
+    try move(c, n, try val(c, id), acc(n))
+end load
+
+save: (c: context, id: usize, source: []u8) -> none ! syntax.no_room =
+    try move(c, width(c, id), source, try val(c, id))
+end save
+
+carry: (c: context, n: usize, src: []u8, dst: []u8) -> none ! syntax.no_room =
+    try move(c, n, src, acc(n))
+    try move(c, n, acc(n), dst)
+end carry
+
+trap: (c: context, id: usize, jump: []u8, reason: []u8) -> none ! syntax.no_room =
+    base: []u8 = try join(c, try local(c), "_V", try num(c, id))
+    target: []u8 = try join(c, base, "_trap_", reason)
+    try unary(c, jump, target)
+    mut bit: usize = 1
+    if modules.same(reason, "range") then
+        bit = 2
+    elsif modules.same(reason, "conversion") then
+        bit = 4
+    elsif modules.same(reason, "stack") then
+        bit = 8
+    end if
+    return when (c.state[1] & bit) <> 0
+    c.state[1] = c.state[1] | bit
+    try hosted.append(c.traps, target)
+    try hosted.append(c.traps, ":\n\tud2\n")
+end trap
+
+acc: (size: usize) -> (s: []u8) =
+    if size == 1 then
+        s = "%al"
+    elsif size == 2 then
+        s = "%ax"
+    elsif size == 4 then
+        s = "%eax"
+    else
+        s = "%rax"
+    end if
+end acc
+
+suffix: (size: usize) -> (s: []u8) =
+    if size == 1 then
+        s = "b"
+    elsif size == 2 then
+        s = "w"
+    elsif size == 4 then
+        s = "l"
+    else
+        s = "q"
+    end if
+end suffix
+
+arg_reg: (index: usize, size: usize) -> (s: []u8) =
+    if index == 1 then
+        if size == 1 then
+            s = "%dil"
+        elsif size == 2 then
+            s = "%di"
+        elsif size == 4 then
+            s = "%edi"
+        else
+            s = "%rdi"
+        end if
+    elsif index == 2 then
+        if size == 1 then
+            s = "%sil"
+        elsif size == 2 then
+            s = "%si"
+        elsif size == 4 then
+            s = "%esi"
+        else
+            s = "%rsi"
+        end if
+    elsif index == 3 then
+        if size == 1 then
+            s = "%dl"
+        elsif size == 2 then
+            s = "%dx"
+        elsif size == 4 then
+            s = "%edx"
+        else
+            s = "%rdx"
+        end if
+    elsif index == 4 then
+        if size == 1 then
+            s = "%cl"
+        elsif size == 2 then
+            s = "%cx"
+        elsif size == 4 then
+            s = "%ecx"
+        else
+            s = "%rcx"
+        end if
+    elsif index == 5 then
+        if size == 1 then
+            s = "%r8b"
+        elsif size == 2 then
+            s = "%r8w"
+        elsif size == 4 then
+            s = "%r8d"
+        else
+            s = "%r8"
+        end if
+    else
+        if size == 1 then
+            s = "%r9b"
+        elsif size == 2 then
+            s = "%r9w"
+        elsif size == 4 then
+            s = "%r9d"
+        else
+            s = "%r9"
+        end if
+    end if
+end arg_reg

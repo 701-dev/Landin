@@ -1,0 +1,315 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  Use the checker's register numbers. A template mention reserves all
+--  widths, whereas a placeholder reserves only the chosen operand.
+asm_mentions: (text: []u8, taken: []mut usize) -> none =
+    mut lower: [5]u8 = zeroed
+    mut i: usize = 0
+    while i < lenof text do
+        ch: u8 = text[i]
+        if (ch == 123 or ch == 125) and i + 1 < lenof text and text[i + 1] == ch then
+            i = i + 2
+        elsif ch == 123 then
+            while i < lenof text and text[i] <> 125 do
+                inc i
+            end while
+            inc i
+        elsif checking.asm_word(ch) then
+            first: usize = i
+            while i < lenof text and checking.asm_word(text[i]) do
+                if i - first < lenof lower then
+                    mut b: u8 = text[i]
+                    if b >= 65 and b <= 90 then
+                        b = b + 32
+                    end if
+                    lower[i - first] = b
+                end if
+                inc i
+            end while
+            if i - first <= lenof lower then
+                length: usize = i - first
+                reg: usize = checking.asm_register(lower[0..<length], false, false, true)
+                taken[reg] = 1
+            end if
+        else
+            inc i
+        end if
+    end while
+end asm_mentions
+
+asm_choose: (c: context, text: []u8, parts: []lowering.ops_operand, chosen: []mut usize) -> none ! syntax.no_room =
+    mut taken: [48]usize = zeroed
+    asm_mentions(text, taken)
+    mut i: usize = 0
+    while i < lenof parts do
+        if parts[i].register <> 0 then
+            name: []u8 = hosted.word(c.h, parts[i].register)
+            chosen[i] = checking.asm_register(name, false, false, false)
+            fail syntax.no_room when chosen[i] == 0
+            taken[chosen[i]] = 1
+        end if
+        inc i
+    end while
+    i = 0
+    while i < lenof parts do
+        if chosen[i] == 0 then
+            mut reg: usize = 1
+            mut limit: usize = 10
+            if parts[i].kind == 18 or parts[i].kind == 19 then
+                reg = 32
+                limit = 48
+            end if
+            while reg < limit and taken[reg] <> 0 do
+                inc reg
+            end while
+            fail syntax.no_room when reg == limit
+            taken[reg] = 1
+            chosen[i] = reg
+        end if
+        inc i
+    end while
+end asm_choose
+
+asm_reg: (c: context, reg: usize, size: usize) -> (s: []u8 from c) ! syntax.no_room =
+    if reg >= 32 then
+        s = try cat(c, "%xmm", try num(c, reg - 32))
+        return
+    end if
+    mut names: []u8 = "%rax %rcx %rdx %rsi %rdi %r8 %r9 %r10 %r11 %rbx %r12 %r13 %r14 %r15"
+    if size == 1 then
+        names = "%al %cl %dl %sil %dil %r8b %r9b %r10b %r11b %bl %r12b %r13b %r14b %r15b"
+    elsif size == 2 then
+        names = "%ax %cx %dx %si %di %r8w %r9w %r10w %r11w %bx %r12w %r13w %r14w %r15w"
+    elsif size == 4 then
+        names = "%eax %ecx %edx %esi %edi %r8d %r9d %r10d %r11d %ebx %r12d %r13d %r14d %r15d"
+    end if
+    mut index: usize = 1
+    mut i: usize = 0
+    while i < lenof names do
+        first: usize = i
+        while i < lenof names and names[i] <> 32 do
+            inc i
+        end while
+        if index == reg then
+            s = names[first..<i]
+            return
+        end if
+        inc index
+        inc i
+    end while
+    fail syntax.no_room
+end asm_reg
+
+asm_size: (kind: usize) -> (size: usize) =
+    size = 8
+    if kind == 6 or kind == 11 or kind == 20 then
+        size = 1
+    elsif kind == 7 or kind == 12 then
+        size = 2
+    elsif kind == 8 or kind == 13 or kind == 18 then
+        size = 4
+    end if
+end asm_size
+
+asm_line: (c: context, text: []u8, parts: []lowering.ops_operand, chosen: []usize) -> none ! syntax.no_room =
+    mut i: usize = 0
+    mut limit: usize = lenof text
+    while i < limit and text[i] == 32 do
+        inc i
+    end while
+    while limit > i and text[limit - 1] == 32 do
+        dec limit
+    end while
+    return when i == limit
+    try hosted.append(c.h.o, "\t")
+    while i < limit do
+        ch: u8 = text[i]
+        if (ch == 123 or ch == 125) and i + 1 < limit and text[i + 1] == ch then
+            try hosted.append(c.h.o, text[i..<i + 1])
+            i = i + 2
+        elsif ch == 123 then
+            inc i
+            first: usize = i
+            while i < limit and text[i] <> 125 do
+                inc i
+            end while
+            fail syntax.no_room when i == limit
+            mut j: usize = 0
+            while j < lenof parts do
+                if modules.same(hosted.word(c.h, parts[j].name), text[first..<i]) then
+                    break
+                end if
+                inc j
+            end while
+            fail syntax.no_room when j == lenof parts
+            try hosted.append(c.h.o, try asm_reg(c, chosen[j], asm_size(parts[j].kind)))
+            inc i
+        else
+            try hosted.append(c.h.o, text[i..<i + 1])
+            inc i
+        end if
+    end while
+    try hosted.append(c.h.o, "\n")
+end asm_line
+
+asm_transfer: (c: context, kind: usize, reg: usize, place: []u8, input: bool) -> none ! syntax.no_room =
+    size: usize = asm_size(kind)
+    mut mnemonic: []u8 = try cat(c, "mov", suffix(size))
+    mut held: usize = size
+    if kind == 18 then
+        mnemonic = "movss"
+    elsif kind == 19 then
+        mnemonic = "movsd"
+    elsif input and size < 8 and (size < 4 or kind == 13) then
+        held = 8
+        mut start: []u8 = "movz"
+        if kind >= 11 then
+            start = "movs"
+        end if
+        mnemonic = try join(c, start, suffix(size), "q")
+    end if
+    name: []u8 = try asm_reg(c, reg, held)
+    if input then
+        try binary(c, mnemonic, place, name)
+    else
+        try binary(c, mnemonic, name, place)
+    end if
+end asm_transfer
+
+assembly: (c: context, id: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    text: []u8 = hosted.word(c.h, usize(v.payload))
+    finish: usize = v.extra + v.assembly_count
+    parts: []lowering.ops_operand = c.h.t.assembly_parts[v.extra..<finish]
+    mut chosen: [256]usize = zeroed
+    fail syntax.no_room when lenof parts > lenof chosen
+    try asm_choose(c, text, parts, chosen)
+    mut inputs: usize = 0
+    mut i: usize = 0
+    while i < lenof parts do
+        if parts[i].direction == 0 or parts[i].direction == 2 then
+            inc inputs
+            try asm_transfer(c, parts[i].kind, chosen[i], try val(c, operand(c, id, inputs)), true)
+        end if
+        inc i
+    end while
+    i = 0
+    while i < lenof text do
+        first: usize = i
+        while i < lenof text and text[i] <> 10 do
+            inc i
+        end while
+        try asm_line(c, text[first..<i], parts, chosen)
+        inc i
+    end while
+    i = 0
+    while i < lenof parts do
+        if parts[i].output <> 0 then
+            try asm_transfer(c, parts[i].kind, chosen[i], try home(c, parts[i].output), false)
+        end if
+        inc i
+    end while
+end assembly
+
+
+stack_slot: (c: context, index: usize) -> none ! syntax.no_room =
+    mut offset: usize = 8 * (1 + index)
+    if c.h.coff then
+        offset = offset + 24
+    end if
+    try binary(c, "movq", "%rdx", try cat(c, try num(c, offset), "(%rax)"))
+end stack_slot
+
+--  The saved limit precedes the callee-saved registers. Windows also
+--  saves the three TEB bounds immediately after the limit.
+prepare_stack: (c: context, id: usize) -> none ! syntax.no_room =
+    mut bytes: usize = 64
+    if c.h.coff then
+        bytes = 104
+    end if
+    try binary(c, "movq", try val(c, operand(c, id, 1)), "%rax")
+    try binary(c, "movq", try val(c, operand(c, id, 2)), "%rcx")
+    try ins(c, "addq %rax, %rcx")
+    try ins(c, "andq $-16, %rcx")
+    try ins(c, "subq %rax, %rcx")
+    try binary(c, "cmpq", try imm(c, bytes + 640), "%rcx")
+    try trap(c, id, "jl", "stack")
+    try ins(c, "leaq 640(%rax), %r11")
+    try ins(c, "addq %rcx, %rax")
+    try binary(c, "subq", try imm(c, bytes), "%rax")
+    if c.h.coff then
+        try ins(c, "leaq 104(%rax), %rcx")
+        try ins(c, "movq %rcx, 8(%rax)")
+        try ins(c, "leaq -640(%r11), %rcx")
+        try ins(c, "movq %rcx, 16(%rax)")
+        try ins(c, "movq %rcx, 24(%rax)")
+    end if
+    try ins(c, "movq %r11, (%rax)")
+    try binary(c, "movq", try val(c, operand(c, id, 4)), "%rdx")
+    try stack_slot(c, 2)
+    try binary(c, "movq", try val(c, operand(c, id, 3)), "%rdx")
+    try stack_slot(c, 3)
+    try ins(c, "xorl %edx, %edx")
+    try stack_slot(c, 0)
+    try stack_slot(c, 1)
+    try stack_slot(c, 4)
+    try stack_slot(c, 5)
+    if c.h.coff then
+        try stack_slot(c, 7)
+        try stack_slot(c, 8)
+    end if
+    try binary(c, "leaq", try cat(c, hosted.word(c.h, c.h.prefix), "landin_stack_entered(%rip)"), "%rdx")
+    try stack_slot(c, 6)
+    try save(c, id, "%rax")
+end prepare_stack
+
+machine: (c: context, id: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    op: usize = usize(v.payload)
+    sequential: bool = (v.extra / 256) % 256 == 5
+    if op == 12 then
+        try prepare_stack(c, id)
+        return
+    elsif op == 13 then
+        try binary(c, "movq", try val(c, operand(c, id, 1)), "%rdi")
+        try binary(c, "movq", try val(c, operand(c, id, 2)), "%rsi")
+        try unary(c, "call", try runtime_name(c.h, "stack_switch"))
+        return
+    elsif op >= 8 and op <= 11 then
+        if op >= 10 or (op == 9 and sequential) then
+            try ins(c, "mfence")
+        end if
+        return
+    end if
+    fail syntax.no_room when op == 0 or op > 7
+    size: usize = asm_size(v.extra % 256)
+    a: []u8 = acc(size)
+    try binary(c, "movq", try val(c, operand(c, id, 1)), "%rcx")
+    if size <> 1 then
+        try binary(c, "testq", try imm(c, size - 1), "%rcx")
+        try trap(c, id, "jnz", "conversion")
+    end if
+    if op == 1 or op == 6 then
+        try move(c, size, "(%rcx)", a)
+    else
+        try move(c, size, try val(c, operand(c, id, 2)), a)
+        if op == 3 or (op == 2 and sequential) then
+            try binary(c, try cat(c, "xchg", suffix(size)), a, "(%rcx)")
+        elsif op == 4 then
+            try binary(c, try cat(c, "lock xadd", suffix(size)), a, "(%rcx)")
+        elsif op == 5 then
+            d: []u8 = try asm_reg(c, 3, size)
+            try move(c, size, try val(c, operand(c, id, 3)), d)
+            try binary(c, try cat(c, "lock cmpxchg", suffix(size)), d, "(%rcx)")
+        else
+            try move(c, size, a, "(%rcx)")
+        end if
+    end if
+    if op <> 2 and op <> 7 then
+        try save(c, id, a)
+    end if
+end machine

@@ -468,9 +468,11 @@ procedure Reference is
    end Show_Issues;
 
    Request : constant Natural := Size;
+   Routines : constant Boolean := Request in 64_839 .. 64_853;
    Static_Data : constant Boolean := Request in 64_861 .. 64_867;
    Header : constant Natural :=
-     (if Static_Data then Request + 518 else Request);
+     (if Routines then 65_385 - (64_853 - Request) / 5
+      elsif Static_Data then Request + 518 else Request);
    Count  : constant Natural :=
      (if Header >= 65_531 or Header in 65_180 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
@@ -1757,12 +1759,20 @@ procedure Reference is
             Show_Issues (P.Report (Work), False);
             return;
          end if;
-         if Static_Data then
+         if Static_Data or Routines then
             declare
                use type I.Item_Kind;
                package L renames Landin.Targets.Levels;
                Facts : constant Landin.Targets.Target_Facts := P.Target (Work);
-               Level : constant L.Feature_Level := L.Default_Level (Facts);
+               Level : constant L.Feature_Level :=
+                 (if not Routines then L.Default_Level (Facts)
+                  else (case (64_853 - Request) mod 5 is
+                          when 0 => L.Level_Named (Facts, "x86-64-v1"),
+                          when 1 => L.Level_Named (Facts, "x86-64-v2"),
+                          when 2 => L.Level_Named (Facts, "x86-64-v3"),
+                          when 3 => L.Level_Named (Facts, "x86-64-v4"),
+                          when others =>
+                             L.Level_Named (Facts, "x86-64-v3-crypto")));
                Options : constant Landin.Optimization.Options :=
                  (Optimize => Landin.Optimization.None,
                   Specialize => Landin.Optimization.Off);

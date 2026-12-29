@@ -33,7 +33,7 @@ public context: type = struct
     prefix: usize
 end context
 
-word: (c: context, id: usize) -> (s: []u8 from c) =
+public word: (c: context, id: usize) -> (s: []u8 from c) =
     s = scanning.spelling(c.w.names, id) else []
 end word
 

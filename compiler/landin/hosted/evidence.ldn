@@ -1,6 +1,7 @@
 import compiler/landin/checking
 import compiler/landin/lowering
 import compiler/landin/modules
+import compiler/landin/optimization
 import compiler/landin/syntax
 import compiler/landin/verifier
 
@@ -170,7 +171,7 @@ evidence: (c: context, live: []mut usize) -> none ! syntax.no_room | invalid =
         source: usize = verifier.calls_witness(w, t, u128(i))
         fail invalid when source == 0
         a: checking.conformance = w.evidence[source]
-        r: checking.row = w.rows[a.represented]
+        extent: optimization.byte_extent = try optimization.extent(w, a.represented)
         mark: lowering.witness = t.witnesses[source]
         erased: bool = i == mark.pair_id
         mut n: usize = 0
@@ -202,8 +203,8 @@ evidence: (c: context, live: []mut usize) -> none ! syntax.no_room | invalid =
             try evidence_label(c, i)
             try line(c.o, ":")
         end if
-        try amount(c.o, ".quad ", u128(r.size))
-        try amount(c.o, ".quad ", u128(r.alignment))
+        try amount(c.o, ".quad ", u128(extent.size))
+        try amount(c.o, ".quad ", u128(extent.alignment))
         if not erased then
             entries = a.entries
         end if

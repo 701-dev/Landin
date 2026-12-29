@@ -1,0 +1,223 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+limit: (c: context, id: usize, bound: []u8, jump: []u8, kind: []u8) -> none ! syntax.no_room =
+    try binary(c, "movabsq", bound, "%rcx")
+    try ins(c, "cmpq %rcx, %rax")
+    try trap(c, id, jump, kind)
+end limit
+--  Decode the magnitude before applying the sign. The indefinite result of
+--  cvttsd2si cannot distinguish an overflow from every valid integer.
+from_float: (c: context, id: usize, a: usize, source: usize, into: usize) -> none ! syntax.no_room =
+    base: []u8 = try value_label(c, id)
+    try load(c, a)
+    if into == 20 then
+        no: []u8 = try cat(c, base, "_false")
+        done: []u8 = try cat(c, base, "_bool")
+        try ins(c, "movq %rax, %rdx")
+        if source == 18 then
+            try ins(c, "movabsq $2147483647, %rcx")
+        else
+            try ins(c, "movabsq $9223372036854775807, %rcx")
+        end if
+        try ins(c, "andq %rcx, %rdx")
+        try ins(c, "testq %rdx, %rdx")
+        try unary(c, "jz", no)
+        if source == 18 then
+            try ins(c, "movabsq $1065353216, %rcx")
+        else
+            try ins(c, "movabsq $4607182418800017408, %rcx")
+        end if
+        try ins(c, "cmpq %rcx, %rax")
+        try trap(c, id, "jne", "conversion")
+        try ins(c, "movq $1, %rax")
+        try unary(c, "jmp", done)
+        try raw(c, try cat(c, no, ":"))
+        try ins(c, "movq $0, %rax")
+        try raw(c, try cat(c, done, ":"))
+        try save(c, id, "%al")
+        return
+    end if
+    mut fraction: usize = 52
+    mut bias: usize = 1023
+    if source == 18 then
+        fraction = 23
+        bias = 127
+    end if
+    hidden: usize = usize(1) << fraction
+    zeros: []u8 = try cat(c, base, "_zero")
+    right: []u8 = try cat(c, base, "_right")
+    ready: []u8 = try cat(c, base, "_magnitude")
+    negative: []u8 = try cat(c, base, "_negative")
+    store: []u8 = try cat(c, base, "_store")
+    try ins(c, "movq %rax, %r8")
+    try binary(c, "shrq", try imm(c, width(c, a) * 8 - 1), "%r8")
+    try ins(c, "movq %rax, %rcx")
+    try binary(c, "shrq", try imm(c, fraction), "%rcx")
+    try binary(c, "andq", try imm(c, 2 * bias + 1), "%rcx")
+    try ins(c, "movq %rax, %rdx")
+    try binary(c, "movabsq", try imm(c, hidden - 1), "%r9")
+    try ins(c, "andq %r9, %rdx")
+    try binary(c, "cmpq", try imm(c, 2 * bias + 1), "%rcx")
+    try trap(c, id, "je", "conversion")
+    try ins(c, "testq %rcx, %rcx")
+    try unary(c, "jz", zeros)
+    try binary(c, "cmpq", try imm(c, bias), "%rcx")
+    try unary(c, "jb", zeros)
+    try binary(c, "subq", try imm(c, bias), "%rcx")
+    try ins(c, "cmpq $63, %rcx")
+    try trap(c, id, "ja", "conversion")
+    try binary(c, "movabsq", try imm(c, hidden), "%r9")
+    try ins(c, "addq %r9, %rdx")
+    try binary(c, "cmpq", try imm(c, fraction), "%rcx")
+    try unary(c, "jb", right)
+    try binary(c, "subq", try imm(c, fraction), "%rcx")
+    try ins(c, "shlq %cl, %rdx")
+    try unary(c, "jmp", ready)
+    try raw(c, try cat(c, right, ":"))
+    try binary(c, "movq", try imm(c, fraction), "%r9")
+    try ins(c, "subq %rcx, %r9")
+    try ins(c, "movq %r9, %rcx")
+    try ins(c, "shrq %cl, %rdx")
+    try raw(c, try cat(c, ready, ":"))
+    try ins(c, "testq %rdx, %rdx")
+    try unary(c, "jz", zeros)
+    try ins(c, "testq %r8, %r8")
+    try unary(c, "jnz", negative)
+    mut bits: usize = width(c, id) * 8
+    if signed(into) then
+        dec bits
+    end if
+    if bits < 64 then
+        try binary(c, "movabsq", try imm(c, (usize(1) << bits) - 1), "%r9")
+        try ins(c, "cmpq %r9, %rdx")
+        try trap(c, id, "ja", "conversion")
+    end if
+    try unary(c, "jmp", store)
+    try raw(c, try cat(c, negative, ":"))
+    if signed(into) then
+        try binary(c, "movabsq", try imm(c, usize(1) << bits), "%r9")
+        try ins(c, "cmpq %r9, %rdx")
+        try trap(c, id, "ja", "conversion")
+        try ins(c, "negq %rdx")
+        try unary(c, "jmp", store)
+    else
+        try trap(c, id, "jmp", "conversion")
+    end if
+    try raw(c, try cat(c, zeros, ":"))
+    try ins(c, "xorq %rdx, %rdx")
+    try raw(c, try cat(c, store, ":"))
+    try ins(c, "movq %rdx, %rax")
+    try save(c, id, acc(width(c, id)))
+end from_float
+
+
+convert: (c: context, id: usize, v: lowering.instruction, a: usize, source: usize) -> none ! syntax.no_room =
+    n: usize = width(c, id)
+    m: usize = width(c, a)
+    into: usize = v.kind
+    if source == 18 or source == 19 then
+        if into == source then
+            try carry(c, n, try val(c, a), try val(c, id))
+        elsif into == 19 then
+            try binary(c, "movss", try val(c, a), "%xmm0")
+            try binary(c, "cvtss2sd", "%xmm0", "%xmm0")
+            try binary(c, "movsd", "%xmm0", try val(c, id))
+        elsif into == 18 then
+            safe: []u8 = try cat(c, try value_label(c, id), "_finite")
+            try binary(c, "movsd", try val(c, a), "%xmm0")
+            try binary(c, "cvtsd2ss", "%xmm0", "%xmm0")
+            try binary(c, "movd", "%xmm0", "%eax")
+            try ins(c, "andl $2139095040, %eax")
+            try ins(c, "cmpl $2139095040, %eax")
+            try unary(c, "jne", safe)
+            try binary(c, "movq", try val(c, a), "%rdx")
+            try ins(c, "movabsq $9218868437227405312, %rax")
+            try ins(c, "movq %rdx, %rcx")
+            try ins(c, "andq %rax, %rcx")
+            try ins(c, "cmpq %rax, %rcx")
+            try trap(c, id, "jne", "conversion")
+            try raw(c, try cat(c, safe, ":"))
+            try binary(c, "movss", "%xmm0", try val(c, id))
+        else
+            try from_float(c, id, a, source, into)
+        end if
+        return
+    end if
+    if signed(source) and into <> 20 then
+        mut op: []u8 = "movq"
+        if m < 8 then
+            op = try join(c, "movs", suffix(m), "q")
+        end if
+        try binary(c, op, try val(c, a), "%rax")
+    else
+        try ins(c, "movq $0, %rax")
+        try load(c, a)
+    end if
+    mut bits: usize = n * 8
+    if signed(into) then
+        dec bits
+    end if
+    maximum: usize = usize((u128(1) << u128(bits)) - 1)
+    if v.op == 11 then
+        mut reason: []u8 = "range"
+        if v.extra <> 0 or v.shape <> 0 then
+            reason = "conversion"
+        end if
+        if v.payload > 0 or signed(into) then
+            if signed(into) then
+                try limit(c, id, try imm(c, usize(v.payload)), "jl", reason)
+            else
+                try limit(c, id, try imm(c, usize(v.payload)), "jb", reason)
+            end if
+        end if
+        if v.upper < u128(maximum) then
+            if signed(into) then
+                try limit(c, id, try imm(c, usize(v.upper)), "jg", reason)
+            else
+                try limit(c, id, try imm(c, usize(v.upper)), "ja", reason)
+            end if
+        end if
+    elsif into == 20 then
+        try ins(c, "cmpq $1, %rax")
+        try trap(c, id, "ja", "conversion")
+    elsif into == 18 or into == 19 then
+        tail: []u8 = fp_suffix(into)
+        op: []u8 = try join(c, "cvtsi2", tail, "q")
+        if m == 8 and not signed(source) then
+            base: []u8 = try value_label(c, id)
+            high: []u8 = try cat(c, base, "_unsigned")
+            done: []u8 = try cat(c, base, "_converted")
+            try ins(c, "testq %rax, %rax")
+            try unary(c, "js", high)
+            try binary(c, op, "%rax", "%xmm0")
+            try unary(c, "jmp", done)
+            try raw(c, try cat(c, high, ":"))
+            try ins(c, "movq %rax, %rdx")
+            try ins(c, "shrq $1, %rax")
+            try ins(c, "andq $1, %rdx")
+            try ins(c, "orq %rdx, %rax")
+            try binary(c, op, "%rax", "%xmm0")
+            try binary(c, try cat(c, "add", tail), "%xmm0", "%xmm0")
+            try raw(c, try cat(c, done, ":"))
+        else
+            try binary(c, op, "%rax", "%xmm0")
+        end if
+        try binary(c, try cat(c, "mov", tail), "%xmm0", try val(c, id))
+        return
+    elsif source <> 20 and v.loose == 0 then
+        if signed(into) and signed(source) then
+            try limit(c, id, try cat(c, "$-", try num(c, maximum + 1)), "jl", "conversion")
+            try limit(c, id, try imm(c, maximum), "jg", "conversion")
+        else
+            if signed(source) then
+                try ins(c, "testq %rax, %rax")
+                try trap(c, id, "js", "conversion")
+            end if
+            if bits < 64 then
+                try limit(c, id, try imm(c, maximum), "ja", "conversion")
+            end if
+        end if
+    end if
+    try save(c, id, acc(n))
+end convert
