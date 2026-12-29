@@ -45,7 +45,6 @@ end f
                 yield name, src, "linux", allocation.LEVELS[2], profile
 
 
-
 def vector_pressure(count):
     names = [f"s{i}" for i in range(count)]
     return ("public pressure: (n: usize) -> (r: f64) =\n"
@@ -91,15 +90,20 @@ end across
                 yield name, src, "linux", "armv8-a", profile
     for count in (28, 30):
         yield f"vectors-{count}", vector_pressure(count), "linux", "armv8-a", "speed"
+    yield from frame_edges("armv8-a")
+
+
+def frame_edges(level):
     for size in (2**31 - 16, 2**31 - 15, 2**31):
         src = f"public edge: () -> none =\n    mut bytes: [{size}]u8\nend edge\n"
-        yield f"edge-{size}", src, "linux", "armv8-a", "none"
+        yield f"edge-{size}", src, "linux", level, "none"
 
 
 def arm_controls(key, name, profile, rows, notes, count):
-    if name.startswith("edge-"):
-        if not count["refused"] and not any(r[0] == 45 and r[8] == 2**31 - 16 for r in rows):
-            raise ValueError(f"{key}: missing largest aligned frame")
+    if name == "ninth" and not any(
+            "slot=9 location=home#9(" in line and line.endswith("rule=save-threshold")
+            for line in notes):
+        raise ValueError(f"{key}: a ninth argument alone cannot justify a save")
     if name == "saved-assembly" and not any(r[0] == 45 and r[9] and r[19] for r in rows):
         raise ValueError(f"{key}: missing declared x19 or d8 save")
     if name == "indexed" and profile == "none":
@@ -130,8 +134,33 @@ def arm_controls(key, name, profile, rows, notes, count):
             raise ValueError(f"{key}: unexpected vector pressure")
 
 
+def assembly_refusals(reference, programs, output, host, frame, run):
+    for name, template, extra in (
+            ("reserved", "add {y}, {x}, w18", ""),
+            ("undeclared", "add {y}, {x}, w19", ""),
+            ("alias", r"mov {y}, {x}\nfmov d8, d0", ""),
+            ("fixed", "mov {y}, {x}", ", out _ at x18"),
+            ("duplicate", "mov {y}, {x}", ", out _ at x25, out _ at x25"),
+            ("width", "mov {y}, {x}", ", out _ at w19"),
+            ("branch", r"b.eq {x}\nmov {y}, {x}", ""),
+            ("separator", "mov {y}, {x} %% nop", "")):
+        src = ("public f: (a: u64) -> (r: u64) =\n"
+               f'    r = assembler.block("{template}", in x: u64 at general = a, '
+               f"out y: u64 at general{extra})\nend f\n")
+        key = f"arm64-assembly-{name}"
+        data = allocation.request("linux", "armv8-a", "speed", False, frame(host(src)))
+        (output / f"{key}.in").write_bytes(data)
+        expected = run([reference], output / f"{key}.ada", data)
+        if not expected.startswith(b" 1\n 330 "):
+            raise ValueError(f"{key}: expected one L0330 diagnostic")
+        for label, command in programs.items():
+            if run(command, output / f"{key}.{label}", data) != expected:
+                raise ValueError(f"{key}: {label} diagnostic differs from Ada")
+
+
 def compare(reference, programs, output, host, frame, run):
     observed = arm_reference.build(output / "arm-observation", reference)
+    assembly_refusals(observed, programs, output, host, frame, run)
     compare_plans(observed, programs, output, host, frame, run, True)
     compare_plans(reference, programs, output, host, frame, run, False)
 
@@ -184,13 +213,16 @@ def compare_plans(reference, programs, output, host, frame, run, arm):
                 count[allocation.RULES[r[3]]] += 1
         if refused:
             count["refused"] += 1
+        elif name.startswith("edge-") and not any(r[0] == 45 and r[8] == 2**31 - 16 for r in rows):
+            raise ValueError(f"{key}: missing largest aligned frame")
         keys = [line.split()[0] for line in notes]
         if keys != sorted(keys):
             raise ValueError(f"{key}: report not in symbol order")
         if name == "across-try":
             symbols = [pipeline.symbol(r) for r in pipeline.records(decisions) if r[0] == 31]
-            if symbols == sorted(symbols):
-                raise ValueError(f"{key}: symbol order control is vacuous")
+            order = ["/arg#2", "/main#3", "/take#1", "/use#4"]
+            if symbols == order or list(dict.fromkeys(keys)) != order:
+                raise ValueError(f"{key}: expected four symbols reordered from declaration order")
         if arm:
             arm_controls(key, name, profile, rows, notes, count)
             return count, expected
@@ -222,6 +254,17 @@ def compare_plans(reference, programs, output, host, frame, run, arm):
                                               for line in notes) for slot in aliases):
                     raise ValueError(f"{key}: missing pinned alias")
         return count, expected
+
+    # Keep these controls separate from the two recorded plan digests.
+    if arm:
+        args = ", ".join(f"a{i}: u64" for i in range(9))
+        src = f"public f: ({args}) -> (r: u64) = r = a8 + a8 end f\n"
+        check(("ninth", src, "linux", "armv8-a", "speed"))
+        print("arm64 assembly refusals 8, save threshold 1", flush=True)
+    else:
+        for edge in frame_edges("x86-64-v3"):
+            check(edge)
+        print("x86 frame edges 3", flush=True)
 
     requests = list(arm_cases() if arm else cases())
     total = Counter()

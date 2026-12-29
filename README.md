@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.322 — Hosted arm64 allocation and frames.**
+**Next roadmap item: R37.323 — Hosted symbols, static data and relocations (planned).**
 
 ## Questions, bugs and ideas
 

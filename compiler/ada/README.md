@@ -1685,6 +1685,63 @@ raised as `Compiler_Defect` stops the same way under `catch exception
 landin.compiler_defect`. The driver handles every defect so that it can
 write the report, so `catch exception unhandled` never stops on one.
 
+### Finding a slot or value after allocation
+
+To see why a value crossed a call in memory, compare the two hosted
+allocators on the same single-file program. The
+[allocation reader](../landin/allocation.py) runs the separate Landin
+implementation through verified IR and frame layout. It accepts the
+private reader's source subset. The installed `refine` still uses Ada.
+
+From the repository root in the pinned Linux x86-64 shell, build the
+reader once. The executable runs on x86-64 for either target.
+
+```sh
+out=$(mktemp -d)
+./scripts/dev-build.sh
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+"$refine" compile --root=. --library=. --link=libc --target=linux-x86-64 compiler/landin/compare -o "$out/reader"
+cat > "$out/call.ldn" <<'LANDIN'
+extern(c) other: (x: f64) -> (r: f64)
+public f: (x: f64, y: f64) -> (r: f64) =
+    r = (x + y) + other(y)
+end f
+LANDIN
+python3 compiler/landin/allocation.py "$out/reader" "$out/call.ldn" --notes --level x86-64-v3 > "$out/x86.plan"
+python3 compiler/landin/allocation.py "$out/reader" "$out/call.ldn" --notes --level armv8-a > "$out/arm.plan"
+```
+
+The plan goes to standard output. `--notes` writes one line per slot
+and value to standard error, in symbol order. Look for the first sum
+in each report.
+
+```text
+/f#2 value=3 location=home#1(-24(%rbp)) live=3..6 rule=live-across-call
+/f#2 value=3 location=v8 live=3..6 rule=saved-across-call
+```
+
+Value 3 lives from position 3 through position 6 in block layout order.
+The call at position 5 can overwrite the x86-64 floating-point registers.
+On arm64 it preserves the low 64 bits of `v8`, enough for this `f64`.
+A whole 128-bit vector crossing the same call would need a frame home.
+
+Positions start at one, with zero for entry. `empty` means the slot
+has no live interval. `absent` means the instruction needs no separate
+location. For example, an immediate can go straight into an instruction.
+Frame offsets count bytes below the frame pointer. At `--profile none`,
+an arm64 vector occupies a 32-byte cell outside the numbered scalar
+homes. For example, `frame([x29, #-64])` locates such a cell 64 bytes
+below the frame pointer.
+
+The rule distinguishes a required address (`abi-address`) from a spill
+under register pressure (`register-pressure`) or a slot pinned by a
+source alias (`pinned-alias`).
+
+Use `--profile none`, `size`, `speed` (the default) or `speed-debug`
+to change optimization or retain locals at speed. `--system` selects
+`linux` (the default), `freebsd`, `windows` or, for arm64, `darwin`.
+The two arm64 levels with crypto extensions require Linux.
+
 ## Profiling
 
 The Linux nix shell carries `perf` and valgrind beside the pinned toolchain,

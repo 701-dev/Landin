@@ -1560,7 +1560,14 @@ procedure Reference is
             end Show;
          begin
             for J in 1 .. U.Item_Count loop
-               if U.Block_Count (I.Item_Id (J)) > 0 then
+               if U.Block_Count (I.Item_Id (J)) > 0
+                 and then not Landin.Backend.X86_64.Frame_Is_Addressable
+                   (U, I.Item_Id (J), Facts, Options)
+               then
+                  Number (51);
+                  Number (J);
+                  Put (ASCII.LF);
+               elsif U.Block_Count (I.Item_Id (J)) > 0 then
                   declare
                      Id : constant I.Item_Id := I.Item_Id (J);
                      Plan : constant X.Plan := X.Make (U, Id, Facts, Options);
