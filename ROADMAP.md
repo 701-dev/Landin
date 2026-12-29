@@ -6108,7 +6108,7 @@ alignment of 128-bit slots.
 
 ### R37.332 — Linux RV64 integration and debugging
 
-Status: planned
+Status: active
 Depends on: R37.331
 
 Emit complete hosted RV64 programs from verified Landin IR. Include
