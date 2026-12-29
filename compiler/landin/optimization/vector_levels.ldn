@@ -1,4 +1,5 @@
 import compiler/landin/checking
+import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/syntax
 import core/text/scanning
@@ -45,8 +46,7 @@ end vector_features
 --  kind owns a scalar and two arrays, one for each register width.
 vector_shape: (w: checking.table, lane: usize, lanes: usize) -> (shape: usize) ! syntax.no_room =
     base: usize = w.count[checking.high] + 5 + 3 * (lane - 6)
-    widths: [14]usize = [1, 2, 4, 8, 0, 1, 2, 4, 8, 0, 0, 0, 4, 8]
-    shape = base + lanes * widths[lane - 6] / 16
+    shape = base + lanes * loop_bytes(lane) / 16
     fail syntax.no_room when shape >= lenof w.rows
     mut element: checking.row = zeroed
     element.kind = lane
@@ -57,3 +57,48 @@ vector_shape: (w: checking.table, lane: usize, lanes: usize) -> (shape: usize) !
     descriptor.length = u64(lanes)
     w.rows[shape] = descriptor
 end vector_shape
+
+--  The original remains in local-id order. The only edit to the
+--  scalar code is the jump from each accepted loop's preheader.
+vector_copy_item: (d: builder) -> none ! syntax.no_room =
+    r: lowering.item = d.old.items[d.index]
+    t: lowering.table = d.dest
+    t.items[d.index] = r
+    t.items[d.index].slot_base = t.used[1]
+    t.items[d.index].block_base = t.used[2]
+    t.items[d.index].value_base = t.used[3]
+    t.items[d.index].values = 0
+    mut i: usize = 0
+    while i < r.slots do
+        _ = try new_slot(d, d.old.slots[r.slot_base + i])
+        inc i
+    end while
+    i = 0
+    while i < r.blocks do
+        _ = try slot_block(d, d.old.blocks[r.block_base + i])
+        inc i
+    end while
+    i = 1
+    while i <= r.values do
+        v: lowering.instruction = d.old.values[r.value_base + i - 1]
+        start: usize = t.used[4]
+        mut a: usize = 0
+        while a < v.count do
+            try push_arg(t, d.old.operands[v.start + a])
+            inc a
+        end while
+        _ = try append_code(d, v, start)
+        inc i
+    end while
+end vector_copy_item
+
+--  Slice descriptors belong to the instruction's original instance.
+vector_element: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction) -> (row: checking.row) =
+    part: lowering.block = t.blocks[r.block_base + v.inside - 1]
+    mut job: usize = r.job
+    if part.inlined <> 0 then
+        site: lowering.copy_site = t.sites[r.site_base + part.inlined - 1]
+        job = t.items[site.callee - 1].job
+    end if
+    row = w.rows[lowering.inst_view_key(w, t, job, v.shape)]
+end vector_element

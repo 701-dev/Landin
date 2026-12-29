@@ -3,6 +3,7 @@ import core/text/scanning
 --  The comparison targets. Host word size plays no part in selection.
 public target: type = struct
     bits: usize
+    arm: bool
     riscv: usize
     hosted: usize
     arch: usize
@@ -16,11 +17,12 @@ public linux_x86_64: (names: scanning.table) -> (facts: target) ! scanning.full 
     system: usize = try scanning.intern(names, "linux")
     abi: usize = try scanning.intern(names, "c_sysv_lp64")
     mode: usize = try scanning.intern(names, "debug")
-    facts = (bits: 64, riscv: 0, hosted: 1, arch: arch, system: system, abi: abi, mode: mode)
+    facts = (bits: 64, arm: false, riscv: 0, hosted: 1, arch: arch, system: system, abi: abi, mode: mode)
 end linux_x86_64
 
 public linux_arm64: (names: scanning.table) -> (facts: target) ! scanning.full =
     facts = try linux_x86_64(names)
+    facts.arm = true
     facts.arch = try scanning.intern(names, "arm64")
     facts.abi = try scanning.intern(names, "c_aapcs64_lp64")
 end linux_arm64
@@ -30,7 +32,7 @@ public rv32: (names: scanning.table) -> (facts: target) ! scanning.full =
     system: usize = try scanning.intern(names, "freestanding")
     abi: usize = try scanning.intern(names, "c_riscv_ilp32")
     mode: usize = try scanning.intern(names, "debug")
-    facts = (bits: 32, riscv: 1, hosted: 0, arch: arch, system: system, abi: abi, mode: mode)
+    facts = (bits: 32, arm: false, riscv: 1, hosted: 0, arch: arch, system: system, abi: abi, mode: mode)
 end rv32
 
 --  Compare a spelling against whole words, never a partial path segment.
@@ -73,13 +75,13 @@ permitted: (facts: target, root: []u8, second: []u8, depth: usize) -> (yes: bool
     end if
 end permitted
 
---  Default levels x86-64-v3 and rv32imc, without a device description.
+--  Default levels x86-64-v3, armv8-a and rv32imc, without a device description.
 --  A known feature from another family is false. An unknown name
 --  remains untyped for the configuration diagnostic.
 feature: (facts: target, word: []u8) -> (v: value) =
     v = zeroed
     if among(word, "cmpxchg16b lahf popcnt sse3 ssse3 sse4_1 sse4_2 avx avx2 bmi1 bmi2 f16c fma lzcnt movbe xsave") then
-        v = boolean(facts.riscv == 0)
+        v = boolean(facts.riscv == 0 and not facts.arm)
     elsif among(word, "i m c zicsr zifencei") then
         v = boolean(facts.riscv <> 0)
     elsif among(word, "avx512f avx512bw avx512cd avx512dq avx512vl aesni pclmulqdq sha lse crc32 rdm aes pmull sha2 sha512 sha3 thumb2 idiv dsp a f d zba xtheadba zkn zbkb v zvkn zbb salt fp fp_dp cache") then

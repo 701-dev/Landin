@@ -28,7 +28,7 @@ show_vectors: (w: checking.table, t: lowering.table, dest: lowering.table, objec
     mut slots: [16384]optimization.loop_slot = zeroed
     mut values: [73728]optimization.loop_value = zeroed
     mut blocks: [32768]optimization.loop_block = zeroed
-    loops: optimization.loop_work = (values: values[0..<73728], slots: slots[0..<16384], blocks: blocks[0..<32768], nodes: scratch.nodes, tree: local.tree, ids: scratch.ids)
+    loops: optimization.loop_work = (values: values[0..<73728], slots: slots[0..<16384], blocks: blocks[0..<32768], nodes: scratch.nodes, tree: local.tree)
     expanded: bool = try optimization.loop_vectors(w, t, dest, objective, level, loops, seen, queue)
     mut result: lowering.table = t
     mut spare: lowering.table = dest

@@ -18,7 +18,7 @@ step_adjacent: (b: step_body, p: step_plan, pos: usize) -> (ok: bool) =
         address: step_copy = copies[copies[k * p.length + pos - 1].arg0 - 1]
         forms: lowering.instruction = step_code(b, address.original)
         return when forms.op <> 7 or forms.shape == 0
-        shape: checking.row = b.w.rows[forms.shape]
+        shape: checking.row = vector_element(b.w, b.t, b.r, forms)
         return when shape.kind <> p.lane or shape.bits <> 0
         return when address.arg2 <> address.arg3 or address.arg0 <> first.arg0 or address.arg1 <> first.arg1
         at: step_copy = copies[address.arg2 - 1]

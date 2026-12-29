@@ -126,7 +126,7 @@ loop_classify: (b: loop_body, input: loop_plan, id: usize) -> (p: loop_plan) =
         base: usize = loop_arg(b, v, 0)
         length: usize = loop_arg(b, v, 1)
         index: usize = loop_arg(b, v, 2)
-        element: checking.row = loop_shape(b, v)
+        element: checking.row = vector_element(b.w, b.t, b.r, v)
         if values[base - 1].category == loop_invariant and values[length - 1].category == loop_invariant and index == loop_arg(b, v, 3) and values[index - 1].category == loop_uniform and values[index - 1].index_slot <> 0 and loop_bytes(element.kind) <> 0 and element.bits == 0 then
             sum: lowering.instruction = loop_code(b, index)
             if v.loose == 0 or ((sum.op <> 42 and sum.op <> 43) or sum.loose <> 0) then

@@ -50,6 +50,55 @@ end f
     for i in 0..<lenof d do d[i] = s[j] j = j + k end for
 end f
 """
+    yield "reverse", """public f: (s: []mut u32) -> none =
+    mut i: usize = lenof s
+    while i > 0 do s[i - 1] = s[i - 1] +% 1 dec i end while
+end f
+"""
+    yield "lookahead", """public f: (s: []mut u32, n: usize, k: u32) -> none =
+    mut i: usize = 0
+    while i < n do s[i + 1] = k inc i end while
+end f
+"""
+    yield "shift", """public f: (s: []mut u32, k: u32) -> none =
+    for i in 0..<lenof s do s[i] = s[i] << k end for
+end f
+"""
+    yield "branch", """public f: (s: []mut u32, k: u32) -> none =
+    for i in 0..<lenof s do
+        mut z: u32 = s[i]
+        if k > 0 then z = z +% 1 else z = z *% 5 end if
+        s[i] = z
+    end for
+end f
+"""
+    yield "watched", """extern(c) other: (p: ptr u32) -> none
+public f: (s: []mut u32, k: u32) -> none =
+    other(addr k)
+    for i in 0..<lenof s do s[i] = s[i] +% k end for
+end f
+"""
+    yield "generic", """h: (t: type, s: []mut t, x: []t) -> none =
+    for i in 0..<lenof s do s[i] = x[i] end for
+end h
+public f: (a: []mut u32, b: []u32) -> none = h(a, b) end f
+"""
+    yield "both", """public f: (s: []mut f64) -> (r: f64) =
+    for i in 0..<lenof s do s[i] = s[i] * 2.0 end for
+    r = 0.0
+    for j in 0..<lenof s do r = r + s[j] / f64(j + 1) end for
+end f
+"""
+    yield "cycle", """public f: (n: usize, x: f64) -> (r: f64) =
+    r = x
+    for i in 0..<n do r = r / f64(i + 1) end for
+end f
+"""
+    yield "steps-pair", """public f: (n: usize) -> (r: f64) =
+    r = 0.0
+    for i in 0..<n do r = r + 1.0 / f64(i + 1) + 1.0 / f64(i + 2) end for
+end f
+"""
     yield "sum", """public f: (x: []f64) -> (r: f64) =
     r = 0.0
     for i in 0..<lenof x do r = r + x[i] end for
@@ -101,18 +150,20 @@ def coverage(name, profile, response):
             raise ValueError(f"{name}-{profile}: missing instructions or effects")
     enabled = profile not in ("rv32", "size", "none")
     width = 16 if profile in ("arm", "v1", "v2") else 32
-    loop = enabled and name in ("copy", "axpy", "ahead", "stride", "multiply-u16", "search-u8")
-    if name in ("multiply-u32", "search-u64"):
+    loop = enabled and name in ("copy", "axpy", "ahead", "stride", "multiply-u16", "search-u8",
+                                "reverse", "lookahead", "shift", "watched", "generic", "both")
+    if name in ("multiply-u32", "search-u64", "branch"):
         loop = enabled and profile != "v1"
     if name == "multiply-u8":
         loop = profile == "arm"
-    step = enabled and profile != "arm" and name.startswith("steps-")
+    step = enabled and profile != "arm" and (name.startswith("steps-") or name == "both")
     if name == "steps-budget":
         step = step and width == 16
     if (before != loops, loops != steps) != (loop, step):
         raise ValueError(f"{name}-{profile}: unexpected pass decision")
     if loop or step:
         loads = [r for r in steps if r[0] == 4 and r[2:4] == [14, 25]]
+        stores = [r for r in steps if r[0] == 4 and r[2] == 15 and len(r) == 13]
         operations = [r for r in steps if r[0] == 4 and r[2] == 70]
         if step and not any(r[7] == 39 for r in operations):
             raise ValueError(f"{name}-{profile}: missing packed division")
@@ -121,7 +172,7 @@ def coverage(name, profile, response):
             if not any(r[0] == 4 and r[2] == 73 for r in steps):
                 raise ValueError(f"{name}-{profile}: missing mask test")
         sizes = {6: 1, 7: 2, 8: 4, 9: 8, 18: 4, 19: 8}
-        shapes = [r[6:8] for r in loads] + [r[5:7] for r in operations]
+        shapes = [r[6:8] for r in loads + stores] + [r[5:7] for r in operations]
         if not shapes or any(n * sizes[k] != width for n, k in shapes):
             raise ValueError(f"{name}-{profile}: incorrect vector width")
     trials = vector_execution.compare(name, profile, before, steps, width)
@@ -185,4 +236,33 @@ def controls(reader, host, frame):
             if ns["main"]() != 4 or exhausted[-1:] != [(operation, field)]:
                 raise ValueError(f"unreached shortage for {operation}.{field}")
         setattr(opt, operation, original)
-    print(reader.name, len(exhausted), "short arrays rejected", flush=True)
+    # A packed load witnesses a scalar address. Retain the witness
+    # and change the lane kind to one of equal width.
+    tested = []
+    for operation, name in (("loop_vectors", "copy"), ("step_vectors", "steps-load")):
+        original = getattr(opt, operation)
+
+        def corrupt(w, t, dest, objective, level, work, seen, queue):
+            changed = original(w, t, dest, objective, level, work, seen, queue)
+            index = next(i for i in range(dest.used[3])
+                         if dest.values[i].op == 14 and dest.values[i].lanes)
+            load = dest.values[index]
+            wrong = {8: 18, 19: 9}[load.lane_type]
+            if not load.payload or not changed:
+                raise ValueError(f"{operation}: missing address witness")
+            dest.values[index] = load._replace(lane_type=wrong)
+            if ns["verifier"].check(w, dest, seen, queue):
+                raise ValueError(f"{operation}: accepted incorrect lane")
+            dest.values[index] = load
+            tested.append(operation)
+            return changed
+
+        setattr(opt, operation, corrupt)
+        data = (65424).to_bytes(2, "big") + frame(host(cases[name]))
+        stream = io.BytesIO(data)
+        ns.update(getchar=lambda: next(iter(stream.read(1)), -1), putchar=lambda n: n)
+        if ns["main"]() or tested[-1:] != [operation]:
+            raise ValueError(f"unreached witness test for {operation}")
+        setattr(opt, operation, original)
+    print(reader.name, len(exhausted), "short arrays and two invalid loads rejected",
+          flush=True)

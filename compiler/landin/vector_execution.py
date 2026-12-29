@@ -14,17 +14,18 @@ def execute(rows, arguments, initial, bits):
     values = {}
     memory = initial.copy()
     slots = {}
+    count = 0
     for row in rows:
         if row[0] == 9:
             slots.update(zip(row[1:], arguments, strict=True))
         if row[0] == 4:
-            code[row[1]].append(row)
-    ids = {id(row): i for i, row in enumerate((r for r in rows if r[0] == 4), 1)}
+            count += 1
+            code[row[1]].append((count, row))
     mask = (1 << bits) - 1
     packed = 0
     block = 1
     for _ in range(1000):
-        for row in code[block]:
+        for index_id, row in code[block]:
             _, _, op, kind, loose, *a = row[:-3]
             if op == 0:
                 value = a[0]
@@ -86,7 +87,7 @@ def execute(rows, arguments, initial, bits):
                 return (values[a[0]] if a else None), memory, packed
             else:
                 raise ValueError(f"unexpected instruction {row}")
-            values[ids[id(row)]] = value
+            values[index_id] = value
         else:
             raise ValueError(f"no terminator in block {block}")
     raise ValueError("execution budget exhausted")

@@ -49,7 +49,6 @@ public loop_work: type = struct
     blocks: []mut loop_block
     nodes: []mut node
     tree: []mut dominator
-    ids: []mut usize
 end loop_work
 
 loop_body: type = struct
@@ -101,17 +100,6 @@ loop_last: (b: loop_body, id: usize) -> (last: usize) =
     part: lowering.block = loop_part(b, id)
     last = part.start + part.count - 1
 end loop_last
-
---  Slice descriptors belong to the instruction's original instance.
-loop_shape: (b: loop_body, v: lowering.instruction) -> (row: checking.row) =
-    part: lowering.block = loop_part(b, v.inside)
-    mut job: usize = b.r.job
-    if part.inlined <> 0 then
-        site: lowering.copy_site = b.t.sites[b.r.site_base + part.inlined - 1]
-        job = b.t.items[site.callee - 1].job
-    end if
-    row = b.w.rows[lowering.inst_view_key(b.w, b.t, job, v.shape)]
-end loop_shape
 
 loop_slot_of: (b: loop_body, s: usize) -> (cell: lowering.slot) =
     cell = b.t.slots[b.r.slot_base + s - 1]
