@@ -1,0 +1,424 @@
+--  One routine at a time. Value, block and slot ids are local and
+--  one-based. A move either fills an existing slot, adds a carrier at
+--  a loop entry or saves an address where it was first computed.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+import compiler/landin/verifier
+import core/text/scanning
+
+public motion_slot: type = struct
+    eligible: bool
+    fixed: bool
+    fielded: bool
+    copyable: bool
+    reads_only: bool
+    named: bool
+    parameter: bool
+    alias: usize
+    total: usize
+    stores: usize
+    filled: usize
+    stored_in: usize
+    field_store: usize
+    counted: usize
+    seen: usize
+    writes: usize
+    writer: usize
+    loaded_in: usize
+    reads: usize
+    moved: usize
+end motion_slot
+
+public motion_value: type = struct
+    plain: bool
+    escapes: bool
+    stored_to: usize
+    users: usize
+    carrier: usize
+    category: usize
+    live: bool
+    compared: bool
+    drop: bool
+    root: usize
+    reach: usize
+    carry: usize
+    made_in: usize
+    made: usize
+    stack: usize
+    next_arg: usize
+end motion_value
+
+public motion_block: type = struct
+    owner: usize
+    first_move: usize
+    member: usize
+    stamp: usize
+    first_back: usize
+    link_a: usize
+    link_b: usize
+    active: bool
+    visited: bool
+    tried: usize
+end motion_block
+
+public motion_move: type = struct
+    preheader: usize
+    value: usize
+    slot: usize
+    address: bool
+    existing: bool
+end motion_move
+
+public motion_work: type = struct
+    slots: []mut motion_slot
+    values: []mut motion_value
+    blocks: []mut motion_block
+    moves: []mut motion_move
+    nodes: []mut node
+    tree: []mut dominator
+    ids: []mut usize
+end motion_work
+
+motion_body: type = struct
+    w: checking.table
+    t: lowering.table
+    r: lowering.item
+    work: motion_work
+    integers: usize
+    floats: usize
+    x86: bool
+    arm: bool
+    rv: bool
+    counters: []mut usize
+end motion_body
+
+move_count: usize = 0
+scan_count: usize = 1
+held_int: usize = 2
+held_float: usize = 3
+has_call: usize = 4
+
+motion_code: (b: motion_body, id: usize) -> (v: lowering.instruction) =
+    v = b.t.values[b.r.value_base + id - 1]
+end motion_code
+
+motion_arg: (b: motion_body, v: lowering.instruction) -> (id: usize) =
+    id = b.t.operands[v.start]
+end motion_arg
+
+motion_part: (b: motion_body, block: usize) -> (part: lowering.block) =
+    part = b.t.blocks[b.r.block_base + block - 1]
+end motion_part
+
+motion_float: (kind: usize) -> (yes: bool) =
+    yes = kind == 18 or kind == 19
+end motion_float
+
+motion_number: (kind: usize) -> (yes: bool) =
+    yes = local_integer(kind) or motion_float(kind)
+end motion_number
+
+motion_plain: (w: checking.table, shape: usize) -> (yes: bool) =
+    yes = true
+    return when shape == 0
+    kind: usize = w.rows[shape].kind
+    yes = kind <> checking.atoms and kind <> checking.pointer and kind <> checking.callable
+end motion_plain
+
+--  A frame address can expose all writes. An indirect use of an
+--  address slot does not itself overwrite the pointer in the slot.
+motion_pin: (b: motion_body, mode: usize, root: usize, place: bool) -> none =
+    return when mode == 0 or root == 0
+    slots: []mut motion_slot = b.work.slots
+    slots[root - 1].eligible = false
+    slots[root - 1].copyable = false
+    slots[root - 1].reads_only = false
+    if mode == 1 then
+        slots[root - 1].fixed = false
+        slots[root - 1].named = true
+    end if
+    if mode <> 1 or not place then
+        slots[root - 1].fielded = false
+    end if
+end motion_pin
+
+motion_facts: (b: motion_body) -> none ! invalid_rewrite =
+    cells: []mut motion_slot = b.work.slots
+    values: []mut motion_value = b.work.values
+    mut i: usize = 0
+    while i < b.r.slots do
+        s: lowering.slot = b.t.slots[b.r.slot_base + i]
+        fail invalid_rewrite when not lowering.origin_view(b.w, b.t, b.r, s.inlined)
+        mut cell: motion_slot = zeroed
+        cell.fixed = true
+        cell.reads_only = true
+        cell.fielded = s.address == 0 and s.vector == 0
+        cell.copyable = not shaped(s) and s.vector == 0
+        cell.eligible = not shaped(s) and s.address == 0 and s.signature == 0 and motion_plain(b.w, s.shape)
+        cells[i] = cell
+        inc i
+    end while
+    i = 1
+    while i <= b.r.parameters do
+        cells[lowering.parameter(b.t, b.r, i) - 1].parameter = true
+        inc i
+    end while
+    i = 0
+    while i < b.r.values do
+        v: lowering.instruction = motion_code(b, i + 1)
+        fail invalid_rewrite when not lowering.origin_view(b.w, b.t, b.r, motion_part(b, v.inside).inlined)
+        mut info: motion_value = zeroed
+        info.plain = v.op <> 2 and v.op <> 60 and v.op <> 63 and motion_plain(b.w, v.shape)
+        values[i] = info
+        if v.op == 5 or v.op == 6 or (v.op >= 22 and v.op <= 29) then
+            motion_pin(b, v.mode, v.root, v.op == 6)
+            motion_pin(b, v.from_mode, v.from_root, false)
+        end if
+        slot: usize = local_target(v)
+        if slot <> 0 then
+            mut cell: motion_slot = cells[slot - 1]
+            if v.op <> 3 and v.op <> 4 then
+                cell.eligible = false
+                cell.fixed = false
+                if v.op <> 18 and v.op <> 19 then
+                    cell.fielded = false
+                end if
+                if v.op <> 14 and v.op <> 15 then
+                    cell.copyable = false
+                end if
+                if v.op <> 14 then
+                    cell.reads_only = false
+                end if
+            end if
+            if v.op == 3 then
+                cell.total = cell.total + 1
+                s: lowering.slot = copy_slot(b.t, b.r, slot)
+                values[i].plain = values[i].plain and s.signature == 0 and motion_plain(b.w, s.shape)
+            end if
+            if v.op == 4 then
+                cell.stores = cell.stores + 1
+                cell.filled = i + 1
+            else
+                cell.named = true
+            end if
+            cells[slot - 1] = cell
+        end if
+        mut k: usize = 0
+        while k < v.count do
+            at: usize = b.t.operands[v.start + k] - 1
+            values[at].users = values[at].users + 1
+            if v.op == 4 and k == 0 and motion_code(b, at + 1).op == 6 and values[at].stored_to == 0 then
+                values[at].stored_to = slot
+            elsif v.op <> 14 or k <> 0 then
+                values[at].escapes = true
+            end if
+            if v.op == 4 and values[at].carrier == 0 and copy_slot(b.t, b.r, slot).address <> 0 then
+                values[at].carrier = slot
+            end if
+            inc k
+        end while
+        k = 0
+        while k < v.assembly_count do
+            motion_pin(b, 1, b.t.assembly_parts[v.extra + k].output, false)
+            inc k
+        end while
+        inc i
+    end while
+    lowering.inst_end(b.w, b.t)
+    i = 0
+    while i < b.r.values do
+        v: lowering.instruction = motion_code(b, i + 1)
+        if v.op == 3 and values[i].escapes then
+            cells[usize(v.payload) - 1].reads_only = false
+        end if
+        inc i
+    end while
+    --  A single spill whose readers only dereference it leaves the
+    --  original record eligible for invariant field reads.
+    i = 0
+    while i < b.r.values do
+        v: lowering.instruction = motion_code(b, i + 1)
+        if v.op == 6 and v.mode == 1 then
+            to: usize = values[i].stored_to
+            if values[i].escapes or to == 0 or not cells[to - 1].reads_only then
+                cells[v.root - 1].fielded = false
+            end if
+        end if
+        inc i
+    end while
+end motion_facts
+
+--  Explicit postorder stack for remaking an operand DAG. Several
+--  roots in a preheader can share the same remade instruction.
+motion_remake: (b: motion_body, d: builder, entry: usize, root: usize) -> (made: usize) ! syntax.no_room =
+    values: []mut motion_value = b.work.values
+    mut depth: usize = 1
+    values[0].stack = root
+    while depth <> 0 do
+        id: usize = values[depth - 1].stack
+        mut v: lowering.instruction = motion_code(b, id)
+        next: usize = values[id - 1].next_arg
+        if values[id - 1].made_in == entry then
+            dec depth
+        elsif next < v.count then
+            values[id - 1].next_arg = next + 1
+            values[depth].stack = b.t.operands[v.start + next]
+            inc depth
+        else
+            v.inside = entry
+            start: usize = d.dest.used[4]
+            mut i: usize = 0
+            while i < v.count do
+                try push_arg(d.dest, values[b.t.operands[v.start + i] - 1].made)
+                inc i
+            end while
+            values[id - 1].made = try append_code(d, v, start)
+            values[id - 1].made_in = entry
+            values[id - 1].next_arg = 0
+            dec depth
+        end if
+    end while
+    made = values[root - 1].made
+end motion_remake
+
+motion_save: (d: builder, v: lowering.instruction, slot: usize, arg: usize) -> none ! syntax.no_room =
+    mut store: lowering.instruction = fresh_code(v, 4, 1)
+    store.payload = u128(slot)
+    _ = try slot_emit(d, store, arg, 0)
+end motion_save
+
+motion_fill: (b: motion_body, d: builder, entry: usize, existing: bool) -> none ! syntax.no_room =
+    mut i: usize = b.work.blocks[entry - 1].first_move
+    return when i == 0
+    while i <= b.counters[move_count] do
+        move: motion_move = b.work.moves[i - 1]
+        break when move.preheader <> entry
+        if move.existing == existing then
+            mut v: lowering.instruction = motion_code(b, move.value)
+            v.inside = entry
+            mut arg: usize = 0
+            if move.address then
+                mut addr_code: lowering.instruction = fresh_code(v, 5, 16)
+                addr_code.mode = v.mode
+                addr_code.root = v.root
+                arg = try slot_emit(d, addr_code, 0, 0)
+            else
+                arg = try motion_remake(b, d, entry, move.value)
+            end if
+            try motion_save(d, v, move.slot, arg)
+        end if
+        inc i
+    end while
+end motion_fill
+
+motion_emit: (b: motion_body, d: builder, id: usize) -> none ! syntax.no_room | invalid_rewrite =
+    mut v: lowering.instruction = motion_code(b, id)
+    if v.op == lowering.jump then
+        try motion_fill(b, d, v.inside, true)
+        try motion_fill(b, d, v.inside, false)
+    end if
+    info: motion_value = b.work.values[id - 1]
+    d.ids[id - 1] = 0
+    return when info.drop
+    if info.root <> 0 then
+        mut load: lowering.instruction = fresh_code(v, 3, v.kind)
+        load.payload = u128(b.work.moves[info.root - 1].slot)
+        d.ids[id - 1] = try slot_emit(d, load, 0, 0)
+        return
+    end if
+    if v.mode == 2 and b.work.slots[v.root - 1].alias <> 0 then
+        v.root = b.work.slots[v.root - 1].alias
+    end if
+    if v.from_mode == 2 and b.work.slots[v.from_root - 1].alias <> 0 then
+        v.from_root = b.work.slots[v.from_root - 1].alias
+    end if
+    if info.reach <> 0 then
+        v.mode = 2
+        v.root = b.work.moves[info.reach - 1].slot
+    end if
+    d.ids[id - 1] = try slot_copy(d, v)
+    if info.carry <> 0 then
+        try motion_save(d, v, b.work.moves[info.carry - 1].slot, d.ids[id - 1])
+    end if
+end motion_emit
+
+motion_item: (b: motion_body, d: builder) -> none ! syntax.no_room | invalid_rewrite =
+    r: lowering.item = b.r
+    t: lowering.table = d.dest
+    fail syntax.no_room when r.values > lenof d.ids
+    t.items[d.index] = r
+    t.items[d.index].slot_base = t.used[1]
+    t.items[d.index].block_base = t.used[2]
+    t.items[d.index].value_base = t.used[3]
+    t.items[d.index].values = 0
+    mut i: usize = 0
+    while i < r.slots do
+        _ = try new_slot(d, b.t.slots[r.slot_base + i])
+        inc i
+    end while
+    i = 0
+    while i < r.blocks do
+        _ = try slot_block(d, b.t.blocks[r.block_base + i])
+        inc i
+    end while
+    if r.datum == 0 and r.foreign == 0 and r.blocks > 2 then
+        fail syntax.no_room when r.slots > lenof b.work.slots or r.values > lenof b.work.values or r.blocks > lenof b.work.blocks
+        blank: motion_block = zeroed
+        i = 0
+        while i < r.blocks do
+            b.work.blocks[i] = blank
+            inc i
+        end while
+        try motion_facts(b)
+        try motion_loops(b, d)
+        try motion_reuse(b, d)
+    end if
+    i = 0
+    while i < r.values do
+        if b.counters[move_count] == 0 then
+            d.ids[i] = try slot_copy(d, motion_code(b, i + 1))
+        else
+            try motion_emit(b, d, i + 1)
+        end if
+        inc i
+    end while
+end motion_item
+
+--  As for scalar replacement, share unchanged pools. On success
+--  changed tells the caller which of the two tables holds the result.
+public hoist: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, work: motion_work, seen: []mut usize, queue: []mut usize) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
+    changed = false
+    return when objective <> 2 or w.target.hosted == 0
+    arch: []u8 = scanning.spelling(w.names, w.target.arch) else []
+    x86: bool = modules.among(arch, "x86_64")
+    arm: bool = modules.among(arch, "arm64")
+    rv: bool = modules.among(arch, "rv64")
+    mut integers: usize = 0
+    mut floats: usize = 0
+    if x86 then
+        integers = 4
+        floats = 13
+    elsif arm then
+        integers = 12
+        floats = 16
+    elsif rv then
+        integers = 10
+        floats = 16
+    end if
+    try begin_slots(t, dest)
+    mut i: usize = 0
+    while i < t.used[0] do
+        mut counters: [5]usize = zeroed
+        b: motion_body = (w: w, t: t, r: t.items[i], work: work, integers: integers, floats: floats, x86: x86, arm: arm, rv: rv, counters: counters[0..<5])
+        d: builder = (old: t, dest: dest, index: i, ids: work.ids, homes: [])
+        try motion_item(b, d)
+        changed = changed or counters[move_count] <> 0
+        inc i
+    end while
+    if changed then
+        sound: bool = try verifier.check(w, dest, seen, queue)
+        fail invalid_rewrite when not sound
+    end if
+end hoist

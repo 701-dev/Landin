@@ -1,0 +1,632 @@
+--  D338. Plan against the original control-flow graph, then rebuild and
+--  compact the destination. Discard both buffers on failure.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+selection_arm_limit: usize = 6
+selection_choice_limit: usize = 4
+selection_thread_limit: usize = 8
+selection_choose: usize = 75
+
+public selection_value: type = struct
+    uses: usize
+    fresh: bool
+    update: usize
+    kept: usize
+    visited: usize
+    moved: usize
+    zero: usize
+end selection_value
+
+public selection_slot: type = struct
+    private_slot: bool
+    head: usize
+    sides: usize
+    updated: bool
+    store: usize
+    yes: usize
+    no: usize
+end selection_slot
+
+public selection_work: type = struct
+    nodes: []mut node
+    ids: []mut usize
+    keep: []mut usize
+    values: []mut selection_value
+    slots: []mut selection_slot
+end selection_work
+
+selection_body: type = struct
+    w: checking.table
+    t: lowering.table
+    r: lowering.item
+    work: selection_work
+end selection_body
+
+selection_plan: type = struct
+    yes: usize
+    no: usize
+    join: usize
+    before: usize
+end selection_plan
+
+selection_code: (s: selection_body, id: usize) -> (v: lowering.instruction) =
+    v = s.t.values[s.r.value_base + id - 1]
+end selection_code
+
+selection_block: (s: selection_body, id: usize) -> (b: lowering.block) =
+    b = s.t.blocks[s.r.block_base + id - 1]
+end selection_block
+
+selection_end: (s: selection_body, id: usize) -> (last: lowering.instruction) =
+    b: lowering.block = selection_block(s, id)
+    last = selection_code(s, b.start + b.count - 1)
+end selection_end
+
+selection_scalar: (kind: usize) -> (yes: bool) =
+    yes = local_integer(kind) or kind == 18 or kind == 19 or kind == 20
+end selection_scalar
+
+selection_private: (s: selection_body, cell: lowering.slot) -> (yes: bool) =
+    yes = false
+    return when cell.address <> 0 or cell.signature <> 0 or cell.vector <> 0 or not selection_scalar(cell.kind)
+    yes = cell.shape == 0 or selection_scalar(s.w.rows[cell.shape].kind)
+end selection_private
+
+selection_prepare: (s: selection_body) -> none ! syntax.no_room =
+    work: selection_work = s.work
+    r: lowering.item = s.r
+    fail syntax.no_room when r.values > lenof work.values or r.values > lenof work.ids or r.slots > lenof work.slots
+    try traverse(s.t, r, work.nodes, false)
+    blank_value: selection_value = zeroed
+    blank_slot: selection_slot = zeroed
+    mut i: usize = 0
+    while i < r.values do
+        work.values[i] = blank_value
+        inc i
+    end while
+    i = 0
+    while i < r.slots do
+        work.slots[i] = blank_slot
+        work.slots[i].private_slot = selection_private(s, s.t.slots[r.slot_base + i])
+        inc i
+    end while
+    i = 0
+    while i < r.values do
+        v: lowering.instruction = selection_code(s, i + 1)
+        if (v.op == 5 or v.op == 6 or (v.op >= 18 and v.op <= 29)) and v.mode <> 0 and v.root <> 0 then
+            work.slots[v.root - 1].private_slot = false
+        end if
+        if (v.op == 22 or v.op == 23) and v.from_mode <> 0 and v.from_root <> 0 then
+            work.slots[v.from_root - 1].private_slot = false
+        end if
+        if (v.op == lowering.call or v.op == 67) and v.extra <> 0 then
+            work.slots[v.extra - 1].private_slot = false
+        elsif (v.op == 14 or v.op == 15) and v.payload <> 0 then
+            work.slots[usize(v.payload) - 1].private_slot = false
+        end if
+        mut j: usize = 0
+        while v.op == 68 and j < v.assembly_count do
+            output: usize = s.t.assembly_parts[v.extra + j].output
+            if output <> 0 then
+                work.slots[output - 1].private_slot = false
+            end if
+            inc j
+        end while
+        j = 0
+        while j < v.count do
+            arg: usize = s.t.operands[v.start + j]
+            work.values[arg - 1].uses = work.values[arg - 1].uses + 1
+            inc j
+        end while
+        inc i
+    end while
+end selection_prepare
+
+selection_only_from: (nodes: []node, block: usize, head: usize) -> (yes: bool) =
+    yes = false
+    return when block == 1
+    edge: usize = nodes[block - 1].incoming
+    yes = edge <> 0 and source(edge) == head and previous(nodes, edge) == 0
+end selection_only_from
+
+selection_arm: (s: selection_body, side: usize, head: usize) -> (arm: usize) =
+    arm = 0
+    return when side == head or not selection_only_from(s.work.nodes, side, head)
+    mut at: usize = side
+    mut step: usize = 0
+    while step < selection_thread_limit do
+        v: lowering.instruction = selection_end(s, at)
+        break when v.op <> lowering.jump or selection_block(s, at).count <> 1
+        next: usize = usize(v.payload)
+        break when next == head or next == at or not selection_only_from(s.work.nodes, next, at)
+        at = next
+        inc step
+    end while
+    if selection_end(s, at).op == lowering.jump then
+        arm = at
+    end if
+end selection_arm
+
+selection_meets: (s: selection_body, side: usize, arm: usize) -> (join: usize) =
+    join = side
+    if arm <> 0 then
+        join = usize(selection_end(s, arm).payload)
+    end if
+    mut step: usize = 0
+    while step < selection_thread_limit do
+        v: lowering.instruction = selection_end(s, join)
+        break when v.op <> lowering.jump or selection_block(s, join).count <> 1 or v.payload == u128(join)
+        join = usize(v.payload)
+        inc step
+    end while
+end selection_meets
+
+selection_total: (input: usize, result: usize, bits: usize) -> (yes: bool) =
+    yes = false
+    if input == 20 then
+        yes = result <> 20 and selection_scalar(result)
+    elsif local_integer(input) and local_integer(result) then
+        a: usize = local_width(input, bits)
+        b: usize = local_width(result, bits)
+        yes = (fold_signed(input) == fold_signed(result) and a <= b) or (not fold_signed(input) and a < b)
+    elsif local_integer(input) then
+        yes = result == 18 or result == 19
+    else
+        yes = input == 18 and result == 19
+    end if
+end selection_total
+
+selection_speculates: (s: selection_body, v: lowering.instruction) -> (yes: bool) =
+    yes = false
+    --  Atoms and code identities carry descriptors outside plain values.
+    return when v.op == 2 or v.op == 60 or v.op == 61
+    --  Empty slice bases and measurements describe the type they
+    --  refer to, with a plain usize result.
+    if v.op <> 8 and (v.op < 30 or v.op > 32) then
+        return when v.shape <> 0 and not selection_scalar(s.w.rows[v.shape].kind)
+    end if
+    float: bool = v.kind == 18 or v.kind == 19
+    if v.op == lowering.load then
+        yes = s.work.slots[usize(v.payload) - 1].private_slot
+    elsif v.op == 33 or v.op == 38 or v.op == 42 or v.op == 43 then
+        yes = float or v.loose <> 0
+    elsif v.op == 39 then
+        yes = float
+    elsif v.op == 9 then
+        input: usize = selection_code(s, s.t.operands[v.start]).kind
+        yes = selection_total(input, v.kind, s.w.target.bits) or (v.loose <> 0 and local_integer(input) and local_integer(v.kind))
+    else
+        yes = effects(v.op) == 0
+    end if
+end selection_speculates
+
+selection_loaded: (s: selection_body, arg: usize) -> (slot: usize) =
+    slot = 0
+    v: lowering.instruction = selection_code(s, arg)
+    if v.op == lowering.load and s.work.values[arg - 1].fresh then
+        slot = usize(v.payload)
+    end if
+end selection_loaded
+
+--  The only conditional trap admitted is an integer update of a
+--  freshly loaded slot, with exactly one use in the following store.
+selection_update: (s: selection_body, v: lowering.instruction, id: usize, last: usize, head: usize, side: usize) -> (slot: usize) =
+    slot = 0
+    return when not local_integer(v.kind) or s.work.values[id - 1].uses <> 1 or id + 1 >= last
+    next: lowering.instruction = selection_code(s, id + 1)
+    return when next.op <> lowering.store or s.t.operands[next.start] <> id
+    slot = selection_loaded(s, s.t.operands[v.start])
+    if slot == 0 and (v.op == 42 or v.op == 44) then
+        slot = selection_loaded(s, s.t.operands[v.start + 1])
+    end if
+    if slot <> 0 and next.payload == u128(slot) then
+        state: selection_slot = s.work.slots[slot - 1]
+        return when state.head <> head or (state.sides & side) == 0
+    end if
+    slot = 0
+end selection_update
+
+--  touched[0] counts the following slot ids, in first-store order.
+selection_qualifies: (s: selection_body, arm: usize, head: usize, side: usize, touched: []mut usize) -> (fits: bool) =
+    fits = true
+    return when arm == 0
+    fits = false
+    part: lowering.block = selection_block(s, arm)
+    last: usize = part.start + part.count - 1
+    work: selection_work = s.work
+    mut cost: usize = 0
+    mut id: usize = part.start
+    while id < last do
+        v: lowering.instruction = selection_code(s, id)
+        work.values[id - 1].fresh = false
+        work.values[id - 1].update = 0
+        if v.op == lowering.store then
+            at: usize = usize(v.payload) - 1
+            state: selection_slot = work.slots[at]
+            return when not state.private_slot or (state.head == head and state.updated)
+            if state.head <> head then
+                n: usize = touched[0]
+                return when n == selection_choice_limit
+                touched[n + 1] = at + 1
+                touched[0] = n + 1
+                work.slots[at].head = head
+                work.slots[at].sides = 0
+                work.slots[at].updated = false
+                work.slots[at].store = id
+                work.slots[at].yes = 0
+                work.slots[at].no = 0
+            end if
+            work.slots[at].sides = work.slots[at].sides | side
+            arg: usize = s.t.operands[v.start]
+            work.slots[at].updated = work.values[arg - 1].update == at + 1
+        elsif v.op == lowering.load then
+            state: selection_slot = work.slots[usize(v.payload) - 1]
+            stored: bool = state.head == head and (state.sides & side) <> 0
+            return when not selection_speculates(s, v) or (stored and state.updated)
+            work.values[id - 1].fresh = not stored
+        else
+            mut update: usize = 0
+            if v.op >= 42 and v.op <= 45 then
+                update = selection_update(s, v, id, last, head, side)
+                work.values[id - 1].update = update
+            end if
+            return when update == 0 and not selection_speculates(s, v)
+            if v.op <> lowering.number and v.op <> lowering.truth then
+                inc cost
+                return when cost > selection_arm_limit
+            end if
+        end if
+        inc id
+    end while
+    fits = true
+end selection_qualifies
+
+selection_writes: (s: selection_body, head: usize, slot: usize) -> (yes: bool) =
+    yes = s.work.slots[slot - 1].head == head
+end selection_writes
+
+--  Reject conditions that depend on the very slot being selected,
+--  including a value the head stored without loading it again.
+selection_recurs: (s: selection_body, head: usize, condition: usize) -> (yes: bool) =
+    work: selection_work = s.work
+    part: lowering.block = selection_block(s, head)
+    mut i: usize = part.start
+    while i < part.start + part.count - 1 do
+        v: lowering.instruction = selection_code(s, i)
+        if v.op == lowering.store and selection_writes(s, head, usize(v.payload)) then
+            work.values[s.t.operands[v.start] - 1].kept = head
+        end if
+        inc i
+    end while
+    work.ids[0] = condition
+    work.values[condition - 1].visited = head
+    mut past: usize = 1
+    i = 0
+    while i < past do
+        id: usize = work.ids[i]
+        v: lowering.instruction = selection_code(s, id)
+        yes = work.values[id - 1].kept == head or (v.op == lowering.load and selection_writes(s, head, usize(v.payload)))
+        return when yes
+        mut j: usize = 0
+        while j < v.count do
+            arg: usize = s.t.operands[v.start + j]
+            if work.values[arg - 1].visited <> head then
+                work.values[arg - 1].visited = head
+                work.ids[past] = arg
+                inc past
+            end if
+            inc j
+        end while
+        inc i
+    end while
+    yes = false
+end selection_recurs
+
+selection_consider: (s: selection_body, head: usize, touched: []mut usize) -> (plan: selection_plan) =
+    plan = zeroed
+    last: lowering.instruction = selection_end(s, head)
+    return when last.op <> lowering.branch or s.work.nodes[head - 1].order == 0
+    taken: usize = usize(last.payload)
+    return when taken == last.extra
+    yes: usize = selection_arm(s, taken, head)
+    no: usize = selection_arm(s, last.extra, head)
+    join: usize = selection_meets(s, taken, yes)
+    return when join == head or join == yes or join == no or join <> selection_meets(s, last.extra, no)
+    part: lowering.block = selection_block(s, head)
+    touched[0] = 0
+    return when not selection_qualifies(s, yes, head, 1, touched) or not selection_qualifies(s, no, head, 2, touched)
+    mut i: usize = 1
+    while i <= touched[0] do
+        state: selection_slot = s.work.slots[touched[i] - 1]
+        return when state.updated and state.sides == 3
+        inc i
+    end while
+    condition: usize = s.t.operands[last.start]
+    return when selection_recurs(s, head, condition)
+    tail: usize = part.start + part.count - 1
+    plan.yes = yes
+    plan.no = no
+    plan.join = join
+    plan.before = tail
+    if condition == tail - 1 then
+        plan.before = condition
+    end if
+end selection_consider
+
+selection_emit: (b: builder, v: lowering.instruction, args: []usize) -> (id: usize) ! syntax.no_room =
+    first: usize = b.dest.used[4]
+    mut i: usize = 0
+    while i < lenof args do
+        try push_arg(b.dest, args[i])
+        inc i
+    end while
+    id = try append_code(b, v, first)
+end selection_emit
+
+selection_copy: (b: builder, old: lowering.instruction, id: usize) -> none ! syntax.no_room | invalid_rewrite =
+    b.ids[id - 1] = try slot_copy(b, old)
+end selection_copy
+
+selection_mapped_arm: (values: []selection_value, arg: usize) -> (id: usize) ! invalid_rewrite =
+    id = values[arg - 1].moved
+    fail invalid_rewrite when id == 0
+end selection_mapped_arm
+
+--  Copy the instructions that may run speculatively, replacing a read
+--  after a store with the arm's last value for that slot.
+selection_early: (s: selection_body, b: builder, arm: usize, head: usize, yes: bool) -> none ! syntax.no_room | invalid_rewrite =
+    return when arm == 0
+    part: lowering.block = selection_block(s, arm)
+    work: selection_work = s.work
+    mut id: usize = part.start
+    while id < part.start + part.count - 1 do
+        mut v: lowering.instruction = selection_code(s, id)
+        v.inside = head
+        if v.op == lowering.store then
+            arg: usize = s.t.operands[v.start]
+            if work.values[arg - 1].update == 0 then
+                value: usize = try selection_mapped_arm(work.values, arg)
+                at: usize = usize(v.payload) - 1
+                if yes then
+                    work.slots[at].yes = value
+                else
+                    work.slots[at].no = value
+                end if
+            end if
+        elsif v.op == lowering.load and not work.values[id - 1].fresh then
+            state: selection_slot = work.slots[usize(v.payload) - 1]
+            work.values[id - 1].moved = state.no
+            if yes then
+                work.values[id - 1].moved = state.yes
+            end if
+        elsif work.values[id - 1].update <> 0 then
+            zero: lowering.instruction = fresh_code(v, lowering.number, v.kind)
+            work.values[id - 1].zero = try selection_emit(b, zero, [])
+        else
+            first: usize = b.dest.used[4]
+            mut i: usize = 0
+            while i < v.count do
+                try push_arg(b.dest, try selection_mapped_arm(work.values, s.t.operands[v.start + i]))
+                inc i
+            end while
+            work.values[id - 1].moved = try append_code(b, v, first)
+        end if
+        inc id
+    end while
+end selection_early
+
+selection_choice: (b: builder, v: lowering.instruction, kind: usize, condition: usize, yes: usize, no: usize) -> (id: usize) ! syntax.no_room =
+    code: lowering.instruction = fresh_code(v, selection_choose, kind)
+    id = try selection_emit(b, code, [condition, yes, no])
+end selection_choice
+
+--  Preserve the order of the admitted arithmetic. In the untaken
+--  arm the chosen addend or subtrahend is zero.
+selection_late: (s: selection_body, b: builder, arm: usize, head: usize, yes: bool, condition: usize) -> none ! syntax.no_room | invalid_rewrite =
+    return when arm == 0
+    part: lowering.block = selection_block(s, arm)
+    work: selection_work = s.work
+    mut id: usize = part.start
+    while id < part.start + part.count - 1 do
+        state: selection_value = work.values[id - 1]
+        if state.update <> 0 then
+            mut v: lowering.instruction = selection_code(s, id)
+            v.inside = head
+            left: usize = s.t.operands[v.start]
+            right: usize = s.t.operands[v.start + 1]
+            loaded_left: bool = selection_loaded(s, left) == state.update
+            mut x: usize = try selection_mapped_arm(work.values, left)
+            mut y: usize = try selection_mapped_arm(work.values, right)
+            mut addend: usize = x
+            if loaded_left then
+                addend = y
+            end if
+            mut when_yes: usize = state.zero
+            mut when_no: usize = addend
+            if yes then
+                when_yes = addend
+                when_no = state.zero
+            end if
+            chosen: usize = try selection_choice(b, v, v.kind, condition, when_yes, when_no)
+            if loaded_left then
+                y = chosen
+            else
+                x = chosen
+            end if
+            result: usize = try selection_emit(b, v, [x, y])
+            if yes then
+                work.slots[state.update - 1].yes = result
+            else
+                work.slots[state.update - 1].no = result
+            end if
+        end if
+        inc id
+    end while
+end selection_late
+
+selection_head: (s: selection_body, b: builder, head: usize, plan: selection_plan, touched: []usize) -> none ! syntax.no_room | invalid_rewrite =
+    part: lowering.block = selection_block(s, head)
+    tail: usize = part.start + part.count - 1
+    mut id: usize = part.start
+    while id < plan.before do
+        try selection_copy(b, selection_code(s, id), id)
+        inc id
+    end while
+    try selection_early(s, b, plan.yes, head, true)
+    try selection_early(s, b, plan.no, head, false)
+    mut i: usize = 1
+    while i <= touched[0] do
+        slot: usize = touched[i]
+        state: selection_slot = s.work.slots[slot - 1]
+        if not state.updated and state.sides <> 3 then
+            store: lowering.instruction = selection_code(s, state.store)
+            kind: usize = s.t.slots[s.r.slot_base + slot - 1].kind
+            mut load: lowering.instruction = fresh_code(store, lowering.load, kind)
+            load.inside = head
+            load.payload = u128(slot)
+            value: usize = try selection_emit(b, load, [])
+            if state.sides == 1 then
+                s.work.slots[slot - 1].no = value
+            else
+                s.work.slots[slot - 1].yes = value
+            end if
+        end if
+        inc i
+    end while
+    while id < tail do
+        try selection_copy(b, selection_code(s, id), id)
+        inc id
+    end while
+    mut branch: lowering.instruction = selection_code(s, tail)
+    condition: usize = try mapped(b.ids, s.t.operands[branch.start])
+    try selection_late(s, b, plan.yes, head, true, condition)
+    try selection_late(s, b, plan.no, head, false, condition)
+    i = 1
+    while i <= touched[0] do
+        slot: usize = touched[i]
+        state: selection_slot = s.work.slots[slot - 1]
+        mut store: lowering.instruction = selection_code(s, state.store)
+        store.inside = head
+        mut value: usize = state.yes
+        if state.updated then
+            if state.sides == 2 then
+                value = state.no
+            end if
+        elsif state.yes <> state.no then
+            kind: usize = s.t.slots[s.r.slot_base + slot - 1].kind
+            value = try selection_choice(b, store, kind, condition, state.yes, state.no)
+        end if
+        fail invalid_rewrite when value == 0
+        _ = try selection_emit(b, store, [value])
+        inc i
+    end while
+    branch.op = lowering.jump
+    branch.payload = u128(plan.join)
+    branch.extra = 0
+    _ = try selection_emit(b, branch, [])
+end selection_head
+
+selection_candidate: (r: lowering.item) -> (yes: bool) =
+    yes = r.datum == 0 and r.foreign == 0 and r.blocks <> 0
+end selection_candidate
+
+selection_needed: (w: checking.table, t: lowering.table, work: selection_work) -> (yes: bool) ! syntax.no_room =
+    yes = false
+    mut touched: [5]usize = zeroed
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        if selection_candidate(r) then
+            s: selection_body = (w: w, t: t, r: r, work: work)
+            try selection_prepare(s)
+            mut head: usize = 1
+            while head <= r.blocks do
+                plan: selection_plan = selection_consider(s, head, touched[0..<5])
+                if plan.join <> 0 then
+                    yes = true
+                    return
+                end if
+                inc head
+            end while
+        end if
+        inc i
+    end while
+end selection_needed
+
+selection_rebuild: (s: selection_body, d: lowering.table, index: usize) -> none ! syntax.no_room | invalid_rewrite =
+    r: lowering.item = s.r
+    work: selection_work = s.work
+    consider: bool = selection_candidate(r)
+    fail syntax.no_room when r.values > lenof work.ids
+    if consider then
+        try selection_prepare(s)
+    end if
+    b: builder = (old: s.t, dest: d, index: index, homes: [], ids: work.ids)
+    d.items[index] = r
+    d.items[index].slot_base = d.used[1]
+    d.items[index].slots = 0
+    d.items[index].block_base = d.used[2]
+    d.items[index].blocks = 0
+    d.items[index].value_base = d.used[3]
+    d.items[index].values = 0
+    mut i: usize = 0
+    while i < r.slots do
+        _ = try new_slot(b, s.t.slots[r.slot_base + i])
+        inc i
+    end while
+    i = 0
+    while i < r.blocks do
+        _ = try slot_block(b, s.t.blocks[r.block_base + i])
+        inc i
+    end while
+    mut touched: [5]usize = zeroed
+    mut id: usize = 1
+    while id <= r.values do
+        v: lowering.instruction = selection_code(s, id)
+        mut plan: selection_plan = zeroed
+        if consider then
+            plan = selection_consider(s, v.inside, touched[0..<5])
+        end if
+        part: lowering.block = selection_block(s, v.inside)
+        past: usize = part.start + part.count
+        if plan.join <> 0 then
+            try selection_head(s, b, v.inside, plan, touched[0..<5])
+            id = past
+        else
+            while id < past do
+                try selection_copy(b, selection_code(s, id), id)
+                inc id
+            end while
+        end if
+    end while
+end selection_rebuild
+
+--  The rebuilt runs, including cursors, need
+--  disjoint backing. Paths, origins and assembly operands are shared with t.
+public if_conversion: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, work: selection_work, seen: []mut usize, queue: []mut usize) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
+    changed = false
+    return when objective == 0
+    needed: bool = try selection_needed(w, t, work)
+    return when not needed
+    try begin_slots(t, dest)
+    mut i: usize = 0
+    while i < t.used[0] do
+        s: selection_body = (w: w, t: t, r: t.items[i], work: work)
+        try selection_rebuild(s, dest, i)
+        inc i
+    end while
+    count: usize = dest.used[3]
+    fail syntax.no_room when count > lenof work.keep
+    i = 0
+    while i < count do
+        work.keep[i] = 1
+        inc i
+    end while
+    try rewrite(dest, work.keep[0..<count], [], work.nodes, work.ids)
+    sound: bool = try verifier.check(w, dest, seen, queue)
+    fail invalid_rewrite when not sound
+    changed = true
+end if_conversion

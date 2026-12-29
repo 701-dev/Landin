@@ -302,7 +302,7 @@ code_in: (w: checking.table, data: resolution.table, header: usize, units: []mod
     fail bad_input when not sound
     if header <= 65456 then
         profile: usize = (65456 - header) / 2
-        if profile == 4 or profile == 9 then
+        if profile == 4 or profile == 9 or profile == 14 then
             try run_inlining(w, t, seen, queue, 2, header % 2 == 1)
         end if
         try show_homes(w, t, seen, queue, profile + 6)

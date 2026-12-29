@@ -1,0 +1,281 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+motion_same_address: (b: motion_body, x: usize, y: usize) -> (yes: bool) =
+    yes = false
+    return when not motion_element(b, x) or not motion_element(b, y)
+    a: lowering.instruction = motion_code(b, x)
+    c: lowering.instruction = motion_code(b, y)
+    return when a.mode <> c.mode or a.root <> c.root or a.base <> c.base or a.kind <> c.kind
+    left: lowering.instruction = motion_code(b, motion_arg(b, a))
+    right: lowering.instruction = motion_code(b, motion_arg(b, c))
+    return when left.op <> right.op or left.kind <> right.kind or left.payload <> right.payload
+    yes = (left.op == 3 and b.work.slots[usize(left.payload) - 1].eligible) or (left.op == 0 and left.extra == right.extra)
+end motion_same_address
+
+motion_path: (t: lowering.table, x: usize, y: usize) -> (same: bool) =
+    same = false
+    mut i: usize = x
+    mut j: usize = y
+    while i <> j do
+        return when i == 0 or j == 0
+        left: lowering.sh_step = t.paths[i - 1]
+        right: lowering.sh_step = t.paths[j - 1]
+        return when left.field <> right.field or left.variant <> right.variant
+        i = left.previous
+        j = right.previous
+    end while
+    same = true
+end motion_path
+
+motion_shared: (b: motion_body, start: usize, id: usize) -> (found: usize) =
+    found = 0
+    v: lowering.instruction = motion_code(b, id)
+    return when v.op <> 0 and v.op <> 5 and v.op <> 18
+    mut i: usize = start
+    while i < b.counters[move_count] do
+        move: motion_move = b.work.moves[i]
+        old: lowering.instruction = motion_code(b, move.value)
+        if old.op == v.op and old.kind == v.kind and not move.existing and not move.address then
+            if (v.op == 0 and v.payload == old.payload and v.extra == old.extra) or (v.op == 5 and motion_same_address(b, id, move.value)) or (v.op == 18 and old.mode == v.mode and old.root == v.root and old.base == v.base and motion_path(b.t, old.path, v.path)) then
+                found = i + 1
+                return
+            end if
+        end if
+        inc i
+    end while
+end motion_shared
+
+--  Allocate in discovery order, including address carriers needed by
+--  straight-line reuse after the loops. Keep the original inline site.
+motion_add: (b: motion_body, d: builder, entry: usize, id: usize, existing: usize, array_shape: usize) -> (index: usize) ! syntax.no_room =
+    index = b.counters[move_count] + 1
+    fail syntax.no_room when index > lenof b.work.moves
+    mut slot: usize = existing
+    if existing == 0 then
+        v: lowering.instruction = motion_code(b, id)
+        mut s: lowering.slot = zeroed
+        if array_shape <> 0 then
+            s.kind = 16
+            s.address = 1
+            s.shape = array_shape
+        elsif v.op == 5 then
+            s = copy_slot(b.t, b.r, b.work.values[id - 1].carrier)
+            s.declaration = 0
+            s.original = 0
+            s.carrier = 0
+            s.piece = 0
+        else
+            s.kind = v.kind
+        end if
+        s.source = v.source
+        s.first = v.first
+        s.limit = v.limit
+        s.inlined = motion_part(b, v.inside).inlined
+        slot = try new_slot(d, s)
+    end if
+    move: motion_move = (preheader: entry, value: id, slot: slot, address: array_shape <> 0, existing: existing <> 0)
+    b.work.moves[index - 1] = move
+    b.counters[move_count] = index
+end motion_add
+
+--  Walk uses before definitions. Remaking a root in the preheader
+--  stops demand here, but any other reader still keeps its operands.
+motion_choose: (b: motion_body, d: builder, h: usize, entry: usize, start: usize, id: usize) -> none ! syntax.no_room =
+    values: []mut motion_value = b.work.values
+    v: lowering.instruction = motion_code(b, id)
+    info: motion_value = values[id - 1]
+    if info.category <> motion_varies and not info.live then
+        values[id - 1].drop = true
+        return
+    elsif v.op == 4 and b.work.slots[usize(v.payload) - 1].moved == h then
+        values[id - 1].drop = true
+        _ = try motion_add(b, d, entry, motion_arg(b, v), usize(v.payload), 0)
+        return
+    elsif motion_number(v.kind) and (info.category == motion_root or info.compared) then
+        shared: usize = motion_shared(b, start, id)
+        if shared <> 0 then
+            values[id - 1].root = shared
+            return
+        elsif motion_claim(b, v.kind) then
+            values[id - 1].root = try motion_add(b, d, entry, id, 0, 0)
+            return
+        end if
+    end if
+    mut i: usize = 0
+    while i < v.count do
+        arg: usize = b.t.operands[v.start + i]
+        values[arg - 1].live = true
+        if b.rv and v.op >= 53 and v.op <= 58 then
+            used: lowering.instruction = motion_code(b, arg)
+            values[arg - 1].compared = used.op == 0 and local_integer(used.kind) and used.payload <> 0
+        end if
+        inc i
+    end while
+end motion_choose
+
+motion_array: (b: motion_body, d: builder, entry: usize, start: usize, id: usize) -> none ! syntax.no_room | invalid_rewrite =
+    v: lowering.instruction = motion_code(b, id)
+    return when (v.op <> 20 and v.op <> 21) or v.base <> 0 or v.path <> 0 or v.below <> 0 or v.payload <> 0
+    mut shape: usize = 0
+    if v.mode == 1 and b.arm and not b.work.slots[v.root - 1].parameter then
+        held: lowering.slot = copy_slot(b.t, b.r, v.root)
+        shape = held.shape
+        fail invalid_rewrite when not lowering.origin_view(b.w, b.t, b.r, held.inlined)
+    elsif v.mode == 0 and (b.x86 or b.arm) then
+        shape = b.t.items[v.root - 1].shape
+    end if
+    mut plain: bool = false
+    if shape <> 0 then
+        row: checking.row = b.w.rows[shape]
+        if row.kind == checking.fixed_array and row.bits == 0 then
+            kind: usize = b.w.rows[row.element].kind
+            plain = motion_number(kind) or kind == 20
+        end if
+    end if
+    lowering.inst_end(b.w, b.t)
+    return when not plain
+    mut i: usize = start
+    while i < b.counters[move_count] do
+        move: motion_move = b.work.moves[i]
+        if move.address then
+            old: lowering.instruction = motion_code(b, move.value)
+            if old.mode == v.mode and old.root == v.root then
+                b.work.values[id - 1].reach = i + 1
+                return
+            end if
+        end if
+        inc i
+    end while
+    if motion_claim(b, 16) then
+        b.work.values[id - 1].reach = try motion_add(b, d, entry, id, 0, shape)
+    end if
+end motion_array
+
+motion_join: (blocks: []mut motion_block, h: usize, member: usize, n: usize) -> (count: usize) =
+    count = n
+    if blocks[member - 1].stamp <> h then
+        blocks[member - 1].stamp = h
+        blocks[n].member = member
+        inc count
+    end if
+end motion_join
+
+motion_loop: (b: motion_body, d: builder, h: usize) -> none ! syntax.no_room | invalid_rewrite =
+    blocks: []mut motion_block = b.work.blocks
+    nodes: []mut node = b.work.nodes
+    mut edge: usize = blocks[h - 1].first_back
+    return when h == 1 or edge == 0
+    mut count: usize = motion_join(blocks, h, h, 0)
+    while edge <> 0 do
+        latch: usize = source(edge)
+        count = motion_join(blocks, h, latch, count)
+        if edge % 2 == 1 then
+            edge = blocks[latch - 1].link_a
+        else
+            edge = blocks[latch - 1].link_b
+        end if
+    end while
+    mut escaped: bool = false
+    mut i: usize = 1
+    while i < count and not escaped do
+        edge = nodes[blocks[i].member - 1].incoming
+        while edge <> 0 do
+            escaped = escaped or source(edge) == 1
+            count = motion_join(blocks, h, source(edge), count)
+            edge = previous(nodes, edge)
+        end while
+        inc i
+    end while
+    i = 0
+    while i < count do
+        at: usize = blocks[i].member - 1
+        if blocks[at].owner == 0 then
+            blocks[at].owner = h
+        end if
+        inc i
+    end while
+    return when escaped
+    mut entry: usize = 0
+    edge = nodes[h - 1].incoming
+    while edge <> 0 do
+        if blocks[source(edge) - 1].stamp <> h then
+            return when entry <> 0
+            entry = source(edge)
+        end if
+        edge = previous(nodes, edge)
+    end while
+    return when entry == 0 or nodes[entry - 1].second <> 0 or blocks[entry - 1].first_move <> 0
+    motion_scan(b, h, count)
+    motion_classify(b, h, count)
+    motion_stores(b, h, count)
+    start: usize = b.counters[move_count]
+    i = 0
+    while i < count do
+        block: usize = blocks[i].member
+        if blocks[block - 1].owner == h then
+            part: lowering.block = motion_part(b, block)
+            mut id: usize = part.start + part.count
+            while id > part.start do
+                dec id
+                try motion_choose(b, d, h, entry, start, id)
+            end while
+        end if
+        inc i
+    end while
+    i = 0
+    while i < count do
+        block: usize = blocks[i].member
+        if blocks[block - 1].owner == h then
+            part: lowering.block = motion_part(b, block)
+            mut id: usize = part.start
+            while id < part.start + part.count do
+                try motion_array(b, d, entry, start, id)
+                inc id
+            end while
+        end if
+        inc i
+    end while
+    if b.counters[move_count] <> start then
+        blocks[entry - 1].first_move = start + 1
+    end if
+end motion_loop
+
+--  The order of back edges matters when several latches compete for
+--  the last register. Link them in reverse DFS discovery order.
+motion_loops: (b: motion_body, d: builder) -> none ! syntax.no_room | invalid_rewrite =
+    blocks: []mut motion_block = b.work.blocks
+    nodes: []mut node = b.work.nodes
+    _ = try dominance(b.t, b.r, nodes, b.work.tree)
+    mut height: usize = 1
+    nodes[0].walk = 1
+    while height <> 0 do
+        at: usize = nodes[height - 1].walk - 1
+        blocks[at].visited = true
+        blocks[at].active = true
+        if blocks[at].tried == 2 then
+            blocks[at].active = false
+            dec height
+            try motion_loop(b, d, at + 1)
+        else
+            mut target: usize = nodes[at].first
+            if blocks[at].tried == 1 then
+                target = nodes[at].second
+            end if
+            blocks[at].tried = blocks[at].tried + 1
+            if target <> 0 and not blocks[target - 1].visited then
+                nodes[height].walk = target
+                inc height
+            elsif target <> 0 and blocks[target - 1].active then
+                link: usize = blocks[target - 1].first_back
+                if blocks[at].tried == 1 then
+                    blocks[at].link_a = link
+                else
+                    blocks[at].link_b = link
+                end if
+                blocks[target - 1].first_back = 2 * at + blocks[at].tried
+            end if
+        end if
+    end while
+end motion_loops

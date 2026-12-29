@@ -1,0 +1,127 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+motion_changes: (v: lowering.instruction, address: lowering.instruction, index_slot: u128) -> (yes: bool) =
+    yes = v.op == 4 and (v.payload == index_slot or (address.mode == 2 and v.payload == u128(address.root)))
+end motion_changes
+
+--  Look through at most eight unique incoming jumps. The earlier
+--  index must still have its loaded value when the address was made.
+motion_earlier: (b: motion_body, id: usize) -> (found: usize) =
+    found = 0
+    values: []mut motion_value = b.work.values
+    nodes: []mut node = b.work.nodes
+    return when values[id - 1].drop or values[id - 1].root <> 0 or not motion_element(b, id)
+    v: lowering.instruction = motion_code(b, id)
+    index: lowering.instruction = motion_code(b, motion_arg(b, v))
+    return when index.op <> 3 or not b.work.slots[usize(index.payload) - 1].eligible
+    mut block: usize = v.inside
+    mut at: usize = id
+    mut steps: usize = 0
+    while steps <= 8 do
+        part: lowering.block = motion_part(b, block)
+        while at > part.start do
+            dec at
+            old: lowering.instruction = motion_code(b, at)
+            return when motion_changes(old, v, index.payload) or (effects(old.op) & 4) <> 0
+            info: motion_value = values[at - 1]
+            if info.root == 0 and not info.drop and info.carrier <> 0 and motion_same_address(b, at, id) then
+                mut k: usize = motion_arg(b, old) + 1
+                while k < at do
+                    return when motion_changes(motion_code(b, k), v, index.payload)
+                    inc k
+                end while
+                found = at
+                return
+            end if
+        end while
+        edge: usize = nodes[block - 1].incoming
+        return when edge == 0 or previous(nodes, edge) <> 0
+        pred: usize = source(edge)
+        return when pred == block or pred == v.inside or nodes[pred - 1].second <> 0
+        block = pred
+        prior: lowering.block = motion_part(b, block)
+        at = prior.start + prior.count
+        inc steps
+    end while
+end motion_earlier
+
+motion_reached: (b: motion_body, mode: usize, root: usize, id: usize) -> none =
+    return when mode <> 2 or root == 0
+    at: usize = b.work.slots[root - 1].filled
+    if at == 0 or at >= id or motion_code(b, at).inside <> motion_code(b, id).inside then
+        b.work.slots[root - 1].named = true
+    end if
+end motion_reached
+
+--  Only the store to an unnamed, single-definition address temporary
+--  can disappear. Every remaining use must name its carrier instead.
+motion_alias: (b: motion_body, d: builder, id: usize) -> none =
+    values: []mut motion_value = b.work.values
+    slots: []mut motion_slot = b.work.slots
+    info: motion_value = values[id - 1]
+    v: lowering.instruction = motion_code(b, id)
+    return when info.drop or v.op <> 5
+    mut moved: usize = info.carry
+    if moved == 0 then
+        moved = info.root
+    end if
+    return when moved == 0
+    carrier: usize = b.work.moves[moved - 1].slot
+    s: lowering.slot = copy_slot(d.dest, d.dest.items[d.index], carrier)
+    part: lowering.block = motion_part(b, v.inside)
+    mut dropped: usize = 0
+    mut k: usize = id + 1
+    while k < part.start + part.count do
+        reader: lowering.instruction = motion_code(b, k)
+        if reader.op == 4 and motion_arg(b, reader) == id then
+            slot: usize = usize(reader.payload)
+            temp: lowering.slot = copy_slot(b.t, b.r, slot)
+            if slots[slot - 1].stores == 1 and not slots[slot - 1].named and temp.declaration == 0 and temp.address <> 0 and temp.shape == s.shape and temp.packed_field == s.packed_field then
+                slots[slot - 1].alias = carrier
+                values[k - 1].drop = true
+                inc dropped
+            end if
+        end if
+        inc k
+    end while
+    if info.users == dropped and info.carry == 0 then
+        values[id - 1].drop = true
+    end if
+end motion_alias
+
+motion_reuse: (b: motion_body, d: builder) -> none ! syntax.no_room =
+    values: []mut motion_value = b.work.values
+    mut block: usize = 1
+    while block <= b.r.blocks do
+        part: lowering.block = motion_part(b, block)
+        mut id: usize = part.start
+        while id < part.start + part.count do
+            v: lowering.instruction = motion_code(b, id)
+            if v.op == 5 or v.op == 6 or (v.op >= 22 and v.op <= 29) then
+                motion_reached(b, v.mode, v.root, id)
+                motion_reached(b, v.from_mode, v.from_root, id)
+            end if
+            if v.op == 5 then
+                found: usize = motion_earlier(b, id)
+                if found <> 0 then
+                    if values[found - 1].carry == 0 then
+                        values[found - 1].carry = try motion_add(b, d, 0, found, 0, 0)
+                    end if
+                    values[id - 1].root = values[found - 1].carry
+                    index: usize = motion_arg(b, v)
+                    if values[index - 1].users == 1 then
+                        values[index - 1].drop = true
+                    end if
+                end if
+            end if
+            inc id
+        end while
+        inc block
+    end while
+    mut id: usize = 1
+    while id <= b.r.values do
+        motion_alias(b, d, id)
+        inc id
+    end while
+end motion_reuse
