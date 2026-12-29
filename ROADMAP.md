@@ -5673,16 +5673,17 @@ Exit evidence: compare retained and inlined calls, reasons, growth
 limits, verified IR, traps and inline origins against Ada across profiles.
 
 Done: The [inlining comparison](roadmap/inputs/backends.md#inlining)
-matched Ada on 841 verified units and 37 refusals. It checks 6,019
-decisions, growth limits, the trapping addition and 5,529 inline sites.
+matched Ada on 877 verified units and 37 refusals. It checks 6,058
+decisions, growth limits, the trapping addition and 5,560 inline sites.
 Anonymous result bundles stay calls. Copies respect `escaping into`.
 The checker tracks when a recovery binding acquires its type, including
 when a generic call delays error propagation. Lowering uses the same
 order to number specializations. The comparison checks which recovery
 supplies a shared instance's atom set and which caller slots it can read.
-Inferred locals follow declaration order. Providers for constraints
-and written `any` bindings precede those for contextual arguments.
-The comparison checks the evidence table numbers when both appear.
+The checker visits inferred locals in declaration order and accounts
+for `any` arguments in their initializers. The comparison checks the
+order of providers and evidence tables with type aliases, competing
+implementations and generic calls with and without atom sets.
 Copied generic slots now use their original instance. Scalar forwarding
 distinguishes sealed failure codes and reloads fresh assembly outputs.
 The comparison reserves space for the expanded cleanup stress case.
