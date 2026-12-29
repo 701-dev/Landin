@@ -25,7 +25,7 @@
 --  seven to repeat with all spellings on a single hash chain.
 --  Tags 65363..65304 select x86 allocation, 65303..65244 add the report.
 --  Tags 65243..65180 select arm64 allocation, 65179..65116 add notes.
---  Subtract 248 from an allocation tag for a two-bucket name index.
+--  Subtract 248 from an allocation tag to use a single hash chain.
 --  Tags 65371 through 65364 compare placement on x86-64 then arm64.
 --  Tag 65410 includes inlining before the parameter rewrite.
 --  Tags 65426 through 65417 run both vector passes after hoisting.
