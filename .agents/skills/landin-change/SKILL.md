@@ -137,7 +137,10 @@ what a successor needs is never only in the conversation.
 8. **Finish**: `item.py finish NAME` for the batch and for each member,
    from anywhere in the clone, refuses until main's gate passed, and while
    the branch holds a commit main does not, then removes the worktree, the local and remote branch, and moves the state
-   to `landin-items/done/`, where it stays. The session's shell is then
+   to `landin-items/done/`, where it stays. It archives agents labelled
+   `landin-item=NAME`, then their workspaces, without force. Check the
+   skips for the caller, running agents and workspaces still in use.
+   The session's shell is then
    in a removed directory; `cd` to the clone's main checkout.
 9. **Report** in [the report form](report.md); `item.py report ITEM`
    drafts it from the state. Finish the text in FILE, replace every TODO,
@@ -177,12 +180,12 @@ own beyond what `item.py` keeps:
 
 - `item.py start ITEM` makes the item's worktree and brief; the brief is
   the agent's whole first message. Create the agent in that worktree, one
-  item each, with the host's own rules for model and account. From inside
-  a Paseo agent, `paseo run --cwd` starts it in the caller's directory
-  unless `PASEO_AGENT_CWD`, `PASEO_WORKSPACE_ID` and `PASEO_AGENT_ID` are
-  unset first, as
-  `item.py start` prints; the checked-in hook names a brief that arrives
-  in the wrong checkout.
+  item each, with the host's own rules for model and account. Use
+  `create_agent` with the worktree's `workspaceId`, `detached: true`,
+  `subscribe: true` and labels `landin-item=ITEM` and `landin-role=coder`.
+  Use the state identity for ITEM, `review` for reviewers and `integrator`
+  for batch agents. For the shell form printed by `start`, follow with
+  `subscribe_agent ID` and check for a result already on disk.
 - `item.py status` lists the running items; `item.py stalled` names any
   that nothing has moved for an hour, with its next step, and exits 1. An
   idle agent is not proof that its runs ended: the state says.
