@@ -138,6 +138,15 @@ show_unit: (w: checking.table, t: lowering.table) -> none ! bad_input =
             number(r.template)
         end if
         location(r.source, r.first, r.limit)
+        if lenof t.carriers <> 0 then
+            number(9)
+            mut pos: usize = 1
+            while pos <= r.parameters do
+                number(lowering.parameter(t, r, pos))
+                inc pos
+            end while
+            _ = putchar(10)
+        end if
         mut j: usize = 0
         if r.image_count <> 0 or r.descriptor_count <> 0 or r.view_present <> 0 or (r.text_target <> 0 and r.kind == checking.fixed_array) then
             number(5)
@@ -178,6 +187,9 @@ show_unit: (w: checking.table, t: lowering.table) -> none ! bad_input =
             end if
             if s.vector <> 0 then
                 number(1)
+            end if
+            if lenof t.carriers <> 0 then
+                number(s.piece)
             end if
             location(s.source, s.first, s.limit)
             inc j
@@ -247,7 +259,7 @@ show_code: (w: checking.table, data: resolution.table, header: usize, units: []m
     mut providers: [4097]usize = zeroed
     mut assembly: [1024]lowering.ops_operand = zeroed
     mut used: [32]usize = zeroed
-    t: lowering.table = (text_work: text_work[0..<65536], images: images[0..<4096], descriptors: descriptors[0..<4096], items: items[0..<512], slots: slots[0..<8192], blocks: blocks[0..<32768], values: values[0..<49152], operands: operands[0..<32768], symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<16384], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
+    t: lowering.table = (carriers: used[0..<0], text_work: text_work[0..<65536], images: images[0..<4096], descriptors: descriptors[0..<4096], items: items[0..<512], slots: slots[0..<8192], blocks: blocks[0..<32768], values: values[0..<49152], operands: operands[0..<32768], symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<16384], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
     mut seen: [32768]usize = zeroed
     mut queue: [32768]usize = zeroed
     ok: usize = try lower_program(w, t)
@@ -264,6 +276,10 @@ show_code: (w: checking.table, data: resolution.table, header: usize, units: []m
     fail bad_input when ok == 0 or used[3] == 0
     sound: bool = try verifier.check(w, t, seen, queue)
     fail bad_input when not sound
+    if header <= 65512 then
+        try show_transport(w, t, seen, queue)
+        return
+    end if
     if header <= 65516 then
         try show_block_layout(w, t, units, header == 65516, seen, queue)
         return
@@ -284,7 +300,7 @@ show_code: (w: checking.table, data: resolution.table, header: usize, units: []m
     fields: usize = used[25]
     mut stop: usize = v - 1
     while stop <= v do
-        exact: lowering.table = (text_work: text_work[0..<65536], images: images[0..<folds], descriptors: descriptors[0..<parts], items: items[0..<a], slots: slots[0..<s], blocks: blocks[0..<p], values: values[0..<stop], operands: operands[0..<o], symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<paths_used], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<fields], providers: providers[0..<4097], used: used[0..<32])
+        exact: lowering.table = (carriers: used[0..<0], text_work: text_work[0..<65536], images: images[0..<folds], descriptors: descriptors[0..<parts], items: items[0..<a], slots: slots[0..<s], blocks: blocks[0..<p], values: values[0..<stop], operands: operands[0..<o], symbols: symbols[0..<4096], variant_aliases: variants[0..<4096], aliases: aliases[0..<4096], locals: locals[0..<4096], rests: rests[0..<4096], paths: paths[0..<paths_used], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<fields], providers: providers[0..<4097], used: used[0..<32])
         built: usize = attempt_code(w, exact) else 0
         fail bad_input when (built == 1) <> (stop == v) or used[3] <> stop
         if built == 1 then

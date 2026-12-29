@@ -63,9 +63,9 @@ verify_item: (w: checking.table, t: lowering.table, r: lowering.item, id: usize,
     if r.foreign == 0 then
         fail syntax.no_room when r.blocks > lenof seen or r.blocks > lenof queue
         return when not walk(t, r, 0, seen, queue)
-        i = r.parameters
+        i = 0
         while i < r.slots do
-            if t.slots[r.slot_base + i].address <> 0 then
+            if t.slots[r.slot_base + i].address <> 0 and not lowering.is_parameter(t, r, i + 1) then
                 return when not walk(t, r, i + 1, seen, queue)
             end if
             inc i
@@ -79,6 +79,18 @@ end verify_item
 public check: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut usize) -> (ok: bool) ! syntax.no_room =
     ok = false
     return when not prepared(t)
+    if lenof t.carriers <> 0 then
+        return when lenof t.carriers <> lenof w.rows
+        mut shape: usize = 0
+        while shape < lenof t.carriers do
+            mut kind: usize = lowering.scalar_base(w, shape)
+            if kind <> 0 and lowering.transport_barrier(w, t, shape) <> 0 then
+                kind = 0
+            end if
+            return when t.carriers[shape] <> kind
+            inc shape
+        end while
+    end if
     mut i: usize = 0
     while i < t.used[0] do
         r: lowering.item = t.items[i]

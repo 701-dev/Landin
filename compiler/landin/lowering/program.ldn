@@ -8,6 +8,7 @@ named: (b: builder, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     id = b.code.locals[decl - 1]
     return when id <> 0
     id = try sh_slot(b, key, decl, w.rows[key].identity, w.store.items[key - 1].convention == 1)
+    b.code.slots[b.code.used[slots] - 1].convention = w.store.items[key - 1].convention
 end named
 
 routine: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
@@ -33,6 +34,7 @@ routine: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
             index: usize = b.code.used[slots] - 1
             mut bundle: slot = b.code.slots[index]
             bundle.shape = results
+            bundle.has_alias = 1
             b.code.slots[index] = bundle
             mut j: usize = 1
             while j <= w.store.items[results - 1].slots do

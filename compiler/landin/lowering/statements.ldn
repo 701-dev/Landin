@@ -150,6 +150,9 @@ unpack_fields: (b: builder, key: usize, shape: usize, place: sh_place) -> none !
                 b.code.aliases[decl - 1] = selected.base
                 a: variant_alias = (mode: selected.mode, root: selected.root, base: selected.base, path: selected.path, which: 0, field: 0)
                 b.code.variant_aliases[decl - 1] = a
+                if a.mode <> 0 then
+                    b.code.slots[b.code.items[b.id - 1].slot_base + a.root - 1].has_alias = 1
+                end if
             end if
         end if
         inc i

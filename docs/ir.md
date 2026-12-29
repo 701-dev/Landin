@@ -626,13 +626,25 @@ runtime traps such as a failed arithmetic check.
 ## Verification and optimization
 
 The experimental [Landin verifier](../compiler/landin/verifier/graph.ldn)
-checks the separate comparison reader's unit before it prints the
-unoptimized IR. It uses the checked program for types, signatures
+checks the comparison reader's unit after lowering and again after
+each isolated optimization. It uses the checked program for types, signatures
 and instance substitutions. It validates the table ranges before
 following local references, checks operations and static images,
 and walks each routine from its entry to check reachability and
 initialization of local address slots. Its caller supplies two
 scratch arrays, each with one word per block in the largest routine.
+
+The experimental [distinct scalar pass](../compiler/landin/optimization/transport.ldn)
+keeps the checked nominal types and records the scalar carrier for each
+eligible type in the IR. The old slots keep their numbers. A parameter
+can now name an appended scalar slot, and a scalar result can displace
+the leading hidden destination. The verifier checks the mapping against
+the signature, checks calls with the new carriers and rejects storage
+access through a home described solely by its scalar piece.
+[General rewriting](../compiler/landin/optimization/rewriting.ldn)
+rebuilds the reachable block, instruction, operand and assembly runs.
+An insertion can use an earlier insertion in the same block.
+
 The following pipeline describes the Ada compiler used by `refine`.
 
 Verification runs in release builds as well as debug builds. It checks the

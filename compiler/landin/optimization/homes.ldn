@@ -1,0 +1,225 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Count consumers, then visit backwards so a dead store can release
+--  its loaded address, and that load the earlier store to its slot.
+uses_of: (t: lowering.table, r: lowering.item, keep: []usize, uses: []mut usize) -> none =
+    mut i: usize = 0
+    while i < r.values do
+        uses[i] = 0
+        if keep[r.value_base + i] <> 0 then
+            v: lowering.instruction = t.values[r.value_base + i]
+            mut j: usize = 0
+            while j < v.count do
+                at: usize = t.operands[v.start + j] - 1
+                uses[at] = uses[at] + 1
+                inc j
+            end while
+        end if
+        inc i
+    end while
+end uses_of
+
+--  Count slot references. For folding, only a direct field-one
+--  operation can be replaced. All other uses keep the whole home.
+references_to: (t: lowering.table, r: lowering.item, work: transport_work, folding: bool) -> none =
+    mut i: usize = 0
+    while i < r.slots do
+        work.homes[i].refs = 0
+        work.homes[i].barred = t.slots[r.slot_base + i].has_alias
+        inc i
+    end while
+    i = 0
+    while i < r.values do
+        at: usize = r.value_base + i
+        if work.keep[at] <> 0 then
+            v: lowering.instruction = t.values[at]
+            mut slot: usize = 0
+            if v.op == lowering.load or (folding and v.op == lowering.store) then
+                slot = usize(v.payload)
+            elsif (v.op == 5 or v.op == 6 or (v.op >= 18 and v.op <= 29)) and v.mode <> 0 and not (folding and (v.op == 18 or v.op == 19) and v.base == 1 and v.path == 0) then
+                slot = v.root
+            end if
+            if slot <> 0 then
+                work.homes[slot - 1].refs = work.homes[slot - 1].refs + 1
+            end if
+            if (v.op == 22 or v.op == 23) and v.from_mode <> 0 then
+                work.homes[v.from_root - 1].refs = work.homes[v.from_root - 1].refs + 1
+            end if
+            mut j: usize = 0
+            while v.op == 68 and j < v.assembly_count do
+                out: usize = t.assembly_parts[v.extra + j].output
+                if out <> 0 then
+                    work.homes[out - 1].barred = 1
+                end if
+                inc j
+            end while
+        end if
+        inc i
+    end while
+end references_to
+
+sweep: (t: lowering.table, r: lowering.item, work: transport_work) -> none =
+    uses_of(t, r, work.keep, work.ids)
+    references_to(t, r, work, false)
+    mut i: usize = r.values
+    while i <> 0 do
+        dec i
+        at: usize = r.value_base + i
+        v: lowering.instruction = t.values[at]
+        mut dead: bool = v.op == 5 and v.count == 0 and work.ids[i] == 0
+        if v.op == lowering.load or v.op == lowering.store then
+            id: usize = usize(v.payload)
+            s: lowering.slot = t.slots[r.slot_base + id - 1]
+            h: home = work.homes[id - 1]
+            if s.address <> 0 then
+                if v.op == lowering.store then
+                    dead = h.refs == 0 and h.barred == 0 and s.declaration == 0 and id <> r.result and not lowering.is_parameter(t, r, id)
+                elsif work.ids[i] == 0 then
+                    dead = true
+                    work.homes[id - 1].refs = h.refs - 1
+                end if
+            end if
+        end if
+        if dead then
+            work.keep[at] = 0
+            mut j: usize = 0
+            while j < v.count do
+                pos: usize = t.operands[v.start + j] - 1
+                work.ids[pos] = work.ids[pos] - 1
+                inc j
+            end while
+        end if
+    end while
+end sweep
+
+fold: (t: lowering.table, r: lowering.item, work: transport_work) -> none =
+    references_to(t, r, work, true)
+    mut i: usize = 0
+    while i < r.slots do
+        s: lowering.slot = t.slots[r.slot_base + i]
+        h: home = work.homes[i]
+        if s.carrier <> 0 and h.refs == 0 and h.barred == 0 then
+            t.slots[r.slot_base + i].piece = s.carrier
+            work.homes[s.carrier - 1].target = i + 1
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.values do
+        at: usize = r.value_base + i
+        mut v: lowering.instruction = t.values[at]
+        if (v.op == 18 or v.op == 19) and v.mode == 1 then
+            piece: usize = t.slots[r.slot_base + v.root - 1].piece
+            if piece <> 0 then
+                v = fresh_code(v, v.op - 15, v.kind)
+                v.payload = u128(piece)
+                v.start = t.values[at].start
+                v.count = t.values[at].count
+                t.values[at] = v
+            end if
+        end if
+        if v.op == lowering.store and work.homes[usize(v.payload) - 1].target <> 0 then
+            value: lowering.instruction = t.values[r.value_base + t.operands[v.start] - 1]
+            if value.op == lowering.load and value.payload == v.payload then
+                work.keep[at] = 0
+            end if
+        end if
+        inc i
+    end while
+    uses_of(t, r, work.keep, work.ids)
+    i = 0
+    while i < r.values do
+        at: usize = r.value_base + i
+        v: lowering.instruction = t.values[at]
+        if v.op == lowering.load and work.ids[i] == 0 and work.homes[usize(v.payload) - 1].target <> 0 then
+            work.keep[at] = 0
+        end if
+        inc i
+    end while
+end fold
+
+--  Both sweeps use original ids. Compact once after all dead uses
+--  have been excluded. The output owns its own mutable runs.
+public distinct_scalars: (w: checking.table, old: lowering.table, t: lowering.table, speed: bool, work: transport_work, notes: []mut transport_note) -> (ok: usize) ! syntax.no_room | invalid_rewrite =
+    ok = 1
+    defer lowering.inst_end(w, old)
+    fail syntax.no_room when lenof t.used < lowering.cursors or lenof t.carriers <> lenof w.rows
+    fail syntax.no_room when old.used[0] > lenof t.items or old.used[2] > lenof t.blocks or old.used[25] > lenof t.assembly_parts
+    fail syntax.no_room when lenof notes <> 0 and lenof notes < old.used[1]
+    mut i: usize = 0
+    while i < lowering.cursors do
+        t.used[i] = old.used[i]
+        inc i
+    end while
+    t.used[1] = 0
+    t.used[3] = 0
+    t.used[4] = 0
+    mut active: bool = false
+    i = 0
+    while i < lenof w.rows do
+        kind: usize = lowering.scalar_base(w, i)
+        t.carriers[i] = 0
+        if kind <> 0 and lowering.transport_barrier(w, old, i) == 0 then
+            t.carriers[i] = kind
+            active = true
+        end if
+        inc i
+    end while
+    i = 0
+    while i < old.used[2] do
+        t.blocks[i] = old.blocks[i]
+        t.blocks[i].count = 0
+        inc i
+    end while
+    i = 0
+    while i < old.used[25] do
+        t.assembly_parts[i] = old.assembly_parts[i]
+        inc i
+    end while
+    i = 0
+    while i < old.used[0] do
+        r: lowering.item = old.items[i]
+        fail syntax.no_room when r.slots > lenof work.homes or r.values > lenof work.ids
+        b: builder = (old: old, dest: t, index: i, ids: work.ids, homes: work.homes)
+        view_id: usize = lowering.item_view(w, old, r.job) else 0
+        fail invalid_rewrite when view_id == 0
+        find_homes(b)
+        try make_frame(w, b, notes)
+        try rebuild(w, b, speed, work.keep)
+        lowering.inst_end(w, old)
+        inc i
+    end while
+    return when not active
+    fail syntax.no_room when t.used[3] > lenof work.keep
+    i = 0
+    while i < t.used[3] do
+        work.keep[i] = 1
+        inc i
+    end while
+    i = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        fail syntax.no_room when r.slots > lenof work.homes or r.values > lenof work.ids
+        if r.datum == 0 and r.values <> 0 then
+            sweep(t, r, work)
+            mut j: usize = 0
+            while j < r.slots do
+                work.homes[j].target = 0
+                inc j
+            end while
+            fold(t, r, work)
+            if lenof notes <> 0 then
+                j = 0
+                while j < old.items[i].slots do
+                    notes[old.items[i].slot_base + j].piece = t.slots[r.slot_base + j].piece
+                    inc j
+                end while
+            end if
+        end if
+        inc i
+    end while
+    total: usize = t.used[3]
+    try rewrite(t, work.keep[0..<total], [], work.nodes, work.ids)
+end distinct_scalars

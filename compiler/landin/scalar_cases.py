@@ -195,8 +195,12 @@ def execute(records, width, source):
             if b"public main:" in source[first:limit]:
                 main = item
             blocks = {}
-            routines[item] = (arity, blocks)
+            routines[item] = (list(range(1, arity + 1)), blocks)
             index = 0
+        elif row[0] == 9:
+            if len(row) != arity + 1 or len(set(row[1:])) != arity:
+                raise ValueError("invalid parameter mapping")
+            routines[item] = (row[1:], blocks)
         elif row[0] == 3:
             blocks[len(blocks) + 1] = []
         elif row[0] == 4:
@@ -206,10 +210,10 @@ def execute(records, width, source):
             raise ValueError(line)
 
     def invoke(target, arguments):
-        arity, code = routines[target]
-        if arity != len(arguments):
+        parameters, code = routines[target]
+        if len(parameters) != len(arguments):
             raise ValueError("wrong arity")
-        slots = dict(enumerate(arguments, 1))
+        slots = dict(zip(parameters, arguments, strict=True))
         block = 1
         for _ in range(1000):
             values = {}
@@ -218,6 +222,17 @@ def execute(records, width, source):
                 if file != 1:
                     raise ValueError(row)
                 at = source[start:end].decode()
+                if op in (18, 19):
+                    # Only the single scalar field of a frame home.
+                    mode, slot, field, depth, *rest = args
+                    if (mode, field, depth) != (1, 1, 0):
+                        raise ValueError(row)
+                    if op == 19:
+                        value, = rest
+                        slots[slot] = values[value]
+                    else:
+                        values[index] = slots[slot]
+                    continue
                 if op in (4, 17):
                     (slots if op == 4 else data)[args[0]] = values[args[1]]
                     continue

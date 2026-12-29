@@ -34,12 +34,20 @@ prepared: (t: lowering.table) -> (ok: bool) =
         return when not fits(r.image, r.image_count, t.used[17]) or not fits(r.descriptors, r.descriptor_count, t.used[18])
         return when r.foreign > 1 or r.datum > 1 or r.diverges > 1
         return when (r.blocks == 0) <> (r.foreign == 1) or r.parameters > r.slots or r.result > r.slots
+        return when r.result_home <> 0 and (r.parameters >= r.slots or r.result_home <> r.parameters + 2 or r.result_home > r.slots or r.result == 0 or r.faults <> 0 or r.c_abi <> 0)
+        mut home: usize = 0
+        while home < r.slots do
+            s: lowering.slot = t.slots[slots + home]
+            return when s.has_alias > 1 or (s.has_alias <> 0 and s.piece <> 0)
+            return when s.carrier > r.slots or (s.piece <> 0 and s.piece <> s.carrier)
+            inc home
+        end while
         if r.foreign == 1 then
             return when r.datum <> 0 or r.slots <> 0 or r.values <> 0
         elsif r.datum <> 0 then
             return when r.parameters <> 0 or r.result <> 0 or r.diverges <> 0
         elsif r.result <> 0 then
-            return when r.result <> r.parameters + 1 or r.kind <> t.slots[slots + r.result - 1].kind or r.diverges <> 0
+            return when (r.result_home == 0 and r.result <> r.parameters + 1) or r.kind <> t.slots[slots + r.result - 1].kind or r.diverges <> 0
         else
             return when r.kind <> 3
         end if
@@ -107,7 +115,7 @@ transfer: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.i
     if v.op == 3 or v.op == 4 then
         return when v.payload == 0 or v.payload > u128(r.slots)
         s: lowering.slot = t.slots[r.slot_base + usize(v.payload) - 1]
-        return when v.op == 4 and v.payload <= u128(r.parameters)
+        return when v.op == 4 and lowering.is_parameter(t, r, usize(v.payload))
         kind = s.kind
         if v.op == 4 and s.address <> 0 and s.shape == 0 then
             return when v.count <> 1

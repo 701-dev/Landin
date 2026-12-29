@@ -204,3 +204,57 @@ To reproduce it, run
 git show fd54d7c73894:compiler/trial/translate.py > "$out/before-layout.py"
 python3 -I -B "$out/before-layout.py" compiler/landin/compare x86_64 > "$out/old-reader.py"
 ```
+
+## Distinct scalar transport
+
+Use the [same builds](#slot-intervals) to run the first pass by itself.
+
+```sh
+python3 compiler/landin/compare.py --transport-only "$refine" "$out/ada/reference" "$out/transport"
+```
+
+The [reader](../../compiler/landin/compare/optimization.ldn) takes tags
+65,512 and 65,511. Each target starts with one verified unit. The
+[pass](../../compiler/landin/optimization/transport.ldn) reads that
+unit while writing new runs in separate storage, so even a recursive
+call sees its original signature. Checker descriptors stay nominal.
+A type-indexed table gives the IR carrier. An external Landin signature
+or erased receiver bars a type across the unit. C calls keep their own
+convention. Only a single infallible result can lose its destination.
+When a call uses a generic callback, its checked prototype must be read
+with the caller's instance substitutions in effect.
+
+Each original home records its new carrier. If only field-one access
+remains, the [cleanup](../../compiler/landin/optimization/homes.ldn)
+uses the scalar alone and records it as the original slot's first piece.
+Taking the address can keep both slots live. At `speed` a whole copy
+from memory stays available to the later in-place pass unless the
+address is known to name a frame slot. A source alias bars removal
+even if no instruction reads the slot.
+
+The Ada reader runs the pass on fresh input for `none`, `size` and
+`speed`. The [comparison](../../compiler/landin/transport_cases.py)
+checks the verified IR including ordered parameter slot ids, result
+slots, first pieces, call operands and origins. It checks each objective
+with and without notes. The JSON files identify the original slot by
+its one-based position across the unit, with the carrier and piece
+or a reason for keeping the old convention. The comparison reserves
+64 MiB of stack for the two units and scratch. The integer and Boolean
+witnesses execute the agreed projection and compare it with code
+from the full Ada pipeline on Linux x86-64 and RV32 under QEMU.
+
+The [rewriter](../../compiler/landin/optimization/rewriting.ldn)
+uses one node per block and one mapping per original or inserted
+value in the largest item. To insert instructions, leave extra room
+for all additions and their operands at the ends of the two arrays.
+The rewriter opens that much space at the front before compaction.
+The translated controls check short buffers, invalid plans, unreachable
+assembly runs and a chain of additions feeding an existing return.
+
+At `7d1f736ef`, all four readers agreed with Ada on 325 groups at two
+widths, with 616 verified units and 34 refusals. Across three objectives
+234 parameters or results moved, 216 reduced to one piece and 18 kept
+an addressable home. The speed projection differed from size for 20
+units. The 12 evaluated returns agreed with machine code. The SHA-256
+over responses in request order was
+`9928ca5a00716de56545d3f4be0d23d1007a47045e5b73376655218feaa8e36a`.
