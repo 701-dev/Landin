@@ -10,7 +10,7 @@ import core/text/scanning
 
 public motion_slot: type = struct
     eligible: bool
-    fixed: bool
+    stable: bool
     fielded: bool
     copyable: bool
     reads_only: bool
@@ -136,7 +136,7 @@ motion_pin: (b: motion_body, mode: usize, root: usize, place: bool) -> none =
     slots[root - 1].copyable = false
     slots[root - 1].reads_only = false
     if mode == 1 then
-        slots[root - 1].fixed = false
+        slots[root - 1].stable = false
         slots[root - 1].named = true
     end if
     if mode <> 1 or not place then
@@ -152,7 +152,7 @@ motion_facts: (b: motion_body) -> none ! invalid_rewrite =
         s: lowering.slot = b.t.slots[b.r.slot_base + i]
         fail invalid_rewrite when not lowering.origin_view(b.w, b.t, b.r, s.inlined)
         mut cell: motion_slot = zeroed
-        cell.fixed = true
+        cell.stable = true
         cell.reads_only = true
         cell.fielded = s.address == 0 and s.vector == 0
         cell.copyable = not shaped(s) and s.vector == 0
@@ -168,7 +168,7 @@ motion_facts: (b: motion_body) -> none ! invalid_rewrite =
     i = 0
     while i < b.r.values do
         v: lowering.instruction = motion_code(b, i + 1)
-        fail invalid_rewrite when not lowering.origin_view(b.w, b.t, b.r, motion_part(b, v.inside).inlined)
+        fail invalid_rewrite when not lowering.origin_view(b.w, b.t, b.r, b.t.blocks[b.r.block_base + v.inside - 1].inlined)
         mut info: motion_value = zeroed
         info.plain = v.op <> 2 and v.op <> 60 and v.op <> 63 and motion_plain(b.w, v.shape)
         values[i] = info
@@ -181,7 +181,7 @@ motion_facts: (b: motion_body) -> none ! invalid_rewrite =
             mut cell: motion_slot = cells[slot - 1]
             if v.op <> 3 and v.op <> 4 then
                 cell.eligible = false
-                cell.fixed = false
+                cell.stable = false
                 if v.op <> 18 and v.op <> 19 then
                     cell.fielded = false
                 end if
@@ -209,12 +209,12 @@ motion_facts: (b: motion_body) -> none ! invalid_rewrite =
         while k < v.count do
             at: usize = b.t.operands[v.start + k] - 1
             values[at].users = values[at].users + 1
-            if v.op == 4 and k == 0 and motion_code(b, at + 1).op == 6 and values[at].stored_to == 0 then
+            if v.op == 4 and k == 0 and b.t.values[b.r.value_base + at].op == 6 and values[at].stored_to == 0 then
                 values[at].stored_to = slot
             elsif v.op <> 14 or k <> 0 then
                 values[at].escapes = true
             end if
-            if v.op == 4 and values[at].carrier == 0 and copy_slot(b.t, b.r, slot).address <> 0 then
+            if v.op == 4 and values[at].carrier == 0 and b.t.slots[b.r.slot_base + slot - 1].address <> 0 then
                 values[at].carrier = slot
             end if
             inc k

@@ -14,20 +14,20 @@ motion_total: (b: motion_body, v: lowering.instruction) -> (yes: bool) =
     elsif op == 39 then
         yes = motion_float(v.kind)
     elsif op == 9 then
-        kind: usize = motion_code(b, motion_arg(b, v)).kind
+        kind: usize = b.t.values[b.r.value_base + motion_arg(b, v) - 1].kind
         yes = kind == 18 and v.kind == 19
         return when not local_integer(kind)
         bits: usize = b.w.target.bits
         yes = motion_float(v.kind) or (local_integer(v.kind) and local_width(v.kind, bits) > local_width(kind, bits) and (fold_signed(v.kind) or not fold_signed(kind)))
     elsif op == 46 or op == 47 then
-        amount: usize = motion_code(b, b.t.operands[v.start + 1]).kind
+        amount: usize = b.t.values[b.r.value_base + b.t.operands[v.start + 1] - 1].kind
         yes = v.loose <> 0 or (local_integer(amount) and not fold_signed(amount))
     end if
 end motion_total
 
 motion_element: (b: motion_body, id: usize) -> (yes: bool) =
     v: lowering.instruction = motion_code(b, id)
-    yes = v.op == 5 and b.work.values[id - 1].plain and v.count == 1 and v.loose <> 0 and v.path == 0 and v.below == 0 and local_integer(v.kind) and (v.mode <> 2 or b.work.slots[v.root - 1].fixed)
+    yes = v.op == 5 and b.work.values[id - 1].plain and v.count == 1 and v.loose <> 0 and v.path == 0 and v.below == 0 and local_integer(v.kind) and (v.mode <> 2 or b.work.slots[v.root - 1].stable)
 end motion_element
 
 --  Copied loads may initialize a parameter home but cannot be used
@@ -145,7 +145,7 @@ motion_scan: (b: motion_body, h: usize, count: usize) -> none =
                     cell.seen = c[scan_count]
                     if v.op == 3 and cell.counted <> h then
                         cell.counted = h
-                        if motion_float(copy_slot(b.t, b.r, slot).kind) then
+                        if motion_float(b.t.slots[b.r.slot_base + slot - 1].kind) then
                             c[held_float] = c[held_float] + 1
                         else
                             c[held_int] = c[held_int] + 1
@@ -167,10 +167,10 @@ motion_candidate: (b: motion_body, h: usize, v: lowering.instruction) -> (ok: bo
     s: motion_slot = b.work.slots[slot - 1]
     return when not s.copyable or s.writes <> 1 or s.loaded_in <> h or s.reads <> s.total
     arg: usize = motion_arg(b, v)
-    op: usize = motion_code(b, arg).op
+    op: usize = b.t.values[b.r.value_base + arg - 1].op
     return when b.work.values[arg - 1].category == motion_varies or (op <> 3 and op <> 18)
     if s.counted <> h then
-        claimed: bool = motion_claim(b, copy_slot(b.t, b.r, slot).kind)
+        claimed: bool = motion_claim(b, b.t.slots[b.r.slot_base + slot - 1].kind)
         return when not claimed
     end if
     ok = b.x86 or b.counters[held_int] <= b.integers
@@ -198,7 +198,7 @@ motion_stores: (b: motion_body, h: usize, count: usize) -> none =
                     end if
                 elsif phase == 1 and v.op == 3 and slots[usize(v.payload) - 1].moved == h then
                     at: usize = slots[usize(v.payload) - 1].writer
-                    writer: usize = motion_code(b, at).inside
+                    writer: usize = b.t.values[b.r.value_base + at - 1].inside
                     if (writer == block and at > id) or not dominates(b.work.tree, writer, block) then
                         slots[usize(v.payload) - 1].moved = 0
                     end if

@@ -72,7 +72,7 @@ motion_add: (b: motion_body, d: builder, entry: usize, id: usize, existing: usiz
         s.source = v.source
         s.first = v.first
         s.limit = v.limit
-        s.inlined = motion_part(b, v.inside).inlined
+        s.inlined = b.t.blocks[b.r.block_base + v.inside - 1].inlined
         slot = try new_slot(d, s)
     end if
     move: motion_move = (preheader: entry, value: id, slot: slot, address: array_shape <> 0, existing: existing <> 0)

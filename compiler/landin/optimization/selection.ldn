@@ -139,13 +139,14 @@ selection_arm: (s: selection_body, side: usize, head: usize) -> (arm: usize) =
     mut step: usize = 0
     while step < selection_thread_limit do
         v: lowering.instruction = selection_end(s, at)
-        break when v.op <> lowering.jump or selection_block(s, at).count <> 1
+        break when v.op <> lowering.jump or s.t.blocks[s.r.block_base + at - 1].count <> 1
         next: usize = usize(v.payload)
         break when next == head or next == at or not selection_only_from(s.work.nodes, next, at)
         at = next
         inc step
     end while
-    if selection_end(s, at).op == lowering.jump then
+    last: lowering.instruction = selection_end(s, at)
+    if last.op == lowering.jump then
         arm = at
     end if
 end selection_arm
@@ -153,12 +154,13 @@ end selection_arm
 selection_meets: (s: selection_body, side: usize, arm: usize) -> (join: usize) =
     join = side
     if arm <> 0 then
-        join = usize(selection_end(s, arm).payload)
+        last: lowering.instruction = selection_end(s, arm)
+        join = usize(last.payload)
     end if
     mut step: usize = 0
     while step < selection_thread_limit do
         v: lowering.instruction = selection_end(s, join)
-        break when v.op <> lowering.jump or selection_block(s, join).count <> 1 or v.payload == u128(join)
+        break when v.op <> lowering.jump or s.t.blocks[s.r.block_base + join - 1].count <> 1 or v.payload == u128(join)
         join = usize(v.payload)
         inc step
     end while
@@ -196,7 +198,7 @@ selection_speculates: (s: selection_body, v: lowering.instruction) -> (yes: bool
     elsif v.op == 39 then
         yes = float
     elsif v.op == 9 then
-        input: usize = selection_code(s, s.t.operands[v.start]).kind
+        input: usize = s.t.values[s.r.value_base + s.t.operands[v.start] - 1].kind
         yes = selection_total(input, v.kind, s.w.target.bits) or (v.loose <> 0 and local_integer(input) and local_integer(v.kind))
     else
         yes = effects(v.op) == 0

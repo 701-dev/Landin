@@ -49,7 +49,7 @@ end motion_earlier
 motion_reached: (b: motion_body, mode: usize, root: usize, id: usize) -> none =
     return when mode <> 2 or root == 0
     at: usize = b.work.slots[root - 1].filled
-    if at == 0 or at >= id or motion_code(b, at).inside <> motion_code(b, id).inside then
+    if at == 0 or at >= id or b.t.values[b.r.value_base + at - 1].inside <> b.t.values[b.r.value_base + id - 1].inside then
         b.work.slots[root - 1].named = true
     end if
 end motion_reached
