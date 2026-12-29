@@ -347,7 +347,7 @@ python3 compiler/landin/compare.py --inlining-only "$refine" "$out/ada/reference
 The [comparison](../../compiler/landin/inlining_cases.py) starts each
 request with fresh lowering and verifies the unit before and after the
 pass. Tags 65,488 through 65,483 pair Linux x86-64 and RV32 for each of
-`none`, `size` and `speed`. Every lowering input runs at speed. Thirty-four
+`none`, `size` and `speed`. Every lowering input runs at speed. Forty
 additional groups run all three ways. RV32 keeps every call. On Linux,
 size and speed both redirect calls through simple forwarding routines.
 Only speed copies bodies.
@@ -388,8 +388,8 @@ keeps each call's deduction until the error sets and call targets
 have settled. It then traces the storage identity of shared atom
 parameters and results through the resolved calls.
 
-The checker first visits ordinary locals that need their initializers
-to infer a type. When a generic call is ready, it visits the arguments
+The checker first visits inferred locals in ordinary routines in
+declaration order. When a generic call is ready, it visits the arguments
 needed for deduction and enters the selected body before walking the
 arguments' recovery arms. A block's final expression occupies its first
 syntax slot. Lowering uses the order in which the checker first reached
@@ -403,6 +403,16 @@ wait as a whole. The comparison checks which caller, site and slot
 supply an argument read in place. It varies the order of recovery arms,
 the number of rounds needed to settle a set and the position of a
 competing call in an argument, a generic body or a local initializer.
+
+A constraint needs its providers before the checker can enter the
+constrained body. A binding with a written `any` type also needs its
+providers during discovery. An `any` constructed as a call argument
+waits until the body check. The comparison uses a type with two
+conformances. Requesting one must leave a dynamic call through the
+other unanswered when no value of that interface exists. A case
+that uses both checks the order of the evidence tables. The static
+constraint gets the first table even though the contextual argument
+appears earlier in the source.
 
 A fresh assembly output can be reloaded after a copy. The cleanup
 stress case grows past 65,536 instructions. The driver
@@ -422,16 +432,16 @@ because the address cannot cross a copy. Both translations also exercise
 short workspaces and corrupt site, slot, block and alias origins. Ada
 does not see those mutations.
 
-At `356f548e8`, both Python translations, the Linux x86-64 binary
+At `0564d413d`, both Python translations, the Linux x86-64 binary
 and the Linux arm64 binary under QEMU matched Ada byte for byte
-on 842 requests in 353 groups. The reference returned 805 verified
-units and 37 expected refusals. It reported 5,483 decisions to copy
-and 485 to keep a call. Eight existing sites came along with their
-enclosing bodies, giving 5,491 sites in all, 206 of them nested.
-The comparison covers 14,905 copied slots, 7,862 copied blocks and
-4,886 inline aliases. The SHA-256 over Ada responses in request
+on 878 requests in 359 groups. The reference returned 841 verified
+units and 37 expected refusals. It reported 5,521 decisions to copy
+and 498 to keep a call. Eight existing sites came along with their
+enclosing bodies, giving 5,529 sites in all, 206 of them nested.
+The comparison covers 15,025 copied slots, 7,924 copied blocks and
+4,899 inline aliases. The SHA-256 over Ada responses in request
 order was
-`5099841e08e7352ce3f54b03183f44507980635b19ce32fa3a22f615409233fd`.
+`8704760f3fc35e1f88b7eef79f574eac4beda000b399012d7689fbc23f658680`.
 
 A separate Linux x86-64 survey compared 750 single-file runtime
 and positive fixtures and 15 probes at each objective. It found

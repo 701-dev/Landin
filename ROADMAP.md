@@ -5673,17 +5673,21 @@ Exit evidence: compare retained and inlined calls, reasons, growth
 limits, verified IR, traps and inline origins against Ada across profiles.
 
 Done: The [inlining comparison](roadmap/inputs/backends.md#inlining)
-matched Ada on 805 verified units and 37 refusals. It checks 5,968
-decisions, growth limits, the trapping addition and 5,491 inline sites.
+matched Ada on 841 verified units and 37 refusals. It checks 6,019
+decisions, growth limits, the trapping addition and 5,529 inline sites.
 Anonymous result bundles stay calls. Copies respect `escaping into`.
 The checker tracks when a recovery binding acquires its type, including
 when a generic call delays error propagation. Lowering uses the same
 order to number specializations. The comparison checks which recovery
 supplies a shared instance's atom set and which caller slots it can read.
+Inferred locals follow declaration order. Providers for constraints
+and written `any` bindings precede those for contextual arguments.
+The comparison checks the evidence table numbers when both appear.
 Copied generic slots now use their original instance. Scalar forwarding
 distinguishes sealed failure codes and reloads fresh assembly outputs.
 The comparison reserves space for the expanded cleanup stress case.
-SR-5170 records differences that also occur before optimization.
+SR-5170 records earlier lowering differences and the Ada compiler
+failure on a recovery in a traversal bound (merged SR-5171).
 Production compilation still uses Ada.
 
 ### R37.313 — Vector slots and scalar replacement
