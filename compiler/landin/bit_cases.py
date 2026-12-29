@@ -38,6 +38,14 @@ def views():
     r = view.val
 end f
 """
+    for count in (4, 5):
+        # The pointer conversion itself contributes the last conversion.
+        address = "usize(" * (count - 1) + "addr a" + ")" * (count - 1)
+        yield f"depth-{count}", f"""public f: (a: f32) -> (r: u32) =
+    view: ptr u32 = ptr({address})
+    r = view.val
+end f
+"""
     for name, kind, before, read in (
             ("narrow", "u32", "", "view.val"),
             ("reused", "u64", "", "view.val +% view.val"),
@@ -62,6 +70,18 @@ end f
 def inputs(host):
     for name, text in (*expressions(), *views()):
         yield name, host(text), False, range(3, 6)
+    yield "intervening-call", host("""extern(c) other: () -> (v: u32)
+public f: (a: u32, b: u32) -> (r: u32) =
+    r = (a & other()) ^ (a & b)
+end f
+"""), False, range(3, 6)
+    yield "two-bodies", host("""public f: (a: u32, b: u32, c: u32) -> (r: u32) =
+    r = (a & b) ^ (~a & c)
+end f
+public g: (x: u64, y: u64, z: u64) -> (r: u64) =
+    r = (y & x) ^ (z & ~x)
+end g
+"""), False, range(3, 6)
     yield "inline", host("""choose: (a: u32, b: u32, c: u32) -> (r: u32) =
     r = (a & b) ^ (~a & c)
 end choose
@@ -143,7 +163,17 @@ def decisions(name, width, profile, rows):
     if profile < 3 or profile == 6:
         return Counter(verified=1), None
     enabled = profile != 3
-    casts = (1 if name.startswith("view-") else 2 if name == "two-views" else 0)
+    if name == "intervening-call":
+        if (ops[48], ops[66]) != (2, 1):
+            raise ValueError("factored loads across a call")
+        return Counter(verified=1), None
+    if name == "two-bodies":
+        if (ops[48], ops[34]) != ((2, 0) if enabled else (4, 2)):
+            raise ValueError("missing per-routine insertion")
+        return Counter(verified=1), None
+    casts = 1 if name.startswith("view-") or name == "depth-4" else 2 if name == "two-views" else 0
+    if name == "depth-5" and (ops[14], ops[11], ops[9]) != (1, 1, 5):
+        raise ValueError("exhausted address proof did not keep the original chain")
     if ops[10] != (casts if enabled and width == 64 else 0):
         raise ValueError(f"{name}: wrong bit cast decision {ops}")
     if casts and (ops[14] + ops[10] != casts or ops[11] != ops[14]):
@@ -271,3 +301,19 @@ def controls(reader, host, frame):
             setattr(opt, name, function)
         if exercise(text) != 0:
             raise ValueError(f"{name}: failed after short fill")
+
+    # A range test on an address can be stricter than a null check.
+    # This verified mutation is local to the translated reader.
+    def narrower(w, t, objective, work):
+        index = next(i for i in range(t.used[3]) if t.values[i].op == 11)
+        t.values[index] = t.values[index]._replace(upper=17)
+        if not ns["verifier"].check(w, t, [0], [0]):
+            raise ValueError("invalid range witness")
+        original(w, t, objective, work)
+        if t.values[index].op != 11 or t.values[index].upper != 17:
+            raise ValueError("removed a trapping range check")
+        tested.append("narrower")
+
+    opt.bit_casts = narrower
+    if exercise(dict(views())["view-u64"]) or tested[-1] != "narrower":
+        raise ValueError("missing range control")

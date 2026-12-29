@@ -91,7 +91,7 @@ end bit_whole
 
 --  D5141. A single address-slot round trip, back through the pointer
 --  and its null check to the address of a whole word or float.
-bit_view: (b: bit_body, id: usize, next: usize) -> (made: bool) ! syntax.no_room =
+bit_view: (b: bit_body, id: usize, next: usize, bits: usize) -> (made: bool) ! syntax.no_room =
     made = false
     read: lowering.instruction = bit_code(b, id)
     return when read.payload == 0 or read.count <> 1 or not bit_whole(read)
@@ -106,7 +106,10 @@ bit_view: (b: bit_body, id: usize, next: usize) -> (made: bool) ! syntax.no_room
     return when b.t.values[b.r.value_base + pointer - 1].op <> 12 or s.uses[pointer - 1] <> 1
     checked: usize = bit_arg(b, pointer, 0)
     mut place: usize = checked
-    if b.t.values[b.r.value_base + checked - 1].op == 11 then
+    check: lowering.instruction = bit_code(b, checked)
+    if check.op == 11 then
+        --  Only the full non-null range is implied by a frame address.
+        return when check.payload <> 1 or check.upper <> (u128(1) << u128(bits)) - 1
         place = bit_arg(b, checked, 0)
     end if
     mut steps: usize = 0
@@ -119,7 +122,7 @@ bit_view: (b: bit_body, id: usize, next: usize) -> (made: bool) ! syntax.no_room
     end while
     p: lowering.instruction = bit_code(b, place)
     return when p.op <> 6 or p.mode <> 1 or not bit_whole(p) or p.inside <> read.inside or s.uses[place - 1] <> 1
-    return when checked <> place and b.t.values[b.r.value_base + checked - 1].op <> 11
+    return when checked <> place and check.op <> 11
     target: lowering.slot = b.t.slots[b.r.slot_base + p.root - 1]
     return when target.address <> 0 or not bit_pair(target.kind, read.kind)
     --  Only unused bindings may also receive the checked address.
@@ -189,7 +192,7 @@ public bit_casts: (w: checking.table, t: lowering.table, objective: usize, work:
             mut id: usize = 1
             while id <= r.values do
                 if b.t.values[b.r.value_base + id - 1].op == 14 then
-                    made: bool = try bit_view(b, id, next)
+                    made: bool = try bit_view(b, id, next, w.target.bits)
                     if made then
                         inc next
                     end if
