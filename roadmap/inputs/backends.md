@@ -1411,8 +1411,8 @@ Only Linux objects are linked and run. The tests check exit status
 and output, including nine programs linked with C peers for callbacks,
 register banks, aggregates and variadic calls. The twenty-argument call
 reserves 112 bytes and writes its last argument at `104(%rsp)`. It
-exercises reference frame spills and reloads. Optimized register
-eviction belongs to the allocation comparison. Signed overflow must
+exercises reference frame spills and reloads. The [integrated comparison](#integrated-hosted-emission)
+also executes optimized spills and register evictions. Signed overflow must
 end in `SIGILL`. Two programs switch between stacks and check the
 order of execution after resuming. Preparing a stack of just 24 bytes
 must trap even inside `unchecked`. The FreeBSD and Windows checks end
@@ -1502,31 +1502,124 @@ same record type. Lowering gives their elements separate runs of fields,
 so each array needs its own descriptor even though the records share
 a nominal type.
 
-The [comparison](../../compiler/landin/debug_cases.py) checks 13 complete
-unoptimized assembly files per target, including stack switches and a
-checked overflow. An x86-64 return without a result can start with an
-epilogue label and frame directives. Its source row goes just before
-the first instruction, and a fall-through needs no row.
+The [comparison](../../compiler/landin/debug_cases.py) checks complete
+assembly files at all three objectives. The request ends at the last
+source file. Each writer chooses the instructions, labels, trap sites
+and unwind directives and places its own source rows. An x86-64 return
+without a result can start with an epilogue label and frame directives.
+Its source row goes just before the first instruction. A fall-through
+needs no row.
 
-At size and speed the eleven cases per target use Ada's instruction
-stream, labels and choice of which values emit code. The request
-includes the item and value numbers of out-of-line x86-64 traps from
-the machine labels. The reader runs its own pipeline and allocation,
-emits rows for the possible instruction sites and writes the frame
-directives and debug sections. The comparison binds rows by item and
-value, replaces the file, inline and unwind directives in order and
-compares the result byte for byte with Ada. This leaves optimized
-instruction selection and the precise positions of directives for
-the integrated emitter.
+There are twelve cases per system and objective, plus a stack switch at
+`none`. Two further Linux cases check inferred errors and a generic
+provider. A copied failure can return through a store into its caller's
+status slot. A separate copy saved across cleanup still needs the
+original error set when reloaded. An indirect provider returning a record
+initializes its hidden destination even when there is no signature key
+on the call. The debugger must see that record on the success edge.
 
-The two compiled readers and both translations agreed on 245 units.
-The section bytes, symbols and relocations matched after assembly.
-The SHA-256 of the resulting assembly in request order was
-`32fe583ea252e815ca02c185e0952642c7d11c29c1fca6d34127985a7c2536c0`.
+The two compiled readers and both translations agreed with Ada on
+271 complete units, including section bytes, symbols and relocations.
+The SHA-256 of the assembly in request order was
+`2effc3c4d0bdcd05b01fef7c06f8eda6da6b66df7562235334248962a024ce26`.
 
-Five Linux GDB sessions per architecture ran natively on x86-64 and
-under QEMU on arm64. Three stopped in `inc2`, found its caller and
-read `y = 42`. The argument `n` was 40 at none and size and optimized
-out at speed. The other two read the twentieth argument at a call
-and recovered the caller's `x = 2147483647` after a trap. The other
-systems were checked through assembly and object comparison only.
+Seven Linux GDB sessions per architecture run natively on x86-64 and
+under QEMU on arm64. Three stop in `inc2`, find its caller and read
+`y = 42`. The argument `n` is 40 at none and size and optimized out at
+speed. One reads the twentieth argument at a call. Three stop at a
+checked overflow. At none and size GDB recovers the caller's
+`x = 2147483647`. At speed the failing addition is in `main`.
+
+## Integrated hosted emission
+
+Use the [routine comparison](#hosted-x86-64-routine-emission) build
+commands above, then run these commands in the same shell.
+
+```sh
+python3 compiler/landin/compare.py --emission-only "$refine" "$out/ada/reference" "$out/emission"
+python3 compiler/landin/emission_baseline.py "$out/ada/reference" "$out/emission"
+```
+
+The [reader](../../compiler/landin/compare/pipeline.ldn) verifies the
+optimized unit before laying out frames. It passes the selected register
+bank, spills, save offsets and loop heads to the routine writer. A
+generic array copied into a caller still uses the callee's saved type
+row. On x86-64 the writer can share private bodies with compatible
+signatures and equal code after renaming local labels. It checks address
+uses before choosing the first eligible body in item order.
+
+The [comparison](../../compiler/landin/emission_cases.py) uses tags
+64801 through 64554. In the routine target order, subtract eight per
+system and processor pair, one for speed instead of size, two for debug
+information and four for placement reports. Subtract another 248 to
+repeat a request with every spelling on one hash chain. This changes
+the lookup order independently of instruction order. The reply must
+remain byte-identical, including the report. Unsupported processor
+levels have reserved positions in the sequence.
+
+Both compiled readers and both translations run with reports off and
+on. The comparison checks the routine list and entire assembly against
+Ada, then assembles both versions and compares section bytes, symbols
+and relocations. The report gives the placement and reason for each
+slot and value. The comparison checks each routine's stack depth,
+frame size, spill count and bytes, save bytes and shared body against
+Ada's build report. Turning the report on must preserve the code.
+Each translated reader also rejects twelve mutations of an indirect
+pair read and a failing call with an empty recovery arm.
+
+The 376 cases covering all processor levels and the Linux routine
+corpus passed, including 48 repeated requests with a single hash
+chain. Of the 226 Linux executions, 36 linked the ABI fixtures with
+their C peers. A further 90 comparisons assemble those fixtures for
+the other five hosted targets at both objectives. The Windows x86-64
+cases caught an extra `cst4.` or `cst8.` in the section name for a
+pooled floating-point constant. COFF uses `.rdata$` followed directly
+by the constant's name.
+
+The pressure program computes twenty arguments from a mutable value.
+On Linux x86-64-v3 its caller saves five registers and spills fifteen
+values at both objectives. On Linux armv8-a it saves ten registers
+and spills eleven values at size and ten at speed. In four GDB sessions
+the callee's first and last arguments were 1 and 20. After unwinding,
+GDB read 20 again at the last sum's reported spill offset. These were
+440 and 432 bytes below `%rbp`, and 400 and 392 bytes below `x29`, at
+size and speed respectively. A nested floating-point expression at
+speed evicted four live x86-64 values in favour of shorter intervals.
+
+All 25 supported system and processor pairs exercise a vector addition
+and a C entry at both objectives. The arm64 pairs also exercise atomic
+selection. Each C peer checks a million calls against an unsigned C
+recurrence. The Linux harness links the ELF objects directly. For the
+relocation-free Mach-O and COFF leaf it copies the complete text section
+to ELF and calls those bytes with the target calling convention.
+This checks the code and argument registers without testing those
+systems' loaders. Separate runs of the same assembly passed on macOS
+arm64, FreeBSD amd64 and arm64 guests, and a Windows x86-64 guest.
+Windows arm64 used the COFF comparison and the Linux QEMU peer only.
+
+### Linux time, text and stack baselines
+
+Both versions of the C entry used 87 text bytes and 80 stack bytes
+on x86-64-v3, 92 and 64 on armv8-a. Each frame used 48 bytes including
+one eight-byte spill. The four assembled objects for each target and
+objective had identical dumps with reports off and on.
+
+The [measurement](../../compiler/landin/emission_baseline.py) rotates
+the four binaries after each pass. The table gives median elapsed
+milliseconds for thirteen runs after one warm-up, including process
+startup. Each cell gives Ada then Landin. The peer runs natively on
+x86-64 and under QEMU on arm64. Both readers run on x86-64, processing
+one source through assembly output. With reporting on, Ada prints
+routine totals and Landin also prints individual placements.
+
+| Target and goal | Peer off | Peer on | Reader off | Reader on |
+|---|---:|---:|---:|---:|
+| x86-64-v3 size | 7.14 / 6.80 | 7.16 / 7.25 | 11.14 / 283.47 | 10.85 / 283.33 |
+| x86-64-v3 speed | 7.09 / 6.84 | 6.96 / 6.87 | 11.23 / 285.63 | 11.52 / 284.62 |
+| armv8-a size | 54.77 / 55.37 | 54.38 / 54.05 | 11.46 / 285.43 | 11.15 / 281.90 |
+| armv8-a speed | 55.07 / 54.18 | 54.58 / 55.86 | 10.97 / 286.33 | 11.35 / 286.58 |
+
+The peer differences measure noise on identical code. The reader times
+include allocating the private comparison tables and writing the reply.
+They do not isolate instruction selection. The production compiler
+continues to use Ada.

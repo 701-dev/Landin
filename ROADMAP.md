@@ -6024,7 +6024,7 @@ separate record layouts retain their own descriptors in both formats.
 
 ### R37.327 — Integrated hosted emission
 
-Status: active
+Status: complete
 Depends on: R37.326
 
 Complete both hosted emitters and their shared support. Run them
@@ -6035,6 +6035,15 @@ ABI peers and execution across all supported systems and processor
 levels. Exercise placement reports and spills. Vary hash order
 independently of instruction order. Compare size, stack and timing
 baselines against Ada with reports off and on.
+
+Done: The [hosted writers](roadmap/inputs/backends.md#integrated-hosted-emission)
+now place their own instructions, traps and debug rows at size and
+speed. The comparison covers real spills and evictions, saved registers
+and all 25 system and processor pairs. Inlined arrays retain their
+instance layout and saved errors retain the callee's set. The verifier
+accepts indirect pair reads and empty recovery arms. Indirect results
+have debug locations and COFF constants use the target section names.
+Ada remains in production.
 
 ### R37.33 — RISC-V and Cortex-M emission
 
