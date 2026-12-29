@@ -1,0 +1,408 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+--  Keep the reached shape for the next field, element or whole copy.
+--  A bit-packed part shares the carrier's byte offset and names the
+--  field that gives its position and width within the carrier.
+part: type = struct
+    shape: usize
+    offset: usize
+    packed_field: usize
+end part
+
+child: (c: context, p: part, field: usize, which: usize) -> (q: part) ! syntax.no_room =
+    w: checking.table = c.h.w
+    r: checking.row = w.rows[p.shape]
+    q = zeroed
+    if which <> 0 then
+        q.offset = p.offset + usize(try optimization.variant_payload_field_offset(w, p.shape, which, field))
+        key: usize = checking.variant_case_node(w, p.shape, which)
+        payload: usize = checking.variant_payload(w, p.shape, which)
+        q.shape = checking.field_type(w, payload, checking.child(w, key, field))
+    elsif r.kind == checking.fixed_array then
+        q.offset = p.offset + usize(try optimization.array_element_offset(w, p.shape, u64(field - 1)))
+        q.shape = r.element
+    elsif r.kind == checking.slice or r.kind == checking.erased_type or r.kind == 10 or r.kind == 15 then
+        q.offset = p.offset + 8 * (field - 1)
+    else
+        q.offset = p.offset + usize(try optimization.aggregate_field_offset(w, p.shape, field))
+        key: usize = checking.target_result_part(w, r, field)
+        q.shape = checking.field_type(w, p.shape, key)
+        if r.policy == 2 then
+            q.packed_field = key
+        end if
+    end if
+end child
+
+path: (c: context, first: part, tail: usize) -> (p: part) ! syntax.no_room =
+    p = first
+    mut done: usize = 0
+    while done <> tail do
+        mut index: usize = tail
+        while c.h.t.paths[index - 1].previous <> done do
+            index = c.h.t.paths[index - 1].previous
+        end while
+        step: lowering.sh_step = c.h.t.paths[index - 1]
+        p = try child(c, p, step.field, step.variant)
+        done = index
+    end while
+end path
+
+measure: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    mut n: usize = 8
+    if v.op == 32 then
+        first: part = (shape: v.shape, offset: 0, packed_field: 0)
+        p: part = try path(c, first, v.path)
+        n = p.offset
+    elsif v.shape <> 0 then
+        size: optimization.byte_extent = try optimization.extent(c.h.w, v.shape)
+        n = usize(size.size)
+        if v.op == 31 then
+            n = size.alignment
+        end if
+    end if
+    try immediate(c, "x9", n)
+    try save(c, id, "x9")
+end measure
+
+place: type = struct
+    mode: usize
+    root: usize
+    reached: part
+    whole: bool
+end place
+
+resolve: (c: context, mode: usize, root: usize, base: usize, tail: usize) -> (p: place) ! syntax.no_room =
+    mut at_part: part = zeroed
+    if mode == 0 then
+        at_part.shape = c.h.t.items[root - 1].shape
+    else
+        s: lowering.slot = slot(c, root)
+        at_part.shape = s.shape
+        at_part.packed_field = s.packed_field
+    end if
+    if base <> 0 then
+        if mode == 0 and at_part.shape == 0 then
+            at_part.offset = (base - 1) * c.h.t.items[root - 1].text_width
+        elsif mode == 1 then
+            --  The frame also places synthetic multiple-return bundles.
+            at_part.offset = c.plan.slots[root - 1].offset - try frames.field_offset(c.plan, root, base)
+            s: lowering.slot = slot(c, root)
+            if s.kind == checking.nominal then
+                record: checking.row = frames.frame_record(c.plan, s.shape)
+                field: usize = checking.target_result_part(c.h.w, record, base)
+                at_part.shape = checking.field_type(c.h.w, s.shape, field)
+                if record.policy == 2 then
+                    at_part.packed_field = field
+                end if
+            elsif c.h.w.rows[s.shape].kind == checking.fixed_array then
+                at_part.shape = c.h.w.rows[s.shape].element
+            else
+                at_part.shape = 0
+            end if
+        else
+            at_part = try child(c, at_part, base, 0)
+        end if
+    end if
+    at_part = try path(c, at_part, tail)
+    p = (mode: mode, root: root, reached: at_part, whole: base == 0 and tail == 0)
+end resolve
+
+locate: (c: context, p: place, reg: []u8) -> none ! syntax.no_room =
+    if p.mode == 0 then
+        try datum_address(c, reg, p.root)
+    elsif p.mode == 1 then
+        try frame_address(c, c.plan.slots[p.root - 1].offset, reg)
+    else
+        try load_slot(c, p.root, reg)
+    end if
+    try add_offset(c, reg, p.reached.offset)
+end locate
+
+--  The index occupies x13 until the base has been materialized in x10.
+--  A power-of-two stride folds into add even in the reference profile.
+index_address: (c: context, id: usize, v: lowering.instruction, p: place) -> (shape: usize) ! syntax.no_room =
+    mut stride: usize = 8
+    mut length: usize = 2
+    mut first: part = zeroed
+    if p.reached.shape == 0 then
+        datum: lowering.item = c.h.t.items[p.root - 1]
+        stride = datum.text_width
+        length = datum.image_count
+    elsif c.h.w.rows[p.reached.shape].kind == checking.fixed_array then
+        stride = usize(try optimization.array_stride(c.h.w, p.reached.shape))
+        length = usize(c.h.w.rows[p.reached.shape].length)
+        first.shape = c.h.w.rows[p.reached.shape].element
+    end if
+    try load(c, operand(c, id, 1), "x13")
+    if v.loose == 0 then
+        try immediate(c, "x14", length)
+        try ins(c, "cmp x13, x14")
+        try trap(c, id, "b.hs", "range")
+    end if
+    mut scale: usize = stride
+    mut shift: usize = 0
+    while scale > 1 and (scale & 1) == 0 do
+        scale = scale / 2
+        inc shift
+    end while
+    if scale <> 1 then
+        try immediate(c, "x14", stride)
+        try ins(c, "mul x13, x13, x14")
+    end if
+    try locate(c, p, "x10")
+    if scale == 1 and shift <> 0 then
+        try unary(c, "add x10, x10, x13, lsl", try imm(c, shift))
+    else
+        try ins(c, "add x10, x10, x13")
+    end if
+    inside: part = try path(c, first, v.below)
+    try add_offset(c, "x10", inside.offset)
+    shape = inside.shape
+end index_address
+
+--  x9 is the destination. Copying also advances x10. A selected part
+--  may be unaligned even if its byte count is a multiple of eight.
+move_bytes: (c: context, n: usize, copy: bool) -> none ! syntax.no_room =
+    again: []u8 = try fresh(c)
+    if n >= 8 then
+        if copy then
+            try ins(c, "orr x11, x9, x10")
+            try ins(c, "tst x11, #7")
+        else
+            try ins(c, "tst x9, #7")
+        end if
+        try unary(c, "b.ne", try cat(c, again, "_bytes"))
+        try immediate(c, "x11", n / 8)
+        try raw(c, try cat(c, again, "_words:"))
+        if copy then
+            try ins(c, "ldr x12, [x10], #8")
+            try ins(c, "str x12, [x9], #8")
+        else
+            try ins(c, "str xzr, [x9], #8")
+        end if
+        try ins(c, "subs x11, x11, #1")
+        try unary(c, "b.ne", try cat(c, again, "_words"))
+        try immediate(c, "x11", n % 8)
+        try unary(c, "b", try cat(c, again, "_tail"))
+        try raw(c, try cat(c, again, "_bytes:"))
+    end if
+    try immediate(c, "x11", n)
+    if n >= 8 then
+        try raw(c, try cat(c, again, "_tail:"))
+    end if
+    try binary(c, "cbz", "x11", try cat(c, again, "_end"))
+    try raw(c, try cat(c, again, ":"))
+    if copy then
+        try ins(c, "ldrb w12, [x10], #1")
+        try ins(c, "strb w12, [x9], #1")
+    else
+        try ins(c, "strb wzr, [x9], #1")
+    end if
+    try ins(c, "subs x11, x11, #1")
+    try unary(c, "b.ne", again)
+    try raw(c, try cat(c, again, "_end:"))
+end move_bytes
+
+copy_block: (c: context, n: usize) -> none ! syntax.no_room =
+    try move_bytes(c, n, true)
+end copy_block
+
+zero_bytes: (c: context, n: usize) -> none ! syntax.no_room =
+    try move_bytes(c, n, false)
+end zero_bytes
+
+whole_extent: (c: context, p: place) -> (n: usize) ! syntax.no_room =
+    if p.mode == 1 and p.whole then
+        n = try frames.slot_bytes(c.plan, p.root)
+    elsif p.mode == 0 and p.reached.shape == 0 then
+        datum: lowering.item = c.h.t.items[p.root - 1]
+        n = datum.image_count * datum.text_width
+    else
+        extent: optimization.byte_extent = try optimization.extent(c.h.w, p.reached.shape)
+        n = usize(extent.size)
+    end if
+end whole_extent
+
+fill_array: (c: context, id: usize, v: lowering.instruction, p: place) -> none ! syntax.no_room =
+    a: usize = operand(c, id, 1)
+    skipped: usize = usize(v.payload) - 1
+    n: usize = width(c, a)
+    length: usize = usize(c.h.w.rows[p.reached.shape].length)
+    again: []u8 = try fresh(c)
+    try locate(c, p, "x10")
+    try add_offset(c, "x10", skipped * n)
+    try load(c, a, "x9")
+    try immediate(c, "x11", length - skipped)
+    try binary(c, "cbz", "x11", try cat(c, again, "_end"))
+    try raw(c, try cat(c, again, ":"))
+    try memory(c, true, n, "x9", "x10")
+    try ternary(c, "add", "x10", "x10", try imm(c, n))
+    try ins(c, "subs x11, x11, #1")
+    try unary(c, "b.ne", again)
+    try raw(c, try cat(c, again, "_end:"))
+end fill_array
+
+select_variant: (c: context, p: place, which: usize) -> none ! syntax.no_room =
+    w: checking.table = c.h.w
+    extent: optimization.byte_extent = try optimization.variant_case_extent(w, p.reached.shape, which)
+    if extent.size <> 0 then
+        try locate(c, p, "x9")
+        try add_offset(c, "x9", usize(try optimization.variant_payload_offset(w, p.reached.shape)))
+        try zero_bytes(c, usize(extent.size))
+    end if
+    try locate(c, p, "x10")
+    try immediate(c, "x9", which - 1)
+    try memory(c, true, frames.size(w.rows[p.reached.shape].element), "x9", "x10")
+end select_variant
+
+packed_field: (c: context, id: usize, v: lowering.instruction, p: place) -> none ! syntax.no_room =
+    w: checking.table = c.h.w
+    field: checking.row = w.rows[p.reached.packed_field]
+    mut member: usize = p.reached.shape
+    n: usize = field.storage / 8
+    indexed: bool = v.op == 20 or v.op == 21
+    if indexed then
+        --  Even unchecked code must keep the index inside the carrier.
+        try load(c, operand(c, id, 1), "x13")
+        try immediate(c, "x14", usize(w.rows[member].length))
+        try ins(c, "cmp x13, x14")
+        try trap(c, id, "b.hs", "range")
+        try immediate(c, "x14", field.bits)
+        try ins(c, "mul x13, x13, x14")
+        try ternary(c, "add", "x13", "x13", try imm(c, field.low))
+        member = w.rows[member].element
+    end if
+    try locate(c, p, "x10")
+    if indexed then
+        try immediate(c, "x12", usize((u128(1) << u128(field.bits)) - 1))
+    end if
+    if v.op == 18 or v.op == 20 then
+        try memory(c, false, n, "x9", "x10")
+        if indexed then
+            try ins(c, "lsr x9, x9, x13")
+            try ins(c, "and x9, x9, x12")
+        else
+            try binary(c, "ubfx x9, x9,", try imm(c, field.low), try imm(c, field.bits))
+        end if
+        try packed_atom(c, id, member, false)
+        try save(c, id, "x9")
+    else
+        try load(c, operand(c, id, v.count), "x9")
+        try packed_atom(c, id, member, true)
+        if indexed then
+            try ins(c, "bic x11, x9, x12")
+            try binary(c, "cbnz", "x11", try trap_label(c, id, "conversion"))
+            try ins(c, "lsl x9, x9, x13")
+            try ins(c, "lsl x12, x12, x13")
+            try memory(c, false, n, "x11", "x10")
+            try ins(c, "bic x11, x11, x12")
+            try ins(c, "orr x11, x11, x9")
+        else
+            if field.bits < 64 then
+                try ternary(c, "lsr", "x11", "x9", try imm(c, field.bits))
+                try binary(c, "cbnz", "x11", try trap_label(c, id, "conversion"))
+            end if
+            try memory(c, false, n, "x11", "x10")
+            try binary(c, "bfi x11, x9,", try imm(c, field.low), try imm(c, field.bits))
+        end if
+        try memory(c, true, n, "x11", "x10")
+    end if
+end packed_field
+
+storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    mut shape: usize = 0
+    if v.op == 14 or v.op == 15 then
+        try load(c, operand(c, id, 1), "x10")
+        if v.payload <> 0 then
+            s: lowering.slot = slot(c, usize(v.payload))
+            shape = s.shape
+        end if
+    elsif v.op == 16 or v.op == 17 then
+        shape = c.h.t.items[usize(v.payload) - 1].shape
+        try datum_address(c, "x10", usize(v.payload))
+    else
+        mut p: place = try resolve(c, v.mode, v.root, v.base, v.path)
+        if v.op == 5 or v.op == 6 then
+            if v.count == 0 then
+                try locate(c, p, "x9")
+                try save(c, id, "x9")
+            else
+                _ = try index_address(c, id, v, p)
+                try save(c, id, "x10")
+            end if
+            return
+        elsif v.op == 22 or v.op == 23 then
+            source: place = try resolve(c, v.from_mode, v.from_root, v.from_base, v.from_path)
+            try locate(c, p, "x9")
+            try locate(c, source, "x10")
+            try copy_block(c, try whole_extent(c, source))
+            return
+        elsif v.op == 24 then
+            n: usize = try whole_extent(c, p)
+            if n <> 0 then
+                try locate(c, p, "x9")
+                try zero_bytes(c, n)
+            end if
+            return
+        elsif v.op == 25 then
+            try fill_array(c, id, v, p)
+            return
+        elsif v.op == 28 then
+            try select_variant(c, p, usize(v.payload))
+            return
+        end if
+        if v.payload <> 0 then
+            member: part = try child(c, p.reached, v.extra, usize(v.payload))
+            p = (mode: p.mode, root: p.root, reached: member, whole: false)
+        end if
+        if p.reached.packed_field <> 0 then
+            try packed_field(c, id, v, p)
+            return
+        elsif v.op == 20 or v.op == 21 then
+            shape = try index_address(c, id, v, p)
+        else
+            try locate(c, p, "x10")
+            shape = p.reached.shape
+        end if
+    end if
+    if v.op == 14 or v.op == 16 or v.op == 18 or v.op == 20 or v.op == 26 or v.op == 27 then
+        try memory(c, false, width(c, id), "x9", "x10")
+        if v.kind == 8 and shape <> 0 then
+            try validate_atoms(c, id, shape)
+        end if
+        try save(c, id, "x9")
+    else
+        a: usize = operand(c, id, v.count)
+        try load(c, a, "x9")
+        try memory(c, true, width(c, a), "x9", "x10")
+    end if
+end storage
+
+slice_address: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    element: optimization.byte_extent = try optimization.extent(c.h.w, v.shape)
+    if v.op == 8 then
+        try immediate(c, "x9", element.alignment)
+    else
+        try load(c, operand(c, id, 4), "x11")
+        try load(c, operand(c, id, 3), "x10")
+        if v.loose == 0 then
+            try load(c, operand(c, id, 2), "x9")
+            try ins(c, "cmp x11, x9")
+            if v.payload <> 0 then
+                try trap(c, id, "b.hs", "range")
+            else
+                try trap(c, id, "b.hi", "range")
+            end if
+            try ins(c, "cmp x10, x11")
+            try trap(c, id, "b.hi", "range")
+        end if
+        try immediate(c, "x11", usize(element.size))
+        try load(c, operand(c, id, 1), "x9")
+        try ins(c, "madd x9, x10, x11, x9")
+    end if
+    try save(c, id, "x9")
+end slice_address

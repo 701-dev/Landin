@@ -1,3 +1,4 @@
+import compiler/landin/aarch64
 import compiler/landin/abi
 import compiler/landin/arm64
 import compiler/landin/checking
@@ -123,6 +124,7 @@ end show_plan
 
 show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, nodes: []mut optimization.node, objective: usize, debug: bool, arm: bool, report: bool, h: hosted.context, cpu: usize) -> none ! syntax.no_room | bad_input =
     defer lowering.inst_end(w, t)
+    mut serial: [1]usize = zeroed
     checks: bool = cpu <> 0 and routines.prepares(h)
     mut spans: [16384]optimization.interval = zeroed
     mut mentions: [131072]optimization.mention = zeroed
@@ -189,7 +191,11 @@ show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, n
                 number(i + 1)
                 _ = putchar(10)
             elsif cpu <> 0 then
-                try routines.emit(h, plan, frame, regs, arguments, i + 1, cpu, checks)
+                if arm then
+                    try aarch64.emit(h, plan, frame, bank, arguments, i + 1, cpu, checks, serial[0..<1])
+                else
+                    try routines.emit(h, plan, frame, regs, arguments, i + 1, cpu, checks)
+                end if
                 lowering.inst_end(w, t)
             else
                 if frame.size > 0 then

@@ -1,0 +1,289 @@
+import compiler/landin/abi
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+import compiler/landin/arm64
+
+--  Operand spellings live until the current instruction is complete.
+--  Fresh labels are numbered across the whole unit.
+public context: type = struct
+    h: hosted.context
+    plan: frames.context
+    frame: frames.frame
+    regs: []arm64.register_state
+    item: usize
+    level: usize
+    checks: bool
+    args: []mut abi.location
+    serial: []mut usize
+    state: []mut usize
+    marks: []mut mark
+    heads: []mut usize
+end context
+
+inst: (c: context, id: usize) -> (v: lowering.instruction) =
+    v = c.h.t.values[c.plan.r.value_base + id - 1]
+end inst
+
+slot: (c: context, id: usize) -> (s: lowering.slot) =
+    s = c.h.t.slots[c.plan.r.slot_base + id - 1]
+end slot
+
+operand: (c: context, id: usize, n: usize) -> (v: usize) =
+    op: lowering.instruction = inst(c, id)
+    v = c.h.t.operands[op.start + n - 1]
+end operand
+
+width: (c: context, id: usize) -> (n: usize) =
+    n = c.plan.values[id - 1].size
+end width
+
+sym: (c: context, id: usize) -> (s: []u8 from c) =
+    s = hosted.name(c.h, id)
+end sym
+
+join: (c: context, a: []u8, b: []u8, d: []u8) -> (s: []u8 from c) ! syntax.no_room =
+    o: hosted.output = c.h.names.scratch
+    first: usize = o.used[0]
+    try hosted.append(o, a)
+    try hosted.append(o, b)
+    try hosted.append(o, d)
+    last: usize = o.used[0]
+    s = o.bytes[first..<last]
+end join
+
+cat: (c: context, a: []u8, b: []u8) -> (s: []u8 from c) ! syntax.no_room =
+    s = try join(c, a, b, "")
+end cat
+
+num: (c: context, n: usize) -> (s: []u8 from c) ! syntax.no_room =
+    o: hosted.output = c.h.names.scratch
+    first: usize = o.used[0]
+    try hosted.decimal(o, u128(n))
+    last: usize = o.used[0]
+    s = o.bytes[first..<last]
+end num
+
+imm: (c: context, n: usize) -> (s: []u8 from c) ! syntax.no_room =
+    s = try cat(c, "#", try num(c, n))
+end imm
+
+
+local: (c: context) -> (s: []u8 from c) ! syntax.no_room =
+    s = try cat(c, hosted.word(c.h, c.h.prefix), try num(c, c.item))
+end local
+
+label: (c: context, block: usize) -> (s: []u8 from c) ! syntax.no_room =
+    s = try join(c, try local(c), "_", try num(c, block))
+end label
+
+raw: (c: context, line: []u8) -> none ! syntax.no_room =
+    if lenof line > 0 and line[lenof line - 1] == 58 then
+        try remember(c, line, 0)
+    end if
+    try hosted.append(c.h.o, line)
+    try hosted.append(c.h.o, "\n")
+end raw
+
+ins: (c: context, line: []u8) -> none ! syntax.no_room =
+    mut n: usize = 0
+    while n < lenof line and line[n] <> 32 do
+        inc n
+    end while
+    if n >= 3 and ((line[0] == 98 and line[1] == 46) or modules.among(line[0..<n], "cbz cbnz tbz tbnz")) then
+        inc c.serial[0]
+        try remember(c, line, n)
+        c.state[1] = c.state[1] + 4
+    end if
+    if line[0] <> 46 then
+        c.state[1] = c.state[1] + 4
+    end if
+    try hosted.append(c.h.o, "\t")
+    try raw(c, line)
+end ins
+
+unary: (c: context, op: []u8, a: []u8) -> none ! syntax.no_room =
+    try ins(c, try join(c, op, " ", a))
+end unary
+
+binary: (c: context, op: []u8, a: []u8, b: []u8) -> none ! syntax.no_room =
+    try unary(c, op, try join(c, a, ", ", b))
+end binary
+
+ternary: (c: context, op: []u8, a: []u8, b: []u8, d: []u8) -> none ! syntax.no_room =
+    try binary(c, op, a, try join(c, b, ", ", d))
+end ternary
+
+step_name: (c: context, serial: usize) -> (s: []u8 from c) ! syntax.no_room =
+    mut prefix: []u8 = hosted.word(c.h, c.h.prefix)
+    if c.h.mach then
+        prefix = "L"
+    end if
+    s = try join(c, prefix, "landin_step_", try num(c, serial))
+end step_name
+
+fresh: (c: context) -> (s: []u8 from c) ! syntax.no_room =
+    inc c.serial[0]
+    s = try step_name(c, c.serial[0])
+end fresh
+
+--  In the reference reader every failed check has the same hard trap.
+trap_label: (c: context, id: usize, reason: []u8) -> (s: []u8 from c) ! syntax.no_room =
+    s = try cat(c, try label(c, 1), "_trap")
+end trap_label
+
+trap: (c: context, id: usize, jump: []u8, reason: []u8) -> none ! syntax.no_room =
+    try unary(c, jump, try trap_label(c, id, reason))
+end trap
+
+--  A move-wide seed supplies all chunks of one kind for free.
+immediate: (c: context, reg: []u8, n: usize) -> none ! syntax.no_room =
+    mut zeros: usize = 0
+    mut ones: usize = 0
+    mut shift: usize = 0
+    while shift < 64 do
+        part: usize = (n >> shift) & 65535
+        if part == 0 then
+            inc zeros
+        elsif part == 65535 then
+            inc ones
+        end if
+        shift = shift + 16
+    end while
+    mut fill: usize = 0
+    mut op: []u8 = "movz"
+    if ones > zeros then
+        fill = 65535
+        op = "movn"
+    end if
+    shift = 0
+    mut seeded: bool = false
+    while shift < 64 do
+        mut part: usize = (n >> shift) & 65535
+        if part <> fill then
+            if not seeded and fill <> 0 then
+                part = fill - part
+            end if
+            mut arg: []u8 = try imm(c, part)
+            if shift <> 0 then
+                arg = try join(c, arg, ", lsl #", try num(c, shift))
+            end if
+            try binary(c, op, reg, arg)
+            seeded = true
+            op = "movk"
+        end if
+        shift = shift + 16
+    end while
+    if not seeded then
+        try binary(c, op, reg, "#0")
+    end if
+end immediate
+
+add_offset: (c: context, reg: []u8, offset: usize) -> none ! syntax.no_room =
+    return when offset == 0
+    if offset <= 4095 then
+        try ternary(c, "add", reg, reg, try imm(c, offset))
+    elsif offset % 4096 == 0 and offset / 4096 <= 4095 then
+        try ternary(c, "add", reg, reg, try cat(c, try imm(c, offset / 4096), ", lsl #12"))
+    else
+        try immediate(c, "x16", offset)
+        try ternary(c, "add", reg, reg, "x16")
+    end if
+end add_offset
+
+stack_address: (c: context, reg: []u8, offset: usize) -> none ! syntax.no_room =
+    if offset > 0 and offset <= 4095 then
+        try ternary(c, "add", reg, "sp", try imm(c, offset))
+    elsif offset > 0 and offset % 4096 == 0 and offset / 4096 <= 4095 then
+        try ternary(c, "add", reg, "sp", try cat(c, try imm(c, offset / 4096), ", lsl #12"))
+    else
+        try binary(c, "mov", reg, "sp")
+        try add_offset(c, reg, offset)
+    end if
+end stack_address
+
+frame_address: (c: context, offset: usize, reg: []u8) -> none ! syntax.no_room =
+    try immediate(c, reg, offset)
+    try ternary(c, "sub", reg, "x29", reg)
+end frame_address
+
+mem_suffix: (n: usize) -> (s: []u8) =
+    if n == 1 then
+        s = "b"
+    elsif n == 2 then
+        s = "h"
+    else
+        s = ""
+    end if
+end mem_suffix
+
+access_memory: (c: context, store: bool, n: usize, reg: []u8, place: []u8, unscaled: bool) -> none ! syntax.no_room =
+    mut op: []u8 = "ldr"
+    if store and unscaled then
+        op = "stur"
+    elsif store then
+        op = "str"
+    elsif unscaled then
+        op = "ldur"
+    end if
+    mut dest: []u8 = reg
+    if n < 8 and reg[0] == 120 then
+        last: usize = lenof reg
+        dest = try cat(c, "w", reg[1..<last])
+    end if
+    try binary(c, try cat(c, op, mem_suffix(n)), dest, place)
+end access_memory
+
+memory: (c: context, store: bool, n: usize, reg: []u8, base: []u8) -> none ! syntax.no_room =
+    try access_memory(c, store, n, reg, try join(c, "[", base, "]"), false)
+end memory
+
+frame_memory: (c: context, store: bool, n: usize, reg: []u8, offset: usize) -> none ! syntax.no_room =
+    if offset <= 256 then
+        try access_memory(c, store, n, reg, try join(c, "[x29, #-", try num(c, offset), "]"), true)
+    else
+        try frame_address(c, offset, "x15")
+        try memory(c, store, n, reg, "x15")
+    end if
+end frame_memory
+
+base_memory: (c: context, store: bool, n: usize, reg: []u8, base: []u8, offset: usize) -> none ! syntax.no_room =
+    scaled: bool = offset % n == 0 and offset / n <= 4095
+    if offset == 0 then
+        try memory(c, store, n, reg, base)
+    elsif scaled or offset <= 255 then
+        first: []u8 = try join(c, "[", base, ", #")
+        try access_memory(c, store, n, reg, try join(c, first, try num(c, offset), "]"), not scaled)
+    else
+        if not modules.same(base, "x10") then
+            try binary(c, "mov", "x10", base)
+        end if
+        try add_offset(c, "x10", offset)
+        try memory(c, store, n, reg, "x10")
+    end if
+end base_memory
+
+load: (c: context, id: usize, reg: []u8) -> none ! syntax.no_room =
+    try frame_memory(c, false, width(c, id), reg, c.plan.values[id - 1].offset)
+end load
+
+save: (c: context, id: usize, reg: []u8) -> none ! syntax.no_room =
+    try frame_memory(c, true, width(c, id), reg, c.plan.values[id - 1].offset)
+end save
+
+load_slot: (c: context, id: usize, reg: []u8) -> none ! syntax.no_room =
+    try frame_memory(c, false, frames.size(c.h.t.slots[c.plan.r.slot_base + id - 1].kind), reg, c.plan.slots[id - 1].offset)
+end load_slot
+
+store_slot: (c: context, id: usize, reg: []u8) -> none ! syntax.no_room =
+    try frame_memory(c, true, frames.size(c.h.t.slots[c.plan.r.slot_base + id - 1].kind), reg, c.plan.slots[id - 1].offset)
+end store_slot
+
+extend: (c: context, reg: []u8, kind: usize) -> none ! syntax.no_room =
+    return when kind < 11 or kind > 13
+    ops: [3][]u8 = ["sxtb", "sxth", "sxtw"]
+    last: usize = lenof reg
+    try binary(c, ops[kind - 11], reg, try cat(c, "w", reg[1..<last]))
+end extend

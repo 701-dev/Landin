@@ -1,0 +1,195 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+integer_pair: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
+    try load(c, operand(c, id, 1), "x9")
+    try load(c, operand(c, id, 2), "x10")
+    try extend(c, "x9", kind)
+    try extend(c, "x10", kind)
+end integer_pair
+
+check_fit: (c: context, id: usize, kind: usize, reason: []u8) -> none ! syntax.no_room =
+    bits: usize = width(c, id) * 8
+    return when bits == 64
+    mut op: []u8 = "ubfx"
+    if signed(kind) then
+        op = "sbfx"
+    end if
+    try ternary(c, op, "x14", "x9", try cat(c, "#0, ", try imm(c, bits)))
+    try ins(c, "cmp x14, x9")
+    try trap(c, id, "b.ne", reason)
+end check_fit
+
+shift: (c: context, id: usize, v: lowering.instruction, done: []u8) -> none ! syntax.no_room =
+    ready: []u8 = try cat(c, done, "_shift")
+    if signed(v.kind) then
+        try ternary(c, "tbnz", "x10", "#63", try trap_label(c, id, "range"))
+    end if
+    try binary(c, "cmp", "x10", try imm(c, width(c, id) * 8))
+    try unary(c, "b.lo", ready)
+    try ins(c, "mov x9, #0")
+    try unary(c, "b", done)
+    try raw(c, try cat(c, ready, ":"))
+    if v.op == 46 then
+        try ins(c, "lsl x9, x9, x10")
+    elsif signed(v.kind) then
+        try ins(c, "asr x9, x9, x10")
+    else
+        try ins(c, "lsr x9, x9, x10")
+    end if
+    try raw(c, try cat(c, done, ":"))
+end shift
+
+divide: (c: context, id: usize, v: lowering.instruction, done: []u8) -> none ! syntax.no_room =
+    try binary(c, "cbz", "x10", try trap_label(c, id, "overflow"))
+    if signed(v.kind) and v.op == 39 then
+        ready: []u8 = try cat(c, done, "_divide")
+        minimum: u128 = (u128(1) << 64) - (u128(1) << u128(8 * width(c, id) - 1))
+        try immediate(c, "x11", usize(minimum))
+        try ins(c, "cmp x9, x11")
+        try unary(c, "b.ne", ready)
+        try ins(c, "cmn x10, #1")
+        try trap(c, id, "b.eq", "overflow")
+        try raw(c, try cat(c, ready, ":"))
+    end if
+    if signed(v.kind) then
+        try ins(c, "sdiv x11, x9, x10")
+    else
+        try ins(c, "udiv x11, x9, x10")
+    end if
+    if v.op == 40 then
+        try ins(c, "msub x9, x11, x10, x9")
+    else
+        try ins(c, "mov x9, x11")
+    end if
+end divide
+
+multiply: (c: context, id: usize, negative: bool, checked: bool) -> none ! syntax.no_room =
+    if checked then
+        if negative then
+            try ins(c, "smulh x11, x9, x10")
+        else
+            try ins(c, "umulh x11, x9, x10")
+        end if
+    end if
+    try ins(c, "mul x9, x9, x10")
+    return when not checked
+    if negative then
+        try ins(c, "asr x12, x9, #63")
+        try ins(c, "cmp x11, x12")
+        try trap(c, id, "b.ne", "overflow")
+    else
+        try binary(c, "cbnz", "x11", try trap_label(c, id, "overflow"))
+    end if
+end multiply
+
+integer_arithmetic: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    op: usize = v.op
+    checked: bool = v.loose == 0 and (op == 38 or op == 42 or op == 43)
+    --  The reference emitter reserves this label for every integer pair.
+    done: []u8 = try fresh(c)
+    try integer_pair(c, id, v.kind)
+    if op == 42 or op == 44 or op == 43 or op == 45 then
+        add: bool = op == 42 or op == 44
+        if add then
+            try ins(c, "adds x9, x9, x10")
+        else
+            try ins(c, "subs x9, x9, x10")
+        end if
+        if checked then
+            if signed(v.kind) then
+                try trap(c, id, "b.vs", "overflow")
+            elsif add then
+                try trap(c, id, "b.cs", "overflow")
+            else
+                try trap(c, id, "b.cc", "overflow")
+            end if
+        end if
+    elsif op == 38 or op == 41 then
+        try multiply(c, id, signed(v.kind), checked)
+    elsif op == 39 or op == 40 then
+        try divide(c, id, v, done)
+    elsif op == 52 then
+        try ins(c, "umulh x9, x9, x10")
+    elsif op == 48 then
+        try ins(c, "and x9, x9, x10")
+    elsif op == 49 then
+        try ins(c, "eor x9, x9, x10")
+    elsif op == 50 then
+        try ins(c, "orr x9, x9, x10")
+    else
+        try shift(c, id, v, done)
+    end if
+    if checked then
+        try check_fit(c, id, v.kind, "overflow")
+    end if
+    try save(c, id, "x9")
+end integer_arithmetic
+
+fp16: (kind: usize) -> (reg: []u8) =
+    reg = "d16"
+    if kind == 18 then
+        reg = "s16"
+    end if
+end fp16
+
+fp17: (kind: usize) -> (reg: []u8) =
+    reg = "d17"
+    if kind == 18 then
+        reg = "s17"
+    end if
+end fp17
+
+fp_load: (c: context, id: usize, reg: []u8) -> none ! syntax.no_room =
+    try load(c, id, "x9")
+    if width(c, id) == 4 then
+        try binary(c, "fmov", reg, "w9")
+    else
+        try binary(c, "fmov", reg, "x9")
+    end if
+end fp_load
+
+fp_save: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
+    if kind == 18 then
+        try ins(c, "fmov w9, s16")
+    else
+        try ins(c, "fmov x9, d16")
+    end if
+    try save(c, id, "x9")
+end fp_save
+
+fp_op: (op: usize) -> (s: []u8) ! syntax.no_room =
+    if op == 42 then
+        s = "fadd"
+    elsif op == 43 then
+        s = "fsub"
+    elsif op == 38 then
+        s = "fmul"
+    elsif op == 39 then
+        s = "fdiv"
+    else
+        fail syntax.no_room
+    end if
+end fp_op
+
+fp_arithmetic: (c: context, id: usize, op: usize, kind: usize) -> none ! syntax.no_room =
+    x: []u8 = fp16(kind)
+    y: []u8 = fp17(kind)
+    try fp_load(c, operand(c, id, 1), x)
+    if op == 36 then
+        try binary(c, "fsqrt", x, x)
+    else
+        try fp_load(c, operand(c, id, 2), y)
+        if op == 74 then
+            mut z: []u8 = "d7"
+            if kind == 18 then
+                z = "s7"
+            end if
+            try fp_load(c, operand(c, id, 3), z)
+            try ternary(c, "fmadd", x, x, try join(c, y, ", ", z))
+        else
+            try ternary(c, try fp_op(op), x, x, y)
+        end if
+    end if
+    try fp_save(c, id, kind)
+end fp_arithmetic

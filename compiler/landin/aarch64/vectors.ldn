@@ -1,0 +1,172 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+arrangement: (bytes: usize) -> (s: []u8) =
+    if bytes == 1 then
+        s = "16b"
+    elsif bytes == 2 then
+        s = "8h"
+    elsif bytes == 4 then
+        s = "4s"
+    else
+        s = "2d"
+    end if
+end arrangement
+
+lane_prefix: (bytes: usize) -> (s: []u8) =
+    if bytes == 1 then
+        s = "v16.b["
+    elsif bytes == 2 then
+        s = "v16.h["
+    elsif bytes == 4 then
+        s = "v16.s["
+    else
+        s = "v16.d["
+    end if
+end lane_prefix
+
+vector_op: (op: usize, kind: usize, bytes: usize) -> (s: []u8) ! syntax.no_room =
+    if floating(kind) then
+        if op == 33 then
+            s = "fneg"
+        else
+            s = try fp_op(op)
+        end if
+    elsif op == 44 then
+        s = "add"
+    elsif op == 45 then
+        s = "sub"
+    elsif op == 41 and bytes < 8 then
+        s = "mul"
+    elsif op == 48 then
+        s = "and"
+    elsif op == 49 then
+        s = "eor"
+    elsif op == 50 then
+        s = "orr"
+    elsif op == 34 then
+        s = "mvn"
+    elsif op == 53 then
+        s = "cmeq"
+    else
+        fail syntax.no_room
+    end if
+end vector_op
+
+vector_operand: (c: context, id: usize, n: usize, reg: []u8) -> none ! syntax.no_room =
+    a: usize = operand(c, id, n)
+    try frame_memory(c, false, 16, reg, c.plan.values[a - 1].offset)
+end vector_operand
+
+lane_bits: (bytes: usize) -> (s: []u8) =
+    s = "w9"
+    if bytes == 8 then
+        s = "x9"
+    end if
+end lane_bits
+
+--  ushl reads a signed byte in each lane. Clamp before broadcasting
+--  so even a large count shifts every bit out.
+vector_shift: (c: context, id: usize, bytes: usize, right: bool, x: []u8, y: []u8) -> none ! syntax.no_room =
+    try load(c, operand(c, id, 2), "x9")
+    if bytes == 8 then
+        try ins(c, "mov x9, x9")
+        try ins(c, "mov x10, #64")
+        try ins(c, "cmp x9, x10")
+        try ins(c, "csel x9, x9, x10, lo")
+    else
+        try ins(c, "mov w9, w9")
+        try binary(c, "mov", "w10", try imm(c, 8 * bytes))
+        try ins(c, "cmp w9, w10")
+        try ins(c, "csel w9, w9, w10, lo")
+    end if
+    try binary(c, "dup", y, lane_bits(bytes))
+    if right then
+        try binary(c, "neg", y, y)
+    end if
+    try ternary(c, "ushl", x, x, y)
+end vector_shift
+
+vector_apply: (c: context, id: usize, v: lowering.instruction, bytes: usize) -> none ! syntax.no_room =
+    op: usize = v.lane_op
+    mut shape: []u8 = arrangement(bytes)
+    if op == 34 or (op >= 48 and op <= 50) then
+        shape = "16b"
+    end if
+    x: []u8 = try cat(c, "v16.", shape)
+    y: []u8 = try cat(c, "v17.", shape)
+    if op == 74 then
+        --  fmla accumulates into the register holding the addend.
+        try vector_operand(c, id, 1, "q17")
+        try vector_operand(c, id, 2, "q7")
+        try vector_operand(c, id, 3, "q16")
+        try ternary(c, "fmla", x, y, try cat(c, "v7.", shape))
+        return
+    end if
+    try vector_operand(c, id, 1, "q16")
+    if op == 46 or op == 47 then
+        try vector_shift(c, id, bytes, op == 47, x, y)
+    elsif op == 33 or op == 34 then
+        try binary(c, try vector_op(op, v.lane_type, bytes), x, x)
+    else
+        try vector_operand(c, id, 2, "q17")
+        try ternary(c, try vector_op(op, v.lane_type, bytes), x, x, y)
+    end if
+end vector_apply
+
+--  Every reference vector has a frame home. Move the low 16 bytes
+--  through q16 or read one lane directly from its offset.
+vector: (c: context, id: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    bytes: usize = frames.size(v.lane_type)
+    fail syntax.no_room when v.lanes * bytes <> 16
+    into: usize = c.plan.values[id - 1].offset
+    if v.op == lowering.load then
+        source: usize = c.plan.slots[usize(v.payload) - 1].offset
+        return when source == into
+        try frame_memory(c, false, 16, "q16", source)
+    elsif v.op == lowering.store then
+        a: usize = operand(c, id, 1)
+        dest: usize = c.plan.slots[usize(v.payload) - 1].offset
+        return when c.plan.values[a - 1].offset == dest
+        try vector_operand(c, id, 1, "q16")
+        try frame_memory(c, true, 16, "q16", dest)
+        return
+    elsif v.op == 14 then
+        try load(c, operand(c, id, 1), "x10")
+        try ins(c, "ldr q16, [x10]")
+    elsif v.op == 15 then
+        try load(c, operand(c, id, 1), "x10")
+        try vector_operand(c, id, 2, "q16")
+        try ins(c, "str q16, [x10]")
+        return
+    elsif v.op == 69 then
+        try load(c, operand(c, id, 1), "x9")
+        try binary(c, "dup", try cat(c, "v16.", arrangement(bytes)), lane_bits(bytes))
+    elsif v.op == 70 then
+        try vector_apply(c, id, v, bytes)
+    elsif v.op == 71 then
+        a: usize = operand(c, id, 1)
+        offset: usize = c.plan.values[a - 1].offset - usize(v.payload) * bytes
+        try frame_memory(c, false, bytes, "x9", offset)
+        try save(c, id, "x9")
+        return
+    elsif v.op == 72 then
+        try vector_operand(c, id, 1, "q16")
+        try load(c, operand(c, id, 2), "x9")
+        element: []u8 = try join(c, lane_prefix(bytes), try num(c, usize(v.payload)), "]")
+        try binary(c, "mov", element, lane_bits(bytes))
+    elsif v.op == 73 then
+        try vector_operand(c, id, 1, "q16")
+        try ins(c, "umaxv b16, v16.16b")
+        try ins(c, "umov w9, v16.b[0]")
+        try ins(c, "cmp w9, #0")
+        try ins(c, "cset w9, ne")
+        try save(c, id, "x9")
+        return
+    else
+        fail syntax.no_room
+    end if
+    try frame_memory(c, true, 16, "q16", into)
+end vector

@@ -1,0 +1,134 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  A mark names either a label or a conditional branch targeting one.
+--  The byte position assumes every conditional needs a second branch.
+--  The text offsets refer to the direct form in the output buffer.
+mark: type = struct
+    position: usize
+    segment: usize
+    first: usize
+    name: usize
+    last: usize
+    serial: usize
+    previous: usize
+end mark
+
+bucket: (text: []u8) -> (key: usize) =
+    key = 0
+    mut i: usize = 0
+    while i < lenof text do
+        key = (key * 31 + usize(text[i])) % 4096
+        inc i
+    end while
+end bucket
+
+remember: (c: context, line: []u8, mnemonic: usize) -> none ! syntax.no_room =
+    index: usize = c.state[0]
+    fail syntax.no_room when index == lenof c.marks
+    first: usize = c.h.o.used[0]
+    mut m: mark = (position: c.state[1], segment: c.state[3], first: first, name: first, last: first + lenof line - 1, serial: 0, previous: 0)
+    if mnemonic == 0 then
+        last: usize = lenof line - 1
+        key: usize = bucket(line[0..<last])
+        m.previous = c.heads[key]
+        c.heads[key] = index + 1
+    else
+        mut i: usize = lenof line
+        while i > 0 and line[i - 1] <> 32 do
+            dec i
+        end while
+        m.name = first + 1 + i
+        m.last = first + 1 + lenof line
+        m.serial = c.serial[0]
+    end if
+    c.marks[index] = m
+    inc c.state[0]
+end remember
+
+direct: (c: context, edge: mark) -> (fits: bool) =
+    fits = false
+    text: []u8 = c.h.o.bytes
+    target: []u8 = text[edge.name..<edge.last]
+    mut link: usize = c.heads[bucket(target)]
+    while link <> 0 do
+        dest: mark = c.marks[link - 1]
+        if modules.same(text[dest.name..<dest.last], target) then
+            return when edge.segment <> dest.segment
+            mut reach: usize = 1048572
+            if text[edge.first + 1] == 116 then
+                reach = 32764
+            end if
+            fits = edge.position <= dest.position + reach and dest.position <= edge.position + reach
+            return
+        end if
+        link = dest.previous
+    end while
+end direct
+
+inverse: (op: []u8) -> (other: []u8) ! syntax.no_room =
+    pairs: [20][]u8 = ["b.eq", "b.ne", "b.lo", "b.hs", "b.cc", "b.cs", "b.hi", "b.ls", "b.lt", "b.ge", "b.le", "b.gt", "b.vs", "b.vc", "b.mi", "b.pl", "cbz", "cbnz", "tbz", "tbnz"]
+    mut i: usize = 0
+    while i < lenof pairs do
+        if modules.same(pairs[i], op) then
+            other = pairs[i ^ 1]
+            return
+        end if
+        inc i
+    end while
+    fail syntax.no_room
+end inverse
+
+--  Only a routine with an out-of-range edge or intervening inline
+--  assembly needs another copy. Never shorten through unknown bytes.
+expand: (c: context, index: usize) -> none ! syntax.no_room =
+    mut bytes: [4194304]u8 = zeroed
+    mut used: [1]usize = zeroed
+    out_text: hosted.output = (bytes: bytes[0..<4194304], used: used[0..<1])
+    o: hosted.output = c.h.o
+    start: usize = c.marks[index].first
+    mut pos: usize = start
+    mut i: usize = index
+    while i < c.state[0] do
+        edge: mark = c.marks[i]
+        if edge.serial <> 0 and not direct(c, edge) then
+            c.h.names.scratch.used[0] = 0
+            mut stop: usize = edge.first + 1
+            while o.bytes[stop] <> 32 do
+                inc stop
+            end while
+            skip: []u8 = try step_name(c, edge.serial)
+            op_start: usize = edge.first + 1
+            next: usize = edge.last + 1
+            try hosted.append(out_text, o.bytes[pos..<op_start])
+            try hosted.append(out_text, try inverse(o.bytes[op_start..<stop]))
+            try hosted.append(out_text, o.bytes[stop..<edge.name])
+            try hosted.append(out_text, skip)
+            try hosted.append(out_text, "\n\tb ")
+            try hosted.append(out_text, o.bytes[edge.name..<next])
+            try hosted.append(out_text, skip)
+            try hosted.append(out_text, ":\n")
+            pos = edge.last + 1
+        end if
+        inc i
+    end while
+    finish: usize = o.used[0]
+    try hosted.append(out_text, o.bytes[pos..<finish])
+    o.used[0] = start
+    total: usize = used[0]
+    try hosted.append(o, bytes[0..<total])
+end expand
+
+relax: (c: context) -> none ! syntax.no_room =
+    return when c.state[3] == 0 and c.state[1] <= 32764
+    mut i: usize = 0
+    while i < c.state[0] do
+        edge: mark = c.marks[i]
+        if edge.serial <> 0 and not direct(c, edge) then
+            try expand(c, i)
+            return
+        end if
+        inc i
+    end while
+end relax

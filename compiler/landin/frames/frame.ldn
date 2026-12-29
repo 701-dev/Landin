@@ -346,3 +346,8 @@ public slot_bytes: (c: context, id: usize) -> (bytes: usize) ! syntax.no_room =
     extent: frame_extent = try frame_slot_extent(c, c.t.slots[c.r.slot_base + id - 1], 0)
     bytes = usize(extent.bytes)
 end slot_bytes
+
+public slot_alignment: (c: context, id: usize) -> (alignment: usize) ! syntax.no_room =
+    extent: frame_extent = try frame_slot_extent(c, c.t.slots[c.r.slot_base + id - 1], 0)
+    alignment = extent.alignment
+end slot_alignment

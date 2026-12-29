@@ -32,14 +32,17 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     end if
     debug: bool = profile == 5
     mut level: optimization.vector_level = selected_level(w, 3)
-    if header < 64868 then
+    if header >= 64839 and header < 64868 then
         if header <= 64853 then
             level = selected_level(w, (64853 - header) % 5 + 1)
         elsif header < 64865 then
             level = selected_level(w, 6)
         end if
     elsif header < 65244 then
-        arm_level: usize = (65243 - header) / 4 % 4
+        mut arm_level: usize = (65243 - header) / 4 % 4
+        if header <= 64838 then
+            arm_level = (64838 - header) % 4
+        end if
         if arm_level == 0 then
             level = selected_level(w, 6)
         elsif arm_level == 1 then
@@ -203,7 +206,9 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     if header < 64868 then
         fail bad_input when not try verifier.check(w, inl_dest, seen, queue)
         mut cpu: usize = 0
-        if header <= 64853 then
+        if header <= 64838 then
+            cpu = (64838 - header) % 4 + 1
+        elsif header <= 64853 then
             cpu = (64853 - header) % 5 + 1
         end if
         try show_static(w, inl_dest, units, slot_work.nodes, cpu)

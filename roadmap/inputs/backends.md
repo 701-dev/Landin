@@ -13,9 +13,9 @@ values are live in the resulting block order. The
 and frame homes and explain each choice. The
 [hosted data writers](#hosted-symbols-static-data-and-relocations)
 give routines and data their linker names and emit the static part of
-the assembly. The [x86-64 writer](#hosted-x86-64-routine-emission)
-also emits routines for comparison. The production optimizer and
-emitters remain in Ada.
+the assembly. The [x86-64](#hosted-x86-64-routine-emission) and
+[arm64](#hosted-arm64-routine-emission) writers emit complete units
+for comparison. The production optimizer and emitters remain in Ada.
 
 ## Comparison boundaries
 
@@ -1381,12 +1381,15 @@ and by binary search above that. A packed array address retains its
 bit offset and stride even when passed through a temporary.
 
 Run the [comparison](../../compiler/landin/routine_cases.py) in the
-pinned Linux x86-64 shell on a host with AVX2 and FMA.
+pinned Linux x86-64 shell on a host with AVX2 and FMA. The command
+checks both architectures. Use the release compiler to build the
+readers within the comparison's time limit.
 
 ```sh
 out=$(mktemp -d)
 ./scripts/dev-build.sh
-refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+LANDIN_BUILD_MODE=release ./scripts/dev-build.sh
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
 python3 compiler/landin/compare.py --routines-only "$refine" "$out/ada/reference" "$out/routines"
 ```
@@ -1419,3 +1422,58 @@ The 195 requests produced 136,990 lines of assembly and 2,439
 relocations. All 53 Linux executions passed. The SHA-256 of the
 assembly in request order was
 `1a455e42f6c38a7461f1d529ae0bb0413364da7e9fb7a1e0353f7697039face3`.
+
+## Hosted arm64 routine emission
+
+The [arm64 writer](../../compiler/landin/aarch64/emit.ldn) uses the
+same verified blocks and reference profile as the x86-64 writer.
+The frame plan supplies slot offsets and spill locations. The ABI
+plan assigns arguments and results at C boundaries. A twenty-argument
+call reserves 96 bytes and stores the last argument at `[sp, #88]`.
+The Darwin comparison includes variadic stack slots and the Windows
+comparison includes a variadic argument split between registers and
+the stack.
+
+The [branch writer](../../compiler/landin/aarch64/branches.ldn)
+measures distances assuming two instructions per conditional branch.
+It keeps the direct form only when the target is in reach and no
+inline assembly separates the branch from its label. In the
+`across-assembly` case the overflow check precedes a single `nop`.
+The writer cannot assume its size, so it emits `b.vc` over an
+unconditional branch to the trap.
+
+Run the [routine comparison](#hosted-x86-64-routine-emission) above.
+Tags 64838 through 64823 reserve four levels each for Linux, FreeBSD,
+Darwin and Windows, in that order. All four systems exercise
+`armv8-a` and `armv8.1-a`. Linux also exercises `armv8-a+crypto` and
+`armv8-a+crypto+sha3`. Each combination checks a vector sum, a shift,
+a callback, a square root and an atomic compare and exchange. The sum
+uses `add v16.4s, v16.4s, v17.4s`. The atomic operation uses `casal`
+at `armv8.1-a` and an exclusive load and store at the other levels.
+
+The four readers agreed on the complete assembly. As for x86-64,
+the comparison checks the routine list and assembly against Ada,
+then assembles both versions and compares the object dumps.
+
+| System | Units | Relocations |
+|---|---:|---:|
+| Linux | 68 | 842 |
+| FreeBSD | 58 | 836 |
+| Darwin | 59 | 1,007 |
+| Windows | 59 | 1,358 |
+
+All 57 Linux executions under `qemu-aarch64` passed, including nine
+C peers, register saves around inline assembly and two stack switches.
+Signed overflow and a stack too small to prepare both raised `SIGTRAP`.
+The variadic peer exercises both AAPCS64 register banks. The x86-64
+peer reads `%al` and cannot assemble on arm64.
+
+The 244 units contained 4,043 relocations. The SHA-256 of the 375,649
+lines of assembly in request order was
+`3ae11f80475c2f802bb938d92895afffabb909f13f3f07012e91c8e622633269`.
+
+A separate check sent 316 existing lowering cases to the native
+x86-64 reader targeting Linux `armv8-a`. Ada issued diagnostics for 15
+and emitted assembly for 301. All 301 matched. The cleanup verifier
+storage case alone produced 3,140,298 assembly bytes. The private
+reader now reserves 4 MiB for assembly.

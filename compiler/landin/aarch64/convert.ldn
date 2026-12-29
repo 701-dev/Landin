@@ -1,0 +1,170 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+range_check: (c: context, id: usize, v: lowering.instruction, a: usize) -> none ! syntax.no_room =
+    mut reason: []u8 = "range"
+    if v.extra <> 0 or v.shape <> 0 then
+        reason = "conversion"
+    end if
+    try load(c, a, "x9")
+    try extend(c, "x9", v.kind)
+    mut bits: usize = width(c, id) * 8
+    if signed(v.kind) then
+        dec bits
+    end if
+    --  The verified bounds are nonnegative. A signed source still
+    --  needs the lower comparison when that bound is zero.
+    if v.payload > 0 or signed(v.kind) then
+        try immediate(c, "x10", usize(v.payload))
+        try ins(c, "cmp x9, x10")
+        if signed(v.kind) then
+            try trap(c, id, "b.lt", reason)
+        else
+            try trap(c, id, "b.lo", reason)
+        end if
+    end if
+    if v.upper < (u128(1) << u128(bits)) - 1 then
+        try immediate(c, "x10", usize(v.upper))
+        try ins(c, "cmp x9, x10")
+        if signed(v.kind) then
+            try trap(c, id, "b.gt", reason)
+        else
+            try trap(c, id, "b.hi", reason)
+        end if
+    end if
+    try save(c, id, "x9")
+end range_check
+
+--  Bit casts cross register banks directly. Binary16 uses the low
+--  half of s17, which fcvt writes with the remaining bits clear.
+bit_transfer: (c: context, id: usize, v: lowering.instruction, a: usize, source: usize) -> none ! syntax.no_room =
+    if floating(v.kind) then
+        try load(c, a, "x9")
+        if v.op == 37 then
+            try ins(c, "fmov s17, w9")
+            try binary(c, "fcvt", fp16(v.kind), "h17")
+        elsif v.kind == 18 then
+            try ins(c, "fmov s16, w9")
+        else
+            try ins(c, "fmov d16, x9")
+        end if
+        try fp_save(c, id, v.kind)
+    else
+        try fp_load(c, a, fp16(source))
+        if v.op == 37 then
+            try binary(c, "fcvt", "h17", fp16(source))
+            try ins(c, "fmov w9, s17")
+        elsif source == 18 then
+            try ins(c, "fmov w9, s16")
+        else
+            try ins(c, "fmov x9, d16")
+        end if
+        try save(c, id, "x9")
+    end if
+end bit_transfer
+
+float_width: (c: context, id: usize, a: usize, source: usize, into: usize, done: []u8) -> none ! syntax.no_room =
+    if source <> into then
+        try binary(c, "fcvt", fp16(into), fp16(source))
+        if into == 18 then
+            --  A finite double must remain finite when narrowed.
+            try ins(c, "fmov w9, s16")
+            try immediate(c, "x10", 2139095040)
+            try ins(c, "and x11, x9, x10")
+            try ins(c, "cmp x11, x10")
+            try unary(c, "b.ne", done)
+            try load(c, a, "x11")
+            try immediate(c, "x10", 9218868437227405312)
+            try ins(c, "and x11, x11, x10")
+            try ins(c, "cmp x11, x10")
+            try trap(c, id, "b.ne", "conversion")
+            try raw(c, try cat(c, done, ":"))
+        end if
+    end if
+    try fp_save(c, id, into)
+end float_width
+
+float_bool: (c: context, id: usize, source: usize, done: []u8) -> none ! syntax.no_room =
+    zero: []u8 = try cat(c, done, "_zero")
+    try binary(c, "fcmp", fp16(source), "#0.0")
+    try unary(c, "b.eq", zero)
+    try binary(c, "fmov", fp17(source), "#1.0")
+    try binary(c, "fcmp", fp16(source), fp17(source))
+    try trap(c, id, "b.ne", "conversion")
+    try ins(c, "mov x9, #1")
+    try unary(c, "b", done)
+    try raw(c, try cat(c, zero, ":"))
+    try ins(c, "mov x9, #0")
+    try raw(c, try cat(c, done, ":"))
+end float_bool
+
+--  Test the truncated number against the first excluded positive
+--  power of two and the inclusive lower edge. Unordered inputs trap.
+float_integer: (c: context, id: usize, source: usize, into: usize) -> none ! syntax.no_room =
+    mut power: usize = 8 * width(c, id)
+    if signed(into) then
+        dec power
+    end if
+    x: []u8 = fp16(source)
+    y: []u8 = fp17(source)
+    try binary(c, "frintz", x, x)
+    if source == 18 then
+        try immediate(c, "x10", (127 + power) << 23)
+        try ins(c, "fmov s17, w10")
+    else
+        try immediate(c, "x10", (1023 + power) << 52)
+        try ins(c, "fmov d17, x10")
+    end if
+    try binary(c, "fcmp", x, y)
+    try trap(c, id, "b.vs", "conversion")
+    try trap(c, id, "b.ge", "conversion")
+    if signed(into) then
+        try binary(c, "fneg", y, y)
+        try binary(c, "fcmp", x, y)
+    else
+        try binary(c, "fcmp", x, "#0.0")
+    end if
+    try trap(c, id, "b.lt", "conversion")
+    if signed(into) then
+        try binary(c, "fcvtzs", "x9", x)
+    else
+        try binary(c, "fcvtzu", "x9", x)
+    end if
+end float_integer
+
+convert: (c: context, id: usize, v: lowering.instruction, a: usize, source: usize) -> none ! syntax.no_room =
+    into: usize = v.kind
+    done: []u8 = try fresh(c)
+    try load(c, a, "x9")
+    try extend(c, "x9", source)
+    if floating(source) then
+        try fp_load(c, a, fp16(source))
+    end if
+    if floating(source) and floating(into) then
+        try float_width(c, id, a, source, into, done)
+        return
+    elsif floating(into) then
+        if signed(source) then
+            try binary(c, "scvtf", fp16(into), "x9")
+        else
+            try binary(c, "ucvtf", fp16(into), "x9")
+        end if
+        try fp_save(c, id, into)
+        return
+    elsif into == 20 then
+        if floating(source) then
+            try float_bool(c, id, source, done)
+        else
+            try ins(c, "cmp x9, #1")
+            try trap(c, id, "b.hi", "conversion")
+        end if
+    elsif floating(source) then
+        try float_integer(c, id, source, into)
+    elsif v.loose == 0 and into >= 6 and into <= 17 then
+        if source >= 6 and source <= 17 and signed(source) <> signed(into) then
+            try ternary(c, "tbnz", "x9", "#63", try trap_label(c, id, "conversion"))
+        end if
+        try check_fit(c, id, into, "conversion")
+    end if
+    try save(c, id, "x9")
+end convert

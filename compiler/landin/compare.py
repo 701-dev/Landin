@@ -1419,6 +1419,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
             with probe_stack(readers, output, 512) as probes:
                 if routines_only or not (static_only or abi_only or placement_only or allocation_only):
                     routine_cases.compare(reference, probes, output, host, frame, run)
+                    routine_cases.compare(reference, probes, output, host, frame, run, arm=True)
                 if routines_only:
                     return
                 if not abi_only and not placement_only and not allocation_only:

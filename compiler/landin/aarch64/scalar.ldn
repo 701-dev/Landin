@@ -1,0 +1,121 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+signed: (k: usize) -> (yes: bool) =
+    yes = (k >= 11 and k <= 14) or k == 17
+end signed
+
+floating: (k: usize) -> (yes: bool) =
+    yes = k == 18 or k == 19
+end floating
+
+--  An unordered fcmp satisfies only ne among these conditions.
+condition: (op: usize, kind: usize) -> (s: []u8) =
+    if op == 53 then
+        s = "eq"
+    elsif op == 54 then
+        s = "ne"
+    elsif op == 55 and floating(kind) then
+        s = "mi"
+    elsif op == 55 and signed(kind) then
+        s = "lt"
+    elsif op == 55 then
+        s = "lo"
+    elsif op == 56 and signed(kind) then
+        s = "le"
+    elsif op == 56 then
+        s = "ls"
+    elsif op == 57 and (signed(kind) or floating(kind)) then
+        s = "gt"
+    elsif op == 57 then
+        s = "hi"
+    elsif signed(kind) or floating(kind) then
+        s = "ge"
+    else
+        s = "hs"
+    end if
+end condition
+
+compare: (c: context, id: usize, op: usize, kind: usize) -> none ! syntax.no_room =
+    if floating(kind) then
+        try fp_load(c, operand(c, id, 1), fp16(kind))
+        try fp_load(c, operand(c, id, 2), fp17(kind))
+        try binary(c, "fcmp", fp16(kind), fp17(kind))
+    else
+        try integer_pair(c, id, kind)
+        try ins(c, "cmp x9, x10")
+    end if
+    try binary(c, "cset", "w9", condition(op, kind))
+    try save(c, id, "x9")
+end compare
+
+choice: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
+    try load(c, operand(c, id, 1), "x9")
+    try ins(c, "cmp w9, #0")
+    if floating(kind) then
+        try fp_load(c, operand(c, id, 2), fp16(kind))
+        try fp_load(c, operand(c, id, 3), fp17(kind))
+        try ternary(c, "fcsel", fp16(kind), fp16(kind), try cat(c, fp17(kind), ", ne"))
+        try fp_save(c, id, kind)
+    else
+        try load(c, operand(c, id, 2), "x10")
+        try load(c, operand(c, id, 3), "x11")
+        try ins(c, "csel x9, x10, x11, ne")
+        try save(c, id, "x9")
+    end if
+end choice
+
+negate: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    try load(c, operand(c, id, 1), "x9")
+    if v.op == 35 then
+        try ins(c, "eor x9, x9, #1")
+    elsif v.op == 34 then
+        try ins(c, "mvn x9, x9")
+    elsif floating(v.kind) then
+        try immediate(c, "x10", usize(1) << (8 * width(c, id) - 1))
+        try ins(c, "eor x9, x9, x10")
+    else
+        try extend(c, "x9", v.kind)
+        try ins(c, "negs x9, x9")
+        if v.loose == 0 then
+            if signed(v.kind) then
+                try trap(c, id, "b.vs", "overflow")
+            else
+                try trap(c, id, "b.cc", "overflow")
+            end if
+            try check_fit(c, id, v.kind, "overflow")
+        end if
+    end if
+    try save(c, id, "x9")
+end negate
+
+scalar: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    fail syntax.no_room when v.count == 0
+    op: usize = v.op
+    a: usize = operand(c, id, 1)
+    left: lowering.instruction = inst(c, a)
+    if op == 9 or op == 12 or op == 61 then
+        try convert(c, id, v, a, left.kind)
+    elsif op == 10 or op == 37 then
+        try bit_transfer(c, id, v, a, left.kind)
+    elsif op == 11 then
+        try range_check(c, id, v, a)
+    elsif op >= 33 and op <= 35 then
+        try negate(c, id, v)
+    elsif op == 36 or op == 74 or (op >= 38 and op <= 43 and floating(v.kind)) then
+        try fp_arithmetic(c, id, op, v.kind)
+    elsif (op >= 38 and op <= 50) or op == 52 then
+        try integer_arithmetic(c, id, v)
+    elsif op >= 53 and op <= 58 then
+        try compare(c, id, op, left.kind)
+    elsif op == 59 then
+        try load(c, a, "x9")
+        try ins(c, "cmp w9, #0")
+        try ins(c, "cset w9, ne")
+        try save(c, id, "x9")
+    elsif op == 75 then
+        try choice(c, id, v.kind)
+    else
+        fail syntax.no_room
+    end if
+end scalar

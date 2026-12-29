@@ -1,3 +1,4 @@
+import compiler/landin/aarch64
 import compiler/landin/checking
 import compiler/landin/hosted
 import compiler/landin/lowering
@@ -7,7 +8,7 @@ import compiler/landin/routines
 import compiler/landin/syntax
 
 show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes: []mut optimization.node, cpu: usize) -> none ! syntax.no_room | bad_input =
-    mut bytes: [2097152]u8 = zeroed
+    mut bytes: [4194304]u8 = zeroed
     mut scratch: [131072]u8 = zeroed
     mut used: [2]usize = zeroed
     mut symbols: [512]hosted.symbol = zeroed
@@ -15,7 +16,7 @@ show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes
     mut tried: [8192]usize = zeroed
     temp: hosted.output = (bytes: scratch[0..<131072], used: used[1..<2])
     names: hosted.namespace = (symbols: symbols[0..<512], holders: holders[0..<8192], tried: tried[0..<8192], scratch: temp)
-    result: hosted.output = (bytes: bytes[0..<2097152], used: used[0..<1])
+    result: hosted.output = (bytes: bytes[0..<4194304], used: used[0..<1])
     c := hosted.allocate(w, t, units, names, result) else (reason)
         fail syntax.no_room when reason == syntax.no_room
         fail bad_input
@@ -24,19 +25,33 @@ show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes
     c.o.used[0] = 0
     mut stack: bool = false
     if cpu <> 0 then
+        if c.arm then
+            levels: [4][]u8 = ["armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"]
+            try hosted.append(c.o, "\t.arch ")
+            try hosted.append(c.o, levels[cpu - 1])
+            try hosted.append(c.o, "\n")
+        end if
         try hosted.append(c.o, "\t.text\n")
         hosted.rank_atoms(c)
-        try show_allocation(w, t, units, nodes, 0, false, false, false, c, cpu)
-        stack = try routines.support(c)
+        try show_allocation(w, t, units, nodes, 0, false, c.arm, false, c, cpu)
+        if not c.arm then
+            stack = try routines.support(c)
+        end if
     end if
     thread := hosted.append_data(c, work[0..<512]) else (reason)
         fail syntax.no_room when reason == syntax.no_room
         fail bad_input
     end
-    if cpu <> 0 then
+    if cpu <> 0 and not c.arm then
         try routines.trailer(c, stack)
     end if
+    if cpu <> 0 and c.arm then
+        stack = try aarch64.support(c)
+    end if
     try hosted.finish_data(c, stack or thread)
+    if cpu <> 0 and c.arm then
+        try aarch64.trailer(c)
+    end if
     length: usize = c.o.used[0]
     mut i: usize = 0
     while i < t.used[0] do

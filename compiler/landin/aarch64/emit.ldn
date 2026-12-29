@@ -1,0 +1,151 @@
+import compiler/landin/abi
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+import compiler/landin/arm64
+
+instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    op: usize = v.op
+    n: usize = width(c, id)
+    if v.lanes <> 0 then
+        try vector(c, id)
+    elsif op == lowering.number then
+        mut pattern: u128 = v.payload
+        if v.extra <> 0 and pattern <> 0 and v.kind <> 18 and v.kind <> 19 then
+            pattern = (u128(1) << u128(8 * n)) - pattern
+        end if
+        try immediate(c, "x9", usize(pattern))
+        try save(c, id, "x9")
+    elsif op == lowering.truth then
+        try immediate(c, "x9", usize(v.payload))
+        try save(c, id, "x9")
+    elsif op == lowering.atom_op then
+        try immediate(c, "x9", c.h.names.holders[usize(v.payload) - 1])
+        try save(c, id, "x9")
+    elsif op == lowering.load then
+        try load_slot(c, usize(v.payload), "x9")
+        if v.kind == 8 then
+            s: lowering.slot = slot(c, usize(v.payload))
+            if s.sealed == 0 then
+                try validate_atoms(c, id, s.shape)
+            end if
+        end if
+        try save(c, id, "x9")
+    elsif op == lowering.store then
+        try load(c, operand(c, id, 1), "x9")
+        try store_slot(c, usize(v.payload), "x9")
+    elsif op >= 30 and op <= 32 then
+        try measure(c, id, v)
+    elsif op == 13 then
+        try machine(c, id)
+    elsif op == 68 then
+        try assembly(c, id)
+    elsif op >= 62 and op <= 65 then
+        try evidence(c, id, v)
+    elsif op == 60 then
+        target: usize = usize(v.payload)
+        try address(c, "x9", sym(c, target), c.h.t.items[target - 1].foreign <> 0)
+        try save(c, id, "x9")
+    elsif op == 66 or op == 67 then
+        try invoke(c, id)
+    elsif op == 76 then
+        try unary(c, "b", try label(c, usize(v.payload)))
+    elsif op == 77 then
+        try load(c, operand(c, id, 1), "x9")
+        try binary(c, "cbnz", "w9", try label(c, usize(v.payload)))
+        try unary(c, "b", try label(c, v.extra))
+    elsif op == 78 or op == 79 then
+        try leave(c, id, shared)
+    elsif op == 80 then
+        try ins(c, "brk #1")
+    elsif op == 7 or op == 8 then
+        try slice_address(c, id, v)
+    elsif op == 5 or op == 6 or (op >= 14 and op <= 29) then
+        try storage(c, id, v)
+    else
+        try scalar(c, id, v)
+    end if
+end instruction
+
+--  Entry and exit both use the same laid-out frame. The reference
+--  profile gives every scalar definition a distinct home.
+public emit: (h: hosted.context, plan: frames.context, frame: frames.frame, regs: []arm64.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool, serial: []mut usize) -> none ! syntax.no_room =
+    name: []u8 = hosted.name(h, item)
+    --  Linux startup runs before the thread pointer is installed.
+    early: bool = modules.same(hosted.word(h, h.w.target.system), "linux") and lenof name >= 13 and modules.same(name[0..<13], "_landin_start")
+    mut state: [4]usize = zeroed
+    mut marks: [65536]mark = zeroed
+    mut heads: [4096]usize = zeroed
+    c: context = (h: h, plan: plan, frame: frame, regs: regs, args: args, item: item, level: level, checks: prepares_stack and not early, serial: serial, state: state[0..<4], marks: marks[0..<65536], heads: heads[0..<4096])
+    h.names.scratch.used[0] = 0
+    if h.coff then
+        try ins(c, try join(c, ".section .text$landin_routine_", try num(c, item), ",\"xr\""))
+    elsif not h.mach then
+        try ins(c, try join(c, ".section .text.landin_routine_", try num(c, item), ",\"ax\",@progbits"))
+    end if
+    if h.names.symbols[item - 1].visible then
+        try unary(c, ".globl", name)
+    end if
+    try ins(c, ".p2align 2")
+    if not h.coff and not h.mach then
+        try binary(c, ".type", name, "@function")
+    end if
+    try raw(c, try cat(c, name, ":"))
+    if h.coff then
+        try unary(c, ".seh_proc", name)
+    end if
+    try ins(c, "stp x29, x30, [sp, #-16]!")
+    if h.coff then
+        try ins(c, ".seh_save_fplr_x 16")
+    end if
+    try ins(c, "mov x29, sp")
+    if h.coff then
+        try ins(c, ".seh_set_fp")
+        try ins(c, ".seh_endprologue")
+    end if
+    try enter(c)
+    mut exits: usize = 0
+    mut i: usize = 0
+    while i < plan.r.blocks do
+        part: lowering.block = h.t.blocks[plan.r.block_base + i]
+        last: lowering.instruction = inst(c, part.start + part.count - 1)
+        if last.op == 78 or last.op == 79 then
+            inc exits
+        end if
+        inc i
+    end while
+    i = 0
+    while i < plan.r.blocks do
+        part: lowering.block = h.t.blocks[plan.r.block_base + i]
+        inc i
+        h.names.scratch.used[0] = 0
+        try raw(c, try cat(c, try label(c, i), ":"))
+        mut j: usize = 0
+        while j < part.count do
+            h.names.scratch.used[0] = 0
+            try instruction(c, part.start + j, exits > 1)
+            inc j
+        end while
+    end while
+    h.names.scratch.used[0] = 0
+    if exits > 1 then
+        try raw(c, try cat(c, try label(c, 1), "_exit:"))
+        try epilogue(c)
+    end if
+    if state[2] <> 0 then
+        try raw(c, try cat(c, try label(c, 1), "_stack_limit:"))
+        try ins(c, "mov sp, x29")
+        try ins(c, "brk #1")
+    end if
+    try raw(c, try cat(c, try label(c, 1), "_trap:"))
+    try ins(c, "brk #1")
+    if h.coff then
+        try ins(c, ".seh_endproc")
+    elsif not h.mach then
+        try binary(c, ".size", name, try cat(c, ".-", name))
+    end if
+    try relax(c)
+end emit
