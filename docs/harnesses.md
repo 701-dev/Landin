@@ -123,8 +123,8 @@ cd ../Landin-item && agy -p --mode auto --model MODEL --effort medium \
 ```
 
 Start the manager with `ROADMAP_MANAGER=1 agy` in the main checkout, then
-`python3 scripts/manager.py begin` and the `roadmap-manager` skill. Hand over
-with `manager.py handoff FILE --launch`.
+`python3 scripts/manager.py begin` and the `roadmap-manager` skill. Only a
+manager begun under Paseo can hand over with `manager.py handoff FILE --launch`.
 
 Under Paseo, pass
 `--provider antigravity/MODEL --thinking EFFORT --mode auto` (or
@@ -132,41 +132,51 @@ Under Paseo, pass
 
 ## Paseo
 
-Paseo's own CLI is enough; no plugin is needed.
+After `item.py start ITEM`, create or find the workspace for the printed
+worktree. Give `create_agent` its `workspaceId`, `detached: true` and
+`subscribe: true`, with the brief as the prompt. Detachment lets an agent
+survive its manager's archive. Subscription delivers future turn notices.
+Use labels `landin-item=ITEM` and `landin-role=coder`. ITEM is the state
+directory name, including case and punctuation. Use `review` for a reviewer
+and `integrator` with the batch identity for a batch.
 
-After `item.py start`, start one agent in the item's worktree with the
-brief as its prompt:
+From a shell, clear the three variables that would override `--cwd`:
 
 ```sh
 env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID \
     paseo run --no-wait --cwd ../Landin-item --title ITEM \
-    "$(cat "$BRIEF")"
+    --label landin-item=ITEM --label landin-role=coder "$(cat "$BRIEF")"
 ```
 
-A new agent without `--cwd` shares the caller's checkout and isolates
-nothing. Started from inside another Paseo agent, the caller's own
-`PASEO_AGENT_CWD`, `PASEO_WORKSPACE_ID` and `PASEO_AGENT_ID` win over
-`--cwd` unless unset as above; check the new agent's directory with
-`paseo inspect ID`. Unsetting `PASEO_AGENT_ID` detaches the agent so it is
-not grouped as a subagent and sends no notifications. Where the Paseo MCP
-is loaded, `create_agent` with `cwd: WORKTREE` both isolates the worktree
-and keeps the parent link and notifications.
+Then call `subscribe_agent ID`. Check `paseo inspect ID` for placement
+and status. Read the last activity and saved report of any agent already
+settled when you subscribed. End the turn for notifications, or use
+`paseo wait ID --timeout S` within a turn. Without notifications use
+`manager.py wait`. After an in-place reset, repeat the subscription and
+status checks.
 
-Start the manager as an agent in the main checkout with
-`--env ROADMAP_MANAGER=1 --label landin-role=manager
---label landin-manager-generation=1` and the prompt "Run `python3 scripts/manager.py
-begin` and follow the roadmap-manager skill." Set `process.local.toml`'s
-`[manager] launch` to the `paseo run` line given in
-`process.local.toml.example`; `manager.py handoff FILE --launch` then
-starts each next generation as a new agent, and the old one ends.
+Run one managed clone per daemon because archive commands select by label
+across the daemon. Start the first manager detached in the main checkout
+with `--env ROADMAP_MANAGER=1 --label landin-role=manager
+--label landin-manager-generation=1`. Run `python3 scripts/manager.py begin`
+there and follow the `roadmap-manager` skill. Each generation uses
+`create_heartbeat` to check `manager.py status`. After 15 minutes pending,
+the outgoing holder can retry or cancel the handover.
 
-The manager runs `python3 scripts/manager.py wait --forever` in the
-background rather than relying on notifications alone: a successor has a
-new agent id, and notifications from background-work waits are progress
-lines rather than reports.
+Set `[manager] launch` as in `process.local.toml.example`.
+`manager.py handoff FILE --launch` starts a successor. End the outgoing
+turn immediately. The successor follows the brief and claims with
+`manager.py started --token TOKEN`. A retry shares that token. Cancellation
+invalidates it and attempts to archive the cancelled generation's agents.
+To adopt a ledger, run `manager.py begin --generation N --ledger FILE
+--handoff FILE` with the previous handoff and give the brief to the manager
+labelled for N. It claims with `manager.py started`. An ordinary first
+generation has no claim to make.
 
-The successor claims the generation with `manager.py started` and
-archives the other managers.
+For recovery from the owner's shell with `PASEO_AGENT_ID` unset, use
+`manager.py handoff --cancel --owner "reason"` to resume the old generation
+or `manager.py end --owner "reason"` to retire it. Both record the time
+and reason in the ledger. Stop the old agents before restarting elsewhere.
 
 Where the `asyncquestions` MCP (`ask_async`) is loaded, agents also
 post maintainer questions to the inbox with `ref` set to the `Q-N` id
@@ -186,9 +196,8 @@ python3 scripts/item.py resume           # in an item's worktree
 python3 scripts/manager.py brief         # as the manager
 ```
 
-For an orchestrator that starts agents from a command line, set
-`manager.launch` to that command, with `{prompt}` for the file holding
-the first message and `{cwd}` for the main checkout.
+Automatic handover requires Paseo. For a manager begun outside Paseo,
+run `manager.py end` and begin again under Paseo to use it.
 
 ## Single-host agents with SSH
 
@@ -267,17 +276,10 @@ rsync on both hosts.
 
 Copy `process.local.toml.example` to `process.local.toml` in the main
 checkout and name the model each tier is on this host, spelled as your
-launcher wants it. `python3 scripts/item.py model` then lists what every
-role runs on, `item.py start ITEM --launch` starts the item's agent on
-the `item` role's model with the `[launch]` command you set there,
-`item.py review NAME --launch` starts a reviewer on the `second` tier,
-meant for a model of another provider than the one that writes (when
-that provider cannot be reached, start the reviewer by hand on the
-standard tier with the brief `item.py review NAME` prints, and say so in
-the report), and `manager.py handoff FILE --launch` does the same for
-the manager. The file is ignored by Git: accounts, plans and model names
-stay on the host. [The loop](process.md#the-loop-that-runs-now) says
-which role does what.
+launcher wants it. Start items by hand with the brief named by
+`item.py start ITEM`. `item.py review NAME --launch` uses `[launch] review`
+in the worktree and `manager.py handoff FILE --launch` uses `[manager] launch`
+in the main checkout. Keep the local file out of Git.
 
 ## Enforcing promotion on GitHub
 

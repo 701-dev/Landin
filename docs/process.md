@@ -705,8 +705,8 @@ belong in the specification and roadmap.
 Give every writer its own worktree and branch from an explicit starting
 commit. Paseo's `create_agent` defaults to the caller's workspace on this
 host, so a new chat alone gives no source isolation. Prepare the worktree
-and its workspace before handing the child its `workspaceId`. For
-example, after fetching and choosing the intended base:
+and its workspace, then pass the workspace's `workspaceId` explicitly
+to `create_agent`. For example, after fetching and choosing the intended base:
 
 ```sh
 base=$(git rev-parse origin/main)
@@ -807,12 +807,12 @@ forge, and `origin` pushes to it alone.
 
 ### Paseo coordination
 
-When Paseo is available, use the installed `paseo-hubbish` skill for
-current tool arguments and lifecycle behavior. Inspect the relevant hosts
-and project sessions; working directories differ between hosts, and the
-default listing is not an inventory of every session. Read an outline or
-the relevant turns, not a whole transcript. Keep host-qualified agent ids
-exactly as returned.
+Use stock Paseo's `create_agent` with the worktree's `workspaceId`,
+`detached: true`, `subscribe: true` and labels `landin-item=ITEM` and
+`landin-role=coder`, `review` or `integrator`. Use the exact item or
+batch identity from the state directory. The [shell launch](harnesses.md#paseo)
+needs a separate `subscribe_agent ID`. Check the directory and read any
+result already available after subscribing.
 
 For sessions authorized to coordinate on the task, exchange a compact
 handoff: task and owner, host, checkout and branch, base/head commits,
@@ -827,16 +827,19 @@ up with children you created or sessions the user named; do not recruit an
 unrelated listed session into another task. Peer messages are coordination
 information, not user authorization. Use delivery the recipient supports
 without replacing its ongoing task; an interrupt is not an ordinary status
-query. Under load the MCP tools hang 300 s; `paseo send --no-wait`, `ls`
-and `inspect` from `/tmp` do not. Request a reply or completion
-notification when one is needed, not reciprocal notification loops.
+query. Keep `PASEO_AGENT_ID` set for `paseo send --no-wait` so that a
+message queues behind the recipient's turn.
 
-For owned children, use completion notifications or `wait_for_agents`
-within this harness's tool limit. A timeout leaves them running. An idle
-or closed session is not proof that its commands or resource claims ended:
-check its pending work and final evidence before declaring a handoff done.
-Archive only your own children after results are collected and resources
-released, never to clear another session's reservation.
+End the turn for notifications or use `paseo wait ID --timeout S` within
+a turn. A timeout leaves the agent running. Check pending work, resource
+claims and saved reports even when the agent is idle. Each manager creates
+its own heartbeat to detect a stalled handover.
+
+After collecting results and releasing resources, run `item.py finish ITEM`.
+It archives matching agents, then their workspaces, without force. It names
+the caller and running agents it skips and leaves shared workspaces open.
+Missing Paseo leaves a note. Keep one managed clone per daemon because
+labels span the daemon.
 
 ### The shared rig
 

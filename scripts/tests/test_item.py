@@ -72,6 +72,10 @@ class Clone(unittest.TestCase):
             os.environ["LANDIN_HEAVY_JOBS_DIR"] = self.saved_slots
 
     def setUp(self):
+        # Never reach the user's daemon from a disposable clone.
+        cleanup = mock.patch.object(item, "archive_item_agents")
+        self.archive = cleanup.start()
+        self.addCleanup(cleanup.stop)
         self.scratch = tempfile.TemporaryDirectory()
         self.top = Path(self.scratch.name)
         self.origin = self.top / "origin.git"
@@ -156,6 +160,35 @@ def _environment():
         os.environ.update(saved)
 
 
+class Archive(unittest.TestCase):
+    def test_scoped_cleanup(self):
+        def row(agent, workspace, status="idle", name=FIRST):
+            return dict(id=agent, workspaceId=workspace, status=status, labels={"landin-item": name})
+
+        rows = [row("me", "a"), row("busy", "b", "running"), row("peer", "b"),
+                row("other", "c", name=SECOND), row("review", "c"), row("failed", "d"),
+                row("done", "e"), row("also", "e", "closed")]
+        manager = item.manager
+        out = io.StringIO()
+        with mock.patch.object(manager, "Manager"), mock.patch.object(manager, "active_agents", return_value=rows), \
+                mock.patch.object(manager, "archive", side_effect=[True, True, False, True, True]) as archive, \
+                mock.patch.object(subprocess, "run") as run, mock.patch.dict(os.environ, PASEO_AGENT_ID="me"), \
+                contextlib.redirect_stdout(out):
+            item.archive_item_agents(FIRST, Path.cwd())
+        self.assertEqual([call.args[1:] for call in archive.call_args_list],
+                         [(name, "") for name in ("peer", "review", "failed", "done", "also")])
+        run.assert_called_once_with(["paseo", "workspace", "archive", "e"], cwd=Path.cwd())
+        for name in ("me", "busy", "failed"):
+            self.assertIn(f"skipped agent {name}", out.getvalue())
+
+    def test_missing_paseo(self):
+        out = io.StringIO()
+        with mock.patch.object(item.manager, "Manager", side_effect=FileNotFoundError("paseo")), \
+                contextlib.redirect_stdout(out):
+            item.archive_item_agents(FIRST, Path.cwd())
+        self.assertIn("note: Paseo", out.getvalue())
+
+
 class Start(Clone):
     def test_start_makes_the_worktree_state_brief_and_active_status(self):
         status, out = self.item("start", FIRST)
@@ -195,10 +228,15 @@ class Start(Clone):
         self.assertIn("%s has no checked-in session hooks" % worktree, out)
         self.assertIn("env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run"
                       " --cwd %s" % worktree, out)
+        self.assertLess(out.index("create_agent"), out.index("paseo run"))
+        self.assertIn(f'workspaceId for {worktree}, detached: true, subscribe: true', out)
+        self.assertIn(f'"landin-item": "{FIRST}", "landin-role": "coder"', out)
+        self.assertIn(f"--label landin-item={FIRST} --label landin-role=coder", out)
+        self.assertIn("then `subscribe_agent ID`", out)
         (worktree / ".claude").mkdir()
         (worktree / ".claude" / "settings.json").write_text(
             '{"command": "scripts/session_hook.py"}')
-        self.assertEqual(len(item.launch_notes(worktree)), 1)
+        self.assertEqual(len(item.launch_notes(worktree, FIRST)), 1)
 
     def test_start_from_another_worktree_places_it_beside_the_main_one(self):
         elsewhere = self.top / "elsewhere" / "checkout"
@@ -863,7 +901,9 @@ class Promote(Clone):
         status, out = self.item("finish", FIRST)
         self.assertEqual(status, 2)
         self.assertIn("not promoted", out)
+        self.archive.assert_not_called()
         status, out = self.item("finish", FIRST, "--unpromoted")
+        self.archive.assert_called_once_with(FIRST, self.clone)
         self.assertEqual(status, 0, out)
         self.assertFalse(self.worktree.exists())
         self.assertEqual(git(self.clone, "branch", "--list",

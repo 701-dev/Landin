@@ -17,7 +17,7 @@ outside your session, so that you can be replaced at any moment.
 from: the previous generation's handoff, the ledger, what is running, the
 reports not yet read and the open questions. A new manager runs
 `manager.py begin` once instead. To adopt a ledger, run
-`manager.py begin --generation N --ledger FILE` and give the printed
+`manager.py begin --generation N --ledger FILE --handoff FILE` and give the printed
 brief to the labelled agent for N. This leaves N pending until it claims.
 After a restart run `manager.py brief` yourself if the hook did not
 print it. The Claude Code hook does not print manager briefs.
@@ -31,25 +31,17 @@ NAME`, the gate's log).
 1. **Start what can start.** `python3 scripts/item.py status` names the
    current item and what runs. For each item to start: `item.py start
    ITEM`, then one fresh agent in the item's worktree whose whole first
-   message is the brief `start` printed, on the `item` role's model and
-   effort (`item.py model item`; `item.py start ITEM --launch` does both
-   where the host has a launch command). Check the new agent's working
-   directory (`paseo ls` or `list_agents`) right after launch, and write
-   its id and host into the ledger's Agents section.
-2. **Wait on the disk, not on a conversation.** Run `python3
-   scripts/manager.py wait --forever` in the background where the
-   harness notifies on completion, otherwise `manager.py wait` in the
-   foreground and again on exit 124. It returns when an item's state, a
-   report, the promotion token or a question's answer changed, and says
-   which. Never wait in a `sleep` loop. A notification from an agent is
-   a hint to look; the state on disk is what happened. Child notices
-   that say only `"is waiting for background work"` or an end-of-turn
-   progress line without a report are not events: do not count them with
-   `manager.py event` and do not pass their numbers on as settled. Use
-   `python3 scripts/item.py stalled` to spot an item that has gone quiet
-   without writing to disk. `wait` also names what you changed yourself
-   since the last wait, a start or a batch you formed: recognise those
-   and wait again.
+   message is the brief. Use `create_agent` with the worktree's
+   `workspaceId`, `detached: true`, `subscribe: true`, `landin-item=ITEM`
+   (exact state identity) and `landin-role=coder`. Use `review` for a
+   reviewer and `integrator` with the batch identity for its integrator.
+   After a shell launch call `subscribe_agent ID`. Check placement and
+   any already settled result. Record the id in the ledger's Agents section.
+2. **Subscribe and end the turn.** Each generation sets `create_heartbeat`
+   to check for stalled handovers. Use `paseo wait ID --timeout S` within
+   a turn. Without notifications run `manager.py wait` and repeat on exit
+   124. Verify notices against saved state. Background progress without a
+   report counts as no event. Use `item.py stalled` to spot quiet items.
 3. **Read reports, not transcripts.** Have agents run `item.py report ITEM --save FILE`
    before sending. Read `report.md` in the item's state directory. Check every hash and run it names before you
    act on it or pass it on, and ask what was not run when it does not
@@ -109,8 +101,10 @@ or `manager.py handoff --cancel` to resume work.
 As successor, run `manager.py agents`, then `subscribe_agent` for each
 listed agent. After subscribing, read the status, last activity and saved
 report of each agent that is not running. Create your own heartbeat,
-call `take_over_questions`, then run `manager.py started`. The first
-claim wins. Stop if refused. The winner archives every other live agent
+call `take_over_questions`, then run the brief's `manager.py started --token TOKEN`
+(plain `manager.py started` for pending adoption). An ordinary first
+generation skips the claim. Retry keeps the token. Cancellation
+retires it. The first claim wins. Stop if refused. The winner archives every other live agent
 labelled `landin-role=manager`, allowing each up to 120 seconds to settle
 before forcing archival. Repeat `started` if archiving fails.
 
