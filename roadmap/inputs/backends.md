@@ -726,3 +726,56 @@ routine revisits. The two execution probes returned ten times and
 trapped ten times at the expected expression. The SHA-256 over the
 Ada responses in request order was
 `329f96b2a2a8a608878327cebc4fa04bf1f10dab6f86a7a96a2b24c5c521ef06`.
+
+## Conditional selection and loop invariants
+
+Use the [slot comparison builds](#slot-intervals) and a fresh output
+directory.
+
+```sh
+python3 compiler/landin/compare.py --motion-only "$refine" "$out/ada/reference" "$out/motion"
+```
+
+[The comparison](../../compiler/landin/motion_cases.py) uses tags
+65436 through 65427 for the five profile pairs of the simplifier.
+Both readers start with simplified, verified IR. They verify and print
+the unit after conditional selection, again after hoisting, and once
+more after layout. The last step isolates the placement of the new
+computations by going straight to layout. Each snapshot includes the
+operands, effect masks, unchecked and shift width flags, source spans,
+inline sites and debugger homes.
+
+[Conditional selection](../../compiler/landin/optimization/selection.ldn)
+leaves a checked sum or integer division in its guarded arm. For a
+one-sided increment it chooses between one and zero before the checked
+addition. The comparison checks the operands of that addition and
+keeps the branch when the other arm overwrites the same slot. It also
+checks a condition that depends on the selected slot, the six-operation
+limit, a call and a pointer write.
+
+[Hoisting](../../compiler/landin/optimization/hoisting.ldn) fills the
+unique outside predecessor that jumps to the loop head. The pass
+processes inner loops first and includes their writes and calls when
+deciding what may move in an outer loop. A wrapping multiply moves
+when its operands are invariant and a register is free. Replacing the
+constant loop bound with a parameter uses the last of the four integer
+registers budgeted on x86-64. The multiply then stays in the loop.
+A checked multiply stays even with room, since a loop can run zero times.
+
+One nested loop forms four element addresses before motion. After
+inlining, the inner loop can reuse the outer index's address and share
+a second address across straight-line blocks. Only two address
+computations remain. A fresh slot for a value from the inlined body
+retains its inline site without claiming an original slot in the callee.
+Another probe makes a jump cross a call on an early return path. At
+hosted speed the loop preheader holding a float constant moves next to
+the jumping block, ahead of the call.
+
+At `cc57ec77c5c3`, both Python translations, the Linux x86-64 binary
+and the Linux arm64 binary under QEMU matched Ada byte for byte on
+338 requests. The programs target Linux x86-64 and RV32 with default
+features. The first snapshots contained 42 choices. Hoisting changed
+21 units and layout changed 222. Both translations rejected each of
+12 short scratch arrays and two invalid inline slot origins. The SHA-256
+over the Ada responses in request order was
+`ce3e9e3ea56ef344853df64853354fefa72ab1529eb39832f3b5330489ce7528`.

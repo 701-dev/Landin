@@ -5777,7 +5777,7 @@ increment check.
 
 ### R37.315 — Conditional selection and loop invariants
 
-Status: active
+Status: complete
 Depends on: R37.3141
 
 Port if-conversion and hoisting, including the creation of preheaders.
@@ -5785,6 +5785,12 @@ Port if-conversion and hoisting, including the creation of preheaders.
 Exit evidence: compare decisions, effects, origins and verified IR against
 Ada. Exercise speculative traps, nested loops, conflicting memory effects
 and layout of preheaders across calls.
+
+Done: The [selection and hoisting comparison](roadmap/inputs/backends.md#conditional-selection-and-loop-invariants)
+matched Ada on 338 requests through layout. A checked increment selects
+its addend before it can trap. Fresh slots for inlined invariants retain
+the inline site without claiming a slot in the callee. The probes check
+nested loops, conflicting writes and a preheader that moves across a call.
 
 ### R37.316 — Loop and step vectorization
 

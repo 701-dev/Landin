@@ -2463,7 +2463,12 @@ compares them with Ada on in-memory projects at two target widths.
 The driver also compares the [Landin simplifier](../compiler/landin/optimization/simplification.ldn)
 with Ada after check proofs and dead code removal. It checks which
 instructions survive and compares the verified result, including
-trap locations and debugger homes. `refine` still uses Ada for these passes.
+trap locations and debugger homes. It then compares
+[conditional selection](../compiler/landin/optimization/selection.ldn)
+and [loop-invariant code motion](../compiler/landin/optimization/hoisting.ldn).
+Each comparison checks the instructions, their effects and their source
+locations. A final layout check follows the loop entry across a call.
+`refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
 programs in accelerated VMs, where it also builds and tests `refine` on
