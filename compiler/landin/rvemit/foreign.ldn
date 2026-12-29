@@ -1,0 +1,239 @@
+import compiler/landin/abi
+import compiler/landin/lowering
+import compiler/landin/riscv
+import compiler/landin/syntax
+
+c_plan: (c: context, id: usize) -> (p: abi.plan) ! syntax.no_room =
+    planned := abi.target_plan(c.plan.w, c.plan.t, c.plan.r, id, false, c.parts, u64(riscv.maximum)) else begin
+        fail syntax.no_room
+    end
+    fail syntax.no_room when not planned.present
+    p = planned
+end c_plan
+
+--  Entry stack arguments are above x8. Outgoing ones start at sp.
+c_stack_address: (c: context, dest: usize, base: usize, offset: u64) -> none ! syntax.no_room =
+    try two(c, "mv", dest, base)
+    try advance(c, dest, usize(offset))
+end c_stack_address
+
+c_carrier: (p: abi.target_part, index: usize) -> (part: abi.carrier) =
+    part = p.rv.first
+    if index == 1 then
+        part = p.rv.second
+    end if
+end c_carrier
+
+--  The byte transfer handles mixed float/integer structures and
+--  packed fields without imposing an alignment on the carrier.
+c_chunk: (c: context, part: abi.carrier, store: bool) -> none ! syntax.no_room =
+    bytes: usize = usize(part.bytes)
+    r: usize = part.reg + 9
+    mut fp_in: []u8 = "fmv.x.d"
+    mut fp_out: []u8 = "fmv.d.x"
+    if bytes == 4 then
+        fp_in = "fmv.x.w"
+        fp_out = "fmv.w.x"
+    end if
+    if not store then
+        try immediate(c, 19, 0)
+    elsif part.fp then
+        try two(c, fp_in, 19, r + 32)
+    else
+        try two(c, "mv", 19, r)
+    end if
+    mut i: usize = 0
+    while i < bytes do
+        offset: []u8 = try num(c, usize(part.offset) + i)
+        bit: []u8 = try num(c, i * 8)
+        if store then
+            try three(c, "srli", 18, 19, bit)
+            try memory(c, true, 1, 18, 29, offset)
+        else
+            try memory(c, false, 1, 18, 29, offset)
+            try three(c, "slli", 18, 18, bit)
+            try arith(c, "or", 19, 19, 18)
+        end if
+        inc i
+    end while
+    return when store
+    if not part.fp then
+        if c.word == 8 and bytes == 4 and part.kind >= 6 and part.kind <= 17 then
+            try two(c, "sext.w", 19, 19)
+        elsif part.kind == 11 or part.kind == 12 then
+            above: []u8 = try num(c, (c.word - bytes) * 8)
+            try three(c, "slli", 19, 19, above)
+            try three(c, "srai", 19, 19, above)
+        end if
+    end if
+    if part.reg == 0 then
+        try c_stack_address(c, 30, 2, part.stack_at)
+        try memory(c, true, c.word, 19, 30, "0")
+    elsif part.fp then
+        try two(c, fp_out, r + 32, 19)
+    else
+        try two(c, "mv", r, 19)
+    end if
+end c_chunk
+
+c_entry: (c: context) -> none ! syntax.no_room =
+    p: abi.plan = try c_plan(c, 0)
+    r: lowering.item = c.plan.r
+    result: abi.target_part = c.parts[0]
+    mut hidden: usize = 0
+    if result.aggregate then
+        hidden = 1
+        if result.indirect then
+            try binary(c, "mv", "x5", "a0")
+            mark(c, 10)
+            write_reg(c, 5)
+        else
+            try address(c, 5, c.plan.slots[r.result - 1].offset)
+        end if
+        try access_slot(c, lowering.parameter(c.plan.t, r, 1), 5, true)
+    end if
+    mut i: usize = 1
+    while i <= p.count do
+        place: abi.target_part = c.parts[i]
+        offset: usize = c.plan.slots[lowering.parameter(c.plan.t, r, i + hidden) - 1].offset
+        if place.indirect then
+            if place.rv.first.reg == 0 then
+                try c_stack_address(c, 6, 8, place.rv.first.stack_at)
+                try memory(c, false, c.word, 6, 6, "0")
+            else
+                try two(c, "mv", 6, place.rv.first.reg + 9)
+            end if
+            try address(c, 5, offset)
+            try aligned(c, usize(place.bytes), usize(place.alignment), true)
+        else
+            try address(c, 29, offset)
+            mut j: usize = 0
+            while j < place.rv.count do
+                mut part: abi.carrier = c_carrier(place, j)
+                if part.reg == 0 then
+                    try c_stack_address(c, 30, 8, part.stack_at)
+                    try memory(c, false, c.word, 19, 30, "0")
+                    try two(c, "mv", 17, 19)
+                    part.reg = 8
+                end if
+                try c_chunk(c, part, true)
+                inc j
+            end while
+        end if
+        inc i
+    end while
+end c_entry
+
+c_call: (c: context, id: usize) -> none ! syntax.no_room =
+    p: abi.plan = try c_plan(c, id)
+    v: lowering.instruction = inst(c, id)
+    result: abi.target_part = c.parts[0]
+    mut skip: usize = 0
+    mut hidden: usize = 0
+    if v.op == 67 then
+        skip = 1
+    end if
+    if result.aggregate then
+        hidden = 1
+    end if
+    limit: u64 = u64(riscv.maximum)
+    mut next: u64 = p.stack_bytes
+    mut copies: [258]u64 = zeroed
+    fail syntax.no_room when p.count >= lenof copies
+    mut i: usize = 1
+    while i <= p.count do
+        place: abi.target_part = c.parts[i]
+        if place.indirect then
+            aligned_at := abi.align(next, place.alignment, limit) else (reason)
+                fail syntax.no_room
+            end
+            copies[i] = aligned_at
+            past := abi.plus(aligned_at, place.bytes, limit) else (reason)
+                fail syntax.no_room
+            end
+            next = past
+        end if
+        inc i
+    end while
+    area := abi.align(next, 16, limit) else begin
+        fail syntax.no_room
+    end
+    try stack_area(c, usize(area))
+    try reserve(c, usize(area))
+    i = 1
+    while i <= p.count do
+        place: abi.target_part = c.parts[i]
+        arg: usize = operand(c, id, i + skip + hidden)
+        if place.indirect then
+            try load(c, arg, 6)
+            try c_stack_address(c, 5, 2, copies[i])
+            try aligned(c, usize(place.bytes), usize(place.alignment), true)
+            try c_stack_address(c, 29, 2, copies[i])
+            if place.rv.first.reg == 0 then
+                try c_stack_address(c, 5, 2, place.rv.first.stack_at)
+                try memory(c, true, c.word, 29, 5, "0")
+            else
+                try two(c, "mv", place.rv.first.reg + 9, 29)
+            end if
+        else
+            if place.aggregate then
+                try load(c, arg, 29)
+            else
+                try address(c, 29, c.plan.values[arg - 1].offset)
+            end if
+            mut j: usize = 0
+            while j < place.rv.count do
+                try c_chunk(c, c_carrier(place, j), false)
+                inc j
+            end while
+        end if
+        inc i
+    end while
+    if result.indirect then
+        try load(c, operand(c, id, skip + 1), 10)
+    end if
+    if skip <> 0 then
+        try load(c, operand(c, id, 1), 30)
+        try ins(c, "jalr ra, 0(x30)")
+    else
+        try unary(c, "call", sym(c, usize(v.payload)))
+    end if
+    clobber(c)
+    if not result.indirect and result.bytes <> 0 then
+        if hidden <> 0 then
+            try load(c, operand(c, id, skip + 1), 29)
+        else
+            try address(c, 29, c.plan.values[id - 1].offset)
+        end if
+        mut j: usize = 0
+        while j < result.rv.count do
+            try c_chunk(c, c_carrier(result, j), true)
+            inc j
+        end while
+    end if
+    try advance(c, 2, usize(area))
+end c_call
+
+c_result: (c: context, id: usize) -> none ! syntax.no_room =
+    _ = try c_plan(c, 0)
+    place: abi.target_part = c.parts[0]
+    r: lowering.item = c.plan.r
+    return when place.bytes == 0
+    if place.indirect then
+        try access_slot(c, lowering.parameter(c.plan.t, r, 1), 5, false)
+        try address(c, 6, c.plan.slots[r.result - 1].offset)
+        try aligned(c, usize(place.bytes), usize(place.alignment), true)
+        return
+    end if
+    if place.aggregate then
+        try address(c, 29, c.plan.slots[r.result - 1].offset)
+    else
+        arg: usize = operand(c, id, 1)
+        try address(c, 29, c.plan.values[arg - 1].offset)
+    end if
+    mut i: usize = 0
+    while i < place.rv.count do
+        try c_chunk(c, c_carrier(place, i), false)
+        inc i
+    end while
+end c_result

@@ -1,0 +1,228 @@
+import compiler/landin/abi
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/riscv
+import compiler/landin/syntax
+
+--  Selection can run several times on one routine. Keep writes at the
+--  point of issue, before the compactor removes redundant instructions.
+context: type = struct
+    h: hosted.context
+    p: riscv.context
+    plan: frames.context
+    frame: frames.frame
+    item: usize
+    level: usize
+    word: usize
+    serial: []mut usize
+    tick: []mut usize
+    masks: []mut u64
+    args: []mut riscv.carrier
+    parts: []mut abi.target_part
+    prepared: bool
+    far: bool
+    shared: bool
+end context
+
+inst: (c: context, id: usize) -> (v: lowering.instruction) =
+    v = c.h.t.values[c.plan.r.value_base + id - 1]
+end inst
+
+slot: (c: context, id: usize) -> (s: lowering.slot) =
+    s = c.h.t.slots[c.plan.r.slot_base + id - 1]
+end slot
+
+operand: (c: context, id: usize, n: usize) -> (v: usize) =
+    op: lowering.instruction = inst(c, id)
+    v = c.h.t.operands[op.start + n - 1]
+end operand
+
+sym: (c: context, id: usize) -> (s: []u8 from c) =
+    s = hosted.name(c.h, id)
+end sym
+
+join: (c: context, a: []u8, b: []u8, d: []u8) -> (s: []u8 from c) ! syntax.no_room =
+    o: hosted.output = c.h.names.scratch
+    first: usize = o.used[0]
+    try hosted.append(o, a)
+    try hosted.append(o, b)
+    try hosted.append(o, d)
+    last: usize = o.used[0]
+    s = o.bytes[first..<last]
+end join
+
+cat: (c: context, a: []u8, b: []u8) -> (s: []u8 from c) ! syntax.no_room =
+    s = try join(c, a, b, "")
+end cat
+
+num: (c: context, n: usize) -> (s: []u8 from c) ! syntax.no_room =
+    o: hosted.output = c.h.names.scratch
+    first: usize = o.used[0]
+    try hosted.decimal(o, u128(n))
+    last: usize = o.used[0]
+    s = o.bytes[first..<last]
+end num
+
+--  Extend the support routine prefix past every explicit link symbol.
+support_name: (h: hosted.context, suffix: []u8) -> (name: []u8 from h) ! syntax.no_room =
+    o: hosted.output = h.names.scratch
+    first: usize = o.used[0]
+    try hosted.append(o, "landin.")
+    mut i: usize = 0
+    while i < h.t.used[0] do
+        s: []u8 = hosted.word(h, h.t.items[i].link_name)
+        last: usize = o.used[0]
+        n: usize = last - first
+        if lenof s >= n and modules.same(s[0..<n], o.bytes[first..<last]) then
+            try hosted.append(o, "_")
+            i = 0
+        else
+            inc i
+        end if
+    end while
+    try hosted.append(o, suffix)
+    last: usize = o.used[0]
+    name = o.bytes[first..<last]
+end support_name
+
+local: (c: context) -> (s: []u8 from c) ! syntax.no_room =
+    s = try cat(c, hosted.word(c.h, c.h.prefix), try num(c, c.item))
+end local
+
+label: (c: context, block: usize) -> (s: []u8 from c) ! syntax.no_room =
+    s = try join(c, try local(c), "_", try num(c, block))
+end label
+
+reg: (c: context, n: usize) -> (s: []u8 from c) ! syntax.no_room =
+    if n == 0 then
+        s = "zero"
+    elsif n == 1 then
+        s = "ra"
+    elsif n == 2 then
+        s = "sp"
+    elsif n < 32 then
+        s = try cat(c, "x", try num(c, n))
+    else
+        s = try cat(c, "f", try num(c, n - 32))
+    end if
+end reg
+
+raw: (c: context, line: []u8) -> none ! syntax.no_room =
+    try hosted.append(c.h.o, line)
+    try hosted.append(c.h.o, "\n")
+end raw
+
+ins: (c: context, line: []u8) -> none ! syntax.no_room =
+    try hosted.append(c.h.o, "\t")
+    try raw(c, line)
+end ins
+
+unary: (c: context, op: []u8, a: []u8) -> none ! syntax.no_room =
+    try ins(c, try join(c, op, " ", a))
+end unary
+
+previous: (c: context) -> (s: []u8 from c) =
+    last: usize = c.h.o.used[0] - 1
+    mut first: usize = last
+    while first > 0 and c.h.o.bytes[first - 1] <> 10 do
+        dec first
+    end while
+    s = c.h.o.bytes[first..<last]
+end previous
+
+step_name: (c: context, serial: usize) -> (s: []u8 from c) ! syntax.no_room =
+    mut prefix: []u8 = hosted.word(c.h, c.h.prefix)
+    if c.h.mach then
+        prefix = "L"
+    end if
+    s = try join(c, prefix, "landin_step_", try num(c, serial))
+end step_name
+
+fresh: (c: context) -> (s: []u8 from c) ! syntax.no_room =
+    inc c.serial[0]
+    s = try step_name(c, c.serial[0])
+end fresh
+
+binary: (c: context, op: []u8, a: []u8, b: []u8) -> none ! syntax.no_room =
+    try unary(c, op, try join(c, a, ", ", b))
+end binary
+
+mark: (c: context, n: usize) -> none =
+    c.masks[0] = c.masks[0] | (u64(1) << u64(n))
+end mark
+
+write_reg: (c: context, n: usize) -> none =
+    mark(c, n)
+    if c.tick[1] == 0 and c.tick[0] < lenof c.p.writes then
+        c.p.writes[c.tick[0]] = c.p.writes[c.tick[0]] | (u64(1) << u64(n))
+    end if
+end write_reg
+
+two: (c: context, op: []u8, dest: usize, src: usize) -> none ! syntax.no_room =
+    mark(c, src)
+    write_reg(c, dest)
+    try binary(c, op, try reg(c, dest), try reg(c, src))
+end two
+
+three: (c: context, op: []u8, dest: usize, a: usize, b: []u8) -> none ! syntax.no_room =
+    mark(c, a)
+    write_reg(c, dest)
+    try binary(c, op, try reg(c, dest), try join(c, try reg(c, a), ", ", b))
+end three
+
+arith: (c: context, op: []u8, dest: usize, a: usize, b: usize) -> none ! syntax.no_room =
+    mark(c, b)
+    try three(c, op, dest, a, try reg(c, b))
+end arith
+
+negative: (c: context, n: usize) -> (s: []u8 from c) ! syntax.no_room =
+    s = try num(c, n)
+    if n > 0 then
+        s = try cat(c, "-", s)
+    end if
+end negative
+
+immediate: (c: context, dest: usize, value: u128) -> none ! syntax.no_room =
+    limit: u128 = u128(1) << u128(8 * c.word)
+    n: u128 = value % limit
+    write_reg(c, dest)
+    if n >= limit / 2 then
+        try binary(c, "li", try reg(c, dest), try negative(c, usize(limit - n)))
+    else
+        try binary(c, "li", try reg(c, dest), try num(c, usize(n)))
+    end if
+end immediate
+
+trap: (c: context) -> (name: []u8 from c) ! syntax.no_room =
+    name = try cat(c, try label(c, 1), "_trap")
+end trap
+
+jump: (c: context, target: []u8) -> none ! syntax.no_room =
+    if c.far then
+        try binary(c, "lla", "x26", target)
+        try ins(c, "jr x26")
+        mark(c, 26)
+    else
+        try unary(c, "j", target)
+    end if
+end jump
+
+branch: (c: context, op: []u8, args: []u8, target: []u8) -> none ! syntax.no_room =
+    if not c.far then
+        try binary(c, op, args, target)
+        return
+    end if
+    direct: [12][]u8 = ["beq", "bne", "blt", "bge", "bltu", "bgeu", "beqz", "bnez", "bltz", "bgez", "blez", "bgtz"]
+    mut i: usize = 0
+    while i < 12 and not modules.same(op, direct[i]) do
+        inc i
+    end while
+    fail syntax.no_room when i == 12
+    inc c.serial[1]
+    skip: []u8 = try step_name(c, c.serial[1])
+    try binary(c, direct[i ^ 1], args, skip)
+    try jump(c, target)
+    try raw(c, try cat(c, skip, ":"))
+end branch

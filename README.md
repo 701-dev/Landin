@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.331 — RISC-V selection and compaction (planned).**
+**Next roadmap item: R37.332 — Linux RV64 integration and debugging (planned).**
 
 ## Questions, bugs and ideas
 

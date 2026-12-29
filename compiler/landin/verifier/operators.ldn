@@ -1,3 +1,4 @@
+import compiler/landin/modules
 import compiler/landin/checking
 import compiler/landin/lowering
 import core/text/scanning
@@ -148,7 +149,7 @@ operation_memory: (w: checking.table, t: lowering.table, r: lowering.item, v: lo
         return when scalar <> 6
     else
         return when scalar < 6 or scalar > 9
-        return when w.target.riscv <> 0 and (scalar == 9 or (op >= 3 and op <= 5))
+        return when not modules.rv_memory(w.target, scalar, op >= 3 and op <= 5)
     end if
     mut result: usize = 1
     if op == 1 or (op >= 3 and op <= 6) or op == 12 then

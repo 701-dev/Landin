@@ -1,0 +1,256 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  A checked operation tests the full register first. A narrower result
+--  must also survive truncation followed by its own extension.
+fit: (c: context, dest: usize, kind: usize) -> none ! syntax.no_room =
+    bits: usize = frames.target_size(c.plan, kind) * 8
+    if bits < c.word * 8 then
+        try extract(c, 30, dest, bits, signed(kind))
+        try branch(c, "bne", try cat(c, "x30, ", try reg(c, dest)), try trap(c))
+    end if
+end fit
+
+sum: (c: context, dest: usize, lhs: usize, rhs: usize, subtract: bool, checked: bool, sign: bool) -> none ! syntax.no_room =
+    mut a: usize = lhs
+    mut b: usize = rhs
+    mut kept: usize = a
+    if checked then
+        if sign then
+            --  Overflow reads both inputs again after writing the result.
+            if dest == a then
+                try two(c, "mv", 7, a)
+                a = 7
+            end if
+            if dest == b then
+                try two(c, "mv", 28, b)
+                b = 28
+            end if
+        elsif subtract then
+            try arith(c, "sltu", 30, a, b)
+        elsif dest == a then
+            --  Carry needs just one surviving input.
+            kept = b
+            if dest == b then
+                try two(c, "mv", 7, a)
+                kept = 7
+            end if
+        end if
+    end if
+    if subtract then
+        try arith(c, "sub", dest, a, b)
+    else
+        try arith(c, "add", dest, a, b)
+    end if
+    return when not checked
+    if sign then
+        if subtract then
+            try arith(c, "xor", 30, a, b)
+            try arith(c, "xor", 29, a, dest)
+        else
+            try arith(c, "xor", 30, a, dest)
+            try arith(c, "xor", 29, b, dest)
+        end if
+        try arith(c, "and", 30, 30, 29)
+        try three(c, "srli", 30, 30, try num(c, 8 * c.word - 1))
+    elsif not subtract then
+        try arith(c, "sltu", 30, dest, kept)
+    end if
+    try branch(c, "bnez", "x30", try trap(c))
+end sum
+
+product: (c: context, dest: usize, a: usize, b: usize, checked: bool, sign: bool) -> none ! syntax.no_room =
+    if checked then
+        if sign then
+            try arith(c, "mulh", 7, a, b)
+        else
+            try arith(c, "mulhu", 7, a, b)
+        end if
+    end if
+    try arith(c, "mul", dest, a, b)
+    return when not checked
+    if sign then
+        try three(c, "srai", 28, dest, try num(c, c.word * 8 - 1))
+        try branch(c, "bne", "x7, x28", try trap(c))
+    else
+        try branch(c, "bnez", "x7", try trap(c))
+    end if
+end product
+
+--  Dividing an unsigned value by 2**k takes the bits above k. Its
+--  remainder is the low k bits, masked directly when they fit andi.
+division: (c: context, v: lowering.instruction, a: usize, b: usize, done: []u8) -> none ! syntax.no_room =
+    bits: usize = frames.target_size(c.plan, v.kind) * 8
+    sign: bool = signed(v.kind)
+    divisor: lowering.instruction = inst(c, b)
+    mut power: usize = 0
+    if not sign and divisor.op == lowering.number and divisor.extra == 0 then
+        mut k: usize = 1
+        while k < bits do
+            if divisor.payload == (u128(1) << u128(k)) then
+                power = k
+                break
+            end if
+            inc k
+        end while
+    end if
+    try load(c, a, 5)
+    if power <> 0 then
+        try extend(c, 5, v.kind)
+        if v.op == 39 then
+            try three(c, "srli", 5, 5, try num(c, power))
+        elsif power <= 11 then
+            try three(c, "andi", 5, 5, try num(c, usize(divisor.payload) - 1))
+        else
+            n: []u8 = try num(c, 8 * c.word - power)
+            try three(c, "slli", 5, 5, n)
+            try three(c, "srli", 5, 5, n)
+        end if
+        return
+    end if
+    try load(c, b, 6)
+    try extend(c, 5, v.kind)
+    try extend(c, 6, v.kind)
+    try branch(c, "beqz", "x6", try trap(c))
+    if sign and v.op == 39 then
+        --  Only the quotient overflows on min / -1. rem gives zero.
+        skip: []u8 = try cat(c, done, "_divide")
+        limit: u128 = u128(1) << u128(8 * c.word)
+        try immediate(c, 7, limit - (u128(1) << u128(bits - 1)))
+        try branch(c, "bne", "x5, x7", skip)
+        try immediate(c, 29, limit - 1)
+        try branch(c, "beq", "x6, x29", try trap(c))
+        try raw(c, try cat(c, skip, ":"))
+        try arith(c, "div", 5, 5, 6)
+    elsif sign then
+        try arith(c, "rem", 5, 5, 6)
+    elsif v.op == 39 then
+        try arith(c, "divu", 5, 5, 6)
+    else
+        try arith(c, "remu", 5, 5, 6)
+    end if
+end division
+
+shift: (c: context, id: usize, v: lowering.instruction, a: usize, b: usize, done: []u8) -> none ! syntax.no_room =
+    bits: usize = frames.target_size(c.plan, v.kind) * 8
+    amount: lowering.instruction = inst(c, b)
+    mut op: []u8 = "sll"
+    if v.op == 47 then
+        op = "srl"
+        if signed(v.kind) then
+            op = "sra"
+        end if
+    end if
+    if amount.op == lowering.number and amount.kind >= 6 and amount.kind <= 17 and amount.extra == 0 and amount.payload <= 2047 then
+        n: usize = usize(amount.payload)
+        dest: usize = into(c, id)
+        src: usize = try read(c, a, 5, v.kind)
+        if v.op == 51 then
+            fail syntax.no_room when n == 0 or n >= bits
+            if bits == c.word * 8 then
+                try three(c, "rori", dest, src, try num(c, bits - n))
+            else
+                try three(c, "roriw", dest, src, try num(c, bits - n))
+            end if
+        elsif n >= bits then
+            try immediate(c, dest, 0)
+        elsif n == 0 then
+            if dest <> src then
+                try two(c, "mv", dest, src)
+            end if
+        else
+            try three(c, try cat(c, op, "i"), dest, src, try num(c, n))
+        end if
+        try deliver(c, id, dest, false)
+        return
+    end if
+    fail syntax.no_room when v.op == 51
+    try load(c, a, 5)
+    try load(c, b, 6)
+    try extend(c, 5, v.kind)
+    try extend(c, 6, v.kind)
+    if not v.within_width then
+        if signed(v.kind) then
+            try two(c, "mv", 18, 6)
+            try three(c, "srli", 18, 18, try num(c, c.word * 8 - 1))
+            try branch(c, "bnez", "x18", try trap(c))
+        end if
+        perform: []u8 = try cat(c, done, "_shift")
+        try immediate(c, 29, u128(bits))
+        try branch(c, "bltu", "x6, x29", perform)
+        try immediate(c, 5, 0)
+        try jump(c, done)
+        try raw(c, try cat(c, perform, ":"))
+    end if
+    try arith(c, op, 5, 5, 6)
+    try raw(c, try cat(c, done, ":"))
+    try deliver(c, id, 5, false)
+end shift
+
+math: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    a: usize = operand(c, id, 1)
+    b: usize = operand(c, id, 2)
+    op: usize = v.op
+    if op == 51 then
+        try shift(c, id, v, a, b, "")
+        return
+    end if
+    --  Reserve the step number even when no branch needs the label.
+    done: []u8 = try fresh(c)
+    if op == 46 or op == 47 then
+        try shift(c, id, v, a, b, done)
+        return
+    elsif op == 39 or op == 40 then
+        try division(c, v, a, b, done)
+        try deliver(c, id, 5, false)
+        return
+    end if
+    dest: usize = into(c, id)
+    checked: bool = v.loose == 0 and (op == 38 or op == 42 or op == 43)
+    subtract: bool = op == 43 or op == 45
+    if op >= 42 and op <= 45 and not checked then
+        lhs: lowering.instruction = inst(c, a)
+        rhs: lowering.instruction = inst(c, b)
+        mut literal: usize = 0
+        mut source: usize = a
+        if c.p.values[b - 1].omitted and rhs.op == lowering.number then
+            literal = b
+        elsif not subtract and c.p.values[a - 1].omitted and lhs.op == lowering.number then
+            literal = a
+            source = b
+        end if
+        if literal <> 0 then
+            value: lowering.instruction = inst(c, literal)
+            n: usize = usize(value.payload)
+            src: usize = try read(c, source, 5, v.kind)
+            if subtract then
+                try three(c, "addi", dest, src, try negative(c, n))
+            else
+                try three(c, "addi", dest, src, try num(c, n))
+            end if
+            try deliver(c, id, dest, false)
+            return
+        end if
+    end if
+    left: usize = try read(c, a, 5, v.kind)
+    right: usize = try read(c, b, 6, v.kind)
+    if op == 38 or op == 41 then
+        try product(c, dest, left, right, checked, signed(v.kind))
+    elsif op >= 42 and op <= 45 then
+        try sum(c, dest, left, right, subtract, checked, signed(v.kind))
+    elsif op == 48 then
+        try arith(c, "and", dest, left, right)
+    elsif op == 50 then
+        try arith(c, "or", dest, left, right)
+    elsif op == 49 then
+        try arith(c, "xor", dest, left, right)
+    else
+        fail syntax.no_room when op <> 52 or frames.target_size(c.plan, v.kind) <> c.word
+        try arith(c, "mulhu", dest, left, right)
+    end if
+    if checked then
+        try fit(c, dest, v.kind)
+    end if
+    try deliver(c, id, dest, false)
+end math

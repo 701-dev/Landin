@@ -29,7 +29,7 @@
 --  Tags 64822..64802 select hosted debugging in ABI order, each at
 --  none, size and speed. All assembly requests end at the last source.
 --  Tags 64297..64271 select the nine RISC-V levels at none, size
---  and speed. Selection masks follow the sources. Subtract 27 to
+--  and speed. The selector derives its own masks. Subtract 27 to
 --  put all spellings on one hash chain.
 --  Tags 64305..64302 request RV64, RV32 and Cortex-M base and VFP
 --  C plans. Subtract four for a single hash chain.
@@ -137,7 +137,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
         b: usize = try read_bytes(text, header == 65531)
         used = try sources.add(slots, data, lines, used, name[0..<a], text[0..<b])
     end while
-    fail bad_input when (header < 64244 or header >= 64298) and getchar() >= 0
+    fail bad_input when getchar() >= 0
     --  All input buffers have been reused before the first lookup.
     if (header >= 65532 and header <= 65534) or header >= 64244 and header <= 65529 then
         --  These frames have at most 4,096 nodes and 8,192 tokens

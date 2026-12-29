@@ -85,9 +85,14 @@ describe: (c: context, id: usize) -> (p: datum) ! syntax.no_room | invalid =
         end if
         p.absent = p.target == 0 and p.magnitude == 0
     end if
-    if n.thread <> 0 then
+    --  Both RISC-V writers align a standalone slice image to eight
+    --  bytes, including the pair of four-byte words at XLEN 32.
+    if w.target.riscv <> 0 and shape.kind == checking.slice and not p.absent then
+        p.align = 8
+    end if
+    if n.thread <> 0 and w.target.hosted <> 0 then
         p.kind = thread_data
-    elsif n.writable <> 0 or moves or p.target <> 0 then
+    elsif n.writable <> 0 or (w.target.hosted <> 0 and (moves or p.target <> 0)) then
         p.kind = written_data
         if p.absent then
             p.kind = reserved
@@ -99,7 +104,9 @@ body_image: (c: context, p: datum) -> none ! syntax.no_room =
     r: lowering.item = c.t.items[p.id - 1]
     shape: checking.row = c.w.rows[r.shape]
     if p.absent then
-        try amount(c.o, ".zero ", u128(p.size))
+        if p.size <> 0 or c.w.target.riscv == 0 then
+            try amount(c.o, ".zero ", u128(p.size))
+        end if
     elsif r.text_width <> 0 then
         try numeric(c, r.image, r.image_count, p.align)
     elsif r.view_present == 0 and shape.kind == checking.slice and p.target <> 0 then
@@ -108,7 +115,7 @@ body_image: (c: context, p: datum) -> none ! syntax.no_room =
     elsif r.view_present <> 0 then
         try view_image(c, r.shape, r.text_target, r.view_start, r.view_count)
     elsif p.target <> 0 then
-        try append(c.o, "\t.quad ")
+        try scalar_start(c, word_bytes(c))
         try line(c.o, name(c, p.target))
     elsif r.kind == checking.nominal then
         mut d: lowering.image_part = zeroed
@@ -136,7 +143,8 @@ object: (c: context, p: datum) -> none ! syntax.no_room =
     o: output = c.o
     label: []u8 = name(c, p.id)
     reserve: bool = p.kind >= reserved
-    if c.arm and reserve then
+    byte_aligned: bool = c.arm or c.w.target.riscv <> 0
+    if byte_aligned and reserve then
         try section(c, written_data, p.id, false)
     else
         try section(c, p.kind, p.id, false)
@@ -149,7 +157,7 @@ object: (c: context, p: datum) -> none ! syntax.no_room =
         try mach_reserve(c, label, p.size, p.align, p.kind == thread_data)
         return
     end if
-    if c.arm then
+    if byte_aligned then
         if reserve then
             try section(c, p.kind, p.id, true)
         end if
@@ -167,7 +175,7 @@ object: (c: context, p: datum) -> none ! syntax.no_room =
         try append(o, "\t.size ")
         try append(o, label)
         try append(o, ", ")
-        if (c.arm or packed) and not p.absent then
+        if (byte_aligned or packed) and not p.absent then
             try append(o, ".-")
             try line(o, label)
         else
@@ -178,7 +186,7 @@ object: (c: context, p: datum) -> none ! syntax.no_room =
         --  The x86 COFF writer retains an empty size line here.
         try directive(o, "")
     end if
-    if reserve and c.arm then
+    if reserve and byte_aligned then
         try directive(o, ".popsection")
     end if
 end object
@@ -205,19 +213,23 @@ public append_data: (c: context, work: []mut datum) -> (thread: bool) ! syntax.n
             inc i
         end while
     else
-        i = 0
-        while i < count do
-            if work[i].kind == constant_data then
-                try object(c, work[i])
-            end if
-            inc i
-        end while
-        try evidence(c, c.names.tried)
+        --  x86 groups constants and tables first. RISC-V keeps all
+        --  initialized data in item order and puts tables after BSS.
+        if c.w.target.riscv == 0 then
+            i = 0
+            while i < count do
+                if work[i].kind == constant_data then
+                    try object(c, work[i])
+                end if
+                inc i
+            end while
+            try evidence(c, c.names.tried)
+        end if
         mut saved: usize = 0
         i = 0
         while i < count do
             p: datum = work[i]
-            if p.kind == written_data then
+            if p.kind == written_data or (c.w.target.riscv <> 0 and p.kind == constant_data) then
                 try object(c, p)
             elsif p.kind >= reserved then
                 --  Smallest first, with declaration order breaking ties.
@@ -237,7 +249,7 @@ public append_data: (c: context, work: []mut datum) -> (thread: bool) ! syntax.n
             inc i
         end while
     end if
-    if c.arm then
+    if c.arm or c.w.target.riscv <> 0 then
         try evidence(c, c.names.tried)
     end if
 end append_data

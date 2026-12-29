@@ -1,0 +1,288 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  A block's operands are local and its branch is last. Immediately
+--  before the branch, its test can have no other reader.
+branch_after: (c: context, position: usize, id: usize, block: usize) -> (next: usize) =
+    next = 0
+    return when position >= c.plan.r.values
+    following: usize = c.p.s.sequence[position]
+    v: lowering.instruction = inst(c, following)
+    if v.inside == block and v.op == 77 and operand(c, following, 1) == id then
+        next = following
+    end if
+end branch_after
+
+--  An optional store of the successful result leaves x31 undisturbed
+--  between a call and its failure test. Keep the slot for recovery.
+status_carrier: (c: context, position: usize, id: usize, v: lowering.instruction) -> (yes: bool) =
+    yes = false
+    return when c.plan.reference or position < 2 or position + 2 > c.plan.r.values or v.op <> lowering.load
+    seq: []usize = c.p.s.sequence
+    test: usize = seq[position]
+    check: lowering.instruction = inst(c, test)
+    return when check.inside <> v.inside or check.op <> 59 or operand(c, test, 1) <> id
+    return when branch_after(c, position + 1, test, v.inside) == 0
+    before: usize = seq[position - 2]
+    mut call: lowering.instruction = inst(c, before)
+    if call.op == lowering.store then
+        return when position < 3 or operand(c, before, 1) <> seq[position - 3]
+        call = inst(c, seq[position - 3])
+    end if
+    yes = call.inside == v.inside and (call.op == lowering.call or call.op == 67) and call.extra == usize(v.payload)
+end status_carrier
+
+--  Adjacent entries are opposite branches, including the floating
+--  comparison's test of its integer result.
+conditional: (c: context, v: lowering.instruction, code: usize, args: []u8) -> none ! syntax.no_room =
+    names: [8][]u8 = ["beq", "bne", "blt", "bge", "bltu", "bgeu", "beqz", "bnez"]
+    target: usize = usize(v.payload)
+    following: usize = v.inside + 1
+    if target == following and target <> v.extra then
+        try branch(c, names[code ^ 1], args, try label(c, v.extra))
+    else
+        try branch(c, names[code], args, try label(c, target))
+        if v.extra <> following then
+            try jump(c, try label(c, v.extra))
+        end if
+    end if
+end conditional
+
+failure_test: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    position: usize = c.tick[0]
+    a: usize = operand(c, id, 1)
+    mut status: usize = 31
+    if position < 2 or c.p.s.sequence[position - 2] <> a or not status_carrier(c, position - 1, a, inst(c, a)) then
+        status = try read(c, a, 5, 8)
+    end if
+    next: usize = branch_after(c, position, id, v.inside)
+    if next <> 0 then
+        c.tick[2] = next
+        try conditional(c, inst(c, next), 1, try cat(c, try reg(c, status), ", zero"))
+    else
+        try two(c, "snez", 5, status)
+        try deliver(c, id, 5, false)
+    end if
+end failure_test
+
+choose: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    done: []u8 = try fresh(c)
+    test: usize = operand(c, id, 1)
+    a: usize = operand(c, id, 2)
+    b: usize = operand(c, id, 3)
+    if v.kind >= 6 and v.kind <= 17 and frames.target_size(c.plan, v.kind) <= c.word then
+        left: lowering.instruction = inst(c, a)
+        right: lowering.instruction = inst(c, b)
+        if left.op == lowering.number and right.op == lowering.number then
+            same: bool = left.payload == 1 and left.extra == 0 and right.payload == 0
+            opposite: bool = left.payload == 0 and right.payload == 1 and right.extra == 0
+            if same or opposite then
+                src: usize = try read(c, test, 5, 9)
+                dest: usize = into(c, id)
+                if opposite then
+                    try three(c, "xori", dest, src, "1")
+                elsif src <> dest then
+                    try two(c, "mv", dest, src)
+                end if
+                try deliver(c, id, dest, true)
+                return
+            end if
+        end if
+    end if
+    try load(c, test, 7)
+    try load(c, a, 5)
+    try branch(c, "bnez", "x7", done)
+    try load(c, b, 5)
+    try raw(c, try cat(c, done, ":"))
+    try deliver(c, id, 5, false)
+end choose
+
+--  Compare high words first, taking the unsigned low-word result only
+--  when the highs agree. Pair comparisons materialize their Boolean.
+pair_condition: (c: context, op: usize, sign: bool) -> none ! syntax.no_room =
+    if op <= 54 then
+        try arith(c, "xor", 6, 10, 12)
+        try arith(c, "xor", 7, 11, 13)
+        try arith(c, "or", 6, 6, 7)
+        if op == 53 then
+            try two(c, "seqz", 5, 6)
+        else
+            try two(c, "snez", 5, 6)
+        end if
+        return
+    end if
+    mut x: usize = 10
+    mut y: usize = 12
+    if op == 56 or op == 57 then
+        x = 12
+        y = 10
+    end if
+    if sign then
+        try arith(c, "slt", 6, x + 1, y + 1)
+    else
+        try arith(c, "sltu", 6, x + 1, y + 1)
+    end if
+    try arith(c, "xor", 7, x + 1, y + 1)
+    try two(c, "seqz", 7, 7)
+    try arith(c, "sltu", 28, x, y)
+    try arith(c, "and", 7, 7, 28)
+    try arith(c, "or", 5, 6, 7)
+    if op == 56 or op == 58 then
+        try three(c, "xori", 5, 5, "1")
+    end if
+end pair_condition
+
+soft_condition: (c: context, op: usize, single: bool) -> none ! syntax.no_room =
+    relations: [6][]u8 = ["eq", "ne", "lt", "le", "gt", "ge"]
+    mut suffix: []u8 = "df2"
+    if single then
+        suffix = "sf2"
+    end if
+    line: []u8 = try join(c, "call __", relations[op - 53], suffix)
+    clobber(c)
+    try ins(c, line)
+    if op == 53 then
+        try two(c, "seqz", 5, 10)
+    elsif op == 54 then
+        try two(c, "snez", 5, 10)
+    elsif op == 56 then
+        try three(c, "slti", 5, 10, "1")
+    elsif op == 57 then
+        try two(c, "sgtz", 5, 10)
+    else
+        try three(c, "slti", 5, 10, "0")
+        if op == 58 then
+            try three(c, "xori", 5, 5, "1")
+        end if
+    end if
+end soft_condition
+
+float_input: (c: context, id: usize, scratch: usize) -> (r: usize) ! syntax.no_room =
+    r = c.plan.values[id - 1].reg
+    if r < 32 then
+        r = scratch
+        try load(c, id, r)
+    end if
+end float_input
+
+float_condition: (c: context, id: usize, op: usize, kind: usize, next: usize) -> none ! syntax.no_room =
+    a: usize = try float_input(c, operand(c, id, 1), 48)
+    b: usize = try float_input(c, operand(c, id, 2), 49)
+    mut dest: usize = into(c, id)
+    if next <> 0 then
+        dest = 28
+    end if
+    names: [6][]u8 = ["feq.", "feq.", "flt.", "fle.", "flt.", "fle."]
+    mut suffix: []u8 = "d"
+    if kind == 18 then
+        suffix = "s"
+    end if
+    mnemonic: []u8 = try cat(c, names[op - 53], suffix)
+    if op >= 57 then
+        try arith(c, mnemonic, dest, b, a)
+    else
+        try arith(c, mnemonic, dest, a, b)
+    end if
+    if next <> 0 then
+        mut code: usize = 7
+        if op == 54 then
+            code = 6
+        end if
+        c.tick[2] = next
+        try conditional(c, inst(c, next), code, "x28")
+    else
+        if op == 54 then
+            try three(c, "xori", dest, dest, "1")
+        end if
+        try deliver(c, id, dest, true)
+    end if
+end float_condition
+
+comparison: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    a: usize = operand(c, id, 1)
+    b: usize = operand(c, id, 2)
+    left: lowering.instruction = inst(c, a)
+    kind: usize = left.kind
+    real: bool = kind == 18 or kind == 19
+    op: usize = v.op
+    if c.p.pairs and (real or frames.target_size(c.plan, kind) == 8) then
+        try load(c, a, 10)
+        if kind == 18 then
+            try load(c, b, 11)
+        else
+            try load(c, b, 12)
+        end if
+        if real then
+            try soft_condition(c, op, kind == 18)
+        else
+            try pair_condition(c, op, signed(kind))
+        end if
+        try deliver(c, id, 5, false)
+        return
+    end if
+    next: usize = branch_after(c, c.tick[0], id, v.inside)
+    if real then
+        try float_condition(c, id, op, kind, next)
+        return
+    end if
+    lhs: usize = try read(c, a, 5, kind)
+    rhs: usize = try read(c, b, 6, kind)
+    mut x: usize = lhs
+    mut y: usize = rhs
+    if op == 56 or op == 57 then
+        x = rhs
+        y = lhs
+    end if
+    if next <> 0 then
+        mut code: usize = op - 53
+        if op > 54 then
+            code = 2
+            if not signed(kind) then
+                code = 4
+            end if
+            if op == 56 or op == 58 then
+                inc code
+            end if
+        end if
+        c.tick[2] = next
+        try conditional(c, inst(c, next), code, try join(c, try reg(c, x), ", ", try reg(c, y)))
+        return
+    end if
+    dest: usize = into(c, id)
+    if op <= 54 then
+        try arith(c, "xor", dest, x, y)
+        if op == 53 then
+            try two(c, "seqz", dest, dest)
+        else
+            try two(c, "snez", dest, dest)
+        end if
+    else
+        if signed(kind) then
+            try arith(c, "slt", dest, x, y)
+        else
+            try arith(c, "sltu", dest, x, y)
+        end if
+        if op == 56 or op == 58 then
+            try three(c, "xori", dest, dest, "1")
+        end if
+    end if
+    try deliver(c, id, dest, true)
+end comparison
+
+control: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    if v.op == 76 then
+        if usize(v.payload) <> v.inside + 1 then
+            try jump(c, try label(c, usize(v.payload)))
+        end if
+    elsif v.op == 77 then
+        test: usize = try read(c, operand(c, id, 1), 5, 9)
+        try conditional(c, v, 7, try reg(c, test))
+    elsif v.op == 75 then
+        try choose(c, id, v)
+    elsif v.op == 59 then
+        try failure_test(c, id, v)
+    else
+        try comparison(c, id, v)
+    end if
+end control

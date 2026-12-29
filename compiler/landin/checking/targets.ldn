@@ -187,7 +187,7 @@ target_memory: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room 
     end if
     --  RV32IMC has no A extension. Width restrictions are target
     --  diagnostics and leave the operation's result type intact.
-    if w.target.riscv <> 0 and (kind == 9 or rmw) then
+    if not modules.rv_memory(w.target, kind, rmw) then
         mut held: row = w.rows[key]
         if held.target_order_id == 0 then
             inc w.count[held_reports]

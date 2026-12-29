@@ -1,0 +1,41 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+evidence: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    if v.op == 62 then
+        label: []u8 = try join(c, hosted.word(c.h, c.h.prefix), "landin_evidence_", try num(c, usize(v.payload)))
+        write_reg(c, 5)
+        try binary(c, "la", "x5", label)
+        try deliver(c, id, 5, false)
+        return
+    elsif v.op == 64 then
+        try load(c, operand(c, operand(c, id, 1), 1), 5)
+        try memory(c, false, c.word, 5, 5, "0")
+    else
+        source: usize = verifier.calls_witness(c.h.w, c.h.t, v.payload)
+        mut index: usize = v.extra
+        try load(c, operand(c, id, 1), 5)
+        if v.op == 65 then
+            table: checking.conformance = c.h.w.evidence[source]
+            index = index + table.entries
+            mut parents: [256]usize = zeroed
+            n := lowering.ancestors(c.h.w, table.concept_id, parents[0..<256], 0) else (reason)
+                fail syntax.no_room
+            end
+            mut i: usize = 0
+            while i < n do
+                parent: usize = checking.find_table(c.h.w, parents[i], table.represented)
+                index = index + c.h.w.evidence[parent].entries
+                inc i
+            end while
+        elsif c.h.t.witnesses[source].pair_id == usize(v.payload) then
+            try memory(c, false, c.word, 5, 5, try num(c, c.word))
+        end if
+        try advance(c, 5, (index + 1) * c.word)
+        try memory(c, false, c.word, 5, 5, "0")
+    end if
+    try deliver(c, id, 5, false)
+end evidence

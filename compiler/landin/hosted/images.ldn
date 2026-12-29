@@ -11,7 +11,7 @@ end tree
 
 view_image: (c: context, shape: usize, target: usize, first: u128, count: u128) -> none ! syntax.no_room =
     element: checking.row = c.w.rows[c.w.rows[shape].element]
-    try append(c.o, "\t.quad ")
+    try scalar_start(c, word_bytes(c))
     if target == 0 then
         try decimal(c.o, u128(element.alignment))
     else
@@ -23,7 +23,7 @@ view_image: (c: context, shape: usize, target: usize, first: u128, count: u128) 
         end if
     end if
     try octet(c.o, 10)
-    try amount(c.o, ".quad ", count)
+    try scalar(c, word_bytes(c), 0, count)
 end view_image
 
 empty_body: (c: context, base: tree, shape: usize, d: lowering.image_part) -> (yes: bool) =
@@ -103,7 +103,7 @@ field_image: (c: context, base: tree, shape: usize, d: lowering.image_part, nest
     if d.view <> 0 then
         try view_image(c, shape, d.target, d.first, d.magnitude)
     elsif d.target <> 0 then
-        try append(c.o, "\t.quad ")
+        try scalar_start(c, word_bytes(c))
         try line(c.o, name(c, d.target))
     elsif d.form == 6 then
         try sequence(c, base, shape, d, nested)

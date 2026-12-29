@@ -1,0 +1,102 @@
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+--  Materialize rewrites only once. An access keeps the original data
+--  operand, including floating point and ABI register spellings.
+emit: (o: hosted.output, text: []u8, r: line) -> none ! syntax.no_room =
+    if not r.changed then
+        try hosted.append(o, text[r.text.first..<r.text.limit])
+    elsif r.kind == plain then
+        if r.move then
+            try hosted.append(o, "\tmv x")
+        else
+            try hosted.append(o, "\tsext.w x")
+        end if
+        try hosted.decimal(o, u128(r.value))
+        try hosted.append(o, ", x")
+        try hosted.decimal(o, u128(r.source))
+    else
+        try hosted.append(o, text[r.text.first..<r.word_end])
+        try hosted.append(o, " ")
+        try hosted.append(o, text[r.operand.first..<r.operand.limit])
+        try hosted.append(o, ", ")
+        if r.offset < 0 then
+            try hosted.append(o, "-")
+            try hosted.decimal(o, u128(-r.offset))
+        else
+            try hosted.decimal(o, u128(r.offset))
+        end if
+        if r.base == sp then
+            try hosted.append(o, "(sp)")
+        else
+            try hosted.append(o, "(x")
+            try hosted.decimal(o, u128(r.base))
+            try hosted.append(o, ")")
+        end if
+    end if
+end emit
+
+run: (source: []u8, target: []mut u8, keep: bool, wide: bool, rows: []mut line) -> (used: usize) ! syntax.no_room =
+    mut n: usize = 0
+    mut first: usize = 0
+    while first < lenof source do
+        fail syntax.no_room when n >= lenof rows
+        mut limit: usize = first
+        while limit < lenof source and source[limit] <> 10 do
+            inc limit
+        end while
+        rows[n] = parse(source, first, limit, wide)
+        inc n
+        first = limit + 1
+    end while
+    --  Folding exposes reloads. Forwarding exposes address chains.
+    n = fold(rows[0..<n])
+    n = forward(rows[0..<n], wide)
+    n = fold(rows[0..<n])
+    n = forward(rows[0..<n], wide)
+    n = drop_dead(rows[0..<n])
+    n = fold(rows[0..<n])
+    if not keep and follow(rows[0..<n], source) then
+        n = drop_unread(rows[0..<n])
+    end if
+    if follow(rows[0..<n], source) then
+        address_from_stack(rows[0..<n])
+    end if
+    mut count: [1]usize = zeroed
+    o: hosted.output = (bytes: target, used: count[0..<1])
+    ended: bool = lenof source > 0 and source[lenof source - 1] == 10
+    mut i: usize = 0
+    while i < n do
+        try emit(o, source, rows[i])
+        inc i
+        if i < n or ended then
+            try hosted.append(o, "\n")
+        end if
+    end while
+    used = count[0]
+end run
+
+--  Keep the larger workspace off the common path for short routines.
+large: (source: []u8, target: []mut u8, keep: bool, wide: bool) -> (used: usize) ! syntax.no_room =
+    mut rows: [131072]line = zeroed
+    used = try run(source, target, keep, wide, rows[0..<131072])
+end large
+
+--  One routine, in disjoint input and output buffers. The caller
+--  selects register pairs for XLEN 32 and keeps stores for debug.
+public compact: (source: []u8, target: []mut u8, keep: bool, pairs: bool) -> (used: usize) ! syntax.no_room =
+    mut rows: [1024]line = zeroed
+    mut count: usize = 0
+    mut i: usize = 0
+    while i < lenof source and count < 1024 do
+        if source[i] == 10 then
+            inc count
+        end if
+        inc i
+    end while
+    if i < lenof source then
+        used = try large(source, target, keep, not pairs)
+    else
+        used = try run(source, target, keep, not pairs, rows[0..<1024])
+    end if
+end compact

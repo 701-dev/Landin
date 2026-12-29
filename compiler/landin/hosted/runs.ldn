@@ -3,7 +3,7 @@ import compiler/landin/syntax
 scalar_start: (c: context, width: u64) -> none ! syntax.no_room =
     if width == 1 then
         try append(c.o, "\t.byte ")
-    elsif width == 2 and c.arm then
+    elsif width == 2 and (c.arm or c.w.target.riscv <> 0) then
         try append(c.o, "\t.short ")
     elsif width == 2 then
         try append(c.o, "\t.word ")
@@ -13,6 +13,10 @@ scalar_start: (c: context, width: u64) -> none ! syntax.no_room =
         try append(c.o, "\t.quad ")
     end if
 end scalar_start
+
+word_bytes: (c: context) -> (n: u64) =
+    n = u64(c.w.target.bits / 8)
+end word_bytes
 
 signed: (o: output, negative: usize, n: u128) -> none ! syntax.no_room =
     if negative <> 0 and n <> 0 then

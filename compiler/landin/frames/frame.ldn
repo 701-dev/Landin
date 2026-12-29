@@ -78,6 +78,16 @@ frame_scalar: (bytes: usize) -> (extent: frame_extent) =
     end if
 end frame_scalar
 
+--  Lowered i128 and u128 slots contain two u64 fields on both XLENs.
+--  Their alignment follows the fields, independent of the word size.
+frame_value: (c: context, kind: usize) -> (extent: frame_extent) =
+    if kind == 10 or kind == 15 then
+        extent = (bytes: 16, alignment: 8)
+    else
+        extent = frame_scalar(target_size(c, kind))
+    end if
+end frame_value
+
 frame_add: (left: u64, right: u64, limit: u64) -> (total: u64) ! syntax.no_room =
     fail syntax.no_room when left > limit or right > limit - left
     total = left + right
@@ -119,7 +129,7 @@ frame_shape: (c: context, id: usize) -> (extent: frame_extent) ! syntax.no_room 
         end if
         fail syntax.no_room when element.bytes <> 0 and shape.length > frame_object_limit / element.bytes
         extent.bytes = shape.length * element.bytes
-    elsif shape.kind == checking.slice or shape.kind == checking.erased_type or (word(c) == 8 and (shape.kind == 10 or shape.kind == 15)) then
+    elsif shape.kind == checking.slice or shape.kind == checking.erased_type then
         extent = (bytes: u64(word(c)) * 2, alignment: word(c))
     elsif shape.kind == checking.nominal or shape.kind == checking.variant_kind then
         if shape.alignment <> 0 then
@@ -128,7 +138,7 @@ frame_shape: (c: context, id: usize) -> (extent: frame_extent) ! syntax.no_room 
             extent = try frame_fields(c, id, 0)
         end if
     else
-        extent = frame_scalar(target_size(c, shape.kind))
+        extent = frame_value(c, shape.kind)
         fail syntax.no_room when extent.alignment == 0
     end if
 end frame_shape
@@ -196,7 +206,7 @@ frame_slot_extent: (c: context, s: lowering.slot, first: usize) -> (extent: fram
     elsif s.kind == checking.fixed_array and s.address == 0 then
         extent = try frame_shape(c, slot_shape(c, s))
     else
-        extent = frame_scalar(target_size(c, s.kind))
+        extent = frame_value(c, s.kind)
     end if
 end frame_slot_extent
 
@@ -231,6 +241,10 @@ public field_offset: (c: context, id: usize, field: usize) -> (offset: usize) ! 
             element: frame_extent = try frame_shape(c, shape.element)
             fail syntax.no_room when element.bytes <> 0 and u64(field - 1) > u64(below) / element.bytes
             above = usize(u64(field - 1) * element.bytes)
+        elsif shape.kind == 10 or shape.kind == 15 then
+            --  Both halves of a 128-bit integer are u64 at either XLEN.
+            fail syntax.no_room when field > 2
+            above = (field - 1) * 8
         else
             fail syntax.no_room when field > 2 or field - 1 > below / word(c)
             above = (field - 1) * word(c)

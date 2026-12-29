@@ -1,0 +1,321 @@
+import compiler/landin/modules
+
+--  Only the emitter's instruction syntax participates. A line we
+--  cannot read is a barrier. Keep the original text by byte offset.
+opaque: usize = 0
+blank: usize = 1
+directive: usize = 2
+label: usize = 3
+load: usize = 4
+store: usize = 5
+plain: usize = 6
+atomic_access: usize = 7
+branch: usize = 8
+leave: usize = 9
+indirect: usize = 10
+call: usize = 11
+
+absent: usize = 32
+sp: usize = 2
+fp: usize = 8
+
+span: type = struct
+    first: usize
+    limit: usize
+end span
+
+line: type = struct
+    text: span
+    word_end: usize
+    --  Value operand of a memory access, label name or jump target.
+    operand: span
+    kind: usize
+    dest: usize
+    reads: u64
+    value: usize
+    base: usize
+    offset: i128
+    width: i128
+    home: bool
+    stack: bool
+    source: usize
+    adds: bool
+    move: bool
+    pure: bool
+    description: bool
+    changed: bool
+    dropped: bool
+    --  Indices plus one. Duplicate definitions share one incoming state.
+    link: usize
+    symbol: usize
+    incoming: frame
+    before: frame
+end line
+
+bit: (reg: usize) -> (mask: u64) =
+    mask = 0
+    if reg <> absent then
+        mask = u64(1) << u64(reg)
+    end if
+end bit
+
+invalid: i128 = 1000000000
+
+number: (text: []u8) -> (n: i128) =
+    n = invalid
+    mut i: usize = 0
+    negative: bool = lenof text > 0 and text[0] == 45
+    if negative then
+        inc i
+    end if
+    return when lenof text <= i or lenof text > i + 9
+    mut value: i128 = 0
+    while i < lenof text do
+        return when text[i] < 48 or text[i] > 57
+        value = value * 10 + i128(text[i] - 48)
+        inc i
+    end while
+    n = value
+    if negative then
+        n = -value
+    end if
+end number
+
+register_of: (text: []u8) -> (reg: usize) =
+    reg = absent
+    if modules.same(text, "zero") then
+        reg = 0
+    elsif modules.same(text, "ra") then
+        reg = 1
+    elsif modules.same(text, "sp") then
+        reg = sp
+    elsif modules.same(text, "gp") then
+        reg = 3
+    elsif modules.same(text, "tp") then
+        reg = 4
+    elsif modules.same(text, "fp") then
+        reg = fp
+    elsif lenof text >= 2 and lenof text <= 3 and text[1] >= 48 and text[1] <= 57 then
+        limit: usize = lenof text
+        k: usize = usize(number(text[1..<limit]))
+        if text[0] == 120 and k <= 31 then
+            reg = k
+        elsif text[0] == 116 and k <= 6 then
+            reg = 5 + k
+            if k > 2 then
+                reg = 25 + k
+            end if
+        elsif text[0] == 97 and k <= 7 then
+            reg = 10 + k
+        elsif text[0] == 115 and k <= 11 then
+            reg = 8 + k
+            if k > 1 then
+                reg = 16 + k
+            end if
+        end if
+    end if
+end register_of
+
+access_width: (op: []u8) -> (n: i128) =
+    n = 0
+    if modules.among(op, "lb lbu sb") then
+        n = 1
+    elsif modules.among(op, "lh lhu sh") then
+        n = 2
+    elsif modules.among(op, "lw lwu flw sw fsw") then
+        n = 4
+    elsif modules.among(op, "ld fld sd fsd") then
+        n = 8
+    end if
+end access_width
+
+address: type = struct
+    base: usize
+    offset: i128
+end address
+
+memory: (text: []u8) -> (a: address) =
+    a = (base: absent, offset: 0)
+    mut i: usize = 0
+    while i < lenof text and text[i] <> 40 do
+        inc i
+    end while
+    return when i + 1 >= lenof text or text[lenof text - 1] <> 41
+    if i > 0 then
+        a.offset = number(text[0..<i])
+        return when a.offset == invalid
+    end if
+    inc i
+    stop: usize = lenof text - 1
+    a.base = register_of(text[i..<stop])
+end memory
+
+parse: (text: []u8, first: usize, limit: usize, wide: bool) -> (r: line) =
+    r = zeroed
+    bounds: span = (first: first, limit: limit)
+    r.text = bounds
+    r.dest = absent
+    r.source = absent
+    mut i: usize = first
+    if limit == first then
+        r.kind = blank
+        return
+    elsif text[first] <> 9 then
+        return when text[limit - 1] <> 58
+        while i < limit do
+            return when text[i] == 32 or text[i] == 9
+            inc i
+        end while
+        r.kind = label
+        name: span = (first: first, limit: limit - 1)
+        r.operand = name
+        return
+    elsif limit > first + 1 and text[first + 1] == 46 then
+        r.kind = directive
+        r.description = limit > first + 5 and modules.among(text[first..<first + 5], "\t.loc \t.cfi")
+        return
+    end if
+
+    inc i
+    while i < limit and text[i] <> 32 do
+        return when text[i] == 59 or text[i] == 35 or text[i] == 9
+        inc i
+    end while
+    return when i == first + 1 or i > first + 13
+    r.word_end = i
+    word_start: usize = first + 1
+    op: []u8 = text[word_start..<i]
+    mut args: [4]span = zeroed
+    mut regs: [4]usize = zeroed
+    mut count: usize = 0
+    mut has_memory: bool = false
+    while i < limit do
+        return when count == 4
+        inc i
+        while i < limit and text[i] == 32 do
+            inc i
+        end while
+        start: usize = i
+        while i < limit and text[i] <> 44 do
+            return when text[i] == 59 or text[i] == 35 or text[i] == 9
+            has_memory = has_memory or text[i] == 40
+            inc i
+        end while
+        mut stop: usize = i
+        while stop > start and text[stop - 1] == 32 do
+            dec stop
+        end while
+        return when start == stop
+        arg: span = (first: start, limit: stop)
+        args[count] = arg
+        regs[count] = register_of(text[start..<stop])
+        inc count
+    end while
+
+    r.width = access_width(op)
+    if r.width <> 0 then
+        return when count <> 2
+        arg: span = args[1]
+        a: address = memory(text[arg.first..<arg.limit])
+        return when a.base == absent
+        r.base = a.base
+        r.offset = a.offset
+        r.operand = args[0]
+        r.value = regs[0]
+        r.reads = bit(a.base)
+        r.home = modules.among(op, "lw sw") or (wide and modules.among(op, "ld sd"))
+        r.stack = r.home or modules.among(op, "flw fsw fld fsd")
+        if op[0] == 115 or (op[0] == 102 and op[1] == 115) then
+            r.kind = store
+            r.reads = r.reads | bit(r.value)
+        else
+            r.kind = load
+            r.dest = r.value
+        end if
+    elsif lenof op > 3 and modules.among(op[0..<3], "amo lr. sc.") then
+        if count > 0 then
+            r.dest = regs[0]
+        end if
+        i = 1
+        while i < count do
+            if text[args[i].first] == 40 then
+                arg: span = args[i]
+                a: address = memory(text[arg.first..<arg.limit])
+                return when a.base == absent
+                r.reads = r.reads | bit(a.base)
+            else
+                r.reads = r.reads | bit(regs[i])
+            end if
+            inc i
+        end while
+        r.kind = atomic_access
+    elsif has_memory then
+        return
+    elsif modules.among(op, "beqz bnez blez bgez bltz bgtz") then
+        return when count <> 2
+        r.reads = bit(regs[0])
+        r.operand = args[1]
+        r.kind = branch
+    elsif modules.among(op, "beq bne blt bge bltu bgeu bgt ble bgtu bleu") then
+        return when count <> 3
+        r.reads = bit(regs[0]) | bit(regs[1])
+        r.operand = args[2]
+        r.kind = branch
+    elsif modules.same(op, "j") then
+        return when count <> 1
+        r.operand = args[0]
+        r.kind = leave
+    elsif modules.same(op, "jal") then
+        if count == 2 and regs[0] == 0 then
+            r.operand = args[1]
+            r.kind = leave
+        elsif count == 1 or count == 2 then
+            r.kind = call
+        end if
+    elsif modules.same(op, "jr") then
+        r.kind = indirect
+        if count == 1 and regs[0] == 1 then
+            r.kind = leave
+        end if
+    elsif modules.same(op, "jalr") then
+        r.kind = indirect
+        if count == 1 then
+            r.kind = call
+        end if
+    elsif modules.among(op, "ret mret sret unimp tail") then
+        r.kind = leave
+    elsif modules.among(op, "call ecall ebreak") then
+        r.kind = call
+    elsif modules.among(op, "la lla") then
+        return when count <> 2 or regs[0] == absent
+        r.dest = regs[0]
+        r.operand = args[1]
+        r.kind = plain
+        r.pure = true
+    elsif count == 1 and modules.among(op, "fsflags fsrm fscsr") then
+        r.kind = plain
+        r.reads = bit(regs[0])
+    elsif not modules.same(op, "sfence.vma") then
+        r.kind = plain
+        if count > 0 and regs[0] <> 0 then
+            r.dest = regs[0]
+        end if
+        i = 1
+        while i < count do
+            r.reads = r.reads | bit(regs[i])
+            inc i
+        end while
+        if count == 2 and modules.same(op, "mv") then
+            r.source = regs[1]
+            r.move = true
+        elsif count == 3 and modules.same(op, "addi") then
+            arg: span = args[2]
+            r.offset = number(text[arg.first..<arg.limit])
+            if r.offset <> invalid then
+                r.source = regs[1]
+                r.adds = true
+            end if
+        end if
+        r.pure = modules.among(op, "mv li lui auipc addi add sub and andi or ori xor xori sll slli srl srli sra srai slt slti sltu sltiu neg not seqz snez mul addiw addw subw slliw srliw sraiw sllw srlw sraw sext.w negw mulw")
+    end if
+end parse

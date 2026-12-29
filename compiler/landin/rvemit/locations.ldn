@@ -1,0 +1,229 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+signed: (k: usize) -> (yes: bool) =
+    yes = (k >= 11 and k <= 14) or k == 17
+end signed
+
+high: (r: usize) -> (other: usize) =
+    other = r + 1
+    if r == 5 then
+        other = 27
+    end if
+end high
+
+extract: (c: context, dest: usize, src: usize, bits: usize, sign: bool) -> none ! syntax.no_room =
+    if bits >= c.word * 8 then
+        try two(c, "mv", dest, src)
+        return
+    end if
+    shift: []u8 = try num(c, c.word * 8 - bits)
+    try three(c, "slli", dest, src, shift)
+    if sign then
+        try three(c, "srai", dest, dest, shift)
+    else
+        try three(c, "srli", dest, dest, shift)
+    end if
+end extract
+
+extend: (c: context, r: usize, kind: usize) -> none ! syntax.no_room =
+    if signed(kind) and frames.target_size(c.plan, kind) < c.word then
+        try extract(c, r, r, 8 * frames.target_size(c.plan, kind), true)
+    end if
+end extend
+
+address: (c: context, dest: usize, offset: usize) -> none ! syntax.no_room =
+    if offset <= 2032 then
+        try three(c, "addi", dest, 8, try negative(c, offset + 16))
+    else
+        try immediate(c, dest, u128(offset + 16))
+        try arith(c, "sub", dest, 8, dest)
+    end if
+end address
+
+memory: (c: context, store: bool, bytes: usize, r: usize, base: usize, offset: []u8) -> none ! syntax.no_room =
+    mut op: []u8 = "ld"
+    fail syntax.no_room when bytes == 0 or bytes > c.word
+    mark(c, base)
+    if store then
+        mark(c, r)
+        op = "sd"
+        if bytes == 1 then
+            op = "sb"
+        elsif bytes == 2 then
+            op = "sh"
+        elsif bytes == 4 then
+            op = "sw"
+        end if
+    else
+        write_reg(c, r)
+        if bytes == 1 then
+            op = "lbu"
+        elsif bytes == 2 then
+            op = "lhu"
+        elsif bytes == 4 then
+            op = "lw"
+            if c.word == 8 and r < 32 then
+                op = "lwu"
+            end if
+        end if
+    end if
+    if r >= 32 then
+        op = try cat(c, "f", op)
+    end if
+    operand_text: []u8 = try cat(c, offset, try join(c, "(", try reg(c, base), ")"))
+    if not store and c.p.pairs and bytes == 4 and base == 8 and modules.same(previous(c), try join(c, "\tsw ", try reg(c, r), try cat(c, ", ", operand_text))) then
+        return
+    end if
+    try binary(c, op, try reg(c, r), operand_text)
+end memory
+
+home: (c: context, store: bool, bytes: usize, r: usize, off: usize) -> none ! syntax.no_room =
+    if off <= 2032 then
+        if c.p.pairs and bytes == 8 then
+            try memory(c, store, 4, high(r), 8, try negative(c, off + 12))
+            try memory(c, store, 4, r, 8, try negative(c, off + 16))
+        else
+            try memory(c, store, bytes, r, 8, try negative(c, off + 16))
+        end if
+    else
+        mut base: usize = 9
+        if r == 9 then
+            base = 18
+        end if
+        try address(c, base, off)
+        if c.p.pairs and bytes == 8 then
+            try memory(c, store, 4, high(r), base, "4")
+            try memory(c, store, 4, r, base, "0")
+        else
+            try memory(c, store, bytes, r, base, "0")
+        end if
+    end if
+end home
+
+move: (c: context, dest: usize, src: usize, bytes: usize) -> none ! syntax.no_room =
+    return when dest == src
+    mut op: []u8 = "mv"
+    if dest >= 32 and src >= 32 then
+        op = "fmv.d"
+        if bytes == 4 then
+            op = "fmv.s"
+        end if
+    elsif dest >= 32 then
+        op = "fmv.d.x"
+        if bytes == 4 then
+            op = "fmv.w.x"
+        end if
+    elsif src >= 32 then
+        op = "fmv.x.d"
+        if bytes == 4 then
+            op = "fmv.x.w"
+        end if
+    end if
+    try two(c, op, dest, src)
+    if dest < 32 and src >= 32 and bytes == 4 then
+        try extract(c, dest, dest, 32, false)
+    end if
+end move
+
+--  Register transfers into a chosen location are intentional. Scratch
+--  writes, including the ones needed to address large homes, still count.
+transfer: (c: context, cell: frames.location, upper: usize, bytes: usize, r: usize, store: bool, extended: bool) -> none ! syntax.no_room =
+    if cell.reg == 0 then
+        try home(c, store, bytes, r, cell.offset)
+    elsif store then
+        c.tick[1] = 1
+        if r < 32 and cell.reg < 32 and bytes < c.word and not extended then
+            try extract(c, cell.reg, r, 8 * bytes, false)
+        else
+            try move(c, cell.reg, r, bytes)
+            if upper <> 0 and r <> cell.reg then
+                try move(c, upper, high(r), 4)
+            end if
+        end if
+        c.tick[1] = 0
+    else
+        try move(c, r, cell.reg, bytes)
+        if upper <> 0 and r <> cell.reg then
+            try move(c, high(r), upper, 4)
+        end if
+    end if
+end transfer
+
+load: (c: context, id: usize, r: usize) -> none ! syntax.no_room =
+    cell: frames.location = c.plan.values[id - 1]
+    try transfer(c, cell, c.p.values[id - 1].high, cell.size, r, false, false)
+end load
+
+deliver: (c: context, id: usize, r: usize, extended: bool) -> none ! syntax.no_room =
+    cell: frames.location = c.plan.values[id - 1]
+    try transfer(c, cell, c.p.values[id - 1].high, cell.size, r, true, extended)
+end deliver
+
+access_slot: (c: context, id: usize, r: usize, store: bool) -> none ! syntax.no_room =
+    cell: frames.location = c.plan.slots[id - 1]
+    return when cell.reg == r
+    s: lowering.slot = slot(c, id)
+    try transfer(c, cell, c.p.slots[id - 1].high, frames.target_size(c.plan, s.kind), r, store, false)
+end access_slot
+
+into: (c: context, id: usize) -> (r: usize) =
+    r = c.plan.values[id - 1].reg
+    if r == 0 or r >= 32 or c.p.values[id - 1].high <> 0 then
+        r = 5
+    end if
+end into
+
+read: (c: context, id: usize, scratch: usize, kind: usize) -> (r: usize) ! syntax.no_room =
+    r = into(c, id)
+    return when r <> 5 and not (signed(kind) and frames.target_size(c.plan, kind) < c.word)
+    r = scratch
+    try load(c, id, r)
+    try extend(c, r, kind)
+end read
+
+local_load: (c: context, id: usize, index: usize) -> none ! syntax.no_room =
+    held: usize = c.plan.slots[index - 1].reg
+    dest: usize = c.plan.values[id - 1].reg
+    s: lowering.slot = slot(c, index)
+    if s.kind == 8 and s.sealed == 0 and ((s.shape <> 0 and c.plan.w.rows[s.shape].kind == checking.atoms) or hosted.saved_faults(c.h.t, c.plan.r, id) <> 0 or (id < c.plan.r.values and c.h.t.values[c.plan.r.value_base + id].op == 79)) then
+        try access_slot(c, index, 5, false)
+        try validate_atoms(c, id, s.shape, 5)
+        try deliver(c, id, 5, true)
+    elsif held == 0 and dest >= 32 then
+        c.tick[1] = 1
+        try access_slot(c, index, dest, false)
+        c.tick[1] = 0
+    elsif held == 0 or (held <> dest and c.p.slots[index - 1].high <> 0) then
+        try access_slot(c, index, 5, false)
+        try deliver(c, id, 5, true)
+    elsif held <> dest then
+        try deliver(c, id, held, true)
+    end if
+end local_load
+
+local_store: (c: context, id: usize, index: usize) -> none ! syntax.no_room =
+    held: usize = c.plan.slots[index - 1].reg
+    src: usize = c.plan.values[id - 1].reg
+    if held == 0 and src <> 0 and c.p.values[id - 1].high == 0 then
+        try access_slot(c, index, src, true)
+    elsif held >= 32 and src == 0 then
+        c.tick[1] = 1
+        try load(c, id, held)
+        c.tick[1] = 0
+    elsif held == 0 or src == 0 then
+        try load(c, id, 5)
+        try access_slot(c, index, 5, true)
+    elsif held <> src then
+        c.tick[1] = 1
+        try move(c, held, src, c.plan.values[id - 1].size)
+        if c.p.values[id - 1].high <> 0 then
+            try move(c, c.p.slots[index - 1].high, c.p.values[id - 1].high, 4)
+        end if
+        c.tick[1] = 0
+    end if
+end local_store

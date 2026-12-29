@@ -1,0 +1,68 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  RV64 rounds integer conversions to nearest. Narrowing a double
+--  checks the overflow flag, independently of any earlier operation.
+into_float: (c: context, id: usize, a: usize, src: usize, kind: usize) -> none ! syntax.no_room =
+    dest: usize = float_dest(c, id)
+    op: []u8 = try cat(c, "fcvt.", fp(kind))
+    if src == 18 or src == 19 then
+        source: usize = try fp_source(c, a, 48)
+        if src == kind then
+            try deliver(c, id, source, false)
+            return
+        end if
+        try ins(c, "fsflags zero")
+        if kind == 18 then
+            try binary(c, "fcvt.s.d", try reg(c, dest), try cat(c, try reg(c, source), ", rne"))
+            try ins(c, "frflags x6")
+            try three(c, "andi", 6, 6, "4")
+            try branch(c, "bnez", "x6", try trap(c))
+        else
+            try binary(c, "fcvt.d.s", try reg(c, dest), try reg(c, source))
+        end if
+    else
+        try load(c, a, 5)
+        try extend(c, 5, src)
+        mut suffix: []u8 = ".lu"
+        if signed(src) then
+            suffix = ".l"
+        end if
+        try binary(c, try cat(c, op, suffix), try reg(c, dest), "x5, rne")
+    end if
+    if dest == 48 then
+        write_reg(c, dest)
+        try deliver(c, id, dest, false)
+    end if
+end into_float
+
+boolean_value: (c: context, a: usize, src: usize, done: []u8) -> none ! syntax.no_room =
+    if src == 18 or src == 19 then
+        source: usize = try fp_source(c, a, 48)
+        test: []u8 = try cat(c, "feq.", fp(src))
+        zero: []u8 = try cat(c, done, "_zero")
+        mut op: []u8 = "fmv.d.x"
+        mut one: u128 = 0x3ff0000000000000
+        if src == 18 then
+            op = "fmv.w.x"
+            one = 0x3f800000
+        end if
+        try two(c, op, 49, 0)
+        try arith(c, test, 6, source, 49)
+        try branch(c, "bnez", "x6", zero)
+        try immediate(c, 6, one)
+        try two(c, op, 49, 6)
+        try arith(c, test, 6, source, 49)
+        try branch(c, "beqz", "x6", try trap(c))
+        try immediate(c, 5, 1)
+        try jump(c, done)
+        try raw(c, try cat(c, zero, ":"))
+        try immediate(c, 5, 0)
+        try raw(c, try cat(c, done, ":"))
+    else
+        try load(c, a, 5)
+        try extend(c, 5, src)
+        try immediate(c, 29, 1)
+        try branch(c, "bltu", "x29, x5", try trap(c))
+    end if
+end boolean_value

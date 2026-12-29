@@ -1,0 +1,343 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+asm_integer_bank: [15]usize = [5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 28, 29, 30, 31]
+asm_float_bank: [20]usize = [32, 33, 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 46, 47, 48, 49, 60, 61, 62, 63]
+asm_scratch: [7]usize = [31, 30, 29, 28, 7, 6, 5]
+
+asm_lower: (ch: u8) -> (lower: u8) =
+    lower = ch
+    if ch >= 65 and ch <= 90 then
+        lower = ch + 32
+    end if
+end asm_lower
+
+--  A result of 64 means this word is no register. Accept ABI names
+--  as well as the numeric constraints kept by lowering.
+asm_reg: (word: []u8) -> (r: usize) =
+    r = 64
+    return when lenof word < 2 or lenof word > 4
+    first: u8 = asm_lower(word[0])
+    mut i: usize = 1
+    mut alias: u8 = 0
+    if first == 102 and word[1] >= 65 then
+        alias = asm_lower(word[1])
+        i = 2
+    end if
+    return when i >= lenof word or lenof word - i > 2
+    mut n: usize = 0
+    while i < lenof word do
+        return when word[i] < 48 or word[i] > 57
+        n = n * 10 + usize(word[i]) - 48
+        inc i
+    end while
+    if first == 120 and n <= 31 then
+        r = n
+    elsif first == 97 and n <= 7 then
+        r = n + 10
+    elsif first == 116 and n <= 6 then
+        r = n + 5
+        if n >= 3 then
+            r = n + 25
+        end if
+    elsif first == 115 and n <= 11 then
+        r = n + 16
+        if n <= 1 then
+            r = n + 8
+        end if
+    elsif first == 102 then
+        if alias == 0 and n <= 31 then
+            r = n + 32
+        elsif alias == 97 and n <= 7 then
+            r = n + 42
+        elsif alias == 116 and n <= 11 then
+            r = n + 32
+            if n >= 8 then
+                r = n + 52
+            end if
+        elsif alias == 115 and n <= 11 then
+            r = n + 48
+            if n <= 1 then
+                r = n + 40
+            end if
+        end if
+    end if
+end asm_reg
+
+asm_margin: (line: []u8) -> (trimmed: []u8 from line) =
+    mut first: usize = 0
+    mut last: usize = lenof line
+    while first < last and line[first] == 32 do
+        inc first
+    end while
+    while last > first and line[last - 1] == 32 do
+        dec last
+    end while
+    trimmed = line[first..<last]
+end asm_margin
+
+--  Raw names reserve registers before general constraints are assigned.
+--  A pair of braces escapes one brace, while a single opening brace
+--  names an operand whose spelling does not itself reserve registers.
+asm_taken: (text: []u8, held: []mut bool) -> none =
+    mut i: usize = 0
+    while i < lenof text do
+        ch: u8 = text[i]
+        if (ch == 123 or ch == 125) and i + 1 < lenof text and text[i + 1] == ch then
+            i = i + 2
+        elsif ch == 123 then
+            inc i
+            while i < lenof text and text[i] <> 125 do
+                inc i
+            end while
+            inc i
+        elsif checking.asm_word(ch) then
+            first: usize = i
+            while i < lenof text and checking.asm_word(text[i]) do
+                inc i
+            end while
+            r: usize = asm_reg(text[first..<i])
+            if r < 64 then
+                held[r] = true
+            end if
+        else
+            inc i
+        end if
+    end while
+end asm_taken
+
+asm_writes: (c: context, line: []u8) -> none =
+    mut i: usize = 0
+    while i < lenof line and line[i] <> 35 do
+        first: usize = i
+        while i < lenof line and (checking.asm_word(line[i]) or line[i] == 46) do
+            inc i
+        end while
+        if i > first then
+            if line[first] == 120 or line[first] == 115 then
+                r: usize = asm_reg(line[first..<i])
+                if r < 32 then
+                    mark(c, r)
+                end if
+            end if
+        else
+            inc i
+        end if
+    end while
+    return when lenof line == 0 or line[0] == 46 or line[0] == 35
+    mut split: usize = 0
+    while split < lenof line and line[split] <> 32 do
+        inc split
+    end while
+    op: []u8 = line[0..<split]
+    calls: bool = modules.among(op, "call jalr jal ecall tail")
+    if calls and c.tick[1] == 0 and c.tick[0] < lenof c.p.writes then
+        c.p.writes[c.tick[0]] = c.p.writes[c.tick[0]] | 0xf003fcfff003fce2
+    end if
+    return when split == lenof line or (calls and not modules.among(op, "jalr jal"))
+    return when modules.among(op, "sb sh sw sd fsw fsd j jr ret beq bne blt bge bltu bgeu beqz bnez bltz bgez blez bgtz bgt ble bgtu bleu fence fence.i unimp ebreak nop wfi csrw csrs csrc csrwi csrsi csrci")
+    mut last: usize = split + 1
+    while last < lenof line and line[last] <> 44 do
+        inc last
+    end while
+    first: usize = split + 1
+    n: usize = asm_reg(asm_margin(line[first..<last]))
+    if n > 0 and n < 64 and c.tick[1] == 0 and c.tick[0] < lenof c.p.writes then
+        c.p.writes[c.tick[0]] = c.p.writes[c.tick[0]] | (u64(1) << u64(n))
+    end if
+end asm_writes
+
+asm_text: (c: context, text: []u8, parts: []lowering.ops_operand, chosen: []usize) -> none ! syntax.no_room =
+    o: hosted.output = c.h.o
+    mut line: usize = 0
+    while line < lenof text do
+        mut stop: usize = line
+        while stop < lenof text and text[stop] <> 10 do
+            inc stop
+        end while
+        words: []u8 = asm_margin(text[line..<stop])
+        if lenof words <> 0 then
+            try hosted.append(o, "\t")
+            mut i: usize = 0
+            while i < lenof words do
+                start: usize = i
+                ch: u8 = words[i]
+                inc i
+                if (ch == 123 or ch == 125) and i < lenof words and words[i] == ch then
+                    try hosted.append(o, words[start..<i])
+                    inc i
+                elsif ch == 123 then
+                    name_at: usize = i
+                    while i < lenof words and words[i] <> 125 do
+                        inc i
+                    end while
+                    fail syntax.no_room when i == lenof words
+                    name: []u8 = words[name_at..<i]
+                    mut j: usize = 0
+                    while j < lenof parts and not modules.same(name, hosted.word(c.h, parts[j].name)) do
+                        inc j
+                    end while
+                    fail syntax.no_room when j == lenof parts
+                    try hosted.append(o, try reg(c, chosen[j]))
+                    inc i
+                else
+                    while i < lenof words and words[i] <> 123 and words[i] <> 125 do
+                        inc i
+                    end while
+                    try hosted.append(o, words[start..<i])
+                end if
+            end while
+            try hosted.append(o, "\n")
+            emitted: []u8 = previous(c)
+            length: usize = lenof emitted
+            asm_writes(c, emitted[1..<length])
+        end if
+        line = stop + 1
+    end while
+end asm_text
+
+asm_free: (waiting: []bool) -> (base: usize) =
+    base = 0
+    mut i: usize = 0
+    while i < lenof asm_scratch do
+        r: usize = asm_scratch[i]
+        if not waiting[r] then
+            base = r
+            return
+        end if
+        inc i
+    end while
+end asm_free
+
+asm_store: (c: context, part: lowering.ops_operand, r: usize, waiting: []bool) -> none ! syntax.no_room =
+    base: usize = asm_free(waiting)
+    fail syntax.no_room when base == 0
+    try address(c, base, c.plan.slots[part.output - 1].offset)
+    try memory(c, true, frames.target_size(c.plan, part.kind), r, base, "0")
+end asm_store
+
+assembly: (c: context, id: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    parts: []lowering.ops_operand = c.h.t.assembly_parts[v.extra..<v.extra + v.assembly_count]
+    text: []u8 = hosted.word(c.h, usize(v.payload))
+    mut held: [64]bool = zeroed
+    mut chosen: [256]usize = zeroed
+    mut inputs: [256]usize = zeroed
+    mut waiting: [64]bool = zeroed
+    fail syntax.no_room when lenof parts > lenof chosen
+    asm_taken(text, held[0..<64])
+    mut i: usize = 0
+    while i < lenof parts do
+        if parts[i].register <> 0 then
+            r: usize = asm_reg(hosted.word(c.h, parts[i].register))
+            fail syntax.no_room when r == 0 or r >= 64
+            chosen[i] = r
+            held[r] = true
+        end if
+        inc i
+    end while
+    i = 0
+    mut arg: usize = 0
+    while i < lenof parts do
+        part: lowering.ops_operand = parts[i]
+        if chosen[i] == 0 then
+            mut bank: []usize = asm_integer_bank[0..<15]
+            if part.kind == 18 or part.kind == 19 then
+                bank = asm_float_bank[0..<20]
+            end if
+            mut j: usize = 0
+            while j < lenof bank and held[bank[j]] do
+                inc j
+            end while
+            fail syntax.no_room when j == lenof bank
+            chosen[i] = bank[j]
+            held[bank[j]] = true
+        end if
+        if part.direction == 0 or part.direction == 2 then
+            inc arg
+            inputs[i] = operand(c, id, arg)
+        end if
+        if part.output <> 0 then
+            waiting[chosen[i]] = true
+        end if
+        inc i
+    end while
+    mut phase: usize = 0
+    while phase < 2 do
+        i = 0
+        while i < lenof parts do
+            r: usize = chosen[i]
+            floating: bool = r >= 32
+            if inputs[i] <> 0 and floating == (phase == 0) then
+                mut base: usize = r
+                if floating then
+                    base = 5
+                end if
+                kind: usize = parts[i].kind
+                try address(c, base, c.plan.values[inputs[i] - 1].offset)
+                try memory(c, false, frames.target_size(c.plan, kind), r, base, "0")
+                if not floating then
+                    try extend(c, r, kind)
+                end if
+            end if
+            inc i
+        end while
+        inc phase
+    end while
+    try asm_text(c, text, parts, chosen[0..<v.assembly_count])
+
+    --  If all scratch registers carry outputs, park the first such
+    --  output in a free caller float register or on the stack.
+    mut aside: usize = 0
+    mut parking: usize = 0
+    if asm_free(waiting[0..<64]) == 0 then
+        if c.word == 8 then
+            mut j: usize = 0
+            while j < lenof asm_float_bank and waiting[asm_float_bank[j]] do
+                inc j
+            end while
+            if j < lenof asm_float_bank then
+                parking = asm_float_bank[j]
+            end if
+        end if
+        i = 0
+        while i < lenof parts do
+            r: usize = chosen[i]
+            if parts[i].output <> 0 and (r >= 5 and r <= 7 or r >= 28 and r <= 31) then
+                aside = i + 1
+                if parking == 0 then
+                    try three(c, "addi", 2, 2, "-16")
+                    try memory(c, true, c.word, r, 2, "0")
+                else
+                    try two(c, "fmv.d.x", parking, r)
+                end if
+                waiting[r] = false
+                break
+            end if
+            inc i
+        end while
+    end if
+    i = 0
+    while i < lenof parts do
+        if parts[i].output <> 0 and i + 1 <> aside then
+            try asm_store(c, parts[i], chosen[i], waiting[0..<64])
+            waiting[chosen[i]] = false
+        end if
+        inc i
+    end while
+    if aside <> 0 then
+        r: usize = asm_free(waiting[0..<64])
+        waiting[r] = true
+        if parking == 0 then
+            try memory(c, false, c.word, r, 2, "0")
+            try three(c, "addi", 2, 2, "16")
+        else
+            try two(c, "fmv.x.d", r, parking)
+        end if
+        try asm_store(c, parts[aside - 1], r, waiting[0..<64])
+    end if
+end assembly

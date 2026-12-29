@@ -175,7 +175,10 @@ render: (c: context, initial: symbol) -> (s: symbol) ! syntax.no_room =
 end render
 
 public allocate: (w: checking.table, t: lowering.table, units: []modules.unit, names: namespace, o: output) -> (c: context from w, t, names, o) ! syntax.no_room | abi.invalid =
-    mode: usize = try abi.convention(w)
+    mut mode: usize = 0
+    if w.target.riscv == 0 then
+        mode = try abi.convention(w)
+    end if
     c = (w: w, t: t, names: names, o: o, arm: mode >= abi.aapcs, mach: mode == abi.apple, coff: mode == abi.win64 or mode == abi.windows_arm, prefix: 0)
     fail syntax.no_room when lenof names.symbols < t.used[0] or lenof names.holders < lenof w.names.slots or lenof names.tried < lenof w.names.slots or lenof names.scratch.used == 0 or lenof o.used == 0
     fail syntax.no_room when lenof names.holders < lenof w.declarations or lenof names.tried < lenof w.rows or lenof names.tried < t.used[0]

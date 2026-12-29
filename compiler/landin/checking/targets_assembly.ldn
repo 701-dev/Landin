@@ -279,6 +279,12 @@ public asm_register: (name: []u8, rv: bool, arm: bool, aliases: bool) -> (id: us
     elsif rv then
         groups: []u8 = "x5,t0 x6,t1 x7,t2 x10,a0 x11,a1 x12,a2 x13,a3 x14,a4 x15,a5 x16,a6 x17,a7 x28,t3 x29,t4 x30,t5 x31,t6 x9,s1 x18,s2 x19,s3 x20,s4 x21,s5 x22,s6 x23,s7 x24,s8 x25,s9 x26,s10 x27,s11"
         id = asm_number(name, groups, aliases)
+        return when id <> 0
+        vectors: []u8 = "f0,ft0 f1,ft1 f2,ft2 f3,ft3 f4,ft4 f5,ft5 f6,ft6 f7,ft7 f8,fs0 f9,fs1 f10,fa0 f11,fa1 f12,fa2 f13,fa3 f14,fa4 f15,fa5 f16,fa6 f17,fa7 f18,fs2 f19,fs3 f20,fs4 f21,fs5 f22,fs6 f23,fs7 f24,fs8 f25,fs9 f26,fs10 f27,fs11 f28,ft8 f29,ft9 f30,ft10 f31,ft11"
+        id = asm_number(name, vectors, aliases)
+        if id <> 0 then
+            id = id + 31
+        end if
     else
         groups: []u8 = "rax,eax,ax,al,ah rcx,ecx,cx,cl,ch rdx,edx,dx,dl,dh rsi,esi,si,sil rdi,edi,di,dil r8,r8d,r8w,r8b r9,r9d,r9w,r9b r10,r10d,r10w,r10b r11,r11d,r11w,r11b rbx,ebx,bx,bl,bh r12,r12d,r12w,r12b r13,r13d,r13w,r13b r14,r14d,r14w,r14b r15,r15d,r15w,r15b"
         id = asm_number(name, groups, aliases)
@@ -290,6 +296,15 @@ public asm_register: (name: []u8, rv: bool, arm: bool, aliases: bool) -> (id: us
         end if
     end if
 end asm_register
+
+--  RV32 has no floating register names. A word like f1 may be a
+--  symbol in the template, but cannot designate a fixed operand.
+asm_target_register: (facts: modules.target, name: []u8, aliases: bool) -> (id: usize) =
+    id = asm_register(name, facts.riscv <> 0, facts.arm, aliases)
+    if facts.riscv <> 0 and facts.bits == 32 and id >= 32 then
+        id = 0
+    end if
+end asm_target_register
 
 asm_reserved: (name: []u8, rv: bool, arm: bool) -> (yes: bool) =
     if arm then
@@ -358,8 +373,9 @@ asm_template: (w: table, key: usize, data: []u8, taken: []mut usize, general: us
             if not asm_digit(c) then
                 name: []u8 = lower[start..<i]
                 return when asm_reserved(name, rv, w.target.arm)
-                reg: usize = asm_register(name, rv, w.target.arm, true)
+                reg: usize = asm_target_register(w.target, name, true)
                 return when taken[reg] == 0 and ((reg > available and reg < 32) or (w.target.arm and reg >= 73 and reg <= 80))
+                return when rv and taken[reg] == 0 and ((reg >= 40 and reg <= 41) or (reg >= 50 and reg <= 59))
                 taken[reg] = 1
             end if
         else
@@ -384,6 +400,8 @@ asm_template: (w: table, key: usize, data: []u8, taken: []mut usize, general: us
             if i <= available then
                 inc free
             elsif w.target.arm and ((i >= 65 and i <= 72) or i >= 81) then
+                inc vectors
+            elsif rv and w.target.bits == 64 and ((i >= 32 and i <= 39) or (i >= 42 and i <= 49) or (i >= 60 and i <= 63)) then
                 inc vectors
             elsif not w.target.arm and i >= 32 and i < 48 and not rv then
                 inc vectors
@@ -410,7 +428,7 @@ asm_type: (w: table, key: usize, arg: usize, floating: bool, unknown: bool) -> (
     return when held == 0
     kind: usize = w.rows[held].kind
     real: bool = kind == 18 or kind == 19
-    if real and w.target.riscv <> 0 then
+    if real and w.target.riscv <> 0 and w.target.bits == 32 then
         try report(w, 304, written, 0, false, false)
     elsif kind < 6 or kind > 19 then
         try report(w, 330, written, key, false, false)
@@ -471,7 +489,7 @@ target_assembly: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupp
     count: usize = asm_decode(w, child(w, key, 2), data)
     if n.recovery <> 0 or count == 0 or not asm_lines(data[0..<count], naked, rv, w.target.arm) then
         mut prefer_float: bool = false
-        if rv then
+        if rv and w.target.bits == 32 then
             prefer_float = try asm_has_float(w, key)
         end if
         if not prefer_float then
@@ -502,7 +520,7 @@ target_assembly: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupp
         name: []u8 = word(w, reg)
         scalar: bool = modules.same(name, "general")
         vector: bool = modules.same(name, "float")
-        number: usize = asm_register(name, rv, w.target.arm, false)
+        number: usize = asm_target_register(w.target, name, false)
         mut j: usize = 3
         while j < i and a.name <> 0 do
             if w.store.items[child(w, key, j) - 1].name == a.name then

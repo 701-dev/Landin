@@ -1,0 +1,739 @@
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+constant_value: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    mut n: u128 = v.payload
+    size: usize = frames.target_size(c.plan, v.kind)
+    if v.op == lowering.atom_op then
+        n = u128(c.h.names.holders[usize(v.payload) - 1])
+    elsif v.op == lowering.number and v.extra <> 0 and n <> 0 and v.kind < 18 then
+        n = (u128(1) << u128(8 * size)) - n
+    end if
+    dest: usize = into(c, id)
+    if n == 0 and c.plan.values[id - 1].reg >= 32 then
+        c.tick[1] = 1
+        try move(c, c.plan.values[id - 1].reg, 0, size)
+        c.tick[1] = 0
+    elsif dest <> 5 then
+        c.tick[1] = 1
+        try immediate(c, dest, n)
+        c.tick[1] = 0
+    else
+        try immediate(c, 5, n)
+        if c.p.pairs and size == 8 then
+            try immediate(c, 27, n >> 32)
+        end if
+        try deliver(c, id, 5, false)
+    end if
+end constant_value
+
+fp_source: (c: context, id: usize, scratch: usize) -> (r: usize) ! syntax.no_room =
+    r = c.plan.values[id - 1].reg
+    if r < 32 then
+        r = scratch
+        try load(c, id, r)
+    end if
+end fp_source
+
+fp: (kind: usize) -> (suffix: []u8) =
+    suffix = "d"
+    if kind == 18 then
+        suffix = "s"
+    end if
+end fp
+
+floating_op: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    mut op: []u8 = "add"
+    if v.op == 38 then
+        op = "mul"
+    elsif v.op == 39 then
+        op = "div"
+    elsif v.op == 43 then
+        op = "sub"
+    elsif v.op == 36 then
+        op = "sqrt"
+    elsif v.op == 74 then
+        op = "madd"
+    else
+        fail syntax.no_room when v.op <> 42
+    end if
+    if c.p.pairs then
+        fail syntax.no_room when v.op <> 42 and v.op <> 39 and v.op <> 38 and v.op <> 43
+        try load(c, operand(c, id, 1), 10)
+        if v.kind == 18 then
+            try load(c, operand(c, id, 2), 11)
+        else
+            try load(c, operand(c, id, 2), 12)
+        end if
+        if v.op == 38 or v.op == 43 then
+            try unary(c, "call", try soft_name(c.h, soft_arithmetic(v)))
+        else
+            try unary(c, "call", try join(c, "__", op, try cat(c, fp(v.kind), "f3")))
+        end if
+        clobber(c)
+        try deliver(c, id, 10, false)
+        return
+    end if
+    x: usize = try fp_source(c, operand(c, id, 1), 48)
+    mut args: []u8 = try reg(c, x)
+    if v.count >= 2 then
+        y: usize = try fp_source(c, operand(c, id, 2), 49)
+        args = try join(c, args, ", ", try reg(c, y))
+        if v.count == 3 then
+            mut scratch: usize = 47
+            if c.plan.values[operand(c, id, 1) - 1].reg >= 32 then
+                scratch = 48
+            elsif c.plan.values[operand(c, id, 2) - 1].reg >= 32 then
+                scratch = 49
+            end if
+            z: usize = try fp_source(c, operand(c, id, 3), scratch)
+            args = try join(c, args, ", ", try reg(c, z))
+        end if
+    end if
+    mut dest: usize = c.plan.values[id - 1].reg
+    if dest < 32 then
+        dest = 48
+        write_reg(c, dest)
+    end if
+    try binary(c, try cat(c, try join(c, "f", op, "."), fp(v.kind)), try reg(c, dest), try cat(c, args, ", rne"))
+    if dest == 48 then
+        try deliver(c, id, dest, false)
+    end if
+end floating_op
+
+convert: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    a: usize = operand(c, id, 1)
+    src: lowering.instruction = inst(c, a)
+    if c.p.pairs then
+        done: []u8 = try fresh(c)
+        if src.kind == 18 or src.kind == 19 or v.kind == 18 or v.kind == 19 then
+            try soft_convert(c, a, src.kind, v.kind, done)
+            try raw(c, try cat(c, done, ":"))
+            try deliver(c, id, 10, false)
+            return
+        elsif frames.target_size(c.plan, src.kind) == 8 or frames.target_size(c.plan, v.kind) == 8 then
+            try load(c, a, 10)
+            if frames.target_size(c.plan, src.kind) < 8 then
+                try extend(c, 10, src.kind)
+                if signed(src.kind) then
+                    try three(c, "srai", 11, 10, "31")
+                else
+                    try immediate(c, 11, 0)
+                end if
+            end if
+            if v.kind == 20 then
+                try branch(c, "bnez", "x11", try trap(c))
+                try immediate(c, 6, 1)
+                try branch(c, "bltu", "x6, x10", try trap(c))
+            elsif v.loose == 0 and v.kind >= 6 and v.kind <= 17 then
+                if src.kind >= 6 and src.kind <= 17 and signed(src.kind) <> signed(v.kind) then
+                    try branch(c, "bltz", "x11", try trap(c))
+                end if
+                if frames.target_size(c.plan, v.kind) < 8 then
+                    try pair_fit(c, v.kind)
+                end if
+            end if
+            try raw(c, try cat(c, done, ":"))
+            try deliver(c, id, 10, false)
+            return
+        end if
+    end if
+    finish: []u8 = try fresh(c)
+    if v.kind == 18 or v.kind == 19 then
+        try into_float(c, id, a, src.kind, v.kind)
+        return
+    elsif v.kind == 20 then
+        try boolean_value(c, a, src.kind, finish)
+    elsif src.kind == 18 or src.kind == 19 then
+        fail syntax.no_room when c.p.pairs
+        r: usize = try fp_source(c, a, 48)
+        mut op: []u8 = "fcvt.lu."
+        if signed(v.kind) then
+            op = "fcvt.l."
+        end if
+        try ins(c, "fsflags zero")
+        try three(c, try cat(c, op, fp(src.kind)), 5, r, "rtz")
+        try ins(c, "frflags x6")
+        try three(c, "andi", 6, 6, "16")
+        try branch(c, "bnez", "x6", try trap(c))
+        try fit(c, 5, v.kind)
+    else
+        fail syntax.no_room when frames.target_size(c.plan, src.kind) > c.word or frames.target_size(c.plan, v.kind) > c.word
+        try load(c, a, 5)
+        try extend(c, 5, src.kind)
+        if v.loose == 0 and v.kind >= 6 and v.kind <= 17 then
+            if src.kind >= 6 and src.kind <= 17 and signed(src.kind) <> signed(v.kind) then
+                try branch(c, "bltz", "x5", try trap(c))
+            end if
+            try fit(c, 5, v.kind)
+        end if
+    end if
+    try deliver(c, id, 5, false)
+end convert
+
+pair_shift: (c: context, n: usize, left: bool, sign: bool) -> none ! syntax.no_room =
+    return when n == 0
+    mut op: []u8 = "srli"
+    if sign then
+        op = "srai"
+    end if
+    if n >= 64 then
+        try immediate(c, 10, 0)
+        try immediate(c, 11, 0)
+    elsif n < 32 and left then
+        try three(c, "srli", 28, 10, try num(c, 32 - n))
+        try three(c, "slli", 11, 11, try num(c, n))
+        try arith(c, "or", 11, 11, 28)
+        try three(c, "slli", 10, 10, try num(c, n))
+    elsif n < 32 then
+        try three(c, "slli", 28, 11, try num(c, 32 - n))
+        try three(c, "srli", 10, 10, try num(c, n))
+        try arith(c, "or", 10, 10, 28)
+        try three(c, op, 11, 11, try num(c, n))
+    elsif left then
+        if n == 32 then
+            try two(c, "mv", 11, 10)
+        else
+            try three(c, "slli", 11, 10, try num(c, n - 32))
+        end if
+        try immediate(c, 10, 0)
+    else
+        if n == 32 then
+            try two(c, "mv", 10, 11)
+        else
+            try three(c, op, 10, 11, try num(c, n - 32))
+        end if
+        if sign then
+            try three(c, "srai", 11, 11, "31")
+        else
+            try immediate(c, 11, 0)
+        end if
+    end if
+end pair_shift
+
+pair_op: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    done: []u8 = try fresh(c)
+    try load(c, operand(c, id, 1), 10)
+    b: usize = operand(c, id, 2)
+    op: usize = v.op
+    sign: bool = signed(v.kind)
+    if op == 46 or op == 47 then
+        count: lowering.instruction = inst(c, b)
+        if count.op == lowering.number and count.kind >= 6 and count.kind <= 17 and count.extra == 0 and count.payload <= 2047 then
+            try pair_shift(c, usize(count.payload), op == 46, sign)
+            try deliver(c, id, 10, false)
+            return
+        end if
+    end if
+    try load(c, b, 12)
+    if op >= 42 and op <= 45 then
+        checked: bool = op < 44 and v.loose == 0
+        sub: bool = op == 43 or op == 45
+        if sub then
+            try arith(c, "sub", 14, 10, 12)
+            try arith(c, "sltu", 6, 10, 12)
+            if checked and not sign then
+                try arith(c, "sltu", 7, 11, 13)
+            end if
+            try arith(c, "sub", 15, 11, 13)
+            if checked and not sign then
+                try arith(c, "sltu", 16, 15, 6)
+            end if
+            try arith(c, "sub", 15, 15, 6)
+        else
+            try arith(c, "add", 14, 10, 12)
+            try arith(c, "sltu", 6, 14, 10)
+            try arith(c, "add", 15, 11, 13)
+            if checked and not sign then
+                try arith(c, "sltu", 7, 15, 11)
+            end if
+            try arith(c, "add", 15, 15, 6)
+        end if
+        if checked and not sign then
+            if sub then
+                try arith(c, "or", 7, 7, 16)
+            else
+                try arith(c, "sltu", 6, 15, 6)
+                try arith(c, "or", 7, 7, 6)
+            end if
+            try branch(c, "bnez", "x7", try trap(c))
+        elsif checked then
+            if sub then
+                try arith(c, "xor", 6, 11, 13)
+                try arith(c, "xor", 7, 11, 15)
+            else
+                try arith(c, "xor", 6, 11, 15)
+                try arith(c, "xor", 7, 13, 15)
+            end if
+            try arith(c, "and", 6, 6, 7)
+            try branch(c, "bltz", "x6", try trap(c))
+        end if
+    elsif op == 38 or op == 41 then
+        if op == 38 and v.loose == 0 then
+            try check_product(c, done, sign)
+        end if
+        try arith(c, "mul", 14, 10, 12)
+        try arith(c, "mulhu", 15, 10, 12)
+        try arith(c, "mul", 6, 10, 13)
+        try arith(c, "add", 15, 15, 6)
+        try arith(c, "mul", 6, 11, 12)
+        try arith(c, "add", 15, 15, 6)
+    elsif op == 46 or op == 47 then
+        try variable_pair_shift(c, done, op == 46, sign)
+    elsif op == 39 or op == 40 then
+        try arith(c, "or", 6, 12, 13)
+        try branch(c, "beqz", "x6", try trap(c))
+        mut helper: []u8 = "__u"
+        if sign then
+            helper = "__"
+            if op == 39 then
+                try arith(c, "and", 6, 12, 13)
+                try immediate(c, 7, 4294967295)
+                try binary(c, "bne", "x6, x7", try cat(c, done, "_divide"))
+                try immediate(c, 7, 2147483648)
+                try binary(c, "bne", "x11, x7", try cat(c, done, "_divide"))
+                try branch(c, "beqz", "x10", try trap(c))
+                try raw(c, try cat(c, done, "_divide:"))
+            end if
+        end if
+        if op == 39 then
+            try unary(c, "call", try cat(c, helper, "divdi3"))
+        else
+            try unary(c, "call", try cat(c, helper, "moddi3"))
+        end if
+        clobber(c)
+        try two(c, "mv", 14, 10)
+        try two(c, "mv", 15, 11)
+    elsif op >= 48 and op <= 50 then
+        names: [3][]u8 = ["and", "xor", "or"]
+        try arith(c, names[op - 48], 14, 10, 12)
+        try arith(c, names[op - 48], 15, 11, 13)
+    else
+        fail syntax.no_room
+    end if
+    try raw(c, try cat(c, done, ":"))
+    try two(c, "mv", 10, 14)
+    try two(c, "mv", 11, 15)
+    try deliver(c, id, 10, false)
+end pair_op
+
+pair_magnitude: (c: context, low: usize) -> none ! syntax.no_room =
+    done: []u8 = try fresh(c)
+    try binary(c, "bgez", try reg(c, low + 1), done)
+    try two(c, "snez", 6, low)
+    try two(c, "neg", low, low)
+    try two(c, "neg", low + 1, low + 1)
+    try arith(c, "sub", low + 1, low + 1, 6)
+    try raw(c, try cat(c, done, ":"))
+end pair_magnitude
+
+--  Check the magnitude before forming the low two words of the signed
+--  or unsigned product. Only a negative product can reach magnitude 2^63.
+check_product: (c: context, done: []u8, sign: bool) -> none ! syntax.no_room =
+    try two(c, "mv", 14, 10)
+    try two(c, "mv", 15, 11)
+    try two(c, "mv", 16, 12)
+    try two(c, "mv", 17, 13)
+    if sign then
+        try pair_magnitude(c, 14)
+        try pair_magnitude(c, 16)
+    end if
+    stop: []u8 = try trap(c)
+    try two(c, "snez", 6, 15)
+    try two(c, "snez", 7, 17)
+    try arith(c, "and", 6, 6, 7)
+    try branch(c, "bnez", "x6", stop)
+    try arith(c, "mulhu", 6, 14, 17)
+    try branch(c, "bnez", "x6", stop)
+    try arith(c, "mulhu", 6, 15, 16)
+    try branch(c, "bnez", "x6", stop)
+    try arith(c, "mul", 6, 14, 17)
+    try arith(c, "mul", 7, 15, 16)
+    try arith(c, "add", 6, 6, 7)
+    try arith(c, "mulhu", 7, 14, 16)
+    try arith(c, "add", 28, 7, 6)
+    try arith(c, "sltu", 6, 28, 6)
+    try branch(c, "bnez", "x6", stop)
+    return when not sign
+    fits_name: []u8 = try cat(c, done, "_fits")
+    try arith(c, "xor", 29, 11, 13)
+    try binary(c, "bltz", "x29", try cat(c, done, "_negative"))
+    try branch(c, "bltz", "x28", stop)
+    try unary(c, "j", fits_name)
+    try raw(c, try cat(c, done, "_negative:"))
+    try immediate(c, 30, 2147483648)
+    try binary(c, "bltu", "x28, x30", fits_name)
+    try branch(c, "bne", "x28, x30", stop)
+    try arith(c, "mul", 6, 14, 16)
+    try branch(c, "bnez", "x6", stop)
+    try raw(c, try cat(c, fits_name, ":"))
+end check_product
+
+variable_pair_shift: (c: context, done: []u8, left: bool, sign: bool) -> none ! syntax.no_room =
+    zero: []u8 = try cat(c, done, "_zero")
+    if sign then
+        try branch(c, "bltz", "x13", try trap(c))
+    end if
+    try binary(c, "bnez", "x13", zero)
+    try immediate(c, 6, 64)
+    try binary(c, "bgeu", "x12, x6", zero)
+    try shift_words(c, left, sign)
+    try two(c, "mv", 14, 10)
+    try two(c, "mv", 15, 11)
+    try unary(c, "j", done)
+    try raw(c, try cat(c, zero, ":"))
+    try immediate(c, 14, 0)
+    try immediate(c, 15, 0)
+end variable_pair_shift
+
+--  Shift x10:x11 by x12 after the caller has bounded the count.
+shift_words: (c: context, left: bool, sign: bool) -> none ! syntax.no_room =
+    small: []u8 = try fresh(c)
+    finish: []u8 = try fresh(c)
+    mut op: []u8 = "srl"
+    if sign then
+        op = "sra"
+    end if
+    try immediate(c, 28, 32)
+    try binary(c, "bltu", "x12, x28", small)
+    try three(c, "addi", 29, 12, "-32")
+    if left then
+        try arith(c, "sll", 11, 10, 29)
+        try immediate(c, 10, 0)
+    else
+        try arith(c, op, 10, 11, 29)
+        if sign then
+            try three(c, "srai", 11, 11, "31")
+        else
+            try immediate(c, 11, 0)
+        end if
+    end if
+    try unary(c, "j", finish)
+    try raw(c, try cat(c, small, ":"))
+    --  Shift the crossing bits by one and then 31 - count, so even
+    --  for count zero neither instruction asks for a full-word shift.
+    try immediate(c, 29, 31)
+    try arith(c, "sub", 29, 29, 12)
+    if left then
+        try three(c, "srli", 28, 10, "1")
+        try arith(c, "srl", 28, 28, 29)
+        try arith(c, "sll", 11, 11, 12)
+        try arith(c, "or", 11, 11, 28)
+        try arith(c, "sll", 10, 10, 12)
+    else
+        try three(c, "slli", 28, 11, "1")
+        try arith(c, "sll", 28, 28, 29)
+        try arith(c, "srl", 10, 10, 12)
+        try arith(c, "or", 10, 10, 28)
+        try arith(c, op, 11, 11, 12)
+    end if
+    try raw(c, try cat(c, finish, ":"))
+end shift_words
+
+pair_fit: (c: context, kind: usize) -> none ! syntax.no_room =
+    if signed(kind) then
+        try three(c, "srai", 6, 10, "31")
+    else
+        try immediate(c, 6, 0)
+    end if
+    try branch(c, "bne", "x11, x6", try trap(c))
+    try fit(c, 10, kind)
+end pair_fit
+
+soft_convert: (c: context, a: usize, src: usize, dest: usize, done: []u8) -> none ! syntax.no_room =
+    try load(c, a, 10)
+    if src == 18 or src == 19 then
+        return when src == dest
+        if dest == 19 then
+            try unary(c, "call", "__extendsfdf2")
+            clobber(c)
+        elsif dest == 18 then
+            try unary(c, "call", "__truncdfsf2")
+            clobber(c)
+            --  A non-finite result overflows only for a finite input.
+            try immediate(c, 6, 0x7f800000)
+            try arith(c, "and", 7, 10, 6)
+            try binary(c, "bne", "x7, x6", done)
+            try load(c, a, 12)
+            try immediate(c, 6, 0x7ff00000)
+            try arith(c, "and", 7, 13, 6)
+            try branch(c, "bne", "x7, x6", try trap(c))
+        elsif dest == 20 then
+            try soft_boolean(c, src == 18, done)
+        else
+            try soft_integer(c, src == 18, dest, done)
+        end if
+        return
+    end if
+    wide: bool = frames.target_size(c.plan, src) == 8
+    if not wide then
+        try extend(c, 10, src)
+    end if
+    if wide and dest == 18 then
+        mut which: usize = 5
+        if signed(src) then
+            which = 4
+        end if
+        try unary(c, "call", try soft_name(c.h, which))
+    else
+        mut prefix: []u8 = "__floatun"
+        mut width: []u8 = "si"
+        if signed(src) then
+            prefix = "__float"
+        end if
+        if wide then
+            width = "di"
+        end if
+        try unary(c, "call", try join(c, prefix, width, try cat(c, fp(dest), "f")))
+    end if
+    clobber(c)
+end soft_convert
+
+--  Both zeros convert to false. Only positive one converts to true.
+soft_boolean: (c: context, single: bool, done: []u8) -> none ! syntax.no_room =
+    zero: []u8 = try cat(c, done, "_zero")
+    if single then
+        try three(c, "slli", 6, 10, "1")
+        try binary(c, "beqz", "x6", zero)
+        try immediate(c, 6, 0x3f800000)
+        try branch(c, "bne", "x10, x6", try trap(c))
+    else
+        try three(c, "slli", 6, 11, "1")
+        try arith(c, "or", 6, 6, 10)
+        try binary(c, "beqz", "x6", zero)
+        try branch(c, "bnez", "x10", try trap(c))
+        try immediate(c, 6, 0x3ff00000)
+        try branch(c, "bne", "x11, x6", try trap(c))
+    end if
+    try immediate(c, 10, 1)
+    try unary(c, "j", done)
+    try raw(c, try cat(c, zero, ":"))
+    try immediate(c, 10, 0)
+end soft_boolean
+
+--  Decode and truncate a float in integer registers. Preserve the sign
+--  in x14 while the unsigned significand shifts into x10:x11.
+soft_integer: (c: context, single: bool, dest: usize, done: []u8) -> none ! syntax.no_room =
+    stop: []u8 = try trap(c)
+    zero: []u8 = try cat(c, done, "_zero")
+    if single then
+        try two(c, "mv", 14, 10)
+        try three(c, "srli", 6, 14, "23")
+        try immediate(c, 7, 255)
+    else
+        try two(c, "mv", 14, 11)
+        try three(c, "srli", 6, 14, "20")
+        try immediate(c, 7, 2047)
+    end if
+    try arith(c, "and", 6, 6, 7)
+    try branch(c, "beq", "x6, x7", stop)
+    if single then
+        try three(c, "addi", 6, 6, "-127")
+    else
+        try three(c, "addi", 6, 6, "-1023")
+    end if
+    try binary(c, "bltz", "x6", zero)
+    try immediate(c, 7, 64)
+    try branch(c, "bgeu", "x6, x7", stop)
+    if single then
+        try immediate(c, 7, 0x7fffff)
+        try arith(c, "and", 10, 10, 7)
+        try immediate(c, 7, 0x800000)
+        try arith(c, "or", 10, 10, 7)
+        try immediate(c, 11, 0)
+        try immediate(c, 7, 23)
+    else
+        try immediate(c, 7, 0xfffff)
+        try arith(c, "and", 11, 11, 7)
+        try immediate(c, 7, 0x100000)
+        try arith(c, "or", 11, 11, 7)
+        try immediate(c, 7, 52)
+    end if
+    try binary(c, "bltu", "x6, x7", try cat(c, done, "_right"))
+    try arith(c, "sub", 12, 6, 7)
+    try shift_words(c, true, false)
+    try unary(c, "j", try cat(c, done, "_sign"))
+    try raw(c, try cat(c, done, "_right:"))
+    try arith(c, "sub", 12, 7, 6)
+    try shift_words(c, false, false)
+    try raw(c, try cat(c, done, "_sign:"))
+    try binary(c, "bgez", "x14", try cat(c, done, "_positive"))
+    if signed(dest) then
+        try immediate(c, 6, 2147483648)
+        try branch(c, "bltu", "x6, x11", stop)
+        try binary(c, "bne", "x11, x6", try cat(c, done, "_negate"))
+        try branch(c, "bnez", "x10", stop)
+        try raw(c, try cat(c, done, "_negate:"))
+        try two(c, "snez", 6, 10)
+        try two(c, "neg", 10, 10)
+        try two(c, "neg", 11, 11)
+        try arith(c, "sub", 11, 11, 6)
+    else
+        try arith(c, "or", 6, 10, 11)
+        try branch(c, "bnez", "x6", stop)
+    end if
+    try unary(c, "j", try cat(c, done, "_fit"))
+    try raw(c, try cat(c, done, "_positive:"))
+    if signed(dest) then
+        try branch(c, "bltz", "x11", stop)
+    end if
+    try unary(c, "j", try cat(c, done, "_fit"))
+    try raw(c, try cat(c, zero, ":"))
+    try immediate(c, 10, 0)
+    try immediate(c, 11, 0)
+    try raw(c, try cat(c, done, "_fit:"))
+    if frames.target_size(c.plan, dest) < 8 then
+        try pair_fit(c, dest)
+    end if
+end soft_integer
+
+soft_name: (h: hosted.context, which: usize) -> (name: []u8 from h) ! syntax.no_room =
+    suffix: [6][]u8 = ["fsub", "dsub", "fmul", "dmul", "l2f", "ul2f"]
+    name = try support_name(h, suffix[which])
+end soft_name
+
+soft_arithmetic: (v: lowering.instruction) -> (which: usize) =
+    which = v.kind - 18
+    if v.op == 38 then
+        which = which + 2
+    end if
+end soft_arithmetic
+
+--  Emit each required routine once, in ABI order. Both integer
+--  conversions to f32 enter the same routine at different labels.
+public pair_helpers: (h: hosted.context) -> none ! syntax.no_room =
+    return when h.w.target.bits <> 32
+    mut used: [5]bool = zeroed
+    mut i: usize = 0
+    while i < h.t.used[0] do
+        r: lowering.item = h.t.items[i]
+        mut j: usize = 0
+        while r.datum == 0 and j < r.values do
+            v: lowering.instruction = h.t.values[r.value_base + j]
+            if (v.kind == 18 or v.kind == 19) and (v.op == 38 or v.op == 43) then
+                used[soft_arithmetic(v)] = true
+            elsif v.kind == 18 and v.op == 9 then
+                src: lowering.instruction = h.t.values[r.value_base + h.t.operands[v.start] - 1]
+                if src.kind == 9 or src.kind == 14 then
+                    used[4] = true
+                end if
+            end if
+            inc j
+        end while
+        inc i
+    end while
+    i = 0
+    while i < lenof used do
+        if used[i] then
+            h.names.scratch.used[0] = 0
+            name: []u8 = try soft_name(h, i)
+            try soft_start(h.o, name)
+            if i == 0 then
+                try hosted.append(h.o, "\tlui t0, 0x80000\n\txor a1, a1, t0\n\ttail __addsf3\n")
+            elsif i == 1 then
+                try hosted.append(h.o, "\tlui t0, 0x80000\n\txor a3, a3, t0\n\ttail __adddf3\n")
+            elsif i == 2 then
+                try single_product(h.o)
+            elsif i == 3 then
+                try double_product(h.o)
+            else
+                try single_from_pair(h.o, try soft_name(h, 5))
+            end if
+            try soft_end(h.o, name)
+        end if
+        inc i
+    end while
+end pair_helpers
+
+soft_start: (o: hosted.output, name: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\t.section .text.")
+    try hosted.append(o, name)
+    try hosted.append(o, ",\"ax\",@progbits\n")
+    try hosted.append(o, "\t.balign 2\n")
+    try hosted.append(o, "\t.type ")
+    try hosted.append(o, name)
+    try hosted.append(o, ", @function\n")
+    try hosted.append(o, name)
+    try hosted.append(o, ":\n")
+end soft_start
+
+soft_end: (o: hosted.output, name: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\t.size ")
+    try hosted.append(o, name)
+    try hosted.append(o, ", . - ")
+    try hosted.append(o, name)
+    try hosted.append(o, "\n")
+end soft_end
+
+--  Multiply normalized significands and round to nearest, ties to even.
+--  Exceptional inputs and exponents tail-call the ABI helper.
+single_product: (o: hosted.output) -> none ! syntax.no_room =
+    try hosted.append(o, "\tslli t0, a0, 1\n\tsrli t0, t0, 24\n\tslli t1, a1, 1\n\tsrli t1, t1, 24\n")
+    try hosted.append(o, "\taddi t2, t0, -1\n\taddi t3, t1, -1\n\tli t4, 253\n\tbgtu t2, t4, 9f\n")
+    try hosted.append(o, "\tbgtu t3, t4, 9f\n\tadd t0, t0, t1\n\tlui t4, 0x80000\n\tslli t1, a0, 8\n")
+    try hosted.append(o, "\tor t1, t1, t4\n\tslli t2, a1, 8\n\tor t2, t2, t4\n\tmulhu t3, t1, t2\n")
+    try hosted.append(o, "\tmul t1, t1, t2\n\taddi t0, t0, -127\n\tbltz t3, 1f\n\taddi t0, t0, -1\n")
+    try hosted.append(o, "\tslli t3, t3, 1\n\tsrli t2, t1, 31\n\tor t3, t3, t2\n\tslli t1, t1, 1\n")
+    try hosted.append(o, "1:\n\tli t2, 253\n\tbgtu t0, t2, 9f\n\txor t2, a0, a1\n")
+    try hosted.append(o, "\tand t2, t2, t4\n\tslli t0, t0, 23\n\tor t2, t2, t0\n\tsrli a0, t3, 8\n")
+    try hosted.append(o, "\tadd a0, a0, t2\n\tslli t3, t3, 24\n\tsnez t1, t1\n\tor t3, t3, t1\n")
+    try hosted.append(o, "\tandi t1, a0, 1\n\tor t3, t3, t1\n\tsltu t1, t4, t3\n\tadd a0, a0, t1\n")
+    try hosted.append(o, "\tret\n9:\n\ttail __mulsf3\n")
+end single_product
+
+--  Multiply normalized significands and round to nearest, ties to even.
+--  Exceptional inputs and exponents tail-call the ABI helper.
+double_product: (o: hosted.output) -> none ! syntax.no_room =
+    try hosted.append(o, "\tslli t0, a1, 1\n\tsrli t0, t0, 21\n\tslli t1, a3, 1\n\tsrli t1, t1, 21\n")
+    try hosted.append(o, "\taddi t2, t0, -1\n\taddi t3, t1, -1\n\tli t4, 2045\n\tbgtu t2, t4, 9f\n")
+    try hosted.append(o, "\tbgtu t3, t4, 9f\n\tadd t0, t0, t1\n\tlui t6, 0x80000\n\txor a5, a1, a3\n")
+    try hosted.append(o, "\tand a5, a5, t6\n\tslli t1, a1, 11\n\tsrli t2, a0, 21\n\tor t1, t1, t2\n")
+    try hosted.append(o, "\tor t1, t1, t6\n\tslli t2, a0, 11\n\tslli t3, a3, 11\n\tsrli t4, a2, 21\n")
+    try hosted.append(o, "\tor t3, t3, t4\n\tor t3, t3, t6\n\tslli t4, a2, 11\n\tmul a4, t2, t4\n")
+    try hosted.append(o, "\tmulhu a6, t2, t4\n\tmul a7, t2, t3\n\tmulhu t2, t2, t3\n\tmul t5, t1, t4\n")
+    try hosted.append(o, "\tmulhu t4, t1, t4\n\tmul t6, t1, t3\n\tmulhu t1, t1, t3\n\tadd a6, a6, a7\n")
+    try hosted.append(o, "\tsltu a7, a6, a7\n\tadd a6, a6, t5\n\tsltu t5, a6, t5\n\tadd a7, a7, t5\n")
+    try hosted.append(o, "\tadd t2, t2, t4\n\tsltu t4, t2, t4\n\tadd t2, t2, t6\n\tsltu t6, t2, t6\n")
+    try hosted.append(o, "\tadd t4, t4, t6\n\tadd t2, t2, a7\n\tsltu a7, t2, a7\n\tadd t4, t4, a7\n")
+    try hosted.append(o, "\tadd t1, t1, t4\n\tor a4, a4, a6\n\taddi t0, t0, -1023\n\tbltz t1, 1f\n")
+    try hosted.append(o, "\taddi t0, t0, -1\n\tslli t1, t1, 1\n\tsrli t3, t2, 31\n\tor t1, t1, t3\n")
+    try hosted.append(o, "\tslli t2, t2, 1\n1:\n\tli t3, 2045\n\tbgtu t0, t3, 9f\n")
+    try hosted.append(o, "\tslli t0, t0, 20\n\tor a5, a5, t0\n\tsrli a1, t1, 11\n\tadd a1, a1, a5\n")
+    try hosted.append(o, "\tslli t1, t1, 21\n\tsrli a0, t2, 11\n\tor a0, a0, t1\n\tslli t2, t2, 21\n")
+    try hosted.append(o, "\tsnez a4, a4\n\tor t2, t2, a4\n\tandi a4, a0, 1\n\tor t2, t2, a4\n")
+    try hosted.append(o, "\tlui t3, 0x80000\n\tsltu t3, t3, t2\n\tadd a0, a0, t3\n\tsltu t3, a0, t3\n")
+    try hosted.append(o, "\tadd a1, a1, t3\n\tret\n9:\n\ttail __muldf3\n")
+end double_product
+
+--  Normalize the magnitude without a count-leading-zeros instruction.
+single_from_pair: (o: hosted.output, unsigned_name: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\tli t0, 0\n\tbgez a1, 1f\n\tsnez t1, a0\n\tneg a0, a0\n")
+    try hosted.append(o, "\tneg a1, a1\n\tsub a1, a1, t1\n\tlui t0, 0x80000\n\tj 1f\n")
+    try hosted.append(o, "\t.type ")
+    try hosted.append(o, unsigned_name)
+    try hosted.append(o, ", @function\n")
+    try hosted.append(o, unsigned_name)
+    try hosted.append(o, ":\n")
+    try hosted.append(o, "\tli t0, 0\n1:\n\tli t1, 189\n\tbnez a1, 2f\n")
+    try hosted.append(o, "\tbeqz a0, 7f\n\tmv a1, a0\n\tli a0, 0\n\tli t1, 157\n")
+    try hosted.append(o, "2:\n\tli t2, 0\n")
+    mut n: u128 = 16
+    while n > 0 do
+        try hosted.append(o, "\tsrli t3, a1, ")
+        try hosted.decimal(o, 32 - n)
+        try hosted.append(o, "\n\tbnez t3, 3f\n\tslli a1, a1, ")
+        try hosted.decimal(o, n)
+        try hosted.append(o, "\n\taddi t2, t2, ")
+        try hosted.decimal(o, n)
+        try hosted.append(o, "\n3:\n")
+        n = n / 2
+    end while
+    try hosted.append(o, "\tsrli t3, a0, 1\n\txori t4, t2, 31\n\tsrl t3, t3, t4\n\tor a1, a1, t3\n")
+    try hosted.append(o, "\tsll a0, a0, t2\n\tsub t1, t1, t2\n\tslli t1, t1, 23\n\tor t0, t0, t1\n")
+    try hosted.append(o, "\tsrli t3, a1, 8\n\tadd t3, t3, t0\n\tslli a1, a1, 24\n\tsnez a0, a0\n")
+    try hosted.append(o, "\tor a1, a1, a0\n\tandi a0, t3, 1\n\tor a1, a1, a0\n\tlui t4, 0x80000\n")
+    try hosted.append(o, "\tsltu t4, t4, a1\n\tadd a0, t3, t4\n7:\n\tret\n")
+    try soft_end(o, unsigned_name)
+end single_from_pair

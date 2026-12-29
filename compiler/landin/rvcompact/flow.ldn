@@ -1,0 +1,213 @@
+import compiler/landin/modules
+
+frame: type = struct
+    reached: bool
+    ours: bool
+    known: bool
+    depth: i128
+end frame
+
+--  Meet incoming paths. Unreachable paths contribute no information.
+--  A known depth is the distance from sp up to this routine's x8.
+meet: (a: frame, b: frame) -> (f: frame) =
+    if not a.reached then
+        f = b
+    elsif not b.reached then
+        f = a
+    else
+        f = zeroed
+        f.reached = true
+        f.ours = a.ours and b.ours
+        if f.ours and a.known and b.known and a.depth == b.depth then
+            f.known = true
+            f.depth = a.depth
+        end if
+    end if
+end meet
+
+transfer: (before: frame, r: line) -> (f: frame) =
+    f = before
+    return when not before.reached
+    if r.dest == fp or r.kind == opaque or r.kind == indirect then
+        f = zeroed
+        f.reached = true
+        if r.dest == fp and r.adds and r.source == sp then
+            f.ours = true
+            f.known = true
+            f.depth = r.offset
+        end if
+    elsif r.dest == sp then
+        if r.adds and r.source == sp and before.known then
+            f.depth = before.depth - r.offset
+        elsif r.adds and r.source == fp and before.ours then
+            f.known = true
+            f.depth = -r.offset
+        else
+            f.known = false
+            f.depth = 0
+        end if
+    end if
+end transfer
+
+bucket: (text: []u8, name: span) -> (n: usize) =
+    n = 0
+    mut i: usize = name.first
+    while i < name.limit do
+        n = (n * 33 + usize(text[i])) % 4096
+        inc i
+    end while
+end bucket
+
+lookup: (rows: []line, text: []u8, name: span, head: usize) -> (id: usize) =
+    id = head
+    while id <> 0 do
+        other: span = rows[id - 1].operand
+        return when modules.same(text[name.first..<name.limit], text[other.first..<other.limit])
+        id = rows[id - 1].link
+    end while
+end lookup
+
+--  Resolve local destinations before iterating. An indirect transfer
+--  or a local label whose address is taken defeats this analysis.
+follow: (rows: []mut line, text: []u8) -> (ok: bool) =
+    ok = false
+    mut heads: [4096]usize = zeroed
+    mut i: usize = 0
+    while i < lenof rows do
+        mut r: line = rows[i]
+        return when r.kind == indirect
+        r.symbol = 0
+        if r.kind == label then
+            key: usize = bucket(text, r.operand)
+            id: usize = lookup(rows, text, r.operand, heads[key])
+            if id == 0 then
+                r.link = heads[key]
+                heads[key] = i + 1
+                r.incoming = zeroed
+            end if
+            r.symbol = heads[key]
+            if id <> 0 then
+                r.symbol = id
+            end if
+        end if
+        rows[i] = r
+        inc i
+    end while
+    i = 0
+    while i < lenof rows do
+        mut r: line = rows[i]
+        if (r.kind == branch or r.kind == leave or r.kind == plain) and r.operand.limit <> 0 then
+            id: usize = lookup(rows, text, r.operand, heads[bucket(text, r.operand)])
+            return when r.kind == plain and id <> 0
+            r.symbol = id
+            rows[i] = r
+        end if
+        inc i
+    end while
+    mut rounds: usize = 0
+    while rounds < 16 do
+        inc rounds
+        mut changed: bool = false
+        mut current: frame = zeroed
+        current.reached = true
+        mut falls: bool = true
+        i = 0
+        while i < lenof rows do
+            mut r: line = rows[i]
+            if r.kind == label then
+                if not falls then
+                    current = zeroed
+                end if
+                current = meet(current, rows[r.symbol - 1].incoming)
+                falls = true
+            end if
+            r.before = current
+            rows[i] = r
+            if (r.kind == branch or r.kind == leave) and r.symbol <> 0 then
+                old: frame = rows[r.symbol - 1].incoming
+                merged: frame = meet(old, current)
+                if old.reached <> merged.reached or old.ours <> merged.ours or old.known <> merged.known or old.depth <> merged.depth then
+                    mut target: line = rows[r.symbol - 1]
+                    target.incoming = merged
+                    rows[r.symbol - 1] = target
+                    changed = true
+                end if
+            end if
+            if r.kind <> label and r.kind <> blank and r.kind <> directive then
+                current = transfer(current, r)
+                falls = r.kind <> leave
+            end if
+            inc i
+        end while
+        ok = not changed
+        return when ok
+    end while
+end follow
+
+escapes: (r: line) -> (yes: bool) =
+    yes = r.kind == opaque or r.kind == indirect
+    if r.kind == store then
+        yes = r.value == sp or (r.value == fp and r.before.ours)
+    elsif r.kind == atomic_access or r.kind == plain or r.kind == branch or r.kind == call then
+        adjusts: bool = r.adds and frame_reg(r.dest) and frame_reg(r.source)
+        yes = (r.reads & (bit(fp) | bit(sp))) <> 0 and not adjusts
+    end if
+end escapes
+
+--  Any frame escape or unplaced stack read keeps every store. Mark
+--  individual bytes so even a partial read protects the whole store.
+drop_unread: (rows: []mut line) -> (kept: usize) =
+    kept = lenof rows
+    mut read: [2049]bool = zeroed
+    mut i: usize = 0
+    while i < lenof rows do
+        r: line = rows[i]
+        return when escapes(r)
+        if r.kind == load and frame_reg(r.base) then
+            mut start: i128 = r.offset
+            if r.base == sp then
+                return when not r.before.known
+                start = start - r.before.depth
+            end if
+            mut k: i128 = start
+            while k < start + r.width do
+                if k >= -2048 and k <= 0 then
+                    read[usize(k + 2048)] = true
+                end if
+                inc k
+            end while
+        end if
+        inc i
+    end while
+    i = 0
+    while i < lenof rows do
+        mut r: line = rows[i]
+        if r.kind == store and r.base == fp and r.before.ours and r.offset >= -2048 and r.offset + r.width <= -16 then
+            mut k: i128 = r.offset
+            while k < r.offset + r.width and not read[usize(k + 2048)] do
+                inc k
+            end while
+            r.dropped = k == r.offset + r.width
+            rows[i] = r
+        end if
+        inc i
+    end while
+    kept = retain(rows)
+end drop_unread
+
+address_from_stack: (rows: []mut line) -> none =
+    mut i: usize = 0
+    while i < lenof rows do
+        mut r: line = rows[i]
+        if r.stack and r.base == fp and r.before.ours and r.before.known then
+            offset: i128 = r.offset + r.before.depth
+            if offset >= 0 and offset <= 63 * r.width and offset % r.width == 0 then
+                r.changed = true
+                r.base = sp
+                r.offset = offset
+                rows[i] = r
+            end if
+        end if
+        inc i
+    end while
+end address_from_stack
