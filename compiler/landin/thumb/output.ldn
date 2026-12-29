@@ -64,7 +64,6 @@ fused_branch: usize = 21
 address_line: usize = 22
 address_offset: usize = 23
 limit_trapped: usize = 24
-state_count: usize = 25
 
 remember: (c: context, text: []u8) -> (s: span) ! syntax.no_room =
     o: hosted.output = c.h.names.scratch
