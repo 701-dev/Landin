@@ -51,7 +51,12 @@ public infinity: usize = 2147483647
 
 --  calls[p] counts clobbers through position p, including p itself.
 public calls_in: (s: workspace, first: usize, last: usize) -> (found: bool) =
-    found = last >= first and s.calls[last] > s.calls[first - 1]
+    --  Slot spans can start at entry, before the first instruction.
+    mut prior: usize = 0
+    if first <> 0 then
+        prior = first - 1
+    end if
+    found = last >= first and s.calls[last] > s.calls[prior]
 end calls_in
 
 index_values: (t: lowering.table, r: lowering.item, s: workspace) -> none =

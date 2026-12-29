@@ -17,12 +17,15 @@ public f: (x: u32, y: u32) -> (r: u32) =
     r = (x +% y) +% other(y)
 end f
 """
+    motion = dict(motion_cases.probes())
+    inline = dict(inlining_cases.extra())
     for name in ("nested", "layout-across-call", "home"):
-        yield name, dict(motion_cases.probes())[name]
+        yield name, motion[name]
     for name in ("assembly", "inline-copies-trap-in-place", "arguments", "shared-half"):
-        yield name, dict(inlining_cases.extra())[name]
+        yield name, inline[name]
     for name, source, _ in lowering_cases.cases():
-        if name in ("ops-switch", "ops-export", "ops-c-abi", "loop-slice", "loop-field"):
+        if name in ("ops-switch", "ops-export", "ops-c-abi", "loop-slice", "loop-field",
+                    "inst-erased", "sh-index", "variant-local-tag", "variant-module-alias"):
             yield name, source
     yield "across-try", dict(specialization_cases.extra())["across-try"]
     yield "copy", dict(vector_cases.probes())["copy"]
@@ -76,6 +79,7 @@ def coverage(key, data):
                 counts["crossings"] += crosses
                 counts["addressed"] += home
                 counts["next_store"] += 0 < store < 2147483647
+                counts["receivers"] += op == 64
                 counts["switches"] += op == 13 and calls > before
                 counts["c_direct"] += op == 66 and home
                 counts["c_indirect"] += op == 67 and home
@@ -87,9 +91,10 @@ def coverage(key, data):
 
 def compare(reference, programs, output, host, frame, run):
     def check(request):
-        name, source, index, profile = request
-        key = f"placement-{name}-{profile}"
-        data = (65371 - index).to_bytes(2, "big") + frame(host(source))
+        name, source, target, index, profile = request
+        key = f"placement-{target}-{name}-{profile}"
+        base = 65371 if target == "x86_64" else 65367
+        data = (base - index).to_bytes(2, "big") + frame(host(source))
         (output / f"{key}.in").write_bytes(data)
         expected = run([reference], output / f"{key}.ada", data)
         counts = coverage(key, expected)
@@ -100,7 +105,8 @@ def compare(reference, programs, output, host, frame, run):
         return counts, expected
 
     profiles = ("none", "size", "speed", "speed-debug")
-    requests = [(name, source, i, profile) for name, source in cases()
+    requests = [(name, source, target, i, profile) for name, source in cases()
+                for target in ("x86_64", "arm64")
                 for i, profile in enumerate(profiles)]
     total = Counter()
     digest = hashlib.sha256()
@@ -110,6 +116,6 @@ def compare(reference, programs, output, host, frame, run):
             digest.update(expected)
     print("hosted placement", len(requests), dict(total), digest.hexdigest(), flush=True)
     for required in ("aliases", "assembly", "c_entries", "debug_spans", "freed", "weighted",
-                     "heads", "moved", "crossings", "next_store", "switches", "c_direct", "c_indirect"):
+                     "heads", "within", "receivers", "moved", "crossings", "next_store", "switches", "c_direct", "c_indirect"):
         if not total[required]:
             raise ValueError(f"missing placement coverage: {required}")

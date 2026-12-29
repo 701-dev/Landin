@@ -156,7 +156,6 @@ end publish_round
 copy_origins: (from_unit: lowering.table, t: lowering.table) -> none ! syntax.no_room =
     mut i: usize = 0
     fail syntax.no_room when from_unit.used[lowering.site_count] > lenof t.sites
-    i = 0
     while i < from_unit.used[lowering.site_count] do
         t.sites[i] = from_unit.sites[i]
         inc i
