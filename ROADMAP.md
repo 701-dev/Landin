@@ -6161,11 +6161,14 @@ pools, branch ranges, soft float, VFP and inline assembly.
 
 Done: The [Thumb and Thumb-2 selector](roadmap/inputs/backends.md#cortex-m-instruction-selection)
 derives register writes from its own emission. Four readers matched
-Ada on 1,074 object pairs across five profiles and three objectives,
-including 1,755 relocations and 765 trap sites. The comparison caught
-a redundant move from r10, repeated validation of a packed atom and
-missing sizes on shared evidence symbols. It also checks naked entries,
-literal pools, long branches, software helpers and VFP instructions.
+Ada on 1,149 object pairs and 15 address refusals across five
+profiles and three objectives, including 1,895 relocations and
+795 trap sites. The comparison caught a redundant move from r10,
+repeated validation of a packed atom and missing sizes on shared
+evidence symbols. Review found a self-move after a load. The
+selector now drops it and preserves naked assembly verbatim.
+The probes cover literal pools, long branches, software helpers,
+VFP and all permitted atomic load and store orderings.
 
 ### R37.335 — RV32 and Cortex-M firmware startup and placement
 

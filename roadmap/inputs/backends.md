@@ -1935,6 +1935,8 @@ placement attempt. To test the planner in isolation, this comparison
 supplies the registers Ada writes at each position, which of r4
 through r7 the body names and whether it makes a call. The reader
 computes the assignments, saves and offsets independently.
+Planner requests skip symbol allocation and the two 4 MiB
+buffers reserved for assembly and scratch text.
 The comparison retains the source request, the full trace with
 these inputs and the expected and actual output for each reader.
 
@@ -1946,7 +1948,7 @@ the frame, even when only one word goes on the stack. Both limits
 are tested on either side of the boundary. An interrupt handler
 also saves the old stack limit when the program prepares stacks.
 
-At `95f1939df` both compiled readers and both Python translations
+At `7858863e5` both compiled readers and both Python translations
 matched Ada on 435 planner requests. The 272 calls include 74
 indirect calls. Twenty requests exceed the address limit. The
 frame probes now straddle the firmware and address limits at
@@ -1983,6 +1985,14 @@ to the layout with every value in memory. An inline assembly
 routine keeps the conservative assignments. A naked routine
 has no frame and ends with a trap if the assembly falls through.
 
+In ordinary routines the selector drops a register move into
+itself, a repeated move and a move that copies back the previous
+one. It compares operand spellings and ignores intervening location
+and unwind directives. For example, an inline `mov r2, r2` after
+a load cost two bytes on M3 until the selector checked the move
+independently of its predecessor. Naked routines keep every
+instruction as written.
+
 The [branch pass](../../compiler/landin/thumb/branches.ldn)
 shortens transfers only when it can bound the distance across
 the intervening instructions. Three inline blocks place 2,160
@@ -1997,11 +2007,15 @@ A single-precision multiply calls `landin.fmul` on M0 and
 `__aeabi_fmul` on the other software profiles. On M7 with
 FPv5-D16 the selector emits `vmul.f32`. If a user defines
 `landin.dmul`, the [M0 helper](../../compiler/landin/thumb/helpers.ldn)
-and its callers use `landin._dmul`. An acquire load and a
-release store use `lda` and `stl` on M33. The other cores use
-a barrier. The static data probes include a function address,
-a slice with an eight-byte addend, a UTF-16 surrogate pair and
-two evidence symbols sharing one table.
+and its callers use `landin._dmul`.
+
+The atomic access probe uses each ordering a load or store
+admits at widths of one, two and four bytes. M33 uses `lda`,
+`stl` and their byte and halfword forms. The other cores emit
+15 barriers in this probe, including one on each side of a
+sequentially consistent store. The static data probes include a
+function address, a slice with an eight-byte addend, a UTF-16
+surrogate pair and two evidence symbols sharing one table.
 
 The [comparison](../../compiler/landin/thumb_cases.py) checks
 the verified IR, frame limits, call locations and assembly against
@@ -2014,8 +2028,14 @@ and every byte of the two relocatable objects. The output
 directory retains both objects, the dumps and the source request.
 This comparison stops before firmware startup and linking.
 
-At `95f1939df` all four readers matched Ada on 1,074 requests.
-Each profile used the same 71 programs at none, size and speed.
+A 4,073-byte local exceeds the firmware budget but still allows
+the selector to emit the remaining routines, helpers and data.
+With a local of 2³² − 63 bytes the frame exceeds the address
+limit. All four readers must match the refusal and emit no assembly.
+
+At `7858863e5` all four readers matched Ada on 1,164 requests.
+Fifteen exceeded the address limit and 1,149 produced object pairs.
+Each profile used the same 77 programs at none, size and speed.
 M7 with FPv5-D16 also ran three programs for floating register
 clobbers, VFP operations and square root with fused multiply-add.
 The table counts each object once per pair. The last column
@@ -2023,9 +2043,9 @@ counts programs whose object bytes changed between size and speed.
 
 | Core | Object pairs | Relocations | Trap sites | Object bytes | Size and speed differ |
 |---|---:|---:|---:|---:|---:|
-| M0 | 213 | 428 | 153 | 291,848 | 12 |
-| M3 | 213 | 361 | 153 | 278,184 | 28 |
-| M7 | 213 | 361 | 153 | 278,184 | 28 |
-| M7 with FPv5-D16 | 222 | 244 | 153 | 280,104 | 28 |
-| M33 | 213 | 361 | 153 | 279,024 | 28 |
-| Total | 1,074 | 1,755 | 765 | 1,407,344 | 124 |
+| M0 | 228 | 469 | 159 | 314,528 | 13 |
+| M3 | 228 | 388 | 159 | 298,308 | 29 |
+| M7 | 228 | 388 | 159 | 298,308 | 29 |
+| M7 with FPv5-D16 | 237 | 262 | 159 | 299,284 | 29 |
+| M33 | 228 | 388 | 159 | 299,104 | 29 |
+| Total | 1,149 | 1,895 | 795 | 1,509,532 | 129 |
