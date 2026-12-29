@@ -1,0 +1,257 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+step_restepped: (p: step_plan, copy: step_copy, id: usize) -> (yes: bool) =
+    yes = copy.base <> 0 and copy.base <> id and copy.alias == 0 and copy.offset >= 1 and copy.offset <= i128(p.lanes)
+end step_restepped
+
+step_unit_of: (work: step_work, p: step_plan, id: usize) -> (unit: usize) =
+    group: usize = work.copies[id - 1].group
+    if group == 0 then
+        unit = id
+    else
+        unit = p.total + group
+    end if
+end step_unit_of
+
+step_group_arg: (group: step_group, a: usize) -> (arg: step_operand) =
+    if a == 0 then
+        arg = (kind: group.left_kind, id: group.left_id)
+    else
+        arg = (kind: group.right_kind, id: group.right_id)
+    end if
+end step_group_arg
+
+step_last_member: (p: step_plan, group: step_group) -> (id: usize) =
+    id = (p.lanes - 1) * p.length + group.position
+end step_last_member
+
+step_sched: type = struct
+    work: step_work
+    counts: []mut usize
+end step_sched
+
+step_pending: usize = 0
+step_edges: usize = 1
+step_cycle: usize = 2
+
+step_need: (s: step_sched, unit: usize) -> none =
+    return when s.work.units[unit - 1].needed
+    s.work.units[unit - 1].needed = true
+    n: usize = s.counts[step_pending]
+    s.work.order[n] = unit
+    s.counts[step_pending] = n + 1
+end step_need
+
+step_link: (s: step_sched, source_unit: usize, to: usize, may_sink: bool) -> none ! syntax.no_room =
+    return when source_unit == 0
+    if source_unit == to then
+        s.counts[step_cycle] = 1
+        return
+    end if
+    i: usize = s.counts[step_edges]
+    fail syntax.no_room when i >= lenof s.work.edges
+    link: step_edge = (target: to, next: s.work.units[source_unit - 1].outgoing, may_sink: may_sink)
+    s.work.edges[i] = link
+    s.work.units[source_unit - 1].outgoing = i + 1
+    s.work.units[to - 1].incoming = s.work.units[to - 1].incoming + 1
+    s.counts[step_edges] = i + 1
+end step_link
+
+step_dependency: (s: step_sched, source_unit: usize, to: usize, may_sink: bool) -> none ! syntax.no_room =
+    step_need(s, source_unit)
+    try step_link(s, source_unit, to, may_sink)
+end step_dependency
+
+step_before_write: (s: step_sched, slot: usize, unit: usize) -> none ! syntax.no_room =
+    write: usize = s.work.slots[slot - 1].write
+    if write <> 0 and s.work.copies[write - 1].kind == step_slot_write then
+        try step_link(s, unit, write, true)
+    end if
+end step_before_write
+
+step_dependencies: (b: step_body, s: step_sched, p: step_plan, u: usize) -> none ! syntax.no_room =
+    if u <= p.total then
+        each: step_copy = s.work.copies[u - 1]
+        if step_restepped(p, each, u) then
+            try step_dependency(s, each.base, u, true)
+        else
+            v: lowering.instruction = step_code(b, each.original)
+            mut a: usize = 0
+            while a < v.count do
+                try step_dependency(s, step_unit_of(s.work, p, step_input(each, a)), u, true)
+                inc a
+            end while
+        end if
+        if each.kind == step_trap or each.kind == step_read then
+            try step_link(s, each.trap, u, true)
+        end if
+        if each.kind == step_read or each.kind == step_slot_read then
+            try step_before_write(s, each.slot, u)
+        end if
+    else
+        g: step_group = s.work.groups[u - p.total - 1]
+        first: step_copy = s.work.copies[g.position - 1]
+        if g.loads then
+            try step_dependency(s, step_unit_of(s.work, p, first.arg0), u, true)
+            try step_link(s, s.work.copies[step_last_member(p, g) - 1].trap, u, true)
+            try step_before_write(s, first.slot, u)
+        else
+            mut a: usize = 0
+            while a < 2 do
+                arg: step_operand = step_group_arg(g, a)
+                if arg.kind == step_same then
+                    try step_dependency(s, step_unit_of(s.work, p, arg.id), u, true)
+                elsif arg.kind == step_grouped then
+                    try step_dependency(s, p.total + arg.id, u, true)
+                else
+                    mut pos: usize = g.position - 1
+                    mut k: usize = 0
+                    while k < p.lanes do
+                        lane: usize = step_input(s.work.copies[pos], a)
+                        try step_dependency(s, step_unit_of(s.work, p, lane), u, false)
+                        pos = pos + p.length
+                        inc k
+                    end while
+                end if
+                inc a
+            end while
+        end if
+    end if
+end step_dependencies
+
+step_heap_push: (heap: []mut usize, length: usize, key: usize) -> none =
+    mut i: usize = length
+    while i > 0 do
+        parent: usize = (i - 1) / 2
+        break when heap[parent] <= key
+        heap[i] = heap[parent]
+        i = parent
+    end while
+    heap[i] = key
+end step_heap_push
+
+step_heap_pop: (heap: []mut usize, left: usize) -> (key: usize) =
+    key = heap[0]
+    return when left == 0
+    last: usize = heap[left]
+    mut i: usize = 0
+    while i * 2 + 1 < left do
+        mut child: usize = i * 2 + 1
+        if child + 1 < left and heap[child + 1] < heap[child] then
+            inc child
+        end if
+        break when heap[child] >= last
+        heap[i] = heap[child]
+        i = child
+    end while
+    heap[i] = last
+end step_heap_pop
+
+--  Both topological sorts use the scalar position as the primary
+--  key and the unit's id to break ties.
+step_order: (work: step_work, total: usize) -> (length: usize) =
+    scale: usize = total + 1
+    mut ready: usize = 0
+    mut i: usize = 0
+    while i < total do
+        unit: step_unit = work.units[i]
+        work.units[i].left = unit.incoming
+        if unit.needed and unit.incoming == 0 then
+            step_heap_push(work.heap, ready, unit.priority * scale + i + 1)
+            inc ready
+        end if
+        inc i
+    end while
+    length = 0
+    while ready <> 0 do
+        dec ready
+        key: usize = step_heap_pop(work.heap, ready)
+        unit: usize = key % scale
+        work.order[length] = unit
+        inc length
+        mut e: usize = work.units[unit - 1].outgoing
+        while e <> 0 do
+            arc: step_edge = work.edges[e - 1]
+            to: usize = arc.target - 1
+            rest: usize = work.units[to].left - 1
+            work.units[to].left = rest
+            if rest == 0 then
+                step_heap_push(work.heap, ready, work.units[to].priority * scale + arc.target)
+                inc ready
+            end if
+            e = arc.next
+        end while
+    end while
+end step_order
+
+step_schedule: (b: step_body, p: step_plan) -> (length: usize) ! syntax.no_room =
+    work: step_work = b.work
+    mut counts: [3]usize = zeroed
+    s: step_sched = (work: work, counts: counts[0..<3])
+    total: usize = p.total + p.groups
+    mut i: usize = 0
+    mut previous_trap: usize = 0
+    while i < total do
+        mut unit: step_unit = zeroed
+        if i < p.total then
+            unit.priority = i + 1
+            work.copies[i].trap = previous_trap
+            if work.copies[i].kind == step_trap then
+                previous_trap = i + 1
+            end if
+        else
+            unit.priority = step_last_member(p, work.groups[i - p.total])
+        end if
+        work.units[i] = unit
+        inc i
+    end while
+    i = 0
+    while i < p.total do
+        kind: usize = work.copies[i].kind
+        if kind == step_trap or kind == step_slot_write then
+            step_need(s, step_unit_of(work, p, i + 1))
+        end if
+        inc i
+    end while
+    i = 0
+    while i < counts[step_pending] do
+        try step_dependencies(b, s, p, work.order[i])
+        inc i
+    end while
+    length = 0
+    return when counts[step_cycle] <> 0
+    first: usize = step_order(work, total)
+    return when first <> counts[step_pending]
+    i = first
+    while i <> 0 do
+        dec i
+        unit: usize = work.order[i]
+        if unit <= p.total then
+            kind: usize = work.copies[unit - 1].kind
+            if kind == step_pure or kind == step_read or kind == step_slot_read then
+                mut e: usize = work.units[unit - 1].outgoing
+                mut least: usize = total + 1
+                while e <> 0 do
+                    arc: step_edge = work.edges[e - 1]
+                    if not arc.may_sink then
+                        least = 0
+                        break
+                    end if
+                    at: usize = work.units[arc.target - 1].priority
+                    if at < least then
+                        least = at
+                    end if
+                    e = arc.next
+                end while
+                if least <> 0 and least <= total then
+                    work.units[unit - 1].priority = least
+                end if
+            end if
+        end if
+    end while
+    length = step_order(work, total)
+    if length <> counts[step_pending] then
+        length = 0
+    end if
+end step_schedule

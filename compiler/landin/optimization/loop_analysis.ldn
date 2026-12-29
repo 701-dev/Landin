@@ -1,0 +1,454 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+public loop_value: type = struct
+    category: usize
+    index_slot: usize
+    offset: i128
+    stream: usize
+    uses: usize
+    position: usize
+    loads: bool
+    stores: bool
+    listed_stream: usize
+    listed_spread: usize
+    listed_watch: usize
+    spread_at: usize
+    spread_slot: usize
+    spread_here: usize
+    spread_in: usize
+    made: usize
+    made_in: usize
+    stack: usize
+    next_arg: usize
+end loop_value
+
+public loop_slot: type = struct
+    addressed: bool
+    stores: usize
+    store: usize
+    step: usize
+    checked_step: bool
+    temporary: bool
+    written: usize
+    category: usize
+    holding: usize
+    vector_slot: usize
+end loop_slot
+
+public loop_block: type = struct
+    member: usize
+    waiting: usize
+    position: usize
+end loop_block
+
+public loop_work: type = struct
+    values: []mut loop_value
+    slots: []mut loop_slot
+    blocks: []mut loop_block
+    nodes: []mut node
+    tree: []mut dominator
+    ids: []mut usize
+end loop_work
+
+loop_body: type = struct
+    w: checking.table
+    t: lowering.table
+    r: lowering.item
+    level: vector_level
+    work: loop_work
+    order: []mut usize
+end loop_body
+
+loop_plan: type = struct
+    head: usize
+    preheader: usize
+    latch: usize
+    down: bool
+    counter: usize
+    compare: usize
+    continue_on: bool
+    bound: usize
+    lane_type: usize
+    lanes: usize
+    exits: bool
+    count: usize
+    streams: usize
+    spread: usize
+    watched: usize
+end loop_plan
+
+loop_invariant: usize = 1
+loop_uniform: usize = 2
+loop_lane: usize = 3
+loop_mask: usize = 4
+loop_step: usize = 5
+
+loop_code: (b: loop_body, id: usize) -> (v: lowering.instruction) =
+    v = b.t.values[b.r.value_base + id - 1]
+end loop_code
+
+loop_arg: (b: loop_body, v: lowering.instruction, a: usize) -> (id: usize) =
+    id = b.t.operands[v.start + a]
+end loop_arg
+
+loop_part: (b: loop_body, id: usize) -> (part: lowering.block) =
+    part = b.t.blocks[b.r.block_base + id - 1]
+end loop_part
+
+loop_last: (b: loop_body, id: usize) -> (last: usize) =
+    part: lowering.block = loop_part(b, id)
+    last = part.start + part.count - 1
+end loop_last
+
+--  Slice descriptors belong to the instruction's original instance.
+loop_shape: (b: loop_body, v: lowering.instruction) -> (row: checking.row) =
+    part: lowering.block = loop_part(b, v.inside)
+    mut job: usize = b.r.job
+    if part.inlined <> 0 then
+        site: lowering.copy_site = b.t.sites[b.r.site_base + part.inlined - 1]
+        job = b.t.items[site.callee - 1].job
+    end if
+    row = b.w.rows[lowering.inst_view_key(b.w, b.t, job, v.shape)]
+end loop_shape
+
+loop_slot_of: (b: loop_body, s: usize) -> (cell: lowering.slot) =
+    cell = b.t.slots[b.r.slot_base + s - 1]
+end loop_slot_of
+
+loop_inside: (b: loop_body, p: loop_plan, id: usize) -> (yes: bool) =
+    yes = id <> 0 and b.work.blocks[id - 1].member == p.head
+end loop_inside
+
+loop_bytes: (kind: usize) -> (size: usize) =
+    size = 0
+    if kind == 6 or kind == 11 then
+        size = 1
+    elsif kind == 7 or kind == 12 then
+        size = 2
+    elsif kind == 8 or kind == 13 or kind == 18 then
+        size = 4
+    elsif kind == 9 or kind == 14 or kind == 19 then
+        size = 8
+    end if
+end loop_bytes
+
+loop_agrees: (prior: usize, kind: usize) -> (yes: bool) =
+    yes = loop_bytes(kind) <> 0 and (prior == 0 or prior == kind)
+end loop_agrees
+
+loop_one: (v: lowering.instruction) -> (yes: bool) =
+    yes = v.op == 0 and v.payload == 1 and v.extra == 0
+end loop_one
+
+loop_reads: (v: lowering.instruction, slot: usize) -> (yes: bool) =
+    yes = v.op == 3 and v.payload == u128(slot)
+end loop_reads
+
+loop_sum: (op: usize) -> (yes: bool) =
+    yes = op >= 42 and op <= 45
+end loop_sum
+
+loop_adds: (op: usize) -> (yes: bool) =
+    yes = op == 42 or op == 44
+end loop_adds
+
+loop_source: (b: loop_body, left: usize, right: usize) -> (same: bool) =
+    a: lowering.instruction = loop_code(b, left)
+    z: lowering.instruction = loop_code(b, right)
+    same = a.op == z.op and ((a.op == 3 and a.payload == z.payload) or (a.op == 18 and a.mode == z.mode and a.root == z.root and a.base == z.base and motion_path(b.t, a.path, z.path)))
+end loop_source
+
+loop_same_slice: (b: loop_body, left: usize, right: usize) -> (same: bool) =
+    a: lowering.instruction = loop_code(b, left)
+    z: lowering.instruction = loop_code(b, right)
+    same = b.work.values[left - 1].index_slot == b.work.values[right - 1].index_slot and loop_source(b, loop_arg(b, a, 0), loop_arg(b, z, 0)) and loop_source(b, loop_arg(b, a, 1), loop_arg(b, z, 1))
+end loop_same_slice
+
+--  The natural loop has at most twelve body blocks. Use a stack for
+--  its reverse walk and then for the reference's LIFO topological sort.
+loop_schedule: (b: loop_body, input: loop_plan, term: lowering.instruction) -> (p: loop_plan) =
+    p = input
+    nodes: []node = b.work.nodes
+    blocks: []mut loop_block = b.work.blocks
+    mut edge: usize = nodes[p.head - 1].incoming
+    while edge <> 0 do
+        pred: usize = source(edge)
+        if dominates(b.work.tree, p.head, pred) then
+            return when p.latch <> 0 or pred == p.head
+            p.latch = pred
+        else
+            return when p.preheader <> 0 or b.t.values[b.r.value_base + loop_last(b, pred) - 1].op <> lowering.jump
+            p.preheader = pred
+        end if
+        edge = previous(nodes, edge)
+    end while
+    return when p.latch == 0 or p.preheader == 0
+    mut pending: [12]usize = zeroed
+    mut height: usize = 1
+    mut found: usize = 1
+    pending[0] = p.latch
+    blank: loop_block = (member: p.head, waiting: 0, position: 0)
+    blocks[p.latch - 1] = blank
+    while height <> 0 do
+        dec height
+        block_id: usize = pending[height]
+        edge = nodes[block_id - 1].incoming
+        while edge <> 0 do
+            pred: usize = source(edge)
+            if pred <> p.head and not loop_inside(b, p, pred) then
+                return when found == 12
+                blocks[pred - 1] = blank
+                b.order[found] = pred
+                pending[height] = pred
+                inc found
+                inc height
+            end if
+            edge = previous(nodes, edge)
+        end while
+    end while
+    target: usize = usize(term.payload)
+    p.continue_on = loop_inside(b, p, target)
+    return when p.continue_on == loop_inside(b, p, term.extra)
+    mut entry: usize = target
+    if not p.continue_on then
+        entry = term.extra
+    end if
+    return when b.t.values[b.r.value_base + loop_last(b, p.latch) - 1].op <> lowering.jump
+    b.order[0] = p.latch
+    mut i: usize = 0
+    while i < found do
+        block_id: usize = b.order[i]
+        edge = nodes[block_id - 1].incoming
+        while edge <> 0 do
+            pred: usize = source(edge)
+            if loop_inside(b, p, pred) then
+                blocks[block_id - 1].waiting = blocks[block_id - 1].waiting + 1
+            else
+                return when pred <> p.head
+            end if
+            edge = previous(nodes, edge)
+        end while
+        inc i
+    end while
+    return when blocks[entry - 1].waiting <> 0
+    pending[0] = entry
+    height = 1
+    i = 0
+    while height <> 0 do
+        dec height
+        block_id: usize = pending[height]
+        b.order[i] = block_id
+        blocks[block_id - 1].position = i
+        inc i
+        mut next: usize = nodes[block_id - 1].first
+        mut j: usize = 0
+        while j < 2 do
+            if loop_inside(b, p, next) then
+                blocks[next - 1].waiting = blocks[next - 1].waiting - 1
+                if blocks[next - 1].waiting == 0 then
+                    pending[height] = next
+                    inc height
+                end if
+            end if
+            next = nodes[block_id - 1].second
+            inc j
+        end while
+    end while
+    if i == found and b.order[i - 1] == p.latch then
+        p.count = i
+    end if
+end loop_schedule
+
+loop_counter: (b: loop_body, input: loop_plan) -> (p: loop_plan) =
+    p = input
+    compare: lowering.instruction = loop_code(b, p.compare)
+    mut relation: usize = compare.op
+    if not p.continue_on then
+        relation = 113 - relation
+    end if
+    return when relation <> 55 and relation <> 57
+    left: usize = loop_arg(b, compare, 0)
+    right: usize = loop_arg(b, compare, 1)
+    mut candidate: usize = left
+    mut bound: usize = right
+    mut down: bool = relation == 57
+    mut side: usize = 0
+    tail: usize = loop_last(b, p.latch)
+    return when tail == b.t.blocks[b.r.block_base + p.latch - 1].start
+    store: lowering.instruction = loop_code(b, tail - 1)
+    while side < 2 do
+        read: lowering.instruction = loop_code(b, candidate)
+        if read.op == 3 and read.kind == 16 and not shaped(loop_slot_of(b, usize(read.payload))) and store.op == 4 and store.payload == read.payload then
+            step_id: usize = loop_arg(b, store, 0)
+            step: lowering.instruction = loop_code(b, step_id)
+            if step.inside == p.latch and loop_sum(step.op) and loop_adds(step.op) <> down then
+                slot: usize = usize(read.payload)
+                a: lowering.instruction = loop_code(b, loop_arg(b, step, 0))
+                z: lowering.instruction = loop_code(b, loop_arg(b, step, 1))
+                if (loop_reads(a, slot) and loop_one(z)) or (not down and loop_reads(z, slot) and loop_one(a)) then
+                    p.down = down
+                    p.counter = slot
+                    p.bound = bound
+                    return
+                end if
+            end if
+        end if
+        candidate = right
+        bound = left
+        down = not down
+        inc side
+    end while
+end loop_counter
+
+loop_step_only: (b: loop_body, id: usize) -> none =
+    values: []mut loop_value = b.work.values
+    if values[id - 1].uses == 1 then
+        values[id - 1].category = loop_step
+        first: usize = loop_arg(b, loop_code(b, id), 0)
+        if values[first - 1].uses == 1 then
+            values[first - 1].category = loop_step
+        end if
+    end if
+end loop_step_only
+
+--  A bit per ordered block records the definite stores leaving it.
+--  The same block's bit becomes set as soon as its first store executes.
+loop_writes: (b: loop_body, p: loop_plan) -> (ok: bool) =
+    ok = false
+    mut i: usize = 0
+    while i < b.r.values do
+        v: lowering.instruction = loop_code(b, i + 1)
+        return when v.op == 3 and not loop_inside(b, p, v.inside) and b.work.slots[usize(v.payload) - 1].temporary
+        inc i
+    end while
+    i = 0
+    while i < p.count do
+        block_id: usize = b.order[i]
+        bit: usize = usize(1) << i
+        mut pred_bits: usize = 0
+        mut edge: usize = b.work.nodes[block_id - 1].incoming
+        while edge <> 0 do
+            pred: usize = source(edge)
+            if loop_inside(b, p, pred) then
+                pred_bits = pred_bits | (usize(1) << b.work.blocks[pred - 1].position)
+            end if
+            edge = previous(b.work.nodes, edge)
+        end while
+        mut s: usize = 0
+        while s < b.r.slots do
+            if pred_bits <> 0 and (b.work.slots[s].written & pred_bits) == pred_bits then
+                b.work.slots[s].written = b.work.slots[s].written | bit
+            end if
+            inc s
+        end while
+        mut id: usize = b.t.blocks[b.r.block_base + block_id - 1].start
+        last: usize = loop_last(b, block_id)
+        while id <= last do
+            v: lowering.instruction = loop_code(b, id)
+            if v.op == 4 then
+                at: usize = usize(v.payload) - 1
+                b.work.slots[at].written = b.work.slots[at].written | bit
+            elsif v.op == 3 then
+                slot: usize = usize(v.payload)
+                cell: loop_slot = b.work.slots[slot - 1]
+                if cell.temporary then
+                    return when (cell.written & bit) == 0
+                elsif slot <> p.counter and cell.store <> 0 then
+                    return when b.work.values[id - 1].position > b.work.values[cell.store - 1].position
+                end if
+            end if
+            inc id
+        end while
+        inc i
+    end while
+    latch_bit: usize = usize(1) << (p.count - 1)
+    i = 0
+    while i < b.r.slots do
+        cell: loop_slot = b.work.slots[i]
+        return when cell.step <> 0 and (cell.written & latch_bit) == 0
+        inc i
+    end while
+    ok = true
+end loop_writes
+
+loop_prepare: (b: loop_body, p: loop_plan) -> (ok: bool) =
+    ok = false
+    slots: []mut loop_slot = b.work.slots
+    values: []mut loop_value = b.work.values
+    blank_value: loop_value = zeroed
+    mut i: usize = 0
+    while i < b.r.values do
+        values[i] = blank_value
+        inc i
+    end while
+    blank_slot: loop_slot = zeroed
+    i = 0
+    while i < b.r.slots do
+        addressed: bool = slots[i].addressed
+        slots[i] = blank_slot
+        slots[i].addressed = addressed
+        inc i
+    end while
+    mut position: usize = 0
+    i = 0
+    while i < p.count do
+        block_id: usize = b.order[i]
+        mut id: usize = b.t.blocks[b.r.block_base + block_id - 1].start
+        last: usize = loop_last(b, block_id)
+        while id <= last do
+            inc position
+            values[id - 1].position = position
+            v: lowering.instruction = loop_code(b, id)
+            if v.op == 4 then
+                at: usize = usize(v.payload) - 1
+                slots[at].stores = slots[at].stores + 1
+                slots[at].store = id
+            end if
+            mut a: usize = 0
+            while a < v.count do
+                at: usize = loop_arg(b, v, a) - 1
+                values[at].uses = values[at].uses + 1
+                inc a
+            end while
+            inc id
+        end while
+        inc i
+    end while
+    return when slots[p.counter - 1].stores <> 1
+    bound: lowering.instruction = loop_code(b, p.bound)
+    if bound.op == 3 then
+        slot: usize = usize(bound.payload)
+        return when slots[slot - 1].stores <> 0 or shaped(loop_slot_of(b, slot))
+    end if
+    i = 0
+    while i < b.r.slots do
+        if slots[i].stores <> 0 and i + 1 <> p.counter then
+            slot: usize = i + 1
+            cell: lowering.slot = loop_slot_of(b, slot)
+            return when slots[i].addressed or shaped(cell)
+            slots[i].temporary = true
+            if slots[i].stores == 1 and not p.down and cell.kind == 16 then
+                store: lowering.instruction = loop_code(b, slots[i].store)
+                id: usize = loop_arg(b, store, 0)
+                v: lowering.instruction = loop_code(b, id)
+                if loop_adds(v.op) and v.inside == store.inside and loop_reads(loop_code(b, loop_arg(b, v, 0)), slot) then
+                    slots[i].step = loop_arg(b, v, 1)
+                    slots[i].checked_step = v.op == 42 and v.loose == 0
+                    slots[i].temporary = false
+                end if
+            end if
+        end if
+        inc i
+    end while
+    return when not loop_writes(b, p)
+    i = 0
+    while i < b.r.slots do
+        if slots[i].step <> 0 or i + 1 == p.counter then
+            loop_step_only(b, loop_arg(b, loop_code(b, slots[i].store), 0))
+        end if
+        inc i
+    end while
+    ok = true
+end loop_prepare

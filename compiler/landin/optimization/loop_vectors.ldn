@@ -1,0 +1,92 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+loop_copy_item: (b: loop_body, d: builder) -> none ! syntax.no_room | invalid_rewrite =
+    r: lowering.item = b.r
+    t: lowering.table = d.dest
+    fail syntax.no_room when r.values > lenof d.ids
+    t.items[d.index] = r
+    t.items[d.index].slot_base = t.used[1]
+    t.items[d.index].block_base = t.used[2]
+    t.items[d.index].value_base = t.used[3]
+    t.items[d.index].values = 0
+    mut i: usize = 0
+    while i < r.slots do
+        _ = try new_slot(d, b.t.slots[r.slot_base + i])
+        inc i
+    end while
+    i = 0
+    while i < r.blocks do
+        _ = try slot_block(d, b.t.blocks[r.block_base + i])
+        inc i
+    end while
+    i = 0
+    while i < r.values do
+        d.ids[i] = try slot_copy(d, loop_code(b, i + 1))
+        inc i
+    end while
+end loop_copy_item
+
+--  All candidates are read from the original routine. Each copy is
+--  appended after its original blocks, leaving their identities intact.
+loop_item: (b: loop_body, d: builder) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
+    changed = false
+    try loop_copy_item(b, d)
+    r: lowering.item = b.r
+    return when r.datum <> 0 or r.foreign <> 0 or r.blocks < 3
+    fail syntax.no_room when r.values > lenof b.work.values or r.slots > lenof b.work.slots or r.blocks > lenof b.work.blocks
+    mut i: usize = 0
+    blank_slot: loop_slot = zeroed
+    while i < r.slots do
+        b.work.slots[i] = blank_slot
+        inc i
+    end while
+    i = 0
+    while i < r.values do
+        v: lowering.instruction = loop_code(b, i + 1)
+        return when v.op == 68
+        if (v.op == 5 or v.op == 6) and v.mode == 1 and v.root <> 0 then
+            b.work.slots[v.root - 1].addressed = true
+        end if
+        inc i
+    end while
+    _ = try dominance(b.t, r, b.work.nodes, b.work.tree)
+    blank_block: loop_block = zeroed
+    i = 0
+    while i < r.blocks do
+        b.work.blocks[i] = blank_block
+        inc i
+    end while
+    i = 0
+    while i < r.blocks do
+        if b.work.tree[i].position <> 0 then
+            plan: loop_plan = loop_analyse(b, i + 1)
+            if plan.lanes <> 0 then
+                try loop_expand(b, d, plan)
+                changed = true
+            end if
+        end if
+        inc i
+    end while
+end loop_item
+
+public loop_vectors: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, level: vector_level, work: loop_work, seen: []mut usize, queue: []mut usize) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
+    changed = false
+    return when objective <> 2 or w.target.hosted == 0 or level.width == 0
+    try begin_slots(t, dest)
+    mut order: [12]usize = zeroed
+    mut i: usize = 0
+    while i < t.used[0] do
+        b: loop_body = (w: w, t: t, r: t.items[i], level: level, work: work, order: order[0..<12])
+        d: builder = (old: t, dest: dest, index: i, ids: work.ids, homes: [])
+        made: bool = try loop_item(b, d)
+        changed = changed or made
+        inc i
+    end while
+    if changed then
+        sound: bool = try verifier.check(w, dest, seen, queue)
+        fail invalid_rewrite when not sound
+    end if
+end loop_vectors

@@ -1,0 +1,59 @@
+import compiler/landin/checking
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Only the features that can change vector planning. A zero width
+--  leaves the unit untouched, including on hosted non-vector targets.
+public vector_level: type = struct
+    width: usize
+    x86: bool
+    sse41: bool
+    mul8: bool
+    mul16: bool
+    mul32: bool
+    mul64: bool
+end vector_level
+
+public vector_features: (w: checking.table, name: []u8) -> (level: vector_level) =
+    level = zeroed
+    arch: []u8 = scanning.spelling(w.names, w.target.arch) else []
+    x86: bool = modules.among(arch, "x86_64")
+    arm: bool = modules.among(arch, "arm64")
+    known_x86: bool = modules.among(name, "x86-64-v1 x86-64-v2 x86-64-v3 x86-64-v4 x86-64-v3-crypto")
+    known_arm: bool = modules.among(name, "armv8-a armv8.1-a armv8-a+crypto armv8-a+crypto+sha3")
+    if x86 and known_x86 then
+        level.x86 = true
+        baseline: bool = modules.among(name, "x86-64-v1")
+        level.sse41 = not baseline
+        level.width = 16
+        if modules.among(name, "x86-64-v3 x86-64-v4 x86-64-v3-crypto") then
+            level.width = 32
+        end if
+        level.mul16 = true
+        level.mul32 = level.sse41
+    elsif arm and known_arm then
+        level.width = 16
+        level.mul8 = true
+        level.mul16 = true
+        level.mul32 = true
+    end if
+end vector_features
+
+--  Like lowering.wide_register, reserve deterministic synthetic rows
+--  above the checker's high-water mark. Skip its four rows. Each lane
+--  kind owns a scalar and two arrays, one for each register width.
+vector_shape: (w: checking.table, lane: usize, lanes: usize) -> (shape: usize) ! syntax.no_room =
+    base: usize = w.count[checking.high] + 5 + 3 * (lane - 6)
+    widths: [14]usize = [1, 2, 4, 8, 0, 1, 2, 4, 8, 0, 0, 0, 4, 8]
+    shape = base + lanes * widths[lane - 6] / 16
+    fail syntax.no_room when shape >= lenof w.rows
+    mut element: checking.row = zeroed
+    element.kind = lane
+    w.rows[base] = element
+    mut descriptor: checking.row = zeroed
+    descriptor.kind = checking.fixed_array
+    descriptor.element = base
+    descriptor.length = u64(lanes)
+    w.rows[shape] = descriptor
+end vector_shape

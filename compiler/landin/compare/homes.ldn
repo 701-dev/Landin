@@ -43,7 +43,9 @@ show_homes: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []m
     if profile > 2 then
         objective = 2
     end if
-    if profile >= 16 then
+    if profile == 28 or profile == 29 then
+        objective = profile - 28
+    elsif profile >= 16 then
         if profile < 18 then
             objective = profile - 16
         end if
@@ -70,7 +72,7 @@ run_slots: (w: checking.table, t: lowering.table, dest: lowering.table, objectiv
     sound: bool = try verifier.check(w, dest, seen, queue)
     fail bad_input when not sound
     if profile >= 11 then
-        try show_local(w, dest, seen, queue, objective, profile == 14 or profile == 19, work, t, true, profile >= 16)
+        try show_local(w, dest, seen, queue, objective, profile == 14 or profile == 19, work, t, true, profile)
     elsif profile == 4 then
         show_marks(dest, 16)
         try show_origins(w, dest, true)
@@ -79,7 +81,7 @@ run_slots: (w: checking.table, t: lowering.table, dest: lowering.table, objectiv
         valid: bool = try verifier.check(w, t, seen, queue)
         fail bad_input when not valid
         if profile >= 6 then
-            try show_local(w, t, seen, queue, objective, profile == 9, work, dest, false, false)
+            try show_local(w, t, seen, queue, objective, profile == 9, work, dest, false, 0)
             done = 1
             return
         end if

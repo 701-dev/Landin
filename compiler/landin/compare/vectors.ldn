@@ -1,0 +1,53 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+--  Only the two passes under test receive this override. Obtain their
+--  input from the preceding stages at the architecture's default level.
+selected_level: (w: checking.table, profile: usize) -> (level: optimization.vector_level) =
+    if profile == 1 then
+        level = optimization.vector_features(w, "x86-64-v1")
+    elsif profile == 2 then
+        level = optimization.vector_features(w, "x86-64-v2")
+    elsif profile == 4 then
+        level = optimization.vector_features(w, "x86-64-v4")
+    elsif profile == 5 then
+        level = optimization.vector_features(w, "x86-64-v3-crypto")
+    elsif profile == 6 then
+        level = optimization.vector_features(w, "armv8-a")
+    elsif profile == 7 then
+        level = optimization.vector_features(w, "rv32imc")
+    else
+        level = optimization.vector_features(w, "x86-64-v3")
+    end if
+end selected_level
+
+show_vectors: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, profile: usize, scratch: optimization.slot_work, local: optimization.local_work, seen: []mut usize, queue: []mut usize) -> none ! syntax.no_room | optimization.invalid_rewrite | bad_input =
+    level: optimization.vector_level = selected_level(w, profile)
+    mut slots: [16384]optimization.loop_slot = zeroed
+    mut values: [73728]optimization.loop_value = zeroed
+    mut blocks: [32768]optimization.loop_block = zeroed
+    loops: optimization.loop_work = (values: values[0..<73728], slots: slots[0..<16384], blocks: blocks[0..<32768], nodes: scratch.nodes, tree: local.tree, ids: scratch.ids)
+    expanded: bool = try optimization.loop_vectors(w, t, dest, objective, level, loops, seen, queue)
+    mut result: lowering.table = t
+    mut spare: lowering.table = dest
+    if expanded then
+        result = dest
+        spare = t
+    end if
+    try snapshot(w, result, seen, queue, 24)
+    mut cells: [16384]optimization.step_slot = zeroed
+    mut copies: [512]optimization.step_copy = zeroed
+    mut groups: [256]optimization.step_group = zeroed
+    mut units: [768]optimization.step_unit = zeroed
+    mut edges: [8192]optimization.step_edge = zeroed
+    mut order: [768]usize = zeroed
+    mut heap: [768]usize = zeroed
+    steps: optimization.step_work = (slots: cells[0..<16384], nodes: scratch.nodes, copies: copies[0..<512], groups: groups[0..<256], units: units[0..<768], edges: edges[0..<8192], order: order[0..<768], heap: heap[0..<768])
+    packed: bool = try optimization.step_vectors(w, result, spare, objective, level, steps, seen, queue)
+    if packed then
+        result = spare
+    end if
+    try snapshot(w, result, seen, queue, 25)
+end show_vectors

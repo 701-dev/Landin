@@ -58,7 +58,7 @@ show_decisions: (t: lowering.table, work: optimization.local_work) -> none =
     end while
 end show_decisions
 
-show_local: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut usize, objective: usize, debug: bool, scratch: optimization.slot_work, dest: lowering.table, proofs: bool, motion: bool) -> none ! syntax.no_room | optimization.invalid_rewrite | bad_input =
+show_local: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut usize, objective: usize, debug: bool, scratch: optimization.slot_work, dest: lowering.table, proofs: bool, profile: usize) -> none ! syntax.no_room | optimization.invalid_rewrite | bad_input =
     mut items: [512]optimization.local_item = zeroed
     mut keep: [73728]usize = zeroed
     mut values: [73728]optimization.local_value = zeroed
@@ -74,7 +74,7 @@ show_local: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []m
     fold: optimization.fold_work = (data: data[0..<512], pending: pending[0..<512], values: numbers[0..<73728], slots: cells[0..<16384])
     work: optimization.local_work = (items: items[0..<512], keep: keep[0..<73728], values: values[0..<73728], slots: slots[0..<16384], nodes: nodes[0..<32768], late_nodes: late[0..<32768], tree: tree[0..<32768], reads: reads[0..<262144], fold: fold)
     if proofs then
-        try show_simplification(w, t, dest, seen, queue, objective, debug, scratch, work, motion)
+        try show_simplification(w, t, dest, seen, queue, objective, debug, scratch, work, profile)
         return
     end if
     try optimization.local_rewrites(w, t, objective, debug, work)

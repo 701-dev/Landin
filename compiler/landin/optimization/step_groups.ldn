@@ -1,0 +1,129 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Only the same slice and consecutive counter offsets can share a
+--  load. Checked slice addresses still participate in the trap order.
+step_adjacent: (b: step_body, p: step_plan, pos: usize) -> (ok: bool) =
+    ok = false
+    copies: []step_copy = b.work.copies
+    load: lowering.instruction = step_code(b, copies[pos - 1].original)
+    return when load.op <> 14 or load.kind <> p.lane
+    first: step_copy = copies[copies[pos - 1].arg0 - 1]
+    return when b.t.values[b.r.value_base + first.original - 1].op <> 7
+    index: step_copy = copies[first.arg2 - 1]
+    return when index.base == 0
+    mut k: usize = 0
+    while k < p.lanes do
+        address: step_copy = copies[copies[k * p.length + pos - 1].arg0 - 1]
+        forms: lowering.instruction = step_code(b, address.original)
+        return when forms.op <> 7 or forms.shape == 0
+        shape: checking.row = b.w.rows[forms.shape]
+        return when shape.kind <> p.lane or shape.bits <> 0
+        return when address.arg2 <> address.arg3 or address.arg0 <> first.arg0 or address.arg1 <> first.arg1
+        at: step_copy = copies[address.arg2 - 1]
+        return when at.base <> index.base or at.offset <> index.offset + i128(k)
+        inc k
+    end while
+    ok = true
+end step_adjacent
+
+step_mark_group: (work: step_work, p: step_plan, pos: usize, group: usize) -> none =
+    mut k: usize = 0
+    while k < p.lanes do
+        work.copies[k * p.length + pos - 1].group = group
+        inc k
+    end while
+end step_mark_group
+
+step_load_group: (b: step_body, p: step_plan, pos: usize) -> (id: usize) =
+    id = b.work.copies[pos - 1].group
+    if id == 0 and step_adjacent(b, p, pos) then
+        id = p.groups + 1
+        mut next: step_group = zeroed
+        next.position = pos
+        next.loads = true
+        b.work.groups[id - 1] = next
+        step_mark_group(b.work, p, pos, id)
+    end if
+end step_load_group
+
+step_packing: (b: step_body, initial: step_plan) -> (p: step_plan) ! syntax.no_room =
+    p = initial
+    p.ordered = try step_schedule(b, p)
+    return when p.ordered == 0
+    mut divides: usize = 0
+    mut pos: usize = 1
+    while pos <= p.length do
+        first: step_copy = b.work.copies[pos - 1]
+        v: lowering.instruction = step_code(b, first.original)
+        if (v.op == 38 or v.op == 39 or v.op == 42 or v.op == 43) and v.kind == p.lane and first.alias == 0 then
+            before: usize = p.groups
+            mut group: step_group = zeroed
+            group.position = pos
+            mut fed: bool = false
+            mut mixed: bool = false
+            mut a: usize = 0
+            while a < 2 do
+                root: usize = step_input(first, a)
+                mut same: bool = true
+                mut along: bool = root <= p.length
+                mut k: usize = 1
+                while k < p.lanes do
+                    operand: usize = step_input(b.work.copies[k * p.length + pos - 1], a)
+                    same = same and operand == root
+                    along = along and operand == root + k * p.length
+                    inc k
+                end while
+                mut arg: step_operand = zeroed
+                if same then
+                    arg.id = root
+                else
+                    mut id: usize = 0
+                    if along then
+                        id = step_load_group(b, p, root)
+                    end if
+                    if id <> 0 then
+                        if id > p.groups then
+                            p.groups = id
+                        end if
+                        arg = (kind: step_grouped, id: id)
+                        fed = fed or not b.work.groups[id - 1].loads
+                    else
+                        arg.kind = step_varying
+                        mixed = true
+                    end if
+                end if
+                if a == 0 then
+                    group.left_kind = arg.kind
+                    group.left_id = arg.id
+                else
+                    group.right_kind = arg.kind
+                    group.right_id = arg.id
+                end if
+                inc a
+            end while
+            mut accepted: bool = false
+            if (v.op == 39 and (group.left_kind <> step_same or group.right_kind <> step_same)) or (fed and not mixed) then
+                p.groups = p.groups + 1
+                b.work.groups[p.groups - 1] = group
+                step_mark_group(b.work, p, pos, p.groups)
+                accepted = (try step_schedule(b, p)) <> 0
+                if accepted and v.op == 39 then
+                    inc divides
+                end if
+            end if
+            if not accepted then
+                while p.groups > before do
+                    step_mark_group(b.work, p, b.work.groups[p.groups - 1].position, 0)
+                    p.groups = p.groups - 1
+                end while
+            end if
+        end if
+        inc pos
+    end while
+    p.ordered = 0
+    if divides <> 0 then
+        p.ordered = try step_schedule(b, p)
+    end if
+end step_packing

@@ -1,0 +1,379 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+loop_emitter: type = struct
+    b: loop_body
+    d: builder
+    p: loop_plan
+    run: usize
+    stop: usize
+    head: usize
+    site: lowering.instruction
+end loop_emitter
+
+loop_current: (e: loop_emitter) -> (id: usize) =
+    id = e.d.dest.items[e.d.index].blocks
+end loop_current
+
+loop_open: (e: loop_emitter, like: usize) -> none ! syntax.no_room =
+    _ = try slot_block(e.d, loop_part(e.b, like))
+end loop_open
+
+loop_emit: (e: loop_emitter, code: lowering.instruction, a: usize, z: usize) -> (id: usize) ! syntax.no_room =
+    mut v: lowering.instruction = code
+    v.inside = loop_current(e)
+    id = try slot_emit(e.d, v, a, z)
+end loop_emit
+
+loop_literal: (e: loop_emitter, n: usize) -> (id: usize) ! syntax.no_room =
+    mut v: lowering.instruction = fresh_code(e.site, 0, 16)
+    v.payload = u128(n)
+    id = try loop_emit(e, v, 0, 0)
+end loop_literal
+
+loop_binary: (e: loop_emitter, op: usize, a: usize, z: usize) -> (id: usize) ! syntax.no_room =
+    mut kind: usize = 16
+    if op >= 53 and op <= 58 then
+        kind = 20
+    end if
+    id = try loop_emit(e, fresh_code(e.site, op, kind), a, z)
+end loop_binary
+
+loop_load: (e: loop_emitter, slot: usize) -> (id: usize) ! syntax.no_room =
+    mut v: lowering.instruction = fresh_code(e.site, 3, 16)
+    v.payload = u128(slot)
+    id = try loop_emit(e, v, 0, 0)
+end loop_load
+
+loop_store: (e: loop_emitter, slot: usize, arg: usize) -> none ! syntax.no_room =
+    mut v: lowering.instruction = fresh_code(e.site, 4, 1)
+    v.payload = u128(slot)
+    _ = try loop_emit(e, v, arg, 0)
+end loop_store
+
+loop_jump: (e: loop_emitter, to: usize) -> none ! syntax.no_room =
+    mut v: lowering.instruction = fresh_code(e.site, lowering.jump, 1)
+    v.payload = u128(to)
+    _ = try loop_emit(e, v, 0, 0)
+end loop_jump
+
+loop_branch: (e: loop_emitter, test: usize, to: usize, other: usize) -> none ! syntax.no_room =
+    mut v: lowering.instruction = fresh_code(e.site, lowering.branch, 1)
+    v.payload = u128(to)
+    v.extra = other
+    _ = try loop_emit(e, v, test, 0)
+end loop_branch
+
+loop_guard: (e: loop_emitter, test: usize) -> none ! syntax.no_room =
+    try loop_branch(e, test, loop_current(e) + 1, e.p.head)
+    try loop_open(e, e.p.head)
+end loop_guard
+
+--  A block's local cache serves both the invariant DAG remade here
+--  and the scalar and vector results already emitted in this block.
+loop_remake: (e: loop_emitter, root: usize) -> (made: usize) ! syntax.no_room =
+    values: []mut loop_value = e.b.work.values
+    current: usize = loop_current(e)
+    mut depth: usize = 1
+    values[0].stack = root
+    while depth <> 0 do
+        id: usize = values[depth - 1].stack
+        mut v: lowering.instruction = loop_code(e.b, id)
+        next: usize = values[id - 1].next_arg
+        if values[id - 1].made_in == current then
+            dec depth
+        elsif next < v.count then
+            values[id - 1].next_arg = next + 1
+            values[depth].stack = loop_arg(e.b, v, next)
+            inc depth
+        else
+            v.inside = current
+            first: usize = e.d.dest.used[4]
+            mut a: usize = 0
+            while a < v.count do
+                try push_arg(e.d.dest, values[loop_arg(e.b, v, a) - 1].made)
+                inc a
+            end while
+            values[id - 1].made = try append_code(e.d, v, first)
+            values[id - 1].made_in = current
+            values[id - 1].next_arg = 0
+            dec depth
+        end if
+    end while
+    made = values[root - 1].made
+end loop_remake
+
+loop_address: (e: loop_emitter, stream: usize, index: usize) -> (id: usize) ! syntax.no_room =
+    mut v: lowering.instruction = loop_code(e.b, stream)
+    v.loose = 1
+    base: usize = try loop_remake(e, loop_arg(e.b, v, 0))
+    length: usize = try loop_remake(e, loop_arg(e.b, v, 1))
+    first: usize = e.d.dest.used[4]
+    try push_arg(e.d.dest, base)
+    try push_arg(e.d.dest, length)
+    try push_arg(e.d.dest, index)
+    try push_arg(e.d.dest, index)
+    v.inside = loop_current(e)
+    id = try append_code(e.d, v, first)
+end loop_address
+
+loop_vector_code: (e: loop_emitter, op: usize, kind: usize) -> (v: lowering.instruction) =
+    v = fresh_code(e.site, op, kind)
+    v.lanes = e.p.lanes
+    v.lane_type = e.p.lane_type
+end loop_vector_code
+
+loop_vector_load: (e: loop_emitter, slot: usize) -> (id: usize) ! syntax.no_room =
+    mut v: lowering.instruction = loop_vector_code(e, 3, checking.fixed_array)
+    v.payload = u128(slot)
+    id = try loop_emit(e, v, 0, 0)
+end loop_vector_load
+
+loop_vector_store: (e: loop_emitter, slot: usize, arg: usize) -> none ! syntax.no_room =
+    mut v: lowering.instruction = loop_vector_code(e, 4, 1)
+    v.payload = u128(slot)
+    _ = try loop_emit(e, v, arg, 0)
+end loop_vector_store
+
+loop_vector_op: (e: loop_emitter, op: usize, a: usize, z: usize) -> (id: usize) ! syntax.no_room =
+    mut v: lowering.instruction = loop_vector_code(e, 70, checking.fixed_array)
+    v.lane_op = op
+    id = try loop_emit(e, v, a, z)
+end loop_vector_op
+
+loop_operand: (e: loop_emitter, old: usize) -> (id: usize) ! invalid_rewrite =
+    info: loop_value = e.b.work.values[old - 1]
+    fail invalid_rewrite when info.made_in <> loop_current(e) or info.made == 0
+    id = info.made
+end loop_operand
+
+loop_scalar: (e: loop_emitter, old: usize) -> (id: usize) ! syntax.no_room | invalid_rewrite =
+    if e.b.work.values[old - 1].category == loop_invariant then
+        id = try loop_remake(e, old)
+    else
+        id = try loop_operand(e, old)
+    end if
+end loop_scalar
+
+loop_vector_operand: (e: loop_emitter, old: usize) -> (id: usize) ! syntax.no_room | invalid_rewrite =
+    values: []mut loop_value = e.b.work.values
+    if values[old - 1].category == loop_invariant then
+        at: usize = values[old - 1].spread_at
+        fail invalid_rewrite when at == 0
+        current: usize = loop_current(e)
+        if values[old - 1].spread_in <> current then
+            values[old - 1].spread_here = try loop_vector_load(e, values[at - 1].spread_slot)
+            values[old - 1].spread_in = current
+        end if
+        id = values[old - 1].spread_here
+    else
+        id = try loop_operand(e, old)
+    end if
+end loop_vector_operand
+
+loop_copy_block: (e: loop_emitter, old: usize) -> (id: usize) =
+    id = e.head + e.b.work.blocks[old - 1].position + 1
+end loop_copy_block
+
+loop_advance_slot: (e: loop_emitter, slot: usize, op: usize) -> none ! syntax.no_room =
+    index: usize = try loop_load(e, slot)
+    width: usize = try loop_literal(e, e.p.lanes)
+    next: usize = try loop_binary(e, op, index, width)
+    try loop_store(e, slot, next)
+end loop_advance_slot
+
+loop_copy_branch: (e: loop_emitter, v: lowering.instruction) -> none ! syntax.no_room | invalid_rewrite =
+    condition: usize = loop_arg(e.b, v, 0)
+    target: usize = usize(v.payload)
+    if e.b.work.values[condition - 1].category == loop_mask then
+        mut leaving: usize = try loop_operand(e, condition)
+        mut stays: usize = v.extra
+        if loop_inside(e.b, e.p, target) then
+            leaving = try loop_vector_op(e, 34, leaving, 0)
+            stays = target
+        end if
+        test: usize = try loop_emit(e, loop_vector_code(e, 73, 20), leaving, 0)
+        try loop_branch(e, test, e.p.head, loop_copy_block(e, stays))
+    else
+        test: usize = try loop_scalar(e, condition)
+        try loop_branch(e, test, loop_copy_block(e, target), loop_copy_block(e, v.extra))
+    end if
+end loop_copy_branch
+
+loop_copy_uniform: (e: loop_emitter, id: usize, v: lowering.instruction) -> (made: usize) ! syntax.no_room | invalid_rewrite =
+    b: loop_body = e.b
+    made = 0
+    if v.op == 4 then
+        slot: usize = usize(v.payload)
+        carrier: usize = b.work.slots[slot - 1].vector_slot
+        input_id: usize = loop_arg(b, v, 0)
+        if carrier <> 0 then
+            arg: usize = try loop_vector_operand(e, input_id)
+            try loop_vector_store(e, carrier, arg)
+        else
+            arg: usize = try loop_scalar(e, input_id)
+            try loop_store(e, slot, arg)
+        end if
+    elsif v.op == 15 then
+        mut code: lowering.instruction = v
+        code.lanes = e.p.lanes
+        code.lane_type = e.p.lane_type
+        address_id: usize = try loop_scalar(e, loop_arg(b, v, 0))
+        data: usize = try loop_vector_operand(e, loop_arg(b, v, 1))
+        _ = try loop_emit(e, code, address_id, data)
+    elsif v.op == 7 then
+        mut index: usize = try loop_scalar(e, loop_arg(b, v, 2))
+        if e.p.down then
+            before: usize = try loop_literal(e, e.p.lanes - 1)
+            index = try loop_binary(e, 45, index, before)
+        end if
+        made = try loop_address(e, id, index)
+    elsif v.op == lowering.branch then
+        try loop_copy_branch(e, v)
+    elsif v.op == lowering.jump then
+        target: usize = usize(v.payload)
+        if target == e.p.head then
+            mut op: usize = 44
+            if e.p.down then
+                op = 45
+            end if
+            try loop_advance_slot(e, e.p.counter, op)
+            mut s: usize = 0
+            while s < b.r.slots do
+                if b.work.slots[s].step <> 0 then
+                    try loop_advance_slot(e, s + 1, 44)
+                end if
+                inc s
+            end while
+            try loop_jump(e, e.head)
+        else
+            try loop_jump(e, loop_copy_block(e, target))
+        end if
+    else
+        mut code: lowering.instruction = v
+        if v.op == 42 or v.op == 43 then
+            code.loose = 1
+        end if
+        mut first: usize = 0
+        mut second: usize = 0
+        if v.count <> 0 then
+            first = try loop_scalar(e, loop_arg(b, v, 0))
+        end if
+        if v.count == 2 then
+            second = try loop_scalar(e, loop_arg(b, v, 1))
+        end if
+        made = try loop_emit(e, code, first, second)
+    end if
+end loop_copy_uniform
+
+loop_copy_lanes: (e: loop_emitter, v: lowering.instruction) -> (made: usize) ! syntax.no_room | invalid_rewrite =
+    if v.op == 3 then
+        made = try loop_vector_load(e, e.b.work.slots[usize(v.payload) - 1].vector_slot)
+    elsif v.op == 14 then
+        mut code: lowering.instruction = v
+        code.kind = checking.fixed_array
+        code.lanes = e.p.lanes
+        code.lane_type = e.p.lane_type
+        address_id: usize = try loop_scalar(e, loop_arg(e.b, v, 0))
+        made = try loop_emit(e, code, address_id, 0)
+    else
+        first: usize = try loop_vector_operand(e, loop_arg(e.b, v, 0))
+        mut second: usize = 0
+        if v.op == 46 or v.op == 47 then
+            second = try loop_scalar(e, loop_arg(e.b, v, 1))
+        elsif v.count == 2 then
+            second = try loop_vector_operand(e, loop_arg(e.b, v, 1))
+        end if
+        mut op: usize = v.op
+        if op == 54 then
+            op = 53
+        elsif not motion_float(v.kind) then
+            if op == 38 then
+                op = 41
+            elsif op == 42 or op == 43 then
+                op = op + 2
+            end if
+        end if
+        made = try loop_vector_op(e, op, first, second)
+        if v.op == 54 then
+            made = try loop_vector_op(e, 34, made, 0)
+        end if
+    end if
+end loop_copy_lanes
+
+loop_expand: (b: loop_body, d: builder, p: loop_plan) -> none ! syntax.no_room | invalid_rewrite =
+    head: lowering.block = loop_part(b, p.head)
+    mut slot: lowering.slot = zeroed
+    slot.kind = 16
+    slot.source = head.source
+    slot.first = head.first
+    slot.limit = head.limit
+    run: usize = try new_slot(d, slot)
+    stop: usize = try new_slot(d, slot)
+    if p.spread <> 0 then
+        slot.kind = checking.fixed_array
+        slot.vector = 1
+        slot.shape = try vector_shape(b.w, p.lane_type, p.lanes)
+    end if
+    mut i: usize = 0
+    while i < p.spread do
+        b.work.values[i].spread_slot = try new_slot(d, slot)
+        inc i
+    end while
+    i = 0
+    while i < b.r.slots do
+        if b.work.slots[i].category == loop_lane then
+            if slot.vector == 0 then
+                slot.kind = checking.fixed_array
+                slot.vector = 1
+                slot.shape = try vector_shape(b.w, p.lane_type, p.lanes)
+            end if
+            b.work.slots[i].vector_slot = try new_slot(d, slot)
+        end if
+        inc i
+    end while
+    site: lowering.instruction = loop_code(b, p.compare)
+    mut e: loop_emitter = (b: b, d: d, p: p, run: run, stop: stop, head: 0, site: site)
+    try loop_open(e, p.head)
+    first: usize = loop_current(e)
+    try loop_guards(e)
+    i = 0
+    while i < p.spread do
+        scalar: usize = try loop_remake(e, b.work.values[i].listed_spread)
+        value: usize = try loop_emit(e, loop_vector_code(e, 69, checking.fixed_array), scalar, 0)
+        try loop_vector_store(e, b.work.values[i].spread_slot, value)
+        inc i
+    end while
+    e = (b: b, d: d, p: p, run: run, stop: stop, head: loop_current(e) + 1, site: site)
+    try loop_jump(e, e.head)
+    try loop_open(e, p.head)
+    counter: usize = try loop_load(e, p.counter)
+    finish_at: usize = try loop_load(e, stop)
+    test: usize = try loop_binary(e, 54, counter, finish_at)
+    try loop_branch(e, test, e.head + 1, p.head)
+    i = 0
+    while i < p.count do
+        block_id: usize = b.order[i]
+        try loop_open(e, block_id)
+        mut id: usize = b.t.blocks[b.r.block_base + block_id - 1].start
+        last: usize = loop_last(b, block_id)
+        while id <= last do
+            category: usize = b.work.values[id - 1].category
+            mut made: usize = 0
+            if category == loop_uniform then
+                made = try loop_copy_uniform(e, id, loop_code(b, id))
+            elsif category == loop_lane or category == loop_mask then
+                made = try loop_copy_lanes(e, loop_code(b, id))
+            end if
+            if made <> 0 then
+                b.work.values[id - 1].made = made
+                b.work.values[id - 1].made_in = loop_current(e)
+            end if
+            inc id
+        end while
+        inc i
+    end while
+    jump_at: usize = d.dest.items[d.index].value_base + loop_last(b, p.preheader) - 1
+    d.dest.values[jump_at].payload = u128(first)
+end loop_expand

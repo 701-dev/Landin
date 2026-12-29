@@ -391,8 +391,9 @@ operation_indirect: (w: checking.table, t: lowering.table, r: lowering.item, v: 
         if v.lanes == 0 then
             return when lowering.sh_carrier(sh.kind) <> kind
         else
-            return when sh.kind <> checking.fixed_array or sh.bits <> 0 or sh.length <> u64(v.lanes)
-            return when not operation_shape(w, sh.element) or w.rows[sh.element].kind <> v.lane_type
+            --  Loop and step copies still witness the first scalar
+            --  element. A whole-array copy has no witness slot.
+            return when sh.kind <> v.lane_type
         end if
     end if
     ok = true

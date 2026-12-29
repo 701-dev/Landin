@@ -1,0 +1,188 @@
+"""Verify the decisions and products of both vector passes against Ada."""
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import io
+
+
+# Tags 65426 down to 65417. The last three use the default x86-64 level.
+PROFILES = ("v1", "v2", "v3", "v4", "v3-crypto", "arm", "rv32", "none", "size", "inline")
+
+
+def probes():
+    for kind in ("u8", "u16", "u32", "u64"):
+        yield f"multiply-{kind}", f"""public f: (s: []mut {kind}, k: {kind}) -> none =
+    for i in 0..<lenof s do s[i] = s[i] *% k end for
+end f
+"""
+    for kind in ("u8", "u64"):
+        yield f"search-{kind}", f"""public f: (s: []{kind}, b: {kind}) -> (at: usize) =
+    at = 0
+    while at < lenof s do return when s[at] == b inc at end while
+end f
+"""
+    yield "axpy", """public f: (y: []mut f64, a: f64, x: []f64) -> none =
+    for i in 0..<lenof y do y[i] = y[i] + a * x[i] end for
+end f
+"""
+    yield "copy", """public f: (y: []mut u32, x: []u32) -> none =
+    for i in 0..<lenof y do y[i] = x[i] +% 1 end for
+end f
+"""
+    for name, dst, src in (("ahead", "i - 1", "i"), ("behind", "i", "i - 1")):
+        yield name, f"""public f: (s: []mut u32) -> none =
+    unchecked begin
+        for i in usize(1)..<lenof s do s[{dst}] = s[{src}] end for
+    end unchecked
+end f
+"""
+    yield "checked", """public f: (s: []mut u32) -> none =
+    for i in 0..<lenof s do s[i] = s[i] + 1 end for
+end f
+"""
+    yield "down", """public f: (s: []mut u32) -> none =
+    mut i: usize = lenof s
+    while i > 0 do dec i s[i] = s[i] +% 1 end while
+end f
+"""
+    yield "stride", """public f: (d: []mut u32, s: []u32, k: usize) -> none =
+    mut j: usize = 0
+    for i in 0..<lenof d do d[i] = s[j] j = j + k end for
+end f
+"""
+    yield "sum", """public f: (x: []f64) -> (r: f64) =
+    r = 0.0
+    for i in 0..<lenof x do r = r + x[i] end for
+end f
+"""
+    for kind in ("f32", "f64"):
+        yield f"steps-{kind}", f"""public f: (n: usize) -> (r: {kind}) =
+    r = 0.0
+    for i in 0..<n do r = r + 1.0 / {kind}(i + 1) end for
+end f
+"""
+    yield "steps-load", """public f: (x: []f64) -> (r: f64) =
+    r = 0.0
+    for i in 0..<lenof x do r = r + x[i] * (1.0 / f64(i + 1)) end for
+end f
+"""
+    yield "steps-trap", """public f: (n: usize, k: usize) -> (r: f64) =
+    r = 0.0
+    for i in 0..<n do r = r + 1.0 / f64(i + k) end for
+end f
+"""
+    yield "steps-budget", """public f: (n: usize) -> (r: f64) =
+    r = 0.0
+    for i in 0..<n do
+        r = r + 1.0 / f64(i + 1)
+""" + "        r = r * r + r\n" * 70 + """    end for
+end f
+"""
+
+
+def requests(host, frame):
+    for name, source in probes():
+        body = frame(host(source))
+        for index, profile in enumerate(PROFILES):
+            yield name, profile, (65426 - index).to_bytes(2, "big") + body
+
+
+def coverage(name, profile, response):
+    import vector_execution
+
+    rows = [list(map(int, row.split())) for row in response.splitlines()]
+    if rows[0] != [0] or any(rows.count([tag]) != 1 for tag in (22, 24, 25)):
+        raise ValueError(f"{name}-{profile}: missing verified unit")
+    a, b, c = (rows.index([tag]) for tag in (22, 24, 25))
+    before, loops, steps = rows[a + 1:b], rows[b + 1:c], rows[c + 1:]
+    for section in (before, loops, steps):
+        tags = Counter(row[0] for row in section)
+        if not tags[4] or tags[4] != tags[20]:
+            raise ValueError(f"{name}-{profile}: missing instructions or effects")
+    enabled = profile not in ("rv32", "size", "none")
+    width = 16 if profile in ("arm", "v1", "v2") else 32
+    loop = enabled and name in ("copy", "axpy", "ahead", "stride", "multiply-u16", "search-u8")
+    if name in ("multiply-u32", "search-u64"):
+        loop = enabled and profile != "v1"
+    if name == "multiply-u8":
+        loop = profile == "arm"
+    step = enabled and profile != "arm" and name.startswith("steps-")
+    if name == "steps-budget":
+        step = step and width == 16
+    if (before != loops, loops != steps) != (loop, step):
+        raise ValueError(f"{name}-{profile}: unexpected pass decision")
+    if loop or step:
+        loads = [r for r in steps if r[0] == 4 and r[2:4] == [14, 25]]
+        operations = [r for r in steps if r[0] == 4 and r[2] == 70]
+        if step and not any(r[7] == 39 for r in operations):
+            raise ValueError(f"{name}-{profile}: missing packed division")
+        if name.startswith("search-"):
+            width = 16
+            if not any(r[0] == 4 and r[2] == 73 for r in steps):
+                raise ValueError(f"{name}-{profile}: missing mask test")
+        sizes = {6: 1, 7: 2, 8: 4, 9: 8, 18: 4, 19: 8}
+        shapes = [r[6:8] for r in loads] + [r[5:7] for r in operations]
+        if not shapes or any(n * sizes[k] != width for n, k in shapes):
+            raise ValueError(f"{name}-{profile}: incorrect vector width")
+    trials = vector_execution.compare(name, profile, before, steps, width)
+    return Counter(loops=int(loop), steps=int(step), executions=trials)
+
+
+def compare(reference, programs, output, host, frame, run):
+    def check(request):
+        name, profile, data = request
+        key = f"vectors-{name}-{profile}"
+        (output / f"{key}.in").write_bytes(data)
+        expected = run([reference], output / f"{key}.ada", data)
+        counts = coverage(name, profile, expected)
+        for label, command in programs.items():
+            path = output / f"{key}.{label}"
+            if run(command, path, data) != expected:
+                raise ValueError(f"{path} differs from Ada")
+        return counts, expected
+
+    cases = list(requests(host, frame))
+    if len(set((n, p) for n, p, _ in cases)) != len(cases):
+        raise ValueError("duplicate vector comparison")
+    digest = hashlib.sha256()
+    totals = Counter()
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        for counts, response in pool.map(check, cases):
+            totals.update(counts)
+            digest.update(response)
+    print("vectors", len(cases), "requests", totals, digest.hexdigest(), flush=True)
+
+
+def controls(reader, host, frame):
+    """Scratch exhaustion must fail explicitly, even after a successful pass."""
+    source, marker, _ = reader.read_text().partition("sys.exit(main())")
+    if not marker:
+        raise ValueError("not a translated reader")
+    ns = {}
+    exec(compile(source, str(reader), "exec"), ns)
+    opt = ns["optimization"]
+    cases = dict(probes())
+    exhausted = []
+    for operation, record, name in (("loop_vectors", opt.loop_work, "copy"),
+                                    ("step_vectors", opt.step_work, "steps-load")):
+        original = getattr(opt, operation)
+        data = (65424).to_bytes(2, "big") + frame(host(cases[name]))
+        for field in record._fields:
+            def short(w, t, dest, objective, level, work, seen, queue):
+                try:
+                    original(w, t, dest, objective, level, work._replace(**{field: []}),
+                             seen, queue)
+                except ns["Failure"] as reason:
+                    if reason.args != (ns["syntax"].no_room,):
+                        raise
+                    exhausted.append((operation, field))
+                    raise
+                raise ValueError(f"{operation}: accepted short {field}")
+
+            setattr(opt, operation, short)
+            stream = io.BytesIO(data)
+            ns.update(getchar=lambda: next(iter(stream.read(1)), -1), putchar=lambda n: n)
+            if ns["main"]() != 4 or exhausted[-1:] != [(operation, field)]:
+                raise ValueError(f"unreached shortage for {operation}.{field}")
+        setattr(opt, operation, original)
+    print(reader.name, len(exhausted), "short arrays rejected", flush=True)

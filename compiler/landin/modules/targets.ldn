@@ -1,6 +1,6 @@
 import core/text/scanning
 
---  The two comparison targets. Host word size plays no part in selection.
+--  The comparison targets. Host word size plays no part in selection.
 public target: type = struct
     bits: usize
     riscv: usize
@@ -18,6 +18,12 @@ public linux_x86_64: (names: scanning.table) -> (facts: target) ! scanning.full 
     mode: usize = try scanning.intern(names, "debug")
     facts = (bits: 64, riscv: 0, hosted: 1, arch: arch, system: system, abi: abi, mode: mode)
 end linux_x86_64
+
+public linux_arm64: (names: scanning.table) -> (facts: target) ! scanning.full =
+    facts = try linux_x86_64(names)
+    facts.arch = try scanning.intern(names, "arm64")
+    facts.abi = try scanning.intern(names, "c_aapcs64_lp64")
+end linux_arm64
 
 public rv32: (names: scanning.table) -> (facts: target) ! scanning.full =
     arch: usize = try scanning.intern(names, "rv32")

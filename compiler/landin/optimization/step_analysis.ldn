@@ -1,0 +1,431 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+step_max: usize = 512
+step_pure: usize = 1
+step_trap: usize = 2
+step_read: usize = 3
+step_slot_read: usize = 4
+step_slot_write: usize = 5
+
+step_same: usize = 0
+step_grouped: usize = 1
+step_varying: usize = 2
+
+public step_slot: type = struct
+    taken: bool
+    read: usize
+    write: usize
+    outside: usize
+end step_slot
+
+public step_copy: type = struct
+    original: usize
+    kind: usize
+    alias: usize
+    arg0: usize
+    arg1: usize
+    arg2: usize
+    arg3: usize
+    slot: usize
+    base: usize
+    offset: i128
+    group: usize
+    trap: usize
+    made: usize
+    spread: usize
+    spread_slot: usize
+end step_copy
+
+step_input: (n: step_copy, i: usize) -> (id: usize) =
+    if i == 0 then
+        id = n.arg0
+    elsif i == 1 then
+        id = n.arg1
+    elsif i == 2 then
+        id = n.arg2
+    else
+        id = n.arg3
+    end if
+end step_input
+
+step_operand: type = struct
+    kind: usize
+    id: usize
+end step_operand
+
+public step_group: type = struct
+    position: usize
+    loads: bool
+    left_kind: usize
+    left_id: usize
+    right_kind: usize
+    right_id: usize
+    made: usize
+end step_group
+
+public step_unit: type = struct
+    needed: bool
+    outgoing: usize
+    incoming: usize
+    left: usize
+    priority: usize
+end step_unit
+
+public step_edge: type = struct
+    target: usize
+    next: usize
+    may_sink: bool
+end step_edge
+
+--  Slots and graph nodes cover the largest routine. For the bounded
+--  copy use 512 copies, 256 groups, 768 units, 4096 edges, and
+--  768 entries each for the order and ready heap.
+public step_work: type = struct
+    slots: []mut step_slot
+    nodes: []mut node
+    copies: []mut step_copy
+    groups: []mut step_group
+    units: []mut step_unit
+    edges: []mut step_edge
+    order: []mut usize
+    heap: []mut usize
+end step_work
+
+step_body: type = struct
+    w: checking.table
+    t: lowering.table
+    r: lowering.item
+    work: step_work
+end step_body
+
+step_plan: type = struct
+    head: usize
+    preheader: usize
+    compare: usize
+    counter_load: usize
+    bound: usize
+    lane: usize
+    lanes: usize
+    length: usize
+    total: usize
+    groups: usize
+    ordered: usize
+end step_plan
+
+step_code: (b: step_body, id: usize) -> (v: lowering.instruction) =
+    v = b.t.values[b.r.value_base + id - 1]
+end step_code
+
+step_arg: (b: step_body, v: lowering.instruction, a: usize) -> (id: usize) =
+    id = b.t.operands[v.start + a]
+end step_arg
+
+step_block: (b: step_body, id: usize) -> (part: lowering.block) =
+    part = b.t.blocks[b.r.block_base + id - 1]
+end step_block
+
+step_last: (b: step_body, id: usize) -> (v: lowering.instruction) =
+    part: lowering.block = step_block(b, id)
+    v = step_code(b, part.start + part.count - 1)
+end step_last
+
+step_plain_slot: (b: step_body, id: usize) -> (yes: bool) =
+    yes = false
+    return when id == 0
+    s: lowering.slot = b.t.slots[b.r.slot_base + id - 1]
+    yes = not shaped(s) and s.vector == 0 and not b.work.slots[id - 1].taken
+end step_plain_slot
+
+step_predecessors: (b: step_body, id: usize) -> (count: usize) =
+    count = 0
+    mut edge: usize = b.work.nodes[id - 1].incoming
+    while edge <> 0 do
+        inc count
+        edge = previous(b.work.nodes, edge)
+    end while
+end step_predecessors
+
+step_total_op: (b: step_body, v: lowering.instruction) -> (yes: bool) =
+    op: usize = v.op
+    yes = false
+    if op == 0 then
+        yes = v.count == 0
+    elsif (op >= 34 and op <= 37) or op == 41 or op == 44 or op == 45 or (op >= 48 and op <= 58) or op == 74 or op == 75 then
+        yes = true
+    elsif op == 33 or op == 38 or op == 42 or op == 43 then
+        yes = motion_float(v.kind) or v.loose <> 0
+    elsif op == 39 then
+        yes = motion_float(v.kind)
+    elsif op == 7 then
+        yes = v.loose <> 0
+    elsif op == 9 then
+        kind: usize = b.t.values[b.r.value_base + step_arg(b, v, 0) - 1].kind
+        yes = (local_integer(kind) and motion_float(v.kind)) or (kind == 18 and v.kind == 19)
+    end if
+end step_total_op
+
+step_slot_of: (v: lowering.instruction) -> (id: usize) =
+    id = 0
+    if v.op == 3 or v.op == 4 or v.op == 14 or v.op == 15 then
+        id = usize(v.payload)
+    end if
+end step_slot_of
+
+--  Collect a single-entry chain back to the head and its one incoming
+--  jump. The per-block stamp records membership for outside slot uses.
+step_collect: (b: step_body, head: usize, width: usize) -> (p: step_plan) =
+    p = zeroed
+    part: lowering.block = step_block(b, head)
+    ends: lowering.instruction = step_last(b, head)
+    return when ends.op <> lowering.branch
+    first: usize = usize(ends.payload)
+    return when part.count < 3 or part.count > 4 or first == 0 or first == head or ends.extra == head
+    last: usize = part.start + part.count - 1
+    compare: usize = step_arg(b, ends, 0)
+    return when compare <> last - 1
+    cmp: lowering.instruction = step_code(b, compare)
+    return when cmp.op <> 55
+    counter_load: usize = step_arg(b, cmp, 0)
+    bound: usize = step_arg(b, cmp, 1)
+    mut i: usize = part.start
+    while i < compare do
+        v: lowering.instruction = step_code(b, i)
+        return when v.op <> 0 and v.op <> 3
+        inc i
+    end while
+    c: lowering.instruction = step_code(b, counter_load)
+    z: lowering.instruction = step_code(b, bound)
+    return when c.op <> 3 or c.inside <> head or c.kind <> 16 or z.inside <> head
+    counter: usize = usize(c.payload)
+    bound_slot: usize = step_slot_of(z)
+    return when not step_plain_slot(b, counter) or bound_slot == counter
+    return when step_predecessors(b, head) <> 2
+    nodes: []mut node = b.work.nodes
+    mut current: usize = first
+    mut latch: usize = 0
+    while current <> head do
+        return when nodes[current - 1].stamp == head or step_predecessors(b, current) <> 1
+        jump: lowering.instruction = step_last(b, current)
+        return when jump.op <> lowering.jump
+        nodes[current - 1].stamp = head
+        latch = current
+        current = usize(jump.payload)
+    end while
+    mut edge: usize = nodes[head - 1].incoming
+    mut preheader: usize = 0
+    while edge <> 0 do
+        parent: usize = source(edge)
+        if parent <> latch then
+            predecessor: lowering.instruction = step_last(b, parent)
+            return when predecessor.op <> lowering.jump or nodes[parent - 1].stamp == head
+            preheader = parent
+        end if
+        edge = previous(nodes, edge)
+    end while
+    return when preheader == 0
+
+    mut stores: usize = 0
+    mut lane: usize = 0
+    mut length: usize = 0
+    current = first
+    while current <> head do
+        block: lowering.block = step_block(b, current)
+        i = block.start
+        while i < block.start + block.count - 1 do
+            v: lowering.instruction = step_code(b, i)
+            op: usize = v.op
+            return when v.lanes <> 0 or v.kind == checking.fixed_array
+            s: usize = step_slot_of(v)
+            if op == 3 or op == 4 then
+                return when not step_plain_slot(b, s)
+                if op == 4 then
+                    return when s == bound_slot
+                    if s == counter then
+                        inc stores
+                        add: lowering.instruction = step_code(b, step_arg(b, v, 0))
+                        return when add.op <> 42 and add.op <> 44
+                        old: lowering.instruction = step_code(b, step_arg(b, add, 0))
+                        one: lowering.instruction = step_code(b, step_arg(b, add, 1))
+                        return when old.op <> 3 or old.payload <> c.payload
+                        return when one.op <> 0 or one.payload <> 1 or one.extra <> 0
+                    end if
+                end if
+            elsif op == 14 then
+                return when v.count <> 1
+                read: lowering.instruction = step_code(b, step_arg(b, v, 0))
+                return when read.op <> 3 or read.payload <> v.payload
+            else
+                return when not step_total_op(b, v) and op <> 33 and op <> 38 and op <> 39 and op <> 40 and op <> 42 and op <> 43 and op <> 9 and op <> 46 and op <> 47 and op <> 7 and op <> 11
+                if op == 39 and lane == 0 and motion_float(v.kind) then
+                    lane = v.kind
+                end if
+            end if
+            --  There must be room for at least two copies.
+            return when length == step_max / 2
+            mut blank: step_copy = zeroed
+            blank.original = i
+            b.work.copies[length] = blank
+            if s <> 0 then
+                b.work.slots[s - 1].read = 0
+                b.work.slots[s - 1].write = 0
+            end if
+            inc length
+            inc i
+        end while
+        following: lowering.instruction = step_last(b, current)
+        current = usize(following.payload)
+    end while
+    return when stores <> 1 or lane == 0
+    mut bytes: usize = 8
+    if lane == 18 then
+        bytes = 4
+    end if
+    lanes: usize = width / bytes
+    return when lanes < 2 or length > step_max / lanes
+    p = (head: head, preheader: preheader, compare: compare, counter_load: counter_load, bound: bound, lane: lane, lanes: lanes, length: length, total: length * lanes, groups: 0, ordered: 0)
+end step_collect
+
+step_position: (b: step_body, limit: usize, value: usize) -> (pos: usize) =
+    pos = 0
+    mut i: usize = 0
+    while i < limit do
+        if b.work.copies[i].original == value then
+            pos = i + 1
+            return
+        end if
+        inc i
+    end while
+end step_position
+
+--  During copying, spread links the unique constants already seen.
+--  Clear it before scheduling, when it becomes the broadcast cache.
+step_constant: (b: step_body, first: usize, v: lowering.instruction) -> (prior: usize) =
+    prior = first
+    while prior <> 0 do
+        each: lowering.instruction = step_code(b, b.work.copies[prior - 1].original)
+        return when each.kind == v.kind and each.payload == v.payload and each.extra == v.extra
+        prior = b.work.copies[prior - 1].spread
+    end while
+end step_constant
+
+--  Resolve each slot read to its reaching store or the first frame
+--  read. Record the counter's affine offsets as the copies are made.
+step_copy_body: (b: step_body, p: step_plan) -> (ok: bool) =
+    ok = false
+    copies: []mut step_copy = b.work.copies
+    slots: []mut step_slot = b.work.slots
+    counter: usize = usize(b.t.values[b.r.value_base + p.counter_load - 1].payload)
+    mut constants: usize = 0
+    mut n: usize = 0
+    while n < p.total do
+        pos: usize = n % p.length
+        v_id: usize = copies[pos].original
+        v: lowering.instruction = step_code(b, v_id)
+        mut each: step_copy = zeroed
+        each.original = v_id
+        each.slot = step_slot_of(v)
+        mut a: usize = 0
+        while a < v.count do
+            q: usize = step_position(b, pos, step_arg(b, v, a))
+            return when q == 0
+            operand: usize = n - pos + q
+            alias: usize = copies[operand - 1].alias
+            mut used: usize = alias
+            if alias == 0 then
+                used = operand
+            end if
+            if a == 0 then
+                each.arg0 = used
+            elsif a == 1 then
+                each.arg1 = used
+            elsif a == 2 then
+                each.arg2 = used
+            else
+                each.arg3 = used
+            end if
+            inc a
+        end while
+        if v.op == 0 then
+            each.alias = step_constant(b, constants, v)
+            if each.alias == 0 then
+                each.kind = step_pure
+                each.spread = constants
+                constants = n + 1
+            end if
+        elsif v.op == 3 then
+            s: step_slot = slots[each.slot - 1]
+            if s.write <> 0 then
+                each.alias = copies[s.write - 1].arg0
+            elsif s.read <> 0 then
+                each.alias = s.read
+            else
+                each.kind = step_slot_read
+                slots[each.slot - 1].read = n + 1
+                if each.slot == counter then
+                    each.base = n + 1
+                end if
+            end if
+        elsif v.op == 4 then
+            slots[each.slot - 1].write = n + 1
+        elsif v.op == 14 then
+            each.kind = step_read
+        else
+            if step_total_op(b, v) then
+                each.kind = step_pure
+            else
+                each.kind = step_trap
+            end if
+            if (v.op >= 42 and v.op <= 45) and v.kind == 16 then
+                left: step_copy = copies[each.arg0 - 1]
+                right: lowering.instruction = step_code(b, copies[each.arg1 - 1].original)
+                if left.base <> 0 and right.op == 0 and right.extra == 0 and right.payload < 65536 then
+                    each.base = left.base
+                    delta: i128 = i128(right.payload)
+                    if v.op == 42 or v.op == 44 then
+                        each.offset = left.offset + delta
+                    else
+                        each.offset = left.offset - delta
+                    end if
+                end if
+            end if
+        end if
+        copies[n] = each
+        inc n
+    end while
+
+    --  Mark all slots named outside this loop in one pass. Each
+    --  final store then either survives or remains dropped.
+    mut i: usize = 1
+    while i <= b.r.values do
+        v: lowering.instruction = step_code(b, i)
+        if b.work.nodes[v.inside - 1].stamp <> p.head then
+            s: usize = step_slot_of(v)
+            if s <> 0 then
+                slots[s - 1].outside = p.head
+            end if
+            if (v.mode == 1 or v.mode == 2) and v.root <> 0 then
+                slots[v.root - 1].outside = p.head
+            end if
+            if (v.from_mode == 1 or v.from_mode == 2) and v.from_root <> 0 then
+                slots[v.from_root - 1].outside = p.head
+            end if
+        end if
+        inc i
+    end while
+    n = 0
+    while n < p.total do
+        each: step_copy = copies[n]
+        if each.slot <> 0 then
+            s: step_slot = slots[each.slot - 1]
+            return when each.kind == step_read and s.read <> 0
+            if s.write == n + 1 and s.outside == p.head then
+                copies[n].kind = step_slot_write
+            end if
+        end if
+        copies[n].spread = 0
+        inc n
+    end while
+    ok = true
+end step_copy_body
