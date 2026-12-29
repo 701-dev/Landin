@@ -9,7 +9,7 @@ plan_for: (c: context, id: usize) -> (p: cortex.transfer) ! syntax.no_room =
         fail syntax.no_room
     end
     p = result
-    fail syntax.no_room when p.hidden
+    fail syntax.no_room when p.hidden and p.bank.present
 end plan_for
 
 bank_number: (k: usize, first: usize) -> (n: usize) =
@@ -31,7 +31,12 @@ parameters: (c: context, p: cortex.transfer) -> none ! syntax.no_room =
     c.state[deepest_below] = 0
     c.state[sp_known] = 1 - c.state[leaf_frame]
     c.state[record_at] = 0
+    if p.hidden then
+        try store_slot(c, cortex.source(c.p, 0, p, 0), 0)
+    end if
     mut i: usize = 0
+    mut moves: [32]bank_move = zeroed
+    mut count: usize = 0
     mut phase: usize = 0
     while phase < 2 do
         i = 0
@@ -42,18 +47,22 @@ parameters: (c: context, p: cortex.transfer) -> none ! syntax.no_room =
             cell: frames.location = c.plan.slots[key - 1]
             a: abi.arm_location = c.parts[i].arm
             bytes: usize = frames.target_size(c.plan, s.kind)
-            fail syntax.no_room when c.parts[i].aggregate or s.home <> 0
-            --  Install held VFP arguments after all memory homes.
-            if (a.slots > 0 and cell.reg >= 16) == (phase == 1) then
-                if a.slots > 0 then
+
+            --  Consume all incoming VFP arguments before reusing a
+            --  bank register for a parameter that arrived on the stack.
+            if (a.slots == 0 and a.cores == 0 and cell.reg >= 16) == (phase == 1) then
+                if c.parts[i].aggregate or s.home <> 0 then
+                    fail syntax.no_room when a.cores == 0 or p.bank.present
+                    try frame_address(c, c.layout.homes - a.first_core * 4, 6)
+                    try record_argument(c, key, s.home)
+                elsif a.slots > 0 then
                     n: usize = bank_number(s.kind, a.first_vfp)
                     bank: []u8 = try vfp_bank(c, s.kind, n)
                     if cell.reg >= 16 then
-                        if cell.reg <> 16 + a.first_vfp / 2 or a.first_vfp % 2 <> 0 then
-                            c.state[intended] = 1
-                            try vfp_emit(c, "vmov", s.kind, try join(c, try vfp_name(c, s.kind, cell.reg), ", ", bank))
-                            c.state[intended] = 0
-                        end if
+                        fail syntax.no_room when count == lenof moves
+                        pending: bank_move = (source: a.first_vfp, target: 2 * (cell.reg - 16), kind: s.kind, done: false, stacked: false)
+                        moves[count] = pending
+                        inc count
                     else
                         try vfp_home(c, true, cell.offset, bank)
                     end if
@@ -76,7 +85,7 @@ parameters: (c: context, p: cortex.transfer) -> none ! syntax.no_room =
                     mut direct: bool = false
                     if c.state[leaf_frame] <> 0 then
                         try emit(c, "mov r6, sp")
-                        try immediate(c, 2, c.layout.homes + c.layout.saves + usize(a.stack_at))
+                        try immediate(c, 2, c.layout.homes + c.layout.saves - cortex.save_bytes(c.layout.doubles) + usize(a.stack_at))
                         try emit(c, "adds r6, r6, r2")
                     elsif bytes == 4 and c.layout.homes + at_stack <= 1020 then
                         try binary(c, "ldr", "r0", try join(c, "[sp, #", try num(c, c.layout.homes + at_stack), "]"))
@@ -96,6 +105,9 @@ parameters: (c: context, p: cortex.transfer) -> none ! syntax.no_room =
                 end if
             end if
         end while
+        if phase == 0 then
+            try shuffle(c, moves[0..<count])
+        end if
         inc phase
     end while
 end parameters
@@ -144,6 +156,9 @@ invoke: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
     if p.callee <> 0 then
         try load(c, operand(c, id, 1), p.callee)
     end if
+    if p.hidden then
+        try load(c, cortex.source(c.p, id, p, 0), 0)
+    end if
     i = 0
     while i < p.bank.count do
         inc i
@@ -181,7 +196,9 @@ leave: (c: context, id: usize) -> none ! syntax.no_room =
         try emit(c, "mov r12, r0")
     else
         if result.value <> 0 then
-            if float_kind(c.plan.r.kind) and c.p.vfp then
+            if c.plan.r.kind == 24 or c.plan.r.kind == 25 then
+                try record_result(c, result.value)
+            elsif float_kind(c.plan.r.kind) and c.p.vfp then
                 try vfp_value(c, false, result.value, 0)
             else
                 try load(c, result.value, 0)
@@ -196,3 +213,68 @@ leave: (c: context, id: usize) -> none ! syntax.no_room =
         try epilogue(c)
     end if
 end leave
+
+--  Number both ends in single-register units so an f32 occupying
+--  either half of an f64 blocks the move that would overwrite it.
+bank_move: type = struct
+    source: usize
+    target: usize
+    kind: usize
+    done: bool
+    stacked: bool
+end bank_move
+
+blocked: (moves: []bank_move, index: usize) -> (yes: bool) =
+    yes = true
+    m: bank_move = moves[index]
+    mut i: usize = 0
+    while i < lenof moves do
+        other: bank_move = moves[i]
+        if i <> index and not other.done and not other.stacked then
+            return when m.target <= other.source + (other.kind - 18) and other.source <= m.target + (m.kind - 18)
+        end if
+        inc i
+    end while
+    yes = false
+end blocked
+
+shuffle: (c: context, moves: []mut bank_move) -> none ! syntax.no_room =
+    mut remaining: usize = lenof moves
+    mut stacked: bool = false
+    while remaining > 0 do
+        before: usize = remaining
+        mut i: usize = 0
+        while i < lenof moves do
+            mut m: bank_move = moves[i]
+            if not m.done and not blocked(moves, i) then
+                dest: []u8 = try vfp_bank(c, m.kind, bank_number(m.kind, m.target))
+                c.state[intended] = 1
+                if m.stacked then
+                    try unary(c, "vpop", try join(c, "{", dest, "}"))
+                    stacked = false
+                elsif m.target <> m.source then
+                    source: []u8 = try vfp_bank(c, m.kind, bank_number(m.kind, m.source))
+                    try vfp_emit(c, "vmov", m.kind, try join(c, dest, ", ", source))
+                end if
+                c.state[intended] = 0
+                m.done = true
+                moves[i] = m
+                dec remaining
+            end if
+            inc i
+        end while
+        if before == remaining then
+            fail syntax.no_room when stacked
+            i = 0
+            while moves[i].done do
+                inc i
+            end while
+            mut m: bank_move = moves[i]
+            source: []u8 = try vfp_bank(c, m.kind, bank_number(m.kind, m.source))
+            try unary(c, "vpush", try join(c, "{", source, "}"))
+            m.stacked = true
+            moves[i] = m
+            stacked = true
+        end if
+    end while
+end shuffle

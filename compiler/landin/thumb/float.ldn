@@ -154,6 +154,10 @@ float_compare: (c: context, id: usize) -> none ! syntax.no_room =
     predicates: [6][]u8 = ["eq", "ne", "mi", "ls", "gt", "ge"]
     soft: [6][]u8 = ["eq", "eq", "lt", "le", "gt", "ge"]
     if not c.p.vfp then
+        --  Reserve the comparison labels before choosing the helper.
+        _ = try fresh(c)
+        _ = try fresh(c)
+        _ = try fresh(c)
         try load(c, a, 0)
         try load(c, b, 2)
         mut prefix: []u8 = "__aeabi_dcmp"
@@ -177,9 +181,29 @@ float_compare: (c: context, id: usize) -> none ! syntax.no_room =
         end if
         try vfp_emit(c, opcode, kind, try join(c, left, ", ", right))
         try emit(c, "vmrs APSR_nzcv, fpscr")
-        try emit(c, try join(c, "b", predicates[v.op - 53], try cat(c, " ", yes)))
+        mut condition: []u8 = predicates[v.op - 53]
+        position: usize = c.state[record_at]
+        if position < c.plan.r.values and c.p.s.values[id - 1].last == position + 1 then
+            next: usize = c.p.s.sequence[position]
+            user: lowering.instruction = inst(c, next)
+            if user.op == 77 and user.inside == v.inside and operand(c, next, 1) == id then
+                c.state[fused_branch] = next
+                target: usize = usize(user.payload)
+                if target == v.inside + 1 and target <> user.extra then
+                    condition = try inverse(condition)
+                    try branch(c, condition, try label(c, user.extra))
+                else
+                    try branch(c, condition, try label(c, target))
+                    if user.extra <> v.inside + 1 then
+                        try jump(c, try label(c, user.extra))
+                    end if
+                end if
+                return
+            end if
+        end if
+        try branch(c, condition, yes)
         try emit(c, "movs r0, #0")
-        try emit(c, try cat(c, "b ", done))
+        try jump(c, done)
         try put(c, try cat(c, yes, ":"))
         try emit(c, "movs r0, #1")
         try put(c, try cat(c, done, ":"))

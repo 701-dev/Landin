@@ -592,7 +592,13 @@ memory: (c: context, op: []u8, register: []u8, offset: usize) -> none ! syntax.n
             return
         end if
     end if
-    if c.state[address_line] > 0 and c.state[address_line] == c.state[emission_line] and not modules.same(register, "r6") and c.state[address_offset] == offset then
+    previous: usize = c.state[address_offset]
+    if c.state[address_line] > 0 and c.state[address_line] == c.state[emission_line] and not modules.same(register, "r6") and previous <= offset + 255 and offset <= previous + 255 then
+        if previous > offset then
+            try binary(c, "adds", "r6", try hash_num(c, previous - offset))
+        elsif previous < offset then
+            try binary(c, "subs", "r6", try hash_num(c, offset - previous))
+        end if
         try binary(c, op, register, "[r6]")
     elsif starts(op, "str") and modules.same(register, "r6") then
         try frame_address_through(c, offset, 7)

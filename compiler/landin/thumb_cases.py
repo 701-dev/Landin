@@ -3,9 +3,11 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 
+import allocation_cases
 import cortex_cases
 import cortex_reference
 import rv_cases
+import static_cases
 
 LONG = """public edge: (a: bool) -> (r: u32) =
     if a then
@@ -55,6 +57,35 @@ public diff: (a: f32, b: f32) -> (v: f32) = a - b end diff
 """
 
 
+PRODUCT = """public f: (a: u64, b: u64) -> (v: u64) = a * b end f
+public g: (a: i64, b: i64) -> (v: i64) = a * b end g
+"""
+SMALL = """public f: (a: u8, b: u8) -> (v: u8) = a + b end f
+public g: (a: i16, b: i16) -> (v: i16) = a - b end g
+"""
+COMPARE = """public f: (a: i64, b: i64) -> (v: bool) = a < b end f
+public g: (a: u64, b: u64) -> (v: bool) = a == b end g
+"""
+NARROW = """public f: (a: i64) -> (v: u8) = u8(a) end f
+public g: (a: u32) -> (v: i32) = i32(a) end g
+"""
+FLOAT_COMPARE = """public f: (a: f64, b: f64) -> (v: bool) = a < b end f
+public g: (a: f32, b: f32) -> (v: bool) = a <> b end g
+"""
+FLOAT_MATH = """public f: (a: f64, b: f64) -> (v: f64) = a * b end f
+public g: (a: f32, b: f32) -> (v: f32) = a / b end g
+"""
+HARD = """public root: (a: f64) -> (v: f64) = compiler.square_root(a) end root
+public mac: (a: f32, b: f32, c: f32) -> (v: f32) =
+    compiler.fused_multiply_add(a, b, c)
+end mac
+"""
+COLLISION = """link(symbol: "landin.dmul") public product: (a: f64, b: f64) -> (v: f64) =
+    a * b
+end product
+"""
+
+
 def cases():
     common = dict(indexed=cortex_cases.INDEXED, mixed=cortex_cases.FLOAT,
                   outgoing=rv_cases.outgoing(), long=LONG, short=SHORT, pools=POOLS, storage=STORAGE, calls=CALLS,
@@ -62,6 +93,15 @@ def cases():
                   rotate=rv_cases.ROTATE, rotate64=rv_cases.ROTATE64, unary=rv_cases.UNARY,
                   conversions=rv_cases.CONVERT, integer=INTEGER, widen=cortex_cases.WIDEN,
                   floating=SOFT, assembly=ASM, naked=cortex_cases.NAKED, irq=cortex_cases.IRQ)
+    common["float-pressure"] = allocation_cases.pressure("f64", "+")
+    common.update(record=cortex_cases.AGGREGATE, array=rv_cases.INDEX, boundary=rv_cases.boundary(),
+                  pressure=allocation_cases.pressure("u64", "+%"), frame=cortex_cases.large(4072),
+                  narrow=NARROW, compare=COMPARE, product=PRODUCT, small=SMALL, collision=COLLISION,
+                  float_compare=FLOAT_COMPARE, float_math=FLOAT_MATH,
+                  wrapping="public f: (a: u64, b: u64) -> (v: u64) = a *% b end f\n",
+                  helper="public quotient: (a: u64, b: u64) -> (v: u64) = a / b end quotient\n")
+    common.update((name, source) for name, source, _ in static_cases.cases()
+                  if name in ("references", "ref-record", "empty", "inside", "atoms"))
     for cpu, (_, core) in enumerate(cortex_reference.PROFILES):
         for objective in range(3):
             for name, source in common.items():
@@ -69,6 +109,7 @@ def cases():
             if core == "M7-vfp":
                 yield cpu, objective, "clobbers", cortex_cases.DECLARED
                 yield cpu, objective, "vfp", VFP
+                yield cpu, objective, "sqrt-fma", HARD
 
 
 def object_evidence(output, key, label, assembly, run):
@@ -105,6 +146,13 @@ def coverage(key, cpu, name, assembly, evidence):
     if name == "storage" and not (b"R_ARM_ABS32" in elf and b"callback" in elf
                                   and b".fill 8, 2, 42" in assembly):
         raise ValueError(f"{key}: missing function address or repeated datum")
+    if name == "references" and not (b".long data + 8" in assembly and b".short 55357" in assembly
+                                     and b"peer_call" in elf and b"R_ARM_ABS32" in elf):
+        raise ValueError(f"{key}: missing reference, text or slice relocation")
+    if name == "collision" and not cpu and b"bl landin._dmul" not in assembly:
+        raise ValueError(f"{key}: helper shadows a user symbol")
+    if name == "sqrt-fma" and not (b"vsqrt.f64" in assembly and b"vfma.f32" in assembly):
+        raise ValueError(f"{key}: missing VFP operation")
     if name == "checked" and not sites:
         raise ValueError(f"{key}: no arithmetic trap")
     if name == "conversions":

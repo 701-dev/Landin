@@ -85,9 +85,9 @@ describe: (c: context, id: usize) -> (p: datum) ! syntax.no_room | invalid =
         end if
         p.absent = p.target == 0 and p.magnitude == 0
     end if
-    --  Both RISC-V writers align a standalone slice image to eight
-    --  bytes, including the pair of four-byte words at XLEN 32.
-    if w.target.riscv <> 0 and shape.kind == checking.slice and not p.absent then
+    --  RISC-V and Cortex-M align a standalone slice image to eight
+    --  bytes even when each of the two words takes four bytes.
+    if (w.target.riscv <> 0 or thumb_target(c)) and shape.kind == checking.slice and not p.absent then
         p.align = 8
     end if
     if n.thread <> 0 and w.target.hosted <> 0 then

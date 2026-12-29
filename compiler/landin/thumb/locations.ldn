@@ -1,4 +1,6 @@
+import compiler/landin/checking
 import compiler/landin/frames
+import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/syntax
 
@@ -71,7 +73,9 @@ transfer: (c: context, write: bool, cell: frames.location, k: usize, n: usize, v
             core = try join(c, core, ", ", try reg(c, high(n)))
         end if
         if write then
+            c.state[intended] = 1
             try binary(c, "vmov", bank, core)
+            c.state[intended] = 0
         else
             try binary(c, "vmov", core, bank)
         end if
@@ -226,7 +230,11 @@ local_access: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.
     key: usize = usize(v.payload)
     cell: frames.location = c.plan.slots[key - 1]
     s: lowering.slot = slot(c, key)
-    if cell.reg >= 16 or val.reg >= 16 then
+    if not write and s.kind == 8 and s.sealed == 0 and ((s.shape <> 0 and c.plan.w.rows[s.shape].kind == checking.atoms) or hosted.saved_faults(c.h.t, c.plan.r, id) <> 0) then
+        try load_slot(c, key, val.reg)
+        try validate_atoms(c, id, s.shape, val.reg)
+        try deliver(c, id, val.reg, true)
+    elsif cell.reg >= 16 or val.reg >= 16 then
         if write then
             try vfp_move(c, s.kind, val.reg, val.offset, cell.reg, cell.offset)
         else
@@ -234,21 +242,7 @@ local_access: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.
         end if
     elsif write and s.kind >= 6 and s.kind <= 17 and frames.target_size(c.plan, s.kind) == 8 then
         --  A spill can still be live in its producing pair.
-        mut pair: usize = val.reg
-        if pair == 0 then
-            if carried(c, source) then
-                while pair <= 4 and (c.carries[pair] <> 2 * source or c.carries[pair + 1] <> 2 * source + 1) do
-                    pair = pair + 2
-                end while
-            else
-                pair = 6
-            end if
-            if pair > 4 then
-                pair = 0
-                try load(c, source, pair)
-            end if
-        end if
-        try store_slot(c, key, pair)
+        try store_slot(c, key, try integer_pair(c, source, 0, 16))
     elsif write then
         if val.reg <> 0 and (cell.reg <> 0 or val.reg <> 6) then
             if cell.reg <> val.reg then

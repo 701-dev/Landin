@@ -1,0 +1,232 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+--  Native records travel by address. r0 advances over the destination,
+--  r2 over the source. Even an unrolled transfer reserves a loop label.
+block_words: (c: context, bytes: usize, copy: bool) -> none ! syntax.no_room =
+    again: []u8 = try fresh(c)
+    return when bytes == 0
+    if not copy then
+        try emit(c, "movs r5, #0")
+    end if
+    if bytes <= 16 then
+        if not copy and bytes >= 8 then
+            try emit(c, "movs r4, #0")
+        end if
+        mut i: usize = 0
+        while i < bytes / 8 do
+            if copy then
+                try emit(c, "ldmia r2!, {r4, r5}")
+            end if
+            try emit(c, "stmia r0!, {r4, r5}")
+            inc i
+        end while
+        if bytes % 8 <> 0 then
+            if copy then
+                try emit(c, "ldmia r2!, {r4}")
+                try emit(c, "stmia r0!, {r4}")
+            else
+                try emit(c, "stmia r0!, {r5}")
+            end if
+        end if
+        return
+    end if
+    try immediate(c, 4, bytes / 4)
+    try put(c, try cat(c, again, ":"))
+    if copy then
+        try emit(c, "ldmia r2!, {r5}")
+    end if
+    try emit(c, "stmia r0!, {r5}")
+    try emit(c, "subs r4, #1")
+    try unary(c, "bne", again)
+end block_words
+
+block_bytes: (c: context, bytes: usize, copy: bool, aligned: bool) -> none ! syntax.no_room =
+    again: []u8 = try fresh(c)
+    return when bytes == 0
+    words: bool = not copy and aligned and bytes >= 4
+    if words then
+        try immediate(c, 4, bytes / 4)
+    else
+        try immediate(c, 4, bytes)
+    end if
+    if not copy then
+        try emit(c, "movs r5, #0")
+    end if
+    try put(c, try cat(c, again, ":"))
+    if words then
+        try emit(c, "str r5, [r0]")
+        try emit(c, "adds r0, #4")
+    else
+        if copy then
+            try emit(c, "ldrb r5, [r2]")
+        end if
+        try emit(c, "strb r5, [r0]")
+        if copy then
+            try emit(c, "adds r2, #1")
+        end if
+        try emit(c, "adds r0, #1")
+    end if
+    try emit(c, "subs r4, #1")
+    try unary(c, "bne", again)
+    if words then
+        mut i: usize = 0
+        while i < bytes % 4 do
+            if i > 0 then
+                try emit(c, "adds r0, #1")
+            end if
+            try emit(c, "strb r5, [r0]")
+            inc i
+        end while
+    end if
+end block_bytes
+
+transfer_block: (c: context, key: usize, copy: bool) -> none ! syntax.no_room =
+    bytes: usize = try frames.slot_bytes(c.plan, key)
+    aligned: bool = try frames.slot_alignment(c.plan, key) >= 4
+    if aligned and bytes % 4 == 0 then
+        try block_words(c, bytes, copy)
+    else
+        try block_bytes(c, bytes, copy, aligned)
+    end if
+end transfer_block
+
+--  A zero address requests a cleared value. A borrowed parameter
+--  uses its own backing slot only on the zero path.
+record_argument: (c: context, key: usize, backing: usize) -> none ! syntax.no_room =
+    if backing == 0 then
+        clear: []u8 = try fresh(c)
+        done: []u8 = try fresh(c)
+        try emit(c, "ldr r2, [r6]")
+        try frame_address(c, c.plan.slots[key - 1].offset, 0)
+        try emit(c, "cmp r2, #0")
+        try branch(c, "eq", clear)
+        try transfer_block(c, key, true)
+        try jump(c, done)
+        try put(c, try cat(c, clear, ":"))
+        try transfer_block(c, key, false)
+        try put(c, try cat(c, done, ":"))
+    else
+        try emit(c, "ldr r0, [r6]")
+        try store_slot(c, key, 0)
+        done: []u8 = try fresh(c)
+        try emit(c, "cmp r0, #0")
+        try branch(c, "ne", done)
+        offset: usize = c.plan.slots[backing - 1].offset
+        try frame_address(c, offset, 0)
+        try transfer_block(c, backing, false)
+        try frame_address(c, offset, 0)
+        try store_slot(c, key, 0)
+        try put(c, try cat(c, done, ":"))
+    end if
+end record_argument
+
+record_result: (c: context, key: usize) -> none ! syntax.no_room =
+    try load_slot(c, lowering.parameter(c.plan.t, c.plan.r, 1), 0)
+    try frame_address(c, c.plan.slots[key - 1].offset, 2)
+    try transfer_block(c, key, true)
+end record_result
+
+locate: (c: context, v: lowering.instruction, n: usize) -> none ! syntax.no_room =
+    fail syntax.no_room when v.path <> 0 or v.root == 0
+    if v.mode == 1 then
+        mut offset: usize = c.plan.slots[v.root - 1].offset
+        if v.base <> 0 then
+            offset = try frames.field_offset(c.plan, v.root, v.base)
+        end if
+        try frame_address(c, offset, n)
+    else
+        mut shape: usize = 0
+        if v.mode == 0 then
+            try address(c, n, sym(c, v.root))
+            shape = c.h.t.items[v.root - 1].shape
+        else
+            try load_slot(c, v.root, n)
+            s: lowering.slot = slot(c, v.root)
+            shape = s.shape
+        end if
+        if v.base <> 0 then
+            fail syntax.no_room when shape == 0
+            r: checking.row = frames.frame_record(c.plan, shape)
+            fail syntax.no_room when r.policy == 2 or r.policy == 3
+            if r.kind == checking.fixed_array then
+                try add_offset(c, n, usize(try optimization.array_element_offset(c.plan.w, shape, u64(v.base - 1))))
+            else
+                try add_offset(c, n, usize(try optimization.aggregate_field_offset(c.plan.w, shape, v.base)))
+            end if
+        end if
+    end if
+end locate
+
+field_access: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    fail syntax.no_room when v.path <> 0 or v.base == 0
+    write: bool = v.op == 19
+    mut key: usize = id
+    if write then
+        key = operand(c, id, 1)
+    end if
+    input: lowering.instruction = inst(c, key)
+    bytes: usize = frames.target_size(c.plan, input.kind)
+    mut n: usize = c.plan.values[key - 1].reg
+    if bytes == 8 or n >= 16 or (write and n == 6) then
+        n = 0
+    end if
+    if v.mode == 1 then
+        if write and n == 0 then
+            try load(c, key, 0)
+        end if
+        try home(c, write, bytes, try frames.field_offset(c.plan, v.root, v.base), n)
+    else
+        try locate(c, v, 2)
+        n = 0
+        if write then
+            try load(c, key, 0)
+        end if
+        op: []u8 = access_op(write, bytes)
+        try binary(c, op, "r0", "[r2]")
+        if bytes == 8 then
+            try binary(c, op, "r1", "[r2, #4]")
+        end if
+    end if
+    if not write then
+        try deliver(c, id, n, bytes < 8)
+    end if
+end field_access
+
+clear_array: (c: context, v: lowering.instruction) -> none ! syntax.no_room =
+    fail syntax.no_room when v.mode <> 1 or v.base <> 0 or v.path <> 0
+    bytes: usize = try frames.slot_bytes(c.plan, v.root)
+    return when bytes == 0
+    try locate(c, v, 0)
+    try block_bytes(c, bytes, false, c.plan.slots[v.root - 1].offset % 4 == 0)
+end clear_array
+
+copy_block: (c: context, v: lowering.instruction) -> none ! syntax.no_room =
+    fail syntax.no_room when v.mode <> 1 or v.base <> 0 or v.path <> 0
+    mut source: lowering.instruction = v
+    source.mode = v.from_mode
+    source.root = v.from_root
+    source.base = v.from_base
+    source.path = v.from_path
+    try locate(c, v, 0)
+    try locate(c, source, 2)
+    bytes: usize = try frames.slot_bytes(c.plan, v.root)
+    mut aligned: bool = false
+    if source.mode == 1 then
+        aligned = c.plan.slots[source.root - 1].offset % 4 == 0
+    elsif source.mode == 0 then
+        shape: usize = c.h.t.items[source.root - 1].shape
+        if shape <> 0 then
+            extent: optimization.byte_extent = try optimization.extent(c.plan.w, shape)
+            aligned = extent.alignment >= 4
+        end if
+    end if
+    if aligned and bytes % 4 == 0 and c.plan.slots[v.root - 1].offset % 4 == 0 then
+        try block_words(c, bytes, true)
+    else
+        try block_bytes(c, bytes, true, false)
+    end if
+end copy_block

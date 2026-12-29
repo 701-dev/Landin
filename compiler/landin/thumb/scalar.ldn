@@ -28,7 +28,18 @@ arithmetic: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no
     ops: [9][]u8 = ["adds", "subs", "adds", "subs", "", "", "ands", "eors", "orrs"]
     op: []u8 = ops[v.op - 42]
     mut dest: usize = c.plan.values[id - 1].reg
-    if bytes == 4 then
+    if bytes == 1 or bytes == 2 then
+        dest = 0
+        try load(c, a, 0)
+        try load(c, b, 2)
+        if v.op <= 45 then
+            try math_extend(c, v.kind, 0)
+            try math_extend(c, v.kind, 2)
+            try three(c, op, "r0", "r0", "r2")
+        else
+            try binary(c, op, "r0", "r2")
+        end if
+    elsif bytes == 4 then
         if not sub and small(c, a) and not small(c, b) then
             a = b
             b = operand(c, id, 1)
@@ -82,6 +93,7 @@ arithmetic: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no
             cond = "cc"
         end if
         try branch(c, cond, try trap_label(c))
+        try math_fit(c, bytes * 8, signed(v.kind))
     end if
     try store(c, id, dest)
 end arithmetic
@@ -107,6 +119,12 @@ control: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
         return
     end if
     n: usize = try read_operand(c, operand(c, id, 1), 0)
+    try status_transfer(c, v, n)
+end control
+
+status_transfer: (c: context, v: lowering.instruction, n: usize) -> none ! syntax.no_room =
+    target: usize = usize(v.payload)
+    following: usize = v.inside + 1
     if target == following and target <> v.extra then
         try zero_branch(c, n, "eq", try label(c, v.extra))
     else
@@ -115,7 +133,74 @@ control: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
             try jump(c, try label(c, v.extra))
         end if
     end if
-end control
+end status_transfer
+
+-- The next same-block instruction can consume the status test directly
+-- when it is the terminating branch. Verified operands are block-local.
+failure_branch: (c: context, position: usize, id: usize, block: usize) -> (next: usize) =
+    next = 0
+    return when position >= c.plan.r.values
+    following: usize = c.p.s.sequence[position]
+    v: lowering.instruction = inst(c, following)
+    if v.inside == block and v.op == 77 and operand(c, following, 1) == id then
+        next = following
+    end if
+end failure_branch
+
+-- The call's status is also kept in its slot for the recovery edge.
+-- The immediate failure test can instead use the copy still in r12.
+status_in_register: (c: context, position: usize, id: usize, v: lowering.instruction) -> (yes: bool) =
+    yes = false
+    return when c.plan.reference or position < 2 or position + 2 > c.plan.r.values or v.op <> lowering.load
+    test: usize = c.p.s.sequence[position]
+    check: lowering.instruction = inst(c, test)
+    return when check.inside <> v.inside or check.op <> 59 or operand(c, test, 1) <> id
+    return when failure_branch(c, position + 1, test, v.inside) == 0
+    mut call_id: usize = c.p.s.sequence[position - 2]
+    mut call: lowering.instruction = inst(c, call_id)
+    if call.op == lowering.store then
+        return when position < 3 or call.inside <> v.inside
+        saved: usize = usize(call.payload)
+        return when c.plan.slots[saved - 1].reg == 12
+        before: usize = call_id
+        call_id = c.p.s.sequence[position - 3]
+        return when operand(c, before, 1) <> call_id
+        call = inst(c, call_id)
+    end if
+    yes = call.inside == v.inside and (call.op == lowering.call or call.op == 67) and call.extra == usize(v.payload) and c.plan.values[call_id - 1].reg <> 12
+end status_in_register
+
+failure_test: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    position: usize = c.state[record_at]
+    input: usize = operand(c, id, 1)
+    mut live: bool = false
+    if position >= 2 and c.p.s.sequence[position - 2] == input then
+        live = status_in_register(c, position - 1, input, inst(c, input))
+    end if
+    next: usize = failure_branch(c, position, id, v.inside)
+    if next <> 0 then
+        mut n: usize = 0
+        if live then
+            if c.p.thumb2 then
+                n = 12
+            else
+                try emit(c, "mov r0, r12")
+            end if
+        else
+            n = try read_operand(c, input, 0)
+        end if
+        c.state[fused_branch] = next
+        try status_transfer(c, inst(c, next), n)
+        return
+    end if
+    done: []u8 = try fresh(c)
+    try load(c, input, 0)
+    try emit(c, "cmp r0, #0")
+    try unary(c, "beq", done)
+    try emit(c, "movs r0, #1")
+    try put(c, try cat(c, done, ":"))
+    try store(c, id, 0)
+end failure_test
 
 indirect: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
     write: bool = v.op == 15 or v.op == 17
@@ -144,6 +229,9 @@ indirect: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_r
         try binary(c, op, "r1", "[r2, #4]")
     end if
     if not write then
+        if v.op == 16 and c.h.t.items[usize(v.payload) - 1].shape <> 0 then
+            try validate_atoms(c, id, c.h.t.items[usize(v.payload) - 1].shape, 0)
+        end if
         try deliver(c, id, 0, true)
     end if
 end indirect
@@ -151,17 +239,36 @@ end indirect
 instruction: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
     op: usize = v.op
     if op == 5 then
-        try index_address(c, id, v)
+        if v.count == 0 then
+            try locate(c, v, 0)
+            try store(c, id, 0)
+        else
+            try index_address(c, id, v)
+        end if
         return
     end if
     return when c.p.values[id - 1].omitted
     if op <= 2 then
-        try constant_into(c, v, 0)
-        try store(c, id, 0)
+        mut dest: usize = c.plan.values[id - 1].reg
+        if frames.target_size(c.plan, v.kind) == 8 or dest >= 16 then
+            dest = 0
+        end if
+        try constant_into(c, v, dest)
+        try deliver(c, id, dest, op == 1 or (op == 0 and v.extra == 0))
     elsif op == 3 or op == 4 then
-        try local_access(c, id, v)
+        if not status_in_register(c, c.state[record_at], id, v) then
+            try local_access(c, id, v)
+        end if
     elsif op >= 14 and op <= 17 then
         try indirect(c, id, v)
+    elsif op == 18 or op == 19 then
+        try field_access(c, id, v)
+    elsif op == 20 or op == 21 then
+        try element(c, id, v)
+    elsif op == 22 or op == 23 then
+        try copy_block(c, v)
+    elsif op == 24 then
+        try clear_array(c, v)
     elsif op == 9 or op == 10 or (op >= 53 and op <= 58) then
         a: usize = operand(c, id, 1)
         from_value: lowering.instruction = inst(c, a)
@@ -172,17 +279,8 @@ instruction: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.n
             try store(c, id, 0)
         elsif op >= 53 then
             try compare_values(c, id, v)
-        elsif op == 9 and frames.target_size(c.plan, v.kind) == 8 and frames.target_size(c.plan, from_value.kind) <= 4 then
-            done: []u8 = try fresh(c)
-            try widen(c, a, 0)
-            if signed(v.kind) <> signed(from_value.kind) and v.loose == 0 then
-                try emit(c, "cmp r1, #0")
-                try branch(c, "lt", try trap_label(c))
-            end if
-            try put(c, try cat(c, done, ":"))
-            try store(c, id, 0)
         else
-            fail syntax.no_room
+            try convert_integer(c, id, v)
         end if
     elsif float_kind(v.kind) and (op == 33 or op == 36 or op == 38 or op == 39 or op == 42 or op == 43 or op == 74) then
         try floating(c, id)
@@ -192,6 +290,8 @@ instruction: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.n
         try arithmetic(c, id, v)
     elsif op == 51 then
         try rotate(c, id, v)
+    elsif op == 59 then
+        try failure_test(c, id, v)
     elsif op == 60 then
         try address(c, 0, sym(c, usize(v.payload)))
         try store(c, id, 0)
@@ -226,6 +326,10 @@ compare_values: (c: context, id: usize, v: lowering.instruction) -> none ! synta
     b: usize = operand(c, id, 2)
     left: lowering.instruction = inst(c, a)
     right: lowering.instruction = inst(c, b)
+    if frames.target_size(c.plan, left.kind) == 8 then
+        try compare_integer_pair(c, id, v)
+        return
+    end if
     fail syntax.no_room when frames.target_size(c.plan, left.kind) > 4
     done: []u8 = try fresh(c)
     yes: []u8 = try fresh(c)

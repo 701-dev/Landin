@@ -62,7 +62,7 @@ saved: (c: context, allocated: bool) -> (span: run) =
     end while
 end saved
 
-save_bytes: (span: run) -> (bytes: usize) =
+public save_bytes: (span: run) -> (bytes: usize) =
     bytes = 0
     if span.high <> 0 then
         bytes = (span.high - span.low + 1) * 8

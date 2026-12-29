@@ -66,6 +66,169 @@ math_const: (c: context, id: usize) -> (yes: bool) =
     yes = c.plan.t.values[c.plan.r.value_base + id - 1].op == lowering.number and c.p.values[id - 1].omitted
 end math_const
 
+math_wrapping_pair: (c: context, id: usize, a: usize, b: usize) -> none ! syntax.no_room =
+    first: usize = try integer_pair(c, a, 0, 16)
+    mut fallback: usize = 2
+    if first == 2 then
+        fallback = 0
+    end if
+    second: usize = try integer_pair(c, b, fallback, first)
+    mut left: usize = first
+    mut right: usize = second
+    --  Read the operand in r3 before writing the cross product there.
+    if high(first) == 3 then
+        left = second
+        right = first
+    end if
+    dest: usize = c.plan.values[id - 1].reg
+    x: []u8 = try reg(c, left)
+    y: []u8 = try reg(c, right)
+    lo: []u8 = try reg(c, dest)
+    hi: []u8 = try reg(c, high(dest))
+    try three(c, "mul", "r3", x, try reg(c, high(right)))
+    try three(c, "mla", "r3", try reg(c, high(left)), try cat(c, y, ", r3"))
+    try three(c, "umull", lo, hi, try join(c, x, ", ", y))
+    try three(c, "add", hi, hi, "r3")
+    try store(c, id, dest)
+end math_wrapping_pair
+
+--  Apply the sign mask as (x xor mask) - mask. This preserves the
+--  magnitude of the minimum signed value as an unsigned pair.
+math_pair_magnitude: (c: context, lo: []u8, hi: []u8) -> none ! syntax.no_room =
+    try three(c, "asrs", "r4", hi, "#31")
+    try binary(c, "eors", lo, "r4")
+    try binary(c, "eors", hi, "r4")
+    try three(c, "subs", lo, lo, "r4")
+    try binary(c, "sbcs", hi, "r4")
+end math_pair_magnitude
+
+math_product_sign: (c: context, sign: []u8, done: []u8, overflow: []u8) -> none ! syntax.no_room =
+    apply_sign: []u8 = try cat(c, done, "_sign")
+    try emit(c, "cmp r1, #0")
+    try branch_instruction(c, "ge", apply_sign)
+    try binary(c, "cmp", sign, "#0")
+    try branch(c, "ge", overflow)
+    try emit(c, "lsls r4, r1, #1")
+    try emit(c, "orrs r4, r0")
+    try branch(c, "ne", overflow)
+    try put(c, try cat(c, apply_sign, ":"))
+    if c.p.thumb2 then
+        try three(c, "asr", "r4", sign, "#31")
+    else
+        try three(c, "asrs", "r4", sign, "#31")
+    end if
+    try emit(c, "eors r0, r4")
+    try emit(c, "eors r1, r4")
+    try emit(c, "subs r0, r0, r4")
+    try emit(c, "sbcs r1, r4")
+end math_product_sign
+
+--  With an unsigned cross product h*l, the upper 16-bit halves cannot
+--  both be nonzero. Its middle sum must fit in 16 bits.
+math_cross_product_m0: (c: context, done: []u8, overflow: []u8) -> none ! syntax.no_room =
+    cross: []u8 = try cat(c, done, "_cross")
+    halves: []u8 = try cat(c, done, "_halves")
+    try emit(c, "movs r4, r1")
+    try emit(c, "movs r5, r2")
+    try emit(c, "cmp r3, #0")
+    try branch_instruction(c, "eq", cross)
+    try emit(c, "cmp r1, #0")
+    try branch(c, "ne", overflow)
+    try emit(c, "movs r4, r3")
+    try emit(c, "movs r5, r0")
+    try put(c, try cat(c, cross, ":"))
+    try emit(c, "lsrs r6, r4, #16")
+    try emit(c, "lsrs r7, r5, #16")
+    try branch_instruction(c, "eq", halves)
+    try emit(c, "cmp r6, #0")
+    try branch(c, "ne", overflow)
+    try put(c, try cat(c, halves, ":"))
+    try emit(c, "uxth r4, r4")
+    try emit(c, "uxth r5, r5")
+    try emit(c, "muls r6, r5, r6")
+    try emit(c, "muls r7, r4, r7")
+    try emit(c, "adds r6, r6, r7")
+    try emit(c, "lsrs r7, r6, #16")
+    try branch(c, "ne", overflow)
+    try emit(c, "lsls r6, r6, #16")
+    try emit(c, "muls r4, r5, r4")
+    try emit(c, "adds r4, r4, r6")
+    try branch(c, "cs", overflow)
+end math_cross_product_m0
+
+math_checked_pair: (c: context, sign: bool, done: []u8) -> none ! syntax.no_room =
+    overflow: []u8 = try trap_label(c)
+    slow: []u8 = try cat(c, done, "_slow")
+    mut fast: []u8 = try cat(c, done, "_multiply")
+    if c.p.thumb2 then
+        fast = try cat(c, done, "_fast")
+    end if
+    product: []u8 = try cat(c, done, "_product")
+    if not c.p.thumb2 and c.state[pool_distance] + 4 * 96 >= 512 then
+        try flush(c, true)
+    end if
+    if sign then
+        try emit(c, "asrs r4, r0, #31")
+        try emit(c, "cmp r4, r1")
+        try branch_instruction(c, "ne", slow)
+        try emit(c, "asrs r4, r2, #31")
+        try emit(c, "cmp r4, r3")
+    elsif c.p.thumb2 then
+        try emit(c, "orrs r4, r1, r3")
+    else
+        try emit(c, "mov r4, r1")
+        try emit(c, "orrs r4, r3")
+    end if
+    try branch_instruction(c, "eq", fast)
+    try put(c, try cat(c, slow, ":"))
+    if sign then
+        if c.p.thumb2 then
+            try emit(c, "eor r12, r1, r3")
+        else
+            try emit(c, "movs r4, r1")
+            try emit(c, "eors r4, r3")
+            try emit(c, "mov r12, r4")
+        end if
+        try math_pair_magnitude(c, "r0", "r1")
+        try math_pair_magnitude(c, "r2", "r3")
+    end if
+    if c.p.thumb2 then
+        try emit(c, "umull r6, r7, r1, r3")
+        try emit(c, "umull r4, r5, r1, r2")
+        try emit(c, "umlal r4, r5, r0, r3")
+        try emit(c, "orrs r5, r6")
+        try emit(c, "orrs r5, r7")
+        try branch(c, "ne", overflow)
+        try emit(c, "umull r0, r1, r0, r2")
+        try emit(c, "adds r1, r4")
+        try branch(c, "cs", overflow)
+        if sign then
+            try math_product_sign(c, "r12", done, overflow)
+        end if
+    else
+        try math_cross_product_m0(c, done, overflow)
+        if sign then
+            try emit(c, "mov r5, r12")
+        end if
+        try emit(c, "bl __aeabi_lmul")
+        try emit(c, "cmp r1, r4")
+        try branch(c, "cc", overflow)
+        if sign then
+            try math_product_sign(c, "r5", done, overflow)
+        end if
+    end if
+    try unary(c, "b", product)
+    try put(c, try cat(c, fast, ":"))
+    if not c.p.thumb2 then
+        try emit(c, "bl __aeabi_lmul")
+    elsif sign then
+        try emit(c, "smull r0, r1, r0, r2")
+    else
+        try emit(c, "umull r0, r1, r0, r2")
+    end if
+    try put(c, try cat(c, product, ":"))
+end math_checked_pair
+
 math_multiply: (c: context, id: usize, v: lowering.instruction, width: usize) -> none ! syntax.no_room =
     a: usize = operand(c, id, 1)
     b: usize = operand(c, id, 2)
@@ -76,13 +239,18 @@ math_multiply: (c: context, id: usize, v: lowering.instruction, width: usize) ->
     if not math_const(c, b) then
         factor = a
     end if
-    fail syntax.no_room when wide and checked and (sign or not math_const(c, factor))
+    if wide and not checked and c.p.thumb2 then
+        try math_wrapping_pair(c, id, a, b)
+        return
+    end if
     done: []u8 = try fresh(c)
     try load(c, a, 0)
     try load(c, b, 2)
     try math_extend(c, v.kind, 0)
     try math_extend(c, v.kind, 2)
-    if v.op == 41 and not wide then
+    if wide and checked and (sign or not math_const(c, factor)) then
+        try math_checked_pair(c, sign, done)
+    elsif v.op == 41 and not wide then
         try emit(c, "muls r0, r2, r0")
     elsif not wide and c.p.thumb2 then
         if sign then
@@ -113,7 +281,7 @@ math_multiply: (c: context, id: usize, v: lowering.instruction, width: usize) ->
                 try immediate(c, 4, usize(largest / 4294967296))
                 try binary(c, "cmp", high_word, "r4")
                 try branch(c, "hi", try trap_label(c))
-                try branch(c, "cc", multiply)
+                try branch_instruction(c, "cc", multiply)
                 try immediate(c, 4, usize(largest % 4294967296))
                 try binary(c, "cmp", low, "r4")
                 try branch(c, "hi", try trap_label(c))
