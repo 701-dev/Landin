@@ -21,6 +21,7 @@ public row: type = struct
     arity: usize
     fields: usize
     atom_source: usize
+    initializer_seen: usize
     source: usize
     typed: usize
     diverges: usize

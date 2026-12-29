@@ -430,7 +430,18 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
         dec i
     end while
     if w.count[0] == 0 then
-        discover_atoms(w)
+        discover_order(w)
+        --  Dynamic selections use the first concrete witness of the
+        --  concept, which can differ from the first one checked.
+        i = 1
+        while i <= w.count[calls] do
+            mut s: selection = w.selections[i]
+            if s.dynamic <> 0 then
+                s.evidence = witness(w, s.dynamic)
+                w.selections[i] = s
+            end if
+            inc i
+        end while
     end if
     mut caller: usize = 0
     while caller <= w.count[jobs] do

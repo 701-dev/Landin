@@ -258,8 +258,7 @@ end main
 def provider_cases(paired):
     # One type has two conformances. Instantiating one must not
     # supply a witness for an unrelated dynamic selection.
-    program = paired + """oops: type = odd | large
-box: type (t: type) = struct
+    definitions = """box: type (t: type) = struct
     value: t
 end box
 display: type = concept (t: type)
@@ -279,12 +278,18 @@ end box_read
 look: (t: type is see, k: ptr t) -> (value: u32) = value = t.read(k) end look
 use: (d: any display) -> (value: u32) = value = d.code() end use
 apply: (t: type, x: t, d: any display) -> (value: u32) = _ = x value = d.code() end apply
+"""
+    program = paired + definitions + """oops: type = odd | large
+shown: type = any display
 public main: () -> (code: i32) =
     a: u32 = half(7) else (p)
         held: box(oops) = (value: p)
 """
     for name, expr in (
             ("bound", "d: any display = any(addr held)\n        d.code()"),
+            ("alias", "d: shown = any(addr held)\n        d.code()"),
+            ("inferred", "w := use(any(addr held))\n        w"),
+            ("inferred-generic", "w := apply(7, any(addr held))\n        w"),
             ("argument", "use(any(addr held))"),
             ("generic", "apply(7, any(addr held))"),
             ("static", "look(addr held)")):
@@ -301,6 +306,37 @@ end main
     b: u32 = third(7) else (q)
         other: box(oops) = (value: q)
         look(addr other)
+    end
+    code = i32(a + b)
+end main
+"""
+    yield "mixed-plain", definitions.replace("keep(show(self.val.value))", "u32(sizeof t)") + """public main: () -> (code: i32) =
+    a: box(u16) = (value: 1)
+    b: box(u16) = (value: 2)
+    x: u32 = use(any(addr a))
+    y: u32 = look(addr b)
+    code = i32(x + y)
+end main
+"""
+    yield "two-witnesses", paired + definitions + """public main: () -> (code: i32) =
+    a: box(u16) = (value: 1)
+    b: box(u8) = (value: 2)
+    x: u32 = use(any(addr a))
+    e: any display = any(addr b)
+    code = i32(x + e.code())
+end main
+"""
+    yield "provider-body", paired + definitions + """read_box: (t: type, x: t) -> (n: u32) =
+    held: box(t) = (value: x)
+    d: any display = any(addr held)
+    n = d.code()
+end read_box
+public main: () -> (code: i32) =
+    a: u32 = half(7) else (p)
+        read_box(p)
+    end
+    b: u32 = third(7) else (q)
+        keep(show(q))
     end
     code = i32(a + b)
 end main
@@ -470,18 +506,25 @@ def coverage(key, expected, name, width, profile, negative):
             if name == "frontier-tail" and [
                     d[2] for d in decisions if d[1] == caller and d[6] == 0] != [3, 7, 5, 6]:
                 raise ValueError(f"{key}: recovery tail discovered after its statements")
-        if name == "mixed-evidence":
+        if name in ("mixed-evidence", "mixed-plain", "two-witnesses"):
             # The static constraint gets table 1 before the contextual
             # argument gets its plain and erased tables, 2 and 3.
             projections = [list(map(int, line.split())) for line in lines
                            if line.startswith(b" 4 ")]
-            if {r[5] for r in projections if r[2] == 63} != {1, 3}:
+            # With two implementations of one interface, both
+            # projections must use the first concrete shape witness.
+            tables = {2} if name == "two-witnesses" else {1, 3}
+            if {r[5] for r in projections if r[2] == 63} != tables:
                 raise ValueError(f"{key}: static and erased tables out of order")
         if name.startswith("provider-"):
             # The argument and its provider compete for the same
             # specialization. Check both the chosen slot and call order.
             wanted = {
                 "bound": ([], [1, 3, 7, 8]),
+                "alias": ([], [1, 3, 7, 8]),
+                "body": ([(1, 5)], [1, 6, 3, 8, 9]),
+                "inferred": ([(1, 8)], [1, 4, 3, 7, 8]),
+                "inferred-generic": ([(1, 8), (1, 9)], [1, 6, 3, 8, 9]),
                 "argument": ([(1, 7), (2, 11)], [1, 4, 3, 6, 7]),
                 "generic": ([(1, 7), (1, 8), (2, 12)], [1, 6, 3, 7, 8]),
                 "static": ([], [1, 9, 3, 7, 8]),

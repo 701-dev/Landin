@@ -23,8 +23,9 @@ witness: (w: table, concept_id: usize) -> (selected: usize) =
     mut i: usize = 1
     while i <= w.count[tables] do
         if w.evidence[i].concept_id == concept_id and w.evidence[i].origin == 0 then
-            selected = i
-            return
+            if selected == 0 or w.evidence[i].discovery < w.evidence[selected].discovery then
+                selected = i
+            end if
         end if
         inc i
     end while
