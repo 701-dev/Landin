@@ -5794,7 +5794,7 @@ nested loops, conflicting writes and a preheader that moves across a call.
 
 ### R37.316 — Loop and step vectorization
 
-Status: planned
+Status: active
 Depends on: R37.315
 
 Port both vector rewrites and their target feature checks.
