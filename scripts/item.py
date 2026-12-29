@@ -97,7 +97,7 @@ jobs, `boards --rerun-failed` re-runs only the failed jobs of that run.
 `push` refuses a stale `citations.txt` before pushing, then runs the cheap
 checks the changed paths select (the formatting case, the lowering suite,
 the debugger workloads' closures, the library's comments, the whole
-`check.py` after a merge), refusing on the first that fails unless
+`check.py` after a merge or on arm64), refusing on the first that fails unless
 `--no-check`; `--boards` dispatches the boards beside the gate.
 
 A member of a batch refuses to push, merge, wait for the token or promote
@@ -132,6 +132,7 @@ import datetime
 import fcntl
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -2136,7 +2137,7 @@ def prepush_checks(worktree, since, roadmap_checked=False):
     """The cheap checks the push's changes since SINCE call for, as
     (what they hold, command) pairs: one dev-test.sh invocation with every
     selector, the library's comment check, and the whole check.py after a
-    merge, which brings other items' rows and completions."""
+    merge or on arm64 unless the roadmap check already ran it."""
     paths = changed_paths(worktree, since)
     added = changed_paths(worktree, since, added=True)
     selectors = []
@@ -2163,9 +2164,11 @@ def prepush_checks(worktree, since, roadmap_checked=False):
                         "test_library_docs"]))
     merged = since and git("rev-list", "--merges", "%s..HEAD" % since,
                            cwd=worktree, check=False)
-    if merged and not roadmap_checked:
-        checks.append(("the whole check.py, after a merge",
-                       [sys.executable, "check.py"]))
+    # On arm64 --uncovered cannot infer documents from an earlier bare
+    # check.py. Run the declared lane before asking for coverage.
+    arm64 = platform.machine().lower() in ("arm64", "aarch64")
+    if not roadmap_checked and (merged or (arm64 and (Path(worktree) / "check.py").is_file())):
+        checks.append(("the whole check.py", [sys.executable, "check.py"]))
     if since:
         checks += base_checks(worktree, since)
     return checks
@@ -4443,11 +4446,16 @@ def next_step(state):
 
 def phase_step(state):
     item = state["item"]
-    lost = [entry for entry in state["runs"]
-            if run_state(entry["directory"]).startswith("lost")]
-    if lost:
-        return ("run %s was lost (%s); read its log and start it anew under"
-                " another name" % (lost[0]["name"], lost[0]["directory"]))
+    for entry in state["runs"]:
+        status = run_state(entry["directory"])
+        if status.startswith("no result:"):
+            # A lost client may still have a live worker. Keep the attach
+            # command when known instead of recommending a duplicate run.
+            return (f"run {entry['name']}: {status}; "
+                    f"check {entry['directory']}/command.log before retrying")
+        if status.startswith("lost"):
+            return ("run %s was lost (%s); read its log and start it anew under"
+                    " another name" % (entry["name"], entry["directory"]))
     phase = state["phase"]
     member = in_batch(state)
     if member:

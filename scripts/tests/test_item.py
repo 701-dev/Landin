@@ -266,9 +266,14 @@ if sys.argv[1] == "full":
                         "--wait", str(directory), "--timeout", "60"], capture_output=True, timeout=90)
         status, out = self.item("resume", FIRST)
         self.assertIn("check: no result", out)
-        self.assertIn("build_host.py attach ticket", out)
+        next_step = out.partition("next: ")[2]
+        self.assertIn("run check: no result:", next_step)
+        self.assertIn("build_host.py attach ticket", next_step)
+        self.assertNotIn("start it anew", next_step)
         (directory / "remote.json").unlink()
-        self.assertIn("no result", item.run_state(directory))
+        next_step = item.phase_step(item.load(FIRST))
+        self.assertIn("no result:", next_step)
+        self.assertIn(str(directory / "command.log"), next_step)
         (directory / "result.json").unlink()
         (directory / "remote.json").write_text(json.dumps(dict(outcome="running", id="ticket")))
         with mock.patch("run_logged.wrapper_alive", return_value=False):
@@ -294,16 +299,27 @@ if sys.argv[1] == "full":
                 self.assertEqual(sent, [*("python3" if word == sys.executable else word
                                           for word in command), mode])
 
-    def test_local_documents_cover_arm64_before_uncovered(self):
+    def test_arm64_selects_documents_without_a_merge_or_roadmap_change(self):
+        base = git(self.worktree, "rev-parse", "HEAD")
         (self.worktree / "check.py").write_text("pass\n")
         dev = self.worktree / item.DEV_TEST
         dev.parent.mkdir()
-        dev.write_text('#!/bin/sh\ntest "$1" = --uncovered && touch uncovered\n')
+        dev.write_text('#!/bin/sh\ntest "$2" = --uncovered && touch uncovered\n')
         dev.chmod(0o755)
+        git(self.worktree, "add", "-A")
+        git(self.worktree, "commit", "-qm", "ordinary change")
+        documents = [sys.executable, "check.py"]
+        uncovered = [item.DEV_TEST_COMMAND, "--base=" + base, "--uncovered"]
         with contextlib.redirect_stdout(io.StringIO()):
-            item.run_prepush(FIRST, self.worktree, [
-                ("merge", [sys.executable, "check.py"]),
-                ("paths", [item.DEV_TEST_COMMAND, "--uncovered"], item.REPORTED)])
+            for machine in ("arm64", "aarch64", "x86_64"):
+                with mock.patch.object(item.platform, "machine", return_value=machine):
+                    checks = item.prepush_checks(self.worktree, base)
+                    expected = [uncovered] if machine == "x86_64" else [documents, uncovered]
+                    self.assertEqual([check[1] for check in checks], expected)
+                    already = item.prepush_checks(self.worktree, base, roadmap_checked=True)
+                    self.assertEqual([check[1] for check in already], [uncovered])
+                    if machine == "aarch64":
+                        item.run_prepush(FIRST, self.worktree, checks)
         self.assertTrue((self.worktree / "uncovered").exists())
         self.assertEqual(len(self.commands()), 1)
         record, = local_selection.run_records(self.worktree)
