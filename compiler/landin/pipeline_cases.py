@@ -198,13 +198,51 @@ def controls(reader, host, frame):
 
         opt.optimize = short_report
         drive("minimum", expected=4)
-    opt.optimize = optimize
-    for field in ("slots", "values", "state", "additions"):
-        def short_copy(w, t, s, work):
-            substitute(w, t, s, work._replace(**{field: []}))
+    def clobber(w, old, dest, options, work, report):
+        """Overwrite the status between its load and the selected failure test."""
+        optimize(w, old, dest, options, work, report)
+        for i in range(dest.used[0]):
+            r = dest.items[i]
+            for k in range(3, r.values - 1):
+                at = r.value_base + k
+                test = dest.values[at]
+                select = dest.values[at + 1]
+                if test.op != 59 or select.op != 75:
+                    continue
+                load = dest.values[at - 3]
+                literal = dest.values[at - 2]
+                saved = dest.values[at - 4]
+                if (load.op, literal.op, saved.op) != (3, 0, 4):
+                    raise ValueError("unexpected failure arm")
+                # Redirect the selected literal to the other arm's value.
+                # Reuse its instruction for an otherwise valid store of
+                # the loaded U32, preserving the contiguous operand runs.
+                dest.operands[select.start + 1] = dest.operands[select.start + 2]
+                for pos in range(dest.used[4], literal.start, -1):
+                    dest.operands[pos] = dest.operands[pos - 1]
+                dest.operands[literal.start] = k - 2
+                dest.used[4] += 1
+                dest.values[at - 2] = saved._replace(payload=load.payload, start=literal.start)
+                for pos in range(at - 1, dest.used[3]):
+                    v = dest.values[pos]
+                    dest.values[pos] = v._replace(start=v.start + 1)
+                return
+        raise ValueError("missing selected failure test")
 
-        opt.read_local_copies = short_copy
-        drive("after-overlap", True, 4)
+    opt.optimize = clobber
+    drive("across-try", expected=2)
+    opt.optimize = optimize
+
+    def shortages(*fields):
+        for field in fields:
+            def short_copy(w, t, s, work):
+                substitute(w, t, s, work._replace(**{field: []}))
+
+            opt.read_local_copies = short_copy
+            drive("after-overlap", True, 4)
+        opt.read_local_copies = substitute
+
+    shortages("slots", "values", "state", "additions")
 
     def corrupt(w, t, s, work):
         substitute(w, t, s, work)
@@ -218,7 +256,7 @@ def controls(reader, host, frame):
     opt.read_local_copies = corrupt
     drive("after-overlap", True, 2)
     opt.read_local_copies = substitute
-    normal = drive("after-overlap", True)
+    normal = {name: drive(name, True) for name in ("after-overlap", "generic", "result", "slice")}
     # Force the bounded fallback on the same small, independently checked IR.
     bound = "local_copy_walk_bound = usize(1000000)"
     start = "def lc_epochs(b):"
@@ -228,6 +266,12 @@ def controls(reader, host, frame):
     source = source.replace(start, start + "\n        epochs.append(True)")
     ns = {"epochs": []}
     exec(compile(source, str(reader), "exec"), ns)
-    if drive("after-overlap", True) != normal or not ns["epochs"]:
-        raise ValueError("epoch walk changed the substituted unit")
-    print("pipeline controls", reader.name, "6 shortages, bad local kind, epoch walk", flush=True)
+    for name, response in normal.items():
+        ns["epochs"].clear()
+        if drive(name, True) != response or not ns["epochs"]:
+            raise ValueError(f"{name}: epoch walk did not reproduce the substituted unit")
+    opt = ns["optimization"]
+    substitute = opt.read_local_copies
+    shortages("blocks", "fills")
+    print("pipeline controls", reader.name,
+          "8 shortages, bad local kind, status clobber, 4 epoch walks", flush=True)

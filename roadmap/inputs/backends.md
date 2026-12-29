@@ -908,9 +908,11 @@ A module and declaration name identify the routine. The job number
 distinguishes instances. Within a routine the report follows pass order,
 then site order. A site can be a source number and byte range, a slot,
 a value or a block in that pass. The report gives the decision and its
-reason, the measured quantity and the applicable limit. A dash means
-there is no numerical cutoff. In the example, `reason=arm-cost` shows
-`cost=7 limit=6`. The branch stays.
+reason, the quantity checked and the applicable limit. A dash means
+there is no numerical cutoff. Conditional selection stops counting
+operations or updates at the first excess. An arm costing seven or
+more operations therefore shows `reason=arm-cost` and `cost=7 limit=6`.
+The branch stays.
 
 The [pipeline](../../compiler/landin/optimization/pipeline.ldn) verifies
 its input and the unit after each of eleven passes, including those
@@ -941,15 +943,19 @@ compiled readers and both Python translations must also agree on
 every additional note. The command checks standard output and repeats
 the report with different hash seeds.
 
-Across 276 pairs of requests the four readers matched Ada. The reports
+Across 276 pairs of requests the four readers matched Ada on the IR,
+home choices, specialization and inlining. The other pass notes have
+no Ada counterpart. The tests check selected reasons and limits and
+compare all the notes across the four readers. The reports
 covered 636 items and recorded 283 inline copies, 228 refusals for lack
 of copy budget, 20 specializations, 16 vectorizations and 107 scalar
 homes eligible for omission. No debug run omitted a home. The
 interpreters compared 444 pairs of executions and checked twelve scalar
 returns and twelve overflow traps at the expected source spans.
-Each translation rejected six short work or report arrays and a forged
-slot kind. Forcing the epoch walk on the overlapping read produced
-the same rewritten unit. The SHA-256 of the Landin responses with notes
+Each translation rejected eight short work or report arrays, a forged
+slot kind and a store to the failure slot between its load and test.
+Forcing the epoch walk in both translations reproduced the rewritten
+units from all four isolated inline comparisons. The SHA-256 of the Landin responses with notes
 in request order was
 `f0271eb724bb312ffc055b12096f5bae62234392570c4388dca9540bb9b7a778`.
 
