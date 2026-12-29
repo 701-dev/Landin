@@ -4,7 +4,7 @@ import compiler/landin/lowering
 import compiler/landin/syntax
 
 show_abi: (w: checking.table, t: lowering.table) -> none ! syntax.no_room | bad_input =
-    convention := abi.convention(w) else 0
+    convention: usize = abi.convention(w) else 0
     fail bad_input when convention == 0
     mut places: [260]abi.location = zeroed
     mut i: usize = 0

@@ -210,6 +210,10 @@ public written_position: (w: table, routine: usize, ordinal: usize, start: usize
 end written_position
 
 public argument_position: (w: table, routine: usize, raw: usize, ordinal: usize, start: usize) -> (position: usize) =
+    if w.store.items[routine - 1].variadic <> 0 then
+        position = ordinal
+        return
+    end if
     if w.store.items[raw - 1].kind <> syntax.k_call_argument or w.store.items[raw - 1].name == 0 then
         position = written_position(w, routine, ordinal, start)
         return
@@ -296,6 +300,22 @@ public caller_shape: (w: table, key: usize, param: usize, job: usize) -> (shape:
     end while
 end caller_shape
 
+--  A C tail has no formal to supply a context. Only an untyped
+--  floating literal needs a different default here. Typed narrow
+--  scalars keep their own identity until lowering promotes them.
+tail_argument: (w: table, key: usize, routine: usize) -> none ! syntax.no_room | unsupported =
+    mut want: usize = 0
+    if literal_family(w, key) == 5 then
+        want = scalar_type(w, key, 19)
+    end if
+    id: usize = try expression(w, key, want, routine)
+    return when id == 0
+    kind: usize = w.rows[id].kind
+    return when kind >= 6 and kind <= pointer and kind <> 10 and kind <> 15
+    return when kind == callable and c_field(w, signature_node(w, id))
+    try report(w, 346, key, routine, false, false)
+end tail_argument
+
 arguments: (w: table, key: usize, target: usize) -> (matched: bool) ! syntax.no_room | unsupported =
     --  Without a parameter for each argument the call cannot
     --  supply its result type to a surrounding expression.
@@ -303,10 +323,22 @@ arguments: (w: table, key: usize, target: usize) -> (matched: bool) ! syntax.no_
     routine: usize = signature_node(w, target)
     item: syntax.node = node(w, key)
     labeled: bool = item.kind == syntax.k_labeled_application
-    if not labeled then
+    variadic: bool = w.store.items[routine - 1].variadic <> 0
+    if variadic and labeled then
+        mut j: usize = 2
+        while j <= item.slots do
+            raw: usize = child(w, key, j)
+            if w.store.items[raw - 1].name <> 0 or child(w, raw, 1) == 0 or w.meanings[raw - 1].role >= 2 then
+                try report(w, 346, raw, routine, false, false)
+                return
+            end if
+            inc j
+        end while
+    end if
+    if not labeled or variadic then
         count: usize = item.slots - 1
         next: usize = written_position(w, routine, count + 1, 1)
-        if runtime_part(w, routine, next) <> 0 or (count <> 0 and written_position(w, routine, count, 1) == 0) then
+        if runtime_part(w, routine, next) <> 0 or (not variadic and count <> 0 and written_position(w, routine, count, 1) == 0) then
             try report(w, 327, key, routine, false, false)
             return
         end if
@@ -321,7 +353,9 @@ arguments: (w: table, key: usize, target: usize) -> (matched: bool) ! syntax.no_
             part = child(w, arg, 1)
         end if
         param: usize = runtime_part(w, routine, position)
-        if position == 0 or (param == 0 and labeled) then
+        if variadic and param == 0 then
+            try tail_argument(w, part, routine)
+        elsif position == 0 or (param == 0 and labeled) then
             try report(w, 327, arg, routine, true, false)
             unknown = true
         elsif param <> 0 and w.store.items[param - 1].site <> 0 and caller_parameter(w, part) == 0 then
@@ -339,7 +373,7 @@ arguments: (w: table, key: usize, target: usize) -> (matched: bool) ! syntax.no_
     while param <> 0 do
         mut seen: usize = 0
         mut j: usize = 2
-        while labeled and j <= item.slots do
+        while labeled and not variadic and j <= item.slots do
             arg: usize = child(w, key, j)
             if argument_position(w, routine, arg, j - 1, 1) == pos then
                 if seen <> 0 then
@@ -354,7 +388,7 @@ arguments: (w: table, key: usize, target: usize) -> (matched: bool) ! syntax.no_
         if seen == 0 then
             if w.store.items[param - 1].site <> 0 then
                 try note_caller_fill(w, key, param, signature_part(w, target, param))
-            elsif labeled then
+            elsif labeled and not variadic then
                 matched = false
                 try report(w, 327, key, param, false, false)
             end if

@@ -92,6 +92,9 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
         end if
         formal_key = checking.runtime_part(w, routine_key, count + 1)
     end while
+    if w.store.items[routine_key - 1].variadic <> 0 then
+        count = written_count
+    end if
     past: usize = base + count
     fail syntax.no_room when past > lenof args
     mut actuals: [258]usize = zeroed
