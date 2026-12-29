@@ -59,7 +59,7 @@ abi_limits: (w: checking.table, t: lowering.table, r: lowering.item, v: usize, p
     if p.stack_bytes > 0 then
         try expect_short(w, t, r, v, places, p.stack_bytes - 1, false)
     end if
-    exact := abi.make(w, t, r, v, places[0..<p.count + 1], p.stack_bytes) else
+    exact := abi.make(w, t, r, v, places[0..<p.count + 1], p.stack_bytes) else begin
         fail bad_input
     end
     fail bad_input when not exact.present or exact.stack_bytes <> p.stack_bytes
