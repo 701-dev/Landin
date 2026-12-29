@@ -116,6 +116,10 @@ datum_expression: (c: debug.context, o: hosted.output, item: usize) -> none ! sy
         try hosted.append(o, "\t.byte 0x0e\n\t.quad ")
         try put(o, hosted.name(c.h, item))
         try put(o, "\t.byte 0x9b")
+    elsif c.h.w.target.riscv <> 0 then
+        try hosted.append(o, "\t.byte 0x0e\n\t.dtpreldword ")
+        try put(o, hosted.name(c.h, item))
+        try put(o, "\t.byte 0x9b")
     elsif not c.h.arm then
         try hosted.append(o, "\t.byte 0x0e\n\t.long ")
         try hosted.append(o, hosted.name(c.h, item))

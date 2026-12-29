@@ -1,4 +1,5 @@
 import compiler/landin/abi
+import compiler/landin/debug
 import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
@@ -10,6 +11,9 @@ import compiler/landin/syntax
 --  point of issue, before the compactor removes redundant instructions.
 context: type = struct
     h: hosted.context
+    d: debug.context
+    reports: report_table
+    entry: bool
     p: riscv.context
     plan: frames.context
     frame: frames.frame
@@ -194,10 +198,6 @@ immediate: (c: context, dest: usize, value: u128) -> none ! syntax.no_room =
         try binary(c, "li", try reg(c, dest), try num(c, usize(n)))
     end if
 end immediate
-
-trap: (c: context) -> (name: []u8 from c) ! syntax.no_room =
-    name = try cat(c, try label(c, 1), "_trap")
-end trap
 
 jump: (c: context, target: []u8) -> none ! syntax.no_room =
     if c.far then

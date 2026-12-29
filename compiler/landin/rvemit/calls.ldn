@@ -1,3 +1,4 @@
+import compiler/landin/debug
 import compiler/landin/frames
 import compiler/landin/lowering
 import compiler/landin/riscv
@@ -39,6 +40,9 @@ saves: (c: context, store: bool) -> none ! syntax.no_room =
             elsif i <> 26 or c.far then
                 try address(c, 5, off)
                 try memory(c, store, c.word, i, 5, "0")
+                if debug.enabled(c.d) then
+                    try debug.saved(c.h.o, try num(c, i), off, not store)
+                end if
             end if
         end if
         inc i
@@ -47,21 +51,48 @@ saves: (c: context, store: bool) -> none ! syntax.no_room =
 end saves
 
 epilogue: (c: context) -> none ! syntax.no_room =
+    if debug.enabled(c.d) then
+        try ins(c, ".cfi_remember_state")
+    end if
     c.tick[1] = 1
     try saves(c, false)
     c.tick[1] = 0
     try memory(c, false, c.word, 1, 8, try negative(c, c.word))
     try three(c, "addi", 2, 8, "-16")
+    if debug.enabled(c.d) then
+        try ins(c, ".cfi_def_cfa sp, 16")
+    end if
     try memory(c, false, c.word, 8, 2, try num(c, 16 - 2 * c.word))
+    if debug.enabled(c.d) then
+        try ins(c, ".cfi_restore x8")
+    end if
     try three(c, "addi", 2, 2, "16")
+    if debug.enabled(c.d) then
+        try ins(c, ".cfi_def_cfa_offset 0")
+        try ins(c, ".cfi_restore x1")
+    end if
     try ins(c, "ret")
+    if debug.enabled(c.d) then
+        try ins(c, ".cfi_restore_state")
+    end if
 end epilogue
 
 enter: (c: context) -> none ! syntax.no_room =
     try three(c, "addi", 2, 2, "-16")
     try memory(c, true, c.word, 8, 2, try num(c, 16 - 2 * c.word))
     try memory(c, true, c.word, 1, 2, try num(c, 16 - c.word))
+    if debug.enabled(c.d) then
+        try ins(c, ".cfi_def_cfa_offset 16")
+        try ins(c, ".cfi_offset x8, -16")
+        try ins(c, ".cfi_offset x1, -8")
+    end if
     try three(c, "addi", 8, 2, "16")
+    if debug.enabled(c.d) then
+        try ins(c, ".cfi_def_cfa x8, 0")
+    end if
+    if c.entry then
+        try startup(c)
+    end if
     try stack_prologue(c)
     try reserve(c, c.frame.size)
     try saves(c, true)
@@ -170,9 +201,13 @@ leave: (c: context, id: usize) -> none ! syntax.no_room =
         end if
         if result.low <> 0 then
             try load(c, result.source, result.low)
+            if c.entry then
+                try two(c, "sext.w", 10, 10)
+            end if
         end if
         try immediate(c, 31, 0)
     end if
+    try debug.mark(c.d, c.h.o, "epilogue", c.item, id)
     if c.shared then
         try jump(c, try cat(c, try label(c, 1), "_exit"))
     else

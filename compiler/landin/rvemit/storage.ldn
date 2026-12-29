@@ -42,7 +42,7 @@ units: (c: context, n: usize, width: usize, copy: bool, unroll: bool) -> none ! 
     end if
     try three(c, "addi", 5, 5, try num(c, width))
     try three(c, "addi", 7, 7, "-1")
-    try binary(c, "bnez", "x7", again)
+    try branch(c, "bnez", "x7", again)
 end units
 
 --  A zero carrier requests a cleared value. An in-place parameter

@@ -1,3 +1,4 @@
+import compiler/landin/debug
 import compiler/landin/modules
 import compiler/landin/abi
 import compiler/landin/frames
@@ -73,7 +74,11 @@ instruction: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.n
     elsif op == 78 or op == 79 then
         try leave(c, id)
     elsif op == 80 then
-        try ins(c, "unimp")
+        if c.reports.enabled then
+            try jump(c, try trap(c))
+        else
+            try ins(c, "unimp")
+        end if
     else
         fail syntax.no_room
     end if
@@ -103,17 +108,19 @@ body: (c: context) -> none ! syntax.no_room =
         c.p.writes[i] = 0
         inc i
     end while
+    c.reports.counts[0] = 0
     c.tick[0] = 0
     c.tick[1] = 0
     c.tick[2] = 0
     c.masks[0] = 0
     name: []u8 = sym(c, c.item)
-    if c.plan.r.exposed <> 0 then
+    if c.plan.r.exposed <> 0 or c.entry then
         try unary(c, ".globl", name)
     end if
     try ins(c, ".p2align 2")
     try binary(c, ".type", name, "@function")
     try raw(c, try cat(c, name, ":"))
+    try debug.start(c.d, c.item)
     try enter(c)
     mut block: usize = 0
     i = 0
@@ -138,16 +145,21 @@ body: (c: context) -> none ! syntax.no_room =
         end if
         inc i
         c.tick[0] = i
+        try debug.mark(c.d, c.h.o, "value", c.item, id)
+        try debug.row(c.d, c.h.o, c.item, id)
         try instruction(c, id, v)
+        try debug.mark(c.d, c.h.o, "after", c.item, id)
     end while
     c.tick[0] = lenof c.p.writes
     if c.shared then
         try raw(c, try cat(c, try label(c, 1), "_exit:"))
         try epilogue(c)
     end if
+    try report_edges(c)
     try stack_trap(c)
-    try raw(c, try cat(c, try trap(c), ":"))
+    try raw(c, try cat(c, try hard(c), ":"))
     try ins(c, "unimp")
+    try debug.finish(c.d, c.item)
     try binary(c, ".size", name, try cat(c, ".-", name))
 end body
 
@@ -174,7 +186,8 @@ fits: (text: []u8) -> (yes: bool) =
     yes = bytes < 1048576
 end fits
 
-attempt: (p: riscv.context, h: hosted.context, item: usize, prepared: bool, serial: []mut usize, args: []mut riscv.carrier, parts: []mut abi.target_part, homes: usize, start: usize, first: usize) -> (names: u64) ! syntax.no_room =
+attempt: (p: riscv.context, d: debug.context, reports: report_table, entry: bool, item: usize, prepared: bool, serial: []mut usize, args: []mut riscv.carrier, parts: []mut abi.target_part, homes: usize, start: usize, first: usize) -> (names: u64) ! syntax.no_room =
+    h: hosted.context = d.h
     f: frames.frame = try riscv.layout(p, homes, riscv.maximum)
     mut exits: usize = 0
     mut i: usize = 0
@@ -197,7 +210,7 @@ attempt: (p: riscv.context, h: hosted.context, item: usize, prepared: bool, seri
         h.o.used[0] = start
         serial[0] = first
         serial[1] = last
-        c: context = (h: h, p: p, plan: p.plan, frame: f, item: item, prepared: prepared, level: h.w.target.riscv - 1, word: h.w.target.bits / 8, serial: serial, tick: tick[0..<3], masks: masks[0..<2], args: args, parts: parts, far: far, shared: exits > 1)
+        c: context = (h: h, d: d, reports: reports, entry: entry, p: p, plan: p.plan, frame: f, item: item, prepared: prepared, level: h.w.target.riscv - 1, word: h.w.target.bits / 8, serial: serial, tick: tick[0..<3], masks: masks[0..<2], args: args, parts: parts, far: far, shared: exits > 1)
         try body(c)
         names = masks[0]
         end_pos: usize = h.o.used[0]
@@ -218,7 +231,8 @@ end attempt
 --  Every retry replaces just this routine and restarts its label counter.
 --  Allocation sees the first pass's writes. Verify them again after
 --  placement and once more after reducing the set of saved registers.
-public emit: (p: riscv.context, h: hosted.context, item: usize, prepared: bool, serial: []mut usize, args: []mut riscv.carrier, parts: []mut abi.target_part, temp: []mut u8) -> (homes: usize) ! syntax.no_room =
+public emit: (p: riscv.context, d: debug.context, reports: report_table, entry: bool, item: usize, prepared: bool, serial: []mut usize, args: []mut riscv.carrier, parts: []mut abi.target_part, temp: []mut u8) -> (homes: usize) ! syntax.no_room =
+    h: hosted.context = d.h
     fail syntax.no_room when lenof serial < 2
     try hosted.append(h.o, "\t.section .text.landin_routine_")
     try hosted.decimal(h.o, u128(item))
@@ -226,28 +240,28 @@ public emit: (p: riscv.context, h: hosted.context, item: usize, prepared: bool, 
     start: usize = h.o.used[0]
     first: usize = serial[0]
     homes = try riscv.homes_for(p, p.plan.reference, false)
-    mut names: u64 = try attempt(p, h, item, prepared, serial, args, parts, homes, start, first)
+    mut names: u64 = try attempt(p, d, reports, entry, item, prepared, serial, args, parts, homes, start, first)
     return when p.info.has_assembly
     if not p.plan.reference then
         homes = try riscv.allocate(p)
         if riscv.held(p) then
-            names = try attempt(p, h, item, prepared, serial, args, parts, homes, start, first)
+            names = try attempt(p, d, reports, entry, item, prepared, serial, args, parts, homes, start, first)
         end if
         if not riscv.held(p) or not riscv.holds(p) then
             homes = try riscv.homes_for(p, false, true)
-            names = try attempt(p, h, item, prepared, serial, args, parts, homes, start, first)
+            names = try attempt(p, d, reports, entry, item, prepared, serial, args, parts, homes, start, first)
         end if
     end if
     original: u64 = riscv.saves(p)
     if riscv.narrow(p, names) then
-        again: u64 = try attempt(p, h, item, prepared, serial, args, parts, homes, start, first)
+        again: u64 = try attempt(p, d, reports, entry, item, prepared, serial, args, parts, homes, start, first)
         riscv.confirm(p, original, again)
         if riscv.saves(p) == original then
-            _ = try attempt(p, h, item, prepared, serial, args, parts, homes, start, first)
+            _ = try attempt(p, d, reports, entry, item, prepared, serial, args, parts, homes, start, first)
         end if
     end if
     finish: usize = h.o.used[0]
-    used: usize = try rvcompact.compact(h.o.bytes[start..<finish], temp, false, p.pairs)
+    used: usize = try rvcompact.compact(h.o.bytes[start..<finish], temp, debug.enabled(d), p.pairs)
     h.o.used[0] = start
     try hosted.append(h.o, temp[0..<used])
 end emit

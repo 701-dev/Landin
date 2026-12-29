@@ -1,0 +1,180 @@
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+public edge: type = struct
+    id: usize
+    label: usize
+    reason: usize
+end edge
+
+public span: type = struct
+    first: usize
+    last: usize
+end span
+
+--  Each routine attempt starts with an empty edge list. All attempts
+--  share one table of interned files and fallback lines for the unit.
+public report_table: type = struct
+    enabled: bool
+    units: []modules.unit
+    edges: []mut edge
+    strings: []mut span
+    bytes: hosted.output
+    counts: []mut usize
+end report_table
+
+hard: (c: context) -> (name: []u8 from c) ! syntax.no_room =
+    name = try cat(c, try label(c, 1), "_trap")
+end hard
+
+failure: (c: context, reason: usize) -> (name: []u8 from c) ! syntax.no_room =
+    if not c.reports.enabled then
+        name = try hard(c)
+        return
+    end if
+    n: usize = c.reports.counts[0]
+    fail syntax.no_room when n >= lenof c.reports.edges
+    name = try fresh(c)
+    c.reports.edges[n] = (id: c.p.s.sequence[c.tick[0] - 1], label: c.serial[0], reason: reason)
+    inc c.reports.counts[0]
+end failure
+
+trap: (c: context) -> (name: []u8 from c) ! syntax.no_room =
+    if not c.reports.enabled then
+        name = try hard(c)
+        return
+    end if
+    v: lowering.instruction = inst(c, c.p.s.sequence[c.tick[0] - 1])
+    op: usize = v.op
+    mut reason: usize = 2
+    if op == 13 and (v.payload == 12 or v.payload == 13) then
+        reason = 4
+    elsif op == 33 or (op >= 38 and op <= 40) or op == 42 or op == 43 then
+        reason = 1
+    elsif op == 7 or op == 11 or op == 20 or op == 21 or op == 46 or op == 47 or op == 5 then
+        reason = 0
+    elsif op == 80 then
+        reason = 3
+    end if
+    name = try failure(c, reason)
+end trap
+
+stored: (r: report_table, i: usize) -> (s: []u8 from r) =
+    at: span = r.strings[i]
+    s = r.bytes.bytes[at.first..<at.last]
+end stored
+
+intern: (r: report_table, text: []u8) -> (id: usize) ! syntax.no_room =
+    id = 5
+    while id < r.counts[1] do
+        return when modules.same(stored(r, id), text)
+        inc id
+    end while
+    fail syntax.no_room when id >= lenof r.strings
+    r.strings[id].first = r.bytes.used[0]
+    try hosted.append(r.bytes, text)
+    r.strings[id].last = r.bytes.used[0]
+    inc r.counts[1]
+end intern
+
+--  The source id indexes the module graph. Keep the module path and
+--  the basename only, independent of the directory used for the build.
+file_name: (d: debug.context, r: report_table, source: usize) -> none ! syntax.no_room =
+    path: []u8 = debug.path(d, source)
+    mut first: usize = lenof path
+    while first > 0 and path[first - 1] <> 47 do
+        dec first
+    end while
+    unit: usize = d.h.w.owners[source - 1].owner
+    o: hosted.output = d.h.names.scratch
+    if r.units[unit - 1].logical <> 0 then
+        try hosted.append(o, hosted.word(d.h, r.units[unit - 1].logical))
+        try hosted.append(o, "/")
+    end if
+    try hosted.append(o, path[first..<lenof path])
+end file_name
+
+--  A call leaves ra pointing at two halfwords of line/column and a
+--  halfword of file/kind. Column zero selects a complete stored line.
+report_call: (d: debug.context, r: report_table, source: usize, first: usize, reason: usize) -> none ! syntax.no_room =
+    o: hosted.output = d.h.o
+    b: hosted.output = d.h.names.scratch
+    start: usize = b.used[0]
+    mut end_name: usize = start
+    mut row: usize = 0
+    mut col: usize = 0
+    if source <> 0 then
+        try file_name(d, r, source)
+        end_name = b.used[0]
+        row = debug.line(d, source, first)
+        col = debug.column(d, source, first)
+        try hosted.append(b, ":")
+        try hosted.decimal(b, u128(row))
+        try hosted.append(b, ":")
+        try hosted.decimal(b, u128(col))
+    end if
+    suffix: usize = b.used[0]
+    if source <> 0 then
+        try hosted.append(b, ": ")
+    end if
+    kinds: [5][]u8 = ["out_of_range", "overflow", "bad_conversion", "unreachable", "stack_exhausted"]
+    try hosted.append(b, "trap: ")
+    try hosted.append(b, kinds[reason])
+    last: usize = b.used[0]
+    try hosted.append(b, "\n")
+    try hosted.append(o, "\t# ")
+    mut i: usize = start
+    while i < last do
+        ch: u8 = b.bytes[i]
+        if ch < 32 or ch > 126 or ch == 59 then
+            try hosted.append(o, "?")
+        else
+            try hosted.append(o, b.bytes[i..<i + 1])
+        end if
+        inc i
+    end while
+    try hosted.append(o, "\n\tcall ")
+    try hosted.append(o, hosted.word(d.h, d.h.prefix))
+    try hosted.append(o, "landin_trap_report\n\t.4byte ")
+    mut file: usize = 8192
+    if row > 0 and row < 1048576 and col > 0 and col < 4096 and end_name > start and end_name - start <= 72 then
+        file = try intern(r, b.bytes[start..<end_name])
+    end if
+    if file < 8192 then
+        if r.strings[reason].last == 0 then
+            r.strings[reason].first = r.bytes.used[0]
+            try hosted.append(r.bytes, b.bytes[suffix..<last + 1])
+            r.strings[reason].last = r.bytes.used[0]
+        end if
+        try hosted.decimal(o, u128(row))
+        try hosted.append(o, "*4096+")
+        try hosted.decimal(o, u128(col))
+        try hosted.append(o, "\n\t.2byte ")
+        try hosted.decimal(o, u128(file))
+        try hosted.append(o, "+")
+        try hosted.decimal(o, u128(reason))
+        try hosted.append(o, "*8192\n")
+    else
+        held: usize = try intern(r, b.bytes[start..<last + 1])
+        try hosted.decimal(o, u128(held % 1048576))
+        try hosted.append(o, "*4096\n")
+        try stack_amount(o, "\t.2byte ", held / 1048576)
+    end if
+    b.used[0] = start
+end report_call
+
+report_edges: (c: context) -> none ! syntax.no_room =
+    mut i: usize = 0
+    while i < c.reports.counts[0] do
+        c.h.names.scratch.used[0] = 0
+        e: edge = c.reports.edges[i]
+        v: lowering.instruction = inst(c, e.id)
+        try raw(c, try cat(c, try step_name(c, e.label), ":"))
+        try debug.row(c.d, c.h.o, c.item, e.id)
+        try report_call(c.d, c.reports, v.source, v.first, e.reason)
+        inc i
+    end while
+end report_edges

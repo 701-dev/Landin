@@ -6,10 +6,18 @@ import compiler/landin/sources
 import compiler/landin/syntax
 import core/text/locations
 
+--  RV64 can lend a register to an inner loop. Position zero means
+--  the slot has no such gap.
+public gap: type = struct
+    first: usize
+    last: usize
+end gap
+
 public context: type = struct
     h: hosted.context
     homes: []mut frames.location  -- at r.slot_base + slot - 1
     layouts: []mut frames.frame  -- at item - 1
+    gaps: []mut gap
     trapped: []mut bool  -- at r.value_base + value - 1
     scopes: []resolution.scope -- at scope - 1
     stack: bool
@@ -82,5 +90,5 @@ public identity: (h: hosted.context, item: usize, copy: usize) -> (id: usize) =
 end identity
 
 public disabled: (h: hosted.context) -> (c: context from h) =
-    c = (h: h, homes: [], layouts: [], trapped: [], scopes: [], stack: false)
+    c = (h: h, homes: [], layouts: [], gaps: [], trapped: [], scopes: [], stack: false)
 end disabled

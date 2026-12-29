@@ -1,0 +1,38 @@
+import compiler/landin/debug
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/riscv
+import compiler/landin/syntax
+
+--  Snapshot only the final plan. After the last use the slot remains
+--  visible until the first write in this block. Include scratch writes
+--  as well as result registers and stores into another slot.
+public remember: (p: riscv.context, d: debug.context, item: usize, homes: usize) -> none ! syntax.no_room =
+    r: lowering.item = p.plan.r
+    d.layouts[item - 1] = try riscv.layout(p, homes, riscv.maximum)
+    mut i: usize = 0
+    while i < r.slots do
+        mut cell: frames.location = p.plan.slots[i]
+        place: riscv.place = p.slots[i]
+        if cell.reg <> 0 then
+            cell.kind = 2
+            mut tick: usize = place.last
+            if cell.last <> 0 then
+                block: usize = p.plan.t.values[r.value_base + cell.last - 1].inside
+                while tick < r.values do
+                    id: usize = p.s.sequence[tick]
+                    v: lowering.instruction = p.plan.t.values[r.value_base + id - 1]
+                    break when v.inside <> block
+                    inc tick
+                    if (p.writes[tick] & (u64(1) << u64(cell.reg))) <> 0 or p.plan.values[id - 1].reg == cell.reg or (v.op == lowering.store and p.plan.slots[usize(v.payload) - 1].reg == cell.reg) then
+                        cell.release = id
+                        break
+                    end if
+                end while
+            end if
+        end if
+        d.homes[r.slot_base + i] = cell
+        d.gaps[r.slot_base + i] = (first: place.gap_from, last: place.gap_through)
+        inc i
+    end while
+end remember

@@ -67,6 +67,6 @@ validate_atoms: (c: context, id: usize, shape: usize, r: usize) -> none ! syntax
             try raw(c, try cat(c, after_run, ":"))
         end if
     end while
-    try jump(c, try trap(c))
+    try jump(c, try failure(c, 2))
     try raw(c, try cat(c, done, ":"))
 end validate_atoms

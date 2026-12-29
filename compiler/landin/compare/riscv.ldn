@@ -1,5 +1,7 @@
 import compiler/landin/abi
 import compiler/landin/checking
+import compiler/landin/debug
+import compiler/landin/resolution
 import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/modules
@@ -166,7 +168,7 @@ rv_show_frame: (c: riscv.context, id: usize, area: usize, homes: usize) -> none 
     end while
 end rv_show_frame
 
-show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize, units: []modules.unit) -> none ! syntax.no_room | bad_input =
+show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.node, objective: usize, units: []modules.unit, scopes: []resolution.scope, symbols_on: bool, program: bool) -> none ! syntax.no_room | bad_input =
     defer lowering.inst_end(w, t)
     mut compacted: [4194304]u8 = zeroed
     mut serial: [2]usize = zeroed
@@ -186,7 +188,15 @@ show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.nod
     mut work: [512]hosted.datum = zeroed
     h.o.used[0] = 0
     stacks: usize = rvemit.stack_usage(h)
+    mut cache: [16384]frames.location = zeroed
+    mut layouts: [512]frames.frame = zeroed
+    mut absent: [16384]debug.gap = zeroed
+    mut d: debug.context = debug.disabled(h)
     try rvemit.preamble(h)
+    if symbols_on then
+        d = (h: h, homes: cache[0..<16384], layouts: layouts[0..<512], gaps: absent[0..<16384], trapped: [], scopes: scopes, stack: stacks <> 0)
+        try debug.preamble(d)
+    end if
     hosted.rank_atoms(h)
     mut spans: [16384]optimization.interval = zeroed
     mut mentions: [131072]optimization.mention = zeroed
@@ -211,6 +221,12 @@ show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.nod
     mut masks: [73729]u64 = zeroed
     mut parts: [260]abi.target_part = zeroed
     mut args: [1024]riscv.carrier = zeroed
+    mut edges: [131072]rvemit.edge = zeroed
+    mut strings: [16384]rvemit.span = zeroed
+    mut text: [1048576]u8 = zeroed
+    mut totals: [3]usize = [0, 5, 0]
+    table: hosted.output = (bytes: text[0..<1048576], used: totals[2..<3])
+    reports: rvemit.report_table = (enabled: program, units: units, edges: edges[0..<131072], strings: strings[0..<16384], bytes: table, counts: totals[0..<2])
     mut phase: usize = 0
     mut ok: bool = true
     while phase < 2 and ok do
@@ -247,8 +263,12 @@ show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.nod
                     number(chain.link)
                     _ = putchar(10)
                     area: usize = try rv_calls(c, args, parts)
-                    homes: usize = try rvemit.emit(c, h, i, stacks == 2, serial, args, parts, compacted)
+                    entry: bool = program and r.c_abi == 0 and symbols[i - 1].path == 0 and modules.same(hosted.name(h, i), "main")
+                    homes: usize = try rvemit.emit(c, d, reports, entry, i, stacks == 2, serial, args, parts, compacted)
                     try rv_show_frame(c, i, area, homes)
+                    if symbols_on then
+                        try rvemit.remember(c, d, i, homes)
+                    end if
                 end if
             end if
         end while
@@ -261,9 +281,13 @@ show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.nod
         end
         try hosted.finish_data(h, thread)
         if stacks <> 0 then
-            try rvemit.stack_helpers(h)
+            try rvemit.stack_helpers(d, reports)
         end if
         try rvemit.pair_helpers(h)
+        try rvemit.reporter(d, reports)
+        if symbols_on then
+            try debug_sections(d, stacks <> 0)
+        end if
         try hosted.append(h.o, "\t.section .note.GNU-stack,\"\",@progbits\n")
         _ = putchar(10)
         mut i: usize = 0

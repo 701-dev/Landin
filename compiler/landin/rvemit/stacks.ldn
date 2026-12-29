@@ -1,3 +1,4 @@
+import compiler/landin/debug
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
@@ -143,13 +144,18 @@ end stack_area
 stack_trap: (c: context) -> none ! syntax.no_room =
     if riscv.needs_check(c.p, c.frame.size) and stack_checks(c) then
         try raw(c, try cat(c, try stack_trap_name(c), ":"))
+        try debug.row(c.d, c.h.o, c.item, 0)
         try three(c, "addi", 2, 8, "-16")
-        try ins(c, "unimp")
+        if c.reports.enabled then
+            try report_call(c.d, c.reports, c.plan.r.source, c.plan.r.first, 4)
+        else
+            try ins(c, "unimp")
+        end if
     end if
 end stack_trap
 
 --  Out-of-line code uses the ABI register numbers even for x1.
-stack_saved: (o: hosted.output, word: usize, index: usize, store: bool) -> none ! syntax.no_room =
+stack_saved: (o: hosted.output, word: usize, index: usize, store: bool, symbols: bool) -> none ! syntax.no_room =
     mut r: usize = index + 14
     mut mnemonic: []u8 = "ld x"
     if word == 4 then
@@ -181,6 +187,18 @@ stack_saved: (o: hosted.output, word: usize, index: usize, store: bool) -> none 
     try hosted.append(o, ", ")
     try hosted.decimal(o, u128(stack_frame(word) - word * index))
     try hosted.append(o, "(sp)\n")
+    if symbols then
+        if index >= 14 then
+            r = r + 32
+        end if
+        if store then
+            try hosted.append(o, "\t.cfi_offset ")
+            try hosted.decimal(o, u128(r))
+            try stack_amount(o, ", -", word * index)
+        else
+            try stack_amount(o, "\t.cfi_restore ", r)
+        end if
+    end if
 end stack_saved
 
 stack_header: (o: hosted.output, symbol: []u8) -> none ! syntax.no_room =
@@ -205,7 +223,9 @@ stack_amount: (o: hosted.output, before: []u8, n: usize) -> none ! syntax.no_roo
     try hosted.append(o, "\n")
 end stack_amount
 
-public stack_helpers: (h: hosted.context) -> none ! syntax.no_room =
+public stack_helpers: (d: debug.context, r: report_table) -> none ! syntax.no_room =
+    h: hosted.context = d.h
+    symbols: bool = debug.enabled(d)
     h.names.scratch.used[0] = 0
     swap: []u8 = try support_name(h, "stack_switch")
     start: []u8 = try support_name(h, "stack_start")
@@ -220,10 +240,16 @@ public stack_helpers: (h: hosted.context) -> none ! syntax.no_room =
     o: hosted.output = h.o
     try hosted.append(o, "\t.section .text.landin_stack,\"ax\",@progbits\n")
     try stack_header(o, swap)
+    if symbols then
+        try hosted.append(o, "\t.cfi_startproc\n")
+    end if
     try stack_amount(o, "\taddi sp, sp, -", bytes)
+    if symbols then
+        try stack_amount(o, "\t.cfi_def_cfa_offset ", bytes)
+    end if
     mut index: usize = 1
     while index <= count do
-        try stack_saved(o, word, index, true)
+        try stack_saved(o, word, index, true, symbols)
         inc index
     end while
     if h.w.target.hosted <> 0 then
@@ -246,15 +272,29 @@ public stack_helpers: (h: hosted.context) -> none ! syntax.no_room =
     end if
     while index > 1 do
         dec index
-        try stack_saved(o, word, index, false)
+        try stack_saved(o, word, index, false, symbols)
     end while
     try stack_amount(o, "\taddi sp, sp, ", bytes)
-    try hosted.append(o, "\tret\n")
+    if symbols then
+        try hosted.append(o, "\t.cfi_def_cfa_offset 0\n\tret\n\t.cfi_endproc\n")
+    else
+        try hosted.append(o, "\tret\n")
+    end if
     try stack_end(o, swap)
     try stack_header(o, start)
+    if symbols then
+        try hosted.append(o, "\t.cfi_startproc\n\t.cfi_undefined ra\n")
+    end if
     try hosted.append(o, "\tnop\n")
     try hosted.append(o, entered)
-    try hosted.append(o, ":\n\tmv x10, x18\n\tjalr ra, 0(x9)\n\tunimp\n")
+    try hosted.append(o, ":\n\tmv x10, x18\n\tjalr ra, 0(x9)\n")
+    if r.enabled then
+        try report_call(d, r, 0, 0, 3)
+    end if
+    try hosted.append(o, "\tunimp\n")
+    if symbols then
+        try hosted.append(o, "\t.cfi_endproc\n")
+    end if
     try stack_end(o, start)
     if h.w.target.hosted <> 0 then
         try hosted.append(o, "\t.pushsection .tbss.landin_stack_limit,\"awT\",@nobits\n")
