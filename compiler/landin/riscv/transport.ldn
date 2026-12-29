@@ -1,0 +1,227 @@
+import compiler/landin/abi
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+public maximum: usize = 2147483647
+public record_bytes: usize = 16
+public unchecked_bytes: usize = 64
+public margin: usize = 768
+
+--  x8 points at the incoming stack pointer. The chain occupies the
+--  last two words of the record. Frame offsets begin below the record.
+public chain: type = struct
+    previous: usize
+    link: usize
+end chain
+
+public frame_chain: (c: context) -> (record: chain) =
+    word: usize = c.plan.w.target.bits / 8
+    record = (previous: record_bytes - 2 * word, link: record_bytes - word)
+end frame_chain
+
+public carrier: type = struct
+    id: usize
+    reg: usize
+    pair: bool
+    stack_at: usize
+    aggregate: bool
+    home: usize
+end carrier
+
+public transfer: type = struct
+    foreign: bool
+    count: usize
+    callee: usize
+    failure: usize
+    area: usize
+    low: usize
+    high: usize
+    status: usize
+end transfer
+
+--  Value zero selects entry. The hidden result address participates
+--  in native argument assignment, the indirect callee does not.
+public transport: (c: context, value: usize, args: []mut carrier, parts: []mut abi.target_part, limit: u64) -> (p: transfer) ! abi.stack_limit | abi.invalid | syntax.no_room =
+    p = zeroed
+    fail abi.stack_limit when limit < 16
+    mut room: u64 = limit
+    if value == 0 then
+        room = limit - 16
+    end if
+    r: lowering.item = c.plan.r
+    cp: abi.plan = try abi.target_plan(c.plan.w, c.plan.t, r, value, false, parts, room)
+    if cp.present then
+        p.foreign = true
+        return when value == 0
+        mut bytes: u64 = cp.stack_bytes
+        mut j: usize = 0
+        while j < cp.count do
+            inc j
+            if parts[j].indirect then
+                bytes = try abi.align(bytes, parts[j].alignment, limit)
+                bytes = try abi.plus(bytes, parts[j].bytes, limit)
+            end if
+        end while
+        aligned: u64 = try abi.align(bytes, 16, limit)
+        p.area = usize(aligned)
+        return
+    end if
+    mut kind: usize = r.kind
+    mut skip: usize = 0
+    if value == 0 then
+        p.count = r.parameters
+        fail abi.stack_limit when u64(p.count) > room / 8
+    else
+        v: lowering.instruction = inst(c, value)
+        fail abi.invalid when v.op <> lowering.call and v.op <> 67
+        fail abi.stack_limit when u64(v.count) > (limit - 15) / 8
+        if v.op == 67 then
+            skip = 1
+            p.callee = 30
+        end if
+        p.count = v.count - skip
+        p.failure = v.extra
+        kind = v.kind
+    end if
+    fail syntax.no_room when p.count > lenof args
+    if value == 0 or p.failure <> 0 then
+        p.status = 31
+    end if
+    if kind >= 6 and kind <= 20 then
+        p.low = 10
+        if wide(c, kind) then
+            p.high = 11
+        end if
+    end if
+    mut next: usize = 10
+    mut i: usize = 0
+    while i < p.count do
+        mut arg: carrier = zeroed
+        if value == 0 then
+            arg.id = lowering.parameter(c.plan.t, r, i + 1)
+            cell: lowering.slot = slot(c, arg.id)
+            arg.home = cell.home
+            arg.aggregate = cell.kind == checking.nominal or cell.kind == checking.fixed_array
+            arg.pair = not arg.aggregate and wide(c, cell.kind)
+        else
+            arg.id = operand(c, value, i + 1 + skip)
+            arg.pair = wide(c, c.plan.t.values[c.plan.r.value_base + arg.id - 1].kind)
+        end if
+        --  Never split a pair. Once one argument misses the bank
+        --  all later arguments take eight-byte cells at either XLEN.
+        if next < 18 and (not arg.pair or next < 17) then
+            arg.reg = next
+            inc next
+            if arg.pair then
+                inc next
+            end if
+        else
+            next = 18
+            arg.stack_at = p.area
+            p.area = p.area + 8
+        end if
+        args[i] = arg
+        inc i
+    end while
+    if p.area % 16 <> 0 then
+        p.area = p.area + 8
+    end if
+end transport
+
+--  Bound the frame before any narrowing and check every call,
+--  including the temporary copies required by a foreign signature.
+public addressable: (c: context, args: []mut carrier, parts: []mut abi.target_part) -> (ok: bool) ! syntax.no_room | abi.invalid =
+    ok = false
+    homes: usize = try homes_for(c, c.plan.reference, false)
+    f := layout(c, homes, maximum) else begin
+        return
+    end
+    _ = f
+    mut i: usize = 0
+    while i <= c.plan.r.values do
+        mut call: bool = true
+        if i <> 0 then
+            v: lowering.instruction = inst(c, i)
+            call = v.op == lowering.call or v.op == 67
+        end if
+        if call then
+            moved := transport(c, i, args, parts, u64(maximum)) else (reason)
+                fail syntax.no_room when reason == syntax.no_room
+                fail abi.invalid when reason == abi.invalid
+                return
+            end
+            _ = moved
+        end if
+        inc i
+    end while
+    ok = true
+end addressable
+
+--  Firmware admission charges the reference frame and its header,
+--  independently of optimization, outgoing areas and call depth.
+public firmware_fits: (c: context, stack: usize) -> (yes: bool) ! syntax.no_room =
+    yes = false
+    return when stack < record_bytes
+    homes: usize = try homes_for(c, true, false)
+    f := layout(c, homes, maximum) else begin
+        return
+    end
+    yes = f.size <= stack - record_bytes
+end firmware_fits
+
+--  On a successful leave x31 is cleared, including at a C boundary.
+--  A failing leave sets only x31. The result slot and destination
+--  parameter name the two ends of a successful aggregate copy.
+public outcome: type = struct
+    low: usize
+    high: usize
+    status: usize
+    source: usize
+    destination: usize
+    failure: usize
+    sign_extend: bool
+end outcome
+
+public result_for: (c: context, value: usize, hosted_entry: bool) -> (p: outcome) =
+    p = zeroed
+    p.status = 31
+    v: lowering.instruction = inst(c, value)
+    r: lowering.item = c.plan.r
+    if v.op == 79 then
+        p.failure = operand(c, value, 1)
+    elsif r.c_abi == 0 then
+        if r.kind >= 6 and r.kind <= 20 then
+            p.source = operand(c, value, 1)
+            p.low = 10
+            if wide(c, r.kind) then
+                p.high = 11
+            end if
+            p.sign_extend = hosted_entry and not c.pairs
+        elsif r.kind == checking.nominal or r.kind == checking.fixed_array then
+            p.source = r.result
+            p.destination = lowering.parameter(c.plan.t, r, 1)
+        end if
+    end if
+end result_for
+
+--  On prepared stacks the margin covers a small leaf. An RV32
+--  operation lowered to a helper makes a leaf into a caller.
+public needs_check: (c: context, extent: usize) -> (yes: bool) =
+    yes = true
+    return when extent > unchecked_bytes
+    mut i: usize = 0
+    while i < c.plan.r.values do
+        inc i
+        v: lowering.instruction = inst(c, i)
+        op: usize = v.op
+        return when (op >= 66 and op <= 68) or (op == 13 and (v.payload == 12 or v.payload == 13))
+        if c.pairs and (op == 9 or (op >= 38 and op <= 40) or op == 42 or op == 43 or (op >= 53 and op <= 58)) then
+            left: lowering.instruction = inst(c, operand(c, i, 1))
+            return when v.kind == 18 or v.kind == 19 or left.kind == 18 or left.kind == 19
+            return when (op == 39 or op == 40) and wide(c, v.kind)
+        end if
+    end while
+    yes = false
+end needs_check

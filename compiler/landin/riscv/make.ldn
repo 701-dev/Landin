@@ -1,0 +1,199 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Assembly blocks keep the conservative fixed saves and may name
+--  additional callee saves. The spelling is already verified.
+declared: (c: context, key: usize) -> none =
+    name: []u8 = scanning.spelling(c.plan.w.names, key) else []
+    return when lenof name < 2 or lenof name > 3 or (name[0] <> 120 and name[0] <> 102)
+    mut reg: usize = 0
+    mut i: usize = 1
+    while i < lenof name do
+        return when name[i] < 48 or name[i] > 57
+        reg = reg * 10 + usize(name[i] - 48)
+        inc i
+    end while
+    if name[0] == 102 then
+        reg = reg + 32
+    end if
+    if reg == 27 or reg == 40 or reg == 41 or (reg >= 50 and reg <= 59) then
+        c.regs[reg].saved = true
+    end if
+end declared
+
+reset: (c: context, optimize: bool, trim: bool) -> none =
+    mut i: usize = 0
+    blank: frames.location = zeroed
+    none_held: place = zeroed
+    empty: register_state = zeroed
+    while i < 64 do
+        c.regs[i] = empty
+        c.regs[i].saved = i == 9 or (i >= 18 and i <= 26) or (i == 27 and c.pairs)
+        inc i
+    end while
+    i = 0
+    while i < c.plan.r.slots do
+        unused: bool = trim and c.slots[i].unused
+        c.slots[i] = none_held
+        c.slots[i].unused = unused
+        c.plan.slots[i] = blank
+        inc i
+    end while
+    i = 0
+    while i < c.plan.r.values do
+        c.values[i] = none_held
+        c.plan.values[i] = blank
+        c.plan.values[i].size = 8
+        c.plan.values[i].address_required = optimize and c.s.values[i].address_required
+        v: lowering.instruction = inst(c, i + 1)
+        if v.op == 68 then
+            mut j: usize = 0
+            while j < v.assembly_count do
+                key: usize = c.plan.t.assembly_parts[v.extra + j].register
+                if key <> 0 then
+                    declared(c, key)
+                end if
+                inc j
+            end while
+        end if
+        inc i
+    end while
+end reset
+
+--  Linear scan in layout order. A value's own definition may write
+--  its register. Its operands keep their homes through that position.
+scan: (c: context, optimize: bool) -> (spills: usize) =
+    values: []mut frames.location = c.plan.values
+    mut free: [17]usize = zeroed
+    spills = 0
+    mut p: usize = 0
+    while p <= c.plan.r.values do
+        if optimize then
+            mut reg: usize = 9
+            while reg < 64 do
+                if c.regs[reg].upcoming == p then
+                    advance(c, reg, p)
+                end if
+                inc reg
+            end while
+        end if
+        if p > 0 then
+            mut old: usize = values[p - 1].release
+            while old <> 0 do
+                loc: frames.location = values[old - 1]
+                values[loc.home - 1].next_free = free[loc.size]
+                free[loc.size] = loc.home
+                old = loc.next_release
+            end while
+            id: usize = c.s.sequence[p - 1]
+            i: usize = id - 1
+            if optimize then
+                open_store(c, id, p)
+            end if
+            kind: usize = c.plan.t.values[c.plan.r.value_base + id - 1].kind
+            if kind >= 6 and kind <= 20 and (not optimize or not c.values[i].omitted) then
+                finish: usize = c.s.values[i].last
+                bytes: usize = frames.target_size(c.plan, kind)
+                values[i].size = bytes
+                mut key: usize = 0
+                if optimize and not values[i].address_required and finish > p then
+                    key = choose(c, id, p, finish)
+                    c.values[i].wanted = key == 0
+                end if
+                if key <> 0 then
+                    values[i].reg = key
+                    values[i].kind = 2
+                    c.values[i].first = p
+                    c.values[i].last = finish
+                    hold(c, key, finish)
+                    if wide(c, kind) then
+                        c.values[i].high = partner(key)
+                        hold(c, partner(key), finish)
+                    end if
+                else
+                    mut home: usize = free[bytes]
+                    if home <> 0 then
+                        free[bytes] = values[home - 1].next_free
+                    else
+                        inc spills
+                        home = spills
+                    end if
+                    values[i].kind = 1
+                    values[i].home = home
+                    if finish < c.plan.r.values then
+                        values[i].next_release = values[finish].release
+                        values[finish].release = id
+                    end if
+                end if
+            end if
+        end if
+        inc p
+    end while
+end scan
+
+make: (c: context, optimize: bool, donate: bool, trim: bool, reference: bool) -> (homes: usize) =
+    reset(c, optimize, trim)
+    if reference and not c.pairs then
+        homes = 0
+        mut i: usize = 0
+        while i < c.plan.r.values do
+            kind: usize = c.plan.t.values[c.plan.r.value_base + i].kind
+            if kind >= 6 and kind <= 20 then
+                inc homes
+                c.plan.values[i].home = homes
+                c.plan.values[i].kind = 1
+                c.plan.values[i].size = frames.target_size(c.plan, kind)
+            end if
+            inc i
+        end while
+    else
+        if not reference then
+            analyze(c)
+        end if
+        if optimize then
+            intervals(c, donate)
+        end if
+        homes = scan(c, optimize)
+    end if
+    mut i: usize = 0
+    while i < c.plan.r.slots do
+        if not c.slots[i].unused and (c.plan.slots[i].reg == 0 or c.slots[i].gap_from <> 0) then
+            c.plan.slots[i].kind = 1
+        end if
+        inc i
+    end while
+end make
+
+check_storage: (c: context) -> none ! syntax.no_room =
+    r: lowering.item = c.plan.r
+    fail syntax.no_room when lenof c.regs < 64 or r.slots > lenof c.slots or r.values > lenof c.values
+    fail syntax.no_room when r.slots > lenof c.plan.slots or r.values > lenof c.plan.values
+end check_storage
+
+--  Plan before selection, or restore the conservative plan after
+--  selection clobbered an assigned register. RV32 reuses dead homes
+--  even in the reference plan used for firmware stack checks.
+public homes_for: (c: context, reference: bool, fallback: bool) -> (homes: usize) ! syntax.no_room =
+    try check_storage(c)
+    homes = make(c, false, false, fallback and not c.pairs, reference)
+end homes_for
+
+public allocate: (c: context) -> (homes: usize) ! syntax.no_room =
+    fail syntax.no_room when c.plan.r.values >= lenof c.writes
+    try check_storage(c)
+    if c.plan.reference or c.info.has_assembly then
+        homes = make(c, false, false, false, c.plan.reference)
+        return
+    end if
+    homes = make(c, true, false, false, false)
+    return when not c.speed
+    if try choose_gaps(c) then
+        before: usize = gap_cost(c)
+        homes = make(c, true, true, false, false)
+        if gap_cost(c) >= before then
+            homes = make(c, true, false, false, false)
+        end if
+    end if
+end allocate

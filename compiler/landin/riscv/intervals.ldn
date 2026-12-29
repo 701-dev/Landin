@@ -1,0 +1,180 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/placement
+
+--  A store in a single block can open a shorter interval. At size
+--  only compiler temporaries can move at the store.
+opens: (c: context, id: usize) -> (yes: bool) =
+    u: placement.slot_use = c.s.slots[id - 1]
+    yes = u.eligible and not u.across_blocks and u.parameter == 0 and (c.speed or c.plan.t.slots[c.plan.r.slot_base + id - 1].declaration == 0) and u.first <> 0 and c.plan.t.values[c.plan.r.value_base + c.s.sequence[u.first - 1] - 1].op == lowering.store
+end opens
+
+stored: (c: context, id: usize) -> (value: usize) =
+    value = operand(c, c.s.sequence[c.s.slots[id - 1].first - 1], 1)
+end stored
+
+prepare: (c: context) -> none =
+    mut i: usize = 0
+    while i < c.plan.r.values do
+        inc i
+        v: lowering.instruction = inst(c, i)
+        if v.op == lowering.store then
+            k: usize = usize(v.payload) - 1
+            c.plan.slots[k].stores = c.plan.slots[k].stores + 1
+        end if
+        c.plan.values[i - 1].hold = c.s.values[i - 1].last
+    end while
+    return when not c.speed
+    i = 0
+    while i < c.plan.r.slots do
+        if opens(c, i + 1) and c.plan.slots[i].stores == 1 then
+            k: usize = stored(c, i + 1) - 1
+            c.plan.values[k].args = c.plan.values[k].args + 1
+        end if
+        inc i
+    end while
+    i = 0
+    while i < c.plan.r.slots do
+        if opens(c, i + 1) and c.plan.slots[i].stores == 1 then
+            k: usize = stored(c, i + 1) - 1
+            finish: usize = c.s.slots[i].last
+            if c.s.values[k].last >= finish or c.plan.values[k].args >= 2 then
+                c.plan.slots[i].deferred = true
+                c.plan.values[k].hold = later(c.plan.values[k].hold, finish)
+            end if
+        end if
+        inc i
+    end while
+end prepare
+
+--  Both halves of a pair reserve the same interval. A donated register
+--  is free from the start of the save block to the end of the loop.
+available: (c: context, reg: usize, first: usize, finish: usize) -> (yes: bool) =
+    yes = false
+    mut i: usize = 0
+    while i < c.plan.r.slots do
+        if c.plan.slots[i].reg == reg or c.slots[i].high == reg then
+            p: place = c.slots[i]
+            return when p.first <= finish and p.last >= first and (p.gap_from == 0 or first < p.gap_from or finish > p.gap_through)
+        end if
+        inc i
+    end while
+    yes = true
+end available
+
+reserve: (c: context, i: usize, reg: usize, g: gap) -> (yes: bool) =
+    span: optimization.interval = c.s.live.spans[i]
+    param: usize = c.s.slots[i].parameter
+    kind: usize = c.plan.t.slots[c.plan.r.slot_base + i].kind
+    yes = false
+    return when param <> 0 and reg >= 10 and reg <= 17 and (c.pairs or reg <> 9 + param)
+    return when not fits(c, reg, kind, span.first, span.last)
+    if g.first == 0 then
+        return when not available(c, reg, span.first, span.last)
+        if wide(c, kind) then
+            return when not available(c, partner(reg), span.first, span.last)
+            c.slots[i].high = partner(reg)
+        end if
+    else
+        return when not available(c, reg, span.first, g.first - 1) or not available(c, reg, g.last + 1, span.last)
+        c.slots[i].gap_from = g.first
+        c.slots[i].gap_through = g.last
+        c.slots[i].save_in = g.save_in
+        c.slots[i].restore_in = g.restore_in
+    end if
+    c.slots[i].first = span.first
+    c.slots[i].last = span.last
+    c.plan.slots[i].placed = true
+    c.plan.slots[i].reg = reg
+    if span.first > 0 or span.last < c.plan.r.values then
+        if span.first <> 0 then
+            c.plan.slots[i].first = c.s.sequence[span.first - 1]
+        end if
+        c.plan.slots[i].last = c.s.sequence[span.last - 1]
+    end if
+    yes = true
+end reserve
+
+intervals: (c: context, donate: bool) -> none =
+    prepare(c)
+    mut count: usize = 0
+    mut i: usize = 0
+    while i < c.plan.r.slots do
+        u: placement.slot_use = c.s.slots[i]
+        span: optimization.interval = c.s.live.spans[i]
+        cell: lowering.slot = slot(c, i + 1)
+        if u.eligible and u.uses == 0 and cell.address == 0 and (c.pairs or (span.first > span.last and i + 1 <> c.plan.r.result and cell.declaration <> 0)) then
+            c.slots[i].unused = true
+        elsif u.eligible and u.uses >= 2 and not c.plan.slots[i].deferred and span.first <= span.last then
+            --  Stable by slot identity within each weight.
+            mut j: usize = count
+            while j > 0 and c.s.slots[c.plan.slots[j - 1].order].weight < u.weight do
+                c.plan.slots[j].order = c.plan.slots[j - 1].order
+                dec j
+            end while
+            c.plan.slots[j].order = i
+            inc count
+        end if
+        inc i
+    end while
+    blank: gap = zeroed
+    i = 0
+    while i < count do
+        k: usize = c.plan.slots[i].order
+        kind: usize = c.plan.t.slots[c.plan.r.slot_base + k].kind
+        if donate and c.gaps[k].first <> 0 and not wide(c, kind) then
+            _ = reserve(c, k, c.gaps[k].reg, c.gaps[k])
+        end if
+        mut n: usize = 0
+        mut reg: usize = offer(c, kind, n)
+        while reg <> 0 and c.plan.slots[k].reg == 0 do
+            _ = reserve(c, k, reg, blank)
+            inc n
+            reg = offer(c, kind, n)
+        end while
+        inc i
+    end while
+    i = 0
+    while i < c.plan.r.slots do
+        if opens(c, i + 1) and not c.plan.slots[i].placed then
+            id: usize = c.s.sequence[c.s.slots[i].first - 1]
+            c.plan.values[id - 1].opening = i + 1
+        end if
+        inc i
+    end while
+end intervals
+
+--  The scan needs just the next opening for each register.
+advance: (c: context, reg: usize, pos: usize) -> none =
+    mut next: usize = c.plan.r.values + 1
+    mut owner: usize = 0
+    mut i: usize = 0
+    while i < c.plan.r.slots do
+        if c.plan.slots[i].placed and (c.plan.slots[i].reg == reg or c.slots[i].high == reg) then
+            p: place = c.slots[i]
+            mut first: usize = p.first
+            mut finish: usize = p.last
+            if p.gap_from <> 0 then
+                if first < pos then
+                    first = p.gap_through + 1
+                else
+                    finish = p.gap_from - 1
+                end if
+            end if
+            if first == pos then
+                hold(c, reg, finish)
+                if p.gap_from <> 0 and pos == p.first then
+                    first = p.gap_through + 1
+                end if
+            end if
+            if first > pos and first < next then
+                next = first
+                owner = i + 1
+            end if
+        end if
+        inc i
+    end while
+    c.regs[reg].upcoming = next
+    c.regs[reg].owner = owner
+end advance

@@ -35,9 +35,11 @@ public context: type = struct
     reference: bool
 end context
 
---  Both hosted targets share these alignment facts. Home offsets are distances below the frame pointer.
+--  Home offsets are distances below the fixed frame record.
 frame_alignment: usize = 16
-frame_word: usize = 8
+word: (c: context) -> (bytes: usize) =
+    bytes = c.w.target.bits / 8
+end word
 frame_object_limit: u64 = 18446744073709551615
 
 public size: (kind: usize) -> (bytes: usize) =
@@ -49,11 +51,18 @@ public size: (kind: usize) -> (bytes: usize) =
     elsif kind == 8 or kind == 13 or kind == 18 or kind == checking.atoms then
         bytes = 4
     elsif kind == 9 or kind == 14 or kind == 16 or kind == 17 or kind == 19 or kind == checking.pointer or kind == checking.callable then
-        bytes = frame_word
+        bytes = 8
     elsif kind == 10 or kind == 15 then
         bytes = 16
     end if
 end size
+
+public target_size: (c: context, kind: usize) -> (bytes: usize) =
+    bytes = size(kind)
+    if kind == 16 or kind == 17 or kind == checking.pointer or kind == checking.callable then
+        bytes = word(c)
+    end if
+end target_size
 
 frame_extent: type = struct
     bytes: u64
@@ -110,8 +119,8 @@ frame_shape: (c: context, id: usize) -> (extent: frame_extent) ! syntax.no_room 
         end if
         fail syntax.no_room when element.bytes <> 0 and shape.length > frame_object_limit / element.bytes
         extent.bytes = shape.length * element.bytes
-    elsif shape.kind == checking.slice or shape.kind == checking.erased_type or shape.kind == 10 or shape.kind == 15 then
-        extent = (bytes: u64(frame_word) * 2, alignment: frame_word)
+    elsif shape.kind == checking.slice or shape.kind == checking.erased_type or (word(c) == 8 and (shape.kind == 10 or shape.kind == 15)) then
+        extent = (bytes: u64(word(c)) * 2, alignment: word(c))
     elsif shape.kind == checking.nominal or shape.kind == checking.variant_kind then
         if shape.alignment <> 0 then
             extent = (bytes: shape.size, alignment: usize(shape.alignment))
@@ -119,7 +128,7 @@ frame_shape: (c: context, id: usize) -> (extent: frame_extent) ! syntax.no_room 
             extent = try frame_fields(c, id, 0)
         end if
     else
-        extent = frame_scalar(size(shape.kind))
+        extent = frame_scalar(target_size(c, shape.kind))
         fail syntax.no_room when extent.alignment == 0
     end if
 end frame_shape
@@ -187,7 +196,7 @@ frame_slot_extent: (c: context, s: lowering.slot, first: usize) -> (extent: fram
     elsif s.kind == checking.fixed_array and s.address == 0 then
         extent = try frame_shape(c, slot_shape(c, s))
     else
-        extent = frame_scalar(size(s.kind))
+        extent = frame_scalar(target_size(c, s.kind))
     end if
 end frame_slot_extent
 
@@ -223,8 +232,8 @@ public field_offset: (c: context, id: usize, field: usize) -> (offset: usize) ! 
             fail syntax.no_room when element.bytes <> 0 and u64(field - 1) > u64(below) / element.bytes
             above = usize(u64(field - 1) * element.bytes)
         else
-            fail syntax.no_room when field > 2 or field - 1 > below / frame_word
-            above = (field - 1) * frame_word
+            fail syntax.no_room when field > 2 or field - 1 > below / word(c)
+            above = (field - 1) * word(c)
         end if
     else
         first: usize = c.frame_work.slot_fields[id - 1]
@@ -248,7 +257,7 @@ public layout: (c: context, spills: usize, saves: usize, maximum: usize) -> (res
     --  Reference_Frame widens vector homes only when the plan has no saves.
     result.save_count = saves
     fail syntax.no_room when result.save_count > lenof work.saves
-    reference_frame: bool = c.reference and (c.w.target.arm or result.save_count == 0)
+    reference_frame: bool = c.reference and word(c) == 8 and (c.w.target.arm or result.save_count == 0)
 
     mut below: usize = 0
     mut id: usize = 1
@@ -268,7 +277,11 @@ public layout: (c: context, spills: usize, saves: usize, maximum: usize) -> (res
                 work.slot_fields[id - 1] = first
                 result.fields = result.fields + count
             end if
-            extent: frame_extent = try frame_slot_extent(c, s, first)
+            mut extent: frame_extent = try frame_slot_extent(c, s, first)
+            --  RISC-V copies whole objects by words when possible.
+            if c.w.target.riscv <> 0 and extent.bytes >= u64(word(c)) and extent.alignment < word(c) then
+                extent.alignment = word(c)
+            end if
             below = try frame_place(below, extent, maximum)
             offset = below
         end if
@@ -321,9 +334,9 @@ public layout: (c: context, spills: usize, saves: usize, maximum: usize) -> (res
     end while
     i = 0
     while i < result.save_count do
-        below = try frame_place(below, frame_scalar(frame_word), maximum)
+        below = try frame_place(below, frame_scalar(word(c)), maximum)
         work.saves[i] = below
-        result.save_total = result.save_total + frame_word
+        result.save_total = result.save_total + word(c)
         inc i
     end while
 
@@ -339,7 +352,7 @@ public layout: (c: context, spills: usize, saves: usize, maximum: usize) -> (res
         if home <> 0 then
             fail syntax.no_room when home > physical
             v: lowering.instruction = c.t.values[c.r.value_base + id - 1]
-            mut held: usize = size(v.kind)
+            mut held: usize = target_size(c, v.kind)
             if v.kind == checking.fixed_array then
                 held = 16
             end if
