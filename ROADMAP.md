@@ -5921,7 +5921,7 @@ for the report left every plan byte unchanged.
 
 ### R37.322 — Hosted arm64 allocation and frames
 
-Status: planned
+Status: active
 Depends on: R37.321
 
 Port arm64 allocation and frame layout. Complete SR-3050's hosted
