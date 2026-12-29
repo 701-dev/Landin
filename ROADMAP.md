@@ -5891,10 +5891,11 @@ and loop heads with Ada. Include debug homes, inline aliases, C calls,
 assembly and exhausted scratch space.
 
 Done: The [placement comparison](roadmap/inputs/backends.md#hosted-placement-analysis)
-matched Ada on 304 routine instances for Linux x86-64 and arm64.
-Of 5,478 values, 1,808 changed position in layout order. The readers
-checked both home policies and retried with exact scratch space after
-refusals. Scalar transport now copies source bindings with their counts,
+matched Ada on 328 routine instances for Linux x86-64 and arm64.
+Of 6,158 values, 2,346 had a layout position different from their
+identity. The readers checked all eight policy combinations, including
+an inlined alias carried by an address, and retried with exact scratch
+space after refusals. Scalar transport now copies source bindings with their counts,
 so traversal aliases survive verification in a fresh table.
 
 ### R37.321 — Hosted x86-64 allocation and frames

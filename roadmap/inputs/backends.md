@@ -1092,28 +1092,42 @@ Linux arm64. Each group selects none, size, speed and speed with
 locals retained. The readers first compare verified IR after layout,
 including source aliases. For each routine they then compare Ada's
 `Placement.Measure` and `Find_Loop_Heads` with Landin. Row 39 names
-the routine. Row 40 starts each of two measurements. Rows 41 through
+the routine. Row 40 starts each of eight measurements. Rows 41 through
 44 give the slots, values by identity, values in layout order with
 the running call count, and loop heads with their fall-through flags.
+The comparison uses the call count to test for a call strictly between
+definition and last use. The arm64 allocator can include either endpoint
+when its choice of instruction requires it. The x86-64 allocator has
+its own usage analysis and shares the loop head search.
 
-The first measurement disables debugger spans, free carriers and
-vector registers. The second enables all three. Outside speed, a
-declared slot with a nonempty interval then covers the whole routine
-unless assembly stops the analysis early. The Landin reader also
-checks refusal with one call boundary missing and, when there are
-mentions, one mention missing. It reuses that storage at exact fit.
+Each bit of the policy number enables one option. Bit zero extends a
+declared slot's nonempty interval to the whole routine outside speed,
+unless assembly stops the analysis early. Bit one allows a register for
+an address carrier whose alias is not initialized on entry. In the
+forwarding case an inlined binding moves onto such an address. Bit two
+allows a register for a local vector. The comparison requires each
+option to change at least one result on its own.
+
+The five nested loops in `deep` put a use of the bound before the
+outer test in layout order, even though the test has the earlier
+value identity. A load in the innermost loop has weight 4,096.
+The Landin reader also shortens the slot, loop, value, sequence,
+call boundary and mention arrays one at a time when nonempty. It
+checks each refusal and reuses the storage at exact fit.
 
 The slice and field traversals exposed a lost alias before placement.
 Scalar transport copied the number of source bindings into another
 table without copying the bindings themselves. It now copies the
 origin records just as the inliner does.
 
-Across 152 requests, the two translated and two compiled readers
-matched Ada on 304 routine instances, 1,800 slots, 5,478 values and
-922 blocks. Of those values, 1,808 had a layout position different
+Across 168 requests, the two translated and two compiled readers
+matched Ada on 328 routine instances, 2,012 slots, 6,158 values and
+1,074 blocks. Of those values, 2,346 had a layout position different
 from their identity and ten lived across a call. The comparison
-included 310 widened debugger intervals, 28 inlined source bindings,
+included 354 widened debugger intervals, 32 inlined source bindings,
 24 direct and eight indirect C calls, eight assembly blocks and
-eight stack switches. Four of the 80 loop heads followed a block at
-least as deeply nested. The SHA-256 of the Ada responses in order was
-`68a99e356b895818acd5f8dea6aa747d54046c88f318b0a7ba599986f2b23bf3`.
+eight stack switches. Four carriers and four vectors became eligible
+under their respective options. Four of the 120 loop heads followed
+a block at least as deeply nested. The SHA-256 of the Ada responses
+in order was
+`02b8a6757409ff201dcf65edbb610abf32bd28b31c0df14fd39c8cc171863a73`.
