@@ -27,7 +27,7 @@
 --  Tags 65243..65180 select arm64 allocation, 65179..65116 add notes.
 --  Subtract 248 from an allocation tag to use a single hash chain.
 --  Tags 64822..64802 select hosted debugging in ABI order, each at
---  none, size and speed. All assembly requests end at the last source.
+--  none, size and speed. Hosted assembly requests end at the last source.
 --  Tags 64120..64106 and 64105..64097 add firmware lines to Thumb
 --  and RV32. The source frame is followed by directory and description paths.
 --  RV32 firmware also takes the region lengths, including the matching
@@ -148,7 +148,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
         b: usize = try read_bytes(text, header == 65531)
         used = try sources.add(slots, data, lines, used, name[0..<a], text[0..<b])
     end while
-    fail bad_input when (header >= 64121 and header < 64166 or header >= 64196) and getchar() >= 0
+    fail bad_input when (header < 64088 or header >= 64121 and header < 64166 or header >= 64196) and getchar() >= 0
     --  All input buffers have been reused before the first lookup.
     if (header >= 65532 and header <= 65534) or header >= 64088 and header <= 65529 then
         --  These frames have at most 4,096 nodes and 8,192 tokens

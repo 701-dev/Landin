@@ -55,13 +55,16 @@ used_low: usize = 12
 calls: usize = 13
 emission_line: usize = 14
 recording: usize = 15
-limit_trapped: usize = 17
+branch_count: usize = 16
+barrier_count: usize = 17
 has_trap: usize = 18
 return_count: usize = 19
 probing: usize = 20
 fused_branch: usize = 21
 address_line: usize = 22
 address_offset: usize = 23
+limit_trapped: usize = 24
+state_count: usize = 25
 
 remember: (c: context, text: []u8) -> (s: span) ! syntax.no_room =
     o: hosted.output = c.h.names.scratch
