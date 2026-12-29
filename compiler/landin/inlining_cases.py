@@ -112,6 +112,7 @@ end two
 end main
 """
     yield from frontier_cases(paired, via)
+    yield from provider_cases(paired)
     yield "forward", """inner: (x: u32, y: u32) -> (z: u32) = z = x + y end inner
 outer: (a: u32, b: u32) -> (c: u32) = c = inner(b, a) end outer
 around: (a: u32) -> (c: u32) = c = outer(a, a) end around
@@ -251,6 +252,63 @@ end main
     end
     code = i32(a)
 end main
+"""
+
+
+def provider_cases(paired):
+    # One type has two conformances. Instantiating one must not
+    # supply a witness for an unrelated dynamic selection.
+    program = paired + """oops: type = odd | large
+box: type (t: type) = struct
+    value: t
+end box
+display: type = concept (t: type)
+    code: (self: ptr t) -> (value: u32)
+end display
+see: type = concept (t: type)
+    read: (self: ptr t) -> (value: u32)
+end see
+box_code: (t: type, self: ptr box(t)) -> (value: u32) =
+    value = keep(show(self.val.value))
+end box_code
+box_read: (t: type, self: ptr box(t)) -> (value: u32) =
+    value = keep(show(self.val.value))
+end box_read
+(t: type) box(t) is display (code: box_code)
+(t: type) box(t) is see (read: box_read)
+look: (t: type is see, k: ptr t) -> (value: u32) = value = t.read(k) end look
+use: (d: any display) -> (value: u32) = value = d.code() end use
+apply: (t: type, x: t, d: any display) -> (value: u32) = _ = x value = d.code() end apply
+public main: () -> (code: i32) =
+    a: u32 = half(7) else (p)
+        held: box(oops) = (value: p)
+"""
+    for name, expr in (
+            ("bound", "d: any display = any(addr held)\n        d.code()"),
+            ("argument", "use(any(addr held))"),
+            ("generic", "apply(7, any(addr held))"),
+            ("static", "look(addr held)")):
+        yield f"provider-{name}", program + f"""        {expr}
+    end
+    b: u32 = third(7) else (q)
+        keep(show(q))
+    end
+    code = i32(a + b)
+end main
+"""
+    yield "provider-initializers", paired + """one: () -> (n: u32) =
+    x := keep(1)
+    c: u32 = third(7) else (q)
+        y := keep(u8(7))
+        y + keep(show(q))
+    end
+    _ = x + c
+    half(7) else (p)
+        z := keep(u16(7))
+        z + keep(show(p))
+    end
+end one
+public main: () -> (code: i32) = code = i32(one()) end main
 """
 
 
@@ -403,6 +461,21 @@ def coverage(key, expected, name, width, profile, negative):
             if name == "frontier-tail" and [
                     d[2] for d in decisions if d[1] == caller and d[6] == 0] != [3, 7, 5, 6]:
                 raise ValueError(f"{key}: recovery tail discovered after its statements")
+        if name.startswith("provider-"):
+            # The argument and its provider compete for the same
+            # specialization. Check both the chosen slot and call order.
+            wanted = {
+                "bound": ([], [1, 3, 7, 8]),
+                "argument": ([(1, 7), (2, 11)], [1, 4, 3, 6, 7]),
+                "generic": ([(1, 7), (1, 8), (2, 12)], [1, 6, 3, 7, 8]),
+                "static": ([], [1, 9, 3, 7, 8]),
+                "initializers": ([(6, 12)], [6, 3, 7, 9, 10, 1, 8, 9, 10]),
+            }
+            caller = 4 if name == "provider-initializers" else 5
+            reads = [(r[2], r[7]) for r in aliases if r[1] == caller]
+            targets = [d[2] for d in decisions if d[1] == caller and d[6] == 0]
+            if (reads, targets) != wanted[name.removeprefix("provider-")]:
+                raise ValueError(f"{key}: wrong provider or initializer order")
         if name == "weight" and [d[3:5] for d in decisions] != [[0, 64], [4, 65]]:
             raise ValueError(f"{key}: callee weight boundary")
         if name == "budget" and (counts["reason 9"] != 57 or len(sites) != 44

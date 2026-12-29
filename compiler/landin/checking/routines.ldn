@@ -755,7 +755,7 @@ public program: (w: table, files: usize, owners: []modules.file, layout_assertio
         end while
     end if
     try validate_families(w)
-    try collect(w, 0)
+    try collect(w, 0, 0)
     w.count[registered] = 1
     mut cursor: usize = w.count[nodes] + 1
     while cursor <= w.count[high] do

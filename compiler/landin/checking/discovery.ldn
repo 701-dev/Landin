@@ -116,6 +116,53 @@ settle_errors: (w: table) -> (progress: bool) =
     end while
 end settle_errors
 
+--  A constraint needs its evidence before the constrained instance
+--  exists. A forwarded entry keeps its ordinal in the parent table.
+discover_providers: (w: table, source: usize, prior: usize) -> (last: usize) =
+    last = prior
+    c: conformance = w.evidence[source]
+    return when c.origin <> 0
+    mut j: usize = 0
+    while j < c.entries do
+        mut entry: cell = w.cells[c.providers + j]
+        while entry.site <> 0 do
+            entry = w.cells[w.evidence[entry.formal].providers + j]
+        end while
+        if entry.target <> 0 then
+            last = discover_instance(w, entry.target, 0, last)
+        end if
+        inc j
+    end while
+end discover_providers
+
+discover_instance: (w: table, job: usize, deduction: usize, prior: usize) -> (last: usize) =
+    last = prior
+    mut task: instance = w.work[job]
+    return when task.discovery <> 0 or task.arity == 0
+    --  Mark before following constraints back through the same instance.
+    task.discovery = w.count[jobs] + 1
+    w.work[job] = task
+    mut n: usize = 0
+    while n < task.hidden do
+        last = discover_providers(w, w.cells[task.evidence + n].id, last)
+        inc n
+    end while
+    inc last
+    task.discovery = last
+    w.work[job] = task
+    n = 0
+    while deduction <> 0 and n < task.arity do
+        id: usize = w.cells[task.actuals + n].id
+        if w.rows[id].atom_source <> 0 then
+            mut r: row = w.rows[id]
+            r.atom_source = w.cells[deduction + n].id
+            w.rows[id] = r
+        end if
+        inc n
+    end while
+    last = discover_calls(w, job, child(w, task.routine, 3), false, last)
+end discover_instance
+
 --  Deducing a call may itself need the successful result of another
 --  generic call. Visit those actuals first, without their recoveries.
 --  Enter the selected body before walking the ordinary syntax slots.
@@ -136,7 +183,24 @@ discover_calls: (w: table, job: usize, key: usize, actual: bool, prior: usize) -
     if item.kind == syntax.k_for_statement then
         return when waits_for_error(w, job, child(w, key, 1), false) or waits_for_error(w, job, child(w, key, 2), false)
     elsif item.kind == syntax.k_any_construction then
-        return when waits_for_error(w, job, key, false)
+        --  A contextual argument supplies no type for deduction.
+        return when actual
+    elsif item.kind == syntax.k_binding and item.slots >= 2 then
+        kind: usize = child(w, key, 1)
+        value: usize = child(w, key, 2)
+        if kind <> 0 and w.store.items[kind - 1].kind == syntax.k_any_type and value <> 0 and w.store.items[value - 1].kind == syntax.k_any_construction then
+            return when waits_for_error(w, job, value, false)
+            last = discover_slots(w, job, value, true, last)
+            mut n: usize = 1
+            while n <= w.count[calls] do
+                edge: selection = w.selections[n]
+                if edge.caller == job and edge.site == value and edge.evidence <> 0 then
+                    last = discover_providers(w, edge.evidence, last)
+                    break
+                end if
+                inc n
+            end while
+        end if
     end if
     mut i: usize = 1
     if item.kind == syntax.k_call or item.kind == syntax.k_labeled_application then
@@ -147,55 +211,13 @@ discover_calls: (w: table, job: usize, key: usize, actual: bool, prior: usize) -
                 s.resolved = 1
                 w.selections[i] = s
                 last = discover_slots(w, job, key, true, last)
-                mut task: instance = w.work[s.target]
-                if task.discovery == 0 then
-                    inc last
-                    task.discovery = last
-                    w.work[s.target] = task
-                    mut n: usize = 0
-                    while n < task.arity do
-                        id: usize = w.cells[task.actuals + n].id
-                        if w.rows[id].atom_source <> 0 then
-                            mut r: row = w.rows[id]
-                            r.atom_source = w.cells[s.deduction + n].id
-                            w.rows[id] = r
-                        end if
-                        inc n
-                    end while
-                    last = discover_calls(w, s.target, child(w, task.routine, 3), false, last)
-                end if
+                last = discover_instance(w, s.target, s.deduction, last)
                 return when actual
             end if
             i = s.next_call
         end while
     end if
     last = discover_slots(w, job, key, actual, last)
-    if item.kind == syntax.k_any_construction then
-        i = 1
-        while i <= w.count[calls] do
-            edge: selection = w.selections[i]
-            if edge.site == key and edge.caller == job and edge.evidence <> 0 then
-                table_id: conformance = w.evidence[edge.evidence]
-                mut j: usize = 0
-                while j < table_id.entries do
-                    mut entry: cell = w.cells[table_id.providers + j]
-                    while entry.site <> 0 do
-                        entry = w.cells[w.evidence[entry.formal].providers + j]
-                    end while
-                    provider: usize = entry.target
-                    if provider <> 0 and w.work[provider].arity <> 0 and w.work[provider].discovery == 0 then
-                        mut task: instance = w.work[provider]
-                        inc last
-                        task.discovery = last
-                        w.work[provider] = task
-                        last = discover_calls(w, provider, child(w, task.routine, 3), false, last)
-                    end if
-                    inc j
-                end while
-            end if
-            inc i
-        end while
-    end if
     if not actual and item.recovery <> 0 then
         arm: usize = w.store.trees[w.rows[key].source - 1].start + item.recovery
         last = discover_calls(w, job, arm, false, last)
@@ -213,26 +235,33 @@ end discover_slots
 
 --  Ordinary inferred locals demand the type of their initializer
 --  before the first body walk. Recovery arms do not supply that type.
-discover_initializers: (w: table, job: usize, key: usize, prior: usize) -> (last: usize) =
-    last = prior
-    return when key == 0
-    item: syntax.node = node(w, key)
-    if item.kind == syntax.k_binding and item.slots >= 2 and child(w, key, 1) == 0 then
-        value: usize = child(w, key, 2)
-        --  Even a written set has not yet been bound to an arm.
-        if not waits_for_error(w, job, value, true) then
-            last = discover_calls(w, job, value, true, last)
-        end if
-    end if
+discover_initializers: (w: table) -> (last: usize) =
+    last = 0
     mut i: usize = 1
-    while i <= item.slots do
-        last = discover_initializers(w, job, child(w, key, i), last)
+    while i <= lenof w.declarations do
+        if w.declarations[i - 1].sort == 10 and w.declarations[i - 1].traversal == 0 then
+            key: usize = declared(w, i)
+            item: syntax.node = node(w, key)
+            if item.kind == syntax.k_binding and child(w, key, 1) == 0 then
+                value: usize = child(w, key, 2)
+                mut job: usize = 1
+                while job <= w.count[jobs] do
+                    t: instance = w.work[job]
+                    if t.arity == 0 and t.first_call <> 0 and t.routine <> 0 and w.rows[t.routine].source == w.rows[key].source then
+                        owner: syntax.node = node(w, t.routine)
+                        if owner.first <= item.first and owner.limit >= item.limit then
+                            if not waits_for_error(w, job, value, true) then
+                                last = discover_calls(w, job, value, true, last)
+                            end if
+                            break
+                        end if
+                    end if
+                    inc job
+                end while
+            end if
+        end if
         inc i
     end while
-    if item.recovery <> 0 then
-        arm: usize = w.store.trees[w.rows[key].source - 1].start + item.recovery
-        last = discover_initializers(w, job, arm, last)
-    end if
 end discover_initializers
 
 discover_atoms: (w: table) -> none =
@@ -250,15 +279,7 @@ discover_atoms: (w: table) -> none =
         inc i
     end while
     return when i > w.count[jobs]
-    mut last: usize = 0
-    i = 1
-    while i <= w.count[jobs] do
-        task: instance = w.work[i]
-        if task.arity == 0 and task.first_call <> 0 and task.routine <> 0 and w.store.items[task.routine - 1].kind == syntax.k_function_declaration then
-            last = discover_initializers(w, i, child(w, task.routine, 3), last)
-        end if
-        inc i
-    end while
+    mut last: usize = discover_initializers(w)
     while true do
         prior: usize = last
         mut job: usize = 1
@@ -282,5 +303,15 @@ discover_atoms: (w: table) -> none =
         if not settle_errors(w) then
             break
         end if
+    end while
+    --  Other constructions, including contextual call arguments,
+    --  acquire providers when the bodies are checked after discovery.
+    i = 1
+    while i <= w.count[calls] do
+        s: selection = w.selections[i]
+        if s.evidence <> 0 and w.store.items[s.site - 1].kind == syntax.k_any_construction then
+            last = discover_providers(w, s.evidence, last)
+        end if
+        inc i
     end while
 end discover_atoms

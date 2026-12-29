@@ -154,7 +154,7 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
     elsif (index == 0 and (w.store.items[base - 1].kind == syntax.k_type_name or w.store.items[base - 1].kind == syntax.k_name_reference)) or (index <> 0 and w.declarations[index - 1].sort == 2) then
         actual: usize = try describe(w, base)
         if w.rows[actual].arity > 0 then
-            try collect(w, actual)
+            try collect(w, actual, 0)
         end if
         while i <= w.count[tables] do
             c: conformance = w.evidence[i]
@@ -307,7 +307,7 @@ erase: (w: table, key: usize, want: usize) -> (id: usize) ! syntax.no_room | uns
     fail unsupported when w.rows[p].kind <> pointer
     represented: usize = w.rows[p].element
     if w.rows[represented].arity <> 0 then
-        try collect(w, represented)
+        try collect(w, represented, w.rows[want].owner)
     end if
     mut i: usize = 1
     mut found: usize = 0
