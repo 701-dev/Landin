@@ -1,0 +1,204 @@
+--  Lengauer and Tarjan's dominator tree for a verified item.
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Block ids and preorder positions start at one. Zero marks an absent
+--  block or position. The first three fields are indexed by block id
+--  minus one, and block_at is indexed by preorder position minus one.
+public dominator: type = struct
+    immediate: usize
+    position: usize
+    last: usize
+    block_at: usize
+end dominator
+
+evaluation: type = struct
+    best: usize
+    work: usize
+end evaluation
+
+public tree_counts: type = struct
+    reached: usize
+    steps: usize
+end tree_counts
+
+--  Scratch in node: depth is the DFS parent, tried the semidominator,
+--  stamp the linked ancestor, pending the best block, and walk the path
+--  stack. mentions and entered hold bucket heads and links.
+--  Compress the path in reverse, charging one step plus its length.
+evaluate_dominator: (nodes: []mut node, b: usize) -> (result: evaluation) =
+    mut current: usize = b
+    mut height: usize = 0
+    mut up: usize = nodes[current - 1].stamp
+    while nodes[up - 1].stamp <> 0 do
+        nodes[height].walk = current
+        inc height
+        current = up
+        up = nodes[current - 1].stamp
+    end while
+    result = zeroed
+    result.work = height + 1
+    while height <> 0 do
+        dec height
+        current = nodes[height].walk
+        up = nodes[current - 1].stamp
+        candidate: usize = nodes[up - 1].pending
+        old: usize = nodes[current - 1].pending
+        nodes[current - 1].stamp = nodes[up - 1].stamp
+        if nodes[nodes[candidate - 1].tried - 1].order < nodes[nodes[old - 1].tried - 1].order then
+            nodes[current - 1].pending = candidate
+        end if
+    end while
+    result.best = nodes[b - 1].pending
+end evaluate_dominator
+
+--  The first r.blocks slots of each slice belong to this item.
+--  Query dominance with that prefix of tree.
+public dominance: (t: lowering.table, r: lowering.item, nodes: []mut node, tree: []mut dominator) -> (counts: tree_counts) ! syntax.no_room =
+    fail syntax.no_room when r.blocks > lenof tree
+    try traverse(t, r, nodes, false)
+    counts = zeroed
+    return when r.blocks == 0
+
+    blank: dominator = zeroed
+    mut i: usize = 0
+    while i < r.blocks do
+        tree[i] = blank
+        inc i
+    end while
+    --  Invert graph preorder in block_at. Reconstruct the DFS parent
+    --  from the active subtrees, whose last visits are inclusive.
+    i = 0
+    while i < r.blocks do
+        number: usize = nodes[i].order
+        if number <> 0 then
+            tree[number - 1].block_at = i + 1
+            inc counts.reached
+        end if
+        inc i
+    end while
+    mut height: usize = 1
+    nodes[0].walk = 1
+    i = 1
+    while i < counts.reached do
+        b: usize = tree[i].block_at
+        mut parent: usize = nodes[height - 1].walk
+        while nodes[parent - 1].last_visit <= i do
+            dec height
+            parent = nodes[height - 1].walk
+        end while
+        nodes[b - 1].depth = parent
+        nodes[height].walk = b
+        inc height
+        inc i
+    end while
+
+    --  Link in reverse DFS order. last holds the deferred dominator
+    --  reference until the forward pass resolves it.
+    i = counts.reached
+    while i > 1 do
+        dec i
+        b: usize = tree[i].block_at
+        parent: usize = nodes[b - 1].depth
+        mut semi: usize = parent
+        mut edge: usize = nodes[b - 1].incoming
+        while edge <> 0 do
+            pred: usize = source(edge)
+            number: usize = nodes[pred - 1].order
+            if number <> 0 then
+                mut candidate: usize = pred
+                if number > i + 1 then
+                    scanned: evaluation = evaluate_dominator(nodes, pred)
+                    counts.steps = counts.steps + scanned.work
+                    candidate = nodes[scanned.best - 1].tried
+                end if
+                if nodes[candidate - 1].order < nodes[semi - 1].order then
+                    semi = candidate
+                end if
+            end if
+            edge = previous(nodes, edge)
+        end while
+        nodes[b - 1].tried = semi
+        nodes[b - 1].entered = nodes[semi - 1].mentions
+        nodes[semi - 1].mentions = b
+        nodes[b - 1].stamp = parent
+        nodes[b - 1].pending = b
+        mut waiting: usize = nodes[parent - 1].mentions
+        while waiting <> 0 do
+            found: evaluation = evaluate_dominator(nodes, waiting)
+            counts.steps = counts.steps + found.work
+            if nodes[found.best - 1].tried == nodes[waiting - 1].tried then
+                tree[waiting - 1].immediate = parent
+            else
+                tree[waiting - 1].last = found.best
+            end if
+            waiting = nodes[waiting - 1].entered
+        end while
+        nodes[parent - 1].mentions = 0
+    end while
+    i = 1
+    while i < counts.reached do
+        b: usize = tree[i].block_at
+        same: usize = tree[b - 1].last
+        if same <> 0 then
+            tree[b - 1].immediate = tree[same - 1].immediate
+        end if
+        inc i
+    end while
+
+    --  Thread the tree's children in DFS order. The LIFO walk visits
+    --  siblings in reverse DFS order, matching the reference tree.
+    i = 0
+    while i < r.blocks do
+        nodes[i].mentions = 0
+        inc i
+    end while
+    i = counts.reached
+    while i > 1 do
+        dec i
+        b: usize = tree[i].block_at
+        parent: usize = tree[b - 1].immediate
+        nodes[b - 1].entered = nodes[parent - 1].mentions
+        nodes[parent - 1].mentions = b
+    end while
+    height = 1
+    nodes[0].walk = 1
+    i = 0
+    while height <> 0 do
+        dec height
+        b: usize = nodes[height].walk
+        tree[b - 1].position = i + 1
+        tree[i].block_at = b
+        nodes[b - 1].tried = 1
+        inc i
+        mut child: usize = nodes[b - 1].mentions
+        while child <> 0 do
+            nodes[height].walk = child
+            inc height
+            child = nodes[child - 1].entered
+        end while
+    end while
+
+    --  tried now counts subtree sizes. Every child follows its parent.
+    i = counts.reached
+    while i > 1 do
+        dec i
+        b: usize = tree[i].block_at
+        parent: usize = tree[b - 1].immediate
+        nodes[parent - 1].tried = nodes[parent - 1].tried + nodes[b - 1].tried
+    end while
+    i = 0
+    while i < counts.reached do
+        b: usize = tree[i].block_at
+        tree[b - 1].last = i + nodes[b - 1].tried
+        inc i
+    end while
+end dominance
+
+public dominates: (tree: []dominator, upper: usize, lower: usize) -> (yes: bool) =
+    yes = false
+    return when upper == 0 or lower == 0 or upper > lenof tree or lower > lenof tree
+    first: usize = tree[upper - 1].position
+    pos: usize = tree[lower - 1].position
+    yes = first <> 0 and pos <> 0 and first <= pos and pos <= tree[upper - 1].last
+end dominates

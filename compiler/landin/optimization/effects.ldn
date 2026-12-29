@@ -1,0 +1,57 @@
+--  Bits in order are reads, writes, calls, traps, control and adjacency.
+--  A possible trap is observable even when no operand reads the result.
+public effects: (op: usize) -> (mask: usize) =
+    mask = 0
+    if op == 3 or op == 14 or op == 16 or op == 18 or op == 20 or op == 26 or op == 27 or op == 63 or op == 65 then
+        mask = 9
+    elsif op == 4 then
+        mask = 2
+    elsif (op >= 5 and op <= 7) or op == 9 or op == 11 or op == 12 or op == 33 or (op >= 38 and op <= 40) or op == 42 or op == 43 or op == 46 or op == 47 then
+        mask = 8
+    elsif op == 15 or op == 17 or op == 24 or op == 25 or op == 28 or op == 29 then
+        mask = 10
+    elsif op == 19 or (op >= 21 and op <= 23) then
+        mask = 11
+    elsif op == 64 then
+        mask = 41
+    elsif op == 13 or (op >= 66 and op <= 68) then
+        mask = 15
+    elsif op == 80 then
+        mask = 24
+    elsif op >= 76 then
+        mask = 16
+    end if
+end effects
+
+public weight: (op: usize) -> (cost: usize) =
+    mask: usize = effects(op)
+    cost = 1
+    if mask == 15 then
+        cost = 6
+    elsif mask <> 0 and mask <> 8 then
+        cost = 2
+    end if
+end weight
+
+public benefit: (calls: usize, depth: usize, words: usize) -> (score: usize) =
+    mut n: usize = calls
+    mut loops: usize = depth
+    mut size: usize = words
+    if n > 32 then
+        n = 32
+    end if
+    if loops > 4 then
+        loops = 4
+    end if
+    if size > 16 then
+        size = 16
+    end if
+    score = 8 * n * (1 + loops) + size
+end benefit
+
+public profitable: (score: usize, growth: usize, speed: bool) -> (yes: bool) =
+    yes = score / 4 >= growth
+    if speed then
+        yes = score >= growth
+    end if
+end profitable

@@ -132,7 +132,7 @@ end calls_erased
 --  has no atom descriptor of its own.
 calls_failure_slot: (t: lowering.table, r: lowering.item, local: u128) -> (ok: bool) =
     ok = false
-    return when local <= u128(r.parameters) or local > u128(r.slots) or local == u128(r.result)
+    return when local <= u128(parameter_slots(r)) or local > u128(r.slots) or local == u128(r.result)
     s: lowering.slot = t.slots[r.slot_base + usize(local) - 1]
     ok = s.kind == 8 and s.address == 0 and s.shape == 0 and s.signature == 0 and s.declaration == 0
 end calls_failure_slot
@@ -407,9 +407,18 @@ calls_direct: (w: checking.table, t: lowering.table, r: lowering.item, v: loweri
     while hidden < callee.hidden do
         return when next >= end_params
         evidence: lowering.instruction = operand(t, r, v, next)
-        return when evidence.op <> 62 or evidence.kind <> 16
-        source: usize = calls_witness(w, t, evidence.payload)
-        return when source == 0 or u128(t.witnesses[source].plain_id) <> evidence.payload
+        return when evidence.kind <> 16
+        if evidence.op == 62 then
+            source: usize = calls_witness(w, t, evidence.payload)
+            return when source == 0 or u128(t.witnesses[source].plain_id) <> evidence.payload
+        elsif evidence.op == lowering.load then
+            --  A forwarded table must itself come from the evidence
+            --  prefix. Specialization separately proves its identity.
+            return when evidence.payload == 0 or evidence.payload > u128(r.slots)
+            return when t.slots[r.slot_base + usize(evidence.payload) - 1].evidence == 0
+        else
+            return
+        end if
         inc hidden
         inc next
     end while
@@ -552,7 +561,7 @@ calls_invocation: (w: checking.table, t: lowering.table, r: lowering.item, v: lo
                 inc first
             end if
             local: usize = usize(input.payload)
-            return when local < first or local - first >= r.hidden
+            return when local < first or local - first >= r.hidden + r.removed or t.slots[r.slot_base + local - 1].omitted <> 0
         end if
         ok = true
     elsif v.op == 64 then

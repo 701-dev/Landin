@@ -46,6 +46,7 @@ public item: type = struct
     bound_to: usize
     template: usize
     shape: usize
+    removed: usize
     hidden: usize
     text_width: usize
     text_key: usize
@@ -69,6 +70,8 @@ public slot: type = struct
     carrier: usize
     convention: usize
     piece: usize
+    omitted: usize
+    evidence: usize
     has_alias: usize
 end slot
 
@@ -106,6 +109,7 @@ public instruction: type = struct
     lanes: usize
     lane_type: usize
     lane_op: usize
+    call_depth: usize
     below: usize
     upper: u128
 end instruction
@@ -265,6 +269,9 @@ emit: (b: builder, at: origin, op: usize, kind: usize, payload: u128, extra: usi
     made.inside = inside
     made.loose = loose
     made.op = op
+    if op == call or op == 67 then
+        made.call_depth = t.used[source_depth]
+    end if
     made.kind = kind
     made.payload = payload
     made.extra = extra

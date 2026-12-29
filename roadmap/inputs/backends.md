@@ -1,9 +1,9 @@
 # Comparing backend stages
 
 Ada still builds every shipped command. The separate Landin reader
-now computes the control flow and slot intervals that register
-allocation uses. It can also run block layout in isolation. The
-production optimizer and all emitters are still in Ada.
+computes control flow, slot intervals and dominance. It can run
+block layout, distinct scalar transport and specialization separately.
+The production optimizer and all emitters are still in Ada.
 
 ## Comparison boundaries
 
@@ -196,7 +196,7 @@ The original interval run repeated at `fd54d7c73894` with the same
 digest and 129 imported files (1,697,894 bytes). The layout reader
 imports 131 files (1,715,097 bytes). Its graph, permutation, saved
 blocks and decisions overran the semantic probe's 32 MiB stack on
-the first Linux x86-64 case. Only the layout probe reserves 48 MiB.
+the first Linux x86-64 case. The layout probe reserves 48 MiB.
 The old translator stops at the conditional break in `resolve`.
 To reproduce it, run
 
@@ -258,3 +258,79 @@ an addressable home. The speed projection differed from size for 20
 units. The 12 evaluated returns agreed with machine code. The SHA-256
 over responses in request order was
 `9928ca5a00716de56545d3f4be0d23d1007a47045e5b73376655218feaa8e36a`.
+
+## Specialization
+
+Build `refine` and the Ada reference as in [Slot intervals](#slot-intervals).
+Then run
+
+```sh
+python3 compiler/landin/compare.py --specialization-only "$refine" "$out/ada/reference" "$out/special"
+```
+
+The driver reserves 64 MiB of stack for the specialization reader.
+The larger instruction and slot tables also brought the interval
+reader to the limit of its 32 MiB stack on Linux x86-64. The interval
+reader now uses 48 MiB, like layout. The driver restores the original
+limits for the parser depth checks.
+
+The [comparison](../../compiler/landin/specialization_cases.py) starts
+from fresh, verified lowering for every request. Tags 65,506 through
+65,489 pair Linux x86-64 and RV32 for each combination of `none`, `size`
+and `speed` with `off`, `auto` and `all`. Every lowering case runs at
+`speed` with `auto`. The evidence and cost witnesses run all nine ways.
+
+Before the pass, row 6 gives the six effect bits and weight for each
+opcode. Row 7 gives the reached count, path compression work, immediate
+dominators, preorder intervals and inverse order. Row 8 identifies a
+hidden binding by item, parameter and table, with the size and alignment
+of the represented type in target bytes. [Measurement](../../compiler/landin/optimization/measurement.ldn)
+uses the checked target layout when available and computes unplaced
+record and array extents with unsigned 64-bit arithmetic.
+
+After the pass, row 10 identifies the item, template and checker instance.
+The two checkers number their private instances independently, so each
+reader resolves the handle back to its item. The rest of the row gives
+the action, reason, capped calls and depth, represented bytes, benefit,
+growth, direct calls made and whether the evidence ABI and indirect
+fallback remain. The verified IR follows, including parameter slot numbers,
+operands and source origins. Both Python translations and both Linux
+binaries (arm64 under QEMU) must match Ada byte for byte.
+
+The [proof](../../compiler/landin/optimization/evidence.ldn) starts from
+unexposed instances. A forwarded load makes the callee depend on the
+caller. A failed proof propagates along those edges, including around
+a cycle. An erased table cannot prove a static target. Costing counts
+eligible instances of each template before deciding any of them.
+The [rewrite](../../compiler/landin/optimization/drop_tables.ldn)
+keeps the original frame slot numbers when a table leaves a signature.
+An empty decision slice disables reporting. A short workspace leaves
+the unit untouched. Discard the work buffer on `invalid_rewrite`.
+
+The recursive witness calls itself through a fallible branch. A separate
+control forwards its table around the cycle. Another witness saves a
+callee across a `try` in an argument. Five nested loops and 33 calls
+exercise all three score caps. The record in that test contains a
+variant and occupies 172 bytes on RV32 and 184 on Linux x86-64.
+The score stops at 1,296 while the enabled rewrite handles all 33 calls.
+
+The source comparison covers six decision reasons. To exercise
+unknown evidence and address exposure, the translated controls change
+the incoming table and the exposure flag in separate trials. Ada does
+not see those mutations. Row 8 compares extents with Ada. The record
+and variant offset controls use expected byte positions.
+
+A further control runs specialization on verified output from distinct
+scalar transport. The generic has only a type parameter. When the last
+table leaves the signature, the retired destination still occupies
+the first frame slot. The verifier must allow the table slot that
+follows it to be omitted.
+
+At `19b320469`, all four readers matched Ada on 325 groups.
+The 13 groups in the full matrix brought the total to 858 requests.
+Of these, 824 produced verified units and 34 produced the expected
+refusals. At each width the comparison covered 25,672 reached blocks,
+167 binding extents and 315 decisions. The pass made 345 calls direct,
+changed 91 signatures and left indirect calls in 103 instances per width.
+The SHA-256 over Ada responses in request order was
+`5c152020fba609719ef1a7aa22918c9a20c4465f27ac27e0a1f89ac7127e5b3c`.

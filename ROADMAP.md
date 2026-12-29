@@ -5791,7 +5791,7 @@ and short scratch. Production compilation still uses Ada.
 
 ### R37.311 — Specialization and its analyses
 
-Status: planned
+Status: complete
 Depends on: R37.310
 
 Port dominance, effects, target shape measurement, specialization policy
@@ -5800,6 +5800,16 @@ and the specialization rewrite.
 Exit evidence: compare trees, effects, target extents, decisions and
 verified IR against Ada. Exercise recursive calls, evidence, each
 specialization mode and exhausted budgets on both widths.
+
+Done: The [specialization comparison](roadmap/inputs/backends.md#specialization)
+matched Ada on 824 verified units and 34 refusals across both widths.
+It checks dominance, all 81 opcode effects and weights, target extents
+and 630 decisions. Controls cover recursive evidence, all nine policy
+combinations, score caps and short scratch. The verifier counts a
+retired result address when the last table leaves a signature after
+scalar transport. The larger IR exhausted the interval reader's stack,
+so it now uses the layout reader's allowance.
+Production compilation still uses Ada.
 
 ### R37.312 — Inlining
 

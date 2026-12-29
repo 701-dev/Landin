@@ -50,7 +50,7 @@ storage_root: (w: checking.table, t: lowering.table, r: lowering.item, mode: usi
     else
         return when root > r.slots or r.slot_base > lenof t.slots or root > lenof t.slots - r.slot_base
         local_slot: lowering.slot = t.slots[r.slot_base + root - 1]
-        return when local_slot.piece <> 0
+        return when local_slot.piece <> 0 or local_slot.omitted <> 0
         return when (mode == 2) <> (local_slot.address <> 0)
         if local_slot.shape <> 0 then
             result = storage_typed(w, local_slot.shape)
