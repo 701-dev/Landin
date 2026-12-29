@@ -166,6 +166,7 @@ local_same: (b: local_body, id: usize, v: lowering.instruction) -> (yes: bool) =
     p: lowering.instruction = local_code(b, id)
     yes = false
     return when p.op <> v.op or p.kind <> v.kind or p.loose <> v.loose or p.count <> v.count
+    return when p.image_truth <> v.image_truth or p.within_width <> v.within_width
     return when p.payload <> v.payload or p.extra <> v.extra or p.upper <> v.upper
     --  Storage addresses are identified by their place. Pointee
     --  descriptors on typed addresses can have distinct syntax ids.
@@ -198,7 +199,7 @@ local_number: (b: local_body, id: usize, v: lowering.instruction) -> (same: usiz
     n: u128 = u128(b.r.values)
     mut key: u128 = u128(op * 257 + v.kind + v.root * 31 + v.loose)
     key = (key + v.payload % n + (v.upper % n) * 13) % n
-    if b.values[id - 1].image_truth then
+    if v.image_truth then
         key = (key + 1) % n
     end if
     mut i: usize = 0
@@ -209,7 +210,7 @@ local_number: (b: local_body, id: usize, v: lowering.instruction) -> (same: usiz
     k: usize = usize(key)
     mut prior: usize = b.values[k].head
     while prior <> 0 and b.t.values[b.r.value_base + prior - 1].inside == v.inside do
-        if b.values[prior - 1].image_truth == b.values[id - 1].image_truth and local_same(b, prior, v) then
+        if local_same(b, prior, v) then
             if literal then
                 b.values[id - 1].leader = b.values[prior - 1].leader
             else

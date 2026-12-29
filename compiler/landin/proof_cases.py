@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 
 import local_cases
+import proof_behavior
 
 
 # Opcode positions in Landin.IR.Opcode.
@@ -24,6 +25,7 @@ PADDING_LOOPS = 64
 
 
 def probes():
+    yield from proof_behavior.probes()
     # Ada Proved_Checks: a passed checked subtraction bounds an index.
     yield "length-subtract-0", """public f: (s: []u8) -> (r: u8) =
     r = s[lenof s - 1]
@@ -244,6 +246,7 @@ def compare(reference, programs, output, host, frame, run):
             raise ValueError(f"{key}: unexpected Ada status {status}")
         rows = [list(map(int, row.split())) for row in lines]
         counts = coverage(name, width, profile, rows)
+        counts.update(proof_behavior.coverage(name, width, profile, rows))
         counts["verified"] += 1
         for label, command in programs.items():
             path = output / f"{key}.{label}"

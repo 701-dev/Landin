@@ -1,0 +1,363 @@
+--  Scratch is per routine and reused across the unit. Block and value
+--  ids start at one. Store and check stamps are the current block id.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+public proof_slot: type = struct
+    frozen: bool
+    parameter: bool
+    total: usize
+    store_block: usize
+    store_value: usize
+    single_under: usize
+    single_term: usize
+    single_upper: i128
+    upper: usize
+    lower: usize
+    bad_first: usize
+    bad_end: usize
+    stored_in: usize
+    last_stored: usize
+    stored_at: usize
+    first_store: usize
+    step_store: usize
+    counted: bool
+    next_up: usize
+    counted_low: i128
+    started: bool
+    step_holds: bool
+    down: bool
+    down_term: usize
+    partner: usize
+    length: i128
+    lengths: usize
+    seen: usize
+    stored_high: i128
+    stored_low: i128
+    shaped_high: i128
+    shaped_low: i128
+end proof_slot
+
+public proof_value: type = struct
+    term: usize
+    upper: i128
+    lower: i128
+    origin: usize
+    under: usize
+    pending: usize
+    checked_in: usize
+    checked: i128
+    length: i128
+    next_length: usize
+    first_link: usize
+    second_link: usize
+end proof_value
+
+public proof_block: type = struct
+    head: usize
+    left: usize
+    right: usize
+    relation: usize
+    last: usize
+    mark: usize
+end proof_block
+
+public proof_bound: type = struct
+    slot: usize
+    upper: bool
+    term: usize
+    strict: bool
+    persistent: bool
+    previous: usize
+end proof_bound
+
+public proof_work: type = struct
+    slots: []mut proof_slot
+    values: []mut proof_value
+    blocks: []mut proof_block
+    undo: []mut proof_bound
+    bad: []mut usize
+end proof_work
+
+proof_body: type = struct
+    b: local_body
+    items: []local_item
+    tree: []dominator
+    nodes: []mut node
+    slots: []mut proof_slot
+    values: []mut proof_value
+    blocks: []mut proof_block
+    undo: []mut proof_bound
+    bad: []mut usize
+    state: []mut usize
+end proof_body
+
+proof_source: usize = 0
+proof_current: usize = 1
+proof_top: usize = 2
+proof_stores: usize = 3
+
+proof_setup: (p: proof_body) -> none =
+    b: local_body = p.b
+    mut k: usize = 0
+    while k < b.r.slots do
+        mut s: proof_slot = zeroed
+        s.frozen = b.t.slots[b.r.slot_base + k].address == 0
+        s.parameter = k + 1 == b.r.result
+        s.length = proof_max
+        s.single_upper = proof_max
+        s.shaped_high = -proof_max
+        s.shaped_low = proof_max
+        s.stored_high = -proof_max
+        s.stored_low = proof_max
+        p.slots[k] = s
+        inc k
+    end while
+    k = 0
+    while k < b.r.parameters do
+        inc k
+        p.slots[lowering.parameter(b.t, b.r, k) - 1].parameter = true
+    end while
+    k = 0
+    while k < b.r.blocks do
+        blank: proof_block = zeroed
+        p.blocks[k] = blank
+        inc k
+    end while
+    mut id: usize = 0
+    while id < b.r.values do
+        mut info: proof_value = zeroed
+        info.upper = proof_max
+        info.lower = -proof_max
+        p.values[id] = info
+        inc id
+        if b.keep[id - 1] <> 0 then
+            v: lowering.instruction = local_code(b, id)
+            if (v.op == 5 or v.op == 6 or (v.op >= 22 and v.op <= 29)) and v.mode <> 0 and v.root <> 0 then
+                p.slots[v.root - 1].frozen = false
+            end if
+            if v.from_mode <> 0 and v.from_root <> 0 then
+                p.slots[v.from_root - 1].frozen = false
+            end if
+            slot: usize = local_target(v)
+            if slot <> 0 and v.op <> 3 and v.op <> 18 then
+                p.slots[slot - 1].frozen = false
+            end if
+            mut a: usize = 0
+            while a < v.assembly_count do
+                output: usize = b.t.assembly_parts[v.extra + a].output
+                if output <> 0 then
+                    p.slots[output - 1].frozen = false
+                end if
+                inc a
+            end while
+            if v.op == lowering.store and b.slots[slot - 1].eligible then
+                index: usize = slot - 1
+                x: usize = local_arg(b, v, 0)
+                p.slots[index].total = p.slots[index].total + 1
+                p.slots[index].store_block = v.inside
+                p.slots[index].store_value = x
+                if local_integer(b.t.values[b.r.value_base + x - 1].kind) then
+                    span: proof_span = proof_shaped(b, x, 3)
+                    p.slots[index].shaped_high = proof_maximum(p.slots[index].shaped_high, span.high)
+                    p.slots[index].shaped_low = proof_minimum(p.slots[index].shaped_low, span.low)
+                end if
+            end if
+        end if
+    end while
+end proof_setup
+
+--  A slice has a nonzero base. Its scalar element size therefore
+--  bounds its length. Follow at most four copies of that length.
+proof_length: (p: proof_body, v: lowering.instruction) -> none =
+    b: local_body = p.b
+    return when v.shape == 0 or v.count < 2
+    shape: checking.row = b.w.rows[v.shape]
+    kind: usize = lowering.sh_carrier(shape.kind)
+    return when not copy_scalar_kind(kind) or shape.size <= 1
+    mut id: usize = local_arg(b, v, 1)
+    return when not local_integer(b.t.values[b.r.value_base + id - 1].kind)
+    most: i128 = proof_high(b, id) / i128(shape.size)
+    mut depth: usize = 0
+    while depth < 4 do
+        load: lowering.instruction = local_code(b, id)
+        slot: usize = local_target(load)
+        return when slot == 0 or (load.op <> 3 and load.op <> 18)
+        s: proof_slot = p.slots[slot - 1]
+        if s.frozen and (load.op == 3 or (local_plain(b, load) and load.path == 0 and load.from_path == 0)) then
+            mut at: usize = s.lengths
+            while at <> 0 do
+                if b.t.values[b.r.value_base + at - 1].base == load.base then
+                    p.values[at - 1].length = proof_minimum(p.values[at - 1].length, most)
+                    return
+                end if
+                at = p.values[at - 1].next_length
+            end while
+            p.values[id - 1].length = most
+            p.values[id - 1].next_length = s.lengths
+            p.slots[slot - 1].lengths = id
+            return
+        end if
+        return when load.op <> 3 or not b.slots[slot - 1].eligible or s.parameter or s.total <> 1
+        p.slots[slot - 1].length = proof_minimum(s.length, most)
+        id = s.store_value
+        inc depth
+    end while
+end proof_length
+
+--  Bucket the two possible store exits by the deepest subtree
+--  containing both ends of the edge. Scatter in preorder so every
+--  slot's run of positions is sorted without a comparison sort.
+proof_exit: (p: proof_body, id: usize, slot: usize, block: usize, target: usize, second: bool) -> none =
+    return when target == 0
+    mut owner: usize = target
+    if not dominates(p.tree, target, block) then
+        owner = p.tree[target - 1].immediate
+    end if
+    pos: usize = p.tree[owner - 1].position - 1
+    if second then
+        p.values[id - 1].second_link = p.blocks[pos].head
+        p.blocks[pos].head = 2 * id
+    else
+        p.values[id - 1].first_link = p.blocks[pos].head
+        p.blocks[pos].head = 2 * id - 1
+    end if
+    p.slots[slot - 1].bad_end = p.slots[slot - 1].bad_end + 1
+end proof_exit
+
+proof_exits: (p: proof_body, reached: usize) -> none =
+    b: local_body = p.b
+    mut id: usize = 0
+    while id < b.r.values do
+        inc id
+        if b.keep[id - 1] <> 0 then
+            v: lowering.instruction = local_code(b, id)
+            if v.op == 7 then
+                proof_length(p, v)
+            elsif v.op == lowering.store and b.slots[usize(v.payload) - 1].eligible and p.tree[v.inside - 1].position <> 0 then
+                proof_exit(p, id, usize(v.payload), v.inside, p.nodes[v.inside - 1].first, false)
+                proof_exit(p, id, usize(v.payload), v.inside, p.nodes[v.inside - 1].second, true)
+            end if
+        end if
+    end while
+    mut total: usize = 0
+    mut k: usize = 0
+    while k < b.r.slots do
+        count: usize = p.slots[k].bad_end
+        p.slots[k].bad_first = total
+        p.slots[k].bad_end = total
+        total = total + count
+        inc k
+    end while
+    k = 0
+    while k < reached do
+        mut edge: usize = p.blocks[k].head
+        while edge <> 0 do
+            at: usize = (edge - 1) / 2
+            s: usize = usize(b.t.values[b.r.value_base + at].payload) - 1
+            index: usize = p.slots[s].bad_end
+            p.bad[index] = k + 1
+            p.slots[s].bad_end = index + 1
+            if edge % 2 == 0 then
+                edge = p.values[at].second_link
+            else
+                edge = p.values[at].first_link
+            end if
+        end while
+        inc k
+    end while
+end proof_exits
+
+proof_holds: (p: proof_body, term: usize, block: usize) -> (yes: bool) =
+    slot: usize = proof_entry(p, term)
+    yes = true
+    return when slot == 0
+    s: proof_slot = p.slots[slot - 1]
+    mut low: usize = s.bad_first
+    mut high: usize = s.bad_end
+    while low < high do
+        mid: usize = (low + high) / 2
+        if p.bad[mid] < p.tree[block - 1].position then
+            low = mid + 1
+        else
+            high = mid
+        end if
+    end while
+    yes = low == s.bad_end or p.bad[low] > p.tree[block - 1].last
+end proof_holds
+
+proof_walk: (p: proof_body, reached: usize) -> none ! syntax.no_room =
+    b: local_body = p.b
+    mut depth: usize = 0
+    mut i: usize = 0
+    while i < reached do
+        block: usize = p.tree[i].block_at
+        inc i
+        p.state[proof_current] = block
+        p.state[proof_stores] = 0
+        while depth <> 0 and p.blocks[depth - 1].last < i do
+            dec depth
+            proof_pop(p, p.blocks[depth].mark)
+        end while
+        entered: usize = p.state[proof_top]
+        edge: proof_block = p.blocks[block - 1]
+        persistent: bool = proof_holds(p, edge.left, block) and proof_holds(p, edge.right, block)
+        try proof_take(p, edge, false, false)
+        mut mark: usize = entered
+        if persistent then
+            mark = p.state[proof_top]
+        end if
+        part: lowering.block = b.t.blocks[b.r.block_base + block - 1]
+        mut id: usize = part.start
+        while id < part.start + part.count do
+            if b.keep[id - 1] <> 0 then
+                try proof_visit(p, id)
+            end if
+            inc id
+        end while
+        last: lowering.instruction = local_code(b, id - 1)
+        if last.op == lowering.branch and last.payload <> u128(last.extra) then
+            test: lowering.instruction = local_code(b, local_arg(b, last, 0))
+            proof_edge(p, test, usize(last.payload), true)
+            proof_edge(p, test, last.extra, false)
+        end if
+        --  Replay only fixed facts from calls. Popping leaves the
+        --  records intact and replay cannot overtake the reader.
+        limit: usize = p.state[proof_top]
+        proof_pop(p, mark)
+        while mark < limit do
+            fact: proof_bound = p.undo[mark]
+            if fact.persistent then
+                try proof_push(p, fact)
+            end if
+            inc mark
+        end while
+        p.blocks[depth].last = p.tree[block - 1].last
+        p.blocks[depth].mark = entered
+        inc depth
+    end while
+    i = 0
+    while i < b.r.values do
+        slot: usize = p.values[i].pending
+        if slot <> 0 and p.slots[slot - 1].started and p.slots[slot - 1].step_holds then
+            b.t.values[b.r.value_base + i].loose = 1
+        end if
+        inc i
+    end while
+end proof_walk
+
+prove_checks: (b: local_body, work: local_work, scratch: proof_work) -> none ! syntax.no_room =
+    fail syntax.no_room when b.r.values > lenof scratch.values or b.r.values > lenof scratch.bad / 2
+    fail syntax.no_room when b.r.slots > lenof scratch.slots or b.r.blocks > lenof scratch.blocks
+    --  The local sweep may have removed edges. Rebuild before
+    --  counting predecessors or testing strict dominance.
+    counts: tree_counts = try dominance(b.t, b.r, work.nodes, work.tree)
+    mut state: [4]usize = zeroed
+    p: proof_body = (b: b, items: work.items, tree: work.tree, nodes: work.nodes, slots: scratch.slots, values: scratch.values, blocks: scratch.blocks, undo: scratch.undo, bad: scratch.bad, state: state[0..<4])
+    proof_setup(p)
+    proof_exits(p, counts.reached)
+    proof_induction(p)
+    try proof_walk(p, counts.reached)
+end prove_checks

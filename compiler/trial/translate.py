@@ -45,6 +45,9 @@ def usize(value):
 def u64(value):
     return bounded(value, 0, (1 << 64) - 1)
 
+def i128(value):
+    return bounded(value, -(1 << 127), (1 << 127) - 1)
+
 def u128(value):
     return bounded(value, 0, (1 << 128) - 1)
 
@@ -206,7 +209,7 @@ def translate(root, arch):
                     fields = {}
                 elif record and s == f'end {record}':
                     records[f'{path.name}.{record}'] = fields
-                    if all(t in ('usize', 'u64', 'u128', 'bool') for t in fields.values()):
+                    if all(t in ('usize', 'u64', 'i128', 'u128', 'bool') for t in fields.values()):
                         numeric_records[f'{path.name}.{record}'] = fields
                     record = None
                 elif record:
@@ -398,7 +401,7 @@ def translate(root, arch):
                             raise ValueError('unknown array element')
                         zeros = []
                         for field in fields.values():
-                            if field in ('usize', 'u64', 'u128', 'bool'):
+                            if field in ('usize', 'u64', 'i128', 'u128', 'bool'):
                                 zeros.append('0')
                             elif '.' in field and field in numeric_records:
                                 zeros.append(f'{field}(*([0] * len({field}._fields)))')
@@ -428,7 +431,7 @@ def translate(root, arch):
                             if not separator or '"' in fallback:
                                 value, fallback = rhs, ''
                         value = expression(value)
-                        if kind in ('u8', 'i32', 'usize', 'u64', 'u128'):
+                        if kind in ('u8', 'i32', 'usize', 'u64', 'i128', 'u128'):
                             value = f'{kind}({value})'
                         if fallback:
                             emit(f'try: {lhs} = {value}')

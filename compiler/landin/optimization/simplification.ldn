@@ -1,0 +1,148 @@
+--  As in the slot passes, source and destination share metadata.
+--  Both working tables must be discarded on failure.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+public simplification_work: type = struct
+    slots: slot_work
+    local: local_work
+    proofs: proof_work
+    bits: bit_work
+    seen: []mut usize
+    queue: []mut usize
+end simplification_work
+
+--  Optional per-round observations, in routine, slot and value order.
+--  Operands must be copied before compaction renumbers them.
+public simplification_note: type = struct
+    item: usize
+    slot: usize
+    id: usize
+    required: usize
+    revisit: bool
+    eligible: bool
+    watched: bool
+    total: usize
+    alias: usize
+    leader: usize
+    proof: bool
+    keep: usize
+    op: usize
+    loose: usize
+    within_width: bool
+    start: usize
+    count: usize
+end simplification_note
+
+public simplification_report: type = struct
+    notes: []mut simplification_note
+    operands: []mut usize
+    used: []mut usize
+end simplification_report
+
+observe_round: (b: local_body, item: usize, info: local_item, report: simplification_report) -> none ! syntax.no_room =
+    return when lenof report.notes == 0
+    mut n: usize = report.used[0]
+    mut a: usize = report.used[1]
+    fail syntax.no_room when b.r.values + b.r.slots >= lenof report.notes - n
+    mut note: simplification_note = zeroed
+    note.item = item
+    note.required = info.required
+    note.revisit = info.revisit
+    report.notes[n] = note
+    inc n
+    mut i: usize = 0
+    while i < b.r.slots do
+        note.slot = i + 1
+        note.eligible = b.slots[i].eligible
+        note.watched = b.slots[i].watched
+        note.total = b.slots[i].total
+        report.notes[n] = note
+        inc n
+        inc i
+    end while
+    note.slot = 0
+    i = 0
+    while i < b.r.values do
+        v: lowering.instruction = local_code(b, i + 1)
+        note.id = i + 1
+        note.alias = b.values[i].alias
+        note.leader = b.values[i].leader
+        note.proof = b.values[i].proof
+        note.keep = b.keep[i]
+        note.op = v.op
+        note.loose = v.loose
+        note.within_width = v.within_width
+        note.start = a
+        note.count = v.count
+        fail syntax.no_room when v.count > lenof report.operands - a
+        mut k: usize = 0
+        while k < v.count do
+            report.operands[a] = local_arg(b, v, k)
+            inc a
+            inc k
+        end while
+        report.notes[n] = note
+        inc n
+        inc i
+    end while
+    report.used[0] = n
+    report.used[1] = a
+end observe_round
+
+simplification_check: (w: checking.table, t: lowering.table, work: simplification_work) -> none ! syntax.no_room | invalid_rewrite =
+    sound: bool = try verifier.check(w, t, work.seen, work.queue)
+    fail invalid_rewrite when not sound
+end simplification_check
+
+simplify_round: (w: checking.table, t: lowering.table, work: simplification_work, revisit: bool, report: simplification_report) -> (again: bool) ! syntax.no_room | invalid_rewrite =
+    local: local_work = work.local
+    again = false
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        if r.datum == 0 and r.foreign == 0 and (not revisit or local.items[i].revisit) then
+            end_value: usize = r.value_base + r.values
+            end_slot: usize = r.slot_base + r.slots
+            b: local_body = (w: w, t: t, r: r, bits: w.target.bits, values: local.values[r.value_base..<end_value], keep: local.keep[r.value_base..<end_value], slots: local.slots[r.slot_base..<end_slot], fold: local.fold)
+            try prove_checks(b, local, work.proofs)
+            try final_demand(b, work.slots.ids)
+            try observe_round(b, i + 1, local.items[i], report)
+            again = again or local.items[i].revisit
+        end if
+        inc i
+    end while
+    total: usize = t.used[3]
+    try rewrite(t, local.keep[0..<total], [], local.nodes, work.slots.ids)
+    try simplification_check(w, t, work)
+end simplify_round
+
+--  Start with verified input. Return true when the result is in dest,
+--  false when it is in t (no optimization or an indexed-read revisit).
+public simplify: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, debug: bool, work: simplification_work, report: simplification_report) -> (in_dest: bool) ! syntax.no_room | invalid_rewrite =
+    in_dest = false
+    if lenof report.notes <> 0 then
+        fail syntax.no_room when lenof report.used < 2
+        report.used[0] = 0
+        report.used[1] = 0
+    end if
+    return when objective == 0
+    try scalar_replacement(w, t, dest, objective, debug, work.slots)
+    try local_rewrites(w, dest, objective, debug, work.local)
+    revisit: bool = try simplify_round(w, dest, work, false, report)
+    if revisit then
+        try vector_slots(w, dest, t, objective, true, work.slots)
+        try local_round(w, t, debug, work.local, true)
+        _ = try simplify_round(w, t, work, true, report)
+    end if
+    in_dest = not revisit
+    mut result: lowering.table = dest
+    if revisit then
+        result = t
+    end if
+    try bit_casts(w, result, objective, work.bits)
+    try identities(w, result, objective, work.bits)
+    try simplification_check(w, result, work)
+end simplify

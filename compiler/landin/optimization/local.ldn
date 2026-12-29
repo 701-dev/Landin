@@ -1,4 +1,4 @@
---  Stop before the proof walk. Keep the original value ids and the
+--  Keep the original value ids and the
 --  per-routine facts until demand has finished with them. Only then
 --  may rewrite discard unreachable blocks and pack the surviving runs.
 import compiler/landin/checking
@@ -9,7 +9,6 @@ public local_value: type = struct
     alias: usize
     leader: usize
     proof: bool
-    image_truth: bool
     head: usize
     link: usize
 end local_value
@@ -324,7 +323,6 @@ local_sweep: (b: local_body, work: local_work, index: usize) -> none ! syntax.no
                     end if
                     if local_dominates(b, work.tree, slot, block) then
                         v = local_copy(v, local_code(b, cell.late))
-                        b.values[id - 1].image_truth = b.values[cell.late - 1].image_truth
                     end if
                 end if
                 if v.op == 3 then
@@ -410,13 +408,7 @@ end local_unused
 public local_rewrites: (w: checking.table, t: lowering.table, objective: usize, debug: bool, work: local_work) -> none ! syntax.no_room =
     return when objective == 0
     fail syntax.no_room when t.used[0] > lenof work.items or t.used[0] > lenof work.fold.data
-    fail syntax.no_room when t.used[1] > lenof work.slots or t.used[3] > lenof work.values or t.used[3] > lenof work.keep
     mut i: usize = 0
-    while i < t.used[3] do
-        work.keep[i] = 1
-        inc i
-    end while
-    i = 0
     while i < t.used[0] do
         blank: fold_datum = zeroed
         work.fold.data[i] = blank
@@ -428,10 +420,22 @@ public local_rewrites: (w: checking.table, t: lowering.table, objective: usize, 
         end if
         inc i
     end while
+    try local_round(w, t, debug, work, false)
+end local_rewrites
+
+--  Revisit just the routines flagged by the first sweep. Keep its
+--  return requirements and folded data, even for an unvisited callee.
+local_round: (w: checking.table, t: lowering.table, debug: bool, work: local_work, revisit: bool) -> none ! syntax.no_room =
+    fail syntax.no_room when t.used[1] > lenof work.slots or t.used[3] > lenof work.values or t.used[3] > lenof work.keep
+    mut i: usize = 0
+    while i < t.used[3] do
+        work.keep[i] = 1
+        inc i
+    end while
     i = 0
     while i < t.used[0] do
         r: lowering.item = t.items[i]
-        if r.datum == 0 and r.foreign == 0 then
+        if r.datum == 0 and r.foreign == 0 and (not revisit or work.items[i].revisit) then
             fail syntax.no_room when r.blocks > lenof work.reads / 8
             end_value: usize = r.value_base + r.values
             end_slot: usize = r.slot_base + r.slots
@@ -449,4 +453,4 @@ public local_rewrites: (w: checking.table, t: lowering.table, objective: usize, 
         end if
         inc i
     end while
-end local_rewrites
+end local_round

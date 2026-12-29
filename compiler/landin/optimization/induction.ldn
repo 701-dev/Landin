@@ -1,0 +1,197 @@
+import compiler/landin/lowering
+
+induction_own_load: (b: local_body, id: usize, slot: usize) -> (yes: bool) =
+    v: lowering.instruction = local_code(b, id)
+    yes = v.op == lowering.load and v.payload == u128(slot)
+end induction_own_load
+
+induction_nonnegative: (b: local_body, id: usize) -> (yes: bool) =
+    yes = local_constant(b, id) and proof_number(b, id) >= 0
+end induction_nonnegative
+
+induction_stored: (b: local_body, store: usize) -> (id: usize) =
+    id = local_arg(b, local_code(b, store), 0)
+end induction_stored
+
+induction_step: (b: local_body, store: usize) -> (v: lowering.instruction) =
+    v = local_code(b, induction_stored(b, store))
+end induction_step
+
+induction_amount: (b: local_body, v: lowering.instruction) -> (amount: i128) =
+    x: usize = local_arg(b, v, 0)
+    y: usize = local_arg(b, v, 1)
+    if local_constant(b, y) and b.t.values[b.r.value_base + x - 1].op == lowering.load then
+        amount = proof_number(b, y)
+    else
+        amount = proof_number(b, x)
+    end if
+end induction_amount
+
+induction_lowest: (kind: usize, bits: usize) -> (low: i128) =
+    low = 0
+    if fold_signed(kind) then
+        edge: u128 = u128(1) << u128(local_width(kind, bits) - 1)
+        low = 0 - i128(edge)
+    end if
+end induction_lowest
+
+--  D2207 and D2491. Two steps cancel the counted flag. The
+--  remaining first store must strictly dominate both uses in the step.
+induction_stores: (p: proof_body, id: usize, slot: usize) -> none =
+    b: local_body = p.b
+    v: lowering.instruction = induction_step(b, id)
+    k: usize = slot - 1
+    if (v.op == 42 or v.op == 43) and v.count == 2 and local_integer(v.kind) then
+        x: usize = local_arg(b, v, 0)
+        y: usize = local_arg(b, v, 1)
+        if (induction_own_load(b, x, slot) and induction_nonnegative(b, y)) or (v.op == 42 and induction_own_load(b, y, slot) and induction_nonnegative(b, x)) then
+            p.slots[k].step_store = id
+            p.slots[k].counted = not p.slots[k].counted
+            if v.op == 43 then
+                p.slots[k].down = true
+            end if
+            return
+        end if
+    end if
+    p.slots[k].first_store = id
+end induction_stores
+
+induction_counted: (p: proof_body, k: usize) -> (yes: bool) =
+    b: local_body = p.b
+    yes = false
+    return when not p.slots[k].counted or p.slots[k].first_store == 0
+    first: usize = b.t.values[b.r.value_base + p.slots[k].first_store - 1].inside
+    store: usize = p.slots[k].step_store
+    step_block: usize = b.t.values[b.r.value_base + store - 1].inside
+    v: lowering.instruction = induction_step(b, store)
+    mut load: usize = local_arg(b, v, 0)
+    if b.t.values[b.r.value_base + load - 1].op <> lowering.load then
+        load = local_arg(b, v, 1)
+    end if
+    load_block: usize = b.t.values[b.r.value_base + load - 1].inside
+    yes = first <> step_block and first <> load_block and dominates(p.tree, first, step_block) and dominates(p.tree, first, load_block)
+end induction_counted
+
+induction_return: type = struct
+    found: bool
+    left: usize
+end induction_return
+
+--  D2817. Look for a nonempty return to step that avoids first
+--  and other. Use one stamp per candidate to leave the marks in place.
+--  Charge each popped block; expanding the starting block is free.
+induction_returns: (p: proof_body, step: usize, first: usize, other: usize, stamp: usize, budget: usize) -> (answer: induction_return) =
+    answer = (found: false, left: budget)
+    low: usize = p.tree[first - 1].position
+    high: usize = p.tree[first - 1].last
+    mut from_block: usize = step
+    mut top: usize = 0
+    while from_block <> 0 do
+        mut edge: usize = 0
+        while edge < 2 do
+            mut target: usize = p.nodes[from_block - 1].first
+            if edge == 1 then
+                target = p.nodes[from_block - 1].second
+            end if
+            if target == step then
+                answer.found = true
+                return
+            end if
+            if target <> 0 and target <> first and target <> other and p.nodes[target - 1].stamp <> stamp then
+                pos: usize = p.tree[target - 1].position
+                if pos <> 0 and pos >= low and pos <= high then
+                    p.nodes[target - 1].stamp = stamp
+                    p.nodes[top].walk = target
+                    inc top
+                end if
+            end if
+            inc edge
+        end while
+        return when top == 0
+        if answer.left == 0 then
+            answer.found = true
+            return
+        end if
+        dec answer.left
+        dec top
+        from_block = p.nodes[top].walk
+    end while
+end induction_returns
+
+induction_partners: (p: proof_body, head: usize) -> none =
+    b: local_body = p.b
+    mut budget: usize = 4 * (b.r.blocks + b.r.slots)
+    mut slot: usize = head
+    while slot <> 0 and budget <> 0 do
+        k: usize = slot - 1
+        init: usize = induction_stored(b, p.slots[k].first_store)
+        if local_constant(b, init) then
+            base: i128 = proof_number(b, init)
+            step: lowering.instruction = induction_step(b, p.slots[k].step_store)
+            amount: i128 = induction_amount(b, step)
+            low: i128 = induction_lowest(step.kind, b.bits)
+            first: usize = b.t.values[b.r.value_base + p.slots[k].first_store - 1].inside
+            step_block: usize = b.t.values[b.r.value_base + p.slots[k].step_store - 1].inside
+            mut other: usize = head
+            while other <> 0 and budget <> 0 do
+                --  The pre-charge budget is positive and unique.
+                stamp: usize = budget
+                dec budget
+                j: usize = other - 1
+                candidate: lowering.instruction = induction_step(b, p.slots[j].step_store)
+                other_first: lowering.instruction = local_code(b, p.slots[j].first_store)
+                if other <> slot and candidate.kind == step.kind and other_first.inside == first and induction_amount(b, candidate) >= amount then
+                    other_init: usize = local_arg(b, other_first, 0)
+                    other_block: usize = b.t.values[b.r.value_base + p.slots[j].step_store - 1].inside
+                    if (base <= low or (local_constant(b, other_init) and base <= proof_number(b, other_init))) and other_block <> step_block then
+                        search: induction_return = induction_returns(p, step_block, first, other_block, stamp, budget)
+                        budget = search.left
+                        if not search.found then
+                            p.slots[k].partner = other
+                            break
+                        end if
+                    end if
+                end if
+                other = p.slots[j].next_up
+            end while
+        end if
+        slot = p.slots[k].next_up
+    end while
+end induction_partners
+
+--  The caller supplies live store totals and the current CFG and tree.
+--  next_up links ascending one-based slot ids for the bounded search.
+proof_induction: (p: proof_body) -> none =
+    b: local_body = p.b
+    mut id: usize = 0
+    while id < b.r.values do
+        inc id
+        if b.keep[id - 1] <> 0 then
+            v: lowering.instruction = local_code(b, id)
+            if v.op == lowering.store and v.payload <> 0 then
+                slot: usize = usize(v.payload)
+                if b.slots[slot - 1].eligible and p.slots[slot - 1].total == 2 then
+                    induction_stores(p, id, slot)
+                end if
+            end if
+        end if
+    end while
+    mut head: usize = 0
+    mut k: usize = b.r.slots
+    while k <> 0 do
+        dec k
+        counted: bool = induction_counted(p, k)
+        p.slots[k].counted = counted
+        if counted and not p.slots[k].down then
+            p.slots[k].next_up = head
+            head = k + 1
+        end if
+    end while
+    return when head == 0
+    mut block: usize = 0
+    while block < b.r.blocks do
+        p.nodes[block].stamp = 0
+        inc block
+    end while
+    induction_partners(p, head)
+end proof_induction
