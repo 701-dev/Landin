@@ -1,0 +1,51 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+snapshot: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []mut usize, tag: usize) -> none ! syntax.no_room | bad_input =
+    sound: bool = try verifier.check(w, t, seen, queue)
+    fail bad_input when not sound
+    number(tag)
+    _ = putchar(10)
+    mut i: usize = 0
+    while i < t.used[3] do
+        v: lowering.instruction = t.values[i]
+        number(20)
+        number(optimization.effects(v.op))
+        local_flag(v.within_width)
+        _ = putchar(10)
+        inc i
+    end while
+    try show_origins(w, t, true)
+end snapshot
+
+show_motion: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, scratch: optimization.slot_work, local: optimization.local_work, seen: []mut usize, queue: []mut usize) -> none ! syntax.no_room | optimization.invalid_rewrite | bad_input =
+    mut selection_values: [73728]optimization.selection_value = zeroed
+    mut selection_slots: [16384]optimization.selection_slot = zeroed
+    selection: optimization.selection_work = (nodes: scratch.nodes, ids: scratch.ids, keep: local.keep, values: selection_values[0..<73728], slots: selection_slots[0..<16384])
+    selected: bool = try optimization.if_conversion(w, t, dest, objective, selection, seen, queue)
+    mut result: lowering.table = t
+    mut spare: lowering.table = dest
+    if selected then
+        result = dest
+        spare = t
+    end if
+    try snapshot(w, result, seen, queue, 21)
+    mut slots: [16384]optimization.motion_slot = zeroed
+    mut values: [73728]optimization.motion_value = zeroed
+    mut blocks: [32768]optimization.motion_block = zeroed
+    mut moves: [73728]optimization.motion_move = zeroed
+    work: optimization.motion_work = (slots: slots[0..<16384], values: values[0..<73728], blocks: blocks[0..<32768], moves: moves[0..<73728], nodes: scratch.nodes, tree: local.tree, ids: scratch.ids)
+    moved: bool = try optimization.hoist(w, result, spare, objective, work, seen, queue)
+    if moved then
+        result = spare
+    end if
+    try snapshot(w, result, seen, queue, 22)
+    mut places: [32768]optimization.placement = zeroed
+    mut saved: [32768]lowering.block = zeroed
+    layout: optimization.layout_work = (nodes: scratch.nodes, places: places[0..<32768], saved: saved[0..<32768])
+    try optimization.layout(result, objective <> 0, objective == 2 and w.target.hosted <> 0, layout, [])
+    try snapshot(w, result, seen, queue, 23)
+end show_motion

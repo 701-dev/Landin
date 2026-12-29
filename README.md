@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.315 — Conditional selection and loop invariants (planned).**
+**Next roadmap item: R37.316 — Loop and step vectorization (planned).**
 
 ## Questions, bugs and ideas
 

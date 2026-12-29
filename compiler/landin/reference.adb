@@ -16,6 +16,9 @@ with Landin.IR.Effects;
 with Landin.IR.Shape_Measurement;
 with Landin.IR.Specialization;
 with Landin.IR.Inlining;
+with Landin.IR.If_Conversion;
+with Landin.IR.Hoisting;
+with Landin.IR.Simplification;
 with Landin.IR.Vector_Slots;
 with Landin.IR.Scalar_Replacement;
 with Landin.IR.Compare_Bits;
@@ -454,7 +457,7 @@ procedure Reference is
 
    Header : constant Natural := Size;
    Count  : constant Natural :=
-     (if Header >= 65_531 or Header in 65_457 .. 65_529 then Size else Header);
+     (if Header >= 65_531 or Header in 65_427 .. 65_529 then Size else Header);
    Prefix_Only : constant Boolean := Header = 65_533;
 
    procedure Show_Types
@@ -584,7 +587,7 @@ procedure Reference is
       Checker : P.Checking.Instance;
       Outcome : P.Stage_Outcome;
 
-      --  Private projection before optimization or after one isolated pass.
+      --  Use the same projection before and after each verified pass.
       --  The ordinary IR dump deliberately omits origins.
       procedure Wide (N : Landin.Targets.Byte_Count);
       procedure Lowered_Code;
@@ -919,6 +922,364 @@ procedure Reference is
             Slots (16);
             Origins;
          end Homes;
+
+         procedure Projection;
+         procedure Projection is
+         begin
+            for J in 1 .. U.Item_Count loop
+               declare
+                  Id : constant I.Item_Id := I.Item_Id (J);
+               begin
+                  Number (1);
+                  Number (Natural (U.Declares (Id)));
+                  Number (I.Item_Kind'Pos (U.Kind_Of (Id)));
+                  Number (T.Type_Kind'Pos (U.Result_Of (Id)));
+                  Number (U.Parameter_Count (Id));
+                  Number (Natural (U.Result_Slot (Id)));
+                  Number (Boolean'Pos
+                    (U.Kind_Of (Id) in I.Routine and then
+                     U.Signature_Never_Returns (U.Signature_Of (Id))));
+                  Number (if U.Has_Bool_Image (Id)
+                          then Natural (U.Bool_Image (Id)) else 0);
+                  if U.Is_External (Id)
+                    or else (U.Kind_Of (Id) in I.Routine and then
+                             U.Signature_Uses_C_ABI (U.Signature_Of (Id)))
+                  then
+                     Symbol (U.Link_Symbol (Id));
+                     Number (Boolean'Pos (U.Is_External (Id)));
+                     Number (Boolean'Pos
+                       (U.Signature_Uses_C_ABI (U.Signature_Of (Id))));
+                  end if;
+                  if Natural (U.Generic_Template_Of (Id)) /= 0 then
+                     Number (Natural (U.Generic_Template_Of (Id)));
+                  end if;
+                  Site (U.Origin_Of (Id));
+                  if Header in 65_427 .. 65_512 then
+                     Number (9);
+                     for K in 1 .. U.Parameter_Count (Id) loop
+                        Number (Natural (U.Nth_Parameter (Id, K)));
+                     end loop;
+                     Put (ASCII.LF);
+                  end if;
+                  if U.Kind_Of (Id) not in I.Routine
+                    and then U.Result_Of (Id) in T.Fixed_Array | T.Aggregate
+                    and then U.Has_Image (Id)
+                  then
+                     Number (5);
+                     if U.Result_Of (Id) in T.Fixed_Array
+                       and then U.Is_Repeated_Image (Id)
+                     then
+                        Number (1);
+                        Fold (U.Repeated_Image_Value (Id));
+                        for K in 1 .. Natural (U.Image_Prefix_Length (Id)) loop
+                           Fold (U.Nth_Image (Id, I.Part_Position (K)));
+                        end loop;
+                     else
+                        Number (0);
+                        for K in 1 .. Natural (U.Image_Length (Id)) loop
+                           if U.Result_Of (Id) in T.Fixed_Array then
+                              Fold (U.Nth_Image (Id, I.Part_Position (K)));
+                           elsif K <= U.Field_Count (Id) then
+                              Fold (U.Nth_Field_Image (Id, K));
+                           else
+                              Fold (U.Nth_Aggregate_Image_Element
+                                (Id,
+                                   I.Part_Position (K - U.Field_Count (Id))));
+                           end if;
+                        end loop;
+                     end if;
+                     for K in 1 .. U.Aggregate_Field_Image_Count (Id) loop
+                        declare
+                           Part : constant I.Aggregate_Field_Image :=
+                             U.Nth_Image_Descriptor (Id, K);
+                        begin
+                           Number (I.Field_Image_Form'Pos (Part.Form));
+                           Number (Part.Offset);
+                           Number (Part.Count);
+                           Fold (Part.Value);
+                           Number (Natural (Part.Target));
+                           Number (Boolean'Pos (Part.Slice));
+                           Wide (Landin.Targets.Byte_Count (Part.Slice_First));
+                        end;
+                     end loop;
+                     Put (ASCII.LF);
+                  end if;
+                  for K in 1 .. U.Slot_Count (Id) loop
+                     declare
+                        S : constant I.Slot_Id := I.Slot_Id (K);
+                     begin
+                        Number (2);
+                        Number (Natural (U.Declares (Id, S)));
+                        if U.Is_Array (Id, S) then
+                           Number (T.Type_Kind'Pos (T.Fixed_Array));
+                           Number (T.Type_Kind'Pos
+                             (U.Slot_Array_Element (Id, S)));
+                           for Ch of I.Element_Total'Image
+                             (U.Slot_Array_Length (Id, S))
+                           loop
+                              Put (Ch);
+                           end loop;
+                        elsif U.Is_Aggregate (Id, S) then
+                           Number (T.Type_Kind'Pos (T.Aggregate));
+                           Number (U.Slot_Field_Count (Id, S));
+                           for F in 1 .. U.Slot_Field_Count (Id, S) loop
+                              declare
+                                 Shape : constant I.Field_Shape :=
+                                   U.Nth_Slot_Field_Shape (Id, S, F);
+                              begin
+                                 if Shape.Packing.Bits > 0 then
+                                    Number (4);
+                                    Number (Natural (Shape.Packing.First));
+                                    Number (Shape.Packing.Bits);
+                                    Number (Shape.Packing.Storage);
+                                 end if;
+                                 Number (I.Field_Shape_Kind'Pos (Shape.Kind));
+                                 Number (T.Type_Kind'Pos (Shape.Element));
+                                 for Ch of I.Element_Total'Image (Shape.Length)
+                                 loop
+                                    Put (Ch);
+                                 end loop;
+                              end;
+                           end loop;
+                        else
+                           Number (T.Type_Kind'Pos (U.Type_Of (Id, S)));
+                           if U.Is_Address (Id, S) then
+                              Number (1);
+                           end if;
+                        end if;
+                        if U.Is_Vector_Slot (Id, S) then
+                           Number (1);
+                        end if;
+                        if Header in 65_427 .. 65_512 then
+                           Number (Natural (U.First_Piece (Id, S)));
+                        end if;
+                        Site (U.Origin_Of (Id, S));
+                     end;
+                  end loop;
+                  for K in 1 .. U.Block_Count (Id) loop
+                     Number (3);
+                     Number (Natural (U.Scope_Of (Id, I.Block_Id (K))));
+                     Site (U.Origin_Of (Id, I.Block_Id (K)));
+                  end loop;
+                  for K in 1 .. U.Value_Count (Id) loop
+                     declare
+                        V : constant I.Value_Id := I.Value_Id (K);
+                        Op : constant I.Opcode := U.Op_Of (Id, V);
+                     begin
+                        Number (4);
+                        Number (Natural (U.Block_Of (Id, V)));
+                        Number (I.Opcode'Pos (Op));
+                        Number (T.Type_Kind'Pos (U.Result_Of (Id, V)));
+                        Number (Boolean'Pos (U.Is_Unchecked (Id, V)));
+                        case Op is
+                           when I.Number =>
+                              for Ch of T.Magnitude'Image (U.Number_Of (Id, V))
+                              loop
+                                 Put (Ch);
+                              end loop;
+                              Number (Boolean'Pos (U.Is_Negated (Id, V)));
+                           when I.Truth =>
+                              Number (Boolean'Pos (U.Truth_Of (Id, V)));
+                           when I.Extract_Lane | I.Insert_Lane =>
+                              Number (U.Lane_Index_Of (Id, V));
+                           when I.Load_Indirect | I.Store_Indirect =>
+                              if Header <= 65_482 then
+                                 Number (Natural
+                                   (U.Indirect_Address_Slot (Id, V)));
+                              end if;
+                           when I.Load | I.Store =>
+                              Number (Natural (U.Slot_Of (Id, V)));
+                           when I.Load_Datum | I.Store_Datum =>
+                              Number (Natural (U.Datum_Of (Id, V)));
+                           when I.Atom =>
+                              Number (Natural (U.Atom_Of (Id, V)));
+                           when I.Function_Address | I.Call
+                             | I.Indirect_Call =>
+                              if Op not in I.Indirect_Call then
+                                 Number (Natural (U.Callee_Of (Id, V)));
+                              end if;
+                              if Op in I.Call | I.Indirect_Call and then
+                                Natural (U.Failure_Slot_Of (Id, V)) /= 0
+                              then
+                                 Number (0);
+                                 Number (Natural (U.Failure_Slot_Of (Id, V)));
+                              end if;
+                           when I.Evidence_Address | I.Evidence_Function
+                              | I.Evidence_Parent =>
+                              Number (Natural (U.Evidence_Of (Id, V)));
+                              if Op not in I.Evidence_Address then
+                                 Number (U.Evidence_Entry_Of (Id, V));
+                              end if;
+                           when I.Storage_Address | I.Place_Address
+                              | I.Load_Field .. I.Store_Variant_Field =>
+                              if Op in I.Copy_Array | I.Copy_Variant then
+                                 Storage (U.Source_Of (Id, V));
+                                 Number (U.Source_Field_Of (Id, V));
+                                 Path (U.Source_Path_Of (Id, V));
+                              end if;
+                              if Op in I.Load_Field .. I.Store_Element then
+                                 if U.Reaches_A_Slot (Id, V) then
+                                    Number (1);
+                                    Number (Natural (U.Slot_Of (Id, V)));
+                                 else
+                                    Number (0);
+                                    Number (Natural (U.Datum_Of (Id, V)));
+                                 end if;
+                              elsif Op in I.Load_Variant_Tag
+                                | I.Load_Variant_Field
+                              then
+                                 Storage (U.Source_Of (Id, V));
+                              else
+                                 Storage (U.Destination_Of (Id, V));
+                              end if;
+                              if Op in I.Load_Field | I.Store_Field then
+                                 for Ch of I.Part_Position'Image
+                                   (U.Field_Of (Id, V))
+                                 loop
+                                    Put (Ch);
+                                 end loop;
+                              else
+                                 Number (U.Element_Field_Of (Id, V));
+                              end if;
+                              Path (U.Path_Of (Id, V));
+                              if Op in I.Load_Element | I.Store_Element then
+                                 Path (U.Element_Path_Of (Id, V));
+                                 Number (U.Variant_Case_Of (Id, V));
+                                 Number
+                                   (U.Variant_Payload_Field_Of (Id, V));
+                              end if;
+                              if Op in I.Select_Variant
+                                | I.Load_Variant_Field | I.Store_Variant_Field
+                              then
+                                 Number (U.Variant_Case_Of (Id, V));
+                                 if Op not in I.Select_Variant then
+                                    Number
+                                      (U.Variant_Payload_Field_Of (Id, V));
+                                 end if;
+                              end if;
+                              if Op in I.Fill_Array then
+                                 for Ch of I.Part_Position'Image
+                                   (U.First_Part_Of (Id, V))
+                                 loop
+                                    Put (Ch);
+                                 end loop;
+                              end if;
+                           when I.Jump | I.Branch =>
+                              Number (Natural (U.Target_Of (Id, V)));
+                              if Op in I.Branch then
+                                 Number (Natural (U.Alternative_Of (Id, V)));
+                              end if;
+                           when I.Slice_Address | I.Empty_Slice_Base =>
+                              if Op in I.Slice_Address then
+                                 Number (Boolean'Pos
+                                   (U.Slice_Is_Inclusive (Id, V)));
+                              end if;
+                              Number (T.Type_Kind'Pos
+                                (U.Slice_Element_Shape (Id, V).Element));
+                           when I.Range_Check =>
+                              Fold (U.Range_Lower (Id, V));
+                              Fold (U.Range_Upper (Id, V));
+                           when I.Assembly =>
+                              Symbol (U.Assembly_Text (Id, V));
+                              Number (U.Assembly_Operand_Count (Id, V));
+                              for K in 1 ..
+                                   U.Assembly_Operand_Count (Id, V) loop
+                                 declare
+                                    A : constant I.Assembly_Operand :=
+                                      U.Nth_Assembly_Operand (Id, V, K);
+                                 begin
+                                    Number (I.Assembly_Direction'Pos
+                                      (A.Direction));
+                                    Symbol (A.Name);
+                                    Number (T.Type_Kind'Pos (A.Kind));
+                                    Number (Natural (A.Output));
+                                    Number (A.Width);
+                                    for Ch of I.Register_Of (A) loop
+                                       Number (Character'Pos (Ch));
+                                    end loop;
+                                 end;
+                              end loop;
+                           when I.Memory_Access =>
+                              Number (Landin.Memory.Operation'Pos
+                                (U.Memory_Operation (Id, V)));
+                              Number (T.Type_Kind'Pos (U.Memory_Scalar (Id, V))
+                                + 256 * Landin.Memory.Ordering'Pos
+                                  (U.Memory_Order (Id, V))
+                                + 65536 * Landin.Memory.Ordering'Pos
+                                  (U.Memory_Order (Id, V, True)));
+                           when I.Measurement_Kind =>
+                              if U.Is_Aggregate_Measurement (Id, V) then
+                                 Number (T.Type_Kind'Pos (T.Aggregate));
+                                 declare
+                                    L : constant Landin.Targets.Layouts.Plan :=
+                                      Landin.Backend.Measurement_Layout
+                                        (U, Id, V, P.Target (Work));
+                                 begin
+                                    Number (L.Count);
+                                    Wide (L.Size);
+                                    Number (Natural (L.Alignment));
+                                    for Offset of L.Offsets loop
+                                       Wide (Offset);
+                                    end loop;
+                                 end;
+                                 if Op in I.Measure_Offset then
+                                    Path (U.Path_Of (Id, V));
+                                 end if;
+                              else
+                                 Number (T.Type_Kind'Pos
+                                   (U.Measured_Of (Id, V)));
+                              end if;
+                           when others => null;
+                        end case;
+                        if U.Is_Vector (Id, V) then
+                           Number (U.Lanes_Of (Id, V));
+                           Number (T.Type_Kind'Pos (U.Lane_Type_Of (Id, V)));
+                           if Op in I.Lanewise then
+                              Number (I.Opcode'Pos (U.Lane_Op_Of (Id, V)));
+                           end if;
+                        end if;
+                        for A in 1 .. U.Operand_Count (Id, V) loop
+                           Number (Natural (U.Nth_Operand (Id, V, A)));
+                        end loop;
+                        Site (U.Origin_Of (Id, V));
+                     end;
+                  end loop;
+               end;
+            end loop;
+         end Projection;
+
+         procedure Snapshot (Tag : Natural);
+         procedure Snapshot (Tag : Natural) is
+         begin
+            I.Verifier.Verify_Pass (U, P.Target (Work));
+            Number (Tag);
+            Put (ASCII.LF);
+            for J in 1 .. U.Item_Count loop
+               declare
+                  Id : constant I.Item_Id := I.Item_Id (J);
+               begin
+                  for K in 1 .. U.Value_Count (Id) loop
+                     declare
+                        V : constant I.Value_Id := I.Value_Id (K);
+                        E : constant I.Effects.Effect_Set :=
+                          I.Effects.Of_Code (U.Op_Of (Id, V));
+                     begin
+                        Number (20);
+                        Number (Boolean'Pos (E.Reads)
+                          + 2 * Boolean'Pos (E.Writes)
+                          + 4 * Boolean'Pos (E.Calls)
+                          + 8 * Boolean'Pos (E.Traps)
+                          + 16 * Boolean'Pos (E.Control)
+                          + 32 * Boolean'Pos (E.Adjacency));
+                        Number (Boolean'Pos (U.Is_Within_Width (Id, V)));
+                        Put (ASCII.LF);
+                     end;
+                  end loop;
+               end;
+            end loop;
+            Origins;
+            Projection;
+         end Snapshot;
       begin
          Lower.Run (Work, Outcome);
          Number (if P.Failed (Work) then P.Report (Work).Count else 0);
@@ -926,6 +1287,31 @@ procedure Reference is
          if P.Failed (Work) then
             Show_Issues (P.Report (Work), False);
             return;
+         end if;
+         if Header <= 65_436 then
+            declare
+               Profile : constant Natural := (65_436 - Header) / 2;
+               Objective : constant Landin.Optimization.Objective :=
+                 Landin.Optimization.Objective'Val (Natural'Min (Profile, 2));
+            begin
+               if Profile = 4 then
+                  Inline_Calls (2);
+               end if;
+               I.Verifier.Verify_Pass (U, P.Target (Work));
+               I.Vector_Slots.Run_On_Verified (U, P.Target (Work), Objective);
+               I.Verifier.Verify_Pass (U, P.Target (Work));
+               I.Simplification.Run_On_Verified
+                 (U, P.Target (Work), Objective, Profile = 3);
+               I.Verifier.Verify_Pass (U, P.Target (Work));
+
+               I.If_Conversion.Run_On_Verified (U, P.Target (Work), Objective);
+               Snapshot (21);
+               I.Hoisting.Run_On_Verified (U, P.Target (Work), Objective);
+               Snapshot (22);
+               I.Layout.Run_On_Verified (U, P.Target (Work), Objective);
+               Snapshot (23);
+               return;
+            end;
          end if;
          if Header <= 65_470 then
             declare
@@ -988,320 +1374,7 @@ procedure Reference is
             Analysis;
             return;
          end if;
-         for J in 1 .. U.Item_Count loop
-            declare
-               Id : constant I.Item_Id := I.Item_Id (J);
-            begin
-               Number (1);
-               Number (Natural (U.Declares (Id)));
-               Number (I.Item_Kind'Pos (U.Kind_Of (Id)));
-               Number (T.Type_Kind'Pos (U.Result_Of (Id)));
-               Number (U.Parameter_Count (Id));
-               Number (Natural (U.Result_Slot (Id)));
-               Number (Boolean'Pos
-                 (U.Kind_Of (Id) in I.Routine and then
-                  U.Signature_Never_Returns (U.Signature_Of (Id))));
-               Number (if U.Has_Bool_Image (Id)
-                       then Natural (U.Bool_Image (Id)) else 0);
-               if U.Is_External (Id)
-                 or else (U.Kind_Of (Id) in I.Routine and then
-                          U.Signature_Uses_C_ABI (U.Signature_Of (Id)))
-               then
-                  Symbol (U.Link_Symbol (Id));
-                  Number (Boolean'Pos (U.Is_External (Id)));
-                  Number (Boolean'Pos
-                    (U.Signature_Uses_C_ABI (U.Signature_Of (Id))));
-               end if;
-               if Natural (U.Generic_Template_Of (Id)) /= 0 then
-                  Number (Natural (U.Generic_Template_Of (Id)));
-               end if;
-               Site (U.Origin_Of (Id));
-               if Header in 65_457 .. 65_512 then
-                  Number (9);
-                  for K in 1 .. U.Parameter_Count (Id) loop
-                     Number (Natural (U.Nth_Parameter (Id, K)));
-                  end loop;
-                  Put (ASCII.LF);
-               end if;
-               if U.Kind_Of (Id) not in I.Routine
-                 and then U.Result_Of (Id) in T.Fixed_Array | T.Aggregate
-                 and then U.Has_Image (Id)
-               then
-                  Number (5);
-                  if U.Result_Of (Id) in T.Fixed_Array
-                    and then U.Is_Repeated_Image (Id)
-                  then
-                     Number (1);
-                     Fold (U.Repeated_Image_Value (Id));
-                     for K in 1 .. Natural (U.Image_Prefix_Length (Id)) loop
-                        Fold (U.Nth_Image (Id, I.Part_Position (K)));
-                     end loop;
-                  else
-                     Number (0);
-                     for K in 1 .. Natural (U.Image_Length (Id)) loop
-                        if U.Result_Of (Id) in T.Fixed_Array then
-                           Fold (U.Nth_Image (Id, I.Part_Position (K)));
-                        elsif K <= U.Field_Count (Id) then
-                           Fold (U.Nth_Field_Image (Id, K));
-                        else
-                           Fold (U.Nth_Aggregate_Image_Element
-                             (Id, I.Part_Position (K - U.Field_Count (Id))));
-                        end if;
-                     end loop;
-                  end if;
-                  for K in 1 .. U.Aggregate_Field_Image_Count (Id) loop
-                     declare
-                        Part : constant I.Aggregate_Field_Image :=
-                          U.Nth_Image_Descriptor (Id, K);
-                     begin
-                        Number (I.Field_Image_Form'Pos (Part.Form));
-                        Number (Part.Offset);
-                        Number (Part.Count);
-                        Fold (Part.Value);
-                        Number (Natural (Part.Target));
-                        Number (Boolean'Pos (Part.Slice));
-                        Wide (Landin.Targets.Byte_Count (Part.Slice_First));
-                     end;
-                  end loop;
-                  Put (ASCII.LF);
-               end if;
-               for K in 1 .. U.Slot_Count (Id) loop
-                  declare
-                     S : constant I.Slot_Id := I.Slot_Id (K);
-                  begin
-                     Number (2);
-                     Number (Natural (U.Declares (Id, S)));
-                     if U.Is_Array (Id, S) then
-                        Number (T.Type_Kind'Pos (T.Fixed_Array));
-                        Number (T.Type_Kind'Pos
-                          (U.Slot_Array_Element (Id, S)));
-                        for Ch of I.Element_Total'Image
-                          (U.Slot_Array_Length (Id, S))
-                        loop
-                           Put (Ch);
-                        end loop;
-                     elsif U.Is_Aggregate (Id, S) then
-                        Number (T.Type_Kind'Pos (T.Aggregate));
-                        Number (U.Slot_Field_Count (Id, S));
-                        for F in 1 .. U.Slot_Field_Count (Id, S) loop
-                           declare
-                              Shape : constant I.Field_Shape :=
-                                U.Nth_Slot_Field_Shape (Id, S, F);
-                           begin
-                              if Shape.Packing.Bits > 0 then
-                                 Number (4);
-                                 Number (Natural (Shape.Packing.First));
-                                 Number (Shape.Packing.Bits);
-                                 Number (Shape.Packing.Storage);
-                              end if;
-                              Number (I.Field_Shape_Kind'Pos (Shape.Kind));
-                              Number (T.Type_Kind'Pos (Shape.Element));
-                              for Ch of I.Element_Total'Image (Shape.Length)
-                              loop
-                                 Put (Ch);
-                              end loop;
-                           end;
-                        end loop;
-                     else
-                        Number (T.Type_Kind'Pos (U.Type_Of (Id, S)));
-                        if U.Is_Address (Id, S) then
-                           Number (1);
-                        end if;
-                     end if;
-                     if U.Is_Vector_Slot (Id, S) then
-                        Number (1);
-                     end if;
-                     if Header in 65_457 .. 65_512 then
-                        Number (Natural (U.First_Piece (Id, S)));
-                     end if;
-                     Site (U.Origin_Of (Id, S));
-                  end;
-               end loop;
-               for K in 1 .. U.Block_Count (Id) loop
-                  Number (3);
-                  Number (Natural (U.Scope_Of (Id, I.Block_Id (K))));
-                  Site (U.Origin_Of (Id, I.Block_Id (K)));
-               end loop;
-               for K in 1 .. U.Value_Count (Id) loop
-                  declare
-                     V : constant I.Value_Id := I.Value_Id (K);
-                     Op : constant I.Opcode := U.Op_Of (Id, V);
-                  begin
-                     Number (4);
-                     Number (Natural (U.Block_Of (Id, V)));
-                     Number (I.Opcode'Pos (Op));
-                     Number (T.Type_Kind'Pos (U.Result_Of (Id, V)));
-                     Number (Boolean'Pos (U.Is_Unchecked (Id, V)));
-                     case Op is
-                        when I.Number =>
-                           for Ch of T.Magnitude'Image (U.Number_Of (Id, V))
-                           loop
-                              Put (Ch);
-                           end loop;
-                           Number (Boolean'Pos (U.Is_Negated (Id, V)));
-                        when I.Truth =>
-                           Number (Boolean'Pos (U.Truth_Of (Id, V)));
-                        when I.Extract_Lane | I.Insert_Lane =>
-                           Number (U.Lane_Index_Of (Id, V));
-                        when I.Load_Indirect | I.Store_Indirect =>
-                           if Header <= 65_482 then
-                              Number (Natural
-                                (U.Indirect_Address_Slot (Id, V)));
-                           end if;
-                        when I.Load | I.Store =>
-                           Number (Natural (U.Slot_Of (Id, V)));
-                        when I.Load_Datum | I.Store_Datum =>
-                           Number (Natural (U.Datum_Of (Id, V)));
-                        when I.Atom =>
-                           Number (Natural (U.Atom_Of (Id, V)));
-                        when I.Function_Address | I.Call | I.Indirect_Call =>
-                           if Op not in I.Indirect_Call then
-                              Number (Natural (U.Callee_Of (Id, V)));
-                           end if;
-                           if Op in I.Call | I.Indirect_Call and then
-                             Natural (U.Failure_Slot_Of (Id, V)) /= 0
-                           then
-                              Number (0);
-                              Number (Natural (U.Failure_Slot_Of (Id, V)));
-                           end if;
-                        when I.Evidence_Address | I.Evidence_Function
-                           | I.Evidence_Parent =>
-                           Number (Natural (U.Evidence_Of (Id, V)));
-                           if Op not in I.Evidence_Address then
-                              Number (U.Evidence_Entry_Of (Id, V));
-                           end if;
-                        when I.Storage_Address | I.Place_Address
-                           | I.Load_Field .. I.Store_Variant_Field =>
-                           if Op in I.Copy_Array | I.Copy_Variant then
-                              Storage (U.Source_Of (Id, V));
-                              Number (U.Source_Field_Of (Id, V));
-                              Path (U.Source_Path_Of (Id, V));
-                           end if;
-                           if Op in I.Load_Field .. I.Store_Element then
-                              if U.Reaches_A_Slot (Id, V) then
-                                 Number (1);
-                                 Number (Natural (U.Slot_Of (Id, V)));
-                              else
-                                 Number (0);
-                                 Number (Natural (U.Datum_Of (Id, V)));
-                              end if;
-                           elsif Op in I.Load_Variant_Tag
-                             | I.Load_Variant_Field
-                           then
-                              Storage (U.Source_Of (Id, V));
-                           else
-                              Storage (U.Destination_Of (Id, V));
-                           end if;
-                           if Op in I.Load_Field | I.Store_Field then
-                              for Ch of I.Part_Position'Image
-                                (U.Field_Of (Id, V))
-                              loop
-                                 Put (Ch);
-                              end loop;
-                           else
-                              Number (U.Element_Field_Of (Id, V));
-                           end if;
-                           Path (U.Path_Of (Id, V));
-                           if Op in I.Load_Element | I.Store_Element then
-                              Path (U.Element_Path_Of (Id, V));
-                              Number (U.Variant_Case_Of (Id, V));
-                              Number (U.Variant_Payload_Field_Of (Id, V));
-                           end if;
-                           if Op in I.Select_Variant
-                             | I.Load_Variant_Field | I.Store_Variant_Field
-                           then
-                              Number (U.Variant_Case_Of (Id, V));
-                              if Op not in I.Select_Variant then
-                                 Number (U.Variant_Payload_Field_Of (Id, V));
-                              end if;
-                           end if;
-                           if Op in I.Fill_Array then
-                              for Ch of I.Part_Position'Image
-                                (U.First_Part_Of (Id, V))
-                              loop
-                                 Put (Ch);
-                              end loop;
-                           end if;
-                        when I.Jump | I.Branch =>
-                           Number (Natural (U.Target_Of (Id, V)));
-                           if Op in I.Branch then
-                              Number (Natural (U.Alternative_Of (Id, V)));
-                           end if;
-                        when I.Slice_Address | I.Empty_Slice_Base =>
-                           if Op in I.Slice_Address then
-                              Number (Boolean'Pos
-                                (U.Slice_Is_Inclusive (Id, V)));
-                           end if;
-                           Number (T.Type_Kind'Pos
-                             (U.Slice_Element_Shape (Id, V).Element));
-                        when I.Range_Check =>
-                           Fold (U.Range_Lower (Id, V));
-                           Fold (U.Range_Upper (Id, V));
-                        when I.Assembly =>
-                           Symbol (U.Assembly_Text (Id, V));
-                           Number (U.Assembly_Operand_Count (Id, V));
-                           for K in 1 .. U.Assembly_Operand_Count (Id, V) loop
-                              declare
-                                 A : constant I.Assembly_Operand :=
-                                   U.Nth_Assembly_Operand (Id, V, K);
-                              begin
-                                 Number (I.Assembly_Direction'Pos
-                                   (A.Direction));
-                                 Symbol (A.Name);
-                                 Number (T.Type_Kind'Pos (A.Kind));
-                                 Number (Natural (A.Output));
-                                 Number (A.Width);
-                                 for Ch of I.Register_Of (A) loop
-                                    Number (Character'Pos (Ch));
-                                 end loop;
-                              end;
-                           end loop;
-                        when I.Memory_Access =>
-                           Number (Landin.Memory.Operation'Pos
-                             (U.Memory_Operation (Id, V)));
-                           Number (T.Type_Kind'Pos (U.Memory_Scalar (Id, V))
-                             + 256 * Landin.Memory.Ordering'Pos
-                               (U.Memory_Order (Id, V))
-                             + 65536 * Landin.Memory.Ordering'Pos
-                               (U.Memory_Order (Id, V, True)));
-                        when I.Measurement_Kind =>
-                           if U.Is_Aggregate_Measurement (Id, V) then
-                              Number (T.Type_Kind'Pos (T.Aggregate));
-                              declare
-                                 L : constant Landin.Targets.Layouts.Plan :=
-                                   Landin.Backend.Measurement_Layout
-                                     (U, Id, V, P.Target (Work));
-                              begin
-                                 Number (L.Count);
-                                 Wide (L.Size);
-                                 Number (Natural (L.Alignment));
-                                 for Offset of L.Offsets loop
-                                    Wide (Offset);
-                                 end loop;
-                              end;
-                              if Op in I.Measure_Offset then
-                                 Path (U.Path_Of (Id, V));
-                              end if;
-                           else
-                              Number (T.Type_Kind'Pos (U.Measured_Of (Id, V)));
-                           end if;
-                        when others => null;
-                     end case;
-                     if U.Is_Vector (Id, V) then
-                        Number (U.Lanes_Of (Id, V));
-                        Number (T.Type_Kind'Pos (U.Lane_Type_Of (Id, V)));
-                        if Op in I.Lanewise then
-                           Number (I.Opcode'Pos (U.Lane_Op_Of (Id, V)));
-                        end if;
-                     end if;
-                     for A in 1 .. U.Operand_Count (Id, V) loop
-                        Number (Natural (U.Nth_Operand (Id, V, A)));
-                     end loop;
-                     Site (U.Origin_Of (Id, V));
-                  end;
-               end loop;
-            end;
-         end loop;
+         Projection;
       end Lowered_Code;
 
       procedure Wide (N : Landin.Targets.Byte_Count) is
@@ -1694,7 +1767,7 @@ procedure Reference is
          raise Program_Error with P.Rendered_Report (Work);
       end if;
       Checker.Run (Work, Outcome);
-      if Header in 65_457 .. 65_520 and then not P.Failed (Work) then
+      if Header in 65_427 .. 65_520 and then not P.Failed (Work) then
          Lowered_Code;
          return;
       end if;
@@ -2188,8 +2261,8 @@ begin
          end if;
       end;
    end loop;
-   if Header in 65_457 .. 65_524 then
-      Project ((if Header in 65_458 .. 65_524 and then Header mod 2 = 0
+   if Header in 65_427 .. 65_524 then
+      Project ((if Header in 65_428 .. 65_524 and then Header mod 2 = 0
                 then Landin.Targets.Linux_X86_64
                 else Landin.Targets.RV32), True);
       return;

@@ -1,0 +1,216 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Only operations that are total even for a zero-trip loop.
+motion_total: (b: motion_body, v: lowering.instruction) -> (yes: bool) =
+    yes = false
+    return when v.count == 0
+    op: usize = v.op
+    if op == 10 or (op >= 34 and op <= 37) or op == 41 or op == 44 or op == 45 or (op >= 48 and op <= 58) or op == 74 or op == 75 then
+        yes = true
+    elsif op == 33 or op == 38 or op == 42 or op == 43 then
+        yes = motion_float(v.kind) or v.loose <> 0
+    elsif op == 39 then
+        yes = motion_float(v.kind)
+    elsif op == 9 then
+        kind: usize = b.t.values[b.r.value_base + motion_arg(b, v) - 1].kind
+        yes = kind == 18 and v.kind == 19
+        return when not local_integer(kind)
+        bits: usize = b.w.target.bits
+        yes = motion_float(v.kind) or (local_integer(v.kind) and local_width(v.kind, bits) > local_width(kind, bits) and (fold_signed(v.kind) or not fold_signed(kind)))
+    elsif op == 46 or op == 47 then
+        amount: usize = b.t.values[b.r.value_base + b.t.operands[v.start + 1] - 1].kind
+        yes = v.loose <> 0 or (local_integer(amount) and not fold_signed(amount))
+    end if
+end motion_total
+
+motion_element: (b: motion_body, id: usize) -> (yes: bool) =
+    v: lowering.instruction = motion_code(b, id)
+    yes = v.op == 5 and b.work.values[id - 1].plain and v.count == 1 and v.loose <> 0 and v.path == 0 and v.below == 0 and local_integer(v.kind) and (v.mode <> 2 or b.work.slots[v.root - 1].stable)
+end motion_element
+
+--  Copied loads may initialize a parameter home but cannot be used
+--  as invariant operands. Only a root can earn its own fresh home.
+motion_varies: usize = 0
+motion_copied: usize = 1
+motion_input: usize = 2
+motion_root: usize = 3
+
+motion_class: (b: motion_body, h: usize, id: usize) -> (kind: usize) =
+    values: []mut motion_value = b.work.values
+    kind = motion_varies
+    return when not values[id - 1].plain
+    v: lowering.instruction = motion_code(b, id)
+    if v.op == 3 then
+        s: motion_slot = b.work.slots[usize(v.payload) - 1]
+        return when s.stored_in == h
+        if s.eligible then
+            kind = motion_input
+        elsif s.copyable then
+            kind = motion_copied
+        end if
+    elsif v.op == 18 and v.mode <> 0 and motion_number(v.kind) then
+        s: motion_slot = b.work.slots[v.root - 1]
+        if s.fielded and s.field_store <> h then
+            kind = motion_root
+        end if
+    elsif v.op <= 2 then
+        kind = motion_input
+        if motion_float(v.kind) then
+            kind = motion_root
+        end if
+    elsif motion_element(b, id) then
+        return when b.counters[has_call] <> 0 or values[id - 1].carrier == 0
+        return when v.mode == 2 and b.work.slots[v.root - 1].stored_in == h
+        if values[motion_arg(b, v) - 1].category >= motion_input then
+            kind = motion_root
+        end if
+    elsif motion_total(b, v) then
+        mut i: usize = 0
+        while i < v.count do
+            return when values[b.t.operands[v.start + i] - 1].category < motion_input
+            inc i
+        end while
+        kind = motion_root
+    end if
+end motion_class
+
+motion_classify: (b: motion_body, h: usize, count: usize) -> none =
+    mut i: usize = 0
+    while i < count do
+        block: usize = b.work.blocks[i].member
+        if b.work.blocks[block - 1].owner == h then
+            part: lowering.block = motion_part(b, block)
+            mut id: usize = part.start
+            while id < part.start + part.count do
+                b.work.values[id - 1].category = motion_class(b, h, id)
+                inc id
+            end while
+        end if
+        inc i
+    end while
+end motion_classify
+
+motion_claim: (b: motion_body, kind: usize) -> (ok: bool) =
+    ok = false
+    if motion_float(kind) then
+        return when b.counters[held_float] >= b.floats or (b.x86 and b.counters[has_call] <> 0)
+        b.counters[held_float] = b.counters[held_float] + 1
+    else
+        return when b.counters[held_int] >= b.integers
+        b.counters[held_int] = b.counters[held_int] + 1
+    end if
+    ok = true
+end motion_claim
+
+--  Include nested writes and calls, even in blocks where an inner
+--  loop owns all the moves. Charge each live-in slot only once.
+motion_scan: (b: motion_body, h: usize, count: usize) -> none =
+    c: []mut usize = b.counters
+    c[held_int] = 0
+    c[held_float] = 0
+    c[has_call] = 0
+    mut i: usize = 0
+    while i < count do
+        part: lowering.block = motion_part(b, b.work.blocks[i].member)
+        c[scan_count] = c[scan_count] + 1
+        mut id: usize = part.start
+        while id < part.start + part.count do
+            v: lowering.instruction = motion_code(b, id)
+            if (effects(v.op) & 4) <> 0 then
+                c[has_call] = 1
+            end if
+            slot: usize = local_target(v)
+            if slot <> 0 then
+                mut cell: motion_slot = b.work.slots[slot - 1]
+                if (v.op == 4 or v.op == 19) and cell.fielded then
+                    cell.field_store = h
+                end if
+                if v.op == 4 and cell.copyable then
+                    if cell.stored_in <> h then
+                        cell.writes = 0
+                    end if
+                    cell.stored_in = h
+                    cell.writes = cell.writes + 1
+                    cell.writer = id
+                elsif v.op == 3 and cell.copyable then
+                    if cell.loaded_in <> h then
+                        cell.reads = 0
+                    end if
+                    cell.loaded_in = h
+                    cell.reads = cell.reads + 1
+                end if
+                if (v.op == 3 or v.op == 4) and cell.seen <> c[scan_count] then
+                    cell.seen = c[scan_count]
+                    if v.op == 3 and cell.counted <> h then
+                        cell.counted = h
+                        if motion_float(b.t.slots[b.r.slot_base + slot - 1].kind) then
+                            c[held_float] = c[held_float] + 1
+                        else
+                            c[held_int] = c[held_int] + 1
+                        end if
+                    end if
+                end if
+                b.work.slots[slot - 1] = cell
+            end if
+            inc id
+        end while
+        inc i
+    end while
+end motion_scan
+
+motion_candidate: (b: motion_body, h: usize, v: lowering.instruction) -> (ok: bool) =
+    ok = false
+    return when v.op <> 4
+    slot: usize = usize(v.payload)
+    s: motion_slot = b.work.slots[slot - 1]
+    return when not s.copyable or s.writes <> 1 or s.loaded_in <> h or s.reads <> s.total
+    arg: usize = motion_arg(b, v)
+    op: usize = b.t.values[b.r.value_base + arg - 1].op
+    return when b.work.values[arg - 1].category == motion_varies or (op <> 3 and op <> 18)
+    if s.counted <> h then
+        claimed: bool = motion_claim(b, b.t.slots[b.r.slot_base + slot - 1].kind)
+        return when not claimed
+    end if
+    ok = b.x86 or b.counters[held_int] <= b.integers
+end motion_candidate
+
+--  Charge the store before the dominance test, as in the bootstrap.
+--  A store in one arm cannot initialize a load after the join.
+motion_stores: (b: motion_body, h: usize, count: usize) -> none =
+    return when b.counters[has_call] <> 0
+    slots: []mut motion_slot = b.work.slots
+    mut found: bool = false
+    mut phase: usize = 0
+    while phase < 3 do
+        mut i: usize = 0
+        while i < count do
+            block: usize = b.work.blocks[i].member
+            part: lowering.block = motion_part(b, block)
+            mut id: usize = part.start
+            while id < part.start + part.count do
+                v: lowering.instruction = motion_code(b, id)
+                if phase == 0 then
+                    if b.work.blocks[block - 1].owner == h and motion_candidate(b, h, v) then
+                        slots[usize(v.payload) - 1].moved = h
+                        found = true
+                    end if
+                elsif phase == 1 and v.op == 3 and slots[usize(v.payload) - 1].moved == h then
+                    at: usize = slots[usize(v.payload) - 1].writer
+                    writer: usize = b.t.values[b.r.value_base + at - 1].inside
+                    if (writer == block and at > id) or not dominates(b.work.tree, writer, block) then
+                        slots[usize(v.payload) - 1].moved = 0
+                    end if
+                elsif phase == 2 and v.op == 4 and slots[usize(v.payload) - 1].moved == h then
+                    slots[usize(v.payload) - 1].stored_in = 0
+                end if
+                inc id
+            end while
+            inc i
+        end while
+        return when not found
+        inc phase
+    end while
+    motion_classify(b, h, count)
+end motion_stores

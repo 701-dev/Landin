@@ -270,7 +270,7 @@ The register is one file a row under `roadmap/register/`, and roadmap
 identities are cited in `ROADMAP.md` and the files under `roadmap/` and
 nowhere else.
 
-**Next roadmap item: R37.315 — Conditional selection and loop invariants (planned).**
+**Next roadmap item: R37.316 — Loop and step vectorization (planned).**
 
 ## Versions
 
