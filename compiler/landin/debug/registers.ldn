@@ -1,0 +1,122 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/placement
+import compiler/landin/x86
+
+--  On x86 a load and its pointer-address conversion copy the slot's
+--  own bits. Reusing the register for either leaves the slot intact.
+copies_slot: (t: lowering.table, r: lowering.item, id: usize, slot: usize) -> (yes: bool) =
+    mut at: usize = r.value_base + id - 1
+    if t.values[at].op == 12 then
+        at = r.value_base + t.operands[t.values[at].start] - 1
+    end if
+    yes = t.values[at].op == lowering.load and t.values[at].payload == u128(slot)
+end copies_slot
+
+--  Before caching the slot homes and reusing the value plan, retain
+--  the first later value assigned the register in the closing block.
+--  The allocator uses release only on values. On slots, zero means
+--  no plan was recorded and one past the routine means no such write.
+public record_writes: (plan: frames.context, arm: bool) -> none =
+    t: lowering.table = plan.t
+    r: lowering.item = plan.r
+    mut i: usize = 0
+    while i < r.slots do
+        reg: usize = plan.slots[i].reg
+        last: usize = plan.slots[i].last
+        if reg <> 0 and last <> 0 then
+            b: lowering.block = t.blocks[r.block_base + t.values[r.value_base + last - 1].inside - 1]
+            plan.slots[i].release = r.values + 1
+            mut id: usize = last + 1
+            while id < b.start + b.count do
+                if plan.values[id - 1].reg == reg and (arm or not copies_slot(t, r, id, i + 1)) then
+                    plan.slots[i].release = id
+                    break
+                end if
+                inc id
+            end while
+        end if
+        inc i
+    end while
+end record_writes
+
+--  Without a cached plan, end the range conservatively at a result
+--  that could take this register. No immediate occupies an arm64 home.
+possible_write: (c: context, r: lowering.item, slot: usize, reg: usize, id: usize) -> (yes: bool) =
+    t: lowering.table = c.h.t
+    at: usize = r.value_base + id - 1
+    kind: usize = t.values[at].kind
+    yes = false
+    return when kind < 6 or (kind > 20 and kind <> checking.fixed_array)
+    return when c.h.arm and t.values[at].op <= 2
+    return when not c.h.arm and copies_slot(t, r, id, slot)
+    floating: bool = kind == 18 or kind == 19 or kind == checking.fixed_array
+    yes = floating == ((c.h.arm and reg >= 65) or (not c.h.arm and reg >= 12))
+end possible_write
+
+writes_register: (c: context, r: lowering.item, slot: usize, id: usize) -> (yes: bool) =
+    t: lowering.table = c.h.t
+    at: usize = r.value_base + id - 1
+    op: usize = t.values[at].op
+    pos: usize = r.slot_base + slot - 1
+    reg: usize = c.homes[pos].reg
+    release: usize = c.homes[pos].release
+    yes = op == 68 or release == id or (op == lowering.store and c.homes[r.slot_base + usize(t.values[at].payload) - 1].reg == reg)
+    return when yes
+    call: bool = op == lowering.call or op == 67 or (op == 13 and t.values[at].payload == 13)
+    if c.h.arm then
+        vector: bool = t.slots[pos].kind == checking.fixed_array and t.slots[pos].vector <> 0
+        yes = (call and (vector or reg <= 8 or reg >= 83)) or (reg <= 8 and (op == 78 or op == 79))
+    elsif reg >= 12 then
+        yes = call
+    elsif reg >= 6 then
+        --  Selection's scratch policy reads only the checked IR.
+        empty: optimization.workspace = (nodes: [], spans: [], uses: [])
+        work: placement.workspace = (live: empty, loops: [], slots: [], values: [], sequence: [], calls: [])
+        info: placement.usage = zeroed
+        x: x86.context = (w: c.h.w, reference: false, immediate_uses: [], t: t, r: r, s: work, speed: false, debug: true, info: info, slots: [], values: [], regs: [], arguments: [])
+        yes = x86.touches(x, id, reg)
+    end if
+    if not yes and release == 0 then
+        yes = possible_write(c, r, slot, reg, id)
+    end if
+end writes_register
+
+--  Intervals are in layout order. An opening store precedes the write.
+--  After the last use the register still describes the slot up to the
+--  first overwriter in this block, never across a block boundary.
+narrow: (c: context, r: lowering.item, slot: usize, live: []mut bool) -> (overwriter: usize) =
+    overwriter = 0
+    home: frames.location = c.homes[r.slot_base + slot - 1]
+    return when home.first == 0 and home.last == 0
+    keeps: bool = c.h.arm or home.kind == 2 or home.kind == 3
+    mut opened: bool = home.first == 0
+    mut closed: bool = false
+    mut i: usize = 0
+    while i < r.blocks do
+        b: lowering.block = c.h.t.blocks[r.block_base + i]
+        mut holding: bool = false
+        mut id: usize = b.start
+        while id < b.start + b.count do
+            if opened and not closed then
+                closed = id == home.last
+                holding = closed and keeps
+            elsif not holding or writes_register(c, r, slot, id) then
+                if holding and live[id - 1] then
+                    overwriter = id
+                end if
+                holding = false
+                live[id - 1] = false
+                if id == home.first then
+                    opened = true
+                    closed = home.first == home.last
+                    holding = closed and keeps
+                end if
+            end if
+            inc id
+        end while
+        inc i
+    end while
+end narrow

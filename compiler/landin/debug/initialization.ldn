@@ -1,0 +1,169 @@
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Between two consecutive write boundaries every leaf has the same
+--  history. Solve once for that entire run and intersect the answers.
+--  This keeps the workspace independent of target array lengths.
+flow: type = struct
+    success: usize
+    reached: bool
+    ready: bool
+end flow
+
+nearer: (start: u64, limit: u64, point: u64) -> (next: u64) =
+    next = limit
+    if point > start and point < limit then
+        next = point
+    end if
+end nearer
+
+next_boundary: (changes: []change, start: u64, limit: u64) -> (next: u64) =
+    next = limit
+    mut i: usize = 0
+    while i < lenof changes and next - start > 1 do
+        e: change = changes[i]
+        next = nearer(start, next, e.first)
+        next = nearer(start, next, e.limit)
+        next = nearer(start, next, e.lost)
+        next = nearer(start, next, e.past)
+        inc i
+    end while
+end next_boundary
+
+--  The entry state is fixed even if the entry has a backedge.
+--  Elsewhere only reachable predecessors contribute. Each block
+--  can become reachable once and then lose its proof at most once.
+merge_input: (states: []mut flow, dest: usize, ready: bool) -> (changed: bool) =
+    changed = false
+    return when dest == 1
+    i: usize = dest - 1
+    if not states[i].reached or (states[i].ready and not ready) then
+        states[i].reached = true
+        states[i].ready = ready
+        changed = true
+    end if
+end merge_input
+
+solve_run: (blocks: []lowering.block, code: []lowering.instruction, changes: []change, states: []mut flow, entry: bool, birth: usize, leaf: u64, empty: bool, live: []mut bool) -> none =
+    mut i: usize = 0
+    while i < lenof blocks do
+        states[i].reached = i == 0
+        states[i].ready = entry
+        inc i
+    end while
+    mut changed: bool = true
+    while changed do
+        changed = false
+        i = 0
+        while i < lenof blocks do
+            if states[i].reached then
+                b: lowering.block = blocks[i]
+                mut ready: bool = states[i].ready
+                mut id: usize = b.start
+                while id < b.start + b.count do
+                    e: change = changes[id - 1]
+                    --  Availability describes the boundary before the
+                    --  instruction. Inputs can only weaken on revisits.
+                    if not ready and not empty then
+                        live[id - 1] = false
+                    end if
+                    if id == birth then
+                        ready = false
+                    end if
+                    if e.first <= leaf and leaf < e.limit then
+                        ready = true
+                    end if
+                    if e.lost <= leaf and leaf < e.past then
+                        ready = false
+                    end if
+                    inc id
+                end while
+                last: lowering.instruction = code[id - 2]
+                if last.op == lowering.jump or last.op == lowering.branch then
+                    mut alternative: bool = ready
+                    if states[i].success <> 0 then
+                        call: change = changes[states[i].success - 1]
+                        alternative = ready or (call.lost <= leaf and leaf < call.past)
+                    end if
+                    target: usize = usize(last.payload)
+                    if last.op <> lowering.branch or last.extra <> target then
+                        changed = merge_input(states, target, ready) or changed
+                    end if
+                    if last.op == lowering.branch then
+                        changed = merge_input(states, last.extra, alternative) or changed
+                    end if
+                end if
+            end if
+            inc i
+        end while
+    end while
+end solve_run
+
+initialized: (c: context, r: lowering.item, slot: usize, root: selection, wanted: selection, entry: bool, birth: usize, live: []mut bool, states: []mut flow, changes: []mut change, defs: []mut usize) -> none ! syntax.no_room =
+    t: lowering.table = c.h.t
+    code: []lowering.instruction = t.values[r.value_base..<r.value_base + r.values]
+    blocks: []lowering.block = t.blocks[r.block_base..<r.block_base + r.blocks]
+    definitions(code, t.operands, defs)
+    mut i: usize = 0
+    while i < r.values do
+        op: usize = code[i].op
+        --  Handle the common scalar write here. Only project a place
+        --  when its root can name the slot being tracked.
+        if op == lowering.store then
+            if code[i].payload == u128(slot) then
+                changes[i].limit = root.limit
+            end if
+        elsif op == 15 or (op >= lowering.call and op <= 68) then
+            changes[i] = try write_effect(c.h.w, t, code, defs, slot, root, code[i])
+        elsif op == 19 or (op >= 21 and op <= 25) or op == 28 or op == 29 then
+            if (code[i].mode == 1 and code[i].root == slot) or (code[i].mode == 2 and op <> 19 and op <> 21) then
+                changes[i] = try write_effect(c.h.w, t, code, defs, slot, root, code[i])
+            end if
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.blocks do
+        states[i].success = success_write(code, t.operands, blocks[i])
+        inc i
+    end while
+    mut start: u64 = wanted.first
+    solve_run(blocks, code, changes, states, entry, birth, start, start == wanted.limit, live)
+    start = next_boundary(changes, start, wanted.limit)
+    while start < wanted.limit do
+        solve_run(blocks, code, changes, states, entry, birth, start, false, live)
+        start = next_boundary(changes, start, wanted.limit)
+    end while
+    i = 0
+    while i < r.blocks do
+        if not states[i].reached then
+            mut j: usize = 0
+            while j < blocks[i].count do
+                live[blocks[i].start - 1 + j] = false
+                inc j
+            end while
+        end if
+        inc i
+    end while
+end initialized
+
+--  Keep the common case small. The larger buffers follow the trial
+--  compiler's routine limits and are needed only for larger bodies.
+large_analysis: (c: context, r: lowering.item, slot: usize, root: selection, wanted: selection, entry: bool, birth: usize, live: []mut bool) -> none ! syntax.no_room =
+    mut states: [32768]flow = zeroed
+    mut changes: [73728]change = zeroed
+    mut defs: [16384]usize = zeroed
+    fail syntax.no_room when r.blocks > lenof states or r.values > lenof changes or r.slots > lenof defs
+    try initialized(c, r, slot, root, wanted, entry, birth, live, states[0..<r.blocks], changes[0..<r.values], defs[0..<r.slots])
+end large_analysis
+
+analyze: (c: context, r: lowering.item, slot: usize, root: selection, wanted: selection, entry: bool, birth: usize, live: []mut bool) -> none ! syntax.no_room =
+    mut states: [128]flow = zeroed
+    mut changes: [512]change = zeroed
+    mut defs: [256]usize = zeroed
+    if r.blocks > lenof states or r.values > lenof changes or r.slots > lenof defs then
+        try large_analysis(c, r, slot, root, wanted, entry, birth, live)
+    else
+        try initialized(c, r, slot, root, wanted, entry, birth, live, states[0..<r.blocks], changes[0..<r.values], defs[0..<r.slots])
+    end if
+end analyze

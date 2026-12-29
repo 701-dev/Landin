@@ -9,6 +9,7 @@ with Landin.Platform;
 with Landin.Testing.Fakes;
 with Landin.Resolution;
 with Landin.Checking;
+with Landin.Debugging;
 with Landin.IR;
 with Landin.IR.Control_Flow;
 with Landin.IR.Liveness;
@@ -467,7 +468,16 @@ procedure Reference is
       end loop;
    end Show_Issues;
 
-   Request : constant Natural := Size;
+   Tag : constant Natural := Size;
+   Debug_Unit : constant Boolean := Tag in 64_802 .. 64_822;
+   Goal : constant Natural :=
+     (if Debug_Unit then (64_822 - Tag) mod 3 else 0);
+   System_Index : constant Natural :=
+     (if Debug_Unit then (64_822 - Tag) / 3 else 0);
+   Request : constant Natural :=
+     (if not Debug_Unit then Tag
+      elsif System_Index < 3 then 64_851 - 5 * System_Index
+      else 64_838 - 4 * (System_Index - 3));
    Arm_Routines : constant Boolean := Request in 64_823 .. 64_838;
    Routines : constant Boolean := Request in 64_823 .. 64_853;
    Static_Data : constant Boolean := Request in 64_861 .. 64_867;
@@ -1783,13 +1793,22 @@ procedure Reference is
                           when others =>
                              L.Level_Named (Facts, "x86-64-v3-crypto")));
                Options : constant Landin.Optimization.Options :=
-                 (Optimize => Landin.Optimization.None,
-                  Specialize => Landin.Optimization.Off);
+                 (Optimize => Landin.Optimization.Objective'Val (Goal),
+                  Specialize => (if Goal = 0 then Landin.Optimization.Off
+                                 else Landin.Optimization.Auto));
+               Info : aliased Landin.Debugging.Information
+                 (P.Trees (Work), P.Sources (Work));
                Report : Landin.Build_Reports.Report;
                Text : Ada.Strings.Unbounded.Unbounded_String;
                Main : I.Item_Id := I.No_Item;
             begin
-               I.Pipeline.Run_Passes (U, Facts, Level, Options, Report);
+               if Debug_Unit then
+                  for Index in 1 .. P.Source_Count (Work) loop
+                     Info.Append (P.Source (Work, P.Nth_Source (Work, Index)));
+                  end loop;
+               end if;
+               I.Pipeline.Run_Passes
+                 (U, Facts, Level, Options, Report, Keep_Locals => Debug_Unit);
                I.Pipeline.Verify_Passes (U, Facts);
                for J in 1 .. U.Item_Count loop
                   declare
@@ -1824,11 +1843,13 @@ procedure Reference is
                if Header >= 65_383 then
                   Landin.Backend.X86_64.Emit
                     (U, Data, P.Identities (Work).all, Facts, Options,
-                     Text, Report, Main, Level => Level);
+                     Text, Report, Main, Level => Level,
+                     Debug => (if Debug_Unit then Info'Access else null));
                else
                   Landin.Backend.Arm64.Emit
                     (U, Data, P.Identities (Work).all, Facts, Options,
-                     Text, Report, Main, Level => Level);
+                     Text, Report, Main, Level => Level,
+                     Debug => (if Debug_Unit then Info'Access else null));
                end if;
                declare
                   Rendered : constant String :=

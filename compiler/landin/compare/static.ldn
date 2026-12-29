@@ -1,13 +1,18 @@
 import compiler/landin/aarch64
 import compiler/landin/checking
+import compiler/landin/codeview
+import compiler/landin/debug
+import compiler/landin/dwarf
+import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/optimization
+import compiler/landin/resolution
 import compiler/landin/routines
 import compiler/landin/syntax
 
-show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes: []mut optimization.node, cpu: usize) -> none ! syntax.no_room | bad_input =
+show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes: []mut optimization.node, cpu: usize, scopes: []resolution.scope, symbols_on: bool, objective: usize) -> none ! syntax.no_room | bad_input =
     mut bytes: [4194304]u8 = zeroed
     mut scratch: [131072]u8 = zeroed
     mut used: [2]usize = zeroed
@@ -24,6 +29,13 @@ show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes
     mut work: [512]hosted.datum = zeroed
     c.o.used[0] = 0
     mut stack: bool = false
+    mut homes: [16384]frames.location = zeroed
+    mut layouts: [512]frames.frame = zeroed
+    mut trapped: [73728]bool = zeroed
+    mut d: debug.context = debug.disabled(c)
+    if symbols_on then
+        d = (h: c, homes: homes[0..<16384], layouts: layouts[0..<512], trapped: trapped[0..<73728], scopes: scopes, stack: false)
+    end if
     if cpu <> 0 then
         if c.arm then
             levels: [4][]u8 = ["armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"]
@@ -31,11 +43,20 @@ show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes
             try hosted.append(c.o, levels[cpu - 1])
             try hosted.append(c.o, "\n")
         end if
+        if symbols_on and not c.arm then
+            try debug.preamble(d)
+        end if
         try hosted.append(c.o, "\t.text\n")
+        if symbols_on and c.arm then
+            try debug.preamble(d)
+        end if
+        if objective <> 0 then
+            try trap_edges(d)
+        end if
         hosted.rank_atoms(c)
-        try show_allocation(w, t, units, nodes, 0, false, c.arm, false, c, cpu)
+        try show_allocation(w, t, units, nodes, objective, symbols_on, c.arm, false, d, cpu)
         if not c.arm then
-            stack = try routines.support(c)
+            stack = try routines.support(c, symbols_on)
         end if
     end if
     thread := hosted.append_data(c, work[0..<512]) else (reason)
@@ -43,13 +64,19 @@ show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes
         fail bad_input
     end
     if cpu <> 0 and not c.arm then
+        if symbols_on then
+            try debug_sections(d, stack)
+        end if
         try routines.trailer(c, stack)
     end if
     if cpu <> 0 and c.arm then
-        stack = try aarch64.support(c)
+        stack = try aarch64.support(c, symbols_on)
     end if
     try hosted.finish_data(c, stack or thread)
     if cpu <> 0 and c.arm then
+        if symbols_on then
+            try debug_sections(d, stack)
+        end if
         try aarch64.trailer(c)
     end if
     length: usize = c.o.used[0]
@@ -71,3 +98,12 @@ show_static: (w: checking.table, t: lowering.table, units: []modules.unit, nodes
         inc i
     end while
 end show_static
+
+debug_sections: (base: debug.context, stack: bool) -> none ! syntax.no_room =
+    d: debug.context = (h: base.h, homes: base.homes, layouts: base.layouts, trapped: base.trapped, scopes: base.scopes, stack: stack)
+    if d.h.coff then
+        try codeview.sections(d)
+    else
+        try dwarf.sections(d)
+    end if
+end debug_sections

@@ -1,0 +1,102 @@
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+returns: (op: usize) -> (yes: bool) =
+    yes = op == 78 or op == 79
+end returns
+
+interval: (c: debug.context, v: variable, first: usize, last: usize, entered: bool, trap: bool, length: usize) -> none ! syntax.no_room =
+    return when first == 0
+    o: hosted.output = c.h.o
+    scratch: hosted.output = c.h.names.scratch
+    scratch.used[0] = length
+    try location_name(c, scratch, v)
+    if trap then
+        try hosted.append(scratch, "_trap_")
+        try address(c, "trap", v.item, first)
+        try address(c, "trapped", v.item, first)
+    else
+        try hosted.append(scratch, "_expr_")
+        try address(c, "value", v.item, first)
+        if entered then
+            try hosted.append(o, "\t.quad ")
+            try debug.label(o, c.h, "value", v.item, last)
+            try put(o, "+1")
+        elsif returns(c.h.t.values[c.h.t.items[v.item - 1].value_base + last - 1].op) then
+            try address(c, "epilogue", v.item, last)
+        else
+            try address(c, "after", v.item, last)
+        end if
+    end if
+    try hosted.decimal(scratch, u128(first))
+    limit: usize = scratch.used[0]
+    name: []u8 = scratch.bytes[length..<limit]
+    try hosted.append(o, "\t.short ")
+    try hosted.append(o, name)
+    try hosted.append(o, "_end-")
+    try put(o, name)
+    try hosted.append(o, name)
+    try put(o, ":")
+    try hosted.append(o, scratch.bytes[0..<length])
+    try hosted.append(o, name)
+    try put(o, "_end:")
+end interval
+
+location_list: (c: debug.context, v: variable, live: []mut bool, here: []mut bool) -> none ! syntax.no_room =
+    try location_name(c, c.h.o, v)
+    try put(c.h.o, ":\n\t.quad -1,0")
+    overwriter: usize = try expression(c, v, live, here)
+    length: usize = c.h.names.scratch.used[0]
+    if length <> 0 then
+        r: lowering.item = c.h.t.items[v.item - 1]
+        mut first: usize = 0
+        mut last: usize = 0
+        mut i: usize = 0
+        while i < r.blocks do
+            b: lowering.block = c.h.t.blocks[r.block_base + i]
+            mut id: usize = b.start
+            while id < b.start + b.count do
+                held: bool = live[id - 1]
+                entered: bool = not held and id == overwriter
+                if held or entered then
+                    if first == 0 then
+                        first = id
+                    end if
+                    last = id
+                end if
+                --  Stop at the first address of the overwriter, or before
+                --  restoring registers on either normal or failing exits.
+                if first <> 0 and (not held or returns(c.h.t.values[r.value_base + id - 1].op)) then
+                    try interval(c, v, first, last, entered, false, length)
+                    first = 0
+                end if
+                inc id
+            end while
+            inc i
+        end while
+        try interval(c, v, first, last, false, false, length)
+        i = 0
+        while i < r.values do
+            if live[i] and trapped(c, r.value_base + i) then
+                try interval(c, v, i + 1, i + 1, false, true, length)
+            end if
+            inc i
+        end while
+    end if
+    try put(c.h.o, "\t.quad 0,0")
+end location_list
+
+emit_locations: (d: state) -> none ! syntax.no_room =
+    mut live: [73728]bool = zeroed
+    mut here: [73728]bool = zeroed
+    mut i: usize = 0
+    while i < d.counts[1] do
+        v: variable = d.locations[i]
+        n: usize = d.c.h.t.items[v.item - 1].values
+        fail syntax.no_room when n > lenof live
+        try location_list(d.c, v, live[0..<n], here[0..<n])
+        inc i
+    end while
+end emit_locations

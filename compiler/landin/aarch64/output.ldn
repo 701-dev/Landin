@@ -1,14 +1,16 @@
 import compiler/landin/abi
+import compiler/landin/arm64
+import compiler/landin/debug
 import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/syntax
-import compiler/landin/arm64
 
 --  Operand spellings live until the current instruction is complete.
 --  Fresh labels are numbered across the whole unit.
 public context: type = struct
+    d: debug.context
     h: hosted.context
     plan: frames.context
     frame: frames.frame

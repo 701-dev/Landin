@@ -1,0 +1,554 @@
+import compiler/landin/checking
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+shape_key: usize = 1
+pointer_key: usize = 2
+reference_key: usize = 3
+forward_key: usize = 4
+function_key: usize = 5
+slice_key: usize = 6
+bundle_key: usize = 7
+array_key: usize = 100
+
+--  A generic routine's syntax rows are reused across instances. Read
+--  them in the origin's view, but key the cache by their saved position.
+select_view: (e: encoder, item: usize, site: usize) -> none ! syntax.no_room =
+    h: hosted.context = e.c.h
+    r: lowering.item = h.t.items[item - 1]
+    fail syntax.no_room when not lowering.origin_view(h.w, h.t, r, site)
+    e.state[view_job] = r.job
+    if site <> 0 then
+        e.state[view_job] = h.t.items[h.t.sites[r.site_base + site - 1].callee - 1].job
+    end if
+end select_view
+
+cache_key: (e: encoder, id: usize) -> (key: usize) =
+    key = id
+    job: usize = e.state[view_job]
+    return when job == 0
+    task: checking.instance = e.c.h.w.work[job]
+    if task.arity <> 0 and id >= task.first and id <= task.routine then
+        key = task.saved + id - task.first
+    end if
+end cache_key
+
+decl_name: (h: hosted.context, decl: usize) -> (s: []u8 from h) =
+    s = hosted.word(h, h.w.declarations[decl - 1].name)
+end decl_name
+
+routine_name: (h: hosted.context, item: usize) -> (s: []u8 from h) =
+    mut decl: usize = h.t.items[item - 1].template
+    if decl == 0 then
+        decl = h.t.items[item - 1].declaration
+    end if
+    if decl <> 0 then
+        s = decl_name(h, decl)
+    else
+        s = hosted.name(h, item)
+    end if
+end routine_name
+
+simple: (kind: usize) -> (index: usize) =
+    codes: [15]usize = [105, 115, 117, 119, 121, 104, 114, 116, 118, 120, 119, 118, 64, 65, 48]
+    index = t_void
+    if kind >= 6 and kind <= 20 then
+        index = codes[kind - 6]
+    end if
+end simple
+
+--  Count declarations, not references to them. Instantiations occupy
+--  their own descriptor rows after the ordinary declarations.
+position: (w: checking.table, shape: usize) -> (n: usize) =
+    n = 0
+    mut i: usize = 0
+    while i < lenof w.declarations and w.declarations[i].source <> 0 do
+        inc i
+        key: usize = checking.declared(w, i)
+        if w.store.items[key - 1].kind == syntax.k_type_declaration and w.store.items[key - 1].slots == 1 then
+            body: usize = checking.child(w, key, 1)
+            if body <> 0 and (w.store.items[body - 1].kind == syntax.k_struct_body or w.store.items[body - 1].kind == syntax.k_distinct_body) then
+                inc n
+                return when key == shape
+            end if
+        end if
+    end while
+    i = 1
+    while i <= shape do
+        if w.rows[i].kind == checking.nominal and w.rows[i].arity <> 0 then
+            inc n
+        end if
+        inc i
+    end while
+end position
+
+unique: (o: hosted.output, w: checking.table, shape: usize, serial: usize) -> none ! syntax.no_room =
+    if shape == 0 then
+        try number(o, "landin.anonymous.", serial)
+    else
+        try number(o, "landin.type.", position(w, shape))
+    end if
+    try octet(o, 0)
+end unique
+
+count_of: (o: hosted.output, n: usize) -> none ! syntax.no_room =
+    if n > 65535 then
+        try half(o, 65535)
+    else
+        try half(o, n)
+    end if
+end count_of
+
+header: (e: encoder, kind: usize, count: usize, fields: usize, size: u64, forward: bool) -> (start: usize) ! syntax.no_room =
+    start = try begin_type(e, kind)
+    try count_of(e.raw, count)
+    if forward then
+        try half(e.raw, unique_name + forward_reference)
+    else
+        try half(e.raw, unique_name)
+    end if
+    try word(e.raw, fields)
+    if kind == lf_structure then
+        try word(e.raw, 0)
+        try word(e.raw, 0)
+    end if
+    try leaf(e.raw, size)
+end header
+
+--  Taking the address of a nominal type can precede its definition,
+--  including while building that definition. Queue each referent once.
+forward_of: (e: encoder, shape: usize) -> (index: usize) ! syntax.no_room =
+    index = lookup(e, forward_key, shape)
+    return when index <> 0
+    h: hosted.context = e.c.h
+    start: usize = try header(e, lf_structure, 0, 0, 0, true)
+    try z(e.raw, decl_name(h, h.w.rows[shape].owner))
+    try unique(e.raw, h.w, shape, 0)
+    index = try end_type(e, start)
+    try remember(e, forward_key, shape, index)
+    if h.w.rows[shape].element <> 0 then
+        fail syntax.no_room when e.state[pending] >= lenof e.wanted
+        e.wanted[e.state[pending]] = shape
+        inc e.state[pending]
+    end if
+end forward_of
+
+--  Members and pointer records name aggregates through a forward record.
+--  Anonymous records reuse both strings from the completed definition.
+reached: (e: encoder, typ: usize) -> (index: usize) ! syntax.no_room =
+    index = typ
+    return when typ < 4096
+    mut i: usize = 0
+    while i < e.state[definitions] do
+        if e.records[i].index == typ then
+            d: definition = e.records[i]
+            if d.forward <> 0 then
+                index = d.forward
+            elsif d.shape <> 0 then
+                index = try forward_of(e, d.shape)
+            else
+                start: usize = try header(e, d.kind, 0, 0, 0, true)
+                try hosted.append(e.raw, e.raw.bytes[d.first..<d.limit])
+                index = try end_type(e, start)
+            end if
+            e.records[i].forward = index
+            return
+        end if
+        inc i
+    end while
+end reached
+
+--  A reference is cached by CodeView index. For a pointer also retain
+--  the source scalar kind, since usize and u64 have the same index.
+pointer_to: (e: encoder, typ: usize, kind: usize, reference: bool) -> (index: usize) ! syntax.no_room =
+    mut role: usize = pointer_key
+    mut attrs: usize = 65548
+    if reference then
+        role = reference_key
+        attrs = attrs + 32
+    end if
+    index = find(e, role, typ, kind, 0)
+    return when index <> 0
+    target: usize = try reached(e, typ)
+    start: usize = try begin_type(e, lf_pointer)
+    try word(e.raw, target)
+    try word(e.raw, attrs)
+    index = try end_type(e, start)
+    try save(e, role, typ, kind, 0, index)
+end pointer_to
+
+address_type: (e: encoder, id: usize) -> (index: usize) ! syntax.no_room =
+    w: checking.table = e.c.h.w
+    mut target: usize = 0
+    if w.rows[id].kind == checking.nominal and (w.rows[id].element == 0 or not checking.multiple_results(w, id)) then
+        target = try forward_of(e, id)
+    else
+        target = try shape_type(e, id)
+    end if
+    index = try pointer_to(e, target, lowering.sh_carrier(w.rows[id].kind), false)
+end address_type
+
+member: (e: encoder, segment: usize, text: []u8, typ: usize, offset: u64) -> (last: usize) ! syntax.no_room =
+    target: usize = try reached(e, typ)
+    start: usize = e.fields.used[0]
+    try half(e.fields, lf_member)
+    try half(e.fields, 3)
+    try word(e.fields, target)
+    try leaf(e.fields, offset)
+    try z(e.fields, text)
+    last = try finish_member(e, segment, start)
+end member
+
+define: (e: encoder, kind: usize, segment: usize, count: usize, size: u64, text: []u8, shape: usize) -> (index: usize) ! syntax.no_room =
+    serial: usize = e.state[types]
+    fields: usize = try field_list(e, segment)
+    start: usize = try header(e, kind, count, fields, size, false)
+    first: usize = e.raw.used[0]
+    try z(e.raw, text)
+    try unique(e.raw, e.c.h.w, shape, serial)
+    limit: usize = e.raw.used[0]
+    index = try end_type(e, start)
+    i: usize = e.state[definitions]
+    fail syntax.no_room when i >= lenof e.records
+    saved: definition = (index: index, kind: kind, shape: shape, first: first, limit: limit, forward: 0)
+    e.records[i] = saved
+    inc e.state[definitions]
+end define
+
+atom_type: (e: encoder, id: usize) -> (index: usize) ! syntax.no_room =
+    h: hosted.context = e.c.h
+    count: usize = h.w.rows[id].members
+    mut segment: usize = try start_list(e)
+    mut i: usize = 0
+    while i < count do
+        inc i
+        decl: usize = checking.atom_at(h.w, id, i)
+        at: usize = e.fields.used[0]
+        try half(e.fields, lf_enumerate)
+        try half(e.fields, 3)
+        try leaf(e.fields, u64(h.names.holders[decl - 1]))
+        try z(e.fields, decl_name(h, decl))
+        segment = try finish_member(e, segment, at)
+    end while
+    serial: usize = e.state[types]
+    fields: usize = try field_list(e, segment)
+    start: usize = try begin_type(e, lf_enum)
+    try count_of(e.raw, count)
+    try half(e.raw, unique_name)
+    try word(e.raw, simple(8))
+    try word(e.raw, fields)
+    try z(e.raw, "atoms")
+    try unique(e.raw, h.w, 0, serial)
+    index = try end_type(e, start)
+end atom_type
+
+slice_type: (e: encoder, element: usize, node: usize) -> (index: usize) ! syntax.no_room =
+    h: hosted.context = e.c.h
+    base: usize = try address_type(e, element)
+    index = find(e, slice_key, base, node, 2)
+    return when index <> 0
+    mut segment: usize = try start_list(e)
+    segment = try member(e, segment, "ptr", base, 0)
+    segment = try member(e, segment, "len", simple(16), 8)
+    kind: usize = h.w.rows[element].kind
+    names: [15][]u8 = ["[]u8", "[]u16", "[]u32", "[]u64", "[]u128", "[]i8", "[]i16", "[]i32", "[]i64", "[]i128", "[]usize", "[]isize", "[]f32", "[]f64", "[]bool"]
+    mut text: []u8 = "slice"
+    b: hosted.output = h.names.scratch
+    first: usize = b.used[0]
+    if kind >= 6 and kind <= 20 and kind <> 10 and kind <> 15 then
+        text = names[kind - 6]
+    elsif kind == checking.nominal and h.w.rows[element].owner <> 0 then
+        try hosted.append(b, "[]")
+        try hosted.append(b, decl_name(h, h.w.rows[element].owner))
+        limit: usize = b.used[0]
+        text = b.bytes[first..<limit]
+    end if
+    index = try define(e, lf_structure, segment, 2, 16, text, 0)
+    try save(e, slice_key, base, node, 2, index)
+    b.used[0] = first
+end slice_type
+
+field_name: (h: hosted.context, key: usize, prefix: []u8, i: usize) -> (s: []u8 from h) ! syntax.no_room =
+    if key <> 0 and h.w.store.items[key - 1].name <> 0 then
+        s = hosted.word(h, h.w.store.items[key - 1].name)
+    else
+        b: hosted.output = h.names.scratch
+        first: usize = b.used[0]
+        try number(b, prefix, i)
+        limit: usize = b.used[0]
+        s = b.bytes[first..<limit]
+    end if
+end field_name
+
+variant_type: (e: encoder, id: usize) -> (index: usize) ! syntax.no_room =
+    h: hosted.context = e.c.h
+    w: checking.table = h.w
+    size: u64 = w.rows[id].size
+    mut segment: usize = try start_list(e)
+    segment = try member(e, segment, "tag", simple(w.rows[id].element), 0)
+    mut i: usize = 0
+    while i < w.rows[id].members do
+        inc i
+        body: usize = checking.variant_case_node(w, id, i)
+        payload: usize = checking.variant_payload(w, id, i)
+        count: usize = w.store.items[body - 1].slots
+        mut parts: usize = try start_list(e)
+        mut j: usize = 0
+        while j < count do
+            inc j
+            field: usize = checking.child(w, body, j)
+            typ: usize = try field_type(e, checking.field_type(w, payload, field), field)
+            offset: u64 = try optimization.variant_payload_field_offset(w, id, i, j)
+            parts = try member(e, parts, try field_name(h, field, "field_", j), typ, offset)
+        end while
+        text: []u8 = try field_name(h, body, "case_", i - 1)
+        case_type: usize = try define(e, lf_structure, parts, count, size, text, 0)
+        segment = try member(e, segment, text, case_type, 0)
+    end while
+    key: usize = w.rows[id].destination
+    mut title: []u8 = "variant"
+    if key <> 0 and w.store.items[key - 1].name <> 0 then
+        title = hosted.word(h, w.store.items[key - 1].name)
+    end if
+    index = try define(e, lf_union, segment, i + 1, size, title, 0)
+end variant_type
+
+--  A return list can be a lowered storage descriptor without a measured
+--  nominal row. Its parts still use ordinary hosted alignment.
+bundle: (w: checking.table, id: usize) -> (yes: bool) =
+    yes = id <> 0 and id <= lenof w.store.items and w.store.items[id - 1].kind == syntax.k_return_list
+    if not yes and w.rows[id].kind == checking.nominal and w.rows[id].element <> 0 then
+        yes = checking.multiple_results(w, id)
+    end if
+end bundle
+
+record_row: (w: checking.table, id: usize) -> (r: checking.row) =
+    r = w.rows[id]
+    if id <= lenof w.store.items and w.store.items[id - 1].kind == syntax.k_return_list then
+        r.element = id
+    end if
+end record_row
+
+bundle_offset: (w: checking.table, id: usize, selected: usize) -> (offset: u64) ! syntax.no_room =
+    r: checking.row = record_row(w, id)
+    count: usize = checking.target_result_count(w, r)
+    mut alignment: u64 = 1
+    offset = 0
+    mut i: usize = 0
+    while i < count do
+        inc i
+        key: usize = checking.target_result_part(w, r, i)
+        part: optimization.byte_extent = try optimization.extent(w, checking.field_type(w, id, key))
+        step: u64 = u64(part.alignment)
+        if step > alignment then
+            alignment = step
+        end if
+        padding: u64 = (step - offset % step) % step
+        fail syntax.no_room when padding > 18446744073709551615 - offset
+        offset = offset + padding
+        return when i == selected
+        fail syntax.no_room when part.size > 18446744073709551615 - offset
+        offset = offset + part.size
+    end while
+    tail: u64 = (alignment - offset % alignment) % alignment
+    fail syntax.no_room when tail > 18446744073709551615 - offset
+    offset = offset + tail
+end bundle_offset
+
+part_offset: (w: checking.table, id: usize, i: usize) -> (offset: u64) ! syntax.no_room =
+    if bundle(w, id) then
+        offset = try bundle_offset(w, id, i)
+    elsif w.rows[id].kind == checking.nominal then
+        offset = try optimization.aggregate_field_offset(w, id, i)
+    elsif w.rows[id].kind == checking.fixed_array then
+        offset = try optimization.array_element_offset(w, id, u64(i - 1))
+    else
+        offset = u64(i - 1) * 8
+    end if
+end part_offset
+
+aggregate_type: (e: encoder, id: usize) -> (index: usize) ! syntax.no_room =
+    h: hosted.context = e.c.h
+    w: checking.table = h.w
+    r: checking.row = record_row(w, id)
+    if r.element == 0 then
+        index = try forward_of(e, id)
+        return
+    end if
+    mut size: u64 = 0
+    mut text: []u8 = "aggregate"
+    mut nominal: usize = 0
+    if bundle(w, id) then
+        size = try bundle_offset(w, id, 0)
+    else
+        extent: optimization.byte_extent = try optimization.extent(w, id)
+        size = extent.size
+        nominal = id
+        text = decl_name(h, r.owner)
+    end if
+    mut segment: usize = try start_list(e)
+    mut count: usize = checking.target_result_count(w, r)
+    if r.policy == 2 then
+        mut raw: usize = 9
+        if size == 1 then
+            raw = 6
+        elsif size == 2 then
+            raw = 7
+        elsif size == 4 then
+            raw = 8
+        end if
+        segment = try member(e, segment, "raw", simple(raw), 0)
+        count = 1
+    else
+        mut i: usize = 0
+        while i < count do
+            inc i
+            field: usize = checking.target_result_part(w, r, i)
+            part: usize = checking.field_type(w, id, field)
+            offset: u64 = try part_offset(w, id, i)
+            mut node: usize = field
+            if w.store.items[r.element - 1].kind == syntax.k_distinct_body then
+                node = 0
+            end if
+            typ: usize = try field_type(e, part, node)
+            segment = try member(e, segment, try field_name(h, node, "field_", i), typ, offset)
+        end while
+    end if
+    index = try define(e, lf_structure, segment, count, size, text, nominal)
+end aggregate_type
+
+array_type: (e: encoder, element: usize, kind: usize, node: usize, length: u64, size: u64) -> (index: usize) ! syntax.no_room =
+    index = find(e, array_key + kind, element, node, length)
+    return when index <> 0
+    target: usize = try reached(e, element)
+    start: usize = try begin_type(e, lf_array)
+    try word(e.raw, target)
+    try word(e.raw, t_uquad)
+    try leaf(e.raw, size)
+    try octet(e.raw, 0)
+    index = try end_type(e, start)
+    try save(e, array_key + kind, element, node, length, index)
+end array_type
+
+shape_type: (e: encoder, id: usize) -> (index: usize) ! syntax.no_room =
+    index = try field_type(e, id, 0)
+end shape_type
+
+--  An array in a declared field retains that field's node. Whole slots
+--  and array elements instead share a record for equal lowered shapes.
+field_type: (e: encoder, id: usize, field: usize) -> (index: usize) ! syntax.no_room =
+    w: checking.table = e.c.h.w
+    fail syntax.no_room when id == 0 or id >= lenof w.rows
+    kind: usize = w.rows[id].kind
+    if kind >= 6 and kind <= 20 and kind <> 10 and kind <> 15 then
+        index = simple(kind)
+        return
+    end if
+    key: usize = cache_key(e, id)
+    mut node: usize = 0
+    if lowering.sh_carrier(kind) == checking.fixed_array then
+        node = cache_key(e, field)
+    end if
+    index = find(e, shape_key, key, node, 0)
+    return when index <> 0
+    scratch: usize = e.c.h.names.scratch.used[0]
+    if kind == checking.pointer then
+        index = try address_type(e, w.rows[id].element)
+    elsif kind == checking.callable then
+        index = t_64pvoid
+    elsif kind == checking.atoms then
+        index = try atom_type(e, id)
+    elsif kind == checking.slice then
+        index = try slice_type(e, w.rows[id].element, node)
+    elsif kind == checking.nominal or bundle(w, id) then
+        index = try aggregate_type(e, id)
+    elsif kind == checking.variant_kind then
+        index = try variant_type(e, id)
+    elsif kind == checking.fixed_array then
+        element: usize = try shape_type(e, w.rows[id].element)
+        extent: optimization.byte_extent = try optimization.extent(w, id)
+        index = try array_type(e, element, w.rows[w.rows[id].element].kind, node, w.rows[id].length, extent.size)
+    elsif kind == 10 or kind == 15 then
+        index = try array_type(e, simple(9), 9, node, 2, 16)
+    elsif kind == checking.erased_type then
+        index = try array_type(e, simple(16), 16, node, 2, 16)
+    else
+        fail syntax.no_room
+    end if
+    e.c.h.names.scratch.used[0] = scratch
+    try save(e, shape_key, key, node, 0, index)
+end field_type
+
+slot_type: (e: encoder, item: usize, at: usize) -> (index: usize) ! syntax.no_room =
+    s: lowering.slot = e.c.h.t.slots[at]
+    if s.shape == 0 or (s.address == 0 and e.c.h.w.rows[s.shape].kind == checking.callable) then
+        index = simple(s.kind)
+    elsif s.address == 0 and debug.owns_run(e.c.h.w, s.shape) then
+        --  Keep slot runs beyond the field keys. An inlined copy
+        --  refers to its original declaration's array descriptor.
+        t: lowering.table = e.c.h.t
+        mut origin: usize = at
+        if s.inlined <> 0 then
+            site: lowering.copy_site = t.sites[t.items[item - 1].site_base + s.inlined - 1]
+            origin = t.items[site.callee - 1].slot_base + s.original - 1
+        end if
+        index = try field_type(e, s.shape, lenof e.c.h.w.rows + origin + 1)
+    elsif s.address == 0 and s.kind == checking.nominal and bundle(e.c.h.w, s.shape) then
+        --  Independent result bundles carry the names of their own slot.
+        index = lookup(e, bundle_key, at)
+        if index == 0 then
+            scratch: usize = e.c.h.names.scratch.used[0]
+            index = try aggregate_type(e, s.shape)
+            e.c.h.names.scratch.used[0] = scratch
+            try remember(e, bundle_key, at, index)
+        end if
+    else
+        index = try shape_type(e, s.shape)
+    end if
+end slot_type
+
+--  Argument types can introduce other records. Stage only their indices
+--  in the member buffer until the argument list is complete.
+function_type: (e: encoder, item: usize, text: []u8) -> (index: usize) ! syntax.no_room =
+    t: lowering.table = e.c.h.t
+    first: usize = e.fields.used[0]
+    mut count: usize = 0
+    if item <> 0 then
+        index = lookup(e, function_key, item)
+        return when index <> 0
+        try select_view(e, item, 0)
+        r: lowering.item = t.items[item - 1]
+        while count < r.parameters do
+            inc count
+            at: usize = r.slot_base + lowering.parameter(t, r, count) - 1
+            mut typ: usize = t_64pvoid
+            if t.slots[at].declaration <> 0 then
+                typ = try slot_type(e, item, at)
+            end if
+            try word(e.fields, typ)
+        end while
+    end if
+    limit: usize = e.fields.used[0]
+    args: usize = try begin_type(e, lf_arglist)
+    try word(e.raw, count)
+    try hosted.append(e.raw, e.fields.bytes[first..<limit])
+    e.fields.used[0] = first
+    arg_list: usize = try end_type(e, args)
+    proc: usize = try begin_type(e, lf_procedure)
+    try word(e.raw, t_void)
+    try half(e.raw, 0)
+    try half(e.raw, count)
+    try word(e.raw, arg_list)
+    signature: usize = try end_type(e, proc)
+    start: usize = try begin_type(e, lf_func_id)
+    try word(e.raw, 0)
+    try word(e.raw, signature)
+    try z(e.raw, text)
+    index = try end_type(e, start)
+    if item <> 0 then
+        try remember(e, function_key, item, index)
+    end if
+end function_type

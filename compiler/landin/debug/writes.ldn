@@ -1,0 +1,178 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  A transfer initializes one run and can invalidate one subrun.
+--  A fallible call only invalidates. Its success edge restores the run.
+change: type = struct
+    first: u64
+    limit: u64
+    lost: u64
+    past: u64
+end change
+
+--  Zero and multiple definitions both give no evidence of a write.
+definitions: (code: []lowering.instruction, operands: []usize, defs: []mut usize) -> none =
+    mut i: usize = 0
+    while i < lenof code do
+        if code[i].op == lowering.store then
+            k: usize = usize(code[i].payload) - 1
+            if defs[k] == 0 then
+                defs[k] = operands[code[i].start]
+            else
+                defs[k] = lenof code + 1
+            end if
+        end if
+        inc i
+    end while
+end definitions
+
+--  Lowering can keep an evaluated subscript or address in a temporary
+--  across the right-hand side. Follow only unambiguous definitions.
+resolve_loads: (code: []lowering.instruction, defs: []usize, value: usize) -> (id: usize) =
+    id = value
+    mut depth: usize = 0
+    while id <> 0 and id <= lenof code and code[id - 1].op == lowering.load do
+        inc depth
+        if depth > lenof defs then
+            id = 0
+            return
+        end if
+        id = defs[usize(code[id - 1].payload) - 1]
+    end while
+    if id > lenof code then
+        id = 0
+    end if
+end resolve_loads
+
+index_element: (w: checking.table, code: []lowering.instruction, defs: []usize, parent: selection, value: usize) -> (p: selection) ! syntax.no_room =
+    p = zeroed
+    id: usize = resolve_loads(code, defs, value)
+    return when id == 0 or code[id - 1].op <> lowering.number
+    p = try element_at(w, parent, code[id - 1].payload)
+end index_element
+
+--  Start with an address value and work back to a frame slot. Replay
+--  the projections in the opposite order, starting at that slot.
+address_place: (w: checking.table, t: lowering.table, code: []lowering.instruction, defs: []usize, slot: usize, root: selection, value: usize) -> (p: selection) ! syntax.no_room =
+    p = zeroed
+    mut steps: [256]usize = zeroed
+    mut n: usize = 0
+    mut id: usize = resolve_loads(code, defs, value)
+    while id <> 0 do
+        v: lowering.instruction = code[id - 1]
+        return when (v.op <> 5 and v.op <> 6) or v.mode == 0
+        return when n >= lenof code
+        fail syntax.no_room when n >= lenof steps
+        steps[n] = id
+        inc n
+        if v.mode == 1 then
+            return when v.root <> slot
+            p = root
+            id = 0
+        else
+            id = resolve_loads(code, defs, defs[v.root - 1])
+        end if
+    end while
+    while p.known and n <> 0 do
+        dec n
+        v: lowering.instruction = code[steps[n] - 1]
+        p = try select_field(w, p, v.base, 0)
+        p = try follow_path(w, t.paths, p, v.path)
+        if v.op == 5 and v.count <> 0 then
+            p = try index_element(w, code, defs, p, t.operands[v.start])
+        end if
+    end while
+end address_place
+
+--  A stored result precedes the ordinary arguments. The indirect
+--  signature also has the function operand before that destination.
+result_address: (w: checking.table, t: lowering.table, v: lowering.instruction) -> (id: usize) =
+    id = 0
+    if v.op == lowering.call then
+        kind: usize = t.items[usize(v.payload) - 1].kind
+        return when kind <> checking.nominal and kind <> checking.fixed_array
+        id = t.operands[v.start]
+    else
+        return when v.kind <> 3 or v.count < 2
+        sig: usize = checking.signature_node(w, usize(v.payload))
+        results: usize = checking.child(w, sig, 1)
+        return when results == 0 or w.store.items[results - 1].slots == 0
+        id = t.operands[v.start + 1]
+    end if
+end result_address
+
+write_effect: (w: checking.table, t: lowering.table, code: []lowering.instruction, defs: []usize, slot: usize, root: selection, v: lowering.instruction) -> (effect: change) ! syntax.no_room =
+    effect = zeroed
+    op: usize = v.op
+    mut p: selection = zeroed
+    if op == 15 then
+        p = try address_place(w, t, code, defs, slot, root, t.operands[v.start])
+    elsif op >= 19 and op <= 29 then
+        if v.mode == 1 then
+            p = root
+        else
+            p = try address_place(w, t, code, defs, slot, root, defs[v.root - 1])
+        end if
+        return when not p.known
+        p = try select_field(w, p, v.base, 0)
+        p = try follow_path(w, t.paths, p, v.path)
+        if op == 21 or op == 29 then
+            p = try select_field(w, p, v.extra, usize(v.payload))
+        end if
+        if op == 21 then
+            p = try index_element(w, code, defs, p, t.operands[v.start])
+            p = try follow_path(w, t.paths, p, v.below)
+        elsif p.known and op == 25 then
+            first: selection = try element_at(w, p, v.payload - 1)
+            p.known = first.known
+            p.first = first.first
+        elsif p.known and op == 28 then
+            --  Tag and inactive payloads are complete. A reselected
+            --  case requires all of its own fields to be written anew.
+            which: usize = usize(v.payload)
+            effect.lost = try case_start(w, p, which)
+            effect.past = effect.lost + try case_leaves(w, p.shape, which)
+        end if
+    elsif op == lowering.call or op == 67 then
+        dest: usize = result_address(w, t, v)
+        return when dest == 0
+        p = try address_place(w, t, code, defs, slot, root, dest)
+        if p.known and v.extra <> 0 then
+            effect.lost = p.first
+            effect.past = p.limit
+            return
+        end if
+    elsif op == 68 then
+        mut i: usize = 0
+        while i < v.assembly_count do
+            if t.assembly_parts[v.extra + i].output == slot then
+                p = root
+            end if
+            inc i
+        end while
+    end if
+    if p.known then
+        effect.first = p.first
+        effect.limit = p.limit
+    end if
+end write_effect
+
+--  Only the false arm of a failure test proves completion. Find the
+--  last call in this block writing the tested failure slot.
+success_write: (code: []lowering.instruction, operands: []usize, b: lowering.block) -> (id: usize) =
+    id = 0
+    mut i: usize = b.start + b.count - 2
+    return when code[i].op <> lowering.branch
+    test: usize = operands[code[i].start] - 1
+    return when code[test].op <> 59
+    error: usize = operands[code[test].start] - 1
+    return when code[error].op <> lowering.load
+    while i >= b.start do
+        dec i
+        if (code[i].op == lowering.call or code[i].op == 67) and u128(code[i].extra) == code[error].payload then
+            id = i + 1
+            return
+        end if
+    end while
+end success_write

@@ -2,6 +2,7 @@ import compiler/landin/aarch64
 import compiler/landin/abi
 import compiler/landin/arm64
 import compiler/landin/checking
+import compiler/landin/debug
 import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
@@ -122,7 +123,8 @@ show_plan: (c: frames.context, s: placement.workspace, regs: []x86.register_stat
     end while
 end show_plan
 
-show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, nodes: []mut optimization.node, objective: usize, debug: bool, arm: bool, report: bool, h: hosted.context, cpu: usize) -> none ! syntax.no_room | bad_input =
+show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, nodes: []mut optimization.node, objective: usize, keep: bool, arm: bool, report: bool, d: debug.context, cpu: usize) -> none ! syntax.no_room | bad_input =
+    h: hosted.context = d.h
     defer lowering.inst_end(w, t)
     mut serial: [1]usize = zeroed
     checks: bool = cpu <> 0 and routines.prepares(h)
@@ -157,7 +159,7 @@ show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, n
             mut reg: usize = 1
             mut fits: bool = true
             if arm then
-                ac: arm64.context = (plan: plan, s: s, info: info, speed: objective == 2, debug: debug, regs: bank[0..<97])
+                ac: arm64.context = (plan: plan, s: s, info: info, speed: objective == 2, debug: keep, regs: bank[0..<97])
                 count = try arm64.make(ac)
                 while reg <= 96 do
                     if bank[reg].saved then
@@ -167,7 +169,7 @@ show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, n
                 end while
                 fits = try calls_fit(plan, arguments[0..<260])
             else
-                c: x86.context = (w: w, t: t, r: r, s: s, info: info, speed: objective == 2, debug: debug, reference: objective == 0, slots: cells[0..<r.slots], values: defs[0..<r.values], regs: regs[0..<27], arguments: arguments[0..<260], immediate_uses: uses[0..<r.values])
+                c: x86.context = (w: w, t: t, r: r, s: s, info: info, speed: objective == 2, debug: keep, reference: objective == 0, slots: cells[0..<r.slots], values: defs[0..<r.values], regs: regs[0..<27], arguments: arguments[0..<260], immediate_uses: uses[0..<r.values])
                 homes := x86.make(c) else (reason)
                     fail syntax.no_room when reason == syntax.no_room
                     fail bad_input
@@ -191,10 +193,19 @@ show_allocation: (w: checking.table, t: lowering.table, units: []modules.unit, n
                 number(i + 1)
                 _ = putchar(10)
             elsif cpu <> 0 then
+                if debug.enabled(d) then
+                    d.layouts[i] = frame
+                    debug.record_writes(plan, arm)
+                    mut j: usize = 0
+                    while j < r.slots do
+                        d.homes[r.slot_base + j] = cells[j]
+                        inc j
+                    end while
+                end if
                 if arm then
-                    try aarch64.emit(h, plan, frame, bank, arguments, i + 1, cpu, checks, serial[0..<1])
+                    try aarch64.emit(d, plan, frame, bank, arguments, i + 1, cpu, checks, serial[0..<1])
                 else
-                    try routines.emit(h, plan, frame, regs, arguments, i + 1, cpu, checks)
+                    try routines.emit(d, plan, frame, regs, arguments, i + 1, cpu, checks)
                 end if
                 lowering.inst_end(w, t)
             else

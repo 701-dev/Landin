@@ -1,0 +1,82 @@
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+--  Assembly is streamed in section order. Only expression text and short
+--  label names use the spelling scratch buffer, never the lists themselves.
+put: (o: hosted.output, s: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, s)
+    try hosted.append(o, "\n")
+end put
+
+amount: (o: hosted.output, start: []u8, n: u64) -> none ! syntax.no_room =
+    try hosted.append(o, start)
+    try hosted.decimal(o, u128(n))
+    try put(o, "")
+end amount
+
+u: (o: hosted.output, n: usize) -> none ! syntax.no_room =
+    try amount(o, "\t.uleb128 ", u64(n))
+end u
+
+--  Preserve the space in the Ada byte-count image.
+extent: (o: hosted.output, n: u64) -> none ! syntax.no_room =
+    try amount(o, "\t.uleb128  ", n)
+end extent
+
+string: (o: hosted.output, s: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\t.asciz ")
+    try debug.quoted(o, s)
+    try put(o, "")
+end string
+
+coordinates: (c: debug.context, source: usize, first: usize) -> none ! syntax.no_room =
+    try u(c.h.o, source)
+    try u(c.h.o, debug.line(c, source, first))
+    try u(c.h.o, debug.column(c, source, first))
+end coordinates
+
+local: (c: debug.context, suffix: []u8) -> none ! syntax.no_room =
+    try hosted.append(c.h.o, hosted.word(c.h, c.h.prefix))
+    try hosted.append(c.h.o, "debug_")
+    try hosted.append(c.h.o, suffix)
+end local
+
+section: (c: debug.context, name: []u8) -> none ! syntax.no_room =
+    o: hosted.output = c.h.o
+    if c.h.mach then
+        try hosted.append(o, "\t.section __DWARF,__debug_")
+        try hosted.append(o, name)
+        try put(o, ",regular,debug")
+    else
+        try hosted.append(o, "\t.section .debug_")
+        try hosted.append(o, name)
+        try put(o, ",\"\",@progbits")
+    end if
+    try local(c, name)
+    try put(o, ":")
+end section
+
+reference_end: (c: debug.context) -> none ! syntax.no_room =
+    try hosted.append(c.h.o, "-")
+    try local(c, "info")
+    try put(c.h.o, "")
+end reference_end
+
+section_offset: (c: debug.context, name: []u8) -> none ! syntax.no_room =
+    if c.h.mach then
+        try hosted.append(c.h.o, "-")
+        try local(c, name)
+    end if
+    try put(c.h.o, "")
+end section_offset
+
+address: (c: debug.context, kind: []u8, item: usize, index: usize) -> none ! syntax.no_room =
+    try hosted.append(c.h.o, "\t.quad ")
+    try debug.label(c.h.o, c.h, kind, item, index)
+    try put(c.h.o, "")
+end address
+
+declared: (c: debug.context, decl: usize) -> (s: []u8 from c) =
+    s = hosted.word(c.h, c.h.w.declarations[decl - 1].name)
+end declared

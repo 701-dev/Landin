@@ -1,0 +1,23 @@
+import compiler/landin/debug
+import compiler/landin/lowering
+
+--  In the optimized comparison only, the instruction selector supplies
+--  the out-of-line trap edges (item and value ids, never source facts).
+--  The reference-profile x86 emitter records its own edges as it goes.
+trap_edges: (d: debug.context) -> none ! bad_input =
+    count: usize = try size()
+    fail bad_input when d.h.arm and count <> 0
+    mut i: usize = 0
+    while i < count do
+        item: usize = try size()
+        id: usize = try size() * 65536 + try size()
+        fail bad_input when item == 0 or item > d.h.t.used[0]
+        r: lowering.item = d.h.t.items[item - 1]
+        fail bad_input when id == 0 or id > r.values or r.datum <> 0
+        at: usize = r.value_base + id - 1
+        fail bad_input when d.trapped[at]
+        d.trapped[at] = true
+        inc i
+    end while
+    fail bad_input when getchar() >= 0
+end trap_edges

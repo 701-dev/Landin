@@ -1,3 +1,4 @@
+import compiler/landin/debug
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
@@ -54,7 +55,7 @@ end_stub: (h: hosted.context, name: []u8) -> none ! syntax.no_room =
     end if
 end end_stub
 
-stack_stub: (h: hosted.context) -> none ! syntax.no_room =
+stack_stub: (h: hosted.context, symbols_on: bool) -> none ! syntax.no_room =
     o: hosted.output = h.o
     local_prefix: []u8 = hosted.word(h, h.prefix)
     swap: []u8 = try runtime_name(h, "stack_switch")
@@ -65,6 +66,10 @@ stack_stub: (h: hosted.context) -> none ! syntax.no_room =
         try hosted.append(o, "\t.section .text.landin_stack,\"ax\",@progbits\n")
     end if
     try begin_stub(h, swap)
+    cfi: bool = symbols_on and not h.coff
+    if cfi then
+        try hosted.append(o, "\t.cfi_startproc\n")
+    end if
     saved: [6][]u8 = ["%rbp", "%rbx", "%r12", "%r13", "%r14", "%r15"]
     mut i: usize = 0
     while i < 6 do
@@ -75,6 +80,12 @@ stack_stub: (h: hosted.context) -> none ! syntax.no_room =
             try hosted.append(o, saved[i])
         end if
         try hosted.append(o, "\n")
+        if cfi then
+            try hosted.append(o, "\t.cfi_def_cfa_offset ")
+            try hosted.decimal(o, u128(16 + i * 8))
+            try hosted.append(o, "\n")
+            try debug.saved(o, saved[i], i * 8, false)
+        end if
         inc i
     end while
     --  Windows must switch the TEB's three stack bounds together with
@@ -91,6 +102,9 @@ stack_stub: (h: hosted.context) -> none ! syntax.no_room =
         try hosted.append(o, local_prefix)
         try hosted.append(o, "landin_stack_limit@tpoff\n")
     end if
+    if cfi then
+        try hosted.append(o, "\t.cfi_def_cfa_offset 64\n")
+    end if
     try hosted.append(o, "\tmovq %rsp, (%rdi)\n\tmovq %rsi, %rsp\n")
     if h.coff then
         try hosted.append(o, "\tmovq (%rsp), %rax\n\tmovq %rax, ")
@@ -103,22 +117,46 @@ stack_stub: (h: hosted.context) -> none ! syntax.no_room =
         try hosted.append(o, local_prefix)
         try hosted.append(o, "landin_stack_limit@tpoff\n")
     end if
+    if cfi then
+        try hosted.append(o, "\t.cfi_def_cfa_offset 56\n")
+    end if
     while i > 0 do
         dec i
         try hosted.append(o, "\tpopq ")
         try hosted.append(o, saved[i])
         try hosted.append(o, "\n")
+        if cfi then
+            try hosted.append(o, "\t.cfi_def_cfa_offset ")
+            try hosted.decimal(o, u128(8 + i * 8))
+            try hosted.append(o, "\n")
+            try debug.saved(o, saved[i], 0, true)
+        end if
     end while
     try hosted.append(o, "\tret\n")
+    if cfi then
+        try hosted.append(o, "\t.cfi_endproc\n")
+    end if
     try end_stub(h, swap)
+    if symbols_on and h.coff then
+        try debug.stub_end(h, swap)
+    end if
     try begin_stub(h, start)
+    if cfi then
+        try hosted.append(o, "\t.cfi_startproc\n\t.cfi_undefined %rip\n")
+    end if
     if h.coff then
         try hosted.append(o, "\t.seh_endprologue\n")
     end if
     try hosted.append(o, "\tnop\n")
     try hosted.append(o, local_prefix)
     try hosted.append(o, "landin_stack_entered:\n\tmovq %r13, %rdi\n\tcall *%r12\n\tud2\n")
+    if cfi then
+        try hosted.append(o, "\t.cfi_endproc\n")
+    end if
     try end_stub(h, start)
+    if symbols_on and h.coff then
+        try debug.stub_end(h, start)
+    end if
 end stack_stub
 
 sign_mask: (h: hosted.context, name: []u8, lane: []u8, count: usize) -> none ! syntax.no_room =
@@ -142,7 +180,7 @@ sign_mask: (h: hosted.context, name: []u8, lane: []u8, count: usize) -> none ! s
     end while
 end sign_mask
 
-public support: (h: hosted.context) -> (stack: bool) ! syntax.no_room =
+public support: (h: hosted.context, symbols_on: bool) -> (stack: bool) ! syntax.no_room =
     stack = false
     mut single: bool = false
     mut double: bool = false
@@ -164,7 +202,7 @@ public support: (h: hosted.context) -> (stack: bool) ! syntax.no_room =
     end while
     h.names.scratch.used[0] = 0
     if stack then
-        try stack_stub(h)
+        try stack_stub(h, symbols_on)
     end if
     if double then
         try sign_mask(h, "landin_vector_sign_f64", "\t.quad 0x8000000000000000\n", 4)

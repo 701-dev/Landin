@@ -1,0 +1,305 @@
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+--  Symbol and type record kinds from cvinfo.h.
+s_end: usize = 6
+s_objname: usize = 4353
+s_block32: usize = 4355
+s_udt: usize = 4360
+s_ldata32: usize = 4364
+s_gdata32: usize = 4365
+s_lthread32: usize = 4370
+s_gthread32: usize = 4371
+s_frameproc: usize = 4114
+s_compile3: usize = 4412
+s_local: usize = 4414
+s_lproc32_id: usize = 4422
+s_gproc32_id: usize = 4423
+s_inlinesite: usize = 4429
+s_inlinesite_end: usize = 4430
+s_proc_id_end: usize = 4431
+lf_pointer: usize = 4098
+lf_procedure: usize = 4104
+lf_arglist: usize = 4609
+lf_fieldlist: usize = 4611
+lf_index: usize = 5124
+lf_enumerate: usize = 5378
+lf_array: usize = 5379
+lf_structure: usize = 5381
+lf_union: usize = 5382
+lf_enum: usize = 5383
+lf_member: usize = 5389
+lf_func_id: usize = 5633
+t_void: usize = 3
+t_64pvoid: usize = 1539
+t_uquad: usize = 35
+debug_s_symbols: usize = 241
+debug_s_inlineelines: usize = 246
+forward_reference: usize = 128
+unique_name: usize = 512
+is_parameter_flag: usize = 1
+optimized_out: usize = 256
+
+mapping: type = struct
+    role: usize
+    key: usize
+    node: usize
+    length: u64
+    index: usize
+end mapping
+
+definition: type = struct
+    index: usize
+    kind: usize
+    shape: usize
+    first: usize
+    limit: usize
+    forward: usize
+end definition
+
+inlinee: type = struct
+    item: usize
+    file: usize
+    line: usize
+end inlinee
+
+encoder: type = struct
+    c: debug.context
+    raw: hosted.output
+    fields: hosted.output
+    sets: hosted.output
+    state: []mut usize
+    known: []mut mapping
+    records: []mut definition
+    wanted: []mut usize
+    inlinees: []mut inlinee
+    groups: []mut usize
+    live: []mut bool
+    successors: []mut bool
+end encoder
+
+labels: usize = 0
+types: usize = 1
+mappings: usize = 2
+definitions: usize = 3
+pending: usize = 4
+copies: usize = 5
+view_job: usize = 6
+
+lookup: (e: encoder, role: usize, key: usize) -> (index: usize) =
+    index = find(e, role, key, 0, 0)
+end lookup
+
+find: (e: encoder, role: usize, key: usize, node: usize, length: u64) -> (index: usize) =
+    index = 0
+    mut i: usize = 0
+    while i < e.state[mappings] do
+        if e.known[i].role == role and e.known[i].key == key and e.known[i].node == node and e.known[i].length == length then
+            index = e.known[i].index
+            return
+        end if
+        inc i
+    end while
+end find
+
+remember: (e: encoder, role: usize, key: usize, index: usize) -> none ! syntax.no_room =
+    try save(e, role, key, 0, 0, index)
+end remember
+
+save: (e: encoder, role: usize, key: usize, node: usize, length: u64, index: usize) -> none ! syntax.no_room =
+    i: usize = e.state[mappings]
+    fail syntax.no_room when i >= lenof e.known
+    saved: mapping = (role: role, key: key, node: node, length: length, index: index)
+    e.known[i] = saved
+    inc e.state[mappings]
+end save
+
+number: (o: hosted.output, prefix: []u8, n: usize) -> none ! syntax.no_room =
+    try hosted.append(o, prefix)
+    try hosted.decimal(o, u128(n))
+end number
+
+amount: (o: hosted.output, prefix: []u8, n: usize) -> none ! syntax.no_room =
+    try number(o, prefix, n)
+    try hosted.append(o, "\n")
+end amount
+
+name: (o: hosted.output, text: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\t.asciz ")
+    try debug.quoted(o, text)
+    try hosted.append(o, "\n")
+end name
+
+mark: (e: encoder, id: usize) -> none ! syntax.no_room =
+    try hosted.append(e.c.h.o, hosted.word(e.c.h, e.c.h.prefix))
+    try number(e.c.h.o, "cv_", id)
+end mark
+
+--  A symbol counts its padding. A subsection ends before its padding.
+open_record: (e: encoder, kind: usize) -> (finish: usize) ! syntax.no_room =
+    o: hosted.output = e.c.h.o
+    finish = e.state[labels] + 2
+    e.state[labels] = finish
+    section: bool = kind == debug_s_symbols or kind == debug_s_inlineelines
+    if section then
+        try amount(o, "\t.long ", kind)
+        try hosted.append(o, "\t.long ")
+    else
+        try hosted.append(o, "\t.short ")
+    end if
+    try mark(e, finish)
+    try hosted.append(o, "-")
+    try mark(e, finish - 1)
+    try hosted.append(o, "\n")
+    try mark(e, finish - 1)
+    try hosted.append(o, ":\n")
+    if not section then
+        try amount(o, "\t.short ", kind)
+    end if
+end open_record
+
+close_record: (e: encoder, finish: usize) -> none ! syntax.no_room =
+    try hosted.append(e.c.h.o, "\t.p2align 2, 0x0\n")
+    try mark(e, finish)
+    try hosted.append(e.c.h.o, ":\n")
+end close_record
+
+close_section: (e: encoder, finish: usize) -> none ! syntax.no_room =
+    try mark(e, finish)
+    try hosted.append(e.c.h.o, ":\n\t.p2align 2, 0x0\n")
+end close_section
+
+short_record: (o: hosted.output, kind: usize) -> none ! syntax.no_room =
+    try amount(o, "\t.short 2\n\t.short ", kind)
+end short_record
+
+--  Type records are binary until the last pass. Each begins its own
+--  run of .byte directives, sixteen octets per line.
+octet: (o: hosted.output, b: u8) -> none ! syntax.no_room =
+    fail syntax.no_room when o.used[0] >= lenof o.bytes
+    o.bytes[o.used[0]] = b
+    inc o.used[0]
+end octet
+
+half: (o: hosted.output, n: usize) -> none ! syntax.no_room =
+    try octet(o, u8(n % 256))
+    try octet(o, u8(n / 256 % 256))
+end half
+
+word: (o: hosted.output, n: usize) -> none ! syntax.no_room =
+    try half(o, n)
+    try half(o, n / 65536)
+end word
+
+z: (o: hosted.output, text: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, text)
+    try octet(o, 0)
+end z
+
+leaf: (o: hosted.output, n: u64) -> none ! syntax.no_room =
+    if n < 32768 then
+        try half(o, usize(n))
+    elsif n <= 4294967295 then
+        try half(o, 32772)
+        try word(o, usize(n))
+    else
+        try half(o, 32778)
+        try word(o, usize(n % 4294967296))
+        try word(o, usize(n / 4294967296))
+    end if
+end leaf
+
+pad: (o: hosted.output) -> none ! syntax.no_room =
+    while o.used[0] % 4 <> 0 do
+        try octet(o, u8(244 - o.used[0] % 4))
+    end while
+end pad
+
+begin_type: (e: encoder, kind: usize) -> (start: usize) ! syntax.no_room =
+    start = e.raw.used[0]
+    try half(e.raw, 0)
+    try half(e.raw, kind)
+end begin_type
+
+end_type: (e: encoder, start: usize) -> (index: usize) ! syntax.no_room =
+    try pad(e.raw)
+    length: usize = e.raw.used[0] - start - 2
+    fail syntax.no_room when length > 65535
+    e.raw.bytes[start] = u8(length % 256)
+    e.raw.bytes[start + 1] = u8(length / 256)
+    index = 4096 + e.state[types]
+    inc e.state[types]
+end end_type
+
+--  A nested list borrows the suffix above its parent's unfinished
+--  members. Segments carry a four-byte back link in the scratch buffer.
+--  Emit the last segment first so every LF_INDEX refers backwards.
+start_list: (e: encoder) -> (at: usize) ! syntax.no_room =
+    at = e.fields.used[0]
+    try word(e.fields, 0)
+end start_list
+
+read_word: (o: hosted.output, at: usize) -> (n: usize) =
+    n = usize(o.bytes[at]) + 256 * usize(o.bytes[at + 1]) + 65536 * usize(o.bytes[at + 2]) + 16777216 * usize(o.bytes[at + 3])
+end read_word
+
+finish_member: (e: encoder, segment: usize, start: usize) -> (last: usize) ! syntax.no_room =
+    b: hosted.output = e.fields
+    try pad(b)
+    last = segment
+    return when start == segment + 4 or b.used[0] - segment - 4 <= 65268
+    last = start
+    limit: usize = b.used[0]
+    try word(b, 0)
+    mut i: usize = limit
+    while i > start do
+        dec i
+        b.bytes[i + 4] = b.bytes[i]
+    end while
+    b.used[0] = start
+    try word(b, start - segment)
+    b.used[0] = limit + 4
+end finish_member
+
+field_list: (e: encoder, last: usize) -> (index: usize) ! syntax.no_room =
+    mut at: usize = last
+    index = 0
+    while true do
+        start: usize = try begin_type(e, lf_fieldlist)
+        limit: usize = e.fields.used[0]
+        content: usize = at + 4
+        try hosted.append(e.raw, e.fields.bytes[content..<limit])
+        if index <> 0 then
+            try word(e.raw, lf_index)
+            try word(e.raw, index)
+        end if
+        index = try end_type(e, start)
+        e.fields.used[0] = at
+        back: usize = read_word(e.fields, at)
+        return when back == 0
+        at = at - back
+    end while
+end field_list
+
+emit_types: (e: encoder) -> none ! syntax.no_room =
+    o: hosted.output = e.c.h.o
+    mut at: usize = 0
+    while at < e.raw.used[0] do
+        length: usize = 2 + usize(e.raw.bytes[at]) + 256 * usize(e.raw.bytes[at + 1])
+        mut i: usize = 0
+        while i < length do
+            if i % 16 == 0 then
+                try hosted.append(o, "\t.byte ")
+            else
+                try hosted.append(o, ",")
+            end if
+            try hosted.decimal(o, u128(e.raw.bytes[at + i]))
+            inc i
+            if i % 16 == 0 or i == length then
+                try hosted.append(o, "\n")
+            end if
+        end while
+        at = at + length
+    end while
+end emit_types

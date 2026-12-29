@@ -173,7 +173,9 @@ project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, name
     g: modules.graph = (units: units[0..<257], files: files[0..<257], nodes: nodes[0..<4096], reports: reports[0..<4096], used: progress[0..<1])
     mut target: modules.target = try modules.linux_x86_64(names)
     mut request_tag: usize = header
-    if header <= 64838 then
+    if header <= 64822 then
+        request_tag = 65385 - (64822 - header) / 3
+    elsif header <= 64838 then
         request_tag = 65382 - (64838 - header) / 4
     elsif header <= 64853 then
         request_tag = 65385 - (64853 - header) / 5

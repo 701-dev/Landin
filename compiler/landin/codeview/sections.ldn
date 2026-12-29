@@ -1,0 +1,284 @@
+import compiler/landin/checking
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+object_records: (e: encoder) -> none ! syntax.no_room =
+    o: hosted.output = e.c.h.o
+    section: usize = try open_record(e, debug_s_symbols)
+    object: usize = try open_record(e, s_objname)
+    try hosted.append(o, "\t.long 0\n")
+    try name(o, "")
+    try close_record(e, object)
+    producer: usize = try open_record(e, s_compile3)
+    try hosted.append(o, "\t.long 0\n")
+    if e.c.h.arm then
+        try hosted.append(o, "\t.short 0xf6\n")
+    else
+        try hosted.append(o, "\t.short 0xd0\n")
+    end if
+    mut i: usize = 0
+    while i < 8 do
+        try hosted.append(o, "\t.short 0\n")
+        inc i
+    end while
+    try name(o, "Landin refine")
+    try close_record(e, producer)
+    try close_section(e, section)
+end object_records
+
+symbol_address: (o: hosted.output, symbol: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\t.secrel32 ")
+    try hosted.append(o, symbol)
+    try hosted.append(o, "\n\t.secidx ")
+    try hosted.append(o, symbol)
+    try hosted.append(o, "\n")
+end symbol_address
+
+--  Stack helpers have no source item. Their private end labels spell
+--  the routine symbol with each dot replaced by an underscore.
+routine_end: (h: hosted.context, item: usize, symbol: []u8) -> none ! syntax.no_room =
+    if item <> 0 then
+        try debug.label(h.o, h, "end", item, 0)
+        return
+    end if
+    try hosted.append(h.o, hosted.word(h, h.prefix))
+    try hosted.append(h.o, "cv_end_")
+    mut i: usize = 0
+    while i < lenof symbol do
+        if symbol[i] == 46 then
+            try octet(h.o, 95)
+        else
+            try octet(h.o, symbol[i])
+        end if
+        inc i
+    end while
+end routine_end
+
+routine: (e: encoder, item: usize, symbol: []u8, text: []u8) -> none ! syntax.no_room =
+    h: hosted.context = e.c.h
+    o: hosted.output = h.o
+    typ: usize = try function_type(e, item, text)
+    section: usize = try open_record(e, debug_s_symbols)
+    mut kind: usize = s_lproc32_id
+    if item <> 0 and h.names.symbols[item - 1].visible then
+        kind = s_gproc32_id
+    end if
+    finish: usize = try open_record(e, kind)
+    try hosted.append(o, "\t.long 0\n\t.long 0\n\t.long 0\n\t.long ")
+    try routine_end(h, item, symbol)
+    try hosted.append(o, "-")
+    try hosted.append(o, symbol)
+    try amount(o, "\n\t.long 0\n\t.long 0\n\t.long ", typ)
+    try symbol_address(o, symbol)
+    try hosted.append(o, "\t.byte 0\n")
+    try name(o, text)
+    try close_record(e, finish)
+    if item <> 0 then
+        frame: usize = try open_record(e, s_frameproc)
+        try amount(o, "\t.long ", e.c.layouts[item - 1].size)
+        --  Frame register 2 for both locals and parameters.
+        try hosted.append(o, "\t.long 0\n\t.long 0\n\t.long 0\n\t.long 0\n\t.short 0\n\t.long 163840\n")
+        try close_record(e, frame)
+        r: lowering.item = h.t.items[item - 1]
+        fail syntax.no_room when r.values > lenof e.live or r.values > lenof e.successors
+        fail syntax.no_room when r.slot_base + r.slots > lenof e.c.homes or r.value_base + r.values > lenof e.c.trapped
+        mut i: usize = 0
+        while i < r.values do
+            e.successors[i] = false
+            inc i
+        end while
+        try group_scopes(e, item, 0, 0)
+    end if
+    try short_record(o, s_proc_id_end)
+    try close_section(e, section)
+    if item <> 0 then
+        try number(o, "\t.cv_linetable ", item)
+        try hosted.append(o, ", ")
+        try hosted.append(o, symbol)
+        try hosted.append(o, ", ")
+        try debug.label(o, h, "end", item, 0)
+        try hosted.append(o, "\n")
+    end if
+end routine
+
+stack_routine: (e: encoder, suffix: []u8) -> none ! syntax.no_room =
+    h: hosted.context = e.c.h
+    b: hosted.output = h.names.scratch
+    b.used[0] = 0
+    try hosted.append(b, "landin.")
+    mut i: usize = 0
+    while i < h.t.used[0] do
+        link: []u8 = hosted.word(h, h.t.items[i].link_name)
+        n: usize = b.used[0]
+        if lenof link >= n and modules.same(link[0..<n], b.bytes[0..<n]) then
+            try hosted.append(b, "_")
+            i = 0
+        else
+            inc i
+        end if
+    end while
+    try hosted.append(b, suffix)
+    limit: usize = b.used[0]
+    symbol: []u8 = b.bytes[0..<limit]
+    try routine(e, 0, symbol, symbol)
+    b.used[0] = 0
+end stack_routine
+
+datum: (e: encoder, item: usize) -> none ! syntax.no_room =
+    h: hosted.context = e.c.h
+    r: lowering.item = h.t.items[item - 1]
+    mut typ: usize = simple(r.kind)
+    if r.shape <> 0 and h.w.rows[r.shape].kind <> checking.callable then
+        typ = try shape_type(e, r.shape)
+    end if
+    mut kind: usize = s_ldata32
+    key: usize = checking.declared(h.w, r.declaration)
+    if h.w.store.items[key - 1].thread <> 0 then
+        kind = s_lthread32
+    end if
+    if h.names.symbols[item - 1].visible then
+        if kind == s_lthread32 then
+            kind = s_gthread32
+        else
+            kind = s_gdata32
+        end if
+    end if
+    finish: usize = try open_record(e, kind)
+    try amount(h.o, "\t.long ", typ)
+    try symbol_address(h.o, hosted.name(h, item))
+    try name(h.o, decl_name(h, r.declaration))
+    try close_record(e, finish)
+end datum
+
+--  Complete the transitive closure of nominal pointer targets before
+--  writing S_UDT in nominal identity order. Group storage is free now.
+named_types: (e: encoder) -> none ! syntax.no_room =
+    h: hosted.context = e.c.h
+    while e.state[pending] <> 0 do
+        dec e.state[pending]
+        _ = try shape_type(e, e.wanted[e.state[pending]])
+    end while
+    mut count: usize = 0
+    mut i: usize = 0
+    while i < e.state[definitions] do
+        id: usize = e.records[i].shape
+        if id <> 0 then
+            rank: usize = position(h.w, id)
+            fail syntax.no_room when count >= lenof e.groups or count >= lenof e.wanted
+            mut j: usize = count
+            while j > 0 and e.wanted[j - 1] > rank do
+                e.groups[j] = e.groups[j - 1]
+                e.wanted[j] = e.wanted[j - 1]
+                dec j
+            end while
+            e.groups[j] = i
+            e.wanted[j] = rank
+            inc count
+        end if
+        inc i
+    end while
+    i = 0
+    while i < count do
+        d: definition = e.records[e.groups[i]]
+        finish: usize = try open_record(e, s_udt)
+        try amount(h.o, "\t.long ", d.index)
+        try name(h.o, decl_name(h, h.w.rows[d.shape].owner))
+        try close_record(e, finish)
+        inc i
+    end while
+end named_types
+
+inline_lines: (e: encoder) -> none ! syntax.no_room =
+    return when e.state[copies] == 0
+    o: hosted.output = e.c.h.o
+    section: usize = try open_record(e, debug_s_inlineelines)
+    try hosted.append(o, "\t.long 0\n")
+    mut i: usize = 0
+    while i < e.state[copies] do
+        row: inlinee = e.inlinees[i]
+        try amount(o, "\t.long ", lookup(e, function_key, row.item))
+        try amount(o, "\t.cv_filechecksumoffset ", row.file)
+        try amount(o, "\t.long ", row.line)
+        inc i
+    end while
+    try close_section(e, section)
+end inline_lines
+
+--  Successor definitions are discovered in lexical traversal order.
+--  Insert that prefix once, without buffering a second symbol section.
+insert_sets: (e: encoder, start: usize) -> none ! syntax.no_room =
+    o: hosted.output = e.c.h.o
+    n: usize = e.sets.used[0]
+    return when n == 0
+    fail syntax.no_room when n > lenof o.bytes - o.used[0]
+    limit: usize = o.used[0]
+    mut i: usize = limit
+    while i > start do
+        dec i
+        o.bytes[i + n] = o.bytes[i]
+    end while
+    o.used[0] = start
+    try hosted.append(o, e.sets.bytes[0..<n])
+    o.used[0] = limit + n
+end insert_sets
+
+encode: (e: encoder) -> none ! syntax.no_room =
+    h: hosted.context = e.c.h
+    defer lowering.inst_end(h.w, h.t)
+    o: hosted.output = h.o
+    start: usize = o.used[0]
+    h.names.scratch.used[0] = 0
+    try hosted.append(o, "\t.section .debug$S,\"dr\"\n\t.p2align 2, 0x0\n\t.long 4\n")
+    try object_records(e)
+    mut i: usize = 0
+    while i < h.t.used[0] do
+        if h.t.items[i].datum == 0 and h.t.items[i].foreign == 0 then
+            fail syntax.no_room when i >= lenof e.c.layouts
+            try routine(e, i + 1, hosted.name(h, i + 1), routine_name(h, i + 1))
+        end if
+        inc i
+    end while
+    lowering.inst_end(h.w, h.t)
+    e.state[view_job] = 0
+    if e.c.stack then
+        try stack_routine(e, "stack_switch")
+        try stack_routine(e, "stack_start")
+    end if
+    section: usize = try open_record(e, debug_s_symbols)
+    i = 0
+    while i < h.t.used[0] do
+        if h.t.items[i].datum <> 0 and h.t.items[i].foreign == 0 and h.t.items[i].declaration <> 0 then
+            try datum(e, i + 1)
+        end if
+        inc i
+    end while
+    try named_types(e)
+    try close_section(e, section)
+    try inline_lines(e)
+    try hosted.append(o, "\t.cv_filechecksums\n\t.cv_stringtable\n")
+    try insert_sets(e, start)
+    try hosted.append(o, "\t.section .debug$T,\"dr\"\n\t.p2align 2, 0x0\n\t.long 4\n")
+    try emit_types(e)
+end encode
+
+public sections: (c: debug.context) -> none ! syntax.no_room =
+    mut state: [10]usize = zeroed
+    mut bytes: [1048576]u8 = zeroed
+    mut members: [1048576]u8 = zeroed
+    mut prefix: [1048576]u8 = zeroed
+    mut known: [32768]mapping = zeroed
+    mut records: [8192]definition = zeroed
+    mut wanted: [8192]usize = zeroed
+    mut inlinees: [512]inlinee = zeroed
+    mut groups: [32768]usize = zeroed
+    mut live: [73728]bool = zeroed
+    mut successors: [73728]bool = zeroed
+    raw: hosted.output = (bytes: bytes[0..<1048576], used: state[7..<8])
+    fields: hosted.output = (bytes: members[0..<1048576], used: state[8..<9])
+    sets: hosted.output = (bytes: prefix[0..<1048576], used: state[9..<10])
+    e: encoder = (c: c, raw: raw, fields: fields, sets: sets, state: state[0..<7], known: known[0..<32768], records: records[0..<8192], wanted: wanted[0..<8192], inlinees: inlinees[0..<512], groups: groups[0..<32768], live: live[0..<73728], successors: successors[0..<73728])
+    try encode(e)
+end sections

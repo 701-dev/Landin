@@ -1,4 +1,5 @@
 import compiler/landin/abi
+import compiler/landin/debug
 import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
@@ -82,16 +83,19 @@ end instruction
 
 --  Entry and exit both use the same laid-out frame. The reference
 --  profile gives every scalar definition a distinct home.
-public emit: (h: hosted.context, plan: frames.context, frame: frames.frame, regs: []x86.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool) -> none ! syntax.no_room =
+public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs: []x86.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool) -> none ! syntax.no_room =
+    h: hosted.context = d.h
     name: []u8 = hosted.name(h, item)
     --  Linux startup runs before the thread pointer is installed.
     early: bool = modules.same(hosted.word(h, h.w.target.system), "linux") and lenof name >= 13 and modules.same(name[0..<13], "_landin_start")
     mut state: [4]usize = zeroed
     mut bytes: [1048576]u8 = zeroed
     traps: hosted.output = (bytes: bytes[0..<1048576], used: state[3..<4])
-    c: context = (h: h, plan: plan, frame: frame, regs: regs, args: args, item: item, level: level, checks: prepares_stack and not early, traps: traps, state: state[0..<3])
+    c: context = (d: d, h: h, plan: plan, frame: frame, regs: regs, args: args, item: item, level: level, checks: prepares_stack and not early, traps: traps, state: state[0..<3])
     h.names.scratch.used[0] = 0
-    return when try shared_body(c)
+    if not debug.enabled(d) then
+        return when try shared_body(c)
+    end if
     if h.coff then
         try ins(c, try join(c, ".section .text$landin_routine_", try num(c, item), ",\"xr\""))
     else
@@ -104,17 +108,38 @@ public emit: (h: hosted.context, plan: frames.context, frame: frames.frame, regs
         try binary(c, ".type", name, "@function")
     end if
     try raw(c, try cat(c, name, ":"))
+    try debug.start(d, item)
     if h.coff then
         try unary(c, ".seh_proc", name)
     end if
+    try debug.row(d, h.o, item, 0)
     try ins(c, "pushq %rbp")
+    if debug.enabled(d) and not h.coff then
+        try ins(c, ".cfi_def_cfa_offset 16")
+        try ins(c, ".cfi_offset %rbp, -16")
+    end if
     if h.coff then
         try ins(c, ".seh_pushreg %rbp")
     end if
     try ins(c, "movq %rsp, %rbp")
+    if debug.enabled(d) and not h.coff then
+        try ins(c, ".cfi_def_cfa_register %rbp")
+    end if
     if h.coff then
         try ins(c, ".seh_setframe %rbp, 0")
         try ins(c, ".seh_endprologue")
+    end if
+    if not plan.reference then
+        try preserve(c, false)
+        facts: debug.returns = try debug.project(d, item)
+        if facts.exits <> 0 then
+            try epilogue(c, facts.exits == 1 or facts.trapped)
+        end if
+        try debug.finish(d, item)
+        if h.coff then
+            try ins(c, ".seh_endproc")
+        end if
+        return
     end if
     if c.checks and (frame.size > 64 or calls_out(c)) then
         try check_limit(c, frame.size)
@@ -148,22 +173,34 @@ public emit: (h: hosted.context, plan: frames.context, frame: frames.frame, regs
             h.names.scratch.used[0] = 0
             state[0] = part.start + j
             state[1] = 0
-            try instruction(c, part.start + j, exits > 1)
+            id: usize = part.start + j
+            try debug.mark(d, h.o, "value", item, id)
+            row: usize = h.o.used[0]
+            try debug.row(d, h.o, item, id)
+            code: usize = h.o.used[0]
+            try instruction(c, id, exits > 1)
+            try place_row(c, row, code, id)
+            try debug.mark(d, h.o, "after", item, id)
+            if state[1] <> 0 then
+                try debug.mark(d, traps, "trapped", item, id)
+            end if
             inc j
         end while
     end while
     h.names.scratch.used[0] = 0
     if exits > 1 then
         try raw(c, try cat(c, try label(c, 1), "_epilogue:"))
-        try epilogue(c)
+        try epilogue(c, state[3] <> 0)
     end if
     count: usize = state[3]
     try hosted.append(h.o, bytes[0..<count])
     if state[2] <> 0 then
         try raw(c, try cat(c, try label(c, 1), "_stack_limit:"))
+        try debug.row(d, h.o, item, 0)
         try ins(c, "movq %rbp, %rsp")
         try ins(c, "ud2")
     end if
+    try debug.finish(d, item)
     if h.coff then
         try ins(c, ".seh_endproc")
     else

@@ -1,0 +1,112 @@
+import compiler/landin/checking
+import compiler/landin/debug
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+part: type = struct
+    shape: usize
+    kind: usize
+    offset: u64
+end part
+
+record_row: (w: checking.table, id: usize) -> (r: checking.row) =
+    r = w.rows[id]
+    if id <> 0 and id <= lenof w.store.items and w.store.items[id - 1].kind == syntax.k_return_list then
+        r.kind = checking.nominal
+        r.element = id
+    end if
+end record_row
+
+anonymous: (w: checking.table, body: usize) -> (yes: bool) =
+    yes = body <> 0 and (w.store.items[body - 1].kind == syntax.k_return_list or w.store.items[body - 1].kind == syntax.k_call)
+end anonymous
+
+--  Synthetic result records have no nominal layout. Replay the frame's
+--  ordinary placement, including the final padding when field is zero.
+result_offset: (w: checking.table, id: usize, field: usize) -> (offset: u64) ! syntax.no_room =
+    r: checking.row = record_row(w, id)
+    n: usize = checking.target_result_count(w, r)
+    mut alignment: u64 = 1
+    offset = 0
+    mut i: usize = 1
+    while i <= n do
+        key: usize = checking.target_result_part(w, r, i)
+        child: usize = checking.field_type(w, id, key)
+        bytes: optimization.byte_extent = try optimization.extent(w, child)
+        step: u64 = u64(bytes.alignment)
+        if step > alignment then
+            alignment = step
+        end if
+        offset = try plus(offset, (step - offset % step) % step)
+        return when i == field
+        offset = try plus(offset, bytes.size)
+        inc i
+    end while
+    offset = try plus(offset, (alignment - offset % alignment) % alignment)
+end result_offset
+
+plus: (a: u64, b: u64) -> (n: u64) ! syntax.no_room =
+    fail syntax.no_room when b > 18446744073709551615 - a
+    n = a + b
+end plus
+
+field_offset: (w: checking.table, id: usize, field: usize) -> (offset: u64) ! syntax.no_room =
+    r: checking.row = record_row(w, id)
+    if anonymous(w, r.element) then
+        offset = try result_offset(w, id, field)
+    else
+        offset = try optimization.aggregate_field_offset(w, id, field)
+    end if
+end field_offset
+
+child_part: (w: checking.table, p: part, field: usize, which: usize) -> (q: part) ! syntax.no_room =
+    r: checking.row = record_row(w, p.shape)
+    q = zeroed
+    if which <> 0 then
+        q.offset = try optimization.variant_payload_field_offset(w, p.shape, which, field)
+        body: usize = checking.variant_case_node(w, p.shape, which)
+        payload: usize = checking.variant_payload(w, p.shape, which)
+        q.shape = checking.field_type(w, payload, checking.child(w, body, field))
+    elsif r.kind == checking.fixed_array then
+        q.offset = try optimization.array_element_offset(w, p.shape, u64(field - 1))
+        q.shape = r.element
+    elsif r.kind == checking.nominal then
+        q.offset = try field_offset(w, p.shape, field)
+        q.shape = checking.field_type(w, p.shape, checking.target_result_part(w, r, field))
+    else
+        fail syntax.no_room when field > 2
+        q.offset = 8 * u64(field - 1)
+        q.kind = 16
+        if r.kind == 10 or r.kind == 15 then
+            q.kind = 9
+        end if
+    end if
+    q.offset = try plus(p.offset, q.offset)
+end child_part
+
+--  The path is persistent and stored leaf first.
+alias_part: (c: debug.context, item: usize, a: lowering.source_binding) -> (p: part) ! syntax.no_room =
+    p = zeroed
+    if a.mode == 0 then
+        p.shape = c.h.t.items[a.root - 1].shape
+        p.kind = c.h.t.items[a.root - 1].kind
+    else
+        s: lowering.slot = c.h.t.slots[c.h.t.items[item - 1].slot_base + a.root - 1]
+        p.shape = s.shape
+        p.kind = s.kind
+    end if
+    if a.base <> 0 then
+        p = try child_part(c.h.w, p, a.base, 0)
+    end if
+    mut done: usize = 0
+    while done <> a.path do
+        mut index: usize = a.path
+        while c.h.t.paths[index - 1].previous <> done do
+            index = c.h.t.paths[index - 1].previous
+        end while
+        step: lowering.sh_step = c.h.t.paths[index - 1]
+        p = try child_part(c.h.w, p, step.field, step.variant)
+        done = index
+    end while
+end alias_part

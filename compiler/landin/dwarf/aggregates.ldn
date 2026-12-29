@@ -1,0 +1,154 @@
+import compiler/landin/checking
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+member: (c: debug.context, name: []u8, typ: usize, offset: u64) -> none ! syntax.no_room =
+    try u(c.h.o, 7)
+    try string(c.h.o, name)
+    try type_ref(c, typ)
+    try extent(c.h.o, offset)
+end member
+
+field_name: (c: debug.context, node: usize, fallback: []u8, index: usize) -> none ! syntax.no_room =
+    if node <> 0 and syntax.has_name(c.h.w.store.items[node - 1].kind) then
+        try string(c.h.o, hosted.word(c.h, c.h.w.store.items[node - 1].name))
+    else
+        try hosted.append(c.h.o, "\t.asciz \"")
+        try hosted.append(c.h.o, fallback)
+        try hosted.decimal(c.h.o, u128(index))
+        try put(c.h.o, "\"")
+    end if
+end field_name
+
+structure: (o: hosted.output, count: usize) -> none ! syntax.no_room =
+    if count == 0 then
+        try u(o, 13)
+    else
+        try u(o, 6)
+    end if
+end structure
+
+--  Packed images expose only their complete integer carrier. Their
+--  logical members need not have byte addresses.
+packed_type: (d: state, desc: description, size: u64, name: usize) -> none ! syntax.no_room =
+    try u(d.c.h.o, 6)
+    try string(d.c.h.o, declared(d.c, name))
+    try u(d.c.h.o, usize(size))
+    mut carrier: usize = 9
+    if size == 1 then
+        carrier = 6
+    elsif size == 2 then
+        carrier = 7
+    elsif size == 4 then
+        carrier = 8
+    end if
+    try member(d.c, "raw", try scalar(d, desc.item, carrier), 0)
+    try u(d.c.h.o, 0)
+end packed_type
+
+aggregate_type: (d: state, desc: description) -> none ! syntax.no_room =
+    o: hosted.output = d.c.h.o
+    r: checking.row = record_row(d.c.h.w, desc.shape)
+    unnamed: bool = anonymous(d.c.h.w, r.element)
+    if not unnamed and (r.element == 0 or r.progress == 3) then
+        try u(o, 12)
+        try string(o, declared(d.c, r.owner))
+        try put(o, "\t.byte 1")
+        return
+    end if
+    if r.policy == 2 then
+        try packed_type(d, desc, r.size, r.owner)
+        return
+    end if
+    n: usize = checking.target_result_count(d.c.h.w, r)
+    try structure(o, n)
+    if unnamed then
+        try string(o, "aggregate")
+        try extent(o, try result_offset(d.c.h.w, desc.shape, 0))
+    else
+        try string(o, declared(d.c, r.owner))
+        bytes: optimization.byte_extent = try optimization.extent(d.c.h.w, desc.shape)
+        try extent(o, bytes.size)
+    end if
+    mut i: usize = 1
+    while i <= n do
+        field: usize = checking.target_result_part(d.c.h.w, r, i)
+        child: usize = checking.field_type(d.c.h.w, desc.shape, field)
+        mut node: usize = 0
+        if d.c.h.w.store.items[r.element - 1].kind == syntax.k_struct_body then
+            node = field
+        end if
+        try u(o, 7)
+        if unnamed and desc.slot <> 0 then
+            try field_name(d.c, field, "field_", i)
+        else
+            try field_name(d.c, node, "field_", i)
+        end if
+        try type_ref(d.c, try describe(d, desc.item, child, 0, 0, node))
+        try extent(o, try field_offset(d.c.h.w, desc.shape, i))
+        inc i
+    end while
+    if n > 0 then
+        try u(o, 0)
+    end if
+end aggregate_type
+
+case_label: (c: debug.context, index: usize, which: usize) -> none ! syntax.no_room =
+    try type_name(c, index)
+    try hosted.append(c.h.o, "_case_")
+    try hosted.decimal(c.h.o, u128(which))
+end case_label
+
+--  Each case overlays the tag at offset zero. Payload offsets are
+--  measured from the tag and include the shared area's alignment.
+variant_type: (d: state, desc: description, index: usize) -> none ! syntax.no_room =
+    o: hosted.output = d.c.h.o
+    r: checking.row = d.c.h.w.rows[desc.shape]
+    try u(o, 6)
+    if desc.node == 0 then
+        try string(o, "variant")
+    else
+        try string(o, hosted.word(d.c.h, d.c.h.w.store.items[desc.node - 1].name))
+    end if
+    try extent(o, r.size)
+    try member(d.c, "tag", try scalar(d, desc.item, r.element), 0)
+    mut i: usize = 1
+    while i <= r.members do
+        body: usize = checking.variant_case_node(d.c.h.w, desc.shape, i)
+        try u(o, 7)
+        try field_name(d.c, body, "case_", i - 1)
+        try hosted.append(o, "\t.long ")
+        try case_label(d.c, index, i)
+        try reference_end(d.c)
+        try u(o, 0)
+        inc i
+    end while
+    try u(o, 0)
+    i = 1
+    while i <= r.members do
+        body: usize = checking.variant_case_node(d.c.h.w, desc.shape, i)
+        n: usize = d.c.h.w.store.items[body - 1].slots
+        payload: usize = checking.variant_payload(d.c.h.w, desc.shape, i)
+        try case_label(d.c, index, i)
+        try put(o, ":")
+        try structure(o, n)
+        try field_name(d.c, body, "case_", i - 1)
+        try extent(o, r.size)
+        mut j: usize = 1
+        while j <= n do
+            node: usize = checking.child(d.c.h.w, body, j)
+            child: usize = checking.field_type(d.c.h.w, payload, node)
+            try u(o, 7)
+            try field_name(d.c, node, "field_", j)
+            try type_ref(d.c, try describe(d, desc.item, child, 0, 0, node))
+            try extent(o, try optimization.variant_payload_field_offset(d.c.h.w, desc.shape, i, j))
+            inc j
+        end while
+        if n <> 0 then
+            try u(o, 0)
+        end if
+        inc i
+    end while
+end variant_type

@@ -1,0 +1,84 @@
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+region: type = struct
+    item: usize
+    site: usize
+    scope: usize
+end region
+
+range_name: (c: debug.context, g: region) -> none ! syntax.no_room =
+    if g.site == 0 then
+        try debug.label(c.h.o, c.h, "scope", g.item, g.scope)
+    elsif g.scope == 0 then
+        try debug.label(c.h.o, c.h, "inline", g.item, g.site)
+    else
+        try debug.label(c.h.o, c.h, "iscope", g.item, g.site)
+        try hosted.append(c.h.o, "_")
+        try hosted.decimal(c.h.o, u128(g.scope))
+    end if
+end range_name
+
+ranges_attribute: (d: state, g: region) -> none ! syntax.no_room =
+    fail syntax.no_room when d.counts[2] >= lenof d.ranges
+    d.ranges[d.counts[2]] = g
+    inc d.counts[2]
+    try hosted.append(d.c.h.o, "\t.long ")
+    try range_name(d.c, g)
+    try section_offset(d.c, "ranges")
+end ranges_attribute
+
+--  A nested copy belongs to its enclosing copy at the scope of the
+--  first call on the path down to it.
+contains_block: (c: debug.context, g: region, b: lowering.block) -> (yes: bool) =
+    if b.inlined == g.site then
+        yes = g.scope == 0 or debug.within(c, b.scope, g.scope)
+        return
+    end if
+    yes = false
+    mut site: usize = b.inlined
+    base: usize = c.h.t.items[g.item - 1].site_base
+    while site <> 0 do
+        copy: lowering.copy_site = c.h.t.sites[base + site - 1]
+        if copy.parent == g.site then
+            if g.scope == 0 then
+                yes = g.site <> 0
+            else
+                yes = debug.within(c, copy.scope, g.scope)
+            end if
+            return
+        end if
+        site = copy.parent
+    end while
+end contains_block
+
+trapped: (c: debug.context, at: usize) -> (yes: bool) =
+    yes = at < lenof c.trapped and c.trapped[at]
+end trapped
+
+emit_ranges: (c: debug.context, g: region) -> none ! syntax.no_room =
+    try range_name(c, g)
+    --  Select base zero for the linked addresses that follow.
+    try put(c.h.o, ":\n\t.quad -1,0")
+    r: lowering.item = c.h.t.items[g.item - 1]
+    mut i: usize = 0
+    while i < r.blocks do
+        b: lowering.block = c.h.t.blocks[r.block_base + i]
+        if b.count <> 0 and contains_block(c, g, b) then
+            try address(c, "value", g.item, b.start)
+            try address(c, "after", g.item, b.start + b.count - 1)
+            mut v: usize = b.start
+            while v < b.start + b.count do
+                if trapped(c, r.value_base + v - 1) then
+                    try address(c, "trap", g.item, v)
+                    try address(c, "trapped", g.item, v)
+                end if
+                inc v
+            end while
+        end if
+        inc i
+    end while
+    try put(c.h.o, "\t.quad 0,0")
+end emit_ranges

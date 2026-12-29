@@ -1,4 +1,5 @@
 import compiler/landin/checking
+import compiler/landin/debug
 import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
@@ -167,6 +168,9 @@ preserve: (c: context, restoring: bool) -> none ! syntax.no_room =
             else
                 try binary(c, "movq", name, place)
             end if
+            if debug.enabled(c.d) and not c.h.coff then
+                try debug.x86_save(c.h.o, reg, c.plan.frame_work.saves[i], restoring)
+            end if
             inc i
         end if
         inc reg
@@ -279,7 +283,11 @@ native_entry: (c: context) -> none ! syntax.no_room =
     end while
 end native_entry
 
-epilogue: (c: context) -> none ! syntax.no_room =
+epilogue: (c: context, remember: bool) -> none ! syntax.no_room =
+    cfi: bool = debug.enabled(c.d) and not c.h.coff
+    if cfi and remember then
+        try ins(c, ".cfi_remember_state")
+    end if
     if vector_upper(c) and (c.plan.r.c_abi <> 0 or c.h.names.symbols[c.item - 1].visible) then
         try ins(c, "vzeroupper")
     end if
@@ -291,7 +299,14 @@ epilogue: (c: context) -> none ! syntax.no_room =
         try ins(c, "movq %rbp, %rsp")
     end if
     try ins(c, "popq %rbp")
+    if cfi then
+        try ins(c, ".cfi_def_cfa %rsp, 8")
+        try ins(c, ".cfi_restore %rbp")
+    end if
     try ins(c, "ret")
+    if cfi and remember then
+        try ins(c, ".cfi_restore_state")
+    end if
 end epilogue
 
 leave: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
@@ -314,8 +329,9 @@ leave: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
             try ins(c, "xorl %r10d, %r10d")
         end if
     end if
+    try debug.mark(c.d, c.h.o, "epilogue", c.item, id)
     if not shared then
-        try epilogue(c)
+        try epilogue(c, true)
     elsif v.inside <> r.blocks then
         try unary(c, "jmp", try cat(c, try label(c, 1), "_epilogue"))
     end if
