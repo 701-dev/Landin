@@ -148,11 +148,16 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     mut notes: [65536]optimization.vector_note = zeroed
     mut count: [1]usize = zeroed
     mut homes: [16384]optimization.transport_note = zeroed
+    mut proof_notes: [181248]optimization.simplification_note = zeroed
+    mut proof_args: [131072]usize = zeroed
+    mut proof_counts: [2]usize = zeroed
+    quiet: optimization.simplification_report = (notes: [], operands: [], used: [])
     empty: optimization.vector_report = (rows: [], used: [])
-    mut report: optimization.pipeline_report = (sizes: [], instances: [], transport: [], layout_notes: [], vectors: empty)
+    mut report: optimization.pipeline_report = (sizes: [], instances: [], transport: [], layout_notes: [], vectors: empty, simplification: quiet)
     if enabled then
+        proofs: optimization.simplification_report = (notes: proof_notes[0..<181248], operands: proof_args[0..<131072], used: proof_counts[0..<2])
         recorded: optimization.vector_report = (rows: notes[0..<65536], used: count[0..<1])
-        report = (sizes: sizes[0..<6144], instances: spec_decisions[0..<512], transport: homes[0..<16384], layout_notes: decisions[0..<32768], vectors: recorded)
+        report = (sizes: sizes[0..<6144], instances: spec_decisions[0..<512], transport: homes[0..<16384], layout_notes: decisions[0..<32768], vectors: recorded, simplification: proofs)
     end if
     try snapshot(w, t, seen, queue, 26)
     try optimization.optimize(w, t, inl_dest, options, work, report)
@@ -238,6 +243,23 @@ show_pipeline_notes: (w: checking.table, t: lowering.table, units: []modules.uni
             end if
             inc stage
         end while
+        inc i
+    end while
+    i = 0
+    while i < report.simplification.used[0] do
+        note: optimization.simplification_note = report.simplification.notes[i]
+        if note.id <> 0 and (note.keep == 0 or note.alias <> note.id or note.within_width or note.loose <> 0) then
+            number(38)
+            number(note.item)
+            number(note.id)
+            number(note.op)
+            number(note.keep)
+            number(note.alias)
+            local_flag(note.within_width)
+            number(note.loose)
+            local_flag(note.revisit)
+            _ = putchar(10)
+        end if
         inc i
     end while
     i = 0

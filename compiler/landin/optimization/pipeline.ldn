@@ -37,6 +37,7 @@ public pipeline_report: type = struct
     instances: []mut specialization
     transport: []mut transport_note
     layout_notes: []mut decision
+    simplification: simplification_report
     vectors: vector_report
 end pipeline_report
 
@@ -79,8 +80,7 @@ public optimize: (w: checking.table, old: lowering.table, dest: lowering.table, 
     mut spare: lowering.table = dest
     try vector_slots(w, dest, current, objective, false, s.slots)
     try boundary(w, current, s, report, 4)
-    quiet: simplification_report = (notes: [], operands: [], used: [])
-    if try simplify(w, current, spare, objective, options.keep_locals, s, quiet) then
+    if try simplify(w, current, spare, objective, options.keep_locals, s, report.simplification) then
         previous_unit: lowering.table = current
         current = spare
         spare = previous_unit
@@ -115,5 +115,6 @@ public optimize: (w: checking.table, old: lowering.table, dest: lowering.table, 
     try boundary(w, current, s, report, 10)
     try layout(current, objective <> 0, objective == 2 and w.target.hosted <> 0, work.layout_working, report.layout_notes)
     try publish_round(current, dest)
+    dest.used[25] = current.used[25]
     try boundary(w, dest, s, report, 11)
 end optimize

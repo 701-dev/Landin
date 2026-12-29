@@ -135,6 +135,16 @@ local_setup: (b: local_body, debug: bool) -> none =
         b.slots[i] = cell
         inc i
     end while
+    --  Distinct scalar transport folds a declared home's only
+    --  piece into its carrier. It has no scalar replacement owner.
+    i = 0
+    while debug and i < b.r.slots do
+        s: lowering.slot = b.t.slots[b.r.slot_base + i]
+        if s.declaration <> 0 and s.carrier <> 0 and s.piece == s.carrier then
+            b.slots[s.carrier - 1].watched = true
+        end if
+        inc i
+    end while
     i = 0
     while i < b.r.values do
         mut info: local_value = zeroed

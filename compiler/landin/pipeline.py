@@ -86,6 +86,12 @@ def notes(data, profile):
             _, item, slot, home = r
             add(item, 10, (slot,), "address" if home else "keep",
                 "zero-home" if home else "no-home", f"home={home}", "-")
+        elif tag == 38:
+            _, item, value, op, keep, alias, width, loose, revisit = r
+            reason = ("alias" if alias != value else "unused" if not keep else
+                      "within-width" if width else "unchecked")
+            add(item, 5, (value,), "retain" if keep else "drop", reason,
+                f"opcode={op} leader={alias} loose={loose} revisit={revisit}", "-")
         elif tag == 37:
             _, item, block, dest, threaded, rotation, pulled = r
             add(item, 11, (block,), "place" if dest else "remove",
