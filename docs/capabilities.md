@@ -2477,6 +2477,10 @@ addresses through calls, including recursion, and checks when a callee
 can read a by-value parameter directly from its caller's storage. It
 compares the slots reserved for zero arguments and runs overlapping
 reads and writes in an IR interpreter.
+The [hosted placement comparison](../compiler/landin/placement_cases.py)
+checks which slots can use registers, where each value is defined and
+last used, which calls it crosses and which blocks begin loops. It
+compares these facts after layout, before either backend assigns registers.
 `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD

@@ -5,7 +5,9 @@ computes control flow, slot intervals and dominance. It can run the
 [whole optimization pipeline](#optimization-pipeline-and-pass-reports)
 through block layout or compare individual passes against Ada.
 The [hosted C ABI planners](#hosted-c-abi-plans) compare argument and
-result locations before instruction selection. The production optimizer
+result locations before instruction selection. The
+[placement analysis](#hosted-placement-analysis) measures when slots and
+values are live in the resulting block order. The production optimizer
 and all emitters are still in Ada.
 
 ## Comparison boundaries
@@ -991,9 +993,10 @@ comments under `compiler/ada/src/backend` gives these boundaries.
 | `Arm64` and its children | 12,024 |
 | `Debug_Locations`, `Dwarf` and `Codeview` | 5,004 |
 
-The first row has an independent oracle. The other rows still belong
-to Ada. For example, the ABI places an argument in a register at entry,
-but the allocator decides how long it can stay there.
+The first two rows have independent comparisons. Ada still assigns
+registers and emits code and debug information. For example, the ABI
+places an argument in a register at entry, but the allocator decides
+how long it can stay there.
 
 Run from the root in the pinned Linux x86-64 environment.
 
@@ -1053,3 +1056,64 @@ reader refilled its storage. The production compiler passed five C
 peer fixtures on Linux x86-64 and five on Linux arm64 under QEMU.
 Those executions check the reference implementation. The Landin
 comparison ends at the ABI plans.
+
+## Hosted placement analysis
+
+After the optimizer lays out blocks, the fifth instruction emitted
+can have a different identity from value five. The
+[Landin analysis](../../compiler/landin/placement/measure.ldn)
+records both directions of that mapping. A value's definition and
+last use are positions, as is the next store in the same block after a
+load. A prefix count gives the number of calls, assembly blocks and
+stack switches between any two positions. A method call through
+evidence keeps its receiver live until the self argument reads it.
+
+For each slot, the analysis records register eligibility, parameter
+number, uses, weight and live interval. At speed a use counts eight
+times as much for each enclosing loop, up to four loops. The
+[loop head search](../../compiler/landin/placement/heads.ldn) checks
+incoming edges and loop depth. A backward jump that only rejoins an
+earlier path does not start a loop. A conditional branch at the foot
+can identify a head even when both incoming paths run inside the loop.
+
+Run from the root in the pinned Linux x86-64 environment.
+
+```sh
+out=$(mktemp -d)
+./scripts/dev-build.sh
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
+python3 compiler/landin/compare.py --placement-only "$refine" "$out/ada/reference" "$out/placement"
+```
+
+The [comparison](../../compiler/landin/placement_cases.py) uses tags
+65371 through 65368 for Linux x86-64 and 65367 through 65364 for
+Linux arm64. Each group selects none, size, speed and speed with
+locals retained. The readers first compare verified IR after layout,
+including source aliases. For each routine they then compare Ada's
+`Placement.Measure` and `Find_Loop_Heads` with Landin. Row 39 names
+the routine. Row 40 starts each of two measurements. Rows 41 through
+44 give the slots, values by identity, values in layout order with
+the running call count, and loop heads with their fall-through flags.
+
+The first measurement disables debugger spans, free carriers and
+vector registers. The second enables all three. Outside speed, a
+declared slot with a nonempty interval then covers the whole routine
+unless assembly stops the analysis early. The Landin reader also
+checks refusal with one call boundary missing and, when there are
+mentions, one mention missing. It reuses that storage at exact fit.
+
+The slice and field traversals exposed a lost alias before placement.
+Scalar transport copied the number of source bindings into another
+table without copying the bindings themselves. It now copies the
+origin records just as the inliner does.
+
+Across 152 requests, the two translated and two compiled readers
+matched Ada on 304 routine instances, 1,800 slots, 5,478 values and
+922 blocks. Of those values, 1,808 had a layout position different
+from their identity and ten lived across a call. The comparison
+included 310 widened debugger intervals, 28 inlined source bindings,
+24 direct and eight indirect C calls, eight assembly blocks and
+eight stack switches. Four of the 80 loop heads followed a block at
+least as deeply nested. The SHA-256 of the Ada responses in order was
+`68a99e356b895818acd5f8dea6aa747d54046c88f318b0a7ba599986f2b23bf3`.
