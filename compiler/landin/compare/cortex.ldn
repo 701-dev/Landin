@@ -245,7 +245,8 @@ select_cortex: (w: checking.table, t: lowering.table, nodes: []mut optimization.
         try debug.preamble(d)
         last = try description_files(d, directory)
     end if
-    output: [1]thumb_output = [(h: h, d: d)]
+    selected: thumb_output = (h: h, d: d)
+    output: [1]thumb_output = [selected]
     try cortex_routines(w, t, nodes, objective, header, output, directory[0..<last])
 end select_cortex
 
