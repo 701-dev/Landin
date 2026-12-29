@@ -9,6 +9,7 @@ public local_value: type = struct
     alias: usize
     leader: usize
     proof: bool
+    image_truth: bool
     head: usize
     link: usize
 end local_value
@@ -111,6 +112,8 @@ local_target: (v: lowering.instruction) -> (slot: usize) =
         slot = usize(v.payload)
     elsif v.op >= 18 and v.op <= 21 and v.mode <> 0 then
         slot = v.root
+    elsif v.op == 66 or v.op == 67 then
+        slot = v.extra
     end if
 end local_target
 
@@ -140,6 +143,16 @@ local_setup: (b: local_body, debug: bool) -> none =
         b.values[i] = info
         inc i
         v: lowering.instruction = local_code(b, i)
+        if v.op == lowering.store then
+            --  Null pointers use the integer zero carrier. Recover the
+            --  pointee from their typed store before numbering literals.
+            dest: lowering.slot = b.t.slots[b.r.slot_base + usize(v.payload) - 1]
+            arg: usize = local_arg(b, v, 0)
+            given: lowering.instruction = local_code(b, arg)
+            if given.op == 0 and given.payload == 0 and dest.shape <> 0 and b.w.rows[dest.shape].kind == checking.pointer then
+                b.t.values[b.r.value_base + arg - 1].shape = dest.shape
+            end if
+        end if
         if v.op == 11 and v.shape <> 0 then
             b.values[local_arg(b, v, 0) - 1].proof = true
         end if

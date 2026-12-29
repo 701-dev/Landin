@@ -447,7 +447,9 @@ calls_indirect: (w: checking.table, t: lowering.table, r: lowering.item, v: lowe
     fn: lowering.instruction = operand(t, r, v, 0)
     return when fn.kind <> 16
     if v.payload == 0 then
-        if fn.op == 63 then
+        if fn.op == 60 then
+            ok = calls_direct(w, t, r, v, id, fn.payload, 1, 0)
+        elsif fn.op == 63 then
             source: usize = calls_witness(w, t, fn.payload)
             return when source == 0
             mut erased: usize = 0
@@ -478,10 +480,24 @@ calls_indirect: (w: checking.table, t: lowering.table, r: lowering.item, v: lowe
         end if
         return
     end if
-    return when not calls_signature(w, v.payload) or fn.op <> lowering.load or fn.payload == 0 or fn.payload > u128(r.slots)
-    capture: lowering.slot = t.slots[r.slot_base + usize(fn.payload) - 1]
+    return when not calls_signature(w, v.payload)
     sig: usize = usize(v.payload)
-    return when capture.signature <> sig or capture.address <> 0 or capture.kind <> 16
+    --  Local forwarding can replace the load of the capture. Check
+    --  the defining instruction against the same required prototype.
+    if fn.op == 60 then
+        return when not calls_target(t, fn.payload) or not images_routine_target(w, t, sig, usize(fn.payload))
+    elsif fn.op == 61 then
+        return when not calls_signature(w, fn.payload) or not images_types_match(w, sig, usize(fn.payload), images_type_depth)
+    elsif fn.op == 16 then
+        return when fn.payload == 0 or fn.payload > u128(t.used[0])
+        target: lowering.item = t.items[usize(fn.payload) - 1]
+        return when target.datum == 0 or not images_types_match(w, sig, target.shape, images_type_depth)
+    else
+        return when (fn.op <> lowering.load and fn.op <> 14) or fn.payload == 0 or fn.payload > u128(r.slots)
+        capture: lowering.slot = t.slots[r.slot_base + usize(fn.payload) - 1]
+        return when (fn.op == 14) <> (capture.address <> 0) or capture.kind <> 16
+        return when capture.signature == 0 or not images_types_match(w, sig, capture.signature, images_type_depth)
+    end if
     key: usize = checking.signature_node(w, sig)
     return when w.store.items[key - 1].machine <> 0
     results: usize = checking.child(w, key, 1)
@@ -532,7 +548,12 @@ calls_invocation: (w: checking.table, t: lowering.table, r: lowering.item, v: lo
         return when v.kind <> 16 or v.count <> 1 or v.extra <> 0 or not calls_signature(w, v.payload)
         key: usize = checking.signature_node(w, usize(v.payload))
         guard: lowering.instruction = operand(t, r, v, 0)
-        return when w.store.items[key - 1].c_abi == 0 or guard.kind <> 16 or guard.op <> 11 or guard.count <> 1
+        return when w.store.items[key - 1].c_abi == 0 or guard.kind <> 16
+        if guard.op == lowering.number then
+            ok = guard.extra == 0 and guard.payload > 0 and guard.payload < (u128(1) << u128(w.target.bits))
+            return
+        end if
+        return when guard.op <> 11 or guard.count <> 1
         raw: lowering.instruction = operand(t, r, guard, 0)
         ok = raw.kind == 16 and guard.payload == 1 and guard.extra == 1 and guard.upper == (u128(1) << u128(w.target.bits)) - 1
     elsif v.op == 62 then
@@ -574,6 +595,14 @@ calls_invocation: (w: checking.table, t: lowering.table, r: lowering.item, v: lo
             ok = calls_pair(w, place.descriptor, w.evidence[source].concept_id)
         elsif input.op == lowering.load then
             ok = parent_piece(w, t, r, input.payload, w.evidence[source].concept_id)
+        elsif input.op == 65 then
+            --  The previous projection must select exactly this table.
+            prior: usize = calls_witness(w, t, input.payload)
+            return when not calls_parent(w, t, input, prior)
+            mut seen: [256]usize = zeroed
+            past: usize = calls_ancestors(w, w.evidence[prior].concept_id, seen[0..<256], 0)
+            return when input.extra > past
+            ok = checking.find_table(w, seen[input.extra - 1], w.evidence[prior].represented) == source
         end if
     elsif v.op == 66 then
         ok = r.datum == 0 and calls_direct(w, t, r, v, id, v.payload, 0, 0)

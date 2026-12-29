@@ -27,6 +27,14 @@ end local_width
 local_plain: (b: local_body, v: lowering.instruction) -> (yes: bool) =
     yes = false
     return when v.op == 2 or v.op == 60 or v.op == 63
+    if v.op == 3 then
+        slot: lowering.slot = b.t.slots[b.r.slot_base + usize(v.payload) - 1]
+        return when slot.signature <> 0 or slot.address <> 0
+        if slot.shape <> 0 then
+            held: usize = b.w.rows[slot.shape].kind
+            return when held == checking.pointer or held == checking.atoms or held == checking.callable
+        end if
+    end if
     yes = true
     return when v.shape == 0
     kind: usize = b.w.rows[v.shape].kind
@@ -158,7 +166,13 @@ local_same: (b: local_body, id: usize, v: lowering.instruction) -> (yes: bool) =
     p: lowering.instruction = local_code(b, id)
     yes = false
     return when p.op <> v.op or p.kind <> v.kind or p.loose <> v.loose or p.count <> v.count
-    return when p.payload <> v.payload or p.extra <> v.extra or p.shape <> v.shape or p.upper <> v.upper
+    return when p.payload <> v.payload or p.extra <> v.extra or p.upper <> v.upper
+    --  Storage addresses are identified by their place. Pointee
+    --  descriptors on typed addresses can have distinct syntax ids.
+    if v.op <> 5 and p.shape <> v.shape then
+        return when p.shape == 0 or v.shape == 0
+        return when not checking.agrees(b.w, p.shape, v.shape)
+    end if
     return when p.mode <> v.mode or p.root <> v.root or p.from_mode <> v.from_mode or p.from_root <> v.from_root
     return when p.lanes <> v.lanes or p.lane_type <> v.lane_type or p.lane_op <> v.lane_op
     return when v.mode == 2 and b.slots[v.root - 1].written >= id
@@ -182,8 +196,11 @@ local_number: (b: local_body, id: usize, v: lowering.instruction) -> (same: usiz
     return when v.mode == 2 and b.slots[v.root - 1].exposed
     return when v.from_mode == 2 and b.slots[v.from_root - 1].exposed
     n: u128 = u128(b.r.values)
-    mut key: u128 = u128(op * 257 + v.kind + v.shape + v.root * 31 + v.loose)
+    mut key: u128 = u128(op * 257 + v.kind + v.root * 31 + v.loose)
     key = (key + v.payload % n + (v.upper % n) * 13) % n
+    if b.values[id - 1].image_truth then
+        key = (key + 1) % n
+    end if
     mut i: usize = 0
     while i < v.count do
         key = (key * 31 + u128(b.values[local_arg(b, v, i) - 1].leader)) % n
@@ -192,7 +209,7 @@ local_number: (b: local_body, id: usize, v: lowering.instruction) -> (same: usiz
     k: usize = usize(key)
     mut prior: usize = b.values[k].head
     while prior <> 0 and b.t.values[b.r.value_base + prior - 1].inside == v.inside do
-        if local_same(b, prior, v) then
+        if b.values[prior - 1].image_truth == b.values[id - 1].image_truth and local_same(b, prior, v) then
             if literal then
                 b.values[id - 1].leader = b.values[prior - 1].leader
             else
