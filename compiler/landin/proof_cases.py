@@ -27,6 +27,16 @@ PADDING_LOOPS = 64
 
 def probes():
     yield from proof_behavior.probes()
+    # Only the eight-byte elements bound the length tightly enough
+    # for the addition, including in the inlined copies.
+    yield "generic-length", """count: (t: type, s: []t) -> (n: usize) =
+    _ = s[0]
+    n = lenof s + 1
+end count
+public f: (a: []u8, b: []u64) -> (r: usize) =
+    r = count(a) +% count(b)
+end f
+"""
     # Both products reach the second sweep. A folded datum still
     # differs from an equal literal when the lane read is replaced.
     yield "revisit-datum", """limit: u32 = 8
@@ -203,7 +213,10 @@ def coverage(name, width, profile, rows):
 
     checked = (1, 0, 0)
     proved = (1, 1, 0)
-    if name == "revisit-datum":
+    if name == "generic-length":
+        copies = 2 if profile == 4 and width == 64 else 1
+        expect(ADD, [checked, proved] * copies, ordered=True)
+    elif name == "revisit-datum":
         require(bool(repeats) == (width == 64), "expected lane rewrite")
         require(sum(row[2] == 38 for row in code) == 2, "lost datum truth")
     elif name == "signed-quotient":
