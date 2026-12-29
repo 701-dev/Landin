@@ -314,6 +314,22 @@ discover_initializers: (w: table) -> (last: usize) =
     end while
 end discover_initializers
 
+--  Check the instances already discovered before ordinary bodies.
+--  A contextual argument can introduce a new provider in either pass.
+--  An open limit then drains those late instances in discovery order.
+discover_contexts: (w: table, first: usize, limit: usize, prior: usize) -> (last: usize) =
+    last = prior
+    mut position: usize = first
+    while position <= last and (limit == 0 or position <= limit) do
+        mut i: usize = 1
+        while i <= w.count[jobs] and w.work[i].discovery <> position do
+            inc i
+        end while
+        last = discover_calls(w, i, child(w, w.work[i].routine, 3), check_context, last)
+        inc position
+    end while
+end discover_contexts
+
 discover_order: (w: table) -> none =
     return when w.count[calls] == 0
     mut first: usize = 1
@@ -346,8 +362,8 @@ discover_order: (w: table) -> none =
             break
         end if
     end while
-    --  Contextual arguments left over after discovery acquire their
-    --  evidence in statement order, including inside recovery arms.
+    frontier: usize = last
+    last = discover_contexts(w, 1, frontier, last)
     mut i: usize = 1
     while i <= w.count[jobs] do
         task: instance = w.work[i]
@@ -356,13 +372,5 @@ discover_order: (w: table) -> none =
         end if
         inc i
     end while
-    mut position: usize = 1
-    while position <= last do
-        i = 1
-        while i <= w.count[jobs] and w.work[i].discovery <> position do
-            inc i
-        end while
-        last = discover_calls(w, i, child(w, w.work[i].routine, 3), check_context, last)
-        inc position
-    end while
+    last = discover_contexts(w, frontier + 1, 0, last)
 end discover_order

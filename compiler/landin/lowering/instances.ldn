@@ -232,8 +232,11 @@ inst_wanted: (w: checking.table, t: table, source: usize) -> (chosen: usize) =
     mut i: usize = 1
     while i <= w.count[checking.tables] do
         if t.witnesses[i].built <> 0 and w.evidence[i].concept_id == w.evidence[source].concept_id then
-            chosen = i
-            return
+            --  An unused conformance can supply the checked shape
+            --  without a lowered table. Take the earliest built witness.
+            if chosen == source or w.evidence[i].discovery < w.evidence[chosen].discovery then
+                chosen = i
+            end if
         end if
         inc i
     end while

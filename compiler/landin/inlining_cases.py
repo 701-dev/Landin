@@ -318,12 +318,32 @@ end main
     code = i32(x + y)
 end main
 """
-    yield "two-witnesses", paired + definitions + """public main: () -> (code: i32) =
+    witnesses = """public main: () -> (code: i32) =
     a: box(u16) = (value: 1)
     b: box(u8) = (value: 2)
     x: u32 = use(any(addr a))
     e: any display = any(addr b)
     code = i32(x + e.code())
+end main
+"""
+    yield "two-witnesses", paired + definitions + witnesses
+    yield "unused-witness", paired + definitions + """solid: type = struct
+    value: u16
+end solid
+solid_code: (self: ptr solid) -> (value: u32) = value = 7 end solid_code
+solid is display (code: solid_code)
+""" + witnesses
+    yield "deferred-provider", paired + definitions + """read_box: (t: type, x: t) -> (n: u32) =
+    held: box(t) = (value: x)
+    w := use(any(addr held))
+    n = w
+end read_box
+public main: () -> (code: i32) =
+    a: u32 = late(7) else (p)
+        read_box(p)
+    end
+    b: box(u16) = (value: 2)
+    code = i32(a + use(any(addr b)))
 end main
 """
     yield "provider-body", paired + definitions + """read_box: (t: type, x: t) -> (n: u32) =
@@ -506,14 +526,21 @@ def coverage(key, expected, name, width, profile, negative):
             if name == "frontier-tail" and [
                     d[2] for d in decisions if d[1] == caller and d[6] == 0] != [3, 7, 5, 6]:
                 raise ValueError(f"{key}: recovery tail discovered after its statements")
-        if name in ("mixed-evidence", "mixed-plain", "two-witnesses"):
+        if name == "deferred-provider":
+            # The argument in read_box needs its provider before the
+            # argument in main, even though main is lowered first.
+            builds = [list(map(int, line.split())) for line in lines
+                      if line.startswith(b" 4 ")]
+            if [r[5] for r in builds if r[2] == 62] != [2, 4, 2]:
+                raise ValueError(f"{key}: wrong provider in copied initializer")
+        if name in ("mixed-evidence", "mixed-plain", "two-witnesses", "unused-witness"):
             # The static constraint gets table 1 before the contextual
             # argument gets its plain and erased tables, 2 and 3.
             projections = [list(map(int, line.split())) for line in lines
                            if line.startswith(b" 4 ")]
             # With two implementations of one interface, both
             # projections must use the first concrete shape witness.
-            tables = {2} if name == "two-witnesses" else {1, 3}
+            tables = {2} if name in ("two-witnesses", "unused-witness") else {1, 3}
             if {r[5] for r in projections if r[2] == 63} != tables:
                 raise ValueError(f"{key}: static and erased tables out of order")
         if name.startswith("provider-"):
