@@ -1,0 +1,145 @@
+--  Private comparison boundary for validated profile facts, bound
+--  symbols and item placements. All integers on stdin are big endian.
+import compiler/landin/firmware
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+invalid: atom
+
+byte: () -> (n: usize) ! invalid =
+    value: i32 = getchar()
+    fail invalid when value < 0
+    n = usize(value)
+end byte
+
+word: () -> (n: usize) ! invalid =
+    high: usize = try byte()
+    n = high * 256 + try byte()
+end word
+
+address: () -> (n: u64) ! invalid =
+    high: usize = try word()
+    n = u64(high) * 65536 + u64(try word())
+end address
+
+name: (store: hosted.output) -> (s: []u8 from store) ! invalid =
+    first: usize = store.used[0]
+    last: usize = first + try word()
+    fail invalid when last > lenof store.bytes
+    while store.used[0] < last do
+        store.bytes[store.used[0]] = u8(try byte())
+        inc store.used[0]
+    end while
+    s = store.bytes[first..<last]
+end name
+
+field: (o: hosted.output, n: u64) -> none ! syntax.no_room =
+    try hosted.decimal(o, u128(n))
+    try hosted.append(o, " ")
+end field
+
+run: () -> (ok: i32) ! syntax.no_room | invalid | firmware.unavailable =
+    mut bytes: [524288]u8 = zeroed
+    mut scratch: [262144]u8 = zeroed
+    mut cursors: [2]usize = zeroed
+    o: hosted.output = (bytes: bytes[0..<524288], used: cursors[0..<1])
+    store: hosted.output = (bytes: scratch[0..<262144], used: cursors[1..<2])
+    empty_region: firmware.region = (name: "", origin: 0, length: 0, writable: false, executable: false)
+    mut regions: [16]firmware.region = [of empty_region]
+    mut slots: [512]bool = zeroed
+    empty_handler: firmware.handler = (symbol: "", naked: false, placement: 0, ramtext: false)
+    mut handlers: [512]firmware.handler = [of empty_handler]
+    mut used: [16]bool = zeroed
+    empty_item: firmware.item = (id: 0, kind: 0, placement: 0, section: "", keep: false, alignment: 0, push: false)
+    mut items: [128]firmware.item = [of empty_item]
+    cpu: usize = try byte()
+    boot: usize = try byte()
+    stage: bool = try byte() == 1
+    vfp: bool = try byte() == 1
+    cache: bool = try byte() == 1
+    ram: bool = try byte() == 1
+    debug: bool = try byte() == 1
+    archives: bool = try byte() == 1
+    count: usize = try byte()
+    fail invalid when count == 0 or count > lenof regions
+    mut i: usize = 0
+    while i < count do
+        value: firmware.region = (name: try name(store), origin: try address(), length: try address(), writable: try byte() == 1, executable: try byte() == 1)
+        regions[i] = value
+        inc i
+    end while
+    vectors: usize = try byte()
+    text: usize = try byte()
+    rodata: usize = try byte()
+    data: usize = try byte()
+    bss: usize = try byte()
+    stack: usize = try byte()
+    reserved: u64 = try address()
+    total: usize = try word()
+    fail invalid when total > lenof slots
+    i = 0
+    while i < total do
+        slots[i] = try byte() == 1
+        value: firmware.handler = (symbol: try name(store), naked: try byte() == 1, placement: try byte(), ramtext: try byte() == 1)
+        handlers[i] = value
+        inc i
+    end while
+    p: firmware.profile = (cpu: cpu, boot: boot, stage: stage, vfp: vfp, cache: cache, vectors: vectors, text: text, rodata: rodata, data: data, bss: bss, stack: stack, reserved: reserved, interrupts: slots[0..<total], regions: regions[0..<count], ram: false, esp_memory: false)
+    n: usize = try word()
+    fail invalid when n > lenof items
+    i = 0
+    while i < n do
+        value: firmware.item = (id: try word(), kind: try byte(), placement: try byte(), section: try name(store), keep: try byte() == 1, alignment: try word(), push: try byte() == 1)
+        items[i] = value
+        inc i
+    end while
+    firmware.used_regions(items[0..<n], handlers[0..<total], used)
+    entry: []u8 = try name(store)
+    cell: []u8 = try name(store)
+    panic: []u8 = try name(store)
+    code: usize = try word()
+    fail invalid when getchar() >= 0
+    selected: firmware.profile = try firmware.select_layout(p, ram)
+    c: firmware.context = (p: selected, handlers: handlers[0..<total], used: used[0..<count], entry: entry, limit_cell: cell, panic: panic, unreachable: code, debug: debug, out: o, scratch: store)
+    limits: firmware.limits = firmware.capacity(selected)
+    try field(o, limits.code)
+    try field(o, limits.static_ram)
+    try field(o, limits.ram_image)
+    try field(o, limits.top)
+    try field(o, limits.bottom)
+    try field(o, firmware.vector_address(selected))
+    try hosted.append(o, "\x00")
+    try firmware.startup(c)
+    try hosted.append(o, "\x00")
+    try firmware.linker_script(c, archives)
+    try hosted.append(o, "\x00")
+    try firmware.stage_start(c)
+    try hosted.append(o, "\x00")
+    try firmware.stage_end(c)
+    i = 0
+    while i < n do
+        try hosted.append(o, "\x00")
+        try firmware.item_section(c, items[i], items[0..<n])
+        inc i
+    end while
+    i = 0
+    while i < o.used[0] do
+        _ = putchar(i32(bytes[i]))
+        inc i
+    end while
+    ok = 0
+end run
+
+public main: () -> (code: i32) =
+    answer := run() else (reason)
+        code = 2
+        if reason == firmware.unavailable then
+            code = 3
+        end if
+        return
+    end
+    code = answer
+end main

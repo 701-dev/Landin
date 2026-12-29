@@ -1,0 +1,216 @@
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+--  A validated boot description, before the optional SRAM layout.
+--  Region indices are zero based. A placement on an item uses index
+--  plus one, leaving zero for an item without a named region.
+public region: type = struct
+    name: []u8
+    origin: u64
+    length: u64
+    writable: bool
+    executable: bool
+end region
+
+public m0: usize = 0
+public m0plus: usize = 1
+public m3: usize = 2
+public m4: usize = 3
+public m7: usize = 4
+public m33: usize = 5
+public hazard3: usize = 6
+public e31: usize = 7
+public c3: usize = 8
+public c5: usize = 9
+
+public vector_table: usize = 0
+public boot2: usize = 1
+public image_block: usize = 2
+public esp: usize = 3
+
+public profile: type = struct
+    cpu: usize
+    boot: usize
+    stage: bool
+    vfp: bool
+    cache: bool
+    interrupts: []bool
+    regions: []region
+    vectors: usize
+    text: usize
+    rodata: usize
+    data: usize
+    bss: usize
+    stack: usize
+    reserved: u64
+    ram: bool
+    esp_memory: bool
+end profile
+
+public unavailable: atom
+
+public select_layout: (description: profile, ram: bool) -> (p: profile from description) ! unavailable =
+    p = description
+    p.esp_memory = p.boot == esp
+    p.ram = ram
+    return when not ram
+    mut code: usize = p.text
+    if not p.esp_memory then
+        if p.regions[p.data].executable then
+            code = p.data
+        elsif not p.regions[p.text].writable then
+            code = 0
+            while code < lenof p.regions do
+                r: region = p.regions[code]
+                break when r.writable and r.executable
+                inc code
+            end while
+            fail unavailable when code == lenof p.regions
+        end if
+    end if
+    p.vectors = code
+    p.text = code
+    p.rodata = code
+    p.stage = p.stage and p.boot <> boot2
+    p.boot = vector_table
+end select_layout
+
+copied: (p: profile, i: usize) -> (yes: bool) =
+    yes = not p.ram and p.boot <> esp and i <> p.vectors and p.regions[i].writable
+end copied
+
+image_region: (p: profile) -> (i: usize) =
+    i = p.text
+    if copied(p, i) then
+        i = p.vectors
+    end if
+end image_region
+
+public limits: type = struct
+    code: u64
+    static_ram: u64
+    ram_image: u64
+    top: u64
+    bottom: u64
+end limits
+
+public capacity: (p: profile) -> (budget: limits) =
+    stack: region = p.regions[p.stack]
+    top: u64 = stack.origin + stack.length
+    mut total: u64 = 0
+    mut i: usize = 0
+    while i < lenof p.regions do
+        if p.regions[i].writable or (p.esp_memory and i == p.text) then
+            total = total + p.regions[i].length
+        end if
+        inc i
+    end while
+    mut space: u64 = p.regions[p.data].length
+    if p.stack == p.data then
+        space = space - p.reserved
+    end if
+    budget = (code: p.regions[image_region(p)].length, static_ram: space, ram_image: total - p.reserved, top: top, bottom: top - p.reserved)
+end capacity
+
+alignment: (p: profile) -> (n: u64) =
+    n = 128
+    if p.cpu == c3 then
+        n = 256
+    elsif p.cpu >= hazard3 then
+        n = 64
+    end if
+    while n < u64(lenof p.interrupts) * 4 do
+        n = n * 2
+    end while
+end alignment
+
+public vector_address: (p: profile) -> (value: u64) =
+    value = p.regions[p.vectors].origin
+    if p.boot == boot2 then
+        value = value + 256
+    end if
+    if p.cpu >= hazard3 then
+        value = value + 4
+    elsif not p.ram then
+        return
+    end if
+    boundary: u64 = alignment(p)
+    value = (value + boundary - 1) / boundary * boundary
+end vector_address
+
+admits: (p: profile, slot: usize) -> (yes: bool) =
+    if p.cpu == c3 then
+        yes = slot > 0 and slot <= 31
+    elsif p.cpu == c5 then
+        yes = slot >= 16 and slot <= 47
+    elsif p.cpu == e31 then
+        yes = slot == 3 or slot == 7 or slot == 11
+    elsif slot >= 16 then
+        yes = p.interrupts[slot]
+    elsif p.cpu == hazard3 then
+        yes = slot == 3 or slot == 7
+    else
+        yes = slot == 2 or slot == 3 or slot == 11 or slot == 14 or slot == 15 or (p.cpu >= m3 and ((slot >= 4 and slot <= 6) or slot == 12)) or (p.cpu == m33 and slot == 7)
+    end if
+end admits
+
+public handler: type = struct
+    symbol: []u8
+    naked: bool
+    placement: usize
+    ramtext: bool
+end handler
+
+--  Indexed by absolute vector slot. Empty names denote unbound slots.
+--  Used also includes non-handler items with explicit region placement.
+public context: type = struct
+    p: profile
+    handlers: []handler
+    used: []bool
+    entry: []u8
+    limit_cell: []u8
+    panic: []u8
+    unreachable: usize
+    debug: bool
+    out: hosted.output
+    scratch: hosted.output
+end context
+
+write: (c: context, value: []u8) -> none ! syntax.no_room =
+    try hosted.append(c.out, value)
+end write
+
+wrap: (c: context, a: []u8, b: []u8, d: []u8) -> none ! syntax.no_room =
+    try write(c, a)
+    try write(c, b)
+    try write(c, d)
+end wrap
+
+join: (c: context, a: []u8, b: []u8, d: []u8) -> (s: []u8 from c) ! syntax.no_room =
+    o: hosted.output = c.scratch
+    first: usize = o.used[0]
+    try hosted.append(o, a)
+    try hosted.append(o, b)
+    try hosted.append(o, d)
+    last: usize = o.used[0]
+    s = o.bytes[first..<last]
+end join
+
+num: (c: context, n: u64) -> (s: []u8 from c) ! syntax.no_room =
+    o: hosted.output = c.scratch
+    first: usize = o.used[0]
+    try hosted.decimal(o, u128(n))
+    last: usize = o.used[0]
+    s = o.bytes[first..<last]
+end num
+
+hexadecimal: (c: context, n: u64) -> none ! syntax.no_room =
+    if n >= 16 then
+        try hexadecimal(c, n / 16)
+    else
+        try write(c, "0x")
+    end if
+    digits: []u8 = "0123456789abcdef"
+    i: usize = usize(n % 16)
+    try write(c, digits[i..<i + 1])
+end hexadecimal

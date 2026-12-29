@@ -412,7 +412,9 @@ def translate(root, arch):
                     lhs, data, size = m.groups()
                     local(lhs)
                     emit(f'{lhs} = Arena({data}, {size})')
-                elif ' = ' in s:
+                # A call can contain linker-script assignments in its
+                # string arguments. Only a left-hand side precedes '='.
+                elif ' = ' in s.partition('"')[0]:
                     lhs, rhs = s.removeprefix('mut ').split(' = ', 1)
                     lhs, _, kind = lhs.partition(': ')
                     if not blocks:
@@ -443,6 +445,13 @@ def translate(root, arch):
                         count, element = re.fullmatch(r'\[(\d+)\](u8|usize|bool|u64)', kind).groups()
                         tag = 'B' if element in ('u8', 'bool') else 'Q'
                         emit(f"{lhs} = memoryview(array('{tag}', [0]) * {count})")
+                    elif (kind and (array := re.fullmatch(r'\[(\d+)\]([\w.]+)', kind))
+                          and (repeat := re.fullmatch(r'\[of (\w+)\]', rhs))
+                          and array[2] == types.get(repeat[1])
+                          and qualified(array[2], file.parent.name) in records):
+                        # Repeated records are immutable. Replacing an array
+                        # element leaves every other copy of the value intact.
+                        emit(f"{lhs} = [{repeat[1]}] * {array[1]}")
                     elif kind and re.fullmatch(r'\[\d+\]u8', kind):
                         emit(f'{lhs} = copy_bytes({expression(rhs)})')
                     elif rhs.startswith('(') and ': ' in rhs:

@@ -1,0 +1,107 @@
+import compiler/landin/modules
+import compiler/landin/syntax
+
+public routine: usize = 0
+public constant_data: usize = 1
+public initialized: usize = 2
+public cleared: usize = 3
+
+public item: type = struct
+    id: usize
+    kind: usize
+    placement: usize
+    section: []u8
+    keep: bool
+    alignment: usize
+    push: bool
+end item
+
+--  Retention applies to every contributor to a named input section.
+retained: (a: item, items: []item) -> (yes: bool) =
+    yes = a.keep
+    return when yes or lenof a.section == 0
+    mut i: usize = 0
+    while i < lenof items do
+        other: item = items[i]
+        if other.keep and modules.same(a.section, other.section) then
+            yes = true
+            return
+        end if
+        inc i
+    end while
+end retained
+
+public used_regions: (items: []item, handlers: []handler, used: []mut bool) -> none =
+    mut i: usize = 0
+    while i < lenof used do
+        used[i] = false
+        inc i
+    end while
+    i = 0
+    while i < lenof items do
+        if items[i].placement > 0 then
+            used[items[i].placement - 1] = true
+        end if
+        inc i
+    end while
+    i = 0
+    while i < lenof handlers do
+        if handlers[i].placement > 0 then
+            used[handlers[i].placement - 1] = true
+        end if
+        inc i
+    end while
+end used_regions
+
+public item_section: (c: context, a: item, items: []item) -> none ! syntax.no_room =
+    kinds: [4][]u8 = ["text", "rodata", "data", "bss"]
+    flags: [4][]u8 = ["ax", "a", "aw", "aw"]
+    if a.push then
+        try write(c, "\t.pushsection ")
+    else
+        try write(c, "\t.section ")
+    end if
+    mut zero_fill: bool = a.kind == cleared
+    if a.placement > 0 or lenof a.section == 0 then
+        mut kind: usize = a.kind
+        if a.placement > 0 then
+            r: region = c.p.regions[a.placement - 1]
+            try write(c, ".landin_region.")
+            try write(c, r.name)
+            if r.writable and not zero_fill then
+                kind = initialized
+            end if
+        end if
+        try wrap(c, ".", kinds[kind], ".landin_")
+        if c.p.cpu >= hazard3 and a.placement == 0 and not a.keep and a.alignment == 0 then
+            if a.kind == routine then
+                try write(c, "routine_")
+            else
+                try write(c, "datum_")
+            end if
+        end if
+        try write(c, try num(c, u64(a.id)))
+    else
+        try write(c, a.section)
+        s: []u8 = a.section
+        zero_fill = lenof s >= 5 and modules.same(s[0..<5], ".bss.")
+    end if
+    try write(c, ",\"")
+    try write(c, flags[a.kind])
+    if retained(a, items) then
+        try write(c, "R")
+    end if
+    if c.p.cpu >= hazard3 then
+        try write(c, "\",@")
+    else
+        try write(c, "\",%")
+    end if
+    if zero_fill then
+        try write(c, "nobits\n")
+    else
+        try write(c, "progbits\n")
+    end if
+    if a.alignment > 0 then
+        try wrap(c, "\t.balign ", try num(c, u64(a.alignment)), "\n")
+    end if
+end item_section
