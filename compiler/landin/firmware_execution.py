@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from compare import frame, host, probe_stack, run
-from firmware_cases import ROOT, build, description, gcc_tool, readers, request, same, string
+from firmware_cases import LANES, ROOT, build, description, gcc_tool, readers, request, same, string
 
 sys.path.insert(0, str(ROOT / "environments/cortex-m"))
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -39,10 +39,13 @@ end start
 
 def application(rv):
     if rv:
-        interrupt = 'assembler.block("csrsi mie, 8")'
+        interrupt = 'assembler.block("csrw mie, {mask}", in mask: u32 at general = 128)'
     else:
         interrupt = 'assembler.block("svc #0")'
-    return SOURCE.replace("SLOT", "3" if rv else "11").replace("INTERRUPT", interrupt)
+    code = SOURCE
+    if rv:
+        code = code.replace("counted += 10", 'assembler.block("csrwi mie, 0") counted += 10')
+    return code.replace("SLOT", "7" if rv else "11").replace("INTERRUPT", interrupt)
 
 
 def compile_peer(directory, args, rv):
@@ -50,6 +53,8 @@ def compile_peer(directory, args, rv):
     (directory / "peer.c").write_text(PEER)
     flags = (["-march=rv32imc", "-mabi=ilp32"] if rv else
              ["-mcpu=cortex-m0", "-mthumb", "-fno-short-enums"])
+    if "--root=" + str(LANES) in args:
+        flags = ["-mcpu=cortex-m7", "-mthumb", "-mfloat-abi=hard", "-mfpu=fpv5-d16", "-fno-short-enums"]
     subprocess.run([gcc_tool(args, "gcc"), *flags, "-ffreestanding", "-O1", "-g",
                     "-fno-omit-frame-pointer", "-c", "peer.c", "-o", "peer.o"],
                    cwd=directory, check=True)
@@ -69,10 +74,16 @@ def emit(output, probes, data, name):
 def compare(output, refine, selectors, writers, rv, profile, level, objective, debug, ram):
     path = ROOT / "platform" / ("riscv" if rv else "cortex_m") / "reference"
     source = application(rv)
-    args = ["--target=" + ("rv32" if rv else "cortex-m0"), "--level=" + level,
+    hard = profile == 3 and not rv
+    if hard:
+        path = LANES / "descriptions/mps2_an500"
+        source = "import descriptions/mps2_an500\n" + source
+    args = ["--target=" + ("rv32" if rv else "cortex-m0"), "--level=" + level.split("+")[0],
             "--firmware-layout=" + ("ram" if ram else "boot"),
             "--optimize=" + ("none", "size", "speed")[objective],
             "--debug=" + ("lines" if debug else "none")]
+    if hard:
+        args.append("--root=" + str(LANES))
     work = output / "work"
     key = f'{level}-{objective}-{"ram" if ram else "boot"}-{"lines" if debug else "none"}'
     ada, landin = (output / side / key for side in ("ada", "landin"))
@@ -83,15 +94,18 @@ def compare(output, refine, selectors, writers, rv, profile, level, objective, d
     work.rename(ada)
     compile_peer(work, args, rv)
     tag = ((64105 if rv else 64120) if debug else (64279 if rv else 64165))
-    data = struct.pack(">H", tag - profile * 3 - objective) + frame(host(source, entry="app"))
+    data = struct.pack(">H", tag - profile * 3 - objective) + frame(host(
+        source.replace("import descriptions/mps2_an500", ""), entry="app"))
     if debug:
         files = sorted(path.glob("*.ldn"))
         data += string(str(work)) + struct.pack(">H", len(files))
         for file in files:
-            data += string("/landin-library/" + str(file.relative_to(ROOT)))
+            data += string(str(file) if hard else "/landin-library/" + str(file.relative_to(ROOT)))
     trace = emit(work, selectors, data, "selector")
-    asm = trace.split(b"\n\n")[-1]
-    handlers = {3 if rv else 11: ("irq", False, "", False)}
+    header, _, asm = trace.partition(b"\n\n")
+    if not header.startswith(b" 0\n 27\n") or not asm:
+        raise ValueError(f"{key} missing verified unit or assembly")
+    handlers = {7 if rv else 11: ("irq", False, "", False)}
     facts = request(description(path), ram, handlers, [], debug, archives=True)
     result = emit(work, writers, facts, "writer")
     (work / "outputs").write_bytes(result)
@@ -135,15 +149,11 @@ def session(directory, tools, rv):
         "chain(['callback', 'peer', 'start', '_landin_firmware_reset'])", "end",
         "break *irq",
     ]
-    if rv:
-        # Machine software interrupt. Withdraw before mret.
-        commands.append("set *(unsigned*)0x02000000 = 1")
     commands += ["continue", "delete breakpoints", "bt", "python",
                  "frame('irq', 'main.ldn', 7)", "assert v('counted') == 46",
                  "assert v('$sp') % 8 == 0"]
     if rv:
-        commands += ["assert v('$mcause') == 0x80000003", "end",
-                     "set *(unsigned*)0x02000000 = 0"]
+        commands += ["assert v('$mcause') == 0x80000007", "end"]
     else:
         commands += ["assert v('$xpsr') & 511 == 11",
                      "assert v('$lr') == 0xfffffff9", "end"]
