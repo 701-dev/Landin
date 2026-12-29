@@ -8,6 +8,19 @@ import slot_cases
 
 
 def probes():
+    for other in ("limit", "8"):
+        yield f"late-{other}", f"""limit: u32 = 8
+g: (a: u32, yes: bool) -> (r: u32) =
+    n: u32 = limit
+    r = 0
+    if yes then
+        r = (a * n) + (a * {other})
+    end if
+end g
+public f: (a: u32, yes: bool) -> (r: u32) =
+    r = g(a, yes)
+end f
+"""
     yield "constants", """first: u32 = 17
 second: u32 = first + 2
 yes: bool = true
@@ -116,7 +129,7 @@ end f
 
 def requests(host, frame):
     for name, text in probes():
-        for profile in range(4):
+        for profile in ((4,) if name.startswith("late-") else range(4)):
             for bits in (64, 32):
                 tag = 65456 - 2 * profile - int(bits == 32)
                 yield name, bits, profile, False, tag.to_bytes(2, "big") + frame(host(text))
@@ -151,6 +164,11 @@ def coverage(name, width, profile, rows):
         require(not ops[77] and not ops[39] and [r[5] for r in code if r[2] == 16] == [1, 4])
         require(any(r[2] == 0 and r[5] == 38 for r in code))
         require(any(r[6] == 39 for r in choices))
+    elif name.startswith("late-"):
+        # Inlining copies a local initialized from a nonzero datum.
+        # Its value class matches the datum but not the plain literal.
+        require(ops[38] == (4 - int(name == "late-limit") if width == 64 else 2))
+        require(any(r[0] == 11 for r in rows) == (width == 64))
     elif name == "factory" and enabled:
         calls = [r for r in choices if r[6] == 67]
         require(ops[67] == len(calls) == 2 and calls[1][7] == calls[0][1])

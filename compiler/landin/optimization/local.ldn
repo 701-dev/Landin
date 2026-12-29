@@ -120,7 +120,7 @@ local_target: (v: lowering.instruction) -> (slot: usize) =
 end local_target
 
 local_pin: (b: local_body, mode: usize, root: usize) -> none =
-    return when mode == 0
+    return when mode == 0 or root == 0
     b.slots[root - 1].eligible = false
     if mode == 1 then
         b.slots[root - 1].exposed = true
@@ -324,6 +324,7 @@ local_sweep: (b: local_body, work: local_work, index: usize) -> none ! syntax.no
                     end if
                     if local_dominates(b, work.tree, slot, block) then
                         v = local_copy(v, local_code(b, cell.late))
+                        b.values[id - 1].image_truth = b.values[cell.late - 1].image_truth
                     end if
                 end if
                 if v.op == 3 then

@@ -28,7 +28,7 @@ local_through: (b: local_body, v: lowering.instruction, writer: usize) -> (same:
 end local_through
 
 local_field: (v: lowering.instruction) -> (yes: bool) =
-    yes = v.op == 18 and v.mode <> 0 and v.count == 0 and v.lanes == 0 and v.from_path == 0 and v.below == 0 and v.assembly_count == 0 and v.payload == 0 and v.extra == 0
+    yes = v.op == 18 and copy_scalar_kind(v.kind) and v.mode <> 0 and v.root <> 0 and v.count == 0 and v.lanes == 0 and v.from_path == 0 and v.below == 0 and v.assembly_count == 0 and v.payload == 0 and v.extra == 0
 end local_field
 
 local_same_field: (b: local_body, p: lowering.instruction, v: lowering.instruction) -> (yes: bool) =

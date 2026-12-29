@@ -18,20 +18,15 @@ product_same: (b: local_body, x: usize, y: usize) -> (yes: bool) =
     yes = x <> 0 and y <> 0 and b.values[x - 1].leader == b.values[y - 1].leader
 end product_same
 
-product_constant_is: (b: local_body, id: usize, number: u128) -> (yes: bool) =
-    yes = false
-    return when not local_constant(b, id)
-    v: lowering.instruction = local_code(b, id)
-    yes = v.extra == 0 and v.payload == number
-end product_constant_is
-
 product_set: (b: local_body, id: usize, op: usize, x: usize, y: usize) -> none =
     at: usize = b.r.value_base + id - 1
     start: usize = b.t.values[at].start
     b.t.operands[start] = x
     b.t.operands[start + 1] = y
     b.t.values[at].op = op
-    b.t.values[at].loose = 0
+    if op == product_multiply_high then
+        b.t.values[at].loose = 0
+    end if
 end product_set
 
 product_rotate: (b: local_body, id: usize) -> none =
@@ -64,7 +59,7 @@ product_rotate: (b: local_body, id: usize) -> none =
     return when not local_constant(b, amount)
     count: lowering.instruction = local_code(b, amount)
     return when count.extra <> 0 or count.payload == 0 or count.payload >= u128(width)
-    return when not product_constant_is(b, local_arg(b, down, 1), u128(width) - count.payload)
+    return when not local_is(b, local_arg(b, down, 1), u128(width) - count.payload)
     product_set(b, id, product_rotate_left, input, amount)
 end product_rotate
 
@@ -87,14 +82,14 @@ product_half: (b: local_body, id: usize, word: usize, high: bool) -> (input: usi
     end if
     if high then
         return when v.op <> product_shift_right
-        if product_constant_is(b, local_arg(b, v, 1), bits) then
+        if local_is(b, local_arg(b, v, 1), bits) then
             input = local_arg(b, v, 0)
         end if
     elsif v.op == product_and then
         mask: u128 = (u128(1) << bits) - 1
-        if product_constant_is(b, local_arg(b, v, 1), mask) then
+        if local_is(b, local_arg(b, v, 1), mask) then
             input = local_arg(b, v, 0)
-        elsif product_constant_is(b, local_arg(b, v, 0), mask) then
+        elsif local_is(b, local_arg(b, v, 0), mask) then
             input = local_arg(b, v, 1)
         end if
     end if
