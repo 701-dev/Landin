@@ -36,6 +36,47 @@ WINDOW = SOURCE.replace("x: u32, y: u32", "x: u32, y: u32, a: u32, b: u32, c: u3
 ).replace("add(counted, 41)", "add(counted, 3, 5, 1, 5, 6)")
 
 
+# A separate windowed peer raises the level-one software interrupt
+# and acknowledges it from the handler. Both calls have void results.
+INTERRUPT = """linker.library("peer")
+extern(c) trigger: () -> none
+extern(c) ack: () -> none
+""" + SOURCE.replace("vector: 0", "vector: 7").replace(
+    "    counted +=", "    ack()\n    counted +=").replace("end start", "    trigger()\nend start")
+PEER = """.text
+.p2align 2
+.globl trigger
+.type trigger, @function
+trigger:
+    entry a1, 32
+    movi a2, 128
+    wsr a2, INTENABLE
+    rsync
+    wsr a2, INTSET
+    rsync
+    retw
+.size trigger, .-trigger
+.p2align 2
+.globl ack
+.type ack, @function
+ack:
+    entry a1, 32
+    movi a2, 128
+    wsr a2, INTCLEAR
+    rsync
+    retw
+.size ack, .-ack
+"""
+
+
+def compile_peer(directory, args):
+    directory.mkdir(exist_ok=True)
+    (directory / "peer.s").write_text(PEER)
+    subprocess.run([gcc_tool(args, "gcc"), "-mabi=windowed", "-c", "peer.s", "-o", "peer.o"],
+                   cwd=directory, check=True)
+    subprocess.run([gcc_tool(args, "ar"), "rcsD", "libpeer.a", "peer.o"], cwd=directory, check=True)
+
+
 def selector_input(source, path, work, objective, debug, device):
     # The description reader supplies the memory map and interrupts.
     # Retain those file identities and compile the actual naked stage.
@@ -52,7 +93,7 @@ def selector_input(source, path, work, objective, debug, device):
     return data
 
 
-def execute(directory, tools, chip):
+def execute(directory, tools, chip, expected):
     symbols = {row.split()[-1]: int(row.split()[1], 16)
                for row in (directory / "symbols").read_text().splitlines()
                if len(row.split()) >= 8 and row.split()[0][:-1].isdigit()}
@@ -61,7 +102,7 @@ def execute(directory, tools, chip):
     result = observe(tools.qemu, chip, directory / "core.elf", symbols, directory)
     (directory / "observation.json").write_text(json.dumps(result, indent=2) + "\n")
     cells = result["values"]
-    if cells["_landin_xtensa_fixture_status"] != 42 or cells["_landin_firmware_trap_count"]:
+    if cells["_landin_xtensa_fixture_status"] != expected or cells["_landin_firmware_trap_count"]:
         raise ValueError(f"{directory} unexpected execution {cells}")
 
 
@@ -71,6 +112,11 @@ def compare(output, refine, selectors, writers, images, tools, chip, device, ram
     path = ROOT / ("devices/descriptions" if device else "platform/xtensa") / (chip if device else reference)
     profile = description(path)
     source = (f"import descriptions/{chip}\n" if device else "") + (WINDOW if window else SOURCE)
+    interrupt = not (device or prepared or window)
+    if interrupt:
+        source = INTERRUPT
+    if window and chip == "esp32s3":
+        source = source.replace("3, 5, 1, 5, 6)", "1, 5, 1, 5, 42)")
     if prepared:
         source += PREPARE
     layout = "ram" if ram else "boot"
@@ -86,11 +132,16 @@ def compare(output, refine, selectors, writers, images, tools, chip, device, ram
     if window:
         key += "-window"
     ada, landin = (output / side / key for side in ("ada", "landin"))
+    if interrupt:
+        compile_peer(work, args)
     build(work, refine, args, source, gcc, False, None, "")
     ada.parent.mkdir(exist_ok=True)
     work.rename(ada)
     work.mkdir()
-    data = request(profile, ram, {0: ("irq", False, "", False)}, [], debug, prepared=prepared)
+    if interrupt:
+        compile_peer(work, args)
+    handlers = {7 if interrupt else 0: ("irq", False, "", False)}
+    data = request(profile, ram, handlers, [], debug, prepared=prepared, archives=interrupt)
     result = emit(work, writers, data, "writer")
     (work / "outputs").write_bytes(result)
     limits, startup, script, stage, padding, *extra = result.split(b"\0")
@@ -116,6 +167,8 @@ def compare(output, refine, selectors, writers, images, tools, chip, device, ram
          (landin / "core.elf.s").read_bytes())
     same(key + "/linker input", (landin / "linked.ld").read_bytes(), script)
     files = ["core.elf.ld"]
+    if interrupt:
+        files += ["peer.o", "libpeer.a"]
     if device and not ram:
         files.append("core.elf.bin")
         esp_cases.check(images, chip, landin / "core.elf", controls=objective == 0)
@@ -140,7 +193,7 @@ def compare(output, refine, selectors, writers, images, tools, chip, device, ram
         else:
             raise ValueError(key + " admitted on the other chip")
     if not device:
-        execute(landin, tools, chip)
+        execute(landin, tools, chip, 52 if interrupt else 42)
 
 
 def cases(output, refine, selectors, writers, images, tools):

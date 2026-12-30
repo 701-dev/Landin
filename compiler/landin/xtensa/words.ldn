@@ -66,7 +66,7 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction,
         try comparison(h, item, id, v, next_id, serial, fused)
         return
     end if
-    fail syntax.no_room when v.kind <> 1 and not word_kind(v.kind)
+    fail syntax.no_room when v.kind <> 1 and not (v.kind == 3 and op == lowering.call) and not word_kind(v.kind)
     signed: bool = v.kind == 13 or v.kind == 17
     args: []usize = h.t.operands[v.start..<v.start + v.count]
     if op == lowering.number then
@@ -133,7 +133,7 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction,
         try hosted.append(o, "call ")
         try hosted.append(o, hosted.name(h, usize(v.payload)))
         try amount(o, ", ", v.count)
-        if v.kind <> 1 then
+        if word_kind(v.kind) then
             try word(o, "mv v", id, ", x10")
         end if
         return
