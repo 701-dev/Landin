@@ -6544,7 +6544,7 @@ malformed UTF-8. Ada remains in production.
 
 ### R37.371 — Source formatting and exact fixes
 
-Status: planned
+Status: active
 Depends on: R37.370
 
 Port fmt and fix, including directory selection, layout, exact repairs,
