@@ -446,7 +446,12 @@ require_table: (w: table, id: usize, constraint: usize, site: usize, job: usize,
         end if
     end if
     if found == 0 then
-        try report_values(w, 318, site, constraint, false, false, u64(id), u64(index))
+        reason := cell_refusal(w, id, index)
+        if reason <> 0 then
+            try report_values(w, 344, site, constraint, false, false, reason, 0)
+        else
+            try report_values(w, 318, site, constraint, false, false, u64(id), u64(index))
+        end if
         return
     end if
     return when job == 0

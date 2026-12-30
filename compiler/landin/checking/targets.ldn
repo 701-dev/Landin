@@ -1,3 +1,4 @@
+import core/text/scanning
 import compiler/landin/syntax
 import compiler/landin/modules
 import compiler/landin/resolution
@@ -147,6 +148,27 @@ public memory_register: u64 = 5
 public memory_width: u64 = 6
 public stack_backend: u64 = 7
 public memory_extension: u64 = 8
+public cell_width: u64 = 9
+public cell_exchange: u64 = 10
+
+--  core/atomic omits conformances for operations the target cannot
+--  perform. Only explain a missing table this way for its own concepts.
+cell_refusal: (w: table, id: usize, index: usize) -> (reason: u64) =
+    reason = 0
+    kind := w.rows[id].kind
+    return when index == 0 or w.target.bits <> 32 or w.target.abi == 0 or kind < 6 or kind > 9
+    d := w.declarations[index - 1]
+    owner := w.owners[d.source - 1].owner
+    path := scanning.spelling(w.names, w.units[owner - 1].logical) else []
+    return when not modules.same(path, "core/atomic")
+    name := scanning.spelling(w.names, d.name) else []
+    return when not modules.among(name, "scalar exchangeable")
+    if kind == 9 then
+        reason = cell_width
+    elsif modules.same(name, "exchangeable") and (w.target.riscv == 0 or w.target.riscv == 7) then
+        reason = cell_exchange
+    end if
+end cell_refusal
 
 --  Only a reachable call can require an instruction from this target.
 hold_memory: (w: table, key: usize, reason: u64) -> none ! syntax.no_room =

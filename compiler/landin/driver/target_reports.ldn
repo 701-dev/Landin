@@ -99,13 +99,36 @@ end memory_report
 target_report: (w: checking.table, index: usize, r: request, errors: hosted.output) -> (handled: bool) ! failure =
     issue := w.issues[index]
     context := w.contexts[index]
+    mut note: []u8 = ""
     code := issue.code
     handled = false
-    if code == 344 then
+    if code == 344 and (context.actual == checking.cell_width or context.actual == checking.cell_exchange) then
+        try hosted.append(errors, "error[L0344]: ")
+        try hosted.append(errors, r.plan.target)
+        if context.actual == checking.cell_width then
+            try hosted.append(errors, " has no atomic access of eight bytes, so it has no u64 cell\n")
+            note = "D500: keep the value in a cell of four bytes or fewer, or keep it in plain storage that every writer and reader reaches inside platform/"
+        else
+            if w.target.riscv == 7 then try hosted.append(errors, " at rv32imc") end if
+            try hosted.append(errors, " has no atomic read-modify-write, so a cell has no exchange, add or compare_exchange there\n")
+            note = "D500: while one context alone writes the cell, atomic.sole_add is a relaxed load and a release store; where several write it, update plain storage inside platform/"
+        end if
+        try target_label(w, issue.source, issue.first, issue.limit, "", errors)
+        try target_label(w, issue.related, issue.start, issue.stop, "the cell's constraint", errors)
+        try hosted.append(errors, "  = note: ")
+        try hosted.append(errors, note)
+        try hosted.append(errors, if w.target.arm then "cortex_m" elsif w.target.riscv <> 0 then "riscv" else "xtensa" end if)
+        try hosted.append(errors, "'s critical section, disable_interrupts to restore_interrupts")
+        if context.actual == checking.cell_exchange and w.target.riscv == 7 then
+            try hosted.append(errors, "; D690: a build at rv32imac, rv32imac_zbb_zbkb has them")
+        end if
+        try hosted.append(errors, "\n")
+        handled = true
+        return
+    elsif code == 344 then
         handled = try memory_report(w, index, errors)
         return
     end if
-    mut note: []u8 = ""
     if code == 398 then
         try hosted.append(errors, "error[L0398]: register image violates reserved bits")
         note = "[0740]: a whole-image write cannot repair the supplied bits or read the device"
