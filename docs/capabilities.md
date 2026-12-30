@@ -2559,6 +2559,10 @@ The [toolchain comparison](../compiler/landin/toolchain_cases.py) checks
 which drivers to try, what to install when none can start and which
 arguments and settings to pass. It runs Linux and firmware links and
 both Windows link paths with LLD, using the same assembly for each pair.
+The [host comparison](../compiler/landin/files_cases.py) checks how
+the Landin loader reads files and unsaved editor buffers into source
+snapshots. It compares fake and native Linux results with Ada, including
+the refusal to overwrite a file whose identity or bytes have changed.
 `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD

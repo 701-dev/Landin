@@ -2031,6 +2031,23 @@ package body Landin.Tests.Platform_Suite is
          Landin.Testing.Check
            (Item, Status /= Landin.Platform.List_Ok and then Listed.Is_Empty,
             "a directory the host cannot list is not invented");
+         declare
+            Moved : Landin.Platform.Move_Status;
+            Why   : Unbounded.Unbounded_String;
+         begin
+            Host.Rename ("/m/b.ldn", "/m/d.ldn", Moved, Why);
+            Landin.Testing.Check
+              (Item, Moved = Landin.Platform.Not_Movable
+                     and then Unbounded.Length (Why) > 0
+                     and then Under.Exists ("/m/b.ldn"),
+               "a read-only overlay refuses a replacing rename");
+            Host.Pass_Writes;
+            Host.Rename ("/m/b.ldn", "/m/d.ldn", Moved, Why);
+            Landin.Testing.Check
+              (Item, Moved = Landin.Platform.Moved
+                     and then not Under.Exists ("/m/b.ldn"),
+               "passing writes also passes a rename");
+         end;
       end;
    end An_Overlay_Holds_Buffers;
 

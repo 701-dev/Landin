@@ -1,0 +1,169 @@
+import core/cmp
+import core/text
+
+--  The editor owns the buffers. Supply its current set, one entry per
+--  spelling. Rebind the view on hold or release. No file data is copied
+--  until a read, and alias selection is independent of buffer order.
+public buffer: type = struct
+    path: []u8
+    content: []u8
+end buffer
+
+public overlay: type = struct
+    under: any filesystem
+    held: []buffer
+    writes_through: bool
+end overlay
+
+public holds: (o: overlay, path: []u8) -> (yes: bool) =
+    yes = false
+    mut i: usize = 0
+    while i < lenof o.held do
+        yes = text.equal_bytes(o.held[i].path, path)
+        return when yes
+        inc i
+    end while
+end holds
+
+--  Return the offset just after the last slash, zero for a bare name.
+public split: (path: []u8) -> (n: usize) =
+    n = lenof path
+    while n > 0 and path[n - 1] <> 47 do dec n end while
+end split
+
+child: (dir: []u8, path: []u8) -> (start: usize) =
+    start = 0
+    n: usize = lenof dir
+    return when n == 0 or n >= lenof path or not text.equal_bytes(dir, path[0..<n])
+    if dir[n - 1] == 47 then
+        start = n
+    elsif path[n] == 47 and n + 1 < lenof path then
+        start = n + 1
+    end if
+end child
+
+implied: (o: overlay, path: []u8) -> (yes: bool) =
+    yes = false
+    mut i: usize = 0
+    while i < lenof o.held do
+        yes = child(path, o.held[i].path) > 0
+        return when yes
+        inc i
+    end while
+end implied
+
+aliases: (host: any filesystem, a: []u8, b: []u8) -> (yes: bool) =
+    left := ask(host, existing_identity, a)
+    right := ask(host, existing_identity, b)
+    yes = same(left.object, right.object)
+end aliases
+
+held_as: (o: overlay, path: []u8) -> (index: usize) =
+    index = lenof o.held
+    mut i: usize = 0
+    a := split(path)
+    while i < lenof o.held do
+        p := o.held[i].path
+        if text.equal_bytes(p, path) then
+            index = i
+            return
+        end if
+        b := split(p)
+        if (index == lenof o.held or cmp.compare(p, o.held[index].path) == cmp.less)
+          and (aliases(o.under, path, p) or
+               (a > 1 and b > 1 and text.equal_bytes(path[a..<lenof path], p[b..<lenof p])
+                and aliases(o.under, path[0..<a - 1], p[0..<b - 1]))) then
+            index = i
+        end if
+        inc i
+    end while
+end held_as
+
+listing: (o: overlay, op: operation, path: []u8, into: []mut u8) -> (r: reply) =
+    r = o.under.request(op, path, "", 0, into)
+    mut n: usize = lenof path
+    if n > 1 and path[n - 1] == 47 then dec n end if
+    dir := path[0..<n]
+    listed := r.status == ok
+    if not listed then
+        present := ask(o.under, exists, dir)
+        return when r.status == exhausted or not implied(o, dir) or present.flag
+        r = zeroed
+    end if
+    mut i: usize = 0
+    while i < lenof o.held do
+        p := o.held[i].path
+        start := child(dir, p)
+        b := split(p)
+        if start > 0 then
+            mut last: usize = start
+            while last < lenof p and p[last] <> 47 do inc last end while
+            include(r, into, p[start..<last])
+        elsif listed and n > 0 and b > 1 and aliases(o.under, dir, p[0..<b - 1]) then
+            include(r, into, p[b..<lenof p])
+        end if
+        inc i
+    end while
+end listing
+
+only_held: (o: overlay, path: []u8) -> (yes: bool) =
+    yes = holds(o, path)
+    return when not yes
+    present := ask(o.under, exists, path)
+    yes = not present.flag
+end only_held
+
+overlay_request: (self: overlay, op: operation, path: []u8, other: []u8,
+                  token: i32, into: []mut u8) -> (r: reply) =
+    r = zeroed
+    if op == snapshot then
+        i := held_as(self, path)
+        if i < lenof self.held then
+            put(r, into, self.held[i].content)
+            return
+        end if
+    elsif op == list or op == every then
+        r = listing(self, op, path, into)
+        return
+    elsif op == same_file or op == overlap or op == shortage then
+        if text.equal_bytes(path, other) then
+            r.flag = op <> shortage
+            return
+        end if
+        return when op <> same_file and (only_held(self, path) or only_held(self, other))
+    elsif op == open_update or op == replace_update then
+        r.status = refused
+        put(r, into, "an editor overlay is read-only")
+        return
+    elsif op == close_update or op == update_identity then
+        return
+    elsif op == exists or op == directory or op == regular or op == link or op == inspect
+      or op == real_path or op == observe or op == identity_of or op == existing_identity then
+        if holds(self, path) then
+            r.flag = op == exists or op == regular
+            if op == real_path then put(r, into, path) end if
+            return
+        elsif (op == exists or op == directory) and implied(self, path) then
+            r.flag = true
+            return
+        elsif op == exists and held_as(self, path) < lenof self.held then
+            r.flag = true
+            return
+        end if
+    elsif not self.writes_through and (op == write or op == replace or op == create
+      or op == move or op == remove or op == mkdir or op == new_directory
+      or op == private_directory or op == remove_empty or op == remove_tree
+      or op == lock or op == unlock or op == rename) then
+        return when op == unlock
+        r.status = refused
+        if op == lock then r.handle = -1
+        elsif op == write or op == rename then put(r, into, "the overlay is read-only")
+        elsif op == create then put(r, into, "the overlay writes nothing")
+        elsif op == replace then put(r, into, "an editor's buffer is not written to the file it shows")
+        end if
+        return
+    end if
+    r = self.under.request(op, path, other, token, into)
+end overlay_request
+
+overlay is filesystem (request: overlay_request)

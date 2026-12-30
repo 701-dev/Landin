@@ -1,0 +1,369 @@
+import platform/libc
+import compiler/landin/files
+import core/cmp
+import core/mem
+import core/sort
+import hosted/heap
+
+public host: type = struct
+    memory: heap.heap
+end host
+
+directory: (p: ptr u8) -> (yes: bool) =
+    mut about: libc.file_status = zeroed
+    yes = libc.stat(p, addr about) == 0 and (u32(about.mode) & libc.s_ifmt) == libc.s_ifdir
+end directory
+
+last_error: () -> (base: usize) =
+    cell := libc.errno_cell()
+    base = strerror(cell.val)
+end last_error
+
+--  Only the platform primitives below supply these counted allocations
+--  or terminated strings. Finish copying before freeing or calling again.
+view: (base: usize, n: usize) -> (data: []u8) =
+    data = []
+    return when n == 0
+    first: ptr [1]u8 = ptr(base)
+    data = first.val[0..<1]
+    unchecked begin
+        data = data[0..<n]
+    end unchecked
+end view
+
+string: (inout r: files.reply, into: []mut u8, base: usize) -> none =
+    if base <> 0 then files.put(r, into, view(base, libc.strlen(ptr(base)))) end if
+end string
+
+--  Unnameable paths never reach C as a different, truncated name.
+name: (p: []u8, into: []mut u8) -> (yes: bool) =
+    yes = false
+    return when lenof p >= lenof into
+    mut i: usize = 0
+    while i < lenof p do
+        return when p[i] == 0
+        into[i] = p[i]
+        inc i
+    end while
+    into[i] = 0
+    yes = true
+end name
+
+--  Sort offsets into the one host allocation. Repeated insertion would
+--  move a quadratic number of bytes in large source directories.
+entry: type = struct
+    first: usize
+    last: usize
+end entry
+
+before: (by: []u8, a: entry, b: entry) -> (yes: bool) =
+    yes = cmp.compare(by[a.first..<a.last], by[b.first..<b.last]) == cmp.less
+end before
+
+ordered: (memory: heap.heap, names: []u8, into: []mut u8) -> (n: usize) ! mem.out_of_memory =
+    fail mem.out_of_memory when lenof names > lenof into
+    mut count: usize = 0
+    mut i: usize = 0
+    while i < lenof names do
+        if names[i] == 0 then inc count end if
+        inc i
+    end while
+    mut store := mem.empty_storage(item: entry)
+    try mem.reserve_storage(store, memory, count)
+    mut start: usize = 0
+    i = 0
+    while i < lenof names do
+        if names[i] == 0 then
+            item: entry = (first: start, last: i)
+            _ = mem.admit(store, item) else (e)
+                mem.release_storage(store, memory)
+                fail e
+            end
+            start = i + 1
+        end if
+        inc i
+    end while
+    entries := mem.used(store)
+    sort.sort_by(entries, names, before)
+    n = 0
+    i = 0
+    while i < count do
+        item := entries[i]
+        mut pos := item.first
+        while pos <= item.last do
+            into[n] = names[pos]
+            inc n
+            inc pos
+        end while
+        inc i
+    end while
+    mem.release_storage(store, memory)
+end ordered
+
+read: (memory: heap.heap, op: files.operation, p: ptr u8, into: []mut u8) -> (r: files.reply) =
+    r = zeroed
+    mut bytes: usize = 0
+    mut n: usize = 0
+    mut rc: i32 = 0
+    if op == files.list or op == files.every then
+        if op == files.list then
+            rc = landin_list_directory(p, addr bytes, addr n)
+        else
+            rc = landin_list_every_entry(p, addr bytes, addr n)
+        end if
+        if rc == 2 then
+            r.status = files.not_directory
+            return
+        elsif rc == 0 then
+            r.size = ordered(memory, view(bytes, n), into) else (problem)
+                _ = problem
+                landin_snapshot_free(bytes)
+                r.status = files.exhausted
+                return
+            end
+            landin_snapshot_free(bytes)
+            return
+        end if
+    elsif op == files.snapshot then
+        rc = landin_read_snapshot(p, addr bytes, addr n, addr r.object.device, addr r.object.inode)
+    else
+        mut why: [8192]u8 = zeroed
+        rc = landin_open_update(p, addr bytes, addr n, addr r.handle, addr why[0], lenof why)
+        if rc <> 0 then
+            r.status = files.refused
+            if rc == 1 then r.status = files.missing end if
+            string(r, into, usize(addr why[0]))
+            return
+        end if
+        if landin_update_identity(r.handle, addr r.object.device, addr r.object.inode) <> 0 then
+            landin_close_update(r.handle)
+            landin_snapshot_free(bytes)
+            r = zeroed
+            r.status = files.refused
+            return
+        end if
+    end if
+    if rc == 1 then r.status = files.missing
+    elsif rc <> 0 then r.status = files.refused
+    else
+        files.put(r, into, view(bytes, n))
+        landin_snapshot_free(bytes)
+        r.object.valid = r.status == files.ok
+        if not r.object.valid and op == files.open_update then
+            landin_close_update(r.handle)
+            r.handle = 0
+        end if
+    end if
+end read
+
+write: (op: files.operation, p: ptr u8, data: ptr u8, n: usize,
+        token: i32, into: []mut u8) -> (r: files.reply) =
+    r = zeroed
+    mut why: [8192]u8 = zeroed
+    mut rc: i32 = 0
+    if op == files.replace_update then
+        rc = landin_replace_update(token, data, n, addr why[0], lenof why)
+    elsif op == files.replace then
+        rc = landin_replace_existing_file(p, data, n, addr why[0], lenof why)
+    elsif op == files.create then
+        rc = landin_create_new_file(p, data, n)
+        return when rc == 1
+        r.status = files.refused
+        r.flag = rc == 0
+        if r.flag then files.put(r, into, "something is there already")
+        else string(r, into, last_error()) end if
+        return
+    else
+        rc = landin_publication_stage_write_reason(p, data, n, addr why[0], lenof why)
+        if rc == -2 then
+            rc = landin_private_write_reason(p, data, n, addr why[0], lenof why)
+        end if
+        if rc == -2 then
+            mode: [3]u8 = [119, 98, 0]
+            stream := fopen(p, addr mode[0])
+            if stream == 0 then
+                reason := last_error()
+                size := libc.strlen(p)
+                r.status = files.refused
+                if size > lenof into or lenof into - size < 2 then
+                    r.status = files.exhausted
+                    return
+                end if
+                files.put(r, into, view(usize(p), size))
+                into[size] = 58
+                into[size + 1] = 32
+                string(r, into[size + 2..<lenof into], reason)
+                if r.status <> files.exhausted then r.size = r.size + size + 2 end if
+                return
+            end if
+            done := fwrite(data, 1, n, stream)
+            if done <> n then
+                r.status = files.refused
+                string(r, into, last_error())
+            end if
+            if fclose(stream) <> 0 and done == n then
+                r.status = files.refused
+                string(r, into, last_error())
+            end if
+            return
+        end if
+    end if
+    if rc <> 0 then
+        r.status = files.refused
+        string(r, into, usize(addr why[0]))
+    end if
+end write
+
+pair: (op: files.operation, p: ptr u8, q: ptr u8, into: []mut u8) -> (r: files.reply) =
+    r = zeroed
+    if op == files.overlap then
+        r.flag = landin_same_file(p, q) <> 0
+    elsif op == files.same_file then
+        r.flag = landin_same_existing_file(p, q) == 1
+    elsif op == files.shortage then
+        other := usize(q)
+        err := landin_separation_shortage(p, addr other, 1)
+        if err <> 0 then string(r, into, strerror(err)) end if
+    elsif op == files.rename then
+        if landin_rename_replacing(p, q) <> 1 then
+            r.status = files.refused
+            string(r, into, last_error())
+        end if
+    else
+        mut rc := landin_publication_stage_move(p, q)
+        if rc == -2 then rc = landin_move_file_noreplace(p, q) end if
+        if rc == 0 then r.status = files.missing
+        elsif rc <> 1 then r.status = files.refused end if
+    end if
+end pair
+
+request: (self: host, op: files.operation, path: []u8, other: []u8,
+          token: i32, into: []mut u8) -> (r: files.reply) =
+    r = zeroed
+    mut first: [8192]u8 = zeroed
+    mut second: [8192]u8 = zeroed
+    mut temp: [8192]u8 = zeroed
+    two := op == files.same_file or op == files.overlap or op == files.shortage
+    needs_other := two or op == files.rename or op == files.move
+    valid_other := not needs_other or name(other, second)
+    if not name(path, first) or (two and (lenof path == 0 or lenof other == 0)) or not valid_other then
+        r.flag = op == files.overlap
+        if lenof path >= lenof first or (needs_other and lenof other >= lenof second) then
+            if not two then r.status = files.refused end if
+        elsif op == files.snapshot or op == files.open_update or op == files.list
+          or op == files.every or op == files.remove or op == files.remove_tree
+          or (op == files.move and valid_other) then
+            r.status = files.missing
+        elsif not two then
+            r.status = files.refused
+        end if
+        if op == files.replace or op == files.write or op == files.create or op == files.open_update then
+            if lenof path >= lenof first then files.put(r, into, "file name too long")
+            else files.put(r, into, "its name holds a NUL byte, which no file name can") end if
+        elsif op == files.lock then r.handle = -1
+        elsif op == files.rename then files.put(r, into, "the name cannot be given to this host")
+        end if
+        return
+    end if
+    p: ptr u8 = addr first[0]
+    mut rc: i32 = 0
+    if two or op == files.move or op == files.rename then
+        r = pair(op, p, addr second[0], into)
+    elsif op == files.snapshot or op == files.open_update or op == files.list or op == files.every then
+        r = read(self.memory, op, p, into)
+    elsif op == files.replace or op == files.replace_update or op == files.create or op == files.write then
+        if op == files.replace and lenof path == 0 then
+            r.status = files.refused
+            files.put(r, into, "its name cannot be given to the system")
+        elsif lenof other == 0 then
+            r = write(op, p, p, 0, token, into)
+        else
+            r = write(op, p, addr other[0], lenof other, token, into)
+        end if
+    elsif op == files.exists or op == files.identity_of or op == files.existing_identity then
+        r.object.valid = landin_file_identity(p, addr r.object.device, addr r.object.inode) == 1
+        if op == files.exists then r.flag = r.object.valid end if
+    elsif op == files.observe then
+        if lenof path == 0 then
+            r.status = files.refused
+            return
+        end if
+        mut parent: i32 = 0
+        rc = landin_observe_identity(p, addr r.object.device, addr r.object.inode, addr parent)
+        r.object.valid = rc == 1
+        r.flag = parent <> 0
+        if rc == 0 then r.status = files.missing
+        elsif rc <> 1 then r.status = files.refused end if
+    elsif op == files.update_identity then
+        r.object.valid = landin_update_identity(token, addr r.object.device, addr r.object.inode) == 0
+    elsif op == files.close_update then
+        landin_close_update(token)
+    elsif op == files.lock then
+        r.handle = landin_lock_output_directory(p)
+        if r.handle < 0 then r.status = files.refused end if
+    elsif op == files.unlock then
+        landin_unlock_output_directory(token)
+    elsif op == files.cancelled then
+        r.flag = landin_cancellation_requested() <> 0
+    elsif op == files.variable then
+        string(r, into, getenv(p))
+    elsif op == files.working_directory then
+        string(r, into, libc.getcwd(addr temp[0], lenof temp))
+    elsif op == files.executable or op == files.executable_directory then
+        if landin_executable_path(addr temp[0], 4096) == 0 and temp[0] == 47 then
+            mut n := libc.strlen(addr temp[0])
+            if op == files.executable_directory then
+                n = files.split(temp[0..<n])
+                if n > 1 then dec n end if
+            end if
+            files.put(r, into, temp[0..<n])
+        end if
+    elsif op == files.directory then
+        r.flag = directory(p)
+    elsif op == files.regular then
+        r.flag = landin_is_regular_file(p) == 1
+    elsif op == files.link or op == files.inspect then
+        rc = landin_link_target(p, addr temp[0], lenof temp)
+        r.flag = rc >= 0
+        if op == files.inspect then
+            if rc >= 0 then files.put(r, into, temp[0..<usize(rc)])
+            elsif rc < -1 then r.status = files.refused end if
+        end if
+    elsif op == files.key then
+        if landin_existing_file_key(p, addr temp[0], 128) == 0 then
+            string(r, into, usize(addr temp[0]))
+        end if
+    elsif op == files.real_path then
+        if landin_real_path(p, addr temp[0], lenof temp) >= 0 then
+            string(r, into, usize(addr temp[0]))
+        end if
+    elsif op == files.private_directory then
+        --  Let the primitive discard its private tree if the name
+        --  would not fit. Its capacity includes the terminating NUL.
+        room: usize = if lenof into < 4096 then lenof into + 1 else 4096 end if
+        if landin_private_directory(p, addr temp[0], room) == 0 then
+            string(r, into, usize(addr temp[0]))
+        else r.status = files.refused end if
+    elsif op == files.new_directory then
+        if landin_make_new_directory(p) <> 1 then r.status = files.refused end if
+    elsif op == files.mkdir then
+        rc = landin_publication_stage_mkdir(p)
+        if rc == -2 then rc = landin_private_mkdir(p) end if
+        if rc == -2 then
+            if not directory(p) and landin_make_new_directory(p) <> 1 then
+                r.status = files.refused
+            end if
+        elsif rc <> 0 then r.status = files.refused end if
+    elsif op == files.removal_reason then
+        string(r, into, landin_remove_tree_reason())
+    else
+        if op == files.remove_empty then rc = landin_remove_empty_directory(p)
+        elsif op == files.remove_tree then rc = landin_remove_tree(p)
+        elsif op == files.remove then rc = landin_unlink_file(p)
+        else rc = -1 end if
+        if rc == 0 then r.status = files.missing
+        elsif rc <> 1 then r.status = files.refused end if
+    end if
+end request
+
+host is files.filesystem (request: request)

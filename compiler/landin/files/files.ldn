@@ -1,0 +1,177 @@
+--  Private compiler host seam. Paths and file data are counted byte strings.
+--  For two-name operations the second argument is the other path, for
+--  writes it is the content. The caller owns disjoint result storage.
+import core/cmp
+import core/mem
+import compiler/landin/sources
+
+public identity: type = struct
+    device: u64
+    inode: u64
+    valid: bool
+end identity
+
+public same: (a: identity, b: identity) -> (yes: bool) =
+    yes = a.valid and b.valid and a.device == b.device and a.inode == b.inode
+end same
+
+--  On success the prefix of length size holds the bytes requested
+--  (sorted NUL-terminated names for listings). On failure it holds the
+--  diagnostic. Never consume a partial result. flag is a predicate result,
+--  parent resolution on missing observations, or occupancy on create.
+public ok: u8 = 0
+public missing: u8 = 1
+public refused: u8 = 2
+public not_directory: u8 = 3
+public exhausted: u8 = 4
+public reply: type = struct
+    status: u8
+    size: usize
+    flag: bool
+    object: identity
+    handle: i32
+end reply
+
+public exists: atom
+public directory: atom
+public regular: atom
+public link: atom
+public inspect: atom
+public real_path: atom
+public observe: atom
+public identity_of: atom
+public existing_identity: atom
+public key: atom
+public same_file: atom
+public overlap: atom
+public shortage: atom
+public snapshot: atom
+public list: atom
+public every: atom
+public variable: atom
+public working_directory: atom
+public executable: atom
+public executable_directory: atom
+public cancelled: atom
+public open_update: atom
+public update_identity: atom
+public replace_update: atom
+public close_update: atom
+public lock: atom
+public unlock: atom
+public write: atom
+public replace: atom
+public create: atom
+public move: atom
+public rename: atom
+public remove: atom
+public mkdir: atom
+public new_directory: atom
+public private_directory: atom
+public remove_empty: atom
+public remove_tree: atom
+public removal_reason: atom
+public operation: type = exists | directory | regular | link | inspect |
+    real_path | observe | identity_of | existing_identity | key |
+    same_file | overlap | shortage | snapshot | list |
+    every | variable | working_directory | executable | executable_directory |
+    cancelled | open_update | update_identity | replace_update | close_update |
+    lock | unlock | write | replace | create |
+    move | rename | remove | mkdir | new_directory |
+    private_directory | remove_empty | remove_tree | removal_reason
+
+public filesystem: type = concept (provider: type)
+    request: (self: provider, op: operation, path: []u8, other: []u8,
+              token: i32, into: []mut u8) -> (answer: reply)
+end filesystem
+
+public ask: (host: any filesystem, op: operation, path: []u8) -> (answer: reply) =
+    mut empty: [1]u8 = zeroed
+    answer = host.request(op, path, "", 0, empty[0..<0])
+end ask
+
+public overlaps_any: (host: any filesystem, left: []u8, rights: [][]u8) -> (yes: bool) =
+    mut empty: [1]u8 = zeroed
+    yes = false
+    mut i: usize = 0
+    while i < lenof rights do
+        check := host.request(overlap, left, rights[i], 0, empty[0..<0])
+        yes = check.status <> ok or check.flag
+        return when yes
+        inc i
+    end while
+end overlaps_any
+
+public put: (inout r: reply, into: []mut u8, data: []u8) -> none =
+    mem.copy(into, data) else (problem)
+        _ = problem
+        r.status = exhausted
+        r.size = 0
+        return
+    end
+    r.size = lenof data
+end put
+
+--  Insert one complete entry, suppressing duplicates across views.
+public include: (inout r: reply, into: []mut u8, name: []u8) -> none =
+    return when r.status <> ok
+    mut at: usize = 0
+    while at < r.size do
+        mut last: usize = at
+        while into[last] <> 0 do inc last end while
+        order := cmp.compare(name, into[at..<last])
+        return when order == cmp.equal
+        break when order == cmp.less
+        at = last + 1
+    end while
+    if lenof name >= lenof into - r.size then
+        r.status = exhausted
+        r.size = 0
+        return
+    end if
+    mut i: usize = r.size
+    while i > at do
+        dec i
+        into[i + lenof name + 1] = into[i]
+    end while
+    i = 0
+    while i < lenof name do
+        into[at + i] = name[i]
+        inc i
+    end while
+    into[at + i] = 0
+    r.size = r.size + i + 1
+end include
+
+--  The snapshot id indexes both arrays. A lease belongs to the caller
+--  only once both the identity and source record have been published.
+public table: type = struct
+    slots: []mut sources.record
+    data: []mut u8
+    lines: []mut usize
+    objects: []mut identity
+    count: usize
+end table
+
+public load: (host: any filesystem, inout t: table, path: []u8,
+              updating: bool, scratch: []mut u8) -> (r: reply) =
+    if updating then
+        r = host.request(open_update, path, "", 0, scratch)
+    else
+        r = host.request(snapshot, path, "", 0, scratch)
+    end if
+    return when r.status <> ok
+    if t.count < lenof t.objects then
+        id: usize = (sources.add(t.slots, t.data, t.lines, t.count, path, scratch[0..<r.size]) else 0)
+        if id <> 0 then
+            t.objects[t.count] = r.object
+            t.count = id
+            return
+        end if
+    end if
+    if updating then
+        _ = host.request(close_update, "", "", r.handle, scratch)
+    end if
+    r = zeroed
+    r.status = exhausted
+end load
