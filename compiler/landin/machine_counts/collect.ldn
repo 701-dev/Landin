@@ -44,6 +44,8 @@ public collect: (c: hosted.context, item: usize, plan: frames.context, frame: fr
     symbol := c.names.symbols[item - 1]
     row = zeroed
     row.item = item
+    --  Naked machine bodies have no generated frame or shared code range.
+    return when hosted.naked(c, item)
     row.shared_with = symbol.shared_with
     --  Combining optimized bodies discards the original code range.
     return when row.shared_with <> 0

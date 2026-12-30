@@ -156,11 +156,11 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
         end if
     end if
     mut faults: [4096]scanner.fault = zeroed
-    mut declarations: [4096]usize = zeroed
+    mut declarations: [32768]usize = zeroed
     mut issues: [4096]parser.report = zeroed
     mut path: [65536]u8 = zeroed
     work: modules.workspace = (tokens: tokens[0..<lenof tokens], spaces: spaces[0..<lenof spaces], faults: faults[0..<4096],
-        layout: layout[0..<lenof layout], declarations: declarations[0..<4096], issues: issues[0..<4096], path: path[0..<65536])
+        layout: layout[0..<lenof layout], declarations: declarations[0..<lenof declarations], issues: issues[0..<4096], path: path[0..<65536])
     fs := try driver_inputs.discover(host.fs, work, names, r.source, r.roots, r.library, startup, slots, bytes, lines, entries, paths, objects, host.errors)
     --  Keep the identity returned by each read. A new lookup here or
     --  at publication would forget a source renamed during compilation.
