@@ -18,7 +18,7 @@ end target_label
 target_operand_type: (w: checking.table, key: usize) -> (name: []u8 from w) =
     name = ""
     mut part := key
-    if checking.node(w, part).kind == syntax.k_address_of then
+    if w.store.items[part - 1].kind == syntax.k_address_of then
         part = checking.child(w, part, 1)
     end if
     bound := w.meanings[part - 1].bound
@@ -40,7 +40,7 @@ memory_report: (w: checking.table, index: usize, errors: hosted.output) -> (hand
     handled = false
     return when reason == 0 or context.secondary == 0
     head := checking.child(w, context.secondary, 1)
-    op := try scanning.spelling(w.names, checking.node(w, head).name)
+    op := try scanning.spelling(w.names, w.store.items[head - 1].name)
     mut note: []u8 = "[1620]/D227: a memory intrinsic's arguments state its whole contract, and each must be one the intrinsic takes"
     mut label: []u8 = "this memory operation"
     try hosted.append(errors, "error[L0344]: ")
@@ -53,7 +53,7 @@ memory_report: (w: checking.table, index: usize, errors: hosted.output) -> (hand
     elsif reason == checking.memory_pointer then
         name := target_operand_type(w, context.primary)
         try hosted.append(errors, "memory access needs an unsigned scalar pointer without a subtype, not `")
-        if checking.node(w, context.primary).kind == syntax.k_address_of then
+        if w.store.items[context.primary - 1].kind == syntax.k_address_of then
             try hosted.append(errors, if w.rows[usize(context.expected)].writable <> 0 then "ptr mut " else "ptr " end if)
         end if
         try hosted.append(errors, if lenof name > 0 then name else "an expression" end if)
@@ -112,12 +112,12 @@ target_report: (w: checking.table, index: usize, r: request, errors: hosted.outp
     elsif code == 699 and context.actual <> 0 then
         head := checking.child(w, usize(context.actual), 1)
         try hosted.append(errors, "error[L0699]: this operand holds no atom and names no declaration, so compiler.")
-        try hosted.append(errors, try scanning.spelling(w.names, checking.node(w, head).name))
+        try hosted.append(errors, try scanning.spelling(w.names, w.store.items[head - 1].name))
         try hosted.append(errors, " has nothing to answer for")
         note = "D4218: the operand names a routine, type, concept, binding, parameter, field or module, or holds an atom"
     elsif code == 600 then
         head := checking.child(w, context.primary, 1)
-        op := try scanning.spelling(w.names, checking.node(w, head).name)
+        op := try scanning.spelling(w.names, w.store.items[head - 1].name)
         if modules.same(op, "utf16_unvalidated") then
             try hosted.append(errors, "error[L0600]: compiler.utf16_unvalidated makes text of code units without reading them, so it is admitted only in an `unchecked` region")
             note = "D3235: convert input with `utf16(units)`, which checks it, or write `unchecked begin ... end unchecked` around a call whose units are valid by construction"
