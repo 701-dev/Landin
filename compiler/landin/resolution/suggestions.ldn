@@ -185,14 +185,19 @@ end suggest
 --  Checking owns unknown type names. Apply the same distance and
 --  tie rules to visible type declarations in the source module.
 public near_types: (names: scanning.table, declarations: []declaration, owners: []modules.file,
-                    source: usize, written: []u8, into: []mut usize) -> (count: usize) ! syntax.no_room =
+                    source: usize, scope: usize, written: []u8, into: []mut usize) -> (count: usize) ! syntax.no_room | scanning.full =
     count = 0
     return when lenof written < 2
     mut kept: [3]respelling = zeroed
     mut rows: [3075]usize = zeroed
     for d in declarations do
-        continue when d.sort <> 2 or owners[d.source - 1].owner <> owners[source - 1].owner
+        continue when owners[d.source - 1].owner <> owners[source - 1].owner
+        continue when d.sort <> 2 and (d.sort <> 6 or scope == 0 or d.inside <> scope)
         try rank_name(names, written, d.name, 0, kept, rows)
+    end for
+    builtins: [18][]u8 = ["i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "usize", "isize", "bool", "f32", "f64", "utf8", "utf16", "cstring"]
+    for builtin in builtins do
+        try rank_name(names, written, try scanning.intern(names, builtin), 1, kept, rows)
     end for
     for candidate in kept do
         return when candidate.name == 0 or count == lenof into or candidate.distance <> kept[0].distance

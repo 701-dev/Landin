@@ -1,4 +1,5 @@
 import core/mem
+import compiler/landin/files
 import compiler/landin/diagnostics
 import compiler/landin/hosted
 import compiler/landin/modules
@@ -45,7 +46,50 @@ module_path: (o: hosted.output, root: []u8, logical: []u8) -> none ! failure =
     try hosted.append(o, logical)
 end module_path
 
-import_report: (cfg: modules.request, fs: modules.host, issue: modules.issue,
+--  Completing a misspelt last segment needs the directory listing,
+--  not just the files already chosen by import discovery.
+suggest_directory: (host: context, cfg: modules.request, fs: modules.host, path: []u8) -> none ! failure =
+    start := files.split(path)
+    leaf := path[start..<lenof path]
+    return when lenof leaf < 2
+    mut bound := lenof leaf / 3
+    if bound == 0 then bound = 1 end if
+    mut listing: [65536]u8 = zeroed
+    mut work: [8192]u8 = zeroed
+    mut used: [1]usize = zeroed
+    mut rows: [3075]usize = zeroed
+    dir: hosted.output = (bytes: work[0..<lenof work], used: used[0..<1])
+    mut answer: usize = 0
+    mut tied := false
+    for root in fs.roots do
+        used[0] = 0
+        try module_path(dir, try scanning.spelling(cfg.names, root), path[0..<start])
+        size := used[0]
+        r := host.fs.request(files.list, work[0..<size], "", 0, listing)
+        continue when r.status <> files.ok
+        mut i: usize = 0
+        while i < r.size do
+            limit := i + mem.find(listing[i..<r.size], 0)
+            candidate := listing[i..<limit]
+            i = limit + 1
+            continue when lenof candidate < 2 or lenof candidate > lenof leaf + bound or lenof leaf > lenof candidate + bound
+            distance := scanning.alignment_distance(leaf, candidate, rows) else bound + 1
+            continue when distance == 0 or distance > bound or size + lenof candidate > lenof work
+            used[0] = size
+            try hosted.append(dir, candidate)
+            continue when not files.ask(host.fs, files.directory, work[0..<used[0]]).flag
+            name := try scanning.intern(cfg.names, candidate)
+            tied = distance == bound and answer <> 0 and (tied or answer <> name)
+            answer = name
+            bound = distance
+        end while
+    end for
+    if answer <> 0 and not tied then
+        try module_part(host.errors, "  = help (guess): did you mean `", try scanning.spelling(cfg.names, answer), "`?\n")
+    end if
+end suggest_directory
+
+import_report: (host: context, cfg: modules.request, fs: modules.host, issue: modules.issue,
                 snap: sources.snapshot, o: hosted.output) -> none ! failure =
     if issue.code == 6 and try missing_root(cfg, fs, issue, o) then return end if
     t := cfg.store.trees[issue.source - 1]
@@ -128,6 +172,7 @@ import_report: (cfg: modules.request, fs: modules.host, issue: modules.issue,
                 end for
             end if
             try hosted.append(o, " was found\n")
+            if not modules.library_root(head) then try suggest_directory(host, cfg, fs, path) end if
         end if
         return
     end for

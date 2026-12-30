@@ -31,19 +31,19 @@ modules_report: (w: checking.table, index: usize, errors: hosted.output) -> (han
                 applied = checking.child(w, tree.start + parent_id, 1) == tree.start + id
             end if
         end if
-        try unknown_type(errors, w.names, w.declarations, w.owners, issue, word, applied)
+        try unknown_type(errors, w.names, w.declarations, w.owners, issue, word, applied, 0)
     end if
 end modules_report
 
 unknown_type: (o: hosted.output, names: scanning.table, declarations: []resolution.declaration,
-               owners: []modules.file, issue: modules.issue, word: []u8, applied: bool) -> none ! failure =
+               owners: []modules.file, issue: modules.issue, word: []u8, applied: bool, scope: usize) -> none ! failure =
     if applied then
         try module_note(o, "[1860]: a name that names nothing is refused, applied to arguments or not")
     else
         try module_note(o, "[1860]: a name that names nothing is refused")
     end if
     mut answers: [3]usize = zeroed
-    n := try resolution.near_types(names, declarations, owners, issue.source, word, answers)
+    n := try resolution.near_types(names, declarations, owners, issue.source, scope, word, answers)
     for key in answers[0..<n] do
         try module_part(o, "  = help (guess): did you mean `", try scanning.spelling(names, key), "`?\n")
     end for

@@ -71,7 +71,7 @@ configuration_reports: (host: context, cfg: modules.request, fs: modules.host) -
         end if
         snap := try module_snapshot(cfg, fs, issue.source)
         if code == 6 or code == 15 or code == 16 or code == 616 or code == 696 then
-            try import_report(cfg, fs, issue, snap, o)
+            try import_report(host, cfg, fs, issue, snap, o)
             continue
         elsif code == 324 then
             try assertion_report(o, snap, issue)

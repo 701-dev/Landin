@@ -212,11 +212,17 @@ unknown_name: (host: context, cfg: modules.request, fs: modules.host, data: reso
         item := try syntax.element(cfg.store, t, head)
         continue when item.first <> issue.first or item.limit <> issue.limit
         if kind == syntax.k_type_application then
-            try unknown_type(o, cfg.names, data.declarations[0..<n.declarations], cfg.g.files, issue, word, true)
+            try unknown_type(o, cfg.names, data.declarations[0..<n.declarations], cfg.g.files, issue, word, true, 0)
             return
         end if
         if try missing_import(host, cfg, fs, data, n, issue, item.name, word) then return end if
         break
+    end for
+    for i in t.start..<t.start + t.nodes do
+        node := cfg.store.items[i]
+        continue when node.kind <> syntax.k_type_reference or node.first <> issue.first or node.limit <> issue.limit
+        try unknown_type(o, cfg.names, data.declarations[0..<n.declarations], cfg.g.files, issue, word, false, data.nodes[i].deferred)
+        return
     end for
     mut suggested_case := false
     if issue.edits > 0 then
