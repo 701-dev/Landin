@@ -138,7 +138,7 @@ frame_shape: (c: context, key: usize, job: usize) -> (extent: frame_extent) ! sy
         if shape.alignment <> 0 then
             extent = (bytes: shape.size, alignment: usize(shape.alignment))
         else
-            extent = try frame_fields(c, id, 0)
+            extent = try frame_fields(c, id, 0, job)
         end if
     else
         extent = frame_value(c, shape.kind)
@@ -148,7 +148,7 @@ end frame_shape
 
 --  first is a one-based index in the caller's field-offset buffer.
 --  Zero requests the extent alone for a nested record.
-frame_fields: (c: context, id: usize, first: usize) -> (extent: frame_extent) ! syntax.no_room =
+frame_fields: (c: context, id: usize, first: usize, job: usize) -> (extent: frame_extent) ! syntax.no_room =
     shape: checking.row = frame_record(c, id)
     fail syntax.no_room when shape.element == 0 or shape.element > lenof c.w.store.items
     count: usize = checking.target_result_count(c.w, shape)
@@ -170,13 +170,13 @@ frame_fields: (c: context, id: usize, first: usize) -> (extent: frame_extent) ! 
     end if
     while i <= count do
         field: usize = checking.target_result_part(c.w, shape, i)
-        part: usize = checking.field_type(c.w, id, field)
-        held: frame_extent = try frame_shape(c, part, c.r.job)
+        part := lowering.inst_view_key(c.w, c.t, job, checking.field_type(c.w, id, field))
+        held: frame_extent = try frame_shape(c, part, job)
         mut alignment: usize = held.alignment
         if shape.policy == 3 then
             alignment = 1
         elsif shape.policy == 1 and i == count and c.w.rows[part].kind == checking.fixed_array and c.w.rows[part].length == 0 then
-            element: frame_extent = try frame_shape(c, c.w.rows[part].element, c.r.job)
+            element: frame_extent = try frame_shape(c, c.w.rows[part].element, job)
             alignment = element.alignment
         end if
         at: u64 = try frame_align(extent.bytes, alignment, frame_object_limit)
@@ -195,16 +195,13 @@ end frame_fields
 --  Copied slots retain the generic callee's syntax identity. Its saved
 --  row describes the storage, including records from multi-result calls.
 public slot_shape: (c: context, s: lowering.slot) -> (id: usize) =
-    mut job: usize = c.r.job
-    if s.inlined <> 0 then
-        job = c.t.items[c.t.sites[c.r.site_base + s.inlined - 1].callee - 1].job
-    end if
+    job := lowering.origin_job(c.t, c.r, s.inlined)
     id = lowering.inst_view_key(c.w, c.t, job, s.shape)
 end slot_shape
 
 frame_slot_extent: (c: context, s: lowering.slot, first: usize) -> (extent: frame_extent) ! syntax.no_room =
     if s.kind == checking.nominal and s.address == 0 then
-        extent = try frame_fields(c, slot_shape(c, s), first)
+        extent = try frame_fields(c, slot_shape(c, s), first, lowering.origin_job(c.t, c.r, s.inlined))
     elsif s.kind == checking.fixed_array and s.address == 0 then
         extent = try frame_shape(c, s.shape, lowering.origin_job(c.t, c.r, s.inlined))
     else

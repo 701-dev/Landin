@@ -14,7 +14,7 @@ item_capacity: usize = 6144
 --  Inlining expands the unit while each individual routine stays
 --  within the emitter's limit. Only unit-wide tables need this space.
 unit_slots: usize = 98304
-unit_values: usize = 327680
+unit_values: usize = routines.pool_capacity
 value_capacity: usize = routines.value_capacity
 
 --  Both IR builders start with empty counts and write instructions

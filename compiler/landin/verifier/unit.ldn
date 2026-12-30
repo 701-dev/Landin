@@ -154,10 +154,7 @@ transfer: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.i
         if s.vector <> 0 then
             --  An inlined operation can use a caller's array directly.
             --  Resolve both rows in the slot's original instance.
-            mut job: usize = r.job
-            if s.inlined <> 0 then
-                job = t.items[t.sites[r.site_base + s.inlined - 1].callee - 1].job
-            end if
+            job := lowering.origin_job(t, r, s.inlined)
             shape: checking.row = w.rows[lowering.inst_view_key(w, t, job, s.shape)]
             element := lowering.inst_view_key(w, t, job, shape.element)
             return when shape.length <> u64(v.lanes) or w.rows[element].kind <> v.lane_type
