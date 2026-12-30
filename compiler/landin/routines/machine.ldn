@@ -162,8 +162,10 @@ asm_transfer: (c: context, kind: usize, reg: usize, place: []u8, input: bool) ->
     mut held: usize = size
     if kind == 18 then
         mnemonic = "movss"
+        if xmm(place) then mnemonic = "movaps" end if
     elsif kind == 19 then
         mnemonic = "movsd"
+        if xmm(place) then mnemonic = "movapd" end if
     elsif input and size < 8 and (size < 4 or kind == 13) then
         held = 8
         mut start: []u8 = "movz"
@@ -173,10 +175,12 @@ asm_transfer: (c: context, kind: usize, reg: usize, place: []u8, input: bool) ->
         mnemonic = try join(c, start, suffix(size), "q")
     end if
     name: []u8 = try asm_reg(c, reg, held)
+    --  Operand transfers belong to the verbatim block. Keep their
+    --  spelling even at a level where selection would use VEX.
     if input then
-        try binary(c, mnemonic, place, name)
+        try unary(c, mnemonic, try join(c, place, ", ", name))
     else
-        try binary(c, mnemonic, name, place)
+        try unary(c, mnemonic, try join(c, name, ", ", place))
     end if
 end asm_transfer
 
