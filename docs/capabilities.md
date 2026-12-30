@@ -2558,11 +2558,16 @@ cover [stage timing](../compiler/landin/stage_reports_cases.py),
 [firmware measurements](../compiler/landin/firmware_measure_cases.py)
 and [publication after a failure](../compiler/landin/report_publication_cases.py).
 The [independent driver](../compiler/landin/driver_cases.py) connects
-the Landin stages in a separate executable. Its Linux comparison runs
-`check`, `compile` and `run` on a file or entry module, including failed
-links, cancellation and cleanup. It compares Linux x86-64 and Arm64
-assembly and reports, and executes programs on x86-64. The trial uses
-fixed workspaces and covers a subset of command options and diagnostics.
+the Landin stages in a separate executable. On Linux x86-64 its 71
+paired cases exercise `check`, `compile` and `run`, including imports
+of `core/text`, `core/io`, `core/math` and `hosted/blocking`, the L0326
+warning, failed links, cancellation and cleanup. The cases compare
+Linux x86-64 and Arm64 assembly and reports and execute programs on
+x86-64. The [full shared fixture comparison](../roadmap/inputs/backends.md#shared-fixtures-with-the-independent-driver)
+passed all four groups with Ada and failed all four with Landin.
+Landin passed 1,268 of 1,616 runtime fixtures and accepted 116
+negative fixtures that required rejection. It can exhaust its fixed
+workspaces and implements only some command options and diagnostics.
 The installed `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD

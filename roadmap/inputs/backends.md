@@ -1399,6 +1399,12 @@ REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
 python3 compiler/landin/compare.py --routines-only "$refine" "$out/ada/reference" "$out/routines"
 ```
 
+To run just the compiled readers on the current tree, add
+`--native-only` to the last command. This switch also works with
+`--debug-only`. The historical Python translator stops at the
+`listener` concept in `compiler/landin/modules/load.ldn`. The
+default command still requires both translations.
+
 Tags 64853 through 64839 select Linux, FreeBSD and Windows in that
 order. Within each system they select x86-64-v1, v2, v3, v4 and
 v3-crypto. Each level exercises a vector sum, a variable shift, a
@@ -2697,8 +2703,11 @@ source and runs the Landin stages directly. Only the platform primitives
 used by the host probes need a C archive. The test runner builds that
 archive in the output directory.
 
-Run this comparison from the repository root in the development shell
-on Linux x86-64. The output directory must be new.
+Run this comparison from the root of a fresh, disposable checkout
+in the development shell on Linux x86-64. The output directory must
+be new. Some negative fixtures ask for assembly without an output
+path. If the driver accepts one by mistake, it can leave `a.s` and
+`a.s.sources.json` in the harness working directory, `compiler/ada/`.
 
 ```sh
 refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
@@ -2715,7 +2724,7 @@ can match byte for byte. The runner retains the original timing files
 and replaces only processor time and peak memory in the comparison.
 It checks that private run directories and publication stages disappear.
 
-The 45 pairs matched on two Linux x86-64 hosts, one with the release
+The 71 pairs matched on two Linux x86-64 hosts, one with the release
 Ada compiler and one with the debug compiler. Cases include a root
 and an imported module, a configuration override, response files,
 syntax and name errors, partial stage reports, static startup, program
@@ -2734,10 +2743,105 @@ The Arm64 comparisons check emitted bytes on x86-64. The
 [source map writer](../../compiler/landin/build_reports/map.ldn) now
 advances both output cursors only when the identity write succeeds.
 
-This is a bounded trial of `check`, `compile` and `run` for one source
-file or entry module. It uses fixed workspaces, including 257 source
-records, 32,768 syntax nodes and 512 IR items, on a private 512 MiB
-stack. The evidence covers the options and diagnostics in the paired
-cases. Other semantic errors can still use the diagnostic catalogue's
-summary, and the trial does not establish parity for the complete CLI,
-other native systems or firmware. The installed compiler remains Ada.
+The trial handles one source file or entry module per invocation.
+Its workspace holds up to 257 source records, 4 MiB of source bytes,
+262,144 syntax nodes, 2,048 IR items, 32,768 slots and 131,072 IR
+instructions. The scanner reuses its 262,144 token slots between
+files. The largest indexed frontend tables live outside the private
+512 MiB stack. Other fixed limits can be reached first. A `syntax.no_room` failure alone does not say
+which table or internal check stopped the build.
+
+Four cases check a small program importing `core/text`, `core/io`,
+`core/math` or `hosted/blocking`. Eleven run single files from the
+runtime fixtures with just the library root. Matching the result
+includes matching a failure when the file needs another import root,
+link input or program argument. Additional pairs pass actual arguments
+to the binary trees and hosted system programs. The Linux entry must
+read the initial process stack before any frame is pushed. Other pairs
+check L0326 before a trap with and without forced colour, and
+the refusal of `check --emit=asm`. A fallthrough recovery of a call
+whose value is needed must supply a value. A static link follows the
+methods a reachable routine projects from its evidence table, leaving
+an unused method's C import out of the link requirements.
+
+### Shared fixtures with the independent driver
+
+To run the [fixture launcher](../../scripts/fixture-compiler.sh) on
+the same host, install the trial under a temporary prefix. This also
+exercises library discovery relative to the executable. Run each
+command separately so a failure in one comparison leaves the other
+result available.
+
+```sh
+mkdir -p "$out/prefix/bin" "$out/prefix/lib"
+ln -s "$PWD" "$out/prefix/lib/landin"
+cp "$out/pairs/independent" "$out/prefix/bin/refine"
+./scripts/fixture-compiler.sh "$refine" --all
+./scripts/fixture-compiler.sh "$out/prefix/bin/refine" --all
+```
+
+The launcher uses fixture metadata, including extra source roots,
+program arguments and C peers. Its `--all` scope is FILTERED to shared
+fixtures on the native host. The internal compiler suites are separate.
+
+The Linux x86-64 runs used the debug Ada compiler at `98b131cfda2e`
+and the separate Landin driver at `a1190e633bd1`. The shared fixtures,
+harness and Ada sources were unchanged. The Ada run passed all four
+groups with 37,617 checks. The Landin run failed all four with 32,953
+checks. A compiler failure can prevent later checks from running.
+
+| Launcher group | Ada | Landin |
+| --- | ---: | ---: |
+| Positive emission | 296 of 296 passed | 288 of 296 passed |
+| Recorded expectations | 0 fixtures differed | 778 fixtures differed |
+| Runtime and ABI execution | 1,616 of 1,616 runtime and 57 of 57 ABI passed | 1,268 of 1,616 runtime and 43 of 57 ABI passed |
+| Other native negative fixtures | 0 of 758 differed | 158 of 758 differed |
+
+The recorded differences include 724 negative, 14 positive and 40
+end-to-end fixtures. Across both negative groups 116 fixtures returned
+zero where rejection was required, including
+`variant-match-array-binding-not-enabled` and `stack-handler-opens-its-graph`.
+The pinned diagnostic codes differed for 406 negative fixtures. These
+counts overlap. Some recorded commands also request unsupported targets.
+
+The first Landin run at `8327b79ce` passed 287 positive, 895 runtime and
+34 ABI fixtures. Remaining failures include unsupported lowering in
+`declaration-text-operands`, a checker trap in `codec-cross` and workspace
+or internal limit failures. The full comparison does not establish a
+replacement for the Ada compiler.
+
+On the 20 selected fixtures both drivers passed all 346 checks. The
+selection includes the eleven runtime inputs above, now with metadata.
+The speed profile of `dense-lapack-symmetric-drivers-f64` exposed a
+forwarded memory operand whose address needed the old value of the
+destination register. An integer product now reads that operand before
+writing the result. The size profiles also exercise AVX scalar moves
+between two registers, which need a third operand to keep the upper lanes.
+
+To reproduce the selection, pass these arguments in place of `--all`
+to each invocation.
+
+```sh
+set -- --fixture=negative/r491-match-extra-paren \
+    --fixture=negative/r491-public-import \
+    --fixture=positive/r491-loop-assignment \
+    --fixture=runtime/constant-return-exits-with-its-code \
+    --fixture=runtime/add-exits-with-its-sum \
+    --fixture=abi/link-symbol-exports \
+    --fixture=runtime/core-text-search-everyday \
+    --fixture=runtime/benchmark-game-binary-trees \
+    --fixture=runtime/fractional-conversions \
+    --fixture=runtime/complex-signs \
+    --fixture=runtime/filter-fractional-q15 \
+    --fixture=runtime/dense-lapack-symmetric-drivers-f64 \
+    --fixture=runtime/encoding-utf-3 \
+    --fixture=runtime/hosted-system-alone \
+    --fixture=runtime/cstring-first-nul-validation \
+    --fixture=runtime/any-aggregate-storage \
+    --fixture=runtime/checked-negation-traps \
+    --fixture=runtime/bitwise-identities \
+    --fixture=runtime/hosted-assembly-reaches-no-evidence-entry \
+    --fixture=negative/one-line-handler-without-value
+./scripts/fixture-compiler.sh "$refine" "$@"
+./scripts/fixture-compiler.sh "$out/prefix/bin/refine" "$@"
+```
