@@ -6663,7 +6663,8 @@ on Linux x86-64. Each run passed 37,617 checks, including 6,972
 runtime executions and 246 executions with C peers across 57 ABI
 fixtures. No exclusions changed. A deferred `noreturn` call now
 ends the return path without a spurious L0343. A misplaced option
-no longer hides a later unknown option before the command.
+no longer hides a later unknown option before the command. Gate
+52815664588 passed.
 
 ### R37.37 — Project, editor and split commands
 
@@ -6690,7 +6691,7 @@ numeric and strings alone and explains an unscoped platform module.
 Both dispatchers produced identical bindings,
 SVD and site results and matched four GDB transcripts with the same Ada
 split tools. The command bodies remain prerequisites of R37.38.
-Ada remains in production.
+Ada remains in production. Gate 52815664588 passed.
 
 ### R37.370 — Built-in help, information and CLI contracts
 
@@ -6717,7 +6718,7 @@ options for `--identify`, handles `--full` and literal operands in
 `explain`, and reports a missing Linux startup library on `run`.
 Denied warnings prevent publication. The driver and stack reports
 now use `core/json` for short escapes and bytewise replacement of
-malformed UTF-8. Ada remains in production.
+malformed UTF-8. Ada remains in production. Gate 52815664588 passed.
 
 ### R37.371 — Source formatting and exact fixes
 
