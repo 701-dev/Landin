@@ -6585,7 +6585,7 @@ in error. Reports matched byte for byte, including 758 without
 recordings. All eight failed compilations preserved prior products.
 The comparison uses one checkout to avoid spurious library shadow
 warnings. Both private reader widths now refuse passing a byte-packed
-field inout and accept direct reads and writes.
+field inout and accept direct reads and writes. Gate 52756922237 passed.
 
 ### R37.366 — Independent positive emission and recorded commands
 
@@ -6613,7 +6613,7 @@ Only `from-c` differs in assembly bytes. Cortex-M checks the full frame
 against the stack reservation, including multiple locals. Assembly
 for that target still requires a firmware entry. Both private readers
 now accept type-only modules and retain the whole discarded `try`
-expression in a temporary's span.
+expression in a temporary's span. Gate 52756922237 passed.
 
 ### R37.367 — Independent runtime execution
 
