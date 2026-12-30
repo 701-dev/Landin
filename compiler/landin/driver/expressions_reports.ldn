@@ -220,6 +220,9 @@ expression_destination: (w: checking.table, other: usize) -> (id: usize) =
     id = w.rows[other].identity
     if id == 0 then id = w.rows[other].typed end if
     role := expression_kind(w, other)
+    if id == 0 and other <> 0 and w.meanings[other - 1].bound <> 0 then
+        id = w.rows[checking.declared(w, w.meanings[other - 1].bound)].identity
+    end if
     return when role <> syntax.k_field_value and role <> syntax.k_call_argument
     parent := expression_parent(w, other)
     mut shape := w.rows[parent].typed
@@ -485,7 +488,18 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
         end if
     elsif code == 304 then
         note = "the tour describes it at [0520]\n  = note: this is a recorded source-form boundary"
-        if k == syntax.k_binding and expression_kind(w, checking.child(w, key, 2)) == syntax.k_element_index then
+        if want == syntax.k_offset_of then
+            if actual == checking.variant_kind then
+                message = "a variant part has no offset of its own"
+            elsif actual == 0 then
+                message = "`offsetof` selects fields only through a nested struct"
+            elsif actual == checking.nominal then
+                message = "a packed image's field has bit positions, not a byte offset"
+            else
+                message = "`offsetof` measures a field of a declared struct"
+            end if
+            note = "the tour describes it at [0670]\n  = note: this is a recorded source-form boundary"
+        elsif k == syntax.k_binding and expression_kind(w, checking.child(w, key, 2)) == syntax.k_element_index then
             if w.rows[w.rows[key].identity].kind == checking.fixed_array then
                 message = "a module array takes a literal, a repetition, `zeroed`, a name or one field of one, not an element index [1940]"
             else
@@ -541,7 +555,11 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             note = "[0700]: a struct or a variant case is built from labelled fields, in any order; write `field: value`"
         end if
     elsif code == 301 then
-        if role == syntax.k_defer_statement or role == syntax.k_undo_statement then
+        if k == syntax.k_bitwise_or and role == syntax.k_size_of then
+            message = "a union of atoms is a type, and here it needs a name of its own"
+            label = "the union begins here"
+            note = "[0640]: declare it, `name: type = a | b`, and write the name; a union is written in place only as a binding's, a parameter's, a return's or a field's type"
+        elsif role == syntax.k_defer_statement or role == syntax.k_undo_statement then
             message = if role == syntax.k_defer_statement then "`defer` registers a call, and this is a conversion" else "`undo` registers a call, and this is a conversion" end if
             label = "this registration"
             note = "[1100]/[1110]: the registered call runs when its block is left, and a conversion runs nothing"
@@ -627,7 +645,7 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             if role == syntax.k_field_value then label = "this ordinary-child field" end if
             note = "[0710]: two structs are one type when one declaration wrote both, and never otherwise"
         elsif want == checking.nominal and actual == checking.nominal and (role == syntax.k_field_value or role == syntax.k_call_argument) then
-            if role == syntax.k_field_value then
+            if role == syntax.k_field_value or w.rows[w.rows[expression_parent(w, other)].typed].kind == checking.nominal then
                 message = "this is not the nominal struct type named by the ordinary-child field"
                 label = "the child field named here"
             else
@@ -642,7 +660,7 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             try expression_declaration(w, w.rows[destination].empty, errors)
             message = "`, and this atom is neither"
             note = "[0480]: a pointer union holds one atom beside its pointer (D1659)"
-        elsif (role == syntax.k_pointer_type or role == syntax.k_slice_type or role == syntax.k_type_name) and use == syntax.k_call and (want == checking.pointer or want == checking.slice) then
+        elsif (role == syntax.k_pointer_type or role == syntax.k_slice_type or role == syntax.k_type_name or role == syntax.k_name_reference) and use == syntax.k_call and checking.child(w, parent, 1) == other and (want == checking.pointer or want == checking.slice) then
             if want == checking.pointer and actual >= 6 and actual <= 17 then
                 message = "a pointer type does not convert an integer; write `ptr(...)` where the pointer type is wanted"
                 label = "the pointer type applied here"
@@ -831,7 +849,7 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             elsif want == checking.nominal and actual == checking.nominal and not checking.multiple_results(w, w.rows[key].typed) then
                 note = "[0710]/D213: nominal identity remains distinct even when representation layouts agree"
             end if
-        elsif k == syntax.k_integer_literal and (want >= 18 or want == 0) and use <> syntax.k_binding then
+        elsif k == syntax.k_integer_literal and (want >= 18 or (want == 0 and use <> syntax.k_binding)) then
             if want == 0 and role <> syntax.k_while_statement and role <> syntax.k_if_arm then
                 message = "this integer literal cannot take the type required here"
                 note = "[1880]: the supplied context must permit an integer literal"
@@ -872,7 +890,18 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
     end if
     try hosted.append(errors, "  = note: ")
     try hosted.append(errors, note)
-    if signature and w.rows[source].kind == checking.callable and w.rows[destination].kind == checking.callable then
+    if code == 304 and want == syntax.k_offset_of then
+        try hosted.append(errors, "\n  = note: instead, ")
+        if actual == checking.variant_kind then
+            try hosted.append(errors, "measure a struct field beside it, since a variant's cases share their place")
+        elsif actual == 0 then
+            try hosted.append(errors, "select only through struct fields: a variant's case, an array's element or a scalar has no field to measure")
+        elsif actual == checking.nominal then
+            try hosted.append(errors, "read a layout(packed) field's place from its `at` bits, since `offsetof` measures bytes")
+        else
+            try hosted.append(errors, "name a struct type: this one has no fields to measure")
+        end if
+    elsif signature and w.rows[source].kind == checking.callable and w.rows[destination].kind == checking.callable then
         try signature_detail(w, source, destination, errors)
     elsif code == 301 and role == syntax.k_parameter and actual == checking.slice and want == checking.slice and w.rows[source].view <> w.rows[destination].view then
         if w.rows[source].view == 1 then

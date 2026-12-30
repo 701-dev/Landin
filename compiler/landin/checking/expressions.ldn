@@ -574,6 +574,13 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             id = try lifted(w, key, k, first, second)
             return
         end if
+        if k == syntax.k_bitwise_or and w.store.items[left - 1].kind == syntax.k_size_of and w.rows[second].kind == atoms then
+            measured := try describe(w, child(w, left, 1))
+            if w.rows[measured].kind == atoms then
+                try report(w, 301, key, left, true, false)
+                return
+            end if
+        end if
         context = first
         if context == 0 then
             context = second
@@ -810,6 +817,22 @@ address_foldable: (w: table, key: usize) -> (yes: bool) =
     end if
 end address_foldable
 
+--  Only the root of a module initializer is marked. A pointer
+--  inside a record or array literal belongs to that same image.
+address_in_image: (w: table, key: usize) -> (yes: bool) =
+    yes = false
+    tree := w.store.trees[w.rows[key].source - 1]
+    for i in key..tree.start + tree.nodes do
+        part := w.store.items[i - 1]
+        continue when part.first > w.store.items[key - 1].first
+        return when part.kind == syntax.k_binding or part.kind == syntax.k_function_declaration
+        if w.rows[i].initializer <> 0 and part.limit >= w.store.items[key - 1].limit then
+            yes = true
+            return
+        end if
+    end for
+end address_in_image
+
 --  A generic destination whose written type is a formal can have a
 --  zero image by conformance, including when its instance is distinct.
 dependent_zero_target: (w: table, owner: usize) -> (yes: bool) =
@@ -1030,7 +1053,8 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         end if
         address: usize = try expression(w, part, context, 0)
         return when address == 0 or w.rows[part].failed_operand <> 0
-        if w.rows[key].initializer <> 0 then
+        image := address_in_image(w, key)
+        if image then
             _ = try scalar_image(w, part)
         end if
         held: usize = w.rows[address].kind
@@ -1042,10 +1066,10 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             if address_foldable(w, part) then
                 known: value = try evaluate(w, part, held)
                 mask: u128 = (u128(1) << u128(w.target.bits)) - 1
-                if w.rows[key].initializer <> 0 and known.kind == arithmetic_overflow then
+                if image and known.kind == arithmetic_overflow then
                     try report_values(w, 300, part, 0, false, false, u64(pointer), 0)
                     return
-                elsif w.rows[key].initializer <> 0 and known.kind == integer and not fits(known, held, usize(scalar_bytes(held, w.target.bits)) * 8) then
+                elsif image and known.kind == integer and not fits(known, held, usize(scalar_bytes(held, w.target.bits)) * 8) then
                     try folded_range(w, part, known, held)
                     return
                 elsif known.kind == integer and (known.magnitude & mask) == 0 then
