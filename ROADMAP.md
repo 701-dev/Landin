@@ -6215,7 +6215,7 @@ production. Physical board evidence belongs to the batch.
 
 ### R37.34 — Xtensa and ESP images
 
-Status: planned
+Status: active
 Depends on: R37.336
 
 Port Xtensa emission and ESP image construction. Preserve application
