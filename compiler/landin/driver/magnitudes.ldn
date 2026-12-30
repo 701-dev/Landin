@@ -61,7 +61,7 @@ extent_failure: (w: checking.table, index: usize, array: usize) -> (id: usize) =
     id = 0
     for i in usize(1)..w.count[checking.high] do
         shape := w.rows[i]
-        continue when shape.kind <> checking.fixed_array or shape.progress <> 3 or (i <> array and shape.destination <> array)
+        continue when shape.kind <> checking.fixed_array or shape.progress <> 3 or shape.length == 0 or (i <> array and shape.destination <> array)
         if prior == 0 then
             id = i
             return
@@ -152,6 +152,8 @@ magnitude_report: (w: checking.table, index: usize, errors: hosted.output) -> (h
                 issue.limit = w.store.items[site - 1].limit
             end if
         end if
+    elsif use == syntax.k_pointer_conversion then
+        return
     elsif w.rows[key].folded == 3 and k >= syntax.k_negation and k <= syntax.k_logical_or and want >= 6 and want <= 17 then
         try module_prefix(errors, issue.code)
         try hosted.append(errors, "this image value works out to ")
