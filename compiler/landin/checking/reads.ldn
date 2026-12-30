@@ -72,6 +72,10 @@ end consumed
 --  A deferred read may occur on more than one edge. Report the
 --  read and its cause only once per instance.
 flow_report: (w: table, code: usize, part: usize, other: usize, brief: bool) -> none ! syntax.no_room =
+    try flow_detail(w, code, part, other, brief, 0, 0)
+end flow_report
+
+flow_detail: (w: table, code: usize, part: usize, other: usize, brief: bool, actual: usize, expected: usize) -> none ! syntax.no_room =
     mut i: usize = w.count[0]
     while i > 0 do
         dec i
@@ -79,8 +83,8 @@ flow_report: (w: table, code: usize, part: usize, other: usize, brief: bool) -> 
             return
         end if
     end while
-    try report(w, code, part, other, false, brief)
-end flow_report
+    try report_values(w, code, part, other, false, brief, u64(actual), u64(expected))
+end flow_detail
 
 read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
     root: usize = place_root(w, part)
@@ -109,13 +113,13 @@ read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
         f: fact = w.facts[i]
         if f.tag == invalidated then
             if f.place == root then
-                try flow_report(w, 315, f.site, root, false)
+                try flow_detail(w, 315, f.site, root, false, f.field, root)
             else
                 mut j: usize = e.state
                 while j > 1 do
                     g: fact = w.facts[j]
                     if g.tag == frame_ref and g.place == root and g.source == f.place then
-                        try flow_report(w, 315, f.site, root, false)
+                        try flow_detail(w, 315, f.site, root, false, f.field, root)
                     end if
                     j = g.next
                 end while
@@ -127,14 +131,14 @@ end read_place
 
 --  Delay a conflict with a named loan until the next reachable
 --  read. A replacement removes the marker along with the old loan.
-lock_place: (w: table, e: edge, part: usize, call: usize, sink_mode: bool) -> (state: usize) ! syntax.no_room =
+lock_place: (w: table, e: edge, part: usize, call: usize, formal: usize, sink_mode: bool) -> (state: usize) ! syntax.no_room =
     state = e.state
     return when state == 0
     mut i: usize = state
     while i > 1 do
         f: fact = w.facts[i]
         if f.tag == loan_ref and overlaps(w, loan_path(w, f.source), loan_path(w, part)) and f.place <> place_root(w, part) then
-            state = try push_fact(w, state, invalidated, f.place, 0, part)
+            state = try push_field(w, state, invalidated, f.place, 0, part, formal)
         end if
         i = f.next
     end while
@@ -142,7 +146,7 @@ lock_place: (w: table, e: edge, part: usize, call: usize, sink_mode: bool) -> (s
     while i > 1 do
         f: fact = w.facts[i]
         if f.tag == loan_ref and overlaps(w, loan_path(w, f.source), loan_path(w, part)) and f.site <> part and e.quiet == 0 then
-            try flow_report(w, 315, part, f.site, false)
+            try flow_detail(w, 315, part, f.site, false, formal, call)
         end if
         i = f.next
     end while

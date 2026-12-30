@@ -22,7 +22,7 @@ exit_edge: (w: table, before: edge, site: usize, failure: bool) -> none ! syntax
     while i <= w.store.items[routine - 1].slots do
         p: usize = child(w, routine, i)
         if w.store.items[p - 1].convention == 1 and consumed(w, e.state, p) <> 0 then
-            try report(w, 302, site, p, true, false)
+            try report_values(w, 302, site, p, true, false, u64(p), u64(site))
         end if
         inc i
     end while
@@ -40,9 +40,9 @@ exit_edge: (w: table, before: edge, site: usize, failure: bool) -> none ! syntax
             if not initialized(w, e.state, result, id) or consumed(w, e.state, result) <> 0 then
                 shadow: usize = shadowing_local(w, routine, result)
                 if shadow <> 0 then
-                    try report(w, 302, shadow, result, true, false)
+                    try report_values(w, 302, shadow, result, true, false, u64(result), u64(shadow))
                 else
-                    try report(w, 302, site, result, true, consumed(w, e.state, result) == 0)
+                    try report_values(w, 302, site, result, true, consumed(w, e.state, result) == 0, u64(result), u64(site))
                 end if
             end if
             try return_origins(w, e, routine, result, site)
