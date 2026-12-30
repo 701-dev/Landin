@@ -55,29 +55,63 @@ end argument_count
 
 fixed_note: []u8 = "D136/D438/D1321/D1340: an array bound folds integer literals, fixed formals, compiler facts, `sizeof` and `alignof` of a scalar type, immutable module integers and target-independent integer arithmetic; no user routine runs"
 
-image_report: (w: checking.table, issue: modules.issue, key: usize, out: hosted.output) -> none ! failure =
+image_report: (w: checking.table, issue: modules.issue, context: checking.issue_context, out: hosted.output) -> none ! failure =
+    --  The first declaration can share its anchor with the program.
+    key := context.primary
+    shape := usize(context.actual)
     n := checking.node(w, key)
     k := n.kind
     if k == syntax.k_binding and checking.child(w, key, 2) == 0 then
         try hosted.append(out, "a module function value needs an initial function address")
         try type_note(w, issue, out, "", "[1940]: a function address has no implicit all-zero module image")
     elsif k == syntax.k_binding then
-        try hosted.append(out, "the value of `")
+        if shape == checking.callable then
+            try hosted.append(out, "the function address of `")
+        elsif shape <> 0 then
+            try hosted.append(out, "the initial image of `")
+        else
+            try hosted.append(out, "the value of `")
+        end if
         try hosted.append(out, type_word(w, key))
         try hosted.append(out, "` is worked out from itself")
-        try type_note(w, issue, out, "", "[1940]: a chain that comes back to where it began names nothing at all")
+        if shape == checking.callable then
+            try type_note(w, issue, out, "", "[1940]: a static value chain has to reach a value rather than return to itself")
+        else
+            try type_note(w, issue, out, "", "[1940]: a chain that comes back to where it began names nothing at all")
+        end if
     elsif k == syntax.k_address_of then
         try hosted.append(out, "a module value cannot hold the address of storage in this compiler")
         try type_note(w, issue, out, "", "[1940]: a module value is a number the compiler knows, and a static address is a data relocation no backend emits")
     elsif k == syntax.k_member_selection and checking.packed_selection(w, key) <> 0 then
         try hosted.append(out, "packed field extraction needs runtime validation")
         try type_note(w, issue, out, "", "[0730]/D228: a static module image cannot perform checked extraction; copy the raw image instead")
-    elsif k == syntax.k_member_selection and w.meanings[key - 1].bound == 0 then
-        try hosted.append(out, "a field selection reads storage, which a module value cannot: nothing runs before the entry point to read it")
+    elsif k == syntax.k_element_index or (k == syntax.k_member_selection and w.meanings[key - 1].bound == 0) then
+        try hosted.append(out, if k == syntax.k_element_index then "an array index" else "a field selection" end if)
+        try hosted.append(out, " reads storage, which a module value cannot: nothing runs before the entry point to read it")
         try type_note(w, issue, out, "", "[1940]: a module value folds literals, known names, another module's values named through it and [1820]'s operators on them, never a field or an element")
     elsif (k == syntax.k_call or k == syntax.k_labeled_application) and w.rows[key].destination <> 0 then
-        try hosted.append(out, "a module value has to be one the compiler knows when it reads it, and a call runs a routine to find it")
-        try type_note(w, issue, out, "", "[1940]: nothing runs before the entry point [1460], and there is no compile-time execution")
+        array := usize(context.expected)
+        if shape == checking.variant_kind or shape == checking.nominal then
+            if shape == checking.variant_kind then
+                try hosted.append(out, if array == 0 then "this variant payload value" else "this variant payload image value" end if)
+            else
+                try hosted.append(out, if array == 0 then "this struct field value" else "this array-field image value" end if)
+            end if
+            try hosted.append(out, " has to be known when the module image is formed")
+            try type_note(w, issue, out, "", "[1940]: nothing runs before the entry point [1460]")
+        else
+            mut site := issue
+            try hosted.append(out, "a module value has to be one the compiler knows when it reads it, and ")
+            if array <> 0 then
+                literal := checking.node(w, array)
+                site.first = literal.first
+                site.limit = literal.limit
+                try hosted.append(out, "this is not one it knows")
+            else
+                try hosted.append(out, "a call runs a routine to find it")
+            end if
+            try type_note(w, site, out, "", "[1940]: nothing runs before the entry point [1460], and there is no compile-time execution")
+        end if
     else
         if k == syntax.k_size_of then
             try hosted.append(out, "`sizeof` folds in a fixed expression for a scalar type only, and this type's size is its checked layout's")
@@ -87,7 +121,9 @@ image_report: (w: checking.table, issue: modules.issue, key: usize, out: hosted.
             try hosted.append(out, "a user call is not a fixed expression and its body is not executed")
         elsif k == syntax.k_name_reference or k == syntax.k_member_selection then
             index := w.meanings[key - 1].bound
-            if index <> 0 and w.store.items[checking.declared(w, index) - 1].writable <> 0 then
+            if index <> 0 and w.declarations[index - 1].sort == 6 then
+                try hosted.append(out, "this name is a type formal, not a fixed value")
+            elsif index <> 0 and w.store.items[checking.declared(w, index) - 1].writable <> 0 then
                 try hosted.append(out, "a `mut` module value can change while the program runs, so it is not a fixed count")
             else
                 try hosted.append(out, "this module value is not a fixed count: its image is not an integer folded from literals, compiler facts, `sizeof` of a scalar type and other immutable module integers")
@@ -102,13 +138,28 @@ end image_report
 zero_report: (w: checking.table, issue: modules.issue, key: usize, other: usize, out: hosted.output) -> none ! failure =
     k := w.store.items[key - 1].kind
     if k == syntax.k_binding then
-        try hosted.append(out, "this module value needs an explicit initial value")
-        try type_note(w, issue, out, "the type written here", "[0540]/[0630]/D213: zeroed is available only when the complete type permits a zero image")
+        kind := w.rows[w.rows[key].identity].kind
+        if kind == checking.fixed_array then
+            try hosted.append(out, "this module array needs an explicit initial value")
+            try type_note(w, issue, out, "the array type written here", "[0540]: its complete element type has no zero image; fill it from one valid element with `[n of value]`")
+        elsif kind == checking.pointer or kind == checking.slice then
+            if w.store.items[key - 1].thread <> 0 then
+                try hosted.append(out, "thread storage cannot hold a pointer or a slice")
+                try type_note(w, issue, out, "this reference binding", "D496: each thread's instance begins zeroed and takes no value, so its type needs a zero image; [0540]: pointers and slices have none")
+            else
+                try hosted.append(out, "a module reference binding needs an explicit initial value")
+                try type_note(w, issue, out, "this reference binding", "[0540]: pointers and slices have no all-zero value; an empty slice has a non-null base")
+            end if
+        else
+            try hosted.append(out, "this module value needs an explicit initial value")
+            try type_note(w, issue, out, "the type written here", "[0540]/[0630]/D213: zeroed is available only when the complete type permits a zero image")
+        end if
         return
     end if
+    role := expression_kind(w, other)
     mut id := w.rows[other].identity
     mut label: []u8 = "the type written here"
-    if other <> 0 and w.store.items[other - 1].kind == syntax.k_field then
+    if role == syntax.k_field then
         try hosted.append(out, "`of zeroed` cannot fill field `")
         try hosted.append(out, type_word(w, other))
         try hosted.append(out, "`, which has no zero image")
@@ -125,9 +176,26 @@ zero_report: (w: checking.table, issue: modules.issue, key: usize, other: usize,
         end for
         try type_note(w, site, out, "the struct literal", "[0540]: a function address has no all-bits-zero value")
         return
-    elsif other <> 0 and w.store.items[other - 1].kind == syntax.k_assignment then
+    elsif role == syntax.k_assignment or role == syntax.k_binding or (role >= syntax.k_negation and role <= syntax.k_logical_or) or w.rows[w.rows[other].typed].kind == checking.pointer then
+        mut site := issue
+        label = "the expression it is written in"
+        if role == syntax.k_binding then
+            label = "the declaration it is written in"
+        elsif role == syntax.k_assignment then
+            label = "the statement it is written in"
+        else
+            --  A pointer union has no contextual zero. The place is
+            --  the checker's related node, but the statement owns it.
+            parent := expression_parent(w, key)
+            if expression_kind(w, parent) == syntax.k_assignment then
+                statement := checking.node(w, parent)
+                site.start = statement.first
+                site.stop = statement.limit
+                label = "the statement it is written in"
+            end if
+        end if
         try hosted.append(out, "`zeroed` is not valid in this value context")
-        try type_note(w, issue, out, "the statement it is written in", "[0540]: zeroed needs a complete contextual type that permits zero initialization")
+        try type_note(w, site, out, label, "[0540]: zeroed needs a complete contextual type that permits zero initialization")
         return
     elsif w.rows[other].typed <> 0 then
         id = w.rows[other].typed
@@ -487,7 +555,7 @@ types_report: (w: checking.table, index: usize, errors: hosted.output) -> (handl
         try hosted.append(errors, "a pointer union holds one atom")
         try type_note(w, issue, errors, "the template's union", "D1659: a pointer with several states is a one-atom union with an error set, or a struct of a state and a pointer")
     elsif code == 305 then
-        try image_report(w, issue, key, errors)
+        try image_report(w, issue, w.contexts[index], errors)
     elsif code == 307 then
         if n.kind == syntax.k_type_application then
             try hosted.append(errors, "this parameterized type alias eventually applies itself")

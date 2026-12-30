@@ -87,7 +87,7 @@ end follow_expression
 --  Walk the dependency graph of stored images separately from the
 --  scalar fold. A field copy depends on the containing image, and a
 --  literal depends on its supplied fields. A measurement reads no image.
-image_dependencies: (w: table, key: usize, operand: bool) -> none ! syntax.no_room =
+image_dependencies: (w: table, key: usize, operand: bool, container: usize, array: usize) -> none ! syntax.no_room =
     return when key == 0
     n := node(w, key)
     return when n.kind == syntax.k_len_of or n.kind == syntax.k_size_of or n.kind == syntax.k_align_of or n.kind == syntax.k_offset_of or n.kind == syntax.k_address_of
@@ -115,10 +115,22 @@ image_dependencies: (w: table, key: usize, operand: bool) -> none ! syntax.no_ro
     if n.kind == syntax.k_call or n.kind == syntax.k_labeled_application then
         target := w.rows[key].destination
         if target <> 0 and w.declarations[target - 1].sort == 0 then
-            if w.rows[key].initializer == 0 then try report(w, 305, key, 0, false, false) end if
+            if w.rows[key].initializer == 0 then
+                try report_values(w, 305, key, 0, false, false, u64(container), u64(array))
+            end if
             return
         end if
         i = 2
+    end if
+    --  Keep the call as the checker's site. The diagnostic names the
+    --  containing field or payload, or points to a whole module array.
+    mut shape := container
+    mut literal := array
+    if n.kind == syntax.k_struct_literal or n.kind == syntax.k_labeled_application then
+        shape = t.kind
+        literal = 0
+    elsif n.kind == syntax.k_array_literal or n.kind == syntax.k_array_repetition or n.kind == syntax.k_mixed_array_repetition then
+        if literal == 0 then literal = key end if
     end if
     --  Fold once per numeric leaf, after checking for storage reads.
     --  Its contextual width is the element or field width, including
@@ -126,7 +138,7 @@ image_dependencies: (w: table, key: usize, operand: bool) -> none ! syntax.no_ro
     op := n.kind >= syntax.k_negation and n.kind <= syntax.k_logical_or
     before := w.count[0]
     while i <= n.slots do
-        try image_dependencies(w, child(w, key, i), operand or op)
+        try image_dependencies(w, child(w, key, i), operand or op, shape, literal)
         return when w.rows[key].skip_right <> 0
         inc i
     end while
@@ -146,7 +158,9 @@ image_cycle: (w: table, key: usize) -> none ! syntax.no_room =
     mut r := w.rows[key]
     return when r.invalid <> 0 or r.folded <> skipped or r.identity == 0
     if r.active <> 0 then
-        try report(w, 305, key, 0, true, false)
+        --  The scalar fold reports a value cycle at the same anchor.
+        --  Keep the stored shape for the image or function-address report.
+        try report_types(w, 305, key, 0, true, false, r.identity, 0)
         return
     end if
     return when r.reported <> 0
@@ -155,7 +169,7 @@ image_cycle: (w: table, key: usize) -> none ! syntax.no_room =
     r.active = 1
     r.reported = 1
     w.rows[key] = r
-    try image_dependencies(w, child(w, key, 2), false)
+    try image_dependencies(w, child(w, key, 2), false, 0, 0)
     w.rows[key].active = 0
 end image_cycle
 
