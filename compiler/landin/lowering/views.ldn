@@ -1,0 +1,52 @@
+import compiler/landin/checking
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/text/scanning
+
+--  D516: a naked definition with a C view is reached through the
+--  view. Checking still visits the body even if no call reaches it.
+--  Borrow the unused local map until definition numbering begins.
+unused_views: (w: checking.table, omit: []mut usize) -> none ! syntax.no_room =
+    mut rooted := false
+    mut naked := false
+    for i in usize(0)..<lenof w.declarations do
+        omit[i] = 0
+        d := w.declarations[i]
+        continue when d.sort <> 0
+        key := checking.declared(w, i + 1)
+        n := w.store.items[key - 1]
+        if n.machine == 2 and n.symbol_end <> 0 then naked = true end if
+        if n.exported <> 0 and d.source <= lenof w.owners and w.owners[d.source - 1].owner == 1
+          and modules.same(scanning.spelling(w.names, d.name) else "", "main") then
+            rooted = true
+        end if
+    end for
+    return when not rooted or not naked
+    for i in usize(0)..<lenof w.declarations do
+        continue when w.declarations[i].sort <> 0
+        key := checking.declared(w, i + 1)
+        n := w.store.items[key - 1]
+        continue when n.machine <> 2 or n.external <> 0 or n.symbol_end == 0
+        symbol := try checking.link_identity(w, key)
+        continue when symbol == 0
+        for j in usize(0)..<lenof w.declarations do
+            continue when w.declarations[j].sort <> 0
+            view := checking.declared(w, j + 1)
+            v := w.store.items[view - 1]
+            continue when v.external == 0 or v.c_abi == 0 or v.symbol_end == 0
+            continue when try checking.link_identity(w, view) <> symbol
+            omit[i] = 1
+            omit[j] = 1
+            for tree in w.store.trees do
+                for k in tree.start..<tree.start + tree.nodes do
+                    if w.rows[k + 1].reached <> 0 and w.meanings[k].bound == j + 1 then
+                        omit[i] = 0
+                        omit[j] = 0
+                        break
+                    end if
+                end for
+                break when omit[i] == 0
+            end for
+        end for
+    end for
+end unused_views

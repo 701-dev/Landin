@@ -141,9 +141,11 @@ public naked_body: (c: context, item: usize) -> none ! syntax.no_room =
             while start < lenof text do
                 mut stop := start
                 while stop < lenof text and text[stop] <> 10 do inc stop end while
-                try hosted.append(h.o, "\t")
-                try hosted.append(h.o, text[start..<stop])
-                try hosted.append(h.o, "\n")
+                if stop > start then
+                    try hosted.append(h.o, "\t")
+                    try hosted.append(h.o, text[start..<stop])
+                    try hosted.append(h.o, "\n")
+                end if
                 start = stop + 1
             end while
         end if
