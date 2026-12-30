@@ -411,7 +411,7 @@ end fold_folded_datum
 
 local_fold: (b: local_body, id: usize) -> none ! syntax.no_room =
     pos: usize = b.r.value_base + id - 1
-    v: lowering.instruction = b.t.values[pos]
+    mut v: lowering.instruction = b.t.values[pos]
     op: usize = v.op
     measurement: bool = op >= 30 and op <= 32
     --  A measurement's shape describes what is measured. Its result
@@ -419,6 +419,14 @@ local_fold: (b: local_body, id: usize) -> none ! syntax.no_room =
     return when not measurement and not local_plain(b, v)
     mut answer: fold_cell = zeroed
     if measurement and local_integer(v.kind) then
+        --  Lowering recorded the descriptor in the originating routine's
+        --  active view. Folding runs after that view has been put away.
+        site: usize = b.t.blocks[b.r.block_base + v.inside - 1].inlined
+        mut job: usize = b.r.job
+        if site <> 0 then
+            job = b.t.items[b.t.sites[b.r.site_base + site - 1].callee - 1].job
+        end if
+        v.shape = lowering.inst_view_key(b.w, b.t, job, v.shape)
         answer = fold_measure(b, v)
     elsif op == lowering.read_datum then
         answer = try fold_folded_datum(b, usize(v.payload))
