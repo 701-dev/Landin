@@ -368,6 +368,29 @@ continuation: (w: checking.table, index: usize, text: []u8) -> (at: usize) =
     end while
 end continuation
 
+--  Depending on which conversion check failed, the issue names
+--  the call, its argument or its callee. A written function type
+--  applied to an address has its own conversion diagnostics.
+refused_written_call: (w: checking.table, key: usize, other: usize, parent: usize) -> (call: usize) =
+    call = 0
+    role := expression_kind(w, other)
+    if role == syntax.k_call and expression_kind(w, key) == syntax.k_type_application then
+        call = other
+        return
+    end if
+    return when role <> syntax.k_array_type and role <> syntax.k_any_type and role <> syntax.k_function_type
+    mut site := parent
+    if expression_kind(w, key) == syntax.k_call and checking.child(w, key, 1) == other then site = key end if
+    return when expression_kind(w, site) <> syntax.k_call or checking.child(w, site, 1) <> other
+    if role == syntax.k_function_type then
+        return when w.store.items[site - 1].slots <> 2
+        arg := checking.child(w, site, 2)
+        kind := w.rows[w.rows[arg].typed].kind
+        return when (kind >= 6 and kind <= 17) or kind == checking.pointer or expression_kind(w, arg) == syntax.k_integer_literal
+    end if
+    call = site
+end refused_written_call
+
 expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
     issue := w.issues[index]
     code := issue.code
@@ -534,41 +557,34 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             if role == syntax.k_field then label = "the field it is written in" end if
             if role == syntax.k_array_type then label = "the type it is written in" end if
             note = "[0730]: ordinary values use u8, u16, u32 or u64"
-        elsif k == syntax.k_type_application and role == syntax.k_field then
-            label = "the instantiated packed field"
+        elsif (k == syntax.k_field and (role == syntax.k_struct_body or role == syntax.k_field)) or
+              (k == syntax.k_type_application and role == syntax.k_field) then
+            instantiated := k == syntax.k_type_application
+            field := if instantiated then other else key end if
+            label = if instantiated then "the instantiated packed field" else "this layout declaration" end if
             note = "[0730]: packed fields have explicit, disjoint bit positions within one unsigned image"
-            if actual == checking.fixed_array then
-                message = "the bit range must hold a whole number of packed array elements"
-            elsif actual <> 20 and actual <> checking.atoms and (actual < 6 or actual > 9) then
-                message = "this packed field requires a boolean or fixed-width unsigned integer"
-            else
-                message = "this bit range does not fit the field's value type"
-            end if
-        elsif k == syntax.k_field and (role == syntax.k_struct_body or role == syntax.k_field) then
-            label = "this layout declaration"
-            note = "[0730]: packed fields have explicit, disjoint bit positions within one unsigned image"
-            n := checking.node(w, key)
+            n := checking.node(w, field)
             body := checking.node(w, other)
-            t := w.rows[w.rows[checking.child(w, key, 1)].identity]
-            if role == syntax.k_field then
+            kind := if instantiated then actual else w.rows[w.rows[checking.child(w, field, 1)].identity].kind end if
+            if not instantiated and role == syntax.k_field then
                 message = "this packed field overlaps an earlier one"
                 label = "the field it overlaps"
-            elsif body.policy <> 2 then
+            elsif not instantiated and body.policy <> 2 then
                 message = "bit positions require layout(packed)"
             elsif n.slots < 2 then
                 message = "a packed field requires `at`"
-            elsif body.bits > 0 and w.rows[key].past > body.bits then
+            elsif not instantiated and body.bits > 0 and w.rows[key].past > body.bits then
                 try hosted.append(errors, "this packed field lies past the image's ")
                 try hosted.decimal(errors, u128(body.bits))
                 message = " bits"
                 label = "the image it is part of"
-            elsif t.kind == checking.fixed_array then
+            elsif kind == checking.fixed_array then
                 message = "the bit range must hold a whole number of packed array elements"
-            elsif t.kind <> 20 and t.kind <> checking.atoms and (t.kind < 6 or t.kind > 9) then
+            elsif kind <> 20 and kind <> checking.atoms and (kind < 6 or kind > 9) then
                 message = "this packed field requires a boolean or fixed-width unsigned integer"
             else
-                low := checking.child(w, key, 2)
-                high := checking.child(w, key, n.slots)
+                low := checking.child(w, field, 2)
+                high := checking.child(w, field, n.slots)
                 a := checking.literal_bits(w, low, 16)
                 b := checking.literal_bits(w, high, 16)
                 if b > 63 or b < a or expression_kind(w, low) == syntax.k_negation then
@@ -671,6 +687,7 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
         end if
     elsif code == 301 then
         opener := continuation(w, index, snap.text)
+        written := if actual == 0 then refused_written_call(w, key, other, parent) else usize(0) end if
         if opener <> 0 then
             related_first = issue.first
             related_stop = issue.limit
@@ -720,12 +737,10 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             message = "` is a type parameter, which converts one value and constructs nothing"
             label = "this application"
             note = "D1100: `t(value)` converts to each instance's type; a struct is built where its type is known, by the caller or through a concept entry"
-        elsif actual == 0 and ((role == syntax.k_array_type or role == syntax.k_any_type or role == syntax.k_function_type) and
-              (k == syntax.k_call or use == syntax.k_call) or (k == syntax.k_type_application and role == syntax.k_call)) then
-            call := if role == syntax.k_call then other elsif k == syntax.k_call then key else parent end if
-            callee := checking.child(w, call, 1)
-            first = w.store.items[call - 1].first
-            limit = w.store.items[call - 1].limit
+        elsif written <> 0 then
+            callee := checking.child(w, written, 1)
+            first = w.store.items[written - 1].first
+            limit = w.store.items[written - 1].limit
             related_first = w.store.items[callee - 1].first
             related_stop = w.store.items[callee - 1].limit
             message = "this written type has no conversion from the supplied value"
