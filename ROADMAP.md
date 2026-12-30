@@ -6253,7 +6253,7 @@ Ada remains in production.
 
 ### R37.36 — Host adapters, linking and driver
 
-Status: planned
+Status: active
 Depends on: R37.35
 
 Port the platform interfaces, toolchain selection, assembly and
