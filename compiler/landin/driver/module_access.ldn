@@ -1,0 +1,79 @@
+import compiler/landin/checking
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  A public alias or function result grants access to the identity,
+--  not to the underlying private record. Only after inference do we
+--  have the normalized descriptor and its declaring module.
+module_access: (w: checking.table) -> none ! failure =
+    for tree in w.store.trees[0..<lenof w.slots] do
+        for key in tree.start + 1..tree.start + tree.nodes do
+            item := checking.node(w, key)
+            mut shape: usize = 0
+            if item.kind == syntax.k_member_selection then
+                continue when w.meanings[key - 1].bound <> 0
+                base := checking.child(w, key, 1)
+                shape = w.rows[base].typed
+                if shape == 0 then
+                    index := w.meanings[base - 1].bound
+                    continue when index == 0
+                    shape = w.rows[checking.declared(w, index)].identity
+                end if
+            elsif item.kind == syntax.k_struct_literal then
+                shape = w.rows[key].typed
+                if shape == 0 then
+                    parent_id := try syntax.enclosing(w.store, tree, key - tree.start)
+                    continue when parent_id == 0
+                    enclosing := tree.start + parent_id
+                    kind := checking.node(w, enclosing).kind
+                    if kind == syntax.k_binding then
+                        shape = w.rows[enclosing].identity
+                    elsif kind == syntax.k_assignment then
+                        shape = w.rows[checking.child(w, enclosing, 1)].typed
+                    end if
+                end if
+            else
+                continue
+            end if
+            desc := w.rows[shape]
+            continue when desc.kind <> checking.nominal or desc.owner == 0 or desc.element == 0
+            continue when checking.node(w, desc.element).kind <> syntax.k_struct_body
+            decl := w.declarations[desc.owner - 1]
+            continue when decl.exported <> 0 or w.owners[decl.source - 1].owner == w.owners[tree.source - 1].owner
+            try private_access(w, tree.source, item, checking.declared(w, desc.owner))
+        end for
+    end for
+end module_access
+
+--  Replace field lookup and construction errors caused by looking
+--  through the inaccessible representation. Keep the parallel contexts
+--  aligned with the reports that remain.
+private_access: (w: checking.table, source: usize, item: syntax.node, owner: usize) -> none ! failure =
+    mut n: usize = 0
+    for i in usize(0)..<w.count[0] do
+        issue := w.issues[i]
+        if issue.source == source and issue.first >= item.first and issue.limit <= item.limit then
+            continue when issue.code == 308 or issue.code == 309 or issue.code == 334 or issue.code == 301
+        end if
+        w.issues[n] = issue
+        w.contexts[n] = w.contexts[i]
+        inc n
+    end for
+    fail syntax.no_room when n >= lenof w.issues or n >= lenof w.contexts
+    mut site := item
+    if item.kind == syntax.k_member_selection then site = modules.anchor(item) end if
+    mut at := n
+    while at > 0 do
+        other := w.issues[at - 1]
+        break when other.source < source or (other.source == source and other.first <= site.first)
+        w.issues[at] = other
+        w.contexts[at] = w.contexts[at - 1]
+        dec at
+    end while
+    original := checking.node(w, owner)
+    w.issues[at] = (code: 202, source: source, first: site.first, limit: site.limit,
+                    related: w.rows[owner].source, start: original.first, stop: original.limit,
+                    edits_at: 0, edits: 0)
+    w.contexts[at] = zeroed
+    w.count[0] = n + 1
+end private_access
