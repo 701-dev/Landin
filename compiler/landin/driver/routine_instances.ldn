@@ -1,6 +1,5 @@
 import compiler/landin/checking
 import compiler/landin/hosted
-import compiler/landin/modules
 import compiler/landin/syntax
 
 --  A refusal in the signature can precede enqueueing the instance.
@@ -37,7 +36,7 @@ instance_report: (w: checking.table, index: usize, out: hosted.output) -> (handl
         handled = try error_argument(w, index, out)
         return
     end if
-    return when issue.code <> 301 and issue.code <> 300 and issue.code <> 327
+    return when issue.code <> 301 and issue.code <> 315 and issue.code <> 327
     context := w.contexts[index]
     key := context.primary
     other := context.secondary
@@ -55,70 +54,30 @@ instance_report: (w: checking.table, index: usize, out: hosted.output) -> (handl
     end if
     job := context.job
     return when job == 0
-    task := w.work[job]
-    mut site: usize = 0
-    for s in w.selections[1..<w.count[checking.calls] + 1] do
-        if s.target == job then site = s.site break end if
-    end for
-    return when site == 0
-    mut more: usize = 0
-    if issue.code == 300 then
+    --  Expression diagnostics already name their instantiating call.
+    --  Other stages render the body of the diagnostic here first.
+    if issue.code == 301 then
+        return when context.more == 0
         handled = try expressions_report(w, index, out)
-    elsif issue.code == 327 then
+    elsif issue.code == 315 then
+        handled = try flow_report(w, index, out)
+    else
         handled = try types_report(w, index, out)
-    elsif other <> 0 then
-        actual := checking.conversion_actual(w, job, key)
-        destination := checking.conversion_actual(w, job, other)
-        if actual <> 0 and w.store.items[other - 1].kind == syntax.k_call then
-            mut blame := issue
-            blame.limit = issue.stop
-            blame.stop = issue.limit
-            try hosted.append(out, "error[L0301]: `")
-            try hosted.append(out, routine_word(w, key))
-            try hosted.append(out, "` is `")
-            try evidence_type(w, issue.source, actual, out)
-            try routine_message(w, blame, out, "` in this instance, which has no conversion from the supplied value", "the type parameter",
-                "D1100: a type parameter applied to a value is the conversion its actual type has, and every instance's actual needs one from this value")
-            handled = true
-        elsif actual <> 0 and w.store.items[other - 1].kind == syntax.k_labeled_application then
-            try hosted.append(out, "error[L0301]: `")
-            try hosted.append(out, routine_word(w, key))
-            try hosted.append(out, "` is a type parameter, which converts one value and constructs nothing")
-            try routine_labels(w, issue, out, "this application")
-            try hosted.append(out, "D1100: `")
-            try hosted.append(out, routine_word(w, key))
-            try hosted.append(out, "(value)` converts to each instance's type; a struct is built where its type is known, by the caller or through a concept entry\n")
-            handled = true
-        elsif destination <> 0 and checking.distinct_part(w, destination) <> 0 then
-            try hosted.append(out, "error[L0301]: this is ")
-            try evidence_shown(usize(context.actual), out)
-            try hosted.append(out, " and ")
-            try evidence_shown(usize(context.expected), out)
-            try routine_message(w, issue, out, " belongs here", "the distinct representation",
-                "[1890]: these types must agree, with no implicit conversion; [0310]: write T(value) where an explicit conversion exists")
-            handled = true
-        elsif task.saved <> 0 and key >= task.first and key < task.routine and modules.among(routine_word(w, other), "u8 u16 u32 u64 u128 i8 i16 i32 i64 i128 usize isize") then
-            source := w.rows[task.saved + key - task.first].typed
-            return when w.rows[source].kind <> checking.nominal
-            try routine_message(w, issue, out, "error[L0301]: this integer conversion requires a numeric, bool or pointer value",
-                "the integer type applied here", "[0310]/[0470]: conversion is explicit and preserves its source class")
-            for peer in w.work[1..<w.count[checking.jobs] + 1] do
-                if peer.routine == task.routine and peer.saved <> 0 and peer.saved <> task.saved then
-                    id := w.rows[peer.saved + key - peer.first].typed
-                    if w.rows[id].kind == checking.nominal and checking.distinct_part(w, id) == 0 then inc more end if
-                end if
-            end for
-            handled = true
-        end if
     end if
-    if handled then
-        dec out.used[0]
-        try evidence_instance(w, task, site, out)
-        if more <> 0 then
-            try hosted.append(out, ", and ")
-            try hosted.decimal(out, u128(more))
-            try hosted.append(out, if more == 1 then " more instance" else " more instances" end if)
-        end if
-        try hosted.append(out, "\n")
+    return when not handled
+    dec out.used[0]
+    if issue.code <> 301 then
+        for s in w.selections[1..<w.count[checking.calls] + 1] do
+            if s.target == job then
+                try evidence_instance(w, w.work[job], s.site, out)
+                break
+            end if
+        end for
     end if
+    if context.more <> 0 then
+        try hosted.append(out, ", and ")
+        try hosted.decimal(out, u128(context.more))
+        try hosted.append(out, if context.more == 1 then " more instance" else " more instances" end if)
+    end if
+    try hosted.append(out, "\n")
 end instance_report

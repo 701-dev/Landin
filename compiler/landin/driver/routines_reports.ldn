@@ -10,22 +10,6 @@ routine_word: (w: checking.table, key: usize) -> (name: []u8 from w) =
     name = scanning.spelling(w.names, w.store.items[key - 1].name) else []
 end routine_word
 
---  A report carries byte spans. Recover the syntax only for diagnostics
---  whose wording depends on which operation or signature was refused.
-routine_node: (w: checking.table, source: usize, first: usize, limit: usize, anchor: bool) -> (key: usize) =
-    key = 0
-    return when source == 0 or source > lenof w.slots
-    t := w.store.trees[source - 1]
-    for i in t.start + 1..<t.start + t.nodes + 1 do
-        item := w.store.items[i - 1]
-        if (item.first == first and item.limit == limit) or (anchor and item.anchor == first and item.after == limit) then
-            --  A single-statement block can share the entire span of
-            --  the operation whose failure we need to explain.
-            if key == 0 or item.kind <> syntax.k_block then key = i end if
-        end if
-    end for
-end routine_node
-
 routine_labels: (w: checking.table, issue: modules.issue, out: hosted.output, label: []u8) -> none ! failure =
     try hosted.append(out, "\n")
     snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
@@ -390,7 +374,7 @@ routines_report: (w: checking.table, index: usize, errors: hosted.output) -> (ha
     code := issue.code
     handled = false
     if code == 301 and w.contexts[index].actual == u64(checking.callable) and w.contexts[index].expected == u64(checking.callable) then
-        call := routine_node(w, issue.source, issue.first, issue.limit, false)
+        call := w.contexts[index].primary
         return when call == 0 or w.store.items[call - 1].kind <> syntax.k_call or w.rows[call].distinct_cast == 0
         handled = true
         try routine_message(w, issue, errors, "error[L0301]: this written type has no conversion from the supplied value",
@@ -398,12 +382,8 @@ routines_report: (w: checking.table, index: usize, errors: hosted.output) -> (ha
         return
     end if
     return when code <> 308 and code <> 329 and code <> 345 and code <> 347 and code <> 506
-    mut key := usize(w.contexts[index].actual)
-    mut other: usize = 0
-    if code <> 347 and code <> 506 then
-        key = routine_node(w, issue.source, issue.first, issue.limit, code == 308)
-        other = routine_node(w, issue.related, issue.start, issue.stop, false)
-    end if
+    key := w.contexts[index].primary
+    other := w.contexts[index].secondary
     return when key == 0
     handled = true
     try hosted.append(errors, "error[L0")
