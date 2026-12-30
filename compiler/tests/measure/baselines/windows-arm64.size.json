@@ -120,7 +120,7 @@
   },
   "armv8-a/none-all/library-text": {
    "sections": {
-    ".text": 2475916,
+    ".text": 2475500,
     ".rdata": 161824,
     ".buildid": 81,
     ".data": 13052,
@@ -179,7 +179,7 @@
   },
   "armv8-a/none-all/regex-redux": {
    "sections": {
-    ".text": 1477036,
+    ".text": 1476620,
     ".rdata": 65280,
     ".buildid": 81,
     ".data": 11476,
@@ -201,7 +201,7 @@
   },
   "armv8-a/none-all/script-table-default": {
    "sections": {
-    ".text": 1282652,
+    ".text": 1282236,
     ".rdata": 62556,
     ".buildid": 81,
     ".data": 11048,
@@ -211,7 +211,7 @@
   },
   "armv8-a/none-all/script-table-lean": {
    "sections": {
-    ".text": 1230844,
+    ".text": 1230428,
     ".rdata": 9664,
     ".buildid": 81,
     ".data": 2568,
@@ -360,7 +360,7 @@
   },
   "armv8-a/none-auto/library-text": {
    "sections": {
-    ".text": 2477548,
+    ".text": 2477132,
     ".rdata": 161824,
     ".buildid": 81,
     ".data": 13052,
@@ -419,7 +419,7 @@
   },
   "armv8-a/none-auto/regex-redux": {
    "sections": {
-    ".text": 1477036,
+    ".text": 1476620,
     ".rdata": 65280,
     ".buildid": 81,
     ".data": 11476,
@@ -441,7 +441,7 @@
   },
   "armv8-a/none-auto/script-table-default": {
    "sections": {
-    ".text": 1282652,
+    ".text": 1282236,
     ".rdata": 62556,
     ".buildid": 81,
     ".data": 11048,
@@ -451,7 +451,7 @@
   },
   "armv8-a/none-auto/script-table-lean": {
    "sections": {
-    ".text": 1230844,
+    ".text": 1230428,
     ".rdata": 9664,
     ".buildid": 81,
     ".data": 2568,
@@ -600,7 +600,7 @@
   },
   "armv8-a/none-off/library-text": {
    "sections": {
-    ".text": 2479548,
+    ".text": 2479132,
     ".rdata": 161824,
     ".buildid": 81,
     ".data": 13052,
@@ -659,7 +659,7 @@
   },
   "armv8-a/none-off/regex-redux": {
    "sections": {
-    ".text": 1478340,
+    ".text": 1477924,
     ".rdata": 65280,
     ".buildid": 81,
     ".data": 11476,
@@ -681,7 +681,7 @@
   },
   "armv8-a/none-off/script-table-default": {
    "sections": {
-    ".text": 1283036,
+    ".text": 1282620,
     ".rdata": 62556,
     ".buildid": 81,
     ".data": 11048,
@@ -691,7 +691,7 @@
   },
   "armv8-a/none-off/script-table-lean": {
    "sections": {
-    ".text": 1231140,
+    ".text": 1230724,
     ".rdata": 9664,
     ".buildid": 81,
     ".data": 2568,
@@ -2280,7 +2280,7 @@
   },
   "armv8.1-a/none-all/library-text": {
    "sections": {
-    ".text": 2480128,
+    ".text": 2479712,
     ".rdata": 162116,
     ".buildid": 81,
     ".data": 13068,
@@ -2339,7 +2339,7 @@
   },
   "armv8.1-a/none-all/regex-redux": {
    "sections": {
-    ".text": 1481248,
+    ".text": 1480832,
     ".rdata": 65572,
     ".buildid": 81,
     ".data": 11492,
@@ -2361,7 +2361,7 @@
   },
   "armv8.1-a/none-all/script-table-default": {
    "sections": {
-    ".text": 1286864,
+    ".text": 1286448,
     ".rdata": 62864,
     ".buildid": 81,
     ".data": 11064,
@@ -2371,7 +2371,7 @@
   },
   "armv8.1-a/none-all/script-table-lean": {
    "sections": {
-    ".text": 1235056,
+    ".text": 1234640,
     ".rdata": 9956,
     ".buildid": 81,
     ".data": 2584,
@@ -2520,7 +2520,7 @@
   },
   "armv8.1-a/none-auto/library-text": {
    "sections": {
-    ".text": 2481760,
+    ".text": 2481344,
     ".rdata": 162116,
     ".buildid": 81,
     ".data": 13068,
@@ -2579,7 +2579,7 @@
   },
   "armv8.1-a/none-auto/regex-redux": {
    "sections": {
-    ".text": 1481248,
+    ".text": 1480832,
     ".rdata": 65572,
     ".buildid": 81,
     ".data": 11492,
@@ -2601,7 +2601,7 @@
   },
   "armv8.1-a/none-auto/script-table-default": {
    "sections": {
-    ".text": 1286864,
+    ".text": 1286448,
     ".rdata": 62864,
     ".buildid": 81,
     ".data": 11064,
@@ -2611,7 +2611,7 @@
   },
   "armv8.1-a/none-auto/script-table-lean": {
    "sections": {
-    ".text": 1235056,
+    ".text": 1234640,
     ".rdata": 9956,
     ".buildid": 81,
     ".data": 2584,
@@ -2760,7 +2760,7 @@
   },
   "armv8.1-a/none-off/library-text": {
    "sections": {
-    ".text": 2483760,
+    ".text": 2483344,
     ".rdata": 162116,
     ".buildid": 81,
     ".data": 13068,
@@ -2819,7 +2819,7 @@
   },
   "armv8.1-a/none-off/regex-redux": {
    "sections": {
-    ".text": 1482552,
+    ".text": 1482136,
     ".rdata": 65572,
     ".buildid": 81,
     ".data": 11492,
@@ -2841,7 +2841,7 @@
   },
   "armv8.1-a/none-off/script-table-default": {
    "sections": {
-    ".text": 1287248,
+    ".text": 1286832,
     ".rdata": 62864,
     ".buildid": 81,
     ".data": 11064,
@@ -2851,7 +2851,7 @@
   },
   "armv8.1-a/none-off/script-table-lean": {
    "sections": {
-    ".text": 1235352,
+    ".text": 1234936,
     ".rdata": 9956,
     ".buildid": 81,
     ".data": 2584,
