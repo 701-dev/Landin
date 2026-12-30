@@ -403,7 +403,9 @@ arguments: (w: table, key: usize, target: usize) -> (matched: bool) ! syntax.no_
         if variadic and param == 0 then
             try tail_argument(w, part, routine)
         elsif position == 0 or (param == 0 and labeled) then
-            try report(w, 327, arg, routine, true, false)
+            --  Retain the runtime signature for label suggestions and
+            --  distinguish this match from generic formal deduction.
+            try report_values(w, 327, arg, routine, true, false, 0, u64(routine))
             unknown = true
         elsif param <> 0 and w.store.items[param - 1].site <> 0 and caller_parameter(w, part) == 0 then
             try report(w, 327, arg, param, false, false)
@@ -425,7 +427,7 @@ arguments: (w: table, key: usize, target: usize) -> (matched: bool) ! syntax.no_
             if argument_position(w, routine, arg, j - 1, 1) == pos then
                 if seen <> 0 then
                     matched = false
-                    try report(w, 327, arg, seen, true, false)
+                    try report_values(w, 327, arg, seen, true, false, 0, u64(routine))
                 else
                     seen = arg
                 end if
