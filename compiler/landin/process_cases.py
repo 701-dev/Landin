@@ -49,7 +49,9 @@ def build(refine, out):
 
 def run(program, root, env, mode, fault, out):
     name = f"{mode}.{fault}.{program.name}"
-    result = subprocess.run([program, mode], cwd=root, env=env | {"FAULT": fault},
+    argv = [out / "child", "ignore-child", program] if mode == "ignored" else [program, mode]
+    result = subprocess.run(argv, cwd=root, env=env | {"FAULT": fault},
+                            restore_signals=fault != "ignore-pipe",
                             input=b"in\0!", capture_output=True, timeout=10)
     (out / (name + ".out")).write_bytes(result.stdout)
     (out / (name + ".err")).write_bytes(result.stderr)
@@ -96,6 +98,8 @@ def compare(programs, out):
             "description": normal + child.replace(b"|old|old", b"|-|old") + split,
             "signal": signaled,
             "pipe": signaled,
+            "ignored": (b"\2" + bytes(4) + b"SIGCHLD is ignored; start refine with SIGCHLD set to its default"
+                        b" disposition so child exit status remains waitable; could not run tool: child\xff"),
             "attached": b"in\0!" + child + b"out\0!" + normal + b"\xff",
             "command": child.replace(b"|old|old", b"|new|old") + b"out\0!" + normal + b"\xff",
             "attached-signal": b"\0\1\0\x0f\0SIGTERM\xff",
@@ -112,6 +116,7 @@ def compare(programs, out):
             "meter": b"sample",
         }
         tests = [(mode, "", expected) for mode, expected in cases.items()]
+        tests.append(("pipe", "ignore-pipe", normal + child + split))
         tests.extend((mode, mode, b"sample" if mode == "counts" else b"unavailable")
                      for mode in ("counts", "meter", "allocated"))
         for fault in ("poll", "input", "write", "log"):

@@ -145,6 +145,24 @@ fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> brows
         end if
     end _landin_host_initialize_arguments
 
+    --- Which dispositions the argument initializer changed. A launcher
+    --- that needs the caller's policy can distinguish an inherited ignore
+    --- from one the initializer installed. These flags describe startup,
+    --- regardless of subsequent changes to either disposition.
+    public signal_changes: type = struct
+        ignored_pipe: bool
+        restored_child: bool
+    end signal_changes
+
+    mut changed_signals: signal_changes = zeroed
+
+    --- Return the changes made on the first initialization, both false
+    --- before that call. Read after initialization and before or alongside
+    --- any threads started subsequently.
+    public startup_signals: () -> (changes: signal_changes) =
+        changes = changed_signals
+    end startup_signals
+
     --- Whether SIGPIPE is ignored in this process, as
     --- `_landin_host_initialize_arguments` makes it when it was the default:
     --- a write to a pipe or a socket nobody reads then fails with `epipe`.
@@ -808,7 +826,8 @@ fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> brows
             return when previous.handler <> linux.sig_dfl
             mut ignoring: linux.signal_action = zeroed
             ignoring.handler = linux.sig_ign
-            _ = linux.rt_sigaction(linux.sigpipe, addr ignoring, linux.no_action)
+            changed_signals.ignored_pipe =
+                linux.rt_sigaction(linux.sigpipe, addr ignoring, linux.no_action) >= 0
         end system_ignore_broken_pipe
 
         --  Give SIGCHLD its default when it was inherited ignored, which an
@@ -820,8 +839,8 @@ fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> brows
             return when previous.handler <> linux.sig_ign
             mut standard: linux.signal_action = zeroed
             standard.handler = linux.sig_dfl
-            _ = linux.rt_sigaction(i32(linux.sigchld), addr standard,
-                                   linux.no_action)
+            changed_signals.restored_child =
+                linux.rt_sigaction(i32(linux.sigchld), addr standard, linux.no_action) >= 0
         end system_keep_child_status
 
         --  Whether SIGPIPE is ignored, for a program to ask.
@@ -1051,7 +1070,8 @@ fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> brows
             return when previous.handler <> libc.sig_dfl
             mut ignoring: libc.signal_action = zeroed
             ignoring.handler = libc.sig_ign
-            _ = libc.sigaction(libc.sigpipe, addr ignoring, libc.no_address)
+            changed_signals.ignored_pipe =
+                libc.sigaction(libc.sigpipe, addr ignoring, libc.no_address) == 0
         end system_ignore_broken_pipe
 
         --  Give SIGCHLD its default when it was inherited ignored, which an
@@ -1063,7 +1083,8 @@ fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> brows
             return when previous.handler <> libc.sig_ign
             mut standard: libc.signal_action = zeroed
             standard.handler = libc.sig_dfl
-            _ = libc.sigaction(libc.sigchld, addr standard, libc.no_address)
+            changed_signals.restored_child =
+                libc.sigaction(libc.sigchld, addr standard, libc.no_address) == 0
         end system_keep_child_status
 
         --  Whether SIGPIPE is ignored, for a program to ask.

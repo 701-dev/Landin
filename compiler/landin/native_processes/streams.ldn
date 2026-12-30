@@ -2,6 +2,9 @@ import compiler/landin/processes
 import core/mem
 import core/region
 import hosted/heap
+import platform/libc
+import platform/linux
+import platform/posix
 
 public host: type = struct
     memory: heap.heap
@@ -9,14 +12,68 @@ end host
 
 scratch: type = region.region(heap.heap)
 
+--  Command supervision is process-wide. Only one invocation may own
+--  signal policy, and no other thread may change it during the command.
+--  Let the platform adapter see inherited dispositions, then restore
+--  the Landin caller's actions even if handler installation fails.
+fixed if compiler.os == linux then
+    child_signal: i32 = (i32(linux.sigchld))
+else
+    child_signal: i32 = libc.sigchld
+end if
+
+mut saved_pipe: libc.signal_action = zeroed
+mut saved_child: libc.signal_action = zeroed
+mut changed_pipe: bool = false
+mut changed_child: bool = false
+mut active: bool = false
+
+restore: () -> none =
+    if changed_child then
+        _ = libc.sigaction(child_signal, addr saved_child, libc.no_address)
+        changed_child = false
+    end if
+    if changed_pipe then
+        _ = libc.sigaction(libc.sigpipe, addr saved_pipe, libc.no_address)
+        changed_pipe = false
+    end if
+end restore
+
 begin_invocation: (self: host) -> (ok: bool) =
     _ = self
+    ok = false
+    return when active
+    startup := posix.startup_signals()
+    mut original: libc.signal_action = zeroed
+    if startup.ignored_pipe and posix.broken_pipe_ignored() then
+        original.handler = libc.sig_dfl
+        return when libc.sigaction(libc.sigpipe, addr original, addr saved_pipe) <> 0
+        changed_pipe = true
+    end if
+    if startup.restored_child then
+        original.handler = libc.sig_ign
+        if libc.sigaction(child_signal, libc.no_address, addr saved_child) <> 0 then
+            restore()
+            return
+        elsif saved_child.handler == libc.sig_dfl then
+            if libc.sigaction(child_signal, addr original, libc.no_address) <> 0 then
+                restore()
+                return
+            end if
+            changed_child = true
+        end if
+    end if
     ok = landin_cancellation_begin() == 0
+    active = ok
+    if not ok then restore() end if
 end begin_invocation
 
 end_invocation: (self: host) -> none =
     _ = self
+    return when not active
     landin_cancellation_end()
+    restore()
+    active = false
 end end_invocation
 
 cancellation: (self: host) -> (number: i32) =

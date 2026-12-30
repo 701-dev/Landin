@@ -125,7 +125,7 @@ exercise: (native: native_processes.host, mode: []u8) -> none ! processes.unavai
     _ = putchar(255)
     emit(errors[0..<r.errors])
     h.end_invocation()
-    fail processes.unavailable when h.cancellation() <> 0
+    fail processes.unavailable when h.cancellation() <> 0 or not posix.broken_pipe_ignored()
 end exercise
 
 public main: () -> (code: i32) =

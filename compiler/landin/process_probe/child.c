@@ -16,6 +16,11 @@ static const char *value(const char *name)
 
 int main(int argc, char **argv)
 {
+    if (argc == 3 && !strcmp(argv[1], "ignore-child")) {
+        signal(SIGCHLD, SIG_IGN);
+        execl(argv[2], argv[2], "ignored", (char *)NULL);
+        return 99;
+    }
     if (argc != 4 || (strcmp(argv[1], "private") && strcmp(argv[2], "a b")) || *argv[3]) return 98;
     const char *mode = argv[1];
     if (!strcmp(mode, "timeout") || !strcmp(mode, "cancel")) {

@@ -12,6 +12,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+extern void _landin_host_initialize_arguments(int, char **, char **);
+extern bool l_startup(void);
 extern bool l_lookup(const char *, const char *, int32_t, int32_t);
 extern int32_t l_o_cloexec(void);
 extern int32_t l_f_setfd(void);
@@ -57,5 +59,13 @@ int main(void)
     /* An empty name cannot identify an environment variable. */
     if (!l_lookup(".", "", ENOENT, X_OK))
         return 9;
+    static char name[] = "probe";
+    static char *args[] = {name, NULL};
+    if (signal(SIGPIPE, SIG_DFL) == SIG_ERR || signal(SIGCHLD, SIG_IGN) == SIG_ERR)
+        return 10;
+    _landin_host_initialize_arguments(1, args, NULL);
+    _landin_host_initialize_arguments(1, args, NULL);
+    if (!l_startup())
+        return 11;
     return 42;
 }
