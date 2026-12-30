@@ -280,8 +280,11 @@ validate_families: (w: table) -> none ! syntax.no_room =
         decl := declared(w, index)
         if sort == 3 then
             try visit_concept(w, decl)
-        elsif sort == 4 and child(w, decl, 2) == 0 and w.rows[w.rows[decl].identity].kind == erased_type then
-            try report(w, 342, decl, child(w, decl, 1), false, false)
+        elsif sort == 4 then
+            try check_template_initializer(w, decl)
+            if child(w, decl, 2) == 0 and w.rows[w.rows[decl].identity].kind == erased_type then
+                try report(w, 342, decl, child(w, decl, 1), false, false)
+            end if
         end if
     end for
     mut i: usize = 1
@@ -629,7 +632,7 @@ complete_fields: (w: table) -> none ! syntax.no_room | unsupported =
                     elsif w.rows[c.represented].kind == nominal and w.rows[c.represented].owner <> 0 then
                         blame = declared(w, w.rows[c.represented].owner)
                     end if
-                    try report(w, 341, p.site, blame, true, false)
+                    try report_values(w, 341, p.site, blame, true, false, u64(c.represented), u64(field))
                     return
                 end if
                 operation: usize = entry_at(w, c.concept_id, j + 1)
@@ -639,14 +642,14 @@ complete_fields: (w: table) -> none ! syntax.no_room | unsupported =
                     if child(w, operation, 1) <> 0 then
                         blame = child(w, child(w, operation, 1), 1)
                     end if
-                    try report(w, 341, p.site, blame, true, false)
+                    try report_values(w, 341, p.site, blame, true, false, u64(operation), 0)
                     return
                 end if
                 if accessor <> 0 then
                     routine: usize = declared(w, accessor)
                     refusal: usize = try accessor_refusal(w, entry_env(w, c, operation), routine)
                     if refusal <> 0 then
-                        try report(w, 341, p.site, refusal, true, false)
+                        try report_values(w, 341, p.site, refusal, true, false, u64(operation), u64(accessor))
                         return
                     end if
                     returns: usize = child(w, routine, 1)
@@ -675,7 +678,7 @@ complete_fields: (w: table) -> none ! syntax.no_room | unsupported =
                     if accessor <> 0 then
                         blame = declared(w, accessor)
                     end if
-                    try report(w, 318, p.site, blame, true, false)
+                    try report_values(w, 318, p.site, blame, true, false, u64(shape), u64(c.concept_id))
                 end if
                 w.cells[c.providers + j] = p
             end if
