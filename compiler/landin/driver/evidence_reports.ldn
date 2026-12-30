@@ -47,6 +47,20 @@ evidence_decl: (w: checking.table, source: usize, index: usize, out: hosted.outp
             try hosted.append(out, ".")
         end if
     end if
+    --  Outside the declaring module a private representation is
+    --  known by its public alias.
+    if w.declarations[index - 1].sort == 2 and w.declarations[index - 1].exported == 0 and w.owners[home - 1].owner <> w.owners[source - 1].owner then
+        for i in usize(1)..lenof w.declarations do
+            d := w.declarations[i - 1]
+            continue when d.sort <> 2 or d.exported == 0 or w.owners[d.source - 1].owner <> w.owners[home - 1].owner
+            decl := checking.declared(w, i)
+            written := checking.child(w, decl, 1)
+            if written <> 0 and w.meanings[written - 1].bound == index then
+                try hosted.append(out, evidence_name(w, decl))
+                return
+            end if
+        end for
+    end if
     try hosted.append(out, evidence_name(w, checking.declared(w, index)))
 end evidence_decl
 
@@ -212,7 +226,18 @@ evidence_deduction: (w: checking.table, index: usize, key: usize, other: usize, 
     context := w.contexts[index]
     k := w.store.items[key - 1].kind
     related := w.store.items[other - 1].kind
-    if context.expected <> 0 then
+    if k == syntax.k_atom_union_type and related == syntax.k_function_declaration then
+        try evidence_simple(w, issue, out, "this generic error set does not substitute to an enabled atom set",
+            "the generic routine signature", "D138 carries a concrete declared set through the instance signature")
+        mut task: checking.instance = zeroed
+        task.routine = other
+        task.actuals = usize(context.expected)
+        for i in usize(4)..w.store.items[other - 1].slots do
+            formal := checking.child(w, other, i)
+            if w.store.items[formal - 1].kind <> syntax.k_parameter then inc task.arity end if
+        end for
+        if task.actuals <> 0 then try evidence_instance(w, task, usize(context.actual), out) end if
+    elsif context.expected <> 0 then
         try evidence_conflict(w, index, key, out)
     elsif related == syntax.k_type_formal and context.actual == u64(checking.callable) then
         try evidence_simple(w, issue, out, "this call cannot deduce a function type whose error set is still inferred",
@@ -233,9 +258,6 @@ evidence_deduction: (w: checking.table, index: usize, key: usize, other: usize, 
         if k == syntax.k_name_reference or k == syntax.k_member_selection then
             try evidence_simple(w, issue, out, "a generic routine template has no standalone function value",
                 "this generic template", "D138: a direct call selects a concrete routine instance and signature")
-        elsif k == syntax.k_atom_union_type then
-            try evidence_simple(w, issue, out, "this generic error set does not substitute to an enabled atom set",
-                "the generic routine signature", "D138 carries a concrete declared set through the instance signature")
         elsif context.job <> 0 then
             try evidence_simple(w, issue, out, "this recursive generic call expands the same template at a different actual tuple",
                 "the active generic template", "D138: recursive same-key calls are finite; a different active tuple is not")
@@ -245,7 +267,10 @@ evidence_deduction: (w: checking.table, index: usize, key: usize, other: usize, 
         end if
     else
         mut message: []u8 = "this argument does not match the exact fixed value in its parameter pattern"
-        if related == syntax.k_type_application then
+        actual := w.rows[usize(context.actual)]
+        if actual.kind == checking.slice and actual.view == 0 and modules.same(evidence_name(w, other), "utf8") then
+            message = "this is `[]u8` and `utf8` belongs here"
+        elsif related == syntax.k_type_application then
             message = "this argument is not an instance of the same nominal source template as its pattern"
         elsif related == syntax.k_pointer_type or related == syntax.k_slice_type then
             message = "this argument has a different reference permission or view from its parameter pattern"
@@ -254,6 +279,11 @@ evidence_deduction: (w: checking.table, index: usize, key: usize, other: usize, 
         end if
         try evidence_simple(w, issue, out, message, "the parameter's type, as written",
             "D138: an argument to a generic routine is typed on its own, before the parameter is known, and must match the type written for it; only `mut` may relax to read-only")
+        if actual.kind == checking.slice and actual.view == 1 and related == syntax.k_slice_type then
+            try hosted.append(out, "; `utf8` and `[]u8` are different types: pass `[]u8(value)`, the text's own bytes and no copy")
+        elsif actual.kind == checking.slice and actual.view == 0 and modules.same(evidence_name(w, other), "utf8") then
+            try hosted.append(out, "; `utf8` and `[]u8` are different types: pass `text.from_bytes(value)`, which reports `invalid_text` unless the bytes are UTF-8, or `utf8(value)`, which traps instead")
+        end if
     end if
 end evidence_deduction
 
@@ -343,12 +373,84 @@ evidence_suggest: (w: checking.table, decl: usize, written: []u8, out: hosted.ou
     end if
 end evidence_suggest
 
+evidence_through: (w: checking.table, index: usize, key: usize, other: usize, out: hosted.output) -> none ! failure =
+    issue := w.issues[index]
+    context := w.contexts[index]
+    related := w.store.items[other - 1].kind
+    name := evidence_name(w, key)
+    if related == syntax.k_type_formal then
+        binder := evidence_name(w, other)
+        try hosted.append(out, "the field holds `")
+        try hosted.append(out, binder)
+        try hosted.append(out, "`, whose constraint does not supply `")
+        try evidence_decl(w, issue.source, usize(context.expected), out)
+        try hosted.append(out, "`")
+        try evidence_labels(w, issue, out, "the binder")
+        try hosted.append(out, "D1363: constrain `")
+        try hosted.append(out, binder)
+        try hosted.append(out, "` by `")
+        try evidence_decl(w, issue.source, usize(context.expected), out)
+        try hosted.append(out, "` or a concept that refines it")
+    elsif related == syntax.k_parameter or related == syntax.k_named_return or related == syntax.k_concept_entry then
+        operation := evidence_name(w, usize(context.actual))
+        accessor := context.expected <> 0
+        hides := accessor and related == syntax.k_named_return
+        try hosted.append(out, if accessor then "the routine's result cannot supply `" else "the field cannot supply `" end if)
+        try hosted.append(out, operation)
+        if hides then
+            try evidence_simple(w, issue, out, "`, whose writable result is `from` the conforming type", "the conforming type here",
+                "D1363/D222: a result the routine makes is not `from` the holder, so a writable result `from self` would hide where it points; name a routine for `")
+        elsif accessor then
+            try evidence_simple(w, issue, out, "`, which takes the conforming type other than by value", "the conforming type here",
+                "D1363: a routine's result is a copy, which stands in for its holder only as a parameter `t`; name a routine for `")
+        else
+            try evidence_simple(w, issue, out, "`, which takes or gives the conforming type other than as a parameter of it or a pointer to it", "the conforming type here",
+                "D1363: a field stands in for its holder only as a parameter `t`, `ptr t` or `ptr mut t`; name a routine for `")
+        end if
+        try hosted.append(out, operation)
+        try hosted.append(out, "` in the conformance's list")
+    else
+        routine := related == syntax.k_function_declaration
+        struct_type := related == syntax.k_type_declaration
+        try hosted.append(out, "`")
+        if routine then
+            try hosted.append(out, name)
+            try hosted.append(out, if context.expected == 0 then "` does not take `" else "` is both a field of `" end if)
+        end if
+        if context.actual == 0 then
+            try hosted.append(out, evidence_name(w, other))
+        else
+            try evidence_type(w, issue.source, usize(context.actual), out)
+        end if
+        if routine and context.expected <> 0 then
+            try evidence_simple(w, issue, out, "` and a routine taking it", "the routine declared here",
+                "D1363: `through` names a field of the conforming type or a routine taking it, and one name cannot be both; rename one")
+            return
+        elsif routine then
+            try hosted.append(out, "` alone and give one result")
+            try evidence_labels(w, issue, out, "the routine declared here")
+        else
+            try hosted.append(out, if struct_type then "` has no field `" else "` is not a struct, so it has no field `" end if)
+            try hosted.append(out, name)
+            if context.actual == 0 then
+                try evidence_simple(w, issue, out, "`", "the type declared here", "D1363: a family's `through` names a field of its struct; a routine supplies a concrete type only")
+                return
+            end if
+            try hosted.append(out, "`, and no routine of that name takes it")
+            try evidence_labels(w, issue, out, if struct_type then "the type declared here" else "the conforming type" end if)
+        end if
+        try hosted.append(out, "D1363: `through` names a field of the conforming type, or a routine `(self: T) -> (r: F)` that takes it by value and cannot fail")
+    end if
+end evidence_through
+
 evidence_conformance: (w: checking.table, index: usize, key: usize, other: usize, out: hosted.output) -> none ! failure =
     issue := w.issues[index]
     context := w.contexts[index]
     related := w.store.items[other - 1].kind
     k := w.store.items[key - 1].kind
-    if related == syntax.k_function_declaration and context.actual <> 0 then
+    if k == syntax.k_conformance_field then
+        try evidence_through(w, index, key, other, out)
+    elsif related == syntax.k_function_declaration and context.actual <> 0 then
         c := w.evidence[usize(context.actual)]
         mut bytes: [4096]u8 = zeroed
         mut size: [1]usize = zeroed
@@ -504,6 +606,11 @@ evidence_constraint: (w: checking.table, index: usize, key: usize, out: hosted.o
     try hosted.append(out, "` has no conformance to `")
     try evidence_decl(w, issue.source, wanted, out)
     try hosted.append(out, "`")
+    if kind == syntax.k_conformance_field then
+        try evidence_labels(w, issue, out, "the field declared here")
+        try hosted.append(out, "D1363: the field named after `through` supplies every entry no label names, so its type conforms to the concept itself")
+        return
+    end if
     try evidence_labels(w, issue, out, if kind == syntax.k_any_construction then "the required type" else "the constraint declared here" end if)
     if wanted <> 0 and modules.same(evidence_module(w, w.declarations[wanted - 1].source), "core/atomic") and modules.same(evidence_name(w, checking.declared(w, wanted)), "scalar") then
         try hosted.append(out, "D500: an atomic cell holds a u8, u16, u32 or u64")
@@ -568,9 +675,30 @@ evidence_report: (w: checking.table, index: usize, errors: hosted.output) -> (ha
         end if
     elsif code == 339 then
         related := w.store.items[other - 1].kind
-        if related == syntax.k_parameter then
+        if related == syntax.k_parameter and w.store.items[key - 1].kind == syntax.k_return_source then
+            mut label: []u8 = "the parameter kept there"
+            mut message: []u8 = "this `into` target's type holds no reference, so nothing can be kept in its storage"
+            if w.meanings[key - 1].parameter == 0 then
+                message = "this `into` target is not a runtime parameter of the signature"
+            elsif w.store.items[key - 1].name == w.store.items[other - 1].name then
+                message = "a parameter cannot be kept in its own storage"
+                label = "the parameter that names itself"
+            end if
+            try evidence_simple(w, issue, errors, message, label, "D445: `escaping into p` names another parameter whose storage may keep this one")
+        elsif related == syntax.k_parameter then
             try evidence_simple(w, issue, errors, "this function type gives two parameters the same call label",
                 "the first parameter with that label", "[0980]: a named argument must identify one formal parameter")
+        elsif related == syntax.k_return_source then
+            try evidence_simple(w, issue, errors, "this `from` source is named twice", "first named here",
+                "[0790]: the clause is a set of borrowed parameters")
+        elsif related == syntax.k_named_return and w.store.items[key - 1].kind == syntax.k_return_source then
+            if w.meanings[key - 1].parameter == 0 then
+                try evidence_simple(w, issue, errors, "this `from` source is not a runtime parameter of the signature",
+                    "the named return", "[0790]: a returned reference names the parameters it derives from")
+            else
+                try evidence_simple(w, issue, errors, "a `from` clause belongs only to a result whose value contains references",
+                    "this result type contains no reference", "[0790]: `from` states what a returned reference was derived from")
+            end if
         elsif related == syntax.k_named_return then
             try evidence_simple(w, issue, errors, "this function type gives two results the same field name",
                 "the first result with that name", "[0990]: a multiple result is selected by its unique return names")
