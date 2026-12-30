@@ -44,6 +44,7 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     end
     mut work: [512]hosted.datum = zeroed
     c.o.used[0] = 0
+    try static_imports(c, r, host.errors)
     mut stack: bool = false
     mut homes: [16384]frames.location = zeroed
     mut layouts: [512]frames.frame = zeroed
