@@ -103,6 +103,7 @@ allocate: (w: checking.table, t: lowering.table, nodes: []mut optimization.node,
             end if
             sizes[i] = frame.size
             depths[i] = 16 + frame.size + depth[0]
+            if hosted.naked(h, i + 1) then depths[i] = 0 end if
             if lenof rows > 0 then
                 rows[recorded[0]] = try machine_counts.collect(h, i + 1, plan, frame, depths[i], first, held)
                 inc recorded[0]

@@ -121,3 +121,34 @@ public finish: (c: context, item: usize) -> none ! syntax.no_room =
         try hosted.append(c.h.o, "\t.cfi_endproc\n")
     end if
 end finish
+
+--  A naked process entry reads the kernel's incoming stack directly.
+--  Preserve the source rows without inserting a frame or a return.
+public naked_body: (c: context, item: usize) -> none ! syntax.no_room =
+    h := c.h
+    r := h.t.items[item - 1]
+    if enabled(c) then
+        if h.arm then try hosted.append(h.o, "\t.cfi_undefined x30\n")
+        elsif not h.coff then try hosted.append(h.o, "\t.cfi_undefined %rip\n") end if
+    end if
+    for i in usize(1)..r.values do
+        try mark(c, h.o, "value", item, i)
+        try row(c, h.o, item, i)
+        v := h.t.values[r.value_base + i - 1]
+        if v.op == 68 then
+            text := hosted.word(h, usize(v.payload))
+            mut start: usize = 0
+            while start < lenof text do
+                mut stop := start
+                while stop < lenof text and text[stop] <> 10 do inc stop end while
+                try hosted.append(h.o, "\t")
+                try hosted.append(h.o, text[start..<stop])
+                try hosted.append(h.o, "\n")
+                start = stop + 1
+            end while
+        end if
+        try mark(c, h.o, "after", item, i)
+    end for
+    try hosted.append(h.o, if h.arm then "\tbrk #1\n" else "\tud2\n" end if)
+    try finish(c, item)
+end naked_body

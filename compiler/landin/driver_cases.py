@@ -90,6 +90,9 @@ end main
             ('benchmark-game-binary-trees', 1), ('cstring-first-nul-validation', 1),
             ('dense-lapack-symmetric-drivers-f64', 1)):
         yield name, ['run', library, 'main.ldn'], source('runtime/' + name), status
+    yield 'argument-root', ['run', library, 'main.ldn', '--', 'one', 'input.txt'], source('runtime/hosted-system-alone'), 0
+    yield 'binary-trees', ['run', library, 'main.ldn', '--', '10'], source('runtime/benchmark-game-binary-trees'), 0
+    yield 'rotate', ['run', library, 'main.ldn'], source('runtime/bitwise-identities'), 42
     yield 'always-error', ['check', *base, '--color=always', 'main.ldn'], simple.replace(b'42', b'absent'), 1
     yield 'run-output', ['run', *base, '-o', 'out', 'main.ldn'], simple, 2
     yield 'always', ['check', *base, '--color=always', 'main.ldn'], simple, 0
@@ -139,6 +142,8 @@ def prepare(work, name, data):
     work.mkdir()
     (work / 'tmp').mkdir()
     (work / 'main.ldn').write_bytes(data)
+    if name == 'argument-root':
+        shutil.copyfile(FIXTURES / 'runtime/hosted-system-alone/input.txt', work / 'input.txt')
     if name == 'alias':
         os.link(work / 'main.ldn', work / 'alias.ldn')
     if name == 'root':

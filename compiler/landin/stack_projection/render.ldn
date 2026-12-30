@@ -132,7 +132,7 @@ public render: (c: hosted.context, units: []modules.unit, plan: toolchain.reques
                 items[id].signature = try intern(c, sigs, key, r.job)
             end if
             items[id].external = r.foreign <> 0
-            items[id].emitted = r.foreign == 0 and r.blocks <> 0 and depths[i] <> 0
+            items[id].emitted = r.foreign == 0 and r.blocks <> 0 and (depths[i] <> 0 or items[id].naked)
             items[id].exported = r.exposed <> 0 or id == found.main_item
             items[id].exposed = r.exposed <> 0
             items[id].shared_with = c.names.symbols[i].shared_with

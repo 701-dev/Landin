@@ -121,9 +121,9 @@ end diagnose
 --  These indexed tables are overwritten by the producer of each
 --  occupied prefix. Keep their unused capacity off the invocation stack.
 --  The driver, like its publication workspace, serves one request at a time.
-mut tokens: [131072]scanner.token = zeroed
-mut spaces: [131072]scanner.space = zeroed
-mut layout: [131072]parser.line_fact = zeroed
+mut tokens: [262144]scanner.token = zeroed
+mut spaces: [262144]scanner.space = zeroed
+mut layout: [262144]parser.line_fact = zeroed
 mut syntax_nodes: [262144]syntax.node = zeroed
 mut syntax_edges: [262144]usize = zeroed
 mut states: [262144]modules.state = zeroed

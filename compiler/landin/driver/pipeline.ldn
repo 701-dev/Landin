@@ -81,15 +81,15 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     inl_work: optimization.copy_work = (facts: inl_facts[0..<2048], plans: inl_plans[0..<73728], rows: inl_rows[0..<16384], counts: inl_counts[0..<1], scratch: inl_scratch[0..<294912], reads: inl_reads[0..<73728], plain: inl_plain[0..<16384], dropped: inl_dropped[0..<73728], there: inl_there[0..<65536], fields: inl_fields[0..<65536], live: inl_live[0..<73728], blocks: inl_edges[0..<32768], copied: inl_copied[0..<73728], places: inl_places[0..<16384])
 
     mut spec_items: [2048]optimization.instance_state = zeroed
-    mut spec_slots: [8192]optimization.slot_state = zeroed
-    mut spec_values: [49152]optimization.value_state = zeroed
+    mut spec_slots: [16384]optimization.slot_state = zeroed
+    mut spec_values: [73728]optimization.value_state = zeroed
     mut spec_nodes: [32768]optimization.node = zeroed
     mut spec_tree: [32768]optimization.dominator = zeroed
-    mut spec_ids: [49152]usize = zeroed
-    mut spec_keep: [49152]usize = zeroed
+    mut spec_ids: [73728]usize = zeroed
+    mut spec_keep: [73728]usize = zeroed
     mut spec_eligible: [4096]usize = zeroed
     mut spec_decisions: [2048]optimization.specialization = zeroed
-    spec_s: optimization.specialization_work = (items: spec_items[0..<2048], slots: spec_slots[0..<8192], values: spec_values[0..<49152], nodes: spec_nodes[0..<32768], tree: spec_tree[0..<32768], ids: spec_ids[0..<49152], keep: spec_keep[0..<49152], eligible: spec_eligible[0..<4096])
+    spec_s: optimization.specialization_work = (items: spec_items[0..<2048], slots: spec_slots[0..<16384], values: spec_values[0..<73728], nodes: spec_nodes[0..<32768], tree: spec_tree[0..<32768], ids: spec_ids[0..<73728], keep: spec_keep[0..<73728], eligible: spec_eligible[0..<4096])
 
     mut slot_ids: [73728]usize = zeroed
     mut slot_uses: [73728]usize = zeroed

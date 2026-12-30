@@ -40,3 +40,8 @@ public startup: (c: context, id: usize) -> (found: roots) =
         identify(c, i + 1, c.t.items[i], found)
     end for
 end startup
+
+public naked: (c: context, id: usize) -> (yes: bool) =
+    job := c.t.items[id - 1].job
+    yes = job <> 0 and c.w.store.items[c.w.work[job].routine - 1].machine == 2
+end naked

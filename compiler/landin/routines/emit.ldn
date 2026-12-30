@@ -128,6 +128,11 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
     end if
     try raw(c, try cat(c, name, ":"))
     try debug.start(d, item)
+    if hosted.naked(h, item) then
+        try debug.naked_body(d, item)
+        if not h.coff and not h.mach then try binary(c, ".size", name, try cat(c, ".-", name)) end if
+        return
+    end if
     if h.coff then
         try unary(c, ".seh_proc", name)
     end if
