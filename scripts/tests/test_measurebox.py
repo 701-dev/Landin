@@ -185,6 +185,41 @@ class Rental(unittest.TestCase):
         self.assertTrue(end["upper_bound"])
         self.assertEqual(end["hours"], 7800/3600)
 
+    def test_backup_wins_delete_race(self):
+        row = self.hold()
+
+        def race(method, path, data=None):
+            result = self.api(method, path, data)
+            if method == "DELETE" and path == "servers/1":
+                return None  # The other host deleted it first.
+            return result
+
+        self.calls.side_effect = race
+        box.cleanup(box.lease(row), row)
+        self.empty()
+        end = json.loads((self.root / "rentals.jsonl").read_text().splitlines()[-1])
+        self.assertEqual(end["event"], "deleted")
+        self.assertTrue(end["upper_bound"])
+
+    def test_failed_reconciliation_does_not_block_expiry(self):
+        self.hold()
+        stale = self.root / ("a"*32)
+        stale.mkdir()
+        (stale / "active").write_text("99")
+        os.utime(stale / "active", (10000, 10000))
+        self.clock.time.return_value += 7200
+
+        def fail(method, path, data=None):
+            if path == "servers/99":
+                raise TimeoutError
+            return self.api(method, path, data)
+
+        self.calls.side_effect = fail
+        with self.assertRaises(TimeoutError):
+            box.reap()
+        self.empty()
+        self.assertTrue((stale / "active").exists())
+
     def test_refusals_stay_local(self):
         self.state = "inactive"
         self.output.side_effect = subprocess.CalledProcessError(1, "git")

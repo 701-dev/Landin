@@ -481,10 +481,9 @@ runs three base/candidate pairs on CPU 3. Each command runs in its own
 revision's tree. It receives the compiler path for `{refine}` and a fresh
 directory for `{out}`. The driver log gives the path to the fetched
 results directory. Look there for `base.commit`, `candidate.commit` and
-the CPU report in cpu.txt. Each run has its own directory, from
-`0-base` to `5-candidate`,
-with `load`, `seconds` and `stdout`. Compare the difference with the spread
-across runs. Keep the driver log for setup errors and stderr.
+the CPU report. Each run has its own directory, from `0-base` to
+`5-candidate`, with `load`, `seconds` and `stdout`. Compare the difference with the
+spread across runs. Keep the driver log for setup errors and stderr.
 
 Report `hours` from the rental host's `deleted` row in
 `~/.local/state/landin/measurebox/rentals.jsonl`. When the primary finds

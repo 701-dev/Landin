@@ -168,11 +168,11 @@ def delete(kind, row):
         return
     if not lease(row) or lease(current[kind[:-1]]) != lease(row):
         raise RuntimeError(f"ownership changed for {path}")
-    api("DELETE", path)
+    missing = api("DELETE", path) is None
     for _ in range(24):
         if api("GET", path) is None:
             if kind == "servers":
-                log(row, "deleted")
+                log(row, "deleted", missing=missing)
             return
         time.sleep(5)
     raise RuntimeError(f"deletion unconfirmed for {path}")
@@ -210,11 +210,6 @@ def reap(backup=False, daily=False):
     servers = list(resources("servers"))
     live = set()
     removed = set()
-    if not backup:
-        seen = {lease(s) for s in servers}
-        for marker in STATE.glob("*/active"):
-            if marker.parent.name not in seen:
-                reconcile(marker, started)
     for row in servers:
         tag = lease(row)
         if not tag:
@@ -243,6 +238,13 @@ def reap(backup=False, daily=False):
             if not any(lease(s) == tag for s in resources("servers")):
                 delete("ssh_keys", key)
                 (STATE / tag / "id").unlink(missing_ok=True)
+
+    # Accounting lookups must not delay cleanup of listed resources.
+    if not backup:
+        seen = {lease(s) for s in servers}
+        for marker in STATE.glob("*/active"):
+            if marker.parent.name not in seen:
+                reconcile(marker, started)
 
 
 def healthy():
