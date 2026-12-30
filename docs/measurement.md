@@ -469,18 +469,29 @@ change, choose a fresh log directory and run:
 python3 scripts/run_logged.py --detach --light --require-scope --limit 8400 \
   --output "$HOME/timing-control" -- python3 scripts/measurebox.py run control \
   --base HEAD --candidate HEAD -- python3 scripts/library_costs.py run \
-  --refine '{refine}' --core 3 --output '{out}/library'
+  --refine '{refine}' --core 3 --part data --only cmp-hash-word --only sort-u64 \
+  --output '{out}/library'
 python3 scripts/run_logged.py --wait "$HOME/timing-control"
 ```
 
-Use committed revisions. The driver sends each tree by Git archive,
-installs Nix with the project cache, builds both release compilers and
+Use committed revisions. The driver installs Nix with the project cache and
+sends each commit and its tree without parent history. It checks out the
+original revisions on the server, builds both release compilers and
 runs three base/candidate pairs on CPU 3. Each command runs in its own
 revision's tree. It receives the compiler path for `{refine}` and a fresh
-directory for `{out}`. The log names the fetched results, including the
-commit IDs, CPU, load, elapsed seconds and standard output. Compare the difference with
-the spread across runs. Keep the driver log for setup errors and stderr.
-Report the rental hours from `~/.local/state/landin/measurebox/rentals.jsonl`.
+directory for `{out}`. The driver log gives the path to the fetched
+results directory. Look there for `base.commit`, `candidate.commit` and
+the CPU report in cpu.txt. Each run has its own directory, from
+`0-base` to `5-candidate`,
+with `load`, `seconds` and `stdout`. Compare the difference with the spread
+across runs. Keep the driver log for setup errors and stderr.
+
+Report `hours` from the rental host's `deleted` row in
+`~/.local/state/landin/measurebox/rentals.jsonl`. When the primary finds
+the server already gone, it records the time it confirmed the absence
+and marks the duration with `"upper_bound": true`. If the backup deleted
+the server, use its `deleted` row for the same `lease` on the backup host
+instead. Otherwise report the upper bound as such.
 
 For interactive tuning use `python3 scripts/measurebox.py hold ITEM`,
 then `ssh ITEM` and `drop ITEM` with the same script. A hold prepares Nix
@@ -497,16 +508,21 @@ that use other names before enabling this tool.
 
 Each host needs its own protected `~/.config/landin/hetzner-cloud.env`
 with `HCLOUD_TOKEN=...` for the same project. Only the local API client
-reads it. Install a local executable `~/.config/landin/measurebox-notify`
+reads it. On **both the rental host and the backup host**, install an
+executable `~/.config/landin/measurebox-notify`
 that forwards one alarm on stdin to the manager and exits zero on
 delivery. Failed alarms stay under `~/.local/state/landin/measurebox/`.
+A refused request, such as a mistyped item or an inactive timer, prints
+the reason to the caller. Reaper and cleanup failures raise alarms.
 Schedule these commands from a stable checkout with Python 3.12 or later:
 
 - On the rental host, run `python3 scripts/measurebox.py reap --timer`
   at boot and every five minutes with the user timer
   `measurebox-reap.timer` and linger enabled. The driver cleans up on exit
-  and SIGTERM. This timer also deletes when the driver scope is inactive
-  or a hold's agent is archived. When Paseo is unreachable the time
+  and SIGTERM. The timer deletes a run when its driver scope is
+  inactive. During hold setup it checks the driver's lock and deletes
+  the server if the driver dies. Once setup succeeds it deletes the hold
+  when its agent is archived. When Paseo is unreachable the time
   limit still applies. Rentals require an active timer and a successful
   scheduled pass within 15 minutes. A plain `reap` cannot refresh it.
 - On an independent host, run `python3 scripts/measurebox.py reap --backup`

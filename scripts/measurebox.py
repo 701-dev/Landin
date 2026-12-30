@@ -3,6 +3,7 @@
 
 import argparse
 from datetime import datetime, timezone
+import fcntl
 import http.client
 import ipaddress
 import shutil
@@ -28,6 +29,10 @@ RETRY = {"uniqueness_error", "resource_unavailable", "placement_error"}
 
 class CloudError(RuntimeError):
     pass
+
+
+class Refusal(RuntimeError):
+    """An actionable request error already visible to the caller."""
 
 
 class Unavailable(CloudError):
@@ -102,11 +107,57 @@ def deliver():
             print(f"undelivered {path}: {error}", file=sys.stderr)
 
 
-def log(row, event):
-    now = time.time()
-    with (STATE / "rentals.jsonl").open("a") as stream:
-        print(json.dumps(dict(row["labels"], server=row["id"], created=row["created"],
-                              event=event, at=now, hours=(now-created(row))/3600)), file=stream)
+def log(row, event, *, missing=False):
+    tag = lease(row)
+    marker = STATE / tag / "active"
+    with (STATE / "rentals.jsonl").open("a+") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        now = time.time()
+        entry = dict(row["labels"], server=row["id"])
+        if event == "deleted":
+            # A concurrent cleanup may have logged this server already.
+            stream.seek(0)
+            for line in stream:
+                try:
+                    prior = json.loads(line)
+                except ValueError:
+                    continue
+                if prior.get("lease") == tag and prior.get("server") == row["id"]:
+                    if prior["event"] == "deleted":
+                        marker.unlink(missing_ok=True)
+                        return
+                    entry = prior
+        if missing:
+            if not marker.exists():
+                return
+            alarm(f"rental missing from API: {row['id']}")
+            (marker.parent / "id").unlink(missing_ok=True)
+            if "created" not in entry:
+                marker.unlink(missing_ok=True)
+                return
+            entry["upper_bound"] = True
+        else:
+            entry["created"] = row["created"]
+        entry.update(event=event, at=now, hours=(now-created(entry))/3600)
+        print(json.dumps(entry), file=stream, flush=True)
+        if event == "deleted":
+            marker.unlink(missing_ok=True)
+
+
+def reconcile(marker, started):
+    # The backup has its own log. Bound the duration at first confirmed absence.
+    try:
+        if marker.stat().st_mtime >= started - 60:
+            return
+        server = int(marker.read_text())
+    except FileNotFoundError:
+        return
+    except ValueError:
+        alarm(f"invalid rental marker: {marker}")
+        return
+    row = dict(id=server, labels=dict(landin="measurebox", lease=marker.parent.name))
+    if lease(row) and api("GET", f"servers/{server}") is None:
+        log(row, "deleted", missing=True)
 
 
 def delete(kind, row):
@@ -122,7 +173,6 @@ def delete(kind, row):
         if api("GET", path) is None:
             if kind == "servers":
                 log(row, "deleted")
-                (STATE / lease(row) / "active").unlink(missing_ok=True)
             return
         time.sleep(5)
     raise RuntimeError(f"deletion unconfirmed for {path}")
@@ -138,6 +188,16 @@ def gone(row):
             result = sp.run(["systemctl", "--user", "is-active", owner["unit"]],
                             timeout=10, capture_output=True, text=True)
             return result.stdout.strip() in ("inactive", "failed", "unknown")
+        # SIGKILL releases the lock. A successful handoff unlinks the
+        # marker before releasing it, even if a reaper already opened it.
+        setup_lock = record.with_name("setup")
+        try:
+            with setup_lock.open() as stream:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if setup_lock.exists():
+                    return True
+        except FileNotFoundError:
+            pass
         info = json.loads(sp.check_output(["paseo", "inspect", owner["agent"], "-o", "json"],
                                           timeout=10))
         return info["Id"] == owner["agent"] and info["Archived"] is True
@@ -153,10 +213,8 @@ def reap(backup=False, daily=False):
     if not backup:
         seen = {lease(s) for s in servers}
         for marker in STATE.glob("*/active"):
-            if marker.parent.name not in seen and marker.stat().st_mtime < started - 60:
-                alarm(f"rental missing from API: {marker.read_text()}")
-                marker.unlink(missing_ok=True)
-                (marker.parent / "id").unlink(missing_ok=True)
+            if marker.parent.name not in seen:
+                reconcile(marker, started)
     for row in servers:
         tag = lease(row)
         if not tag:
@@ -192,7 +250,7 @@ def healthy():
     if (not stamp.exists() or not 0 <= time.time() - stamp.stat().st_mtime <= 900
             or sp.run(["systemctl", "--user", "is-active", "--quiet",
                        "measurebox-reap.timer"], timeout=10).returncode):
-        raise RuntimeError("restore measurebox-reap.timer and a successful pass within 15 min")
+        raise Refusal("restore measurebox-reap.timer and a successful pass within 15 min")
 
 
 def available(own_id=None):
@@ -262,16 +320,20 @@ def benchmark(row, args):
     prefix = "export PATH=/nix/var/nix/profiles/default/bin:/root/.nix-profile/bin:$PATH; "
     for side in ("base", "candidate"):
         commit = getattr(args, side)
-        with (folder / "tree.tar").open("w+b") as stream:
-            sp.run(["git", "archive", commit], stdout=stream, check=True)
+        # Send just this commit and its tree, without ancestors or local refs.
+        objects = sp.check_output(["git", "rev-list", "--objects", "--no-object-names",
+                                   commit + "^{tree}"], text=True)
+        with (folder / "tree.pack").open("w+b") as stream:
+            sp.run(["git", "pack-objects", "--stdout"], input=commit+"\n"+objects,
+                   text=True, stdout=stream, check=True)
             stream.seek(0)
-            ssh(row, prefix + f"set -e; mkdir {side}; cd {side}; tar -xf -; "
-                f"echo {commit} > /root/results/{side}.commit; "
-                "git init -q; git add -A; "
-                "git -c user.name=bench -c user.email=bench@localhost commit -qm tree; "
+            ssh(row, prefix + f"set -e; mkdir {side}; cd {side}; git init -q; "
+                "git index-pack --stdin; "
+                f"echo {commit} > .git/shallow; git checkout -q --detach {commit}; "
+                f"git rev-parse HEAD > /root/results/{side}.commit; "
                 "LANDIN_BUILD_MODE=release nix develop -c ./scripts/dev-build.sh --compiler-only",
                 stdin=stream, check=True)
-        (folder / "tree.tar").unlink()
+        (folder / "tree.pack").unlink()
     for index, side in enumerate(("base", "candidate") * 3):
         out = f"/root/results/{index}-{side}"
         argv = shlex.join(arg.replace("{refine}", f"/root/{side}/refine").replace("{out}", out)
@@ -303,17 +365,20 @@ def rent(args, unit):
         tag = uuid.uuid4().hex
         folder = STATE / tag
         keep = posted = False
-        row = key = None
+        row = key = driver = None
         try:
             reap()
             healthy()
             available()
             if not shutil.which("ssh") or not shutil.which("ssh-keygen"):
-                raise RuntimeError("install OpenSSH before renting")
+                raise Refusal("install OpenSSH before renting")
             folder.mkdir()
             labels = dict(landin="measurebox", lease=tag, item=args.item,
                           seconds=str(int(args.hours*3600)), agent=args.agent, mode=args.action)
             (folder / "owner.json").write_text(json.dumps(dict(labels, unit=unit)))
+            if args.action == "hold":
+                driver = (folder / "setup").open("x")
+                fcntl.flock(driver, fcntl.LOCK_EX)
             sp.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", NAME,
                     "-f", folder / "id"], check=True)
             healthy()
@@ -339,6 +404,7 @@ def rent(args, unit):
             if args.action == "run":
                 benchmark(row, args)
             else:
+                (folder / "setup").unlink()
                 keep = True
             return
         except Unavailable as error:
@@ -346,6 +412,8 @@ def rent(args, unit):
                 raise
             print("waiting:", error, flush=True)
         finally:
+            if driver:
+                driver.close()
             if not keep:
                 if posted:
                     cleanup(tag, row, key)
@@ -384,7 +452,7 @@ def dispatch(args):
         matches = [s for s in resources("servers")
                    if lease(s) and s["labels"].get("item") == args.item]
         if len(matches) != 1:
-            raise RuntimeError("expected one matching rental; check measurebox list")
+            raise Refusal("expected one matching rental; check measurebox list")
         if args.action == "drop":
             cleanup(lease(matches[0]), matches[0])
         else:
@@ -394,7 +462,7 @@ def dispatch(args):
         if args.action == "run":
             unit = Path(Path("/proc/self/cgroup").read_text().strip().split("::")[-1]).name
             if not (unit.startswith("landin-run-") and unit.endswith(".scope")):
-                raise RuntimeError("start run under run_logged.py --detach --light --require-scope")
+                raise Refusal("start run under run_logged.py --detach --light --require-scope")
         rent(args, unit)
 
 
@@ -423,8 +491,11 @@ def parse(argv):
         if not args.command:
             parser.error("run needs -- COMMAND with {refine} and {out}")
         for side in ("base", "candidate"):
-            value = sp.check_output(["git", "rev-parse", "--verify", "--end-of-options",
-                                     getattr(args, side)+"^{commit}"], text=True).strip()
+            try:
+                value = sp.check_output(["git", "rev-parse", "--verify", "--end-of-options",
+                                         getattr(args, side)+"^{commit}"], text=True).strip()
+            except sp.CalledProcessError as error:
+                raise Refusal(f"check --{side}: expected a committed revision") from error
             setattr(args, side, value)
     elif split != len(argv):
         parser.error("only run takes a command")
@@ -452,7 +523,7 @@ def main():
     except KeyboardInterrupt:
         return 130
     except Exception as error:
-        if not isinstance(error, Unavailable):
+        if not isinstance(error, (Unavailable, Refusal)):
             alarm(str(error))
         else:
             print(error, file=sys.stderr)
