@@ -69,3 +69,53 @@ format_request: (host: context, operands: [][]u8, checking_only: bool, printing:
     end if
     try usage(errors, "the independent driver does not implement source formatting", "")
 end format_request
+
+--  Compatibility requests still pass through the old driver's deferred
+--  checks. Accumulate misuse before target errors, which alone return 1.
+legacy: (host: context, target: []u8, level: []u8, named: []u8, flags: [][]u8, rooted: bool) -> (status: i32) ! failure =
+    o := host.errors
+    mut emit := false
+    mut output := false
+    mut compilation := false
+    for key in flags do
+        if modules.same(key, "--emit") then emit = true
+        elsif modules.same(key, "--output") then output = true
+        elsif modules.among(key, "--optimize --specialize --build-report --debug --panic-map --stage-report --stack-report --toolchain --linker --link --firmware-entry --firmware-layout --keep-asm") then compilation = true
+        elsif modules.among(key, "--check --stdout --stdio --full") then
+            try hosted.append(o, "error[L0002]: ")
+            try hosted.append(o, key)
+            try hosted.append(o, " is an option of the command line, which Landin.Commands.Execute reads: Landin.Driver.Execute does not take it as an argument\n")
+        end if
+    end for
+    if emit or output then try hosted.append(o, "error[L0002]: --emit and -o need a source to compile\n") end if
+    if compilation then try hosted.append(o, "error[L0002]: --identify prints and compiles nothing, so it takes no compilation option\n")
+    elsif output and not emit then try hosted.append(o, "error[L0002]: -o names what is emitted, and nothing is: add --emit=asm or --emit=exe\n")
+    end if
+    if lenof named > 0 then
+        mut bytes: [8192]u8 = zeroed
+        mut used: [1]usize = zeroed
+        path: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+        library_root(host, named, path) else (e) fail e when e <> bad_use end
+    end if
+    if rooted then try hosted.append(o, "error[L0002]: a rooted request names one entry-module directory, or the entry module's source files\n") end if
+    status = if o.used[0] > 0 then 2 else 1 end if
+    check_target(o, target) else (e) fail e when e <> refused return end
+    if lenof level > 0 then
+        _ = select_level(o, target, level) else (e)
+            fail e when e <> refused
+            return
+        end
+    end if
+    return when status == 2
+    try identify(host.output)
+    status = 0
+end legacy
+
+check_target: (o: hosted.output, target: []u8) -> none ! failure =
+    for name in described do return when modules.same(name, target) end for
+    try hosted.append(o, "error[L0004]: unknown target: ")
+    try hosted.append(o, target)
+    try target_hint(o, target)
+    try hosted.append(o, "\n")
+    fail refused
+end check_target

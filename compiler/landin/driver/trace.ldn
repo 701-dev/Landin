@@ -1,0 +1,44 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/toolchain
+
+transcript: (host: context, command: []u8, r: request, p: toolchain.request, flags: [][]u8, values: [][]u8) -> none ! failure =
+    o := host.trace
+    mut bytes: [1048576]u8 = zeroed
+    mut used: [1]usize = zeroed
+    flag: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    try hosted.append(o, "refine ")
+    try hosted.append(o, command)
+    try hosted.append(o, ": host=")
+    try hosted.append(o, host.build.triplet)
+    try hosted.append(o, "; target=")
+    try hosted.append(o, p.target)
+    try hosted.append(o, "; build-mode=")
+    try hosted.append(o, r.build_mode)
+    try hosted.append(o, "; optimize=")
+    try hosted.append(o, r.optimize)
+    try hosted.append(o, "; specialize=")
+    try hosted.append(o, r.specialize)
+    try hosted.append(o, "; debug=")
+    try hosted.append(o, if p.debug then "full" else "none" end if)
+    if modules.among(command, "compile run") then
+        try hosted.append(o, if p.static_link then "; link=static" else "; link=libc" end if)
+    end if
+    try hosted.append(o, "; library=")
+    if lenof r.library == 0 then
+        n := try locate(host.fs, bytes)
+        try hosted.append(o, if n > 0 then bytes[0..<n] else "none" end if)
+    else try hosted.append(o, r.library) end if
+    try hosted.append(o, "\n")
+    for i in usize(0)..<lenof flags do
+        used[0] = 0
+        try hosted.append(flag, flags[i])
+        if lenof values[i] > 0 then
+            try hosted.append(flag, "=")
+            try hosted.append(flag, values[i])
+        end if
+        try hosted.append(o, "  ")
+        try json_text(o, bytes[0..<used[0]])
+        try hosted.append(o, "\n")
+    end for
+end transcript

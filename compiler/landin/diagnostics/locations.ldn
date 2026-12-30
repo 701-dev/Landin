@@ -1,0 +1,77 @@
+--  Human labels clip long lines and expand tabs. Preserve the actual byte
+--  spans and raw paths at the point of rendering for the native driver's
+--  machine-readable views. Like its syntax pools this storage belongs to
+--  one invocation. Other clients leave recording off.
+import compiler/landin/sources
+
+public site: type = struct
+    offset: usize
+    line: usize
+    column: usize
+    first: usize
+    limit: usize
+    path: sources.span
+    message: sources.span
+    edit: sources.span
+    replacement: sources.span
+    exact: bool
+end site
+
+mut recording: bool = false
+mut locations: [16384]site = zeroed
+mut strings: [4194304]u8 = zeroed
+mut count: usize = 0
+mut used: usize = 0
+
+public collect: (enabled: bool) -> none =
+    recording = enabled
+    count = 0
+    used = 0
+end collect
+
+public complete: () -> (yes: bool) =
+    yes = used <= lenof strings
+end complete
+
+public recorded: () -> (rows: []site) =
+    rows = locations[0..<count]
+end recorded
+
+public spelling: (s: sources.span) -> (part: []u8) =
+    part = strings[s.first..<s.limit]
+end spelling
+
+save: (value: []u8) -> (s: sources.span) =
+    s.first = used
+    used = put(strings, used, value)
+    s.limit = used
+end save
+
+remember: (offset: usize, snap: sources.snapshot, line: usize, column: usize,
+           first: usize, limit: usize, message: []u8) -> none =
+    return when not recording
+    if count == lenof locations then
+        used = lenof strings + 1
+        return
+    end if
+    mut entry: site = zeroed
+    entry.offset = offset
+    entry.line = line
+    entry.column = column
+    entry.first = first
+    entry.limit = limit
+    entry.path = save(snap.name)
+    entry.message = save(message)
+    return when used > lenof strings
+    locations[count] = entry
+    inc count
+end remember
+
+public exact_edit: (first: usize, limit: usize, replacement: []u8) -> none =
+    return when not recording or count == 0
+    text := save(replacement)
+    return when used > lenof strings
+    locations[count - 1].exact = true
+    locations[count - 1].edit = (first: first, limit: limit)
+    locations[count - 1].replacement = text
+end exact_edit

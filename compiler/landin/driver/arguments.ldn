@@ -1,3 +1,4 @@
+import compiler/landin/diagnostics
 import compiler/landin/files
 import compiler/landin/hosted
 import compiler/landin/modules
@@ -34,6 +35,7 @@ request: type = struct
     dry: bool
     panic: bool
     color: bool
+    verbose: bool
 end request
 
 bad_use: atom
@@ -52,9 +54,29 @@ usage_tail: (errors: hosted.output, problem: []u8, subject: []u8) -> none ! synt
     fail bad_use
 end usage_tail
 
-context: type = struct
+public identity: type = struct
     shipped: []u8
+    protocol: []u8
     digest: []u8
+    revision: []u8
+    mode: []u8
+    release: []u8
+    triplet: []u8
+    dirty: bool
+end identity
+
+public explanation: type = struct
+    code: []u8
+    prose: []u8
+    example: []u8
+    fixture: []u8
+end explanation
+
+context: type = struct
+    build: identity
+    rules: policy
+    trace: hosted.output
+    explanations: []explanation
     fs: any files.filesystem
     meter: any processes.meter
     channel: any processes.channel
@@ -104,7 +126,16 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     mut format_stdout := false
     mut help := false
     mut verbose := false
+    mut forwarded: [8192][]u8 = [of ""]
+    mut values: [8192][]u8 = [of ""]
+    mut saved: usize = 0
+    mut quiet := false
+    mut presentation := false
+    mut structured := false
+    mut full := false
+    mut rooted := false
     mut link_seen := false
+    mut lines := false
     mut operands: [257][]u8 = [257 of ""]
     mut files_given: usize = 0
     mut roots: [256][]u8 = [256 of ""]
@@ -124,7 +155,7 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     mut reservation: [1]usize = [4096]
     mut r: request = (plan: p, source: "", operands: [], roots: [], library: "", settings: [], protected: protected,
         mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", firmware_entry: "", reservation: reservation[0..<1], stack: "", build: "", stage: "", watch: watch,
-        args: [], cpu: 0, dry: false, panic: false, color: forced_color(args))
+        args: [], cpu: 0, dry: false, panic: false, color: forced_color(args), verbose: false)
     mut command: []u8 = ""
     mut misplaced: []u8 = ""
     mut misplaced_value: []u8 = ""
@@ -133,7 +164,7 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     mut literal := false
     mut paths: usize = 0
     mut options: usize = 0
-    mut seen: [32][]u8 = [32 of ""]
+    mut seen: [48][]u8 = [of ""]
     mut count: usize = 0
     mut i: usize = 0
     while i < lenof args do
@@ -163,11 +194,10 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
                 try usage(errors, "fmt does not read standard input; save the source to a file and run refine fmt --stdout source.ldn, ",
                     "or let the editor format through refine lsp")
             end if
-            flag := modules.among(key, shared_flags) or modules.among(key, other_flags)
-                or modules.among(key, "--dry-run --panic-map --keep-asm --check --stdout")
+            flag := not takes_value(key)
             if not flag and not modules.among(key, "--color --diagnostics") and not modules.among(key, program_values)
               and not modules.among(key, emission_values) and not modules.among(key, compile_values) and not modules.among(key, other_values) then
-                try usage(errors, "unknown option: ", word)
+                try unknown_option(errors, word, stem)
             end if
             if not modules.among(key, shared_flags) and not modules.among(key, "--root --option -L --warn --allow --deny --code --filter") then
                 for j in usize(0)..<count do
@@ -218,12 +248,24 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
             if (lenof command == 0 or identity) and modules.among(key, "--warnings --warn --allow --deny") then
                 try usage(errors, stem, " requires explicit check or compile")
             end if
-            if not identity and not accepts(command, key) then
+            if modules.among(key, "--color --diagnostics") then presentation = true end if
+            if modules.same(key, "--root") then rooted = true end if
+            --  Keep the original argument offsets, including attached -L.
+            --  Help needs the grammar but must not inspect the directory.
+            if modules.same(key, "-L") then
+                fail syntax.no_room when directories == lenof dirs
+                stop := expanded.arguments[i - 1].limit
+                dirs[directories] = (first: stop - lenof value, limit: stop)
+                inc directories
+            end if
+            if not identity and not accepts(command, key) and not modules.same(word, "-vv") then
                 --  Placement is decided at the command or at end of input.
                 --  Check intervening options without applying their effects.
                 if lenof command == 0 then
                     --  An identity query still resolves the target.
-                    if modules.same(key, "--target") then p.target = value end if
+                    if modules.same(key, "--target") then p.target = value
+                    elsif modules.same(key, "--level") then p.level = value
+                    elsif modules.same(key, "--library") then r.library = value end if
                     if lenof misplaced == 0 then
                         misplaced = stem
                         misplaced_value = value
@@ -236,35 +278,39 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
                 try hosted.append(errors, stem)
                 try usage_tail(errors, " is not an option of ", command)
             end if
-            --  A contributed explainer receives only the code, even for --full.
-            continue when modules.same(command, "explain") and modules.same(key, "--full")
-            if modules.among(key, "--keep-asm --depfile --firmware-layout --warnings --warn --allow --deny")
-              or modules.among(key, other_flags) or modules.among(key, other_values) then
-                try usage(errors, "unsupported option: ", stem)
+            if modules.same(key, "--warnings") then
+                host.rules.actions[0] = if modules.same(value, "none") then allow else warn end if
+                continue
+            elsif modules.among(key, "--warn --deny --allow") then
+                select_warning(host.rules, key, value)
+                continue
+            end if
+            if not modules.among(key, shared_flags) and not modules.among(key, "--color --diagnostics --dry-run --depfile --json") then
+                forwarded[saved] = if modules.same(key, "--output") then "-o" else key end if
+                values[saved] = value
+                inc saved
+            end if
+            if modules.same(key, "--full") then full = true
+            elsif modules.same(key, "--json") then structured = true
             elsif modules.among(key, "--help -h") then help = true
             elsif modules.among(key, "--verbose -v -vv") then verbose = true
+            elsif modules.among(key, "--quiet -q") then quiet = true
+            elsif identity and modules.same(key, "--level") then p.level = value
+            elsif identity and modules.same(key, "--target") then p.target = value
+            elsif identity and modules.same(key, "--library") then r.library = value
+            elsif identity then continue
+            elsif modules.among(key, "--keep-asm --depfile --firmware-layout")
+              or modules.among(key, other_flags) or modules.among(key, other_values) then
+                continue
             elsif modules.same(key, "--check") then format_check = true
             elsif modules.same(key, "--stdout") then format_stdout = true
             elsif modules.same(key, "--dry-run") then r.dry = true
             elsif modules.same(key, "--panic-map") then r.panic = true
-            elsif modules.same(key, "-L") then
-                directory := files.ask(host.fs, files.directory, value)
-                if not directory.flag then
-                    try hosted.append(errors, "error[L0002]: -L ")
-                    try usage_tail(errors, value, " is not a directory; name the directory that holds the library, relative to the working directory or absolute")
-                end if
-                fail syntax.no_room when directories == lenof dirs
-                stop := expanded.arguments[i - 1].limit
-                dirs[directories] = (first: stop - lenof value, limit: stop)
-                inc directories
             elsif modules.same(key, "--root") then
                 fail syntax.no_room when paths == lenof roots
                 roots[paths] = value
                 inc paths
             elsif modules.same(key, "--option") then
-                if not valid_setting(value, settings[0..<options]) then
-                    try usage(errors, "invalid or repeated build option: ", value)
-                end if
                 fail syntax.no_room when options == lenof settings
                 settings[options] = value
                 inc options
@@ -287,7 +333,7 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
             elsif modules.same(key, "--build-report") then r.build = value
             elsif modules.same(key, "--stack-report") then r.stack = value
             elsif modules.same(key, "--debug") then
-                if not modules.among(value, "full none") then try usage(errors, "unknown debug mode: ", value) end if
+                lines = modules.same(value, "lines")
                 p.debug = modules.same(value, "full")
             end if
         elsif lenof word == 0 then
@@ -307,7 +353,7 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
                     break
                 end if
             end for
-            continue when repeated and not modules.same(command, "fmt")
+            continue when repeated and modules.among(command, "check compile run")
             fail syntax.no_room when files_given == lenof operands
             operands[files_given] = word
             inc files_given
@@ -316,42 +362,64 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     end while
     if lenof unknown_name > 0 then try unknown(errors, unknown_name, original, suggested) end if
     if lenof misplaced > 0 and not identity then try placement(errors, "", misplaced, misplaced_value) end if
-    if lenof command == 0 or (modules.same(command, "help") and files_given == 0 and not help) then
-        try overview(host, not help)
-        status = 0
+    if quiet and verbose then try usage(errors, "--quiet and --verbose cannot be combined", "") end if
+    if modules.among(command, "version targets lsp") and files_given > 0 then try usage(errors, command, " takes no operands") end if
+    if modules.among(command, "help completion") and files_given > 1 then try usage(errors, command, " takes one operand") end if
+    if modules.same(command, "lsp") and (quiet or verbose or presentation) then
+        try usage(errors, "lsp uses protocol diagnostics and takes no presentation options", "")
+    end if
+    status = 0
+    if help and not identity then
+        try manual(host, command)
         return
     end if
-    if modules.same(command, "help") and not help then
-        if files_given > 1 then try usage(errors, "help takes one operand", "") end if
+    for dir in dirs[0..<directories] do
+        value := expanded.bytes[dir.first..<dir.limit]
+        directory := files.ask(host.fs, files.directory, value)
+        if not directory.flag then
+            try hosted.append(errors, "error[L0002]: -L ")
+            try usage_tail(errors, value, " is not a directory; name the directory that holds the library, relative to the working directory or absolute")
+        end if
+    end for
+    if identity then
+        status = try legacy(host, p.target, p.level, r.library, seen[0..<count], rooted)
+        return
+    elsif lenof command == 0 or (modules.same(command, "help") and files_given == 0) then
+        try overview(host, true)
+        return
+    elsif modules.same(command, "help") then
+        if builtin(r.source) or modules.same(r.source, "reference") then
+            try manual(host, r.source)
+            return
+        end if
         tail: [1][]u8 = ["--help"]
         status = try external(host, r.source, tail[0..<1])
         return when status >= 0
         try usage(errors, "unknown command: ", r.source)
-    end if
-    if modules.same(command, "explain") and files_given == 1 and not help then
-        status = try forward(host, r.source)
-        return when status >= 0
-    end if
-    if help then try usage(errors, "unsupported option: --help", "") end if
-    if verbose then try usage(errors, "unsupported option: --verbose", "") end if
-    if identity then
-        if files_given > 0 then try usage(errors, "version takes no operands", "") end if
-        mut known := false
-        for name in described do
-            if modules.same(name, p.target) then known = true end if
-        end for
-        if not known then
-            try hosted.append(errors, "error[L0004]: unknown target: ")
-            try hosted.append(errors, p.target)
-            try hosted.append(errors, "\n")
-            fail refused
+    elsif modules.same(command, "explain") then
+        if files_given == 1 then
+            status = try forward(host, r.source)
+            return when status >= 0
         end if
-        try identify(host.output)
-        status = 0
+        if verbose then try transcript(host, command, r, p, forwarded[0..<saved], values[0..<saved]) end if
+        status = try explain(host, r.library, operands[0..<files_given], full)
+        if status > 0 and modules.same(usage_style(args), "human") then try sort_answers(errors) end if
+        return
+    elsif modules.same(command, "targets") then
+        try targets(host.output, structured)
+        return
+    elsif modules.same(command, "completion") then
+        try completion(host, r.source)
+        return
+    elsif modules.same(command, "version") then
+        try version(host, r.library, structured)
         return
     end if
-    style := usage_style(args)
-    if not modules.same(style, "human") then try usage(errors, "unsupported diagnostics: ", style) end if
+    for key in seen[0..<count] do
+        if modules.among(key, "--keep-asm --depfile --firmware-layout") or modules.among(key, other_flags) or modules.among(key, other_values) then
+            try usage(errors, "unsupported option: ", key)
+        end if
+    end for
     if modules.same(command, "fmt") then
         try format_request(host, operands[0..<files_given], format_check, format_stdout)
     end if
@@ -364,6 +432,11 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
         end if
         try usage(errors, "missing source", "")
     end if
+    for j in usize(0)..<options do
+        if not valid_setting(settings[j], settings[0..<j]) then
+            try usage(errors, "invalid or repeated build option: ", settings[j])
+        end if
+    end for
     if not modules.among(r.mode, "exe asm") then try usage(errors, "unsupported emission: ", r.mode) end if
     p.directories = (bytes: expanded.bytes, items: dirs[0..<directories])
     if directories > 0 and p.static_link and modules.among(p.target, "linux-x86-64 linux-arm64") then
@@ -379,6 +452,13 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     elsif lenof p.output == 0 then
         p.output = if modules.same(r.mode, "asm") then "a.s" else "a.out" end if
     end if
+    try check_target(errors, p.target)
+    if lines then
+        try hosted.append(errors, "error[L0500]: unsupported source debugger mode for target ")
+        try hosted.append(errors, p.target)
+        try hosted.append(errors, "\n  = note: use --debug=full or --debug=none\n")
+        fail refused
+    end if
     arm := modules.among(p.target, "linux-arm64 darwin-arm64 windows-arm64 freebsd-arm64")
     extra := modules.among(p.target, "cortex-m0 rv32 xtensa synthetic-32 linux-rv64")
     if not arm and not extra and not modules.among(p.target, "linux-x86-64 windows-x86-64 freebsd-x86-64") then
@@ -392,14 +472,7 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
         try hosted.append(errors, p.target)
         try usage_tail(errors, " with refine compile --target=", p.target)
     end if
-    if lenof p.level == 0 then
-        if modules.same(p.target, "cortex-m0") then p.level = "armv6-m"
-        elsif modules.same(p.target, "rv32") then p.level = "rv32imc"
-        elsif modules.same(p.target, "xtensa") then p.level = "xtensa-esp32"
-        elsif modules.same(p.target, "linux-rv64") then p.level = "rv64gc"
-        elsif not extra then p.level = if arm then "armv8-a" else "x86-64-v3" end if
-        end if
-    end if
+    if lenof p.level == 0 then p.level = default_level(p.target) end if
     r.cpu = try select_level(errors, p.target, p.level)
     linux := modules.among(p.target, "linux-x86-64 linux-arm64 linux-rv64")
     if lenof p.script > 0 and (not modules.among(p.target, "cortex-m0 rv32 xtensa")
@@ -440,6 +513,8 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     r.roots = roots[0..<paths]
     r.settings = settings[0..<options]
     r.plan = p
+    r.verbose = verbose
+    if verbose then try transcript(host, command, r, p, forwarded[0..<saved], values[0..<saved]) end if
     r.watch.data[0].enabled = lenof r.stage > 0
     try stage_reports.began(r.watch.data[0], host.meter)
     --  At this boundary the protected set contains response files only.
@@ -499,17 +574,26 @@ dispatch: (host: context, args: [][]u8) -> (status: i32) ! failure =
         publication.protect(protected, path, inputs[i].object) else begin fail syntax.no_room end
     end for
     args_view := words[0..<expanded.count]
-    structured := modules.same(usage_style(args_view), "json")
-    defer color_report(host.errors, paths, not structured and forced_color(args_view))
+    style := usage_style(args_view)
+    human := not modules.among(style, "json short")
+    diagnostics.collect(not human)
+    defer diagnostics.collect(false)
+    defer color_report(host.errors, paths, human and forced_color(args_view))
     status = parse(host, args_view, args, expanded, protected) else (reason)
-        if structured and reason == bad_use then try usage_json(host.errors, paths) end if
+        try present(host.errors, host.rules, style, host.trace)
         fail reason
     end
+    try present(host.errors, host.rules, style, host.trace)
 end dispatch
 
 public invoke: (fs: any files.filesystem, tools: any processes.runner, adapter: any publication.adapter,
-                meter: any processes.meter, channel: any processes.channel, shipped: []u8, digest: []u8, args: [][]u8, output: hosted.output, errors: hosted.output) -> (status: i32) =
-    host: context = (shipped: shipped, digest: digest, fs: fs, tools: tools, meter: meter, channel: channel, adapter: adapter, output: output, errors: errors)
+                meter: any processes.meter, channel: any processes.channel, build: identity, explanations: []explanation, args: [][]u8, output: hosted.output, errors: hosted.output) -> (status: i32) =
+    mut actions: [10000]u8 = zeroed
+    mut bytes: [2097152]u8 = zeroed
+    mut used: [1]usize = zeroed
+    trace: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    rules: policy = (actions: actions[0..<lenof actions])
+    host: context = (build: build, rules: rules, trace: trace, explanations: explanations, fs: fs, tools: tools, meter: meter, channel: channel, adapter: adapter, output: output, errors: errors)
     status = 1
     return when not tools.begin_invocation()
     defer tools.end_invocation()

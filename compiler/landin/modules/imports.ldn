@@ -96,6 +96,9 @@ select_unit: (fs: host, names: scanning.table, g: graph, source: usize, item: sy
     if chosen.kind == unreadable then
         try complain(g, 7, source, item)
     elsif chosen.kind == 0 then
+        --  The implicit Linux startup request has no import site. The
+        --  driver diagnoses its absence as a link requirement after checking.
+        return when source == 0 and same(logical, "platform/linux")
         if fs.library <> 0 and moved.limit > 0 then
             try complain(g, 696, source, moved)
         else

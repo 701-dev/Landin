@@ -1,0 +1,127 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/mem
+
+core_names: (level: []u8) -> (names: []u8) =
+    if modules.same(level, "armv6-m") then names = "cortex-m0 cortex-m0plus"
+    elsif modules.same(level, "armv7-m") then names = "cortex-m3"
+    elsif modules.same(level, "armv7e-m") then names = "cortex-m4 cortex-m7"
+    elsif modules.same(level, "armv8-m.main") then names = "cortex-m33"
+    elsif modules.same(level, "rv32imc") then names = "esp-rv32imc"
+    elsif modules.same(level, "rv32imac") then names = "hazard3 sifive-e31 esp-rv32imac-clic"
+    elsif modules.same(level, "xtensa-esp32") then names = "xtensa-lx6"
+    elsif modules.same(level, "xtensa-esp32s3") then names = "xtensa-lx7"
+    else names = "" end if
+end core_names
+
+features: (level: []u8) -> (names: []u8) =
+    if modules.same(level, "x86-64-v2") then names = "cmpxchg16b lahf popcnt sse3 ssse3 sse4_1 sse4_2"
+    elsif modules.same(level, "x86-64-v3") then names = "cmpxchg16b lahf popcnt sse3 ssse3 sse4_1 sse4_2 avx avx2 bmi1 bmi2 f16c fma lzcnt movbe xsave"
+    elsif modules.same(level, "x86-64-v4") then names = "cmpxchg16b lahf popcnt sse3 ssse3 sse4_1 sse4_2 avx avx2 bmi1 bmi2 f16c fma lzcnt movbe xsave avx512f avx512bw avx512cd avx512dq avx512vl"
+    elsif modules.same(level, "x86-64-v3-crypto") then names = "cmpxchg16b lahf popcnt sse3 ssse3 sse4_1 sse4_2 avx avx2 bmi1 bmi2 f16c fma lzcnt movbe xsave aesni pclmulqdq sha"
+    elsif modules.same(level, "armv8.1-a") then names = "lse crc32 rdm"
+    elsif modules.same(level, "armv8-a+crypto") then names = "aes pmull sha2"
+    elsif modules.same(level, "armv8-a+crypto+sha3") then names = "aes pmull sha2 sha512 sha3"
+    elsif modules.among(level, "armv7-m armv8-m.main") then names = "thumb2 idiv"
+    elsif modules.same(level, "armv7e-m") then names = "thumb2 idiv dsp"
+    elsif modules.same(level, "rv32imc") then names = "i m c zicsr zifencei"
+    elsif modules.same(level, "rv32imac") then names = "i m a c zicsr zifencei"
+    elsif modules.same(level, "rv32imac_zbb_zbkb") then names = "i m a c zicsr zifencei zbkb zbb"
+    elsif modules.same(level, "rv64gc") then names = "i m a f d c zicsr zifencei"
+    elsif modules.same(level, "rv64gc_zba") then names = "i m a f d c zicsr zifencei zba"
+    elsif modules.same(level, "rv64gc_xtheadba") then names = "i m a f d c zicsr zifencei xtheadba"
+    elsif modules.same(level, "rv64gc_zba_xtheadba") then names = "i m a f d c zicsr zifencei zba xtheadba"
+    elsif modules.same(level, "rv64gc_zkn") then names = "i m a f d c zicsr zifencei zkn zbkb"
+    elsif modules.same(level, "rv64gcv_zvkn") then names = "i m a f d c zicsr zifencei v zvkn"
+    elsif modules.same(level, "xtensa-esp32s3") then names = "salt"
+    else names = "" end if
+end features
+
+default_level: (target: []u8) -> (level: []u8) =
+    levels := levels_of(target)
+    if lenof levels == 0 then level = ""
+    elsif modules.same(levels[0], "x86-64-v1") then level = "x86-64-v3"
+    else level = levels[0] end if
+end default_level
+
+list_cores: (o: hosted.output, levels: [][]u8, structured: bool) -> none ! syntax.no_room =
+    mut prior := false
+    for level in levels do
+        names := core_names(level)
+        continue when lenof names == 0
+        if not structured then
+            try hosted.append(o, if prior then "; " else "\n  cores by level: " end if)
+            try hosted.append(o, level)
+            try hosted.append(o, ": ")
+        end if
+        mut at: usize = 0
+        while at < lenof names do
+            stop := at + mem.find(names[at..<lenof names], 32)
+            if structured then
+                if prior then try hosted.append(o, ",") end if
+                try hosted.append(o, "{\"name\":")
+                try json_text(o, names[at..<stop])
+                try hosted.append(o, ",\"level\":")
+                try json_text(o, level)
+                try hosted.append(o, "}")
+            else
+                if at > 0 then try hosted.append(o, ", ") end if
+                try hosted.append(o, names[at..<stop])
+            end if
+            prior = true
+            at = stop + 1
+        end while
+    end for
+end list_cores
+
+targets: (o: hosted.output, structured: bool) -> none ! syntax.no_room =
+    if structured then try hosted.append(o, "{\"schema\":1,\"targets\":[") end if
+    for i in usize(0)..<lenof described do
+        name := described[i]
+        levels := levels_of(name)
+        debug: []u8 = if modules.among(name, "cortex-m0 rv32 xtensa") then "lines"
+            elsif modules.among(name, "synthetic-32 wasm32 wasm32-wasi wasm32-browser") then "none" else "full" end if
+        if not structured then
+            try hosted.append(o, name)
+            if lenof levels == 0 then try hosted.append(o, " (checking only)") end if
+            try hosted.append(o, ": ")
+            try list_levels(o, levels)
+            try hosted.append(o, "; debug: ")
+            try hosted.append(o, debug)
+            try list_cores(o, levels, false)
+            try hosted.append(o, "\n")
+            continue
+        end if
+        if i > 0 then try hosted.append(o, ",") end if
+        try hosted.append(o, "{\"name\":")
+        try json_text(o, name)
+        try hosted.append(o, ",\"emission\":")
+        try hosted.append(o, if lenof levels == 0 then "false" else "true" end if)
+        try hosted.append(o, ",\"debug\":")
+        try json_text(o, debug)
+        try hosted.append(o, ",\"levels\":\"")
+        try list_levels(o, levels)
+        try hosted.append(o, "\",\"default_level\":")
+        try json_text(o, if lenof levels == 0 then "none" else default_level(name) end if)
+        try hosted.append(o, ",\"cores\":[")
+        try list_cores(o, levels, true)
+        try hosted.append(o, "],\"features\":{")
+        for j in usize(0)..<lenof levels do
+            if j > 0 then try hosted.append(o, ",") end if
+            try json_text(o, levels[j])
+            try hosted.append(o, ":[")
+            names := features(levels[j])
+            mut at: usize = 0
+            while at < lenof names do
+                stop := at + mem.find(names[at..<lenof names], 32)
+                if at > 0 then try hosted.append(o, ",") end if
+                try json_text(o, names[at..<stop])
+                at = stop + 1
+            end while
+            try hosted.append(o, "]")
+        end for
+        try hosted.append(o, "}}")
+    end for
+    if structured then try hosted.append(o, "]}\n") end if
+end targets

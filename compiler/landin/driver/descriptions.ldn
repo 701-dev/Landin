@@ -144,17 +144,20 @@ short_digest: (s: []u8) -> (part: []u8 from s) =
     part = s[0..<if lenof s > 12 then 12 else lenof s end if]
 end short_digest
 
-check_description: (o: hosted.output, store: hosted.output, d: description, name: []u8, shipped: bool, digest: []u8)
+check_description: (o: hosted.output, store: hosted.output, d: description, name: []u8, shipped: bool, build: identity)
                    -> none ! syntax.no_room =
     format := slice(store, d.fields[0])
     named := slice(store, d.fields[1])
     source := slice(store, d.fields[3])
     if not d.object then try hosted.append(o, "its answer is not a JSON object")
-    elsif d.fields[0].limit == 0 then try hosted.append(o, "its answer has no \"format\" string, and this refine reads landin-command-1")
-    elsif not modules.same(format, "landin-command-1") then
+    elsif d.fields[0].limit == 0 then
+        try hosted.append(o, "its answer has no \"format\" string, and this refine reads ")
+        try hosted.append(o, build.protocol)
+    elsif not modules.same(format, build.protocol) then
         try hosted.append(o, "it answered in format ")
         try hosted.append(o, format)
-        try hosted.append(o, ", and this refine reads landin-command-1")
+        try hosted.append(o, ", and this refine reads ")
+        try hosted.append(o, build.protocol)
     elsif d.fields[1].limit == 0 then try hosted.append(o, "its answer has no \"name\" string")
     elsif not modules.same(named, name) then
         try hosted.append(o, "it names itself ")
@@ -169,11 +172,11 @@ check_description: (o: hosted.output, store: hosted.output, d: description, name
         try hosted.append(o, slice(store, d.first))
         try hosted.append(o, ", but a shipped command uses only L codes from Landin's catalogue")
     elsif shipped and d.fields[3].limit == 0 then try hosted.append(o, "its answer has no \"source_digest\" string")
-    elsif shipped and not modules.same(source, digest) then
+    elsif shipped and not modules.same(source, build.digest) then
         try hosted.append(o, "it was built from compiler sources ")
         try hosted.append(o, short_digest(source))
         try hosted.append(o, ", and this refine from ")
-        try hosted.append(o, short_digest(digest))
+        try hosted.append(o, short_digest(build.digest))
     end if
 end check_description
 
@@ -229,7 +232,7 @@ describe: (host: context, name: []u8, path: []u8, shipped: bool, prefix: []u8,
             try hosted.append(reason, "could not read its validated description")
             return
         end
-        try check_description(reason, store, d, name, shipped, host.digest)
+        try check_description(reason, store, d, name, shipped, host.build)
         if reason.used[0] == 0 then
             try hosted.append(summary, slice(store, d.fields[2]))
             claim = d.claim

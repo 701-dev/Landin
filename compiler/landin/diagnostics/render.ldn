@@ -171,6 +171,7 @@ public label: (out: []mut u8, at: usize, snap: sources.snapshot, first: usize, l
         return
     end
     n = put(out, n, ":")
+    remember(at, snap, place.line, place.column, first, limit, message)
     n = render_number(out, n, place.line)
     n = put(out, n, ":")
     n = render_number(out, n, place.column)

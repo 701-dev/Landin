@@ -1,0 +1,233 @@
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/mem
+
+--  A later selector wins, even over an earlier "all". The base is
+--  independent of where --warnings occurred in the request.
+policy: type = struct
+    --  Slot zero holds the base. No catalogue row has that code.
+    actions: []mut u8
+end policy
+
+allow: u8 = 1
+warn: u8 = 2
+deny: u8 = 3
+
+code_number: (code: []u8) -> (n: usize) =
+    n = 0
+    return when lenof code <> 5 or code[0] <> 76
+    for ch in code[1..<5] do
+        if ch < 48 or ch > 57 then n = 0 return end if
+        n = n * 10 + usize(ch - 48)
+    end for
+end code_number
+
+select_warning: (rules: policy, key: []u8, value: []u8) -> none =
+    action := if modules.same(key, "--deny") then deny elsif modules.same(key, "--allow") then allow else warn end if
+    if modules.same(value, "all") then
+        for i in usize(1)..<lenof rules.actions do rules.actions[i] = action end for
+    else rules.actions[code_number(value)] = action end if
+end select_warning
+
+action_for: (rules: policy, code: []u8) -> (action: u8) =
+    action = rules.actions[code_number(code)]
+    if action == 0 then action = rules.actions[0] end if
+end action_for
+
+begins: (line: []u8, prefix: []u8) -> (yes: bool) =
+    yes = lenof line >= lenof prefix and modules.same(line[0..<lenof prefix], prefix)
+end begins
+
+line_end: (data: []u8, at: usize) -> (stop: usize) =
+    stop = at + mem.find(data[at..<lenof data], 10)
+end line_end
+
+--  A denied warning must prevent publication, including run's temporary executable.
+denied: (rules: policy, errors: hosted.output) -> (yes: bool) =
+    data := errors.bytes[0..<errors.used[0]]
+    mut at: usize = 0
+    yes = true
+    while at < lenof data do
+        stop := line_end(data, at)
+        return when stop - at >= 16 and begins(data[at..<stop], "warning[") and action_for(rules, data[at + 8..<at + 13]) == deny
+        at = stop + 1
+    end while
+    yes = false
+end denied
+
+span_json: (o: hosted.output, path: []u8, first: usize, limit: usize) -> none ! syntax.no_room =
+    hex: []u8 = "0123456789abcdef"
+    try hosted.append(o, "{\"path\":")
+    try nullable(o, path)
+    try hosted.append(o, ",\"path_hex\":\"")
+    for c in path do
+        high := usize(c) / 16
+        low := usize(c) % 16
+        try hosted.append(o, hex[high..<high + 1])
+        try hosted.append(o, hex[low..<low + 1])
+    end for
+    try hosted.append(o, "\",\"first_byte\":")
+    try hosted.decimal(o, u128(first))
+    try hosted.append(o, ",\"last_byte\":")
+    try hosted.decimal(o, u128(limit))
+end span_json
+
+denial: []u8 = "warning was denied by command-line policy"
+
+structured_report: (o: hosted.output, code: []u8, message: []u8, warning: bool, promoted: bool,
+                    sites: []diagnostics.site, detail: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "{\"schema\":1,\"kind\":\"diagnostic\",\"code\":")
+    try json_text(o, code)
+    try hosted.append(o, ",\"severity\":")
+    try json_text(o, if warning then "warning" else "error" end if)
+    try hosted.append(o, ",\"message\":")
+    try json_text(o, message)
+    mut primary: diagnostics.site = zeroed
+    primary.line = 1
+    primary.column = 1
+    if lenof sites > 0 then primary = sites[0] end if
+    try hosted.append(o, ",\"line\":")
+    try hosted.decimal(o, u128(primary.line))
+    try hosted.append(o, ",\"byte_column\":")
+    try hosted.decimal(o, u128(primary.column))
+    try hosted.append(o, ",\"labels\":[")
+    try span_json(o, diagnostics.spelling(primary.path), primary.first, primary.limit)
+    try hosted.append(o, ",\"message\":")
+    try json_text(o, message)
+    try hosted.append(o, ",\"primary\":true}")
+    for i in usize(1)..<lenof sites do
+        s := sites[i]
+        try hosted.append(o, ",")
+        try span_json(o, diagnostics.spelling(s.path), s.first, s.limit)
+        try hosted.append(o, ",\"message\":")
+        try json_text(o, diagnostics.spelling(s.message))
+        try hosted.append(o, ",\"primary\":false}")
+    end for
+    try hosted.append(o, "],\"notes\":[")
+    mut at: usize = 0
+    mut prior := false
+    mut help: []u8 = ""
+    while at < lenof detail do
+        stop := line_end(detail, at)
+        line := detail[at..<stop]
+        if begins(line, "  = note: ") then
+            if prior then try hosted.append(o, ",") end if
+            try json_text(o, line[10..<lenof line])
+            prior = true
+        elsif begins(line, "  = help: ") then help = line[10..<lenof line]
+        end if
+        at = stop + 1
+    end while
+    if promoted then
+        if prior then try hosted.append(o, ",") end if
+        try json_text(o, denial)
+    end if
+    try hosted.append(o, "],\"fixes\":[")
+    if lenof help > 0 and primary.exact then
+        try hosted.append(o, "{\"message\":")
+        try json_text(o, help)
+        try hosted.append(o, ",\"applicability\":\"exact\",\"edits\":[")
+        try span_json(o, diagnostics.spelling(primary.path), primary.edit.first, primary.edit.limit)
+        try hosted.append(o, ",\"replacement\":")
+        try json_text(o, diagnostics.spelling(primary.replacement))
+        try hosted.append(o, "}]}")
+    end if
+    try hosted.append(o, "]}\n")
+end structured_report
+
+--  Most stages already write the human report. Keep the primary text
+--  and notes, taking coordinates from the snapshots used by label().
+present: (errors: hosted.output, rules: policy, style: []u8, trace: hosted.output) -> none ! syntax.no_room =
+    if not diagnostics.complete() then
+        errors.used[0] = 0
+        fail syntax.no_room
+    end if
+    if trace.used[0] == 0 then
+        return when errors.used[0] == 0
+        if modules.same(style, "human") and rules.actions[0] <> allow then
+            mut changed := false
+            for action in rules.actions do
+                if action == deny or action == allow then changed = true break end if
+            end for
+            return when not changed
+        end if
+    end if
+    mut bytes: [4194304]u8 = zeroed
+    mut used: [1]usize = zeroed
+    o: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    structured := modules.same(style, "json")
+    short := modules.same(style, "short")
+    if trace.used[0] > 0 then
+        if structured then
+            try hosted.append(o, "{\"schema\":1,\"kind\":\"trace\",\"message\":")
+            try json_text(o, trace.bytes[0..<trace.used[0]])
+            try hosted.append(o, "}\n")
+        else try hosted.append(o, trace.bytes[0..<trace.used[0]]) end if
+    end if
+    data := errors.bytes[0..<errors.used[0]]
+    sites := diagnostics.recorded()
+    mut index: usize = 0
+    mut at: usize = 0
+    while at < lenof data do
+        start := at
+        stop := line_end(data, at)
+        line := data[at..<stop]
+        at = if stop < lenof data then stop + 1 else stop end if
+        warning := begins(line, "warning[")
+        skip: usize = if warning then 8 else 6 end if
+        if (not warning and not begins(line, "error[")) or lenof line < skip + 8 then
+            try hosted.append(o, data[start..<at])
+            continue
+        end if
+        code := line[skip..<skip + 5]
+        action := if warning then action_for(rules, code) else warn end if
+        body := at
+        mut help := lenof data
+        while at < lenof data do
+            rest := data[at..<lenof data]
+            break when begins(rest, "warning[") or begins(rest, "error[") or begins(rest, "refine:")
+            if begins(rest, "  = help: ") and help == lenof data then help = at end if
+            at = line_end(data, at)
+            if at < lenof data then inc at end if
+        end while
+        if help > at then help = at end if
+        mut first := index
+        while index < lenof sites and sites[index].offset < at do
+            if sites[index].offset < start then first = index + 1 end if
+            inc index
+        end while
+        continue when action == allow
+        if structured then
+            try structured_report(o, code, line[skip + 8..<lenof line], warning and action <> deny, action == deny,
+                                  sites[first..<index], data[body..<at])
+            continue
+        end if
+        if short and first < index then
+            s := sites[first]
+            try hosted.append(o, diagnostics.spelling(s.path))
+            try hosted.append(o, ":")
+            try hosted.decimal(o, u128(s.line))
+            try hosted.append(o, ":")
+            try hosted.decimal(o, u128(s.column))
+            try hosted.append(o, ": ")
+        end if
+        if action == deny then
+            try hosted.append(o, "error")
+            try hosted.append(o, line[7..<lenof line])
+        else try hosted.append(o, line) end if
+        if short and action == deny then try hosted.append(o, " (warning denied by command-line policy)") end if
+        try hosted.append(o, "\n")
+        continue when short
+        try hosted.append(o, data[body..<help])
+        if action == deny then
+            try hosted.append(o, "  = note: ")
+            try hosted.append(o, denial)
+            try hosted.append(o, "\n")
+        end if
+        try hosted.append(o, data[help..<at])
+    end while
+    mem.copy(errors.bytes, bytes[0..<used[0]]) else begin fail syntax.no_room end
+    errors.used[0] = used[0]
+end present
