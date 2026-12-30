@@ -76,6 +76,7 @@ Open:
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
 | [Q-1878 — Where should the driver port reach its first batch?](questions/Q-1878.md) | Prepare a separate first batch and retain every remaining comparison as a prerequisite of R37.37. | Nothing in the toolchain comparison. The choice affects when a batch can take it. |
+| [Q-1953 — Where should the command port reach its first batch?](questions/Q-1953.md) | Prepare the first boundary and keep every remaining port and comparison ahead of R37.38, as for Q-1878. | Batch division only. Ada stays in production. |
 
 Answered:
 

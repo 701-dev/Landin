@@ -2562,7 +2562,7 @@ cover [stage timing](../compiler/landin/stage_reports_cases.py),
 [firmware measurements](../compiler/landin/firmware_measure_cases.py)
 and [publication after a failure](../compiler/landin/report_publication_cases.py).
 The [independent driver](../compiler/landin/driver_cases.py) connects
-the Landin stages in a separate executable. On Linux x86-64 its 107
+the Landin stages in a separate executable. On Linux x86-64 its 115
 paired cases exercise option handling, `check`, `compile` and `run`.
 They cover imports of `core/text`, `core/io`, `core/math` and
 `hosted/blocking`, the L0326 warning, failed links, cancellation
@@ -2593,7 +2593,17 @@ stack traps, the selected panic handler and frame clearing on return.
 Both drivers also pass [all 57 native ABI fixtures](../roadmap/inputs/backends.md#independent-abi-execution-and-fixture-parity)
 in 246 executions with C peers. These Linux x86-64 runs cover all
 four shared fixture groups.
-The installed `refine` still uses Ada for these passes.
+The [command dispatcher](../roadmap/inputs/backends.md#installed-and-contributed-commands)
+also matches 60 installed and contributed command cases. It looks up
+each shipped tool under `libexec/landin`, checks its description and
+bootstrap source digest, and finds contributed tools on `PATH`. It can
+list them, forward help and route a diagnostic prefix to its sole
+claimant. Installed library lookup accepts any of the five roots alone.
+A local package with the Landin dispatcher and the four Ada tools
+matched the reference on generated bindings, SVD output, site lookup
+and four GDB transcripts. The project commands, formatter, language
+server and split tools still run only in Ada.
+The distributed `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
 programs in accelerated VMs, where it also builds and tests `refine` on
