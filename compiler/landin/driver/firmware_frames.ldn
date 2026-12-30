@@ -49,7 +49,7 @@ frame_requirements: (w: checking.table, key: usize, xtensa: bool, inout local: u
         head := checking.child(w, key, 1)
         binding := w.meanings[head - 1].bound
         if binding <> 0 then
-            (homes, area) := xtensa_parameters(w, checking.declared(w, binding))
+            (homes, outgoing: area) := xtensa_parameters(w, checking.declared(w, binding))
             _ = homes
             if outgoing < area then outgoing = area end if
         end if
@@ -79,7 +79,7 @@ firmware_frames: (r: request, w: checking.table, errors: hosted.output) -> none 
             try frame_requirements(w, key, xtensa, local, outgoing)
             mut overhead: usize = 24
             if xtensa then
-                (homes, area) := xtensa_parameters(w, key)
+                (homes, outgoing: area) := xtensa_parameters(w, key)
                 _ = area
                 overhead = 256 + outgoing + homes
             end if
