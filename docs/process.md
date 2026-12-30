@@ -199,11 +199,9 @@ Before an item closes:
    parallel branch and merged, by the merge it names: it counts, but it
    may be the very change the row records, so read it first.
 
-   It is a heuristic: it matches paths an activation writes, in backticks
-   or bare, base names of tracked files, Ada unit names and a few names of
-   an area that always mean one file. A row that names an area in words is
-   counted and not matched; `--unmatched` lists those rows, to be read
-   against the item's changes by hand. A base name several tracked files
+   It matches bare or quoted paths, tracked file names, Ada unit names
+   and some area names unique to one file. Read the rows listed by
+   `--unmatched` by hand. A base name several tracked files
    share, such as `run.py`, matches none of them and is reported with the
    files it could mean, so write the path in the row. A directory written
    as an owner, "`core/io`'s `make_temporary`", is matched by every change
@@ -228,7 +226,9 @@ Before an item closes:
        "$(mktemp -d)/manifest.json"
    ```
 
-   and `./scripts/scaling.sh`, alone on its host, since it measures time.
+   and the full `./scripts/scaling.sh` run, even on a shared build host.
+   On exit 3 (contention), rerun on a quiet host or leave the verdict to
+   the gate's `scaling` job.
    When the item's exit evidence is that firmware images are unchanged, or
    changed only where it says, run the lanes once with the item's starting
    compiler and once with its own, and compare the two output trees with
