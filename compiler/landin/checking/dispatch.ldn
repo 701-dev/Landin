@@ -366,6 +366,7 @@ erase: (w: table, key: usize, want: usize) -> (id: usize) ! syntax.no_room | uns
     try record_call(w, key, 0, found, 0, 0, 0)
     mut r: row = w.rows[key]
     r.kind = erased_type
+    leaf_storage(r, w.target.bits)
     r.owner = w.evidence[found].concept_id
     w.rows[key] = r
     id = key

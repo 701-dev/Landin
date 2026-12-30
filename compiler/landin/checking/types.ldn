@@ -38,10 +38,10 @@ leaf_storage: (inout r: row, bits: usize) -> none =
         --  Only a bit-packed field uses the encoded width.
         r.size = 4
         r.alignment = 4
-    elsif r.kind == pointer or r.kind == slice or r.kind == callable then
+    elsif r.kind == pointer or r.kind == slice or r.kind == callable or r.kind == erased_type then
         r.alignment = u64(bits / 8)
         r.size = r.alignment
-        if r.kind == slice then
+        if r.kind == slice or r.kind == erased_type then
             r.size = r.size * 2
         end if
     end if
@@ -462,8 +462,6 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
             try report(w, 341, child(w, key, 1), declared(w, r.owner), false, false)
             id = 0
         end if
-        r.alignment = u64(w.target.bits / 8)
-        r.size = r.alignment * 2
     elsif k == syntax.k_inferred_error_set then
         r.kind = atoms
     elsif k == syntax.k_named_return or k == syntax.k_parameter then
