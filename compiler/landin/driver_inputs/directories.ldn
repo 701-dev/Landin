@@ -1,0 +1,140 @@
+import compiler/landin/files
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/mem
+import core/text/scanning
+
+source_name: (name: []u8) -> (yes: bool) =
+    n := lenof name
+    yes = n > 4 and modules.same(name[n - 4..<n], ".ldn")
+      and (n <= 9 or not modules.same(name[n - 9..<n], "_test.ldn"))
+end source_name
+
+joined: (names: scanning.table, parent: usize, leaf: []u8) -> (id: usize) ! failure =
+    mut path: [8192]u8 = zeroed
+    prefix := try scanning.spelling(names, parent)
+    try mem.copy(path, prefix)
+    mut n := lenof prefix
+    if n > 0 and path[n - 1] <> 47 then
+        fail syntax.no_room when n == lenof path
+        path[n] = 47
+        inc n
+    end if
+    try mem.copy(path[n..<lenof path], leaf)
+    id = try scanning.intern(names, path[0..<n + lenof leaf])
+end joined
+
+--  Directory indices are one based. Paths are distinct even when two
+--  spellings designate the same module. Only the first reached spelling
+--  needs source entries, as modules.load unifies units by identity.
+directory: (inout s: search, id: usize) -> (index: usize) ! failure =
+    index = 1
+    while index <= s.count do
+        return when s.entries[index - 1].path == id
+        inc index
+    end while
+    fail syntax.no_room when index > lenof s.entries or index > lenof s.folders
+    path := try scanning.spelling(s.names, id)
+    seen := files.ask(s.fs, files.existing_identity, path)
+    s.folders[s.count].object = seen.object
+    mut item: modules.entry = (kind: modules.directory, path: id, identity: id, snapshot: 0)
+    for i in usize(0)..<s.count do
+        prior := s.entries[i]
+        continue when prior.kind >= modules.regular
+        other := s.folders[i].object
+        mut same := files.same(seen.object, other)
+        if not seen.object.valid or not other.valid then
+            check := s.fs.request(files.same_file, path, try scanning.spelling(s.names, prior.path), 0, s.scratch)
+            same = check.flag
+        end if
+        if same then
+            item.identity = prior.identity
+            break
+        end if
+    end for
+    s.entries[s.count] = item
+    inc s.count
+end directory
+
+--  Check the listed spelling of each segment, including on hosts with
+--  case-insensitive lookup. A refused listing stops fallback in modules.load.
+candidate: (inout s: search, root: usize, logical: []u8) -> (index: usize) ! failure =
+    mut parent := root
+    mut first: usize = 0
+    index = 0
+    while first < lenof logical do
+        path := try scanning.spelling(s.names, parent)
+        r := s.fs.request(files.list, path, "", 0, s.listing)
+        fail syntax.no_room when r.status == files.exhausted
+        return when r.status == files.missing or r.status == files.not_directory
+        at := try directory(s, parent)
+        if r.status <> files.ok then
+            s.entries[at - 1].kind = modules.denied
+            index = at
+            return
+        end if
+        last := first + mem.find(logical[first..<lenof logical], 47)
+        segment := logical[first..<last]
+        mut i: usize = 0
+        while i < r.size do
+            stop := i + mem.find(s.listing[i..<r.size], 0)
+            fail syntax.no_room when stop == r.size
+            break when modules.same(s.listing[i..<stop], segment)
+            i = stop + 1
+        end while
+        return when i == r.size
+        parent = try joined(s.names, parent, segment)
+        child := files.ask(s.fs, files.directory, try scanning.spelling(s.names, parent))
+        return when not child.flag
+        first = last + 1
+    end while
+    index = try directory(s, parent)
+end candidate
+
+--  For an empty first match the loader needs evidence of a source
+--  under a later root (L0532), but never its bytes or its imports.
+collect: (inout s: search, index: usize, rival: bool) -> (found: bool) ! failure =
+    item := s.entries[index - 1]
+    found = false
+    if not rival and s.named <> 0 and item.identity == s.entries[s.named - 1].identity then
+        try refuse(s.errors, "error[L0616]: import selects the directory of the named entry file: ",
+                   try scanning.spelling(s.names, item.path))
+    end if
+    for i in usize(0)..<s.count do
+        if s.entries[i].kind == modules.directory and s.folders[i].visited
+          and s.entries[i].identity == item.identity then
+            found = s.folders[i].populated
+            return
+        end if
+    end for
+    path := try scanning.spelling(s.names, item.path)
+    r := s.fs.request(files.list, path, "", 0, s.listing)
+    fail syntax.no_room when r.status == files.exhausted
+    if r.status <> files.ok then
+        s.entries[index - 1].kind = modules.denied
+        return
+    end if
+    s.folders[index - 1].visited = not rival
+    mut i: usize = 0
+    while i < r.size do
+        stop := i + mem.find(s.listing[i..<r.size], 0)
+        fail syntax.no_room when stop == r.size
+        leaf := s.listing[i..<stop]
+        i = stop + 1
+        continue when not source_name(leaf)
+        key := try joined(s.names, item.path, leaf)
+        name := try scanning.spelling(s.names, key)
+        dir := files.ask(s.fs, files.directory, name)
+        continue when dir.flag
+        found = true
+        if rival then
+            fail syntax.no_room when s.count >= lenof s.entries
+            marker: modules.entry = (kind: modules.unreadable, path: key, identity: key, snapshot: 0)
+            s.entries[s.count] = marker
+            inc s.count
+            return
+        end if
+        try read_source(s, key, key)
+    end while
+    s.folders[index - 1].populated = found
+end collect
