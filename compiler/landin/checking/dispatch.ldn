@@ -346,6 +346,18 @@ erasable: (w: table, c: conformance, key: usize, want: usize, p: usize, depth: u
     fail unsupported when depth > lenof w.declarations
     mut i: usize = 1
     while i <= c.entries do
+        --  Erasing a value makes all its dispatch entries reachable,
+        --  including providers declared after the last root was visited.
+        mut provider := w.cells[c.providers + i - 1]
+        mut hops: usize = 0
+        while provider.site <> 0 and provider.formal <> 0 do
+            fail unsupported when hops >= w.count[tables]
+            provider = w.cells[w.evidence[provider.formal].providers + i - 1]
+            inc hops
+        end while
+        if provider.id <> 0 and provider.target == 0 then
+            try schedule(w, declared(w, provider.id))
+        end if
         operation: usize = entry_at(w, c.concept_id, i)
         self: usize = runtime_part(w, operation, 1)
         env: instance = entry_env(w, c, operation)
