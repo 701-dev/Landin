@@ -91,6 +91,33 @@ check_report: (host: context, r: request, w: checking.table, units: []modules.un
         mut work: [16896]usize = zeroed
         try build_reports.json(out, r.plan, f, w, t, e, "", work)
     end if
+    status = try reports_only(host, r, build[0..<used[1]], bytes[0..<used[0]], false)
+end check_report
+
+--  Failed frontend stages still yield a timing document, never a build.
+failed_stage: (host: context, r: request, cfg: modules.request, fs: modules.host,
+               declarations: usize) -> none ! failure =
+    return when lenof r.stage == 0 or r.dry
+    blank: sources.snapshot = (id: 0, name: "", text: "", starts: [])
+    empty: stage_reports.source = (snapshot: blank, logical: "", nodes: 0)
+    mut rows: [257]stage_reports.source = [257 of empty]
+    count := cfg.g.used[0].files
+    for i in usize(0)..<count do
+        file := cfg.g.files[i]
+        snap := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, file.snapshot)
+        key := cfg.g.units[file.owner - 1].logical
+        logical := scanning.spelling(cfg.names, key) else ""
+        rows[i] = (snapshot: snap, logical: logical, nodes: cfg.store.trees[i].nodes)
+    end for
+    mut bytes: [262144]u8 = zeroed
+    mut b := text.over(bytes)
+    try stage_reports.render(b, r.watch.data[0], rows[0..<count], declarations, 0)
+    _ = try reports_only(host, r, "", text.used(b), true)
+end failed_stage
+
+reports_only: (host: context, r: request, build: []u8, stage_bytes: []u8, failed: bool)
+              -> (status: i32) ! failure =
+    status = 0
     mut entries: [4]publication.entry = zeroed
     mut timing: [1]publication.entry = zeroed
     mut why: [8192]u8 = zeroed
@@ -101,15 +128,19 @@ check_report: (host: context, r: request, w: checking.table, units: []modules.un
         state: 0, why: why[0..<8192], size: 0, cleanup: cleanup[0..<8192], retained: 0)
     mut stage: publication.group = (entries: timing[0..<1], count: 0, committed: false,
         state: 0, why: reason[0..<8192], size: 0, cleanup: retained[0..<8192], retained: 0)
-    policy: report_publication.policy = zeroed
+    mut policy: report_publication.policy = zeroed
+    policy.failed = failed
     absent: report_publication.document = (path: "", bytes: "")
-    docs: report_publication.reports = (source_map: absent, stack: absent, build: (path: r.build, bytes: build[0..<used[1]]),
-        stage: (path: r.stage, bytes: bytes[0..<used[0]]))
+    docs: report_publication.reports = (source_map: absent, stack: absent, build: (path: r.build, bytes: build),
+        stage: (path: r.stage, bytes: stage_bytes))
     report_publication.publish(host.fs, host.adapter, artifacts, stage, r.protected, [], docs, policy) else (problem)
-        try hosted.append(host.errors, reason[0..<stage.size])
+        try hosted.append(host.errors, "error[L0005]: cannot publish reports")
+        if artifacts.size > 0 then try hosted.append(host.errors, why[0..<artifacts.size]) end if
+        if stage.size > 0 then try hosted.append(host.errors, reason[0..<stage.size]) end if
+        try hosted.append(host.errors, "\n")
         status = if problem == report_publication.conflict then 2 else 1 end if
     end
-end check_report
+end reports_only
 
 final_step: type = struct
     r: request

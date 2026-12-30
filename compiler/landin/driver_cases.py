@@ -51,7 +51,12 @@ def cases():
     yield 'check-alias', ['check', *base, '--stage-report=main.ldn', 'main.ldn'], simple, 2
     yield 'check-stack', ['check', *base, '--stack-report=stack.json', 'main.ldn'], simple, 2
     yield 'response-alias', ['@request'], simple, 2
-    yield 'directory', ['run', *base, 'entry'], simple, 42
+    yield 'directory', ['run', *base, '--root=.', 'entry'], simple, 42
+    yield 'unrooted', ['run', *base, 'entry'], simple, 1
+    for name in ('unresolved', 'configuration-only'):
+        declaration = b'option absent: i32 = 1\n' if name == 'configuration-only' else b''
+        yield name, ['check', *base, '--stage-report=stage.json', 'main.ldn'], (
+            declaration + simple.replace(b'42', b'absent')), 1
     yield 'trap', ['run', *base, 'main.ldn'], b"""public main: () -> (code: i32) =
     compiler.unreachable()
 end main
@@ -73,7 +78,7 @@ end main
     yield 'collision', [*asm, '--stage-report=out.s'], simple, 2
     yield 'positive', ['check', *base, 'main.ldn'], source('positive/r491-loop-assignment'), 0
     for name in ('r491-match-extra-paren', 'r491-public-import'):
-        yield name, ['check', *base, 'main.ldn'], source('negative/' + name), 1
+        yield name, ['check', *base, '--stage-report=stage.json', 'main.ldn'], source('negative/' + name), 1
     yield 'option', ['check', '--unknown', 'main.ldn'], simple, 2
     yield 'missing-response', ['check', '@missing'], simple, 2
     yield 'response', ['@request'], simple, 42
@@ -114,7 +119,7 @@ def prepare(work, name, data):
     if name == 'root':
         (work / 'sibling').mkdir()
         (work / 'sibling/value.ldn').write_text('public answer: () -> (n: i32) =\n    n = 42\nend answer\n')
-    if name == 'directory':
+    if name in ('directory', 'unrooted'):
         (work / 'entry').mkdir()
         (work / 'entry/main.ldn').write_bytes(data)
     if name == 'response-alias':

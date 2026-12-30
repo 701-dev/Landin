@@ -59,6 +59,8 @@ syntax_failure: (cfg: modules.request, fs: modules.host, work: modules.workspace
             pre := try parser.prelude(seq, work.layout, cfg.names, cfg.store, fresh, work.declarations, work.issues)
             parsed := try parser.headers(seq, work.layout, cfg.names, faults, cfg.store, pre, work.declarations, work.issues)
             total := try parser.restated(snap.text, seq, faults, cfg.store, parsed.built, work.issues, parsed.position.reports, fixes)
+            --  Record the recovered node count for a failed stage only.
+            cfg.store.trees[i].nodes = parsed.built.nodes
             errors.used[0] = try diagnostics.render(snap, seq, faults, cfg.store, parsed.built,
                 work.issues[0..<total], fixes, order, errors.bytes)
             return
@@ -74,6 +76,32 @@ diagnose: (cfg: modules.request, fs: modules.host, count: usize, errors: hosted.
         if issue.code < 10 then try hosted.append(errors, "0") end if
         try hosted.decimal(errors, u128(issue.code))
         try hosted.append(errors, "]: ")
+        if issue.code == 201 and issue.source > 0 and issue.source <= cfg.g.used[0].files then
+            snap := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, cfg.g.files[issue.source - 1].snapshot)
+            word := snap.text[issue.first..<issue.limit]
+            key := try scanning.intern(cfg.names, word)
+            option := modules.find_option(cfg.options, cfg.g.used[0].options, key)
+            if option > 0 then try hosted.append(errors, "option ") end if
+            try hosted.append(errors, "`")
+            try hosted.append(errors, word)
+            if option > 0 then
+                try hosted.append(errors, "` is configuration-only\n")
+            else
+                try hosted.append(errors, "` is not declared in any scope this reaches\n")
+            end if
+            errors.used[0] = diagnostics.finish(errors.bytes,
+                diagnostics.label(errors.bytes, errors.used[0], snap, issue.first, issue.limit, ""))
+            if option > 0 then
+                try hosted.append(errors, "  = note: D202 [1530]: an option is available only in fixed conditions, option defaults and compiler assertions; to choose a value by `")
+                try hosted.append(errors, word)
+                try hosted.append(errors, "`, declare it in each arm of a module-level `fixed if` whose condition reads `")
+                try hosted.append(errors, word)
+                try hosted.append(errors, "`\n")
+            else
+                try hosted.append(errors, "  = note: [1860]: a name used here needs a declaration in scope; check its spelling\n")
+            end if
+            continue
+        end if
         mut message: [4096]u8 = zeroed
         n := diagnostics.rule_text(issue.code, message)
         fail syntax.no_room when n > lenof message
@@ -148,7 +176,13 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
         overrides: overrides[0..<lenof r.settings], options: options[0..<4096])
     observers: [1]any modules.listener = [any(addr r.watch)]
     modules.load_with_startup(fs, cfg, work, startup, observers) else (problem)
-        if problem == modules.invalid_source then try syntax_failure(cfg, fs, work, host.errors) end if
+        if problem == modules.invalid_source then
+            try syntax_failure(cfg, fs, work, host.errors)
+            try sample(r.watch, progress[0].files, modules.finished)
+            try next_stage(r, "loading")
+            try next_stage(r, "syntax")
+            try failed_stage(host, r, cfg, fs, 0)
+        end if
         fail problem
     end
     for i in usize(0)..<progress[0].files do
@@ -174,6 +208,7 @@ resolve: (host: context, r: request, fs: modules.host, cfg: modules.request) -> 
     data: resolution.table = (replacements: replacements[0..<131072], edits: edits[0..<4096], scopes: scopes[0..<32768], declarations: decls[0..<32768], nodes: facts[0..<32768], reports: cfg.g.reports, imports: imports[0..<4096])
     n := try resolution.project_names(cfg.store, cfg.names, data, cfg.g, cfg.options, cfg.bytes)
     try next_stage(r, "resolution")
+    if n.reports > 0 then try failed_stage(host, r, cfg, fs, n.declarations) end if
     try diagnose(cfg, fs, n.reports, host.errors)
     files := cfg.g.used[0].files
     mut ordered: [257]sources.record = zeroed
@@ -208,6 +243,7 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
         count[0] = try modules.layout_assertions(configuration)
     end if
     try next_stage(r, "checking")
+    if count[0] > 0 then try failed_stage(host, r, configuration, fs, stop) end if
     try diagnose(configuration, fs, count[0], host.errors)
     fail refused when host.tools.cancellation() <> 0
     status = try lower(host, r, configuration, fs, w, data)

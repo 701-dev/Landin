@@ -203,6 +203,27 @@ parse: (host: context, args: [][]u8, protected: publication.inputs) -> (status: 
     r.plan = p
     r.watch.data[0].enabled = lenof r.stage > 0
     try stage_reports.began(r.watch.data[0], host.meter)
+    --  At this boundary the protected set contains response files only.
+    --  Diagnose a collision before trying to load a source it may name.
+    outputs: [4][]u8 = [if modules.same(command, "compile") then p.output else "" end if,
+                        r.build, r.stage, r.stack]
+    labels: [4][]u8 = ["", "build report ", "stage report ", "stack report "]
+    for j in usize(0)..<lenof outputs do
+        if lenof outputs[j] > 0 then
+            for k in usize(0)..<protected.count do
+                path := publication.path_at(protected, k)
+                one: [1][]u8 = [path]
+                if files.overlaps_any(host.fs, outputs[j], one) then
+                    try hosted.append(errors, "error[L0002]: ")
+                    try hosted.append(errors, labels[j])
+                    try hosted.append(errors, "output ")
+                    try hosted.append(errors, outputs[j])
+                    try hosted.append(errors, " collides with or cannot be proved separate from input ")
+                    try usage_tail(errors, path, "; check paths and access or choose another output path and retry")
+                end if
+            end for
+        end if
+    end for
     status = try compile(host, r)
 end parse
 

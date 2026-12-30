@@ -67,6 +67,11 @@ end read_source
 start: (inout s: search, main: []u8) -> (id: usize) ! failure =
     dir := files.ask(s.fs, files.directory, main)
     if dir.flag then
+        if lenof s.roots == 0 then
+            try hosted.append(s.errors, "error[L0003]: ")
+            try hosted.append(s.errors, main)
+            try refuse(s.errors, " is a directory: name its source files, or compile it as a module with --root=DIR ", main)
+        end if
         id = try scanning.intern(s.names, main)
         index := try directory(s, id)
         _ = try collect(s, index, false)
