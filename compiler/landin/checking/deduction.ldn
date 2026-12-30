@@ -359,7 +359,10 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
                     actual: usize = try contextual(w, part, want, p, true)
                     --  Lending an array to a slice is checked as an ordinary
                     --  argument. A mismatched view is a pattern failure.
-                    if actual == 0 and w.rows[part].lent == 0 and w.count[0] == before + 1 and w.issues[before].code == 301 then
+                    actual_kind := w.store.items[part - 1].kind
+                    loan := w.rows[want].kind == slice and (w.rows[part].lent <> 0 or w.rows[w.rows[part].typed].kind == fixed_array or actual_kind == syntax.k_array_literal)
+                    text := actual_kind == syntax.k_text_literal or actual_kind == syntax.k_raw_literal
+                    if actual == 0 and not loan and not text and w.count[0] == before + 1 and w.issues[before].code == 301 then
                         w.count[0] = before
                         mut related: usize = pattern
                         at: usize = lookup(w, env, pattern)
@@ -479,6 +482,26 @@ check_labels_at_call: (w: table, env: instance, key: usize) -> (explicit: usize)
     end while
 end check_labels_at_call
 
+--  Validate the operators without evaluating an unbound fixed formal.
+--  A computed pattern can wait for its value, never for a user call or
+--  an operation whose result depends on the operand width.
+check_bound_pattern: (w: table, key: usize) -> none ! syntax.no_room =
+    return when key == 0 or configured_kind(w, key) == integer
+    k := w.store.items[key - 1].kind
+    if k == syntax.k_call or k == syntax.k_labeled_application then
+        target := w.meanings[child(w, key, 1) - 1].bound
+        if target <> 0 and w.declarations[target - 1].sort == 0 then
+            try report(w, 305, key, 0, false, false)
+        end if
+    elsif k == syntax.k_complement or k == syntax.k_wrapping_multiply or (k >= syntax.k_wrapping_add and k <= syntax.k_bitwise_or) then
+        try report(w, 305, key, 0, false, false)
+    elsif k == syntax.k_negation or (k >= syntax.k_multiply and k <= syntax.k_subtract) then
+        for i in usize(1)..w.store.items[key - 1].slots do
+            try check_bound_pattern(w, child(w, key, i))
+        end for
+    end if
+end check_bound_pattern
+
 --  Look through signatures even when no application demands the
 --  body. A shadowing runtime parameter cannot be a type constructor.
 check_pattern: (w: table, key: usize, applied: bool) -> none ! syntax.no_room =
@@ -493,7 +516,9 @@ check_pattern: (w: table, key: usize, applied: bool) -> none ! syntax.no_room =
         end if
         return
     end if
-    if item.kind == syntax.k_type_reference then
+    if item.kind == syntax.k_array_type then
+        try check_bound_pattern(w, child(w, key, 1))
+    elsif item.kind == syntax.k_type_reference then
         index: usize = w.meanings[key - 1].bound
         text: []u8 = word(w, key)
         builtin: bool = modules.among(text, "utf8 utf16 cstring")
