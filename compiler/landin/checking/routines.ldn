@@ -772,30 +772,7 @@ end data_name
 public program: (w: table, files: usize, owners: []modules.file, layout_assertions: bool) -> none ! syntax.no_room | unsupported =
     try declarations(w, files)
     roots(w, owners)
-    if w.target.hosted <> 0 or w.target.riscv <> 0 then
-        mut index: usize = 1
-        while index <= lenof w.declarations do
-            sort: usize = w.declarations[index - 1].sort
-            if sort == 0 or sort == 4 then
-                key: usize = declared(w, index)
-                n: syntax.node = node(w, key)
-                hosted: bool = w.target.hosted <> 0
-                if sort == 4 and n.symbol_end <> 0 then
-                    base: usize = w.slots[w.rows[key].source - 1].text_at
-                    first: usize = base + n.symbol + 1
-                    last: usize = base + n.symbol_end - 1
-                    name: []u8 = w.bytes[first..<last]
-                    if not data_name(name, hosted) then
-                        try report(w, 347, key, key, false, false)
-                    end if
-                end if
-                if hosted and (n.alignment <> 0 or n.section <> 0 or n.region <> 0 or n.vector <> 0 or n.boot <> 0 or n.keep <> 0) then
-                    try report(w, 347, key, key, true, false)
-                end if
-            end if
-            inc index
-        end while
-    end if
+    try routine_contracts(w)
     try validate_families(w)
     try collect(w, 0, 0)
     w.count[registered] = 1
@@ -870,6 +847,7 @@ public program: (w: table, files: usize, owners: []modules.file, layout_assertio
         inc i
     end while
     try close(w)
+    try call_contracts(w)
     try check_flows(w)
     try module_images(w)
     if layout_assertions then
