@@ -374,6 +374,18 @@ selection_consider: (s: selection_body, head: usize, touched: []mut usize) -> (p
         inc i
     end while
     condition: usize = s.t.operands[last.start]
+    --  Without a select, the join would discard the success guard
+    --  of a fallible call that still owns a result (including a hidden
+    --  destination). Keep that branch for the verifier and consumer.
+    test := selection_code(s, condition)
+    if touched[0] == 0 and test.op == 59 then
+        for site in part.start..<condition do
+            call := selection_code(s, site)
+            if call.extra <> 0 and (call.op == lowering.call or call.op == 67) then
+                return when call.op == 67 or s.t.items[usize(call.payload) - 1].kind <> 3
+            end if
+        end for
+    end if
     plan.reason = 3
     return when selection_recurs(s, head, condition)
     tail: usize = part.start + part.count - 1
