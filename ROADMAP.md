@@ -6544,7 +6544,7 @@ malformed UTF-8. Ada remains in production.
 
 ### R37.371 — Source formatting and exact fixes
 
-Status: active
+Status: complete
 Depends on: R37.370
 
 Port fmt and fix, including directory selection, layout, exact repairs,
@@ -6554,6 +6554,16 @@ Exit evidence: compare output bytes, idempotence, diagnostics, status
 and filesystem effects with Ada on the format and repair corpora. Test
 aliases, malformed sources, cancellation and failed publication. Replace
 the independent driver's three explicit formatter refusals with pairs.
+
+Done: The [independent driver](roadmap/inputs/backends.md#source-formatting-and-exact-fixes)
+now formats and repairs sources. The three formatter refusals became
+pairs with Ada. The editing comparison covers 5,360 sources, 12 layout
+examples and 95 repair fixtures, including repeated writes. It caught
+lost diagnostics, duplicate inputs through aliases, misidentified
+entry points and missing inherited providers. A write failure restores
+the file and cancellation stops the group. A late read failure preserves
+earlier repairs. Labelled loops keep their own closing names. Both
+examples in SR-4960 now match. Ada remains in production.
 
 ### R37.372 — Projects and package resolution
 

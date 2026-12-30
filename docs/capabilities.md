@@ -2564,8 +2564,8 @@ cover [stage timing](../compiler/landin/stage_reports_cases.py),
 [firmware measurements](../compiler/landin/firmware_measure_cases.py)
 and [publication after a failure](../compiler/landin/report_publication_cases.py).
 The [independent driver](../compiler/landin/driver_cases.py) connects
-the Landin stages in a separate executable. On Linux x86-64 its 158
-paired cases exercise option handling, `check`, `compile` and `run`.
+the Landin stages in a separate executable. On Linux x86-64 its 161
+paired cases exercise option handling, `check`, `compile`, `run` and `fmt`.
 They cover imports of `core/text`, `core/io`, `core/math` and
 `hosted/blocking`, failed links, cancellation and cleanup. They check
 warning selection, suppression and promotion, including the exact edits
@@ -2578,10 +2578,17 @@ All eight refused compilations leave the output directory empty or
 preserve the existing product and source map. Both drivers also pass
 [296 native emissions and 65 recorded commands](../roadmap/inputs/backends.md#positive-emission-and-recorded-commands),
 including target levels, static imports, link plans and failed firmware
-links. The `fmt` recording checks an option refusal. The independent
-driver parses `--check` and `--stdout` and validates explicit source
-arguments. It cannot format source yet. Separate tests check that it
-refuses valid formatting requests without rewriting the files.
+links.
+
+The independent driver can [format and repair sources](../roadmap/inputs/backends.md#source-formatting-and-exact-fixes).
+`fmt` walks directories, checks the layout or prints a single file.
+Before rewriting a file, it checks that the result parses and retains
+the original tokens and comments. `fix` rechecks the program after each
+pass, applies only exact edits and leaves guesses in the report.
+Both commands can report changes without writing. The Linux x86-64
+comparison covers aliases, malformed input, cancellation and write
+failures. The independent driver holds up to 8 MiB of source names
+and original bytes for repairs.
 
 Of the 296 assemblies, 295 are identical. The independent driver can
 assemble and link the Cortex-M serial example. It requires an explicit
@@ -2613,8 +2620,8 @@ the reader's reason and byte offset. The independent dispatcher allows
 Installed library lookup accepts any of the five roots alone.
 A local package with the Landin dispatcher and the four Ada tools
 matched the reference on generated bindings, SVD output, site lookup
-and four GDB transcripts. The project commands, formatter, language
-server and split tools still run only in Ada.
+and four GDB transcripts. The project commands, language server
+and split tools still run only in Ada.
 The distributed `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
