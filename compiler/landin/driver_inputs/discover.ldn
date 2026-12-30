@@ -80,7 +80,7 @@ start: (inout s: search, main: []u8) -> (id: usize) ! failure =
         end if
         return
     end if
-    if lenof s.roots > 0 and not source_name(main) then
+    if lenof s.roots > 0 and (lenof main <= 4 or not modules.same(main[lenof main - 4..<lenof main], ".ldn")) then
         try hosted.append(s.errors, "error[L0007]: entry module is not a directory: ")
         try hosted.append(s.errors, main)
         try refuse(s.errors, "\n  = note: [1410]: a module is one directory", "")

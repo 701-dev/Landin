@@ -46,8 +46,11 @@ resolution_reports: (host: context, cfg: modules.request, fs: modules.host,
         elsif item.kind == syntax.k_member_selection then
             base := try syntax.element(cfg.store, t, try syntax.slot(cfg.store, t, id, 1))
             b := resolution.imported(data, n, t.source, base.name)
+            fail syntax.invalid_tree when b.target == 0
             try member_report(o, snap, issue, snap.text[base.first..<base.limit],
-                              try scanning.spelling(cfg.names, cfg.g.units[b.target - 1].logical))
+                              try scanning.spelling(cfg.names, cfg.g.units[b.target - 1].logical),
+                              try resolution.other_arm(cfg.store, cfg.g, b.target, item.name))
+            if issue.code == 201 then try spelling_help(o, data, issue) end if
         elsif issue.code == 696 then
             try module_message(o, snap, issue, "a module is imported whole", "D1658: import the module and qualify the names it supplies")
         elsif modules.find_option(cfg.options, cfg.g.used[0].options, item.name) <> 0 then
@@ -90,7 +93,7 @@ tool_report: (o: hosted.output, snap: sources.snapshot, issue: modules.issue, it
     end if
 end tool_report
 
-member_report: (o: hosted.output, snap: sources.snapshot, issue: modules.issue, base: []u8, path: []u8) -> none ! failure =
+member_report: (o: hosted.output, snap: sources.snapshot, issue: modules.issue, base: []u8, path: []u8, conditional: bool) -> none ! failure =
     word := snap.text[issue.first..<issue.limit]
     if issue.code == 696 then
         try retired_report(o, snap, issue, base, resolution.retired_member(path, word))
@@ -102,6 +105,12 @@ member_report: (o: hosted.output, snap: sources.snapshot, issue: modules.issue, 
         try module_part(o, "  = note: D527: one call prints values, each `{}` taking the next: `", base, ".write_format(host, ")
         try hosted.append(o, base)
         try hosted.append(o, ".out(host), \"{}\\n\", [any(addr x)]) else none`, `host` being `blocking.new()` of `hosted/blocking` on a hosted system\n")
+    elsif not conditional then
+        try module_part(o, "module `", base, "` has no member `")
+        try hosted.append(o, word)
+        try hosted.append(o, "`")
+        try module_label(o, snap, issue)
+        try module_note(o, "[1420]: a plain import exposes only qualified public members")
     else
         try module_part(o, "module `", base, "` declares `")
         try hosted.append(o, word)
@@ -196,10 +205,14 @@ unknown_name: (host: context, cfg: modules.request, fs: modules.host, data: reso
         end if
     end if
     if not suggested_case then try module_note(o, "[1860]: a name used here needs a declaration in scope; check its spelling") end if
+    try spelling_help(o, data, issue)
+end unknown_name
+
+spelling_help: (o: hosted.output, data: resolution.table, issue: modules.issue) -> none ! failure =
     for change in data.edits[issue.edits_at..<issue.edits_at + issue.edits] do
         if change.kind == 0 then try module_part(o, "  = help (guess): did you mean `", data.replacements[change.start..<change.stop], "`?\n") end if
     end for
-end unknown_name
+end spelling_help
 
 missing_import: (host: context, cfg: modules.request, fs: modules.host, data: resolution.table, n: resolution.counts,
                  issue: modules.issue, name: usize, word: []u8) -> (shown: bool) ! failure =

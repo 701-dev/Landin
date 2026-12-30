@@ -1,0 +1,116 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/resolution
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+modules_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
+    issue := w.issues[index]
+    handled = issue.code == 201 or issue.code == 202 or issue.code == 324
+    return when not handled
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+    try module_prefix(errors, issue.code)
+    if issue.code == 324 then
+        try assertion_report(errors, snap, issue)
+    elsif issue.code == 202 then
+        try representation_report(w, issue, snap, errors)
+    else
+        tree := w.store.trees[issue.source - 1]
+        id := module_site(w.store, tree, issue)
+        word := snap.text[issue.first..<issue.limit]
+        try module_part(errors, "`", word, "` is not declared in any scope this reaches")
+        try module_label(errors, snap, issue)
+        mut applied := false
+        if id <> 0 then
+            parent_id := try syntax.enclosing(w.store, tree, id)
+            if parent_id <> 0 and checking.node(w, tree.start + parent_id).kind == syntax.k_type_application then
+                applied = checking.child(w, tree.start + parent_id, 1) == tree.start + id
+            end if
+        end if
+        if applied then
+            try module_note(errors, "[1860]: a name that names nothing is refused, applied to arguments or not")
+        else
+            try module_note(errors, "[1860]: a name that names nothing is refused")
+        end if
+        mut answers: [3]usize = zeroed
+        n := try resolution.near_types(w.names, w.declarations, w.owners, issue.source, word, answers)
+        for key in answers[0..<n] do
+            try module_part(errors, "  = help (guess): did you mean `", try scanning.spelling(w.names, key), "`?\n")
+        end for
+    end if
+end modules_report
+
+representation_report: (w: checking.table, issue: modules.issue, snap: sources.snapshot,
+                        o: hosted.output) -> none ! failure =
+    related := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.related)
+    tree := w.store.trees[issue.source - 1]
+    id := module_site(w.store, tree, issue)
+    mut operation: usize = 0
+    mut prefix: usize = 0
+    if id <> 0 and checking.node(w, tree.start + id).kind == syntax.k_member_selection then
+        (routine, alias) := try public_operation(w, tree.start + id)
+        operation = routine
+        prefix = alias
+    end if
+    if operation <> 0 then
+        try module_part(o, "`", snap.text[issue.first..<issue.limit], "` is an entry of a concept this type conforms to, and the type's representation is module-internal")
+    else
+        try hosted.append(o, "this type's representation is module-internal")
+    end if
+    try module_label(o, snap, issue)
+    module_related(o, related, issue, "declared without `public` here")
+    if operation <> 0 then
+        base := checking.node(w, checking.child(w, tree.start + id, 1))
+        try module_part(o, "  = note: [1240]: a concept's entry is reached through the operations its module makes public; call `", try scanning.spelling(w.names, prefix), ".")
+        try module_part(o, try scanning.spelling(w.names, operation), "(", snap.text[base.first..<base.limit])
+        try hosted.append(o, ", ...)`\n")
+    else
+        try module_note(o, "D150: a private identity may cross a public signature without exposing its fields")
+    end if
+end representation_report
+
+--  Prefer a public wrapper in the concept's own module. Verify the
+--  constrained type parameter and the selected entry in its body.
+public_operation: (w: checking.table, key: usize) -> (routine: usize, alias: usize) ! failure =
+    routine = 0
+    alias = 0
+    base := checking.child(w, key, 1)
+    shape := w.rows[base].typed
+    name := checking.node(w, key).name
+    return when shape == 0
+    for i in usize(1)..w.count[checking.tables] do
+        table := w.evidence[i]
+        continue when table.represented <> shape or table.concept_id == 0
+        owner := w.owners[w.declarations[table.concept_id - 1].source - 1].owner
+        for b in w.imports do
+            if b.source == w.rows[key].source and b.target == owner then alias = b.name end if
+        end for
+        continue when alias == 0
+        for d in w.declarations do
+            continue when d.exported == 0 or d.sort <> 0 or w.owners[d.source - 1].owner <> owner
+            t := w.store.trees[d.source - 1]
+            fn := t.start + d.node
+            body := checking.child(w, fn, 3)
+            continue when body == 0
+            for j in usize(4)..checking.node(w, fn).slots do
+                formal := checking.child(w, fn, j)
+                continue when checking.node(w, formal).kind <> syntax.k_type_formal
+                constraint := checking.child(w, formal, 1)
+                continue when constraint == 0 or w.meanings[constraint - 1].bound <> table.concept_id
+                for part in t.start + 1..body do
+                    member := checking.node(w, part)
+                    continue when member.kind <> syntax.k_member_selection or member.name <> name
+                    continue when member.first < checking.node(w, body).first
+                    root := checking.child(w, part, 1)
+                    if w.meanings[root - 1].bound == w.meanings[formal - 1].declared then
+                        routine = d.name
+                        return
+                    end if
+                end for
+            end for
+        end for
+        alias = 0
+    end for
+end public_operation
