@@ -59,19 +59,21 @@ buffer: (r: xtplace.routine, text: []u8) -> none ! syntax.no_room =
     end while
 end buffer
 
-select_body: (o: hosted.output, mark: usize, homes: usize, serial: []mut usize) -> (frame: usize) ! syntax.no_room =
+select_body: (o: hosted.output, mark: usize, homes: usize, serial: []mut usize) -> (frame: usize) ! syntax.no_room | xtmachine.invalid =
     mut source: [524288]u8 = zeroed
     mut lines: [8192]xtplace.line = zeroed
     mut widths: [8192]u8 = zeroed
     mut used: [3]usize = zeroed
-    fail syntax.no_room when 2 * homes > lenof widths
+    total: usize = 2 * homes
+    fail syntax.no_room when total > lenof widths
     mut i: usize = 0
     while i < homes do
         widths[2 * i] = 4
         inc i
     end while
-    r: xtplace.routine = (bytes: source[0..<524288], lines: lines[0..<8192], used: used[0..<2], widths: widths[0..<2 * homes])
-    try buffer(r, o.bytes[mark..<o.used[0]])
+    r: xtplace.routine = (bytes: source[0..<524288], lines: lines[0..<8192], used: used[0..<2], widths: widths[0..<total])
+    limit: usize = o.used[0]
+    try buffer(r, o.bytes[mark..<limit])
     o.used[0] = mark
 
     mut steps: [8192]xtplace.instruction = zeroed
@@ -84,7 +86,8 @@ select_body: (o: hosted.output, mark: usize, homes: usize, serial: []mut usize) 
     mut incoming: [65536]usize = zeroed
     mut nodes: [131072]xtplace.node = zeroed
     mut heads: [16384]usize = zeroed
-    w: xtplace.storage = (steps: steps[0..<8192], args: args[0..<98304], blocks: blocks[0..<8193], words: words[0..<8224], dense: dense[0..<8224], globals: globals[0..<8225], live: live[0..<65536], incoming: incoming[0..<65536], nodes: nodes[0..<131072], heads: heads[0..<2 * used[1]])
+    positions: usize = 2 * used[1]
+    w: xtplace.storage = (steps: steps[0..<8192], args: args[0..<98304], blocks: blocks[0..<8193], words: words[0..<8224], dense: dense[0..<8224], globals: globals[0..<8225], live: live[0..<65536], incoming: incoming[0..<65536], nodes: nodes[0..<131072], heads: heads[0..<positions])
     p := xtplace.place(r, w) else begin
         fail syntax.no_room
     end
@@ -99,13 +102,10 @@ select_body: (o: hosted.output, mark: usize, homes: usize, serial: []mut usize) 
     c: xtmachine.context = (o: out, serial: serial, mode: mode, frame: u64(frame), far: p.far)
     i = 0
     while i < used[1] do
-        select_line(c, r, w, p, i) else begin
-            fail syntax.no_room
-        end
+        try select_line(c, r, w, p, i)
         inc i
     end while
     mut labels: [8192]xtmachine.position = zeroed
-    xtmachine.compact_jumps(body[0..<used[2]], o, labels[0..<8192]) else begin
-        fail syntax.no_room
-    end
+    size: usize = used[2]
+    try xtmachine.compact_jumps(body[0..<size], o, labels[0..<8192])
 end select_body

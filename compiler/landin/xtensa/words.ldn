@@ -198,6 +198,9 @@ public routine: (d: debug.context, item: usize, serial: []mut usize) -> (frame: 
     try label(h, item, 1, "_trap:")
     try hosted.append(o, "unimp\n")
     try debug.mark(d, o, "end", item, 0)
-    frame = try select_body(o, mark, r.values + r.slots, serial)
+    selected := select_body(o, mark, r.values + r.slots, serial) else begin
+        fail syntax.no_room
+    end
+    frame = selected
     try function_size(o, "", name)
 end routine
