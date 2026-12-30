@@ -348,7 +348,9 @@ erase: (w: table, key: usize, want: usize) -> (id: usize) ! syntax.no_room | uns
         inc i
     end while
     if found == 0 then
-        if w.rows[represented].kind == erased_type then
+        if want == 0 then
+            try report(w, 342, key, child(w, key, 1), false, false)
+        elsif w.rows[represented].kind == erased_type then
             try report_values(w, 318, child(w, key, 1), want, false, false, u64(represented), u64(w.rows[want].owner))
         else
             try report_values(w, 318, key, erased_requirement(w, want), false, false, u64(represented), u64(w.rows[want].owner))

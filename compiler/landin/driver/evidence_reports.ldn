@@ -268,7 +268,9 @@ evidence_deduction: (w: checking.table, index: usize, key: usize, other: usize, 
     else
         mut message: []u8 = "this argument does not match the exact fixed value in its parameter pattern"
         actual := w.rows[usize(context.actual)]
-        if actual.kind == checking.slice and actual.view == 0 and modules.same(evidence_name(w, other), "utf8") then
+        if checking.multiple_results(w, usize(context.actual)) then
+            message = "an anonymous result aggregate cannot supply a generic type argument"
+        elsif actual.kind == checking.slice and actual.view == 0 and modules.same(evidence_name(w, other), "utf8") then
             message = "this is `[]u8` and `utf8` belongs here"
         elsif related == syntax.k_type_application then
             message = "this argument is not an instance of the same nominal source template as its pattern"
@@ -518,6 +520,16 @@ evidence_conformance: (w: checking.table, index: usize, key: usize, other: usize
         try hosted.append(out, "`")
         try evidence_labels(w, issue, out, "required here")
         try hosted.append(out, "[1240]: every concept input and entry is supplied once")
+    elsif k == syntax.k_member_selection and related == syntax.k_conformance_declaration then
+        try hosted.append(out, "more than one conformance of `")
+        try hosted.append(out, evidence_name(w, checking.child(w, key, 1)))
+        try hosted.append(out, "` supplies an entry called `")
+        try hosted.append(out, evidence_name(w, key))
+        try evidence_simple(w, issue, out, "`", "another conformance supplying it",
+            "D1364: the entry's name must pick one conformance; call it through a type parameter constrained by the one concept meant")
+    elsif related == syntax.k_conformance_declaration and k == syntax.k_type_application then
+        try evidence_simple(w, issue, out, "this parameterized conformance target must name a declared type family",
+            "the conformance declared here", "[1250]: name a declared parameterized struct and apply the complete binder")
     elsif k == syntax.k_member_selection and related == syntax.k_name_reference then
         try evidence_simple(w, issue, out, "this static entry name is declared more than once in its concept closure",
             "the constrained type formal", "D221: a selected entry name is unique across the distinct concept closure")
@@ -555,6 +567,9 @@ evidence_erasure: (w: checking.table, index: usize, key: usize, other: usize, ou
         end for
         try evidence_labels(w, issue, out, "the erased pointer")
         try hosted.append(out, "[1380]: write the `any C` context that names one of them: a binding `name: any C = any(...)`, a list `name: [N]any C = [...]`, or a parameter of either type")
+    elsif kind == syntax.k_any_construction and other == checking.child(w, key, 1) then
+        try evidence_simple(w, issue, out, "`any(pointer)` has no exact runtime concept",
+            "the erased pointer", "[1380]: write an `any C` context when the concrete pointer does not select exactly one conformance")
     elsif kind == syntax.k_any_construction then
         try evidence_simple(w, issue, out, "this conformance is not usable behind `any`: every entry needs a compatible first `self`, a pointer or a record by value",
             "the runtime-dispatch type written here", "[1370]/[1390]: dispatch inserts the erased data pointer as the first argument")
@@ -609,34 +624,42 @@ evidence_constraint: (w: checking.table, index: usize, key: usize, out: hosted.o
     if kind == syntax.k_conformance_field then
         try evidence_labels(w, issue, out, "the field declared here")
         try hosted.append(out, "D1363: the field named after `through` supplies every entry no label names, so its type conforms to the concept itself")
-        return
+    else
+        try evidence_labels(w, issue, out, if kind == syntax.k_any_construction then "the required type" else "the constraint declared here" end if)
+        if wanted <> 0 and modules.same(evidence_module(w, w.declarations[wanted - 1].source), "core/atomic") and modules.same(evidence_name(w, checking.declared(w, wanted)), "scalar") then
+            try hosted.append(out, "D500: an atomic cell holds a u8, u16, u32 or u64")
+            return
+        end if
+        try hosted.append(out, "[1290]: every constrained type actual must have one whole-program conformance")
     end if
-    try evidence_labels(w, issue, out, if kind == syntax.k_any_construction then "the required type" else "the constraint declared here" end if)
-    if wanted <> 0 and modules.same(evidence_module(w, w.declarations[wanted - 1].source), "core/atomic") and modules.same(evidence_name(w, checking.declared(w, wanted)), "scalar") then
-        try hosted.append(out, "D500: an atomic cell holds a u8, u16, u32 or u64")
-        return
-    end if
-    try hosted.append(out, "[1290]: every constrained type actual must have one whole-program conformance")
     return when wanted == 0
     body := checking.child(w, checking.declared(w, wanted), 1)
+    mut listed := false
     for i in usize(1)..w.store.items[body - 1].slots do
         part := checking.child(w, body, i)
         k := w.store.items[part - 1].kind
         continue when k <> syntax.k_concept_reference and k <> syntax.k_member_selection
         parent := w.meanings[part - 1].bound
         if parent <> 0 and checking.find_table(w, parent, id) <> 0 then
-            try hosted.append(out, "; `")
-            try evidence_type(w, issue.source, id, out)
-            try hosted.append(out, "` conforms to `")
+            if listed then
+                try hosted.append(out, ", `")
+            else
+                try hosted.append(out, "; `")
+                try evidence_type(w, issue.source, id, out)
+                try hosted.append(out, "` conforms to `")
+                listed = true
+            end if
             try evidence_decl(w, issue.source, parent, out)
-            try hosted.append(out, "`, which `")
-            try evidence_decl(w, issue.source, wanted, out)
-            try hosted.append(out, "` refines, and not to `")
-            try evidence_decl(w, issue.source, wanted, out)
-            try hosted.append(out, "` itself")
-            return
+            try hosted.append(out, "`")
         end if
     end for
+    if listed then
+        try hosted.append(out, ", which `")
+        try evidence_decl(w, issue.source, wanted, out)
+        try hosted.append(out, "` refines, and not to `")
+        try evidence_decl(w, issue.source, wanted, out)
+        try hosted.append(out, "` itself")
+    end if
 end evidence_constraint
 
 evidence_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
@@ -653,7 +676,10 @@ evidence_report: (w: checking.table, index: usize, errors: hosted.output) -> (ha
     try hosted.append(errors, "error[L0")
     try hosted.decimal(errors, u128(code))
     try hosted.append(errors, "]: ")
-    if code == 317 then
+    if code == 317 and context.actual <> 0 then
+        try evidence_simple(w, issue, errors, "these parameterized conformances have the same whole-program pattern",
+            "the earlier overlapping conformance", "[1280]: conformances have no precedence or override")
+    elsif code == 317 then
         try evidence_simple(w, issue, errors, "this conformance has the same whole-program key as another",
             "the conformance that keeps the key", "[1280]: conformances have no precedence or override")
     elsif code == 318 then
@@ -666,7 +692,7 @@ evidence_report: (w: checking.table, index: usize, errors: hosted.output) -> (ha
             try evidence_decl(w, issue.source, usize(context.expected), errors)
             try evidence_simple(w, issue, errors, "` through its own table", "",
                 "D492: the compiler supplies the conformance by which an erased value provides its concept and the concepts it refines")
-        elsif w.store.items[key - 1].kind == syntax.k_concept_declaration then
+        elsif context.expected <> 0 then
             try evidence_simple(w, issue, errors, "`zeroable` is the compiler-owned concept", "",
                 "[0550]: its closed conformance family is supplied only by the compiler")
         else
