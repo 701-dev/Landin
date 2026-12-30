@@ -23,6 +23,55 @@ import core/text/scanning
 --  Emission overwrites the used prefix before publication.
 mut assembly_bytes: [8388608]u8 = zeroed
 
+symbol_storage: type = struct
+    scratch: [131072]u8
+    used: [2]usize
+    symbols: [2048]hosted.symbol
+    holders: [32768]usize
+    tried: [294913]usize
+end symbol_storage
+
+symbols_for: (w: checking.table, t: lowering.table, inout storage: symbol_storage)
+             -> (c: hosted.context from w, t, storage) ! failure =
+    temp: hosted.output = (bytes: storage.scratch[0..<131072], used: storage.used[1..<2])
+    names: hosted.namespace = (symbols: storage.symbols[0..<2048], holders: storage.holders[0..<lenof storage.holders], tried: storage.tried[0..<lenof storage.tried], scratch: temp)
+    result: hosted.output = (bytes: assembly_bytes[0..<lenof assembly_bytes], used: storage.used[0..<1])
+    c = hosted.allocate(w, t, w.units, names, result) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail invalid
+    end
+    c.o.used[0] = 0
+end symbols_for
+
+--  A check has the verified, unoptimized unit. It needs the same entry
+--  and link identities as emission, without running any backend passes.
+check_link: (host: context, r: request, w: checking.table, t: lowering.table) -> none ! failure =
+    mut storage: symbol_storage = zeroed
+    c := try symbols_for(w, t, storage)
+    _ = try verify_entry(c, r, host.errors)
+    try static_imports(c, r, host.errors)
+end check_link
+
+verify_entry: (c: hosted.context, r: request, errors: hosted.output) -> (roots: hosted.roots) ! failure =
+    roots = zeroed
+    for i in usize(0)..<c.t.used[0] do
+        hosted.identify(c, i + 1, c.t.items[i], roots)
+    end for
+    return when roots.main_item <> 0
+    if modules.among(r.mode, "exe run") then
+        try missing_entry(c.w, c.t, errors)
+    end if
+    for i in usize(0)..<lenof c.w.declarations do
+        d := c.w.declarations[i]
+        continue when d.sort <> 0 or d.exported == 0 or c.w.owners[d.source - 1].owner <> 1
+        continue when not modules.same(hosted.word(c, d.name), "main")
+        key := checking.declared(c.w, i + 1)
+        if c.w.configuration[key - 1].inactive == 0 and c.w.store.items[key - 1].c_abi == 0 then
+            try missing_entry(c.w, c.t, errors)
+        end if
+    end for
+end verify_entry
+
 emit: (host: context, r: request, w: checking.table, t: lowering.table,
        units: []modules.unit, nodes: []mut optimization.node, scopes: []resolution.scope,
        options: optimization.pipeline_options, instances: []optimization.specialization,
@@ -32,27 +81,11 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     symbols_on := r.plan.debug
     mut sizes: [2048]usize = zeroed
     mut depths: [2048]usize = zeroed
-    mut scratch: [131072]u8 = zeroed
-    mut used: [2]usize = zeroed
-    mut symbols: [2048]hosted.symbol = zeroed
-    mut holders: [32768]usize = zeroed
-    mut tried: [294913]usize = zeroed
-    temp: hosted.output = (bytes: scratch[0..<131072], used: used[1..<2])
-    names: hosted.namespace = (symbols: symbols[0..<2048], holders: holders[0..<lenof holders], tried: tried[0..<lenof tried], scratch: temp)
-    result: hosted.output = (bytes: assembly_bytes[0..<lenof assembly_bytes], used: used[0..<1])
-    c := hosted.allocate(w, t, units, names, result) else (reason)
-        fail syntax.no_room when reason == syntax.no_room
-        fail invalid
-    end
+    mut storage: symbol_storage = zeroed
+    c := try symbols_for(w, t, storage)
+    temp := c.names.scratch
     mut work: [2048]hosted.datum = zeroed
-    c.o.used[0] = 0
-    mut roots: hosted.roots = zeroed
-    for i in usize(0)..<t.used[0] do
-        hosted.identify(c, i + 1, t.items[i], roots)
-    end for
-    if modules.among(r.mode, "exe run") and roots.main_item == 0 then
-        try missing_entry(w, t, host.errors)
-    end if
+    roots := try verify_entry(c, r, host.errors)
     if not modules.same(r.mode, "check") then try static_imports(c, r, host.errors) end if
     mut stack: bool = false
     mut homes: [32768]frames.location = zeroed
@@ -166,6 +199,13 @@ publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
         logical[i] = scanning.spelling(w.names, key) else ""
     end for
     mut plan := r.plan
+    mut inputs: link_storage = zeroed
+    if modules.among(r.mode, "exe run") then
+        try collect_links(host.fs, w, inputs, plan)
+        bytes := inputs.bytes[0..<inputs.used[0]]
+        plan.directories = (bytes: bytes, items: inputs.directories[0..<inputs.paths])
+        plan.libraries = (bytes: bytes, items: inputs.libraries[0..<inputs.count])
+    end if
     mut side: [1048576]u8 = zeroed
     mut path: [8192]u8 = zeroed
     mut scratch: [8192]u8 = zeroed
@@ -218,7 +258,9 @@ publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
         stack: (path: r.stack, bytes: stack[0..<used[2]]),
         build: (path: r.build, bytes: build[0..<used[3]]),
         stage: (path: r.stage, bytes: ""))
+    mut missing: [1]usize = zeroed
     status = driver_outputs.finish(host.fs, host.tools, host.adapter, plan,
         r.protected, r.source, c.o.bytes[0..<c.o.used[0]],
-        docs, any(addr watch), r.mode, r.args, host.errors)
+        docs, any(addr watch), r.mode, r.args, missing, host.errors)
+    if missing[0] <> 0 then try missing_library(w, plan, inputs, missing[0] - 1, host.errors) end if
 end publish

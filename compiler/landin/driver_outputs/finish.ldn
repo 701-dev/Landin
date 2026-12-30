@@ -83,7 +83,7 @@ end publish_stage
 
 publish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
           plan: toolchain.request, inputs: publication.inputs, assembly: []u8, docs: report_publication.reports,
-          watch: any observer, link: bool, errors: hosted.output) -> (status: i32) ! syntax.no_room =
+          watch: any observer, link: bool, missing: []mut usize, errors: hosted.output) -> (status: i32) ! syntax.no_room =
     mut name: [8192]u8 = zeroed
     mut b := text.over(name)
     status = 1
@@ -161,7 +161,14 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
         try escaped(errors, w.outputs.why[0..<w.outputs.size])
         try hosted.append(errors, "; choose another output path and retry\n")
     elsif failed and not w.outputs.committed then
-        if signal == 0 or w.diag.child.size > 0 then try failure(errors, plan, w, g) end if
+        child := w.diag.child
+        if signal == 0 and modules.same(w.diag.phase, "link") and w.diag.count == 0
+            and w.diag.missing <> 0 and child.status == processes.ok
+            and child.ended == processes.exited and child.code <> 0 then
+            missing[0] = w.diag.missing
+        elsif signal == 0 or child.size > 0 then
+            try failure(errors, plan, w, g)
+        end if
     end if
     if stage_failed and signal == 0 then
         try hosted.append(errors, "error[L0005]: cannot publish stage report ")
@@ -183,14 +190,14 @@ end publish
 
 public finish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
                 plan: toolchain.request, inputs: publication.inputs, main: []u8, assembly: []u8, docs: report_publication.reports,
-                watch: any observer, mode: []u8, args: [][]u8, errors: hosted.output) -> (status: i32) =
+                watch: any observer, mode: []u8, args: [][]u8, missing: []mut usize, errors: hosted.output) -> (status: i32) =
     if tools.cancellation() <> 0 then
         status = 1
     elsif modules.same(mode, "run") then
-        status = (run(fs, tools, h, plan, inputs, main, assembly, docs, watch, args, errors) else 71)
+        status = (run(fs, tools, h, plan, inputs, main, assembly, docs, watch, args, missing, errors) else 71)
     elsif modules.among(mode, "asm exe") then
         status = (publish(fs, tools, h, plan, inputs, assembly, docs, watch,
-                         modules.same(mode, "exe"), errors) else 71)
+                         modules.same(mode, "exe"), missing, errors) else 71)
     else
         status = (unsupported(errors, mode) else 71)
     end if
