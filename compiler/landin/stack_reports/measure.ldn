@@ -129,6 +129,8 @@ end measure
 --  Use the root id as the visit stamp and reserve lenof p.items for
 --  the separate handler walk. Marks survive until the next walk.
 reach: (g: graph, root: usize, stamp: usize) -> (count: usize) =
+    count = 0
+    return when g.openings == 0
     w := g.w
     for i in usize(0)..<g.openings do
         w.openings[i].marked = false
@@ -155,7 +157,6 @@ reach: (g: graph, root: usize, stamp: usize) -> (count: usize) =
             end if
         end for
     end while
-    count = 0
     for i in usize(0)..<g.openings do
         if w.openings[i].marked then
             inc count

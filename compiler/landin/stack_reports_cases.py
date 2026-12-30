@@ -127,6 +127,21 @@ public main: () -> (code: i32) =
 end main
 """
 
+SWITCH = """mut main_saved: usize = 0
+mut fibre_saved: usize = 0
+mut backing: [2048]u8 = zeroed
+fibre: (argument: usize) -> noreturn =
+    _ = argument
+    compiler.stack_switch(addr fibre_saved, main_saved)
+    compiler.unreachable()
+end fibre
+public main: () -> (code: i32) =
+    fibre_saved = compiler.stack_prepare(backing[0..<2048], fibre, 0)
+    compiler.stack_switch(addr main_saved, fibre_saved)
+    code = 0
+end main
+"""
+
 HANDLER = """import core/panic
 mut memory: [2048]u8 = zeroed
 mut saved: usize = 0
@@ -230,6 +245,7 @@ def parity(refine, out, program):
     ratio.update(helpers=1)
     routine(args, "main").update(code=[dict(op="direct", callee=ratio["item"])])
     compare(program, args, expected)
+
     args, expected = driver(refine, out, ERASED, "linux-x86-64")
     provider, erased, main = (routine(args, s) for s in ("tally_total", "erased", "main"))
     args["tables"] = [(1, True, [(provider["item"], 1)])]
@@ -238,13 +254,22 @@ def parity(refine, out, program):
     main.update(code=[dict(op="direct", callee=erased["item"])])
     compare(program, args, expected)
 
+    switches = ("linux-x86-64", "linux-arm64", "linux-rv64", "darwin-arm64", "cortex-m0")
+    for target in switches:
+        args, expected = driver(refine, out, SWITCH, target)
+        fibre, main = (routine(args, s) for s in ("fibre", "main"))
+        fibre.update(panic=target != "cortex-m0", code=[dict(op="switch")])
+        main.update(panic=target != "cortex-m0", code=[dict(op="address", callee=fibre["item"]),
+                                                       dict(op="prepare"), dict(op="switch")])
+        compare(program, args, expected)
+
     for target in ("windows-x86-64", "windows-arm64"):
         # Windows always imports platform/windows. Compare its machine
         # and trap facts without projecting that separate runtime here.
         args, expected = driver(refine, out, VALUE, target)
         args["items"] = []
         require(probe(program, **args).splitlines()[:2] == expected.splitlines()[:2], target)
-    print(f"Stack reports: {len(targets) + 3} byte comparisons on {len(targets)} targets"
+    print(f"Stack reports: {len(targets) + len(switches) + 3} byte comparisons on {len(targets)} targets"
           " and 2 Windows machine and trap comparisons")
 
 
