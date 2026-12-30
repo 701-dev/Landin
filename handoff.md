@@ -270,7 +270,7 @@ The register is one file a row under `roadmap/register/`, and roadmap
 identities are cited in `ROADMAP.md` and the files under `roadmap/` and
 nowhere else.
 
-**Current roadmap work: R37.367 — Independent runtime execution.**
+**Next roadmap item: R37.368 — Independent ABI execution and fixture parity (planned).**
 
 ## Versions
 

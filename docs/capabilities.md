@@ -2586,7 +2586,11 @@ report. Its stack check uses the Cortex-M frame layout. Xtensa still
 checks a lower bound. The independent driver has fixed workspaces and its
 `--identify` output describes the bootstrap toolchain's targets.
 Checking a target's restrictions does not establish that the driver
-can emit code for that target. The [earlier runtime and ABI comparison](../roadmap/inputs/backends.md#shared-fixtures-with-the-independent-driver)
+can emit code for that target. On Linux x86-64 both drivers
+pass [all 1,616 runtime fixtures](../roadmap/inputs/backends.md#independent-runtime-execution)
+across 6,972 profile and CPU level combinations. That includes prepared
+stack traps, the selected panic handler and frame clearing on return.
+The [earlier ABI comparison](../roadmap/inputs/backends.md#shared-fixtures-with-the-independent-driver)
 still has failures.
 The installed `refine` still uses Ada for these passes.
 

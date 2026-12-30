@@ -6441,7 +6441,7 @@ expression in a temporary's span.
 
 ### R37.367 — Independent runtime execution
 
-Status: active
+Status: complete
 Depends on: R37.366
 
 Close the runtime differences across every fixture profile. Trace
@@ -6453,6 +6453,17 @@ Exit evidence: run every applicable runtime fixture through
 `scripts/fixture-compiler.sh` against both drivers. Match the expected
 output, exit or trap in every profile and retain the paired results.
 Keep the preceding fixture comparisons passing.
+
+Done: Both drivers passed all [6,972 runtime executions](roadmap/inputs/backends.md#independent-runtime-execution)
+on Linux x86-64 and the preceding 1,973 fixture comparisons. The
+independent checker now distinguishes copied references from loans
+into a record, follows erased calls and checks discarded recoveries
+in context. It reports a missing conformance at the written parameter
+without trapping. Lowering follows qualified concept parents and
+preserves generic array elements after inlining. Larger workspaces
+hold the dense kernels and unoptimized benchmark assemblies. The x86
+emitter now handles the requested vector levels, fused arithmetic,
+panic dispatch and frame clearing. The ABI comparison remains separate.
 
 ### R37.368 — Independent ABI execution and fixture parity
 

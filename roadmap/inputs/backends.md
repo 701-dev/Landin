@@ -2933,6 +2933,60 @@ used to exit 2 after checking a module containing only type declarations.
 A unit with no instructions now verifies again with zero capacity.
 Only a nonempty unit can test a buffer one instruction short.
 
+### Independent runtime execution
+
+The [fixture launcher](../../scripts/fixture-compiler.sh) ran all 1,616
+applicable runtime fixtures on Linux x86-64 with each driver. Each
+passed 6,972 executions. The 1,404 standard fixtures use `none-off`,
+`size-off`, `size-auto` and `speed-auto`. The 212 specialization
+fixtures also use `none-all` and `speed-all`. In addition to the default
+x86-64-v3 runs, 17 fixtures repeat at v1 and four of those at v2.
+The harness checks the requested CPU level, diagnostics, output and
+exit status or trap. It supplies the fixture's import roots, link
+inputs, program arguments and files. For example, `c-library-directories`
+needs the archives the harness builds before invoking the compiler.
+
+Use the temporary [installation above](#shared-fixtures-with-the-independent-driver)
+and the release build of the Ada driver. The measured Landin compiler
+was built from `21f73830e`. The Ada sources, harness, libraries and
+fixtures were unchanged from `9fc6174ee2db`. These runs are FILTERED
+to exact selectors. The ABI group in the earlier comparison is separate.
+
+```sh
+mapfile -t selection < <(PYTHONPATH=compiler/tests python3 -c '
+import fixture_meta
+for m in fixture_meta.discover(["runtime"]):
+    if m.applies_to("linux-x86-64"):
+        print("--fixture=" + m.label)')
+./scripts/fixture-compiler.sh "$refine" "${selection[@]}"
+./scripts/fixture-compiler.sh "$out/prefix/bin/refine" "${selection[@]}"
+```
+
+Including the preceding 1,973 selectors, each driver passed 45,292
+checks. The runtime fixtures accounted for 32,866 of them.
+The independent runs split the runtime list across 24 isolated
+checkouts and the earlier list across eight. Each fixture ran in one
+checkout with all its profiles. Start the launcher with the normal
+signal dispositions. A shell that ignores SIGINT for background jobs
+can pass that disposition to the child in `posix-kill-child`, which
+then returns 6 with either driver.
+
+Several failures appeared only in particular profiles. Inlined array
+slots could lose the element type of their generic instance. The
+verifier, frame layout and measurement passes now use that instance
+to recover the element and stride. The x86 emitter preserves both
+multiplicands of a fused operation, respects the requested level for
+vector instructions, dispatches traps to the selected handler and
+clears the frames and outgoing arguments required by D7297.
+
+A workspace refusal could also come from the last step of emission.
+With optimization off, `measure-library-text` and `measure-library-linalg`
+produced over 9.4 and 8.5 million bytes of assembly respectively. Both
+exceeded the old 8 MiB buffer. The independent driver now reserves
+16 MiB for assembly. Its syntax, flow and instruction tables also have
+larger fixed bounds. These capacities describe the trial compiler.
+Larger programs can still exhaust its workspace.
+
 ### Selected fixtures with the independent driver
 
 On the 20 selected fixtures both drivers passed all 346 checks. The
