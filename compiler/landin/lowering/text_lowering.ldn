@@ -162,7 +162,7 @@ scan_range: (w: checking.table, t: table, first: usize, last: usize, literals: b
         end if
         if literals and w.rows[key].reached <> 0 and (k == syntax.k_text_literal or k == syntax.k_raw_literal) and w.rows[key].typed <> 0 then
             _ = try text_pool(w, t, key, true)
-        elsif literals and k == syntax.k_call and w.rows[key].reached <> 0 and names_declaration(w, key) then
+        elsif literals and k == syntax.k_call and w.rows[key].reached <> 0 and w.rows[key].typed <> 0 and names_declaration(w, key) then
             for i in usize(1)..named_count(w, key) do
                 _ = try named_datum(w, t, key, i, true)
             end for
