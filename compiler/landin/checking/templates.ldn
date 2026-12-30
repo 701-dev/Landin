@@ -49,7 +49,10 @@ end symbolic_c_field
 --  A template's by-value dependencies are a subset of its formals.
 --  Propagate them through applications, so a phantom or indirect actual
 --  does not create a layout edge. Counts, even zero, never break an edge.
-template_part: (w: table, key: usize, owner: usize) -> none ! syntax.no_room =
+--  Keep the first field use as the dependency's witness. Through
+--  wrappers the application is the outer use and the witness is the
+--  innermost field that actually needs storage.
+template_part: (w: table, key: usize, owner: usize, application: usize, witness: usize) -> none ! syntax.no_room =
     n := node(w, key)
     if n.kind == syntax.k_struct_body or n.kind == syntax.k_variant_case then
         try unique_fields(w, key)
@@ -57,14 +60,14 @@ template_part: (w: table, key: usize, owner: usize) -> none ! syntax.no_room =
             field := child(w, key, i)
             mut part := field
             if w.store.items[field - 1].kind == syntax.k_field then part = child(w, field, 1) end if
-            try template_part(w, part, owner)
+            try template_part(w, part, owner, application, witness)
             if (n.policy == 1 or n.policy == 3) and not symbolic_c_field(w, part, i > 1 and i == n.slots, 0) then
                 try report(w, 346, field, key, false, true)
             end if
         end for
     elsif n.kind == syntax.k_variant_part or n.kind == syntax.k_distinct_body then
         for i in usize(1)..n.slots do
-            try template_part(w, child(w, key, i), owner)
+            try template_part(w, child(w, key, i), owner, application, witness)
         end for
     elsif n.kind == syntax.k_array_type then
         count := child(w, key, 1)
@@ -72,7 +75,7 @@ template_part: (w: table, key: usize, owner: usize) -> none ! syntax.no_room =
         if index <> 0 and w.declarations[index - 1].sort == 6 then
             try report(w, 305, count, 0, false, false)
         end if
-        try template_part(w, child(w, key, 2), owner)
+        try template_part(w, child(w, key, 2), owner, application, witness)
     elsif n.kind == syntax.k_type_reference or n.kind == syntax.k_member_selection then
         index := w.meanings[key - 1].bound
         if index == 0 then
@@ -80,7 +83,10 @@ template_part: (w: table, key: usize, owner: usize) -> none ! syntax.no_room =
                 try report(w, 304, key, 0, false, false)
             end if
         elsif w.declarations[index - 1].sort == 6 then
-            w.rows[declared(w, index)].storage = 1
+            formal := declared(w, index)
+            if w.rows[formal].storage == 0 then
+                w.rows[formal].storage = if witness == 0 then key else witness end if
+            end if
         elsif w.declarations[index - 1].sort <> 1 and w.declarations[index - 1].sort <> 2 then
             try report(w, 304, key, 0, false, false)
         end if
@@ -96,9 +102,13 @@ template_part: (w: table, key: usize, owner: usize) -> none ! syntax.no_room =
         if w.rows[decl].visited == 1 then
             body := child(w, decl, 1)
             if w.store.items[body - 1].kind == syntax.k_struct_body then
-                try report(w, 313, key, child(w, owner, 1), false, false)
+                if application == 0 then
+                    try report_values(w, 313, key, body, false, false, u64(decl), 0)
+                else
+                    try report(w, 313, application, witness, false, false)
+                end if
             else
-                try report(w, 307, decl, 0, true, false)
+                try report(w, 307, key, 0, false, false)
             end if
             return
         end if
@@ -111,7 +121,8 @@ template_part: (w: table, key: usize, owner: usize) -> none ! syntax.no_room =
         for i in usize(2)..n.slots do
             formal := child(w, decl, i)
             if w.rows[formal].storage <> 0 then
-                try template_part(w, child(w, key, i), owner)
+                site := if application == 0 then key else application end if
+                try template_part(w, child(w, key, i), owner, site, w.rows[formal].storage)
             end if
         end for
     end if
@@ -134,7 +145,7 @@ validate_template: (w: table, key: usize) -> none ! syntax.no_room =
     if k == syntax.k_function_type or k == syntax.k_slice_type or k == syntax.k_any_type then
         try report(w, 304, body, key, false, false)
     else
-        try template_part(w, body, key)
+        try template_part(w, body, key, 0, 0)
     end if
     w.rows[key].visited = 2
     if w.count[0] > before then w.rows[key].invalid = 1 end if

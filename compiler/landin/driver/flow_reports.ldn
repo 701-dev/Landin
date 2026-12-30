@@ -74,7 +74,11 @@ flow_report: (w: checking.table, index: usize, errors: hosted.output) -> (handle
     elsif code == 313 then
         if key <> 0 and w.store.items[key - 1].kind == syntax.k_type_application then
             try hosted.append(errors, "this nominal instance would contain itself by value")
-            try flow_labels(w, issue, errors, "the template that holds it by value", "D137: a finite nominal value layout cannot include itself by value")
+            if other <> 0 and w.store.items[other - 1].kind <> syntax.k_struct_body then
+                try flow_labels(w, issue, errors, "the substituted by-value use", "D137: identity-only mentions do not request layout, but this substituted value site does")
+            else
+                try flow_labels(w, issue, errors, if a == 0 then "the template that holds it by value" else "the recursive template field type" end if, "D137: a finite nominal value layout cannot include itself by value")
+            end if
         elsif key <> 0 and w.store.items[key - 1].kind == syntax.k_struct_body then
             try hosted.append(errors, "this nominal instance would contain itself by value")
             try flow_labels(w, issue, errors, "the by-value use", "D137: a finite nominal value layout cannot include itself by value")

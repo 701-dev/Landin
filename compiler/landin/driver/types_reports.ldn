@@ -2,6 +2,7 @@ import compiler/landin/checking
 import compiler/landin/diagnostics
 import compiler/landin/hosted
 import compiler/landin/modules
+import compiler/landin/resolution
 import compiler/landin/sources
 import compiler/landin/syntax
 import core/text/scanning
@@ -215,13 +216,53 @@ call_report: (w: checking.table, issue: modules.issue, key: usize, other: usize,
     end if
 end call_report
 
+--  A field selection on a type can be a concept entry only when
+--  the type supplies that entry and the selection is not called.
+uncalled_entry: (w: checking.table, key: usize, decl: usize) -> (selection: usize) =
+    selection = 0
+    member := expression_parent(w, key)
+    return when member == 0 or w.store.items[member - 1].kind <> syntax.k_member_selection
+    parent := expression_parent(w, member)
+    if parent <> 0 then
+        k := w.store.items[parent - 1].kind
+        return when (k == syntax.k_call or k == syntax.k_labeled_application) and checking.child(w, parent, 1) == member
+    end if
+    name := w.store.items[member - 1].name
+    if w.store.items[decl - 1].kind == syntax.k_type_formal then
+        constraint := checking.child(w, decl, 1)
+        return when constraint == 0
+        index := w.meanings[constraint - 1].bound
+        if index <> 0 and (checking.dispatch_slot(w, index, name) else 0) <> 0 then selection = member end if
+        return
+    end if
+    id := w.rows[decl].identity
+    return when w.rows[id].kind <> checking.nominal
+    for i in usize(1)..w.count[checking.tables] do
+        c := w.evidence[i]
+        continue when c.origin <> 0 or not checking.agrees(w, id, c.represented)
+        if (checking.dispatch_slot(w, c.concept_id, name) else 0) <> 0 then
+            selection = member
+            return
+        end if
+    end for
+end uncalled_entry
+
 type_reference_report: (w: checking.table, issue: modules.issue, key: usize, other: usize, out: hosted.output) -> none ! failure =
     name := type_word(w, key)
     n := checking.node(w, other)
     if n.kind == syntax.k_type_declaration or n.kind == syntax.k_type_formal then
         id := w.rows[other].identity
         try hosted.append(out, "a type name does not denote a runtime value")
-        if w.rows[id].kind == checking.fixed_array then
+        selection := uncalled_entry(w, key, other)
+        if selection <> 0 then
+            member := checking.node(w, selection)
+            snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+            try hosted.append(out, "\n")
+            try type_labels(w, issue, out, "this type declaration")
+            try hosted.append(out, "  = note: D1364: a concept's entry selected through a type is called where it is selected, as `")
+            try hosted.append(out, snap.text[member.first..<member.limit])
+            try hosted.append(out, "(...)`; it is not a function value\n")
+        elsif w.rows[id].kind == checking.fixed_array then
             try type_note(w, issue, out, "this type declaration", "[0530]: an array value is written as a literal or a repetition")
         elsif w.rows[id].kind == checking.nominal and checking.distinct_part(w, id) == 0 then
             try type_note(w, issue, out, "this type declaration", "[0700]: a struct value is constructed from its type, as in `name(field: value)`")
@@ -255,6 +296,10 @@ type_reference_report: (w: checking.table, issue: modules.issue, key: usize, oth
     else
         try hosted.append(out, "` names something that is not a type\n")
         try type_labels(w, issue, out, "what it names")
+        if not resolution.scalar(name) and not modules.among(name, "utf8 utf16 cstring") then
+            try hosted.append(out, "  = note: [1795]: a type position names one of the scalar types or a `type` declaration\n")
+            return
+        end if
         try hosted.append(out, "  = note: [1790]: the nearest declaration of `")
         try hosted.append(out, name)
         try hosted.append(out, "` is what a type position names, and the predeclared type only where nothing declares the spelling; give this declaration another name\n")
@@ -289,39 +334,89 @@ shape_report: (w: checking.table, issue: modules.issue, key: usize, other: usize
         try type_note(w, issue, out, if application then "the template union member" else "the union declared here" end if, "[0640]: an atom union contains only atom identities, and D189 admits one pointer type beside them")
     elsif related.kind == syntax.k_array_type or (n.kind >= syntax.k_equal_to and n.kind <= syntax.k_logical_or) then
         try hosted.append(out, "this fixed-array bound produces a bool, not an integer element count")
-        try type_note(w, issue, out, "the expression it is written in", "D136: a fixed-array bound must produce an integer element count")
+        try type_note(w, issue, out, if related.kind == syntax.k_array_type then "the type it is written in" else "the expression it is written in" end if, "D136: a fixed-array bound must produce an integer element count")
     else
         try type_reference_report(w, issue, key, other, out)
     end if
 end shape_report
 
-abi_report: (w: checking.table, issue: modules.issue, key: usize, other: usize, out: hosted.output) -> none ! failure =
-    parent := checking.node(w, other)
+abi_signature: (w: checking.table, issue: modules.issue, out: hosted.output, label: []u8) -> none ! failure =
+    try hosted.append(out, "this signature is not representable by the selected target's native C ABI")
+    try type_note(w, issue, out, label, "[1580]: C signatures are infallible and nongeneric; only implicit/in parameters, no caller or constraints; scalars, pointers (including named optional unions), fixed C callbacks or layout(c) structs, and at most one result; no slices, any, atoms or by-value arrays; variadic definitions require a generated adapter")
+end abi_signature
+
+abi_report: (w: checking.table, issue: modules.issue, context: checking.issue_context, out: hosted.output) -> none ! failure =
+    key := context.primary
+    other := context.secondary
+    n := checking.node(w, key)
+    --  An instantiated layout points at the application and retains
+    --  the field and the substituted type that failed validation.
+    substituted := context.expected <> 0
+    body := if substituted then usize(context.expected) else other end if
+    parent := checking.node(w, body)
     field := parent.kind == syntax.k_struct_body
     result := parent.kind == syntax.k_named_return
     mut part := other
     mut site := issue
-    if field then
+    mut label: []u8 = if result then "C cannot return this result" else "C cannot take this parameter" end if
+    if substituted then
+        label = "the substituted C field"
+    elsif field then
+        label = "this C layout"
         part = key
         site.start = parent.anchor
         site.stop = parent.after
     end if
-    t := w.rows[w.rows[part].identity]
-    if w.store.items[key - 1].variadic <> 0 and not modules.c_variadic_calls(w.names, w.target) then
+    id := if substituted then usize(context.actual) else w.rows[part].identity end if
+    t := w.rows[id]
+    mut element := id
+    while field and w.rows[element].kind == checking.fixed_array do
+        element = w.rows[element].element
+    end while
+    leaf := w.rows[element].kind
+    if n.variadic <> 0 and not modules.c_variadic_calls(w.names, w.target) then
         arch: []u8 = (scanning.spelling(w.names, w.target.arch) else [])
         try hosted.append(out, if modules.same(arch, "cortex_m0") then "cortex-m0" else arch end if)
         try hosted.append(out, " calls no variadic C function: its C ABI's variadic calls are not enabled")
         try type_note(w, site, out, "this variadic C signature", "D922: write a C function of fixed arity that calls this one with the arguments the program passes, link it with the program, and declare that function extern(c) instead")
+    elsif other <> key and parent.variadic <> 0 then
+        if n.kind == syntax.k_call_argument then
+            try hosted.append(out, "a C variadic call takes only positional runtime arguments")
+            try type_note(w, site, out, "this variadic signature", "[1580]: labels and static arguments are not supported in variadic calls")
+        else
+            try hosted.append(out, "this C variadic tail argument is not an enabled scalar carrier")
+            try type_note(w, site, out, "this variadic signature", "[1580]: tails support scalars, pointers and fixed C callbacks, not structs, arrays, slices, atoms or any values")
+        end if
+    elsif n.variadic <> 0 and key == other then
+        try abi_signature(w, site, out, "a variadic definition")
+    elsif parent.kind == syntax.k_type_declaration then
+        try abi_signature(w, site, out, "the record C cannot take by value")
+    elsif (n.kind == syntax.k_function_type or n.kind == syntax.k_function_declaration) and checking.child(w, key, 2) == other then
+        try abi_signature(w, site, out, "C has no error set")
+    elsif result and w.store.items[checking.child(w, key, 1) - 1].slots > 1 then
+        try abi_signature(w, site, out, "C returns at most one result")
+    elsif field and t.kind == checking.fixed_array and t.length == 0 and parent.slots == 1 then
+        try hosted.append(out, "a C record's flexible array member follows another field")
+        try type_note(w, site, out, label, "D413: as in C, a record with a flexible array member has at least one field before it")
+    elsif field and t.kind == checking.fixed_array and t.length == 0 and checking.child(w, body, parent.slots) <> part then
+        try hosted.append(out, "only a C record's last field may be a zero-length array")
+        try type_note(w, site, out, label, "D413: `[0]T` is C's flexible array member, whose elements follow the record; move it last or give the array a length")
+    elsif leaf == 10 or leaf == 15 then
+        if field then
+            try hosted.append(out, "this field of a layout(c) struct holds a 128-bit integer")
+        elsif result then
+            try hosted.append(out, "this C signature returns a 128-bit integer by value")
+        else
+            try hosted.append(out, "this C signature takes a 128-bit integer by value")
+        end if
+        try type_note(w, site, out, label, "[1580]: `u128` and `i128` have no C representation here. Use two `u64` words in an order agreed with the C code")
     elsif field and parent.policy == 3 and (t.kind == checking.nominal or t.kind == checking.fixed_array) then
         try hosted.append(out, "a byte-packed record holds an array or record by value only when its alignment is one")
-        try type_note(w, site, out, "this C layout", "D410: a field of a layout(c, packed) record may sit at any address, so an array's element or a nested record is u8, i8, bool or layout(c, packed)")
-    elsif field and t.kind == checking.fixed_array and t.length == 0 then
-        try hosted.append(out, "only a C record's last field may be a zero-length array")
-        try type_note(w, site, out, "this C layout", "D413: `[0]T` is C's flexible array member, whose elements follow the record; move it last or give the array a length")
+        try type_note(w, site, out, label, "D410: a field of a layout(c, packed) record may sit at any address, so an array's element or a nested record is u8, i8, bool or layout(c, packed)")
     elsif field and t.flexible <> 0 then
         try hosted.append(out, "a record ending in a flexible array member is not a field of a C record")
-        try type_note(w, site, out, "this C layout", "D413: its trailing elements would overlap the field after it; hold a pointer to the record instead")
-    elsif t.kind == checking.nominal and t.policy == 0 and checking.distinct_part(w, w.rows[part].identity) == 0 then
+        try type_note(w, site, out, label, "D413: its trailing elements would overlap the field after it; hold a pointer to the record instead")
+    elsif t.kind == checking.nominal and t.policy == 0 and checking.distinct_part(w, id) == 0 then
         name := type_word(w, checking.declared(w, t.owner))
         if field then
             try hosted.append(out, "a C record cannot hold `")
@@ -335,10 +430,10 @@ abi_report: (w: checking.table, issue: modules.issue, key: usize, other: usize, 
         try hosted.append(out, name)
         try hosted.append(out, "` is not `layout(c)`\n")
         if field then
-            try type_labels(w, site, out, "this C layout")
+            try type_labels(w, site, out, label)
             try hosted.append(out, "  = note: [0750]: a layout(c) record holds a record by value only when that one is `layout(c)` too; declare `")
         else
-            try type_labels(w, site, out, if result then "C cannot return this result" else "C cannot take this parameter" end if)
+            try type_labels(w, site, out, label)
             try hosted.append(out, "  = note: [0750]: only `layout(c)` lays a record out by the target's C rules, and C takes no other by value; declare `")
         end if
         try hosted.append(out, name)
@@ -351,23 +446,37 @@ abi_report: (w: checking.table, issue: modules.issue, key: usize, other: usize, 
         try hosted.append(out, " [1580]\n")
     elsif field then
         try hosted.append(out, "this field of a layout(c) struct has no C representation")
-        try type_note(w, site, out, "this C layout", "[1580]: C fields are scalars, pointers, fixed C callbacks, nonempty fixed arrays or recursively layout(c) structs, and the last may be a `[0]T` flexible array member; tagged variants are not C unions")
+        try type_note(w, site, out, label, "[1580]: C fields are scalars, pointers, fixed C callbacks, nonempty fixed arrays or recursively layout(c) structs, and the last may be a `[0]T` flexible array member; tagged variants are not C unions")
     elsif t.kind == checking.nominal and (t.policy == 1 or t.policy == 3) then
         try hosted.append(out, "this signature takes by value a C record that C reaches only through a pointer")
         try type_note(w, site, out, "this record crosses to C by pointer", "D410/D413: a layout(c, packed) record, and one that ends in a flexible array member or holds such a record, crosses to C by pointer; pass `ptr` to the record instead")
     else
-        try hosted.append(out, "this signature is not representable by the selected target's native C ABI")
-        try type_note(w, site, out, if result then "C cannot return this result" else "C cannot take this parameter" end if, "[1580]: C signatures are infallible and nongeneric; only implicit/in parameters, no caller or constraints; scalars, pointers (including named optional unions), fixed C callbacks or layout(c) structs, and at most one result; no slices, any, atoms or by-value arrays; variadic definitions require a generated adapter")
+        try abi_signature(w, site, out, label)
     end if
 end abi_report
+
+payload_argument: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = false
+    call := expression_parent(w, key)
+    return when call == 0 or w.store.items[call - 1].kind <> syntax.k_labeled_application
+    head := checking.child(w, call, 1)
+    return when head == 0
+    index := w.meanings[head - 1].bound
+    yes = index <> 0 and w.declarations[index - 1].sort == 5
+end payload_argument
 
 types_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
     handled = false
     issue := w.issues[index]
     code := issue.code
     return when code <> 305 and code <> 307 and code <> 309 and code <> 327 and code <> 328 and code <> 338 and code <> 346 and code <> 696
-    key := type_site(w, issue.source, issue.first, issue.limit)
-    other := type_site(w, issue.related, issue.start, issue.stop)
+    context := w.contexts[index]
+    mut key := context.primary
+    mut other := context.secondary
+    if code == 305 or code == 327 or code == 328 or code == 696 then
+        key = type_site(w, issue.source, issue.first, issue.limit)
+        other = type_site(w, issue.related, issue.start, issue.stop)
+    end if
     return when key == 0 or (other == 0 and code <> 305 and code <> 307 and code <> 328 and code <> 696)
     handled = true
     try hosted.append(errors, "error[L0")
@@ -380,7 +489,7 @@ types_report: (w: checking.table, index: usize, errors: hosted.output) -> (handl
     elsif code == 305 then
         try image_report(w, issue, key, errors)
     elsif code == 307 then
-        if n.slots > 1 then
+        if n.kind == syntax.k_type_application then
             try hosted.append(errors, "this parameterized type alias eventually applies itself")
             try type_note(w, issue, errors, "", "[1350]: a type alias expansion must reach a concrete type")
         else
@@ -390,6 +499,9 @@ types_report: (w: checking.table, index: usize, errors: hosted.output) -> (handl
             try type_note(w, issue, errors, "", "[1795]: an alias chain has to reach a scalar or a struct body")
         end if
     elsif code == 309 then
+        mut site := issue
+        site.start = w.store.items[other - 1].first
+        site.stop = w.store.items[other - 1].limit
         if n.kind == syntax.k_field then
             tree := w.store.trees[issue.source - 1]
             mut payload := false
@@ -406,16 +518,19 @@ types_report: (w: checking.table, index: usize, errors: hosted.output) -> (handl
             try hosted.append(errors, if generic then "this template" else "this type" end if)
             if payload then
                 try hosted.append(errors, " declares the same payload field twice")
-                try type_note(w, issue, errors, "the first payload field with that name", "[0750]: one payload field name selects one declared position")
+                try type_note(w, site, errors, "the first payload field with that name", "[0750]: one payload field name selects one declared position")
             else
                 try hosted.append(errors, " declares the same struct field twice")
-                try type_note(w, issue, errors, "the first field with that name", "[0750]: one struct field name selects one declared position")
+                try type_note(w, site, errors, "the first field with that name", "[0750]: one struct field name selects one declared position")
             end if
+        elsif payload_argument(w, key) then
+            try hosted.append(errors, "this payload field is named twice")
+            try type_note(w, site, errors, "first named here", "D76: each case payload field is written once")
         else
             try hosted.append(errors, "the field `")
             try hosted.append(errors, type_word(w, key))
             try hosted.append(errors, "` is named twice in this struct literal")
-            try type_note(w, issue, errors, "first named here", "[0670]/D72: each labelled field is written once")
+            try type_note(w, site, errors, "first named here", "[0670]/D72: each labelled field is written once")
         end if
     elsif code == 327 then
         try call_report(w, issue, key, other, errors)
@@ -423,7 +538,17 @@ types_report: (w: checking.table, index: usize, errors: hosted.output) -> (handl
         try zero_report(w, issue, key, other, errors)
     elsif code == 338 then
         try shape_report(w, issue, key, other, errors)
+        if context.job <> 0 then
+            for edge in w.selections[1..<w.count[checking.calls] + 1] do
+                if edge.target == context.job then
+                    dec errors.used[0]
+                    try evidence_instance(w, w.work[context.job], edge.site, errors)
+                    try hosted.append(errors, "\n")
+                    break
+                end if
+            end for
+        end if
     else
-        try abi_report(w, issue, key, other, errors)
+        try abi_report(w, issue, context, errors)
     end if
 end types_report

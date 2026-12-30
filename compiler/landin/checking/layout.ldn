@@ -294,7 +294,11 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
                 valid = false
             end if
             if not valid then
-                try report(w, 346, field, body, false, false)
+                if r.fields <> 0 and r.destination <> 0 then
+                    try report_values(w, 346, r.destination, field, false, false, u64(id), u64(body))
+                else
+                    try report(w, 346, field, body, false, false)
+                end if
                 r.c_layout_fault = field
                 r.progress = 3
                 return
@@ -306,7 +310,11 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
         if r.policy == 2 then
             past: usize = try pack(w, field, id)
             if past == 0 then
-                try report(w, 336, field, body, false, false)
+                if r.fields <> 0 and r.destination <> 0 then
+                    try report_types(w, 336, r.destination, field, false, false, id, 0)
+                else
+                    try report(w, 336, field, body, false, false)
+                end if
                 r.progress = 3
             elsif past > r.past then
                 r.past = past
