@@ -54,6 +54,7 @@ private_access: (w: checking.table, source: usize, item: syntax.node, owner: usi
         issue := w.issues[i]
         if issue.source == source and issue.first >= item.first and issue.limit <= item.limit then
             continue when issue.code == 308 or issue.code == 309 or issue.code == 334 or issue.code == 301
+            continue when issue.code == 304 and item.kind == syntax.k_struct_literal
         end if
         w.issues[n] = issue
         w.contexts[n] = w.contexts[i]
