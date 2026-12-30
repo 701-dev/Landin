@@ -45,6 +45,17 @@ public name: (c: context, id: usize) -> (s: []u8 from c) =
     s = word(c, c.names.symbols[id - 1].rendered)
 end name
 
+--  Select ordinary Landin routines by resolved module and declaration.
+--  The byte writers also take chaining words by value.
+public clears_frame: (c: context, item: usize) -> (yes: bool) =
+    yes = false
+    r: lowering.item = c.t.items[item - 1]
+    return when r.declaration == 0 or r.c_abi <> 0
+    path: []u8 = word(c, c.names.symbols[item - 1].path)
+    name: []u8 = word(c, c.w.declarations[r.declaration - 1].name)
+    yes = modules.among(path, "core/sha2 core/sha3 core/blake3 core/hmac core/hkdf core/chacha core/gcm core/curve25519") or (modules.same(path, "core/bits") and modules.among(name, "write_u64 write_u32"))
+end clears_frame
+
 thumb_target: (c: context) -> (yes: bool) =
     yes = c.w.target.arm and c.w.target.bits == 32
 end thumb_target

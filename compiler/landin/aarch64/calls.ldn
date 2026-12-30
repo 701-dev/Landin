@@ -115,15 +115,6 @@ branch_call: (c: context, id: usize) -> none ! syntax.no_room =
     end if
 end branch_call
 
-clears_frame: (c: context) -> (yes: bool) =
-    yes = false
-    r: lowering.item = c.plan.r
-    return when r.declaration == 0 or r.c_abi <> 0
-    path: []u8 = hosted.word(c.h, c.h.names.symbols[c.item - 1].path)
-    name: []u8 = hosted.word(c.h, c.h.w.declarations[r.declaration - 1].name)
-    yes = modules.among(path, "core/sha2 core/sha3 core/blake3 core/hmac core/hkdf core/chacha core/gcm core/curve25519") or (modules.same(path, "core/bits") and modules.among(name, "write_u64 write_u32"))
-end clears_frame
-
 invoke: (c: context, id: usize) -> none ! syntax.no_room =
     v: lowering.instruction = inst(c, id)
     mut skip: usize = 0
@@ -166,7 +157,7 @@ invoke: (c: context, id: usize) -> none ! syntax.no_room =
     if v.kind >= 6 and v.kind <= 20 then
         try save(c, id, "x0")
     end if
-    if bytes <> 0 and clears_frame(c) then
+    if bytes <> 0 and hosted.clears_frame(c.h, c.item) then
         try ins(c, "mov x9, sp")
         try move_units(c, bytes, 8, false)
     end if
@@ -343,7 +334,7 @@ epilogue: (c: context) -> none ! syntax.no_room =
         try ins(c, ".cfi_remember_state")
     end if
     try preserve(c, true)
-    if clears_frame(c) then
+    if hosted.clears_frame(c.h, c.item) then
         try ins(c, "mov x9, sp")
         try move_units(c, c.frame.size, 8, false)
         --  Keep the result and status, and leave the platform register alone.
@@ -393,7 +384,7 @@ leave: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
     r: lowering.item = c.plan.r
     if v.op == 79 then
         try load(c, operand(c, id, 1), "x8")
-        if clears_frame(c) then
+        if hosted.clears_frame(c.h, c.item) then
             try ins(c, "mov x0, xzr")
         end if
     else
