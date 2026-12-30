@@ -1,0 +1,99 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+signed: (k: usize) -> (yes: bool) =
+    yes = (k >= 11 and k <= 14) or k == 17
+end signed
+
+floating: (k: usize) -> (yes: bool) =
+    yes = k == 18 or k == 19
+end floating
+
+--  A report counts the branches actually emitted. The reference
+--  selectors compare even some bounds implied by the source type.
+conversion: (arm: bool, reference: bool, source: usize, v: lowering.instruction) -> (yes: bool) =
+    into := v.kind
+    if floating(source) then
+        yes = not floating(into) or (source == 19 and into == 18)
+    elsif into == 20 then
+        yes = true
+    elsif floating(into) or v.loose <> 0 then
+        yes = false
+    elsif source == 20 then
+        yes = arm and frames.size(into) < 8
+    elsif reference and arm then
+        yes = signed(source) <> signed(into) or frames.size(into) < 8
+    elsif reference then
+        yes = signed(source) or signed(into) or frames.size(into) < 8
+    else
+        yes = (signed(source) and not signed(into)) or frames.size(source) > frames.size(into)
+          or (not signed(source) and signed(into) and frames.size(source) == frames.size(into))
+    end if
+end conversion
+
+traps: (c: hosted.context, r: lowering.item, id: usize, v: lowering.instruction, reference: bool, speed: bool) -> (yes: bool) =
+    op := v.op
+    yes = false
+    return when v.lanes <> 0
+    if op == lowering.load and v.kind == 8 then
+        slot := c.t.slots[r.slot_base + usize(v.payload) - 1]
+        return when slot.sealed <> 0
+        yes = if slot.shape == 0 then hosted.saved_faults(c.t, r, id) <> 0
+              else c.w.rows[slot.shape].kind == checking.atoms end if
+    elsif op == 14 or op == 16 or op == 18 then
+        yes = verifier.load_checks_atom(c.w, c.t, r, v)
+    elsif op == 19 then
+        field := verifier.packed_member(c.w, c.t, r, v)
+        yes = field <> 0 and c.w.rows[field].bits < 64
+    elsif op == 20 or op == 21 then
+        yes = v.loose == 0 or verifier.packed_member(c.w, c.t, r, v) <> 0
+    elsif op == 5 or op == 6 or op == 7 then
+        yes = v.count <> 0 and v.loose == 0
+    elsif op == 9 then
+        source := c.t.values[r.value_base + c.t.operands[v.start] - 1]
+        yes = conversion(c.arm, reference, source.kind, v)
+    elsif op == 11 then
+        yes = signed(v.kind) or v.payload <> 0 or v.upper < (u128(1) << u128(8 * frames.size(v.kind))) - 1
+    elsif op == 13 then
+        yes = v.payload == 12 or (v.payload <= 7 and frames.size(v.extra % 256) > 1)
+    elsif op == 33 or op == 38 or op == 42 or op == 43 then
+        yes = v.loose == 0 and not floating(v.kind)
+    elsif op == 39 or op == 40 then
+        return when floating(v.kind)
+        divisor := c.t.values[r.value_base + c.t.operands[v.start + 1] - 1]
+        yes = true
+        return when divisor.op <> lowering.number or divisor.payload == 0
+        if signed(v.kind) and divisor.extra <> 0 and divisor.payload == 1 then
+            yes = c.arm or op == 39
+        else
+            yes = c.arm and (reference or (not speed and (divisor.payload & (divisor.payload - 1)) <> 0))
+        end if
+    elsif op == 46 or op == 47 then
+        return when not signed(v.kind)
+        amount := c.t.values[r.value_base + c.t.operands[v.start + 1] - 1]
+        yes = reference or (not v.within_width and (amount.op <> lowering.number or amount.extra <> 0
+          or (c.arm and amount.payload >= u128(8 * frames.size(v.kind)))))
+    elsif op == 80 then
+        yes = true
+    end if
+end traps
+
+--  A copied operation's atom or packed-field descriptor belongs to
+--  the instance it came from. Restore the module view before returning.
+body_traps: (c: hosted.context, r: lowering.item, reference: bool, speed: bool) -> (yes: bool) ! syntax.no_room =
+    defer lowering.inst_end(c.w, c.t)
+    yes = true
+    for j in r.block_base..<r.block_base + r.blocks do
+        block := c.t.blocks[j]
+        fail syntax.no_room when not lowering.origin_view(c.w, c.t, r, block.inlined)
+        for id in block.start..<block.start + block.count do
+            v := c.t.values[r.value_base + id - 1]
+            return when traps(c, r, id, v, reference, speed)
+        end for
+    end for
+    yes = false
+end body_traps

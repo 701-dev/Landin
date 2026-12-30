@@ -1,0 +1,129 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  A placeholder can hide a register the stack scanner recognizes,
+--  or its own name can look like one. Resolve it as the emitters do.
+registers: (c: hosted.context, text: []u8, parts: []lowering.ops_operand, chosen: []mut usize) -> none ! syntax.no_room =
+    mut taken: [97]bool = zeroed
+    mut lower: [5]u8 = zeroed
+    mut i: usize = 0
+    while i < lenof text do
+        ch := text[i]
+        if (ch == 123 or ch == 125) and i + 1 < lenof text and text[i + 1] == ch then
+            i = i + 2
+        elsif ch == 123 then
+            while i < lenof text and text[i] <> 125 do
+                inc i
+            end while
+            inc i
+        elsif checking.asm_word(ch) then
+            start := i
+            while i < lenof text and checking.asm_word(text[i]) do
+                if i - start < lenof lower then
+                    b := text[i]
+                    lower[i - start] = if b >= 65 and b <= 90 then b + 32 else b end if
+                end if
+                inc i
+            end while
+            if i - start <= lenof lower then
+                taken[checking.asm_register(lower[0..<i - start], false, c.arm, true)] = true
+            end if
+        else
+            inc i
+        end if
+    end while
+    for j in usize(0)..<lenof parts do
+        if parts[j].register <> 0 then
+            name := hosted.word(c, parts[j].register)
+            chosen[j] = checking.asm_register(name, false, c.arm, false)
+            fail syntax.no_room when chosen[j] == 0
+            taken[chosen[j]] = true
+        end if
+    end for
+    for j in usize(0)..<lenof parts do
+        if chosen[j] == 0 then
+            mut reg: usize = 1
+            mut limit: usize = if c.arm then 19 else 10 end if
+            if floating(parts[j].kind) then
+                reg = if c.arm then 65 else 32 end if
+                limit = if c.arm then 97 else 48 end if
+            end if
+            while reg < limit and (taken[reg] or (reg >= 73 and reg <= 80)) do
+                inc reg
+            end while
+            fail syntax.no_room when reg == limit
+            chosen[j] = reg
+            taken[reg] = true
+        end if
+    end for
+end registers
+
+register_name: (o: hosted.output, arm: bool, reg: usize, size: usize) -> none ! syntax.no_room =
+    if arm and reg >= 65 then
+        try hosted.append(o, if size == 4 then "s" else "d" end if)
+        try hosted.decimal(o, u128(reg - 65))
+    elsif arm then
+        try hosted.append(o, if size <= 4 then "w" else "x" end if)
+        try hosted.decimal(o, u128(reg - 1))
+    elsif reg >= 32 then
+        try hosted.append(o, "%xmm")
+        try hosted.decimal(o, u128(reg - 32))
+    else
+        mut list: []u8 = "rax rcx rdx rsi rdi r8 r9 r10 r11 rbx r12 r13 r14 r15"
+        if size == 4 then
+            list = "eax ecx edx esi edi r8d r9d r10d r11d ebx r12d r13d r14d r15d"
+        elsif size == 2 then
+            list = "ax cx dx si di r8w r9w r10w r11w bx r12w r13w r14w r15w"
+        elsif size == 1 then
+            list = "al cl dl sil dil r8b r9b r10b r11b bl r12b r13b r14b r15b"
+        end if
+        mut i: usize = 0
+        for j in usize(1)..<reg + 1 do
+            start := i
+            while i < lenof list and list[i] <> 32 do
+                inc i
+            end while
+            if j == reg then
+                try hosted.append(o, "%")
+                try hosted.append(o, list[start..<i])
+            end if
+            inc i
+        end for
+    end if
+end register_name
+
+assembly: (c: hosted.context, o: hosted.output, v: lowering.instruction) -> none ! syntax.no_room =
+    text := hosted.word(c, usize(v.payload))
+    parts := c.t.assembly_parts[v.extra..<v.extra + v.assembly_count]
+    mut chosen: [256]usize = zeroed
+    fail syntax.no_room when lenof parts > lenof chosen
+    try registers(c, text, parts, chosen[0..<lenof parts])
+    mut i: usize = 0
+    while i < lenof text do
+        ch := text[i]
+        if (ch == 123 or ch == 125) and i + 1 < lenof text and text[i + 1] == ch then
+            try hosted.append(o, text[i..<i + 1])
+            i = i + 2
+        elsif ch == 123 then
+            inc i
+            start := i
+            while i < lenof text and text[i] <> 125 do
+                inc i
+            end while
+            mut j: usize = 0
+            while j < lenof parts and not modules.same(hosted.word(c, parts[j].name), text[start..<i]) do
+                inc j
+            end while
+            fail syntax.no_room when j == lenof parts
+            try register_name(o, c.arm, chosen[j], frames.size(parts[j].kind))
+            inc i
+        else
+            try hosted.append(o, text[i..<i + 1])
+            inc i
+        end if
+    end while
+end assembly
