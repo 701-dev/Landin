@@ -9133,6 +9133,8 @@ package body Landin.Tests.Driver_Suite is
             Landin.Testing.Check
               (Item, Result.Status = Landin.Driver.Status_Success
                and then Contains (Host.Written ("profile.json"), Core)
+               and then Contains (Host.Written ("profile.json"),
+                 """ram_layout_limit"":45056")
                and then Contains (Host.Written ("profile.ld"), Origin)
                and then Contains (Host.Written ("profile.ld"),
                  ".rodata : { *(.rodata .rodata.*) . = ALIGN(4); }"

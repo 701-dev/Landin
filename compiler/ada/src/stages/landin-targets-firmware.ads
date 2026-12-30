@@ -463,10 +463,16 @@ package Landin.Targets.Firmware is
    function RAM_Only (Of_Profile : Profile) return Boolean
      is (Of_Profile.Layout = RAM_Layout
          or else Takes_ESP_Image (Of_Profile.Boot));
+   --  The loader writes IRAM even though the program sees an rx region.
+   --  Keep layout selection, capacity and the linked ELF check in step.
+   function Instruction_SRAM (Of_Profile : Profile) return Boolean
+     is (Of_Profile.Boot = ESP_App_Image
+         or else Of_Profile.Described_Boot = ESP_App_Image
+         or else (Of_Profile.Reference and then Of_Profile.Core in Xtensa_Core));
    function RAM_Region (Of_Profile : Profile; Index : Region_Index)
       return Boolean
      is (Writable (Of_Profile.Regions (Index).Mode)
-         or else (Of_Profile.Described_Boot = ESP_App_Image
+         or else (Instruction_SRAM (Of_Profile)
                   and then Index = Of_Profile.Placed (Text)));
 
    --  Whether a handler may take absolute slot SLOT: a core slot of the

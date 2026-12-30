@@ -60,13 +60,17 @@ end is_rv32
 
 public unavailable: atom
 
+instruction_sram: (p: profile) -> (yes: bool) =
+    yes = p.esp_memory or (p.reference and is_xtensa(p.cpu))
+end instruction_sram
+
 public select_layout: (description: profile, ram: bool) -> (p: profile from description) ! unavailable =
     p = description
     p.esp_memory = p.boot == esp
     p.ram = ram
     return when not ram
     mut code: usize = p.text
-    if not p.esp_memory and not (p.reference and is_xtensa(p.cpu)) then
+    if not instruction_sram(p) then
         if p.regions[p.data].executable then
             code = p.data
         elsif not p.regions[p.text].writable then
@@ -114,7 +118,7 @@ public capacity: (p: profile) -> (budget: limits) =
     mut total: u64 = 0
     mut i: usize = 0
     while i < lenof p.regions do
-        if p.regions[i].writable or (p.esp_memory and i == p.text) then
+        if p.regions[i].writable or (instruction_sram(p) and i == p.text) then
             total = total + p.regions[i].length
         end if
         inc i
