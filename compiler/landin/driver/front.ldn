@@ -107,7 +107,11 @@ diagnose: (cfg: modules.request, fs: modules.host, count: usize, errors: hosted.
         mut message: [4096]u8 = zeroed
         n := diagnostics.rule_text(issue.code, message)
         fail syntax.no_room when n > lenof message
-        try hosted.append(errors, message[0..<n])
+        if issue.code == 332 then
+            try hosted.append(errors, "this control block can fall through without producing a value")
+        else
+            try hosted.append(errors, message[0..<n])
+        end if
         try hosted.append(errors, "\n")
         if issue.source > 0 and issue.source <= cfg.g.used[0].files then
             snap := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, cfg.g.files[issue.source - 1].snapshot)

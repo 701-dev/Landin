@@ -153,7 +153,12 @@ binary: (c: context, op: []u8, a: []u8, b: []u8) -> none ! syntax.no_room =
     mut merge: bool = false
     if c.level >= 3 and op[0] <> 118 and (xmm(a) or xmm(b)) then
         try hosted.append(c.h.o, "v")
-        merge = xmm(b) and not modules.same(op[0..<3], "mov") and not modules.same(op[0..<3], "uco")
+        if modules.same(op, "movsd") or modules.same(op, "movss") then
+            --  A scalar register move preserves the destination's high lanes.
+            merge = xmm(a) and xmm(b)
+        else
+            merge = xmm(b) and not modules.same(op[0..<3], "mov") and not modules.same(op[0..<3], "uco")
+        end if
     end if
     try hosted.append(c.h.o, op)
     try hosted.append(c.h.o, " ")

@@ -20,6 +20,9 @@ import compiler/landin/driver_outputs
 import compiler/landin/stack_projection
 import core/text/scanning
 
+--  Emission overwrites the used prefix before publication.
+mut assembly_bytes: [8388608]u8 = zeroed
+
 emit: (host: context, r: request, w: checking.table, t: lowering.table,
        units: []modules.unit, nodes: []mut optimization.node, scopes: []resolution.scope,
        options: optimization.pipeline_options, instances: []optimization.specialization,
@@ -29,7 +32,6 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     symbols_on := r.plan.debug
     mut sizes: [2048]usize = zeroed
     mut depths: [2048]usize = zeroed
-    mut bytes: [4194304]u8 = zeroed
     mut scratch: [131072]u8 = zeroed
     mut used: [2]usize = zeroed
     mut symbols: [2048]hosted.symbol = zeroed
@@ -37,7 +39,7 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     mut tried: [294913]usize = zeroed
     temp: hosted.output = (bytes: scratch[0..<131072], used: used[1..<2])
     names: hosted.namespace = (symbols: symbols[0..<2048], holders: holders[0..<lenof holders], tried: tried[0..<lenof tried], scratch: temp)
-    result: hosted.output = (bytes: bytes[0..<4194304], used: used[0..<1])
+    result: hosted.output = (bytes: assembly_bytes[0..<lenof assembly_bytes], used: used[0..<1])
     c := hosted.allocate(w, t, units, names, result) else (reason)
         fail syntax.no_room when reason == syntax.no_room
         fail invalid

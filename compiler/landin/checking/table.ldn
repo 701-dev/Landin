@@ -27,6 +27,7 @@ public row: type = struct
     diverges: usize
     refused_write: usize
     recovery_type: usize
+    discarded: bool
     sink_subject: usize
     pattern_subject: usize
     lent: usize

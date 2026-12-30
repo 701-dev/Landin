@@ -572,7 +572,9 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     elsif k == syntax.k_try_expression then
         _ = try expression(w, key, 0, 0)
     elsif k == syntax.k_discard then
-        _ = try expression(w, child(w, key, 1), 0, key)
+        value := child(w, key, 1)
+        _ = try expression(w, value, 0, key)
+        w.rows[value].discarded = true
     elsif k == syntax.k_call or k == syntax.k_labeled_application then
         id: usize = try expression(w, key, 0, 0)
         if id <> 0 and w.rows[id].kind <> 3 then
