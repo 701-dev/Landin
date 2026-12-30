@@ -36,6 +36,46 @@ vectors: () -> (ok: bool) ! data.refused | data.full =
                         "[1.0,-0.0,5.0e-324,1.7976931348623157e308,1.0000000000000002]")
 end vectors
 
+document: (source: ptr mut json.reader) -> none ! data.refused =
+    try json.skip(source)
+    try json.finish(source)
+end document
+
+fault_at: (input: []u8, reason: []u8, offset: usize) -> (ok: bool) =
+    mut scratch: [1]u8 = zeroed
+    mut r := json.read(input, scratch)
+    before := json.fault(addr r)
+    ok = false
+    return when lenof before.reason <> 0
+    document(addr r) else (e)
+        fault := json.fault(addr r)
+        ok = e == data.refused and fault.offset == offset and data.named(fault.reason, reason)
+    end
+end fault_at
+
+faults: () -> (ok: bool) =
+    ok = false
+    return when not fault_at("[01]", "expected ',' or ']'", 2)
+    return when not fault_at("{\"n\":01}", "expected ',' or '}'", 6)
+    return when not fault_at("\"\\q\"", "not an escape JSON has", 1)
+    return when not fault_at("\"\\ud800\"", "a high surrogate stands alone", 1)
+    return when not fault_at("\"\\udc00\"", "a low surrogate stands alone", 1)
+    return when not fault_at("\"\\u30x0\"", "a \\u escape needs four hexadecimal digits", 5)
+    return when not fault_at("\"a\tb\"", "a control character must be escaped", 2)
+    return when not fault_at("{\"a\":1,}", "a member needs a string name", 7)
+    return when not fault_at("[1,]", "not a JSON value", 3)
+    return when not fault_at("{\"a\" 1}", "a member name needs a ':'", 5)
+    return when not fault_at("{\"a\":\"x\n", "a control character must be escaped", 7)
+    return when not fault_at("{\"a\":\"x", "a string is not closed", 5)
+    bad: [3]u8 = [34, 255, 34]
+    return when not fault_at(bad, "not UTF-8", 1)
+    return when not fault_at("[true, [1", "an array is not closed", 7)
+    return when not fault_at("[1e+]", "a number needs a digit here", 4)
+    return when not fault_at("  tru", "not a JSON value", 2)
+    return when not fault_at("{\"a\":", "a value is missing", 5)
+    ok = fault_at("null false", "text follows the value", 5)
+end faults
+
 refusals: () -> (ok: bool) =
     mut tiny: [1]u8 = zeroed
     mut w := json.write(tiny)
@@ -63,8 +103,17 @@ refusals: () -> (ok: bool) =
     ok = false
     _ = json.text(addr r) else begin
         at := json.position(addr r)
-        ok = at.offset == 1
+        fault := json.fault(addr r)
+        ok = at.offset == 1 and fault.offset == 1 and data.named(fault.reason, "string scratch is too small")
         ""
+    end
+    return when not ok
+    mut leading := json.read("01", tiny)
+    ok = false
+    _ = json.unsigned(addr leading) else begin
+        fault := json.fault(addr leading)
+        ok = fault.offset == 1 and data.named(fault.reason, "text follows the value")
+        0
     end
     return when not ok
     mut huge := json.read("\n 18446744073709551616", tiny)
@@ -123,5 +172,7 @@ public main: () -> (code: i32) =
     return when not ok
     code = 2
     return when not refusals()
+    code = 4
+    return when not faults()
     code = 42
 end main

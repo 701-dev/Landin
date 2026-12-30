@@ -3240,9 +3240,13 @@ over slices the caller gives, the reader and writer conforming to
 Use `json.validate(input)` to check a whole RFC 8259 document without
 converting its numbers or saving its strings. To read values, start with
 `json.read(input, scratch)`, read one value through `data.reader` and call
-`json.finish` to reject any extra input beyond trailing whitespace. On
-failure, `json.position` gives the byte offset from zero and the line and
-byte column from one. CRLF counts as one line break.
+`json.finish` to reject any extra input beyond trailing whitespace. When
+a reader call fails with `data.refused`, `json.fault(addr source)` gives
+the `reason` and zero-based byte `offset` of the fault. The reason is empty
+before the first refusal. An unclosed string points to its opening quote,
+even when the reader reached the end of the input. Use `json.position` for
+the current cursor, with a zero-based byte offset and one-based line and
+byte column. CRLF counts as one line break.
 
 The executable example reads a document twice, once copying it straight
 to a writer and once into a tree:

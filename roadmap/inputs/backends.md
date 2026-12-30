@@ -3085,3 +3085,79 @@ set -- --fixture=negative/r491-match-extra-paren \
 ./scripts/fixture-compiler.sh "$refine" "$@"
 ./scripts/fixture-compiler.sh "$out/prefix/bin/refine" "$@"
 ```
+
+### Installed and contributed commands
+
+At `1f232ae5a1c8`, the Ada units matching `driver/landin-commands*`
+and the server, formatting, bindings, dap, devices and splits directories
+under `compiler/ada/src` held 37,750 lines. The external command
+package took 472. Its boundary is a process invocation. Holding the
+tool fixed lets a comparison isolate what each driver looks up, runs
+and passes to the tool.
+
+The [independent build](../../compiler/landin/driver_cases.py) reads
+the same [list](../../compiler/ada/split-commands.json) and computes
+the same bootstrap source digest as the Ada build. It supplies both
+as a generated source beside the native entry in the compilation.
+This digest checks compatibility with the current split executables.
+Record the Landin source revision and binary hash separately.
+
+From the checkout root in the pinned Linux x86-64 shell, with a built
+Ada compiler and all four split executables beside it, run
+
+```sh
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/driver_cases.py --refine "$refine" "$out/pairs"
+python3 compiler/landin/command_cases.py --refine "$refine" \
+    --driver "$out/pairs/independent" "$out/commands"
+```
+
+At `f3b478436e` the release Ada compiler built the independent driver
+from its full import closure in 29.17 seconds with a peak child RSS of
+2,821 MiB. Both builds used that revision in the pinned Linux x86-64
+environment. These are observations on a shared host. No translation
+or fixed point is claimed.
+
+All 117 driver pairs matched. With `--target=synthetic-32` first,
+`--identify` prints the identity, `compile` receives a placement error,
+a source receives the missing command suggestion and
+`--diagnostics=json compile` receives the placement error as JSON.
+The [installation comparison](../../compiler/landin/command_cases.py)
+ran 84 pairs through a symlink to one prefix containing spaces. It
+compared status, both streams and the contributed tools' call records.
+The cases cover exact names, PATH order, empty components, missing
+and incompatible tools, code claims, quoting, cancellation, signals,
+the ten-second deadline and lookup with each library root alone.
+The first run exposed a missing space before a JSON fault offset and
+a misleading hosted target requirement for an unscoped platform module.
+
+Review found that the dispatcher guessed a reason from the cursor
+when parsing failed. The JSON reader now supplies the reason and byte.
+Nine malformed answers exercise both the direct L0695 refusal and the
+incompatible listing in help. The comparison also covers 5,000 extra
+members and a 1.1 MB answer. Above 2 MiB per answer or 8,192 keys in
+simultaneously open objects the independent driver refuses the tool.
+These are limits of the trial. The two comparison scripts run by hand.
+
+A separate replay of the reviewer's 277 probes matched 265, up from
+239. The remaining twelve differences involve the built-in help,
+explanation and version commands. For example, the trial still calls
+`help` unknown for `refine help help` and cannot explain `L0002`.
+
+A local `scripts/package.sh` archive held the independent driver,
+the four Ada commands, the library and citations. Its Nix interpreter
+limits where it runs. The extracted driver checked a program importing
+`core/text` from a directory without library roots. Both dispatchers produced the same
+five files from `devices/toy`, the same four from the ABI fixture
+`r440-bindings-generated` and the same site lookup for file 1, line 1,
+column 1 of the debugger program. The binding run used Clang's resource
+include directory and the test suite's `STDLIB_H` with an empty sysroot.
+
+With the same Ada-built program and adapter,
+[the GDB session](../../compiler/tests/dap/session.py) passed 26 checks
+and ten more for pause, disconnect, debugger loss and relaunch through
+each dispatcher. The four transcripts matched after replacing only the
+two session output directory names. These runs establish the boundary
+with the existing tools. They do not measure a Landin implementation of
+the tools, the language server or the project commands.

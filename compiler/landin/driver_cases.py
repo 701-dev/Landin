@@ -17,6 +17,7 @@ import stack_reports_cases as stack
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 import lane_refine  # noqa: E402
+import build_identity  # noqa: E402
 
 sys.path.insert(0, str(ROOT / 'compiler/tests'))
 import fixture_meta  # noqa: E402
@@ -36,9 +37,15 @@ def build(refine, out):
         subprocess.run(['cc', '-O2', '-c', source, '-o', obj], check=True)
         objects.append(obj)
     subprocess.run(['ar', 'rcs', out / 'libhostfiles.a', *objects], check=True)
+    # The split tools still come from the bootstrap build. Pin the
+    # compatibility check to this checkout, never to a tool found at run time.
+    names = ' '.join(name for name, _, _ in build_identity.split_commands(ROOT))
+    identity = out / 'splits.ldn'
+    identity.write_text(f'split_names: []u8 = "{names}"\n'
+                        f'split_digest: []u8 = "{build_identity.source_digest(ROOT)}"\n')
     exe = out / 'independent'
     subprocess.run([*lane_refine.command(refine, 'compile'), '--root=.', '--library=.',
-                    '--link=libc', '-L', out, 'compiler/landin/native_driver', '-o', exe],
+                    '--link=libc', '-L', out, 'compiler/landin/native_driver/main.ldn', identity, '-o', exe],
                    cwd=ROOT, timeout=900, check=True)
     return exe
 
@@ -73,6 +80,15 @@ def cases():
         yield 'fmt-' + name, ['fmt', *args], simple, 2
     yield 'compile-check', ['compile', '--check', 'main.ldn'], simple, 2
     yield 'check-stdout', ['check', '--stdout', 'main.ldn'], simple, 2
+    for name, tail, expected in (
+            ('identify', ['--identify'], 0), ('compile', ['compile'], 2),
+            ('source', ['main.ldn'], 2), ('json', ['--diagnostics=json', 'compile'], 2),
+            ('version', ['--version'], 2), ('alone', [], 2)):
+        yield 'placement-' + name, ['--target=synthetic-32', *tail], simple, expected
+    yield 'placement-unknown-target', ['--target=x', '--identify'], simple, 1
+    yield 'help-empty', ['help', ''], simple, 2
+    yield 'placement-output', ['-o', 'out', 'check'], simple, 2
+    yield 'placement-quoted', ['--emit=asm', "one's file.ldn"], simple, 2
     yield 'before-unknown', ['--target=synthetic-32', '--wat'], simple, 2
     yield 'before-value', ['--root', 'missing', '--emit=invalid'], simple, 2
     yield 'before-repeat', ['--optimize=none', '--optimize=speed'], simple, 2

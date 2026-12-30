@@ -8,8 +8,9 @@ import core/text
 import hosted/blocking
 import hosted/heap
 
-mut plans: [1048576]u8 = zeroed
-mut messages: [1048576]u8 = zeroed
+--  Leave room for a full description plus the rest of the listing.
+mut plans: [4194304]u8 = zeroed
+mut messages: [4194304]u8 = zeroed
 
 drive: () -> (code: i32) =
     system := blocking.new()
@@ -29,7 +30,8 @@ drive: () -> (code: i32) =
     mut used: [2]usize = zeroed
     errors: hosted.output = (bytes: messages[0..<lenof messages], used: used[0..<1])
     output: hosted.output = (bytes: plans[0..<lenof plans], used: used[1..<2])
-    code = driver.invoke(any(addr disk), any(addr host), any(addr disk), any(addr host), any(addr host), argv[0..<count], output, errors)
+    code = driver.invoke(any(addr disk), any(addr host), any(addr disk), any(addr host), any(addr host),
+                         split_names, split_digest, argv[0..<count], output, errors)
     io.write(system, io.out(system), plans[0..<used[1]]) else none
     io.write(system, io.err(system), messages[0..<used[0]]) else none
 end drive

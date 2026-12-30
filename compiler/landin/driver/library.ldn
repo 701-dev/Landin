@@ -10,7 +10,7 @@ parent: (s: []u8) -> (n: usize) =
 end parent
 
 holds: (fs: any files.filesystem, path: hosted.output, prefix: usize) -> (found: bool) ! syntax.no_room =
-    roots: [3][]u8 = ["/core", "/hosted", "/platform"]
+    roots: [5][]u8 = ["/core", "/hosted", "/platform", "/numeric", "/strings"]
     for root in roots do
         path.used[0] = prefix
         try hosted.append(path, root)

@@ -77,7 +77,7 @@ completes); each may run beside anything and is never the next
 item.
 
 ```text
-Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.3140, R37.3141, R37.315, R37.316, R37.317, R37.318, R37.32, R37.320, R37.321, R37.322, R37.323, R37.324, R37.325, R37.326, R37.327, R37.33, R37.330, R37.331, R37.332, R37.333, R37.334, R37.335, R37.336, R37.34, R37.35, R37.36, R37.360, R37.361, R37.362, R37.363, R37.364, R37.365, R37.366, R37.367, R37.368, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
+Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.3140, R37.3141, R37.315, R37.316, R37.317, R37.318, R37.32, R37.320, R37.321, R37.322, R37.323, R37.324, R37.325, R37.326, R37.327, R37.33, R37.330, R37.331, R37.332, R37.333, R37.334, R37.335, R37.336, R37.34, R37.35, R37.36, R37.360, R37.361, R37.362, R37.363, R37.364, R37.365, R37.366, R37.367, R37.368, R37.37, R37.370, R37.371, R37.372, R37.373, R37.374, R37.375, R37.376, R37.377, R37.378, R37.379, R37.38, R37.39, R37.40, R38, R39, R40, R41
 Continuous: R16.87 onward, R22.110 onward, R29.50 onward, R32.20 onward
 ```
 
@@ -6667,21 +6667,167 @@ no longer hides a later unknown option before the command.
 
 ### R37.37 — Project, editor and split commands
 
-Status: planned
+Status: complete
 Depends on: R37.368
 
-Port the remaining commands including projects, formatting,
-documentation, the language server, bindings, DAP, site and SVD.
-Preserve command discovery, packaging and installed library lookup.
+Port the remaining commands in independently reviewable parts under
+[Q-1953](roadmap/questions/Q-1953.md). Start with command discovery,
+dispatch, packaging and installed library lookup. Keep all command
+bodies and their comparisons in R37.370 through R37.379 before R37.38.
 
 Exit evidence: compare CLI contracts, artifacts, session transcripts,
 cancellation, debugger sessions and failures with the Ada tools.
-Exercise installed and contributed commands.
+Exercise installed and contributed commands. Distinguish testing a
+dispatcher with the current tools from testing their replacements.
+
+Done: The [independent dispatcher](roadmap/inputs/backends.md#installed-and-contributed-commands)
+matched 117 driver and 84 installed and contributed command pairs.
+It fixes four placement errors, validates targets for `--identify`,
+rejects empty help operands and forwards explanations with `--full`.
+Malformed descriptions now report the reason and byte from `core/json`.
+Oversized answers receive a named refusal. Installed lookup recognizes
+numeric and strings alone and explains an unscoped platform module.
+Both dispatchers produced identical bindings,
+SVD and site results and matched four GDB transcripts with the same Ada
+split tools. The command bodies remain prerequisites of R37.38.
+Ada remains in production.
+
+### R37.370 — Built-in help, information and CLI contracts
+
+Status: planned
+Depends on: R37.37
+
+Finish the command catalogue, help and reference, version and targets,
+completion and explanations, including installed citations. Compare
+remaining shared option handling, warning controls and diagnostic styles
+on the independent driver. Keep the four shipped names and discovery
+protocol in sync with the build.
+
+Exit evidence: compare CLI contracts with Ada, including machine-readable
+output, invalid requests, responses, suggestions, source and toolchain
+identity, missing or mismatched installations and completion of
+contributed commands. Compare help and version with all four split tools
+present, missing and incompatible. Check that version runs no contribution.
+
+### R37.371 — Source formatting and exact fixes
+
+Status: planned
+Depends on: R37.370
+
+Port fmt and fix, including directory selection, layout, exact repairs,
+report-only modes and replacement of a group of files.
+
+Exit evidence: compare output bytes, idempotence, diagnostics, status
+and filesystem effects with Ada on the format and repair corpora. Test
+aliases, malformed sources, cancellation and failed publication. Replace
+the independent driver's three explicit formatter refusals with pairs.
+
+### R37.372 — Projects and package resolution
+
+Status: planned
+Depends on: R37.371
+
+Port init, add, tree, fetch and build, including manifests, mapped roots,
+profiles, dependency resolution, locks, vendoring and cache decisions.
+Keep host effects injectable.
+
+Exit evidence: compare the project CLI, filesystem trees, reports, built
+products and their execution with Ada. Exercise local and remote fixtures,
+fresh and cached builds, conflicting versions, cancellation and failed
+fetch, lock and publication operations.
+
+### R37.373 — Module and project tests
+
+Status: planned
+Depends on: R37.372
+
+Port test, including discovery, generated entry points, filters, profiles,
+cross runners and private program directories.
+
+Exit evidence: compare listed tests and their order, results, diagnostics,
+status, runner arguments and cleanup against Ada for standalone modules
+and projects, including no matches, failed tests and cancellation.
+
+### R37.374 — Project documentation
+
+Status: planned
+Depends on: R37.373
+
+Port doc using the project's module selection and configuration.
+Preserve documentation comments, references, examples and publication.
+
+Exit evidence: compare generated trees and links, diagnostics, status
+and prior output after invalid input, cancellation or failed publication
+with the Ada command.
+
+### R37.375 — Language server
+
+Status: planned
+Depends on: R37.374
+
+Port lsp, including transport, editor snapshots, project loading,
+incremental requests, diagnostics, formatting and cancellation.
+
+Exit evidence: replay the recorded server sessions against both drivers.
+Compare transcripts, edits and locations, including malformed messages,
+unsaved changes, cancellations, shutdown and channel failures.
+
+### R37.376 — C bindings command
+
+Status: planned
+Depends on: R37.375
+
+Port the bindings executable and its Clang adapter. Preserve the split
+command protocol and atomic generation.
+
+Exit evidence: compare CLI results, generated declarations, adapters,
+headers and metadata with Ada. Compile and run the generated peers and
+check bad policies, dependency protection, child failures and cancellation.
+
+### R37.377 — Site lookup
+
+Status: planned
+Depends on: R37.376
+
+Port the site executable for panic sites and caller coordinates.
+Keep the source table tied to the image it describes.
+
+Exit evidence: compare CLI output, locations and failures with the Ada
+command for assembly, firmware, hosted and stripped products, including
+missing, corrupt and mismatched maps and debug files.
+
+### R37.378 — Debug adapter
+
+Status: planned
+Depends on: R37.377
+
+Port dap, including debugger selection, launch, attach, stops, panic
+resolution, cancellation and disconnect.
+
+Exit evidence: compare session transcripts and debugger results with the
+Ada adapter over GDB and LLDB. Exercise remote sessions, pause while
+running, failed launch, debugger loss and cleanup through both the
+installed dispatcher and the direct executable.
+
+### R37.379 — SVD generation and installed command parity
+
+Status: planned
+Depends on: R37.378
+
+Port the SVD command, then package the independent compiler, library,
+citations and all four independent tools together. Repeat the command
+comparisons with the complete installation.
+
+Exit evidence: compare register modules, interrupt declarations, metadata,
+policy failures, cancellation and rollback with Ada. Verify the packaged
+contents and identities, installed library lookup and contributed commands
+after relocation. Require passing CLI, artifact, editor and debugger
+session comparisons for all command ports before R37.38.
 
 ### R37.38 — Internal test and oracle parity
 
 Status: planned
-Depends on: R37.37
+Depends on: R37.379
 
 Account for every Ada-only internal test, including fake filesystems,
 target-width layout, invalid IR and pass oracles. Keep the Ada tests

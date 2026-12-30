@@ -53,6 +53,8 @@ usage_tail: (errors: hosted.output, problem: []u8, subject: []u8) -> none ! synt
 end usage_tail
 
 context: type = struct
+    shipped: []u8
+    digest: []u8
     fs: any files.filesystem
     meter: any processes.meter
     channel: any processes.channel
@@ -95,7 +97,7 @@ valid_setting: (value: []u8, earlier: [][]u8) -> (yes: bool) =
     yes = true
 end valid_setting
 
-parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: publication.inputs) -> (status: i32) ! failure =
+parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expansion, protected: publication.inputs) -> (status: i32) ! failure =
     errors := host.errors
     mut identity := false
     mut format_check := false
@@ -125,6 +127,9 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
         args: [], cpu: 0, dry: false, panic: false, color: forced_color(args))
     mut command: []u8 = ""
     mut misplaced: []u8 = ""
+    mut misplaced_value: []u8 = ""
+    mut suggested: []u8 = "check"
+    mut unknown_name: []u8 = ""
     mut literal := false
     mut paths: usize = 0
     mut options: usize = 0
@@ -141,7 +146,9 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             end if
             literal = true
         elsif not literal and modules.among(word, "--identify --version") then
-            break when lenof misplaced > 0
+            if lenof misplaced > 0 and modules.same(word, "--version") then
+                try placement(errors, "version", misplaced, misplaced_value)
+            end if
             if lenof command > 0 then try usage(errors, "version query conflicts with another command", "") end if
             command = "version"
             identity = modules.same(word, "--identify")
@@ -215,13 +222,22 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
                 --  Placement is decided at the command or at end of input.
                 --  Check intervening options without applying their effects.
                 if lenof command == 0 then
-                    if lenof misplaced == 0 then misplaced = stem end if
+                    --  An identity query still resolves the target.
+                    if modules.same(key, "--target") then p.target = value end if
+                    if lenof misplaced == 0 then
+                        misplaced = stem
+                        misplaced_value = value
+                    end if
+                    names := owners(key)
+                    if not modules.among("check", names) then suggested = names[0..<mem.find(names, 32)] end if
                     continue
                 end if
                 try hosted.append(errors, "error[L0002]: ")
                 try hosted.append(errors, stem)
                 try usage_tail(errors, " is not an option of ", command)
             end if
+            --  A contributed explainer receives only the code, even for --full.
+            continue when modules.same(command, "explain") and modules.same(key, "--full")
             if modules.among(key, "--keep-asm --depfile --firmware-layout --warnings --warn --allow --deny")
               or modules.among(key, other_flags) or modules.among(key, other_values) then
                 try usage(errors, "unsupported option: ", stem)
@@ -231,8 +247,6 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             elsif modules.same(key, "--stdout") then format_stdout = true
             elsif modules.same(key, "--dry-run") then r.dry = true
             elsif modules.same(key, "--panic-map") then r.panic = true
-            elsif modules.same(key, "--diagnostics") and not modules.same(value, "human") then
-                try usage(errors, "unsupported diagnostics: ", value)
             elsif modules.same(key, "-L") then
                 directory := files.ask(host.fs, files.directory, value)
                 if not directory.flag then
@@ -276,8 +290,14 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
                 if not modules.among(value, "full none") then try usage(errors, "unknown debug mode: ", value) end if
                 p.debug = modules.same(value, "full")
             end if
+        elsif lenof word == 0 then
+            try usage(errors, "empty operand", "")
         elsif lenof command == 0 then
-            break when lenof misplaced > 0
+            if literal or not builtin(word) or lenof unknown_name > 0 then
+                if lenof unknown_name == 0 then unknown_name = word end if
+                continue
+            end if
+            if lenof misplaced > 0 then try placement(errors, word, misplaced, misplaced_value) end if
             command = word
         else
             mut repeated := false
@@ -294,15 +314,44 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             if files_given == 1 then r.source = word end if
         end if
     end while
-    if lenof misplaced > 0 then try usage(errors, misplaced, " follows its command") end if
+    if lenof unknown_name > 0 then try unknown(errors, unknown_name, original, suggested) end if
+    if lenof misplaced > 0 and not identity then try placement(errors, "", misplaced, misplaced_value) end if
+    if lenof command == 0 or (modules.same(command, "help") and files_given == 0 and not help) then
+        try overview(host, not help)
+        status = 0
+        return
+    end if
+    if modules.same(command, "help") and not help then
+        if files_given > 1 then try usage(errors, "help takes one operand", "") end if
+        tail: [1][]u8 = ["--help"]
+        status = try external(host, r.source, tail[0..<1])
+        return when status >= 0
+        try usage(errors, "unknown command: ", r.source)
+    end if
+    if modules.same(command, "explain") and files_given == 1 and not help then
+        status = try forward(host, r.source)
+        return when status >= 0
+    end if
     if help then try usage(errors, "unsupported option: --help", "") end if
     if verbose then try usage(errors, "unsupported option: --verbose", "") end if
     if identity then
         if files_given > 0 then try usage(errors, "version takes no operands", "") end if
+        mut known := false
+        for name in described do
+            if modules.same(name, p.target) then known = true end if
+        end for
+        if not known then
+            try hosted.append(errors, "error[L0004]: unknown target: ")
+            try hosted.append(errors, p.target)
+            try hosted.append(errors, "\n")
+            fail refused
+        end if
         try identify(host.output)
         status = 0
         return
     end if
+    style := usage_style(args)
+    if not modules.same(style, "human") then try usage(errors, "unsupported diagnostics: ", style) end if
     if modules.same(command, "fmt") then
         try format_request(host, operands[0..<files_given], format_check, format_stdout)
     end if
@@ -422,6 +471,11 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
 end parse
 
 dispatch: (host: context, args: [][]u8) -> (status: i32) ! failure =
+    if lenof args > 0 then
+        status = try external(host, args[0], args[1..<lenof args])
+        return when status >= 0
+        try split_placement(host, args)
+    end if
     mut bytes: [2097152]u8 = zeroed
     mut arguments: [8192]sources.span = zeroed
     mut inputs: [8192]responses.input = zeroed
@@ -445,13 +499,17 @@ dispatch: (host: context, args: [][]u8) -> (status: i32) ! failure =
         publication.protect(protected, path, inputs[i].object) else begin fail syntax.no_room end
     end for
     args_view := words[0..<expanded.count]
-    defer color_report(host.errors, paths, forced_color(args_view))
-    status = try parse(host, args_view, expanded, protected)
+    structured := modules.same(usage_style(args_view), "json")
+    defer color_report(host.errors, paths, not structured and forced_color(args_view))
+    status = parse(host, args_view, args, expanded, protected) else (reason)
+        if structured and reason == bad_use then try usage_json(host.errors, paths) end if
+        fail reason
+    end
 end dispatch
 
 public invoke: (fs: any files.filesystem, tools: any processes.runner, adapter: any publication.adapter,
-                meter: any processes.meter, channel: any processes.channel, args: [][]u8, output: hosted.output, errors: hosted.output) -> (status: i32) =
-    host: context = (fs: fs, tools: tools, meter: meter, channel: channel, adapter: adapter, output: output, errors: errors)
+                meter: any processes.meter, channel: any processes.channel, shipped: []u8, digest: []u8, args: [][]u8, output: hosted.output, errors: hosted.output) -> (status: i32) =
+    host: context = (shipped: shipped, digest: digest, fs: fs, tools: tools, meter: meter, channel: channel, adapter: adapter, output: output, errors: errors)
     status = 1
     return when not tools.begin_invocation()
     defer tools.end_invocation()
@@ -466,5 +524,8 @@ public invoke: (fs: any files.filesystem, tools: any processes.runner, adapter: 
     signal := tools.cancellation()
     if signal > 0 then
         status = 128 + signal
+        hosted.append(errors, "refine: cancelled by signal ") else none
+        hosted.decimal(errors, u128(signal)) else none
+        hosted.append(errors, "\n") else none
     end if
 end invoke
