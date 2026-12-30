@@ -331,6 +331,14 @@ routines_report: (w: checking.table, index: usize, errors: hosted.output) -> (ha
     issue := w.issues[index]
     code := issue.code
     handled = false
+    if code == 301 and w.contexts[index].actual == u64(checking.callable) and w.contexts[index].expected == u64(checking.callable) then
+        call := routine_node(w, issue.source, issue.first, issue.limit, false)
+        return when call == 0 or w.store.items[call - 1].kind <> syntax.k_call or w.rows[call].distinct_cast == 0
+        handled = true
+        try routine_message(w, issue, errors, "error[L0301]: this written type has no conversion from the supplied value",
+            "the destination type", "[0310]: writing a type admits only the conversions available through an alias")
+        return
+    end if
     return when code <> 308 and code <> 329 and code <> 345 and code <> 347 and code <> 506
     mut key := usize(w.contexts[index].actual)
     mut other: usize = 0

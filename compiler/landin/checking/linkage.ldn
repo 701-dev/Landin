@@ -143,8 +143,6 @@ signature_contract: (w: table, key: usize) -> none ! syntax.no_room =
     end if
     if item.machine <> 0 then
         try machine_contract(w, key)
-    elsif item.kind == syntax.k_function_declaration and item.c_abi <> 0 and item.external == 0 and item.variadic <> 0 and w.rows[key].invalid == 0 then
-        try report(w, 346, key, key, false, true)
     end if
 end signature_contract
 
