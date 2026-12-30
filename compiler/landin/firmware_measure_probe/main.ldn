@@ -107,13 +107,15 @@ run: (data: []u8) -> none ! mem.out_of_bounds | firmware.unavailable | syntax.no
         mut space := lenof storage
         if mode == 7 then space = lenof elf end if
         if mode == 4 then
-            linked_firmware.limits(r, short) else begin
+            linked_firmware.limits(r, short) else (reason)
+                _ = reason
                 fail mem.out_of_bounds when used[0] <> start or used[1] <> 1
                 return
             end
         else
             _ = linked_firmware.measure(fs, "p.elf", "p.elf.map", r, stage, esp, storage[0..<space],
-                                        work[0..<slots_left], short, diagnostic) else begin
+                                        work[0..<slots_left], short, diagnostic) else (reason)
+                _ = reason
                 fail mem.out_of_bounds when used[0] <> start or used[1] <> 1
                 return
             end
