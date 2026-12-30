@@ -1,0 +1,192 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/processes
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/data
+import core/json
+
+--  Decode into caller storage. Even an escaped member name can alias
+--  the JSON reader's scratch, so save its bytes before reading a value.
+description: type = struct
+    fields: [4]sources.span
+    object: bool
+    codes: bool
+    claim: bool
+    first: sources.span
+    problem: []u8
+    offset: usize
+end description
+
+saved: (o: hosted.output, s: []u8) -> (part: sources.span) ! syntax.no_room =
+    part.first = o.used[0]
+    try hosted.append(o, s)
+    part.limit = o.used[0]
+end saved
+
+slice: (o: hosted.output, part: sources.span) -> (s: []u8 from o) =
+    s = o.bytes[part.first..<part.limit]
+end slice
+
+prefix_length: (s: []u8) -> (n: usize) =
+    n = 0
+    while n < lenof s and s[n] >= 65 and s[n] <= 90 do inc n end while
+end prefix_length
+
+read_codes: (reader: ptr mut json.reader, store: hosted.output, prefix: []u8, inout d: description)
+             -> none ! data.refused | syntax.no_room =
+    mut items := try json.begin_list(reader)
+    d.codes = true
+    while try json.more(reader, items) do
+        kind := try json.peek(reader)
+        if kind == data.text then
+            code := try json.text(reader)
+            if modules.same(code, "L") then
+                d.problem = "it claims L, the prefix of Landin's own codes"
+            elsif lenof code >= 2 and lenof code <= 8 and prefix_length(code) == lenof code then
+                if d.first.limit == 0 then d.first = try saved(store, code) end if
+                if modules.same(code, prefix) then d.claim = true end if
+                continue
+            end if
+        else
+            try json.skip(reader)
+        end if
+        if lenof d.problem == 0 then
+            d.problem = "it claims a code prefix that is not two to eight capital letters"
+        end if
+        break
+    end while
+    try json.end_list(reader, items)
+end read_codes
+
+read_description: (reader: ptr mut json.reader, store: hosted.output, prefix: []u8, inout d: description)
+                   -> none ! data.refused | syntax.no_room =
+    kind := try json.peek(reader)
+    if kind <> data.record then
+        try json.skip(reader)
+        try json.finish(reader)
+        return
+    end if
+    d.object = true
+    fields: [4][]u8 = ["format", "name", "summary", "source_digest"]
+    mut names: [4096]sources.span = zeroed
+    mut count: usize = 0
+    mut record := try json.begin_record(reader)
+    while try json.more(reader, record) do
+        position := json.position(reader)
+        name := try json.key(reader)
+        for previous in names[0..<count] do
+            if modules.same(name, slice(store, previous)) then
+                d.problem = "a member is named twice"
+                d.offset = position.offset
+                fail data.refused
+            end if
+        end for
+        fail syntax.no_room when count == lenof names
+        names[count] = try saved(store, name)
+        key := slice(store, names[count])
+        inc count
+        value := try json.peek(reader)
+        if modules.same(key, "codes") and value == data.list then
+            try read_codes(reader, store, prefix, d)
+        elsif value == data.text then
+            s := try json.text(reader)
+            for i in usize(0)..<lenof fields do
+                if modules.same(key, fields[i]) then d.fields[i] = try saved(store, s) end if
+            end for
+        else
+            try json.skip(reader)
+        end if
+    end while
+    try json.end_record(reader, record)
+    try json.finish(reader)
+end read_description
+
+short_digest: (s: []u8) -> (part: []u8 from s) =
+    part = s[0..<if lenof s > 12 then 12 else lenof s end if]
+end short_digest
+
+check_description: (o: hosted.output, store: hosted.output, d: description, name: []u8, shipped: bool, digest: []u8)
+                   -> none ! syntax.no_room =
+    format := slice(store, d.fields[0])
+    named := slice(store, d.fields[1])
+    source := slice(store, d.fields[3])
+    if not d.object then try hosted.append(o, "its answer is not a JSON object")
+    elsif d.fields[0].limit == 0 then try hosted.append(o, "its answer has no \"format\" string, and this refine reads landin-command-1")
+    elsif not modules.same(format, "landin-command-1") then
+        try hosted.append(o, "it answered in format ")
+        try hosted.append(o, format)
+        try hosted.append(o, ", and this refine reads landin-command-1")
+    elsif d.fields[1].limit == 0 then try hosted.append(o, "its answer has no \"name\" string")
+    elsif not modules.same(named, name) then
+        try hosted.append(o, "it names itself ")
+        try hosted.append(o, named)
+        try hosted.append(o, ", not ")
+        try hosted.append(o, name)
+    elsif d.fields[2].limit == 0 then try hosted.append(o, "its answer has no \"summary\" string")
+    elsif not d.codes then try hosted.append(o, "its answer has no \"codes\" array")
+    elsif lenof d.problem > 0 then try hosted.append(o, d.problem)
+    elsif shipped and d.first.limit > 0 then
+        try hosted.append(o, "it claims the code prefix ")
+        try hosted.append(o, slice(store, d.first))
+        try hosted.append(o, ", but a shipped command uses only L codes from Landin's catalogue")
+    elsif shipped and d.fields[3].limit == 0 then try hosted.append(o, "its answer has no \"source_digest\" string")
+    elsif shipped and not modules.same(source, digest) then
+        try hosted.append(o, "it was built from compiler sources ")
+        try hosted.append(o, short_digest(source))
+        try hosted.append(o, ", and this refine from ")
+        try hosted.append(o, short_digest(digest))
+    end if
+end check_description
+
+--  Only stdout describes a tool. Never parse the output of a failed
+--  process or run a command on the strength of a previous description.
+describe: (host: context, name: []u8, path: []u8, shipped: bool, prefix: []u8,
+           reason: hosted.output, summary: hosted.output) -> (claim: bool) ! syntax.no_room =
+    claim = false
+    mut bytes: [1048576]u8 = zeroed
+    mut scratch: [1048576]u8 = zeroed
+    args: [1][]u8 = ["--describe"]
+    mut q := processes.tool(path, args[0..<1])
+    q.action = processes.description
+    q.separate = true
+    q.limit_ns = 10000000000
+    ran := host.tools.run(q, bytes, scratch)
+    fail syntax.no_room when ran.status == processes.exhausted
+    if ran.status <> processes.ok then
+        try hosted.append(reason, "it could not be started: ")
+        try hosted.append(reason, bytes[0..<ran.size])
+    elsif ran.ended == processes.timed_out then try hosted.append(reason, "it did not answer within 10 seconds")
+    elsif ran.ended == processes.signaled then try hosted.append(reason, "a signal ended it")
+    elsif ran.code <> 0 then
+        try hosted.append(reason, "it exited with status ")
+        try hosted.decimal(reason, u128(ran.code))
+    else
+        mut data_bytes: [1048576]u8 = zeroed
+        mut used: [1]usize = zeroed
+        store: hosted.output = (bytes: data_bytes[0..<lenof data_bytes], used: used[0..<1])
+        mut reader := json.read(bytes[0..<ran.size], scratch)
+        mut d: description = (fields: zeroed, object: false, codes: false, claim: false,
+            first: zeroed, problem: "", offset: 0)
+        read_description(addr reader, store, prefix, d) else (e)
+            fail syntax.no_room when e == syntax.no_room
+            pos := json.position(addr reader)
+            try hosted.append(reason, "its answer is not JSON: ")
+            if d.offset > 0 then
+                try hosted.append(reason, d.problem)
+            else
+                d.offset = pos.offset
+                try hosted.append(reason, if d.object then "a member needs a string name"
+                    elsif ran.size == 0 then "a value is missing" else "not a JSON value" end if)
+            end if
+            try hosted.append(reason, " at byte")
+            try hosted.decimal(reason, u128(d.offset))
+            return
+        end
+        try check_description(reason, store, d, name, shipped, host.digest)
+        if reason.used[0] == 0 then
+            try hosted.append(summary, slice(store, d.fields[2]))
+            claim = d.claim
+        end if
+    end if
+end describe

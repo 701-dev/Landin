@@ -1,0 +1,171 @@
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/processes
+import compiler/landin/syntax
+import core/mem
+
+external_name: (s: []u8) -> (yes: bool) =
+    yes = false
+    return when lenof s == 0 or s[0] == 95 or not letter(s[0]) or builtin(s)
+    for c in s do
+        return when not letter(c) and c <> 45 and (c < 48 or c > 57)
+    end for
+    yes = true
+end external_name
+
+--  Shipped names are reserved even when their executable is missing.
+shipped_path: (host: context, name: []u8, path: hosted.output) -> (found: bool) ! syntax.no_room =
+    found = false
+    path.used[0] = 0
+    reply := host.fs.request(files.executable_directory, "", "", 0, path.bytes)
+    fail syntax.no_room when reply.status == files.exhausted
+    return when reply.status <> files.ok or reply.size <= 1
+    n := files.split(path.bytes[0..<reply.size])
+    return when n == 0
+    path.used[0] = n
+    try hosted.append(path, "libexec/landin/refine-")
+    try hosted.append(path, name)
+    file := files.ask(host.fs, files.exists, path.bytes[0..<path.used[0]])
+    dir := files.ask(host.fs, files.directory, path.bytes[0..<path.used[0]])
+    found = file.flag and not dir.flag
+end shipped_path
+
+missing_split: (o: hosted.output, name: []u8, path: []u8) -> none ! failure =
+    try hosted.append(o, "error[L0694]: refine ")
+    try hosted.append(o, name)
+    if lenof path == 0 then
+        try hosted.append(o, " is a split command, shipped beside refine as refine-")
+        try hosted.append(o, name)
+        try hosted.append(o, ", but refine could not tell which directory it was started from and cannot find it; run refine by its full path\n")
+    else
+        try hosted.append(o, " is a split command, and this installation lacks it: there is no file at ")
+        try hosted.append(o, path)
+        try hosted.append(o, "; reinstall the release, whose archive carries both, or build both from one checkout with ./scripts/build.sh\n")
+    end if
+    fail refused
+end missing_split
+
+incompatible: (o: hosted.output, name: []u8, path: []u8, shipped: bool, why: []u8) -> none ! failure =
+    try hosted.append(o, "error[L0695]: refine-")
+    try hosted.append(o, name)
+    try hosted.append(o, " at ")
+    try hosted.append(o, path)
+    try hosted.append(o, " cannot be run as refine ")
+    try hosted.append(o, name)
+    try hosted.append(o, ": refine asked it refine-")
+    try hosted.append(o, name)
+    try hosted.append(o, " --describe and ")
+    try hosted.append(o, why)
+    if shipped then
+        try hosted.append(o, "; reinstall the release, whose archive carries both, or rebuild both from one checkout with ./scripts/build.sh")
+    else
+        try hosted.append(o, "; update or remove it, or run it by its own name, refine-")
+        try hosted.append(o, name)
+    end if
+    try hosted.append(o, "\n")
+    fail refused
+end incompatible
+
+run_external: (host: context, name: []u8, path: []u8, shipped: bool, args: [][]u8, code: []u8)
+              -> (status: i32) ! failure =
+    mut bytes: [1048576]u8 = zeroed
+    mut detail: [1048576]u8 = zeroed
+    mut used: [2]usize = zeroed
+    why: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    summary: hosted.output = (bytes: detail[0..<lenof detail], used: used[1..<2])
+    _ = try describe(host, name, path, shipped, "", why, summary)
+    if used[0] > 0 then try incompatible(host.errors, name, path, shipped, bytes[0..<used[0]]) end if
+    if lenof code > 0 then
+        try hosted.append(host.output, code)
+        try hosted.append(host.output, " is explained by refine-")
+        try hosted.append(host.output, name)
+        try hosted.append(host.output, " at ")
+        try hosted.append(host.output, path)
+        try hosted.append(host.output, ", not by Landin\n")
+        host.channel.write(host.output.bytes[0..<host.output.used[0]]) else begin fail refused end
+        host.output.used[0] = 0
+    end if
+    try hosted.append(why, "LANDIN_REFINE=")
+    reply := host.fs.request(files.executable, "", "", 0, bytes[used[0]..<lenof bytes])
+    fail syntax.no_room when reply.status == files.exhausted
+    if reply.status == files.ok then used[0] += reply.size end if
+    setting: [1][]u8 = [bytes[0..<used[0]]]
+    mut q := processes.tool(path, args)
+    q.action = processes.command
+    q.environment = setting[0..<1]
+    fail refused when host.tools.cancellation() <> 0
+    ran := host.tools.run(q, detail, [])
+    result := detail[0..<ran.size]
+    status = ran.code
+    if ran.status <> processes.ok then
+        try hosted.append(host.errors, "refine: ")
+        try hosted.append(host.errors, result)
+        try hosted.append(host.errors, "\n")
+        fail refused
+    elsif ran.ended == processes.signaled then
+        status = 128 + ran.signal
+        return when modules.same(result, "SIGPIPE")
+        try hosted.append(host.errors, "refine: refine-")
+        try hosted.append(host.errors, name)
+        try hosted.append(host.errors, " was ended by ")
+        try hosted.append(host.errors, result)
+        try hosted.append(host.errors, " (signal ")
+        try hosted.decimal(host.errors, u128(ran.signal))
+        try hosted.append(host.errors, ")\n")
+    end if
+end run_external
+
+--  Return -1 only for an absent contribution. It may still be a source
+--  or a misspelling, which the ordinary parser diagnoses.
+external: (host: context, name: []u8, args: [][]u8) -> (status: i32) ! failure =
+    status = -1
+    return when not external_name(name)
+    mut bytes: [1048576]u8 = zeroed
+    mut used: [1]usize = zeroed
+    path: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    if modules.among(name, host.shipped) then
+        found := try shipped_path(host, name, path)
+        file := bytes[0..<used[0]]
+        if not found then try missing_split(host.errors, name, file) end if
+        status = try run_external(host, name, file, true, args, "")
+        return
+    end if
+    try hosted.append(path, "refine-")
+    try hosted.append(path, name)
+    mut paths: [1048576]u8 = zeroed
+    found := host.tools.programs(bytes[0..<used[0]], paths)
+    fail syntax.no_room when found.status <> processes.ok
+    mut at: usize = 0
+    while at < found.size do
+        stop := at + mem.find(paths[at..<found.size], 0)
+        file := paths[at..<stop]
+        if modules.same(file[files.split(file)..<lenof file], bytes[0..<used[0]]) then
+            status = try run_external(host, name, file, false, args, "")
+            return
+        end if
+        at = stop + 1
+    end while
+end external
+
+--  A split owns its entire tail, even response files and literal '--'.
+--  Only the initial run of options can be misplaced before its name.
+split_placement: (host: context, args: [][]u8) -> none ! failure =
+    for i in usize(0)..<lenof args do
+        a := args[i]
+        return when lenof a == 0 or a[0] == 64 or modules.same(a, "--")
+        continue when a[0] == 45
+        return when i == 0 or not modules.among(a, host.shipped)
+        o := host.errors
+        try hosted.append(o, "error[L0002]: an option before ")
+        try hosted.append(o, a)
+        try hosted.append(o, " is refine's own, and ")
+        try hosted.append(o, a)
+        try hosted.append(o, " takes its options after its name: refine ")
+        try hosted.append(o, a)
+        for j in usize(0)..<lenof args do
+            if j <> i then try shell_word(o, args[j]) end if
+        end for
+        try usage_tail(o, "", "")
+    end for
+end split_placement

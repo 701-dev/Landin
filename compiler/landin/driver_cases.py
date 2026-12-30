@@ -17,6 +17,7 @@ import stack_reports_cases as stack
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 import lane_refine  # noqa: E402
+import build_identity  # noqa: E402
 
 sys.path.insert(0, str(ROOT / 'compiler/tests'))
 import fixture_meta  # noqa: E402
@@ -36,9 +37,15 @@ def build(refine, out):
         subprocess.run(['cc', '-O2', '-c', source, '-o', obj], check=True)
         objects.append(obj)
     subprocess.run(['ar', 'rcs', out / 'libhostfiles.a', *objects], check=True)
+    # The split tools still come from the bootstrap build. Pin the
+    # compatibility check to this checkout, never to a tool found at run time.
+    names = ' '.join(name for name, _, _ in build_identity.split_commands(ROOT))
+    identity = out / 'splits.ldn'
+    identity.write_text(f'split_names: []u8 = "{names}"\n'
+                        f'split_digest: []u8 = "{build_identity.source_digest(ROOT)}"\n')
     exe = out / 'independent'
     subprocess.run([*lane_refine.command(refine, 'compile'), '--root=.', '--library=.',
-                    '--link=libc', '-L', out, 'compiler/landin/native_driver', '-o', exe],
+                    '--link=libc', '-L', out, 'compiler/landin/native_driver/main.ldn', identity, '-o', exe],
                    cwd=ROOT, timeout=900, check=True)
     return exe
 
