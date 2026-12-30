@@ -38,7 +38,7 @@ rejected_end: (w: table, body: usize) -> (yes: bool) =
     block := node(w, body)
     return when block.kind <> syntax.k_block or block.slots < 2 or child(w, body, 1) <> 0
     last := child(w, body, block.slots)
-    k := node(w, last).kind
+    k := w.store.items[last - 1].kind
     if k == syntax.k_discard or k == syntax.k_binding then
         yes = rejected_value(w, last)
     end if
