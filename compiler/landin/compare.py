@@ -1372,7 +1372,7 @@ def probe_stack(programs, output, mib):
         resource.setrlimit(resource.RLIMIT_STACK, (soft, hard))
 
 
-def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False, scalar_only=False, lowering_only=False, liveness_only=False, layout_only=False, transport_only=False, specialization_only=False, inlining_only=False, slots_only=False, bits_only=False, local_only=False, proof_only=False, motion_only=False, vectors_only=False, aggregates_only=False, pipeline_only=False, abi_only=False, placement_only=False, allocation_only=False, static_only=False, routines_only=False, debug_only=False, emission_only=False, riscv_only=False, rv64_only=False, cortex_only=False):
+def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False, scalar_only=False, lowering_only=False, liveness_only=False, layout_only=False, transport_only=False, specialization_only=False, inlining_only=False, slots_only=False, bits_only=False, local_only=False, proof_only=False, motion_only=False, vectors_only=False, aggregates_only=False, pipeline_only=False, abi_only=False, placement_only=False, allocation_only=False, static_only=False, routines_only=False, debug_only=False, emission_only=False, riscv_only=False, rv64_only=False, cortex_only=False, native_only=False):
     if vocabulary.REMOVED.read_text() != vocabulary.members():
         raise ValueError("stale removed members, run python3 compiler/landin/vocabulary.py")
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
@@ -1387,12 +1387,13 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
     output.mkdir()
     programs = {}
     for arch, target in [("x86_64", "x86-64"), ("arm64", "arm64")]:
-        script = output / f"{arch}.py"
-        translation = PYTHON + ["compiler/trial/translate.py", HERE / "compare", arch]
-        source = run(translation, script)
-        if source != run(translation, output / f"{arch}.repeat"):
-            raise ValueError(f"nondeterministic translation for {arch}")
-        programs[arch + "-python"] = PYTHON + [script]
+        if not native_only:
+            script = output / f"{arch}.py"
+            translation = PYTHON + ["compiler/trial/translate.py", HERE / "compare", arch]
+            source = run(translation, script)
+            if source != run(translation, output / f"{arch}.repeat"):
+                raise ValueError(f"nondeterministic translation for {arch}")
+            programs[arch + "-python"] = PYTHON + [script]
         binary = output / arch
         subprocess.run([refine, "compile", "--root=.", "--library=.", "--link=libc",
                         "--target=linux-" + target, HERE / "compare", "-o", binary],
@@ -1414,9 +1415,10 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 specialization_only, inlining_only, slots_only, bits_only, local_only, proof_only,
                 motion_only, vectors_only, aggregates_only, pipeline_only)):
             readers = dict(semantic)
-            for arch in ("x86_64", "arm64"):
-                cached = py_compile.compile(str(output / f"{arch}.py"), doraise=True)
-                readers[arch + "-python"] = PYTHON + [cached]
+            if not native_only:
+                for arch in ("x86_64", "arm64"):
+                    cached = py_compile.compile(str(output / f"{arch}.py"), doraise=True)
+                    readers[arch + "-python"] = PYTHON + [cached]
             with probe_stack(readers, output, 512) as probes:
                 if cortex_only or not (rv64_only or riscv_only or emission_only or debug_only or routines_only or static_only or abi_only or placement_only or allocation_only):
                     import cortex_cases
@@ -1776,5 +1778,9 @@ if __name__ == "__main__":
     mode.add_argument("--flow-only", action="store_true")
     mode.add_argument("--instances-only", action="store_true")
     mode.add_argument("--expressions-only", action="store_true")
+    parser.add_argument("--native-only", action="store_true",
+                        help="compare compiled probes on both architectures without the historical Python translation")
     args = parser.parse_args()
-    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only, args.flow_only, args.scalar_only, args.lowering_only, args.liveness_only, args.layout_only, args.transport_only, args.specialization_only, args.inlining_only, args.slots_only, args.bits_only, args.local_only, args.proof_only, args.motion_only, args.vectors_only, args.aggregates_only, args.pipeline_only, args.abi_only, args.placement_only, args.allocation_only, args.static_only, args.routines_only, args.debug_only, args.emission_only, args.riscv_only, args.rv64_only, args.cortex_only)
+    if args.native_only and not (args.debug_only or args.routines_only):
+        parser.error("--native-only requires --debug-only or --routines-only")
+    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only, args.flow_only, args.scalar_only, args.lowering_only, args.liveness_only, args.layout_only, args.transport_only, args.specialization_only, args.inlining_only, args.slots_only, args.bits_only, args.local_only, args.proof_only, args.motion_only, args.vectors_only, args.aggregates_only, args.pipeline_only, args.abi_only, args.placement_only, args.allocation_only, args.static_only, args.routines_only, args.debug_only, args.emission_only, args.riscv_only, args.rv64_only, args.cortex_only, args.native_only)
