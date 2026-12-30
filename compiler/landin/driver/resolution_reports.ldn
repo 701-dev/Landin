@@ -325,7 +325,7 @@ hidden_import: (o: hosted.output, cfg: modules.request, snap: sources.snapshot,
     id := module_site(cfg.store, t, other)
     decl := try syntax.element(cfg.store, t, id)
     word := try scanning.spelling(cfg.names, decl.name)
-    role := if decl.kind == syntax.k_parameter then "parameter" elsif decl.kind == syntax.k_named_return then "result" else "local" end if
+    role: []u8 = if decl.kind == syntax.k_parameter then "parameter" elsif decl.kind == syntax.k_named_return then "result" else "local" end if
     try module_part(o, "`", word, "` here is the ")
     try module_part(o, role, " `", word)
     try module_part(o, "`, which hides `import ", word, "`, ")
