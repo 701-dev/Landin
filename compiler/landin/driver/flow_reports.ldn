@@ -343,8 +343,7 @@ place_report: (w: checking.table, issue: modules.issue, errors: hosted.output, k
             if formal <> 0 and w.rows[w.rows[key].typed].kind == checking.slice and w.rows[w.rows[key].typed].writable <> 0 then
                 try flow_labels(w, issue, errors, "declared here", "[0900]: `inout` lets the callee replace the caller's slice, so the binding passed must be `mut`. A `[]mut` parameter writes the elements without it: remove `inout` from the parameter, or declare `")
                 try hosted.append(errors, name)
-                try hosted.append(errors, "` with `mut` if the callee does replace the slice.
-  = help (guess): remove `inout`")
+                try hosted.append(errors, "` with `mut` if the callee does replace the slice.\n  = help (guess): remove `inout`")
                 return
             end if
             try flow_labels(w, issue, errors, "declared here", "[1900]: mutable bindings, named returns and `inout` parameters may be written")

@@ -1,0 +1,35 @@
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Only the library concept supplies traversal. Retain a same-named
+--  local conformance to explain why it was not a candidate.
+traversal_item: (w: table, key: usize, low: usize, sequence: usize) -> (id: usize) ! syntax.no_room =
+    id = 0
+    source := w.rows[sequence]
+    mut local: usize = 0
+    mut count: usize = 0
+    if source.kind == nominal or source.kind == erased_type then
+        for i in usize(1)..w.count[tables] do
+            c := w.evidence[i]
+            continue when c.concept_id == 0 or not same_actual_type(w, sequence, c.represented)
+            decl := declared(w, c.concept_id)
+            continue when not modules.same(word(w, decl), "iterable")
+            owner := w.owners[w.rows[decl].source - 1].owner
+            continue when owner == 0
+            path := (scanning.spelling(w.names, w.units[owner - 1].logical) else [])
+            if not modules.same(path, "core/iter") then
+                local = decl
+            elsif c.arity == 2 then
+                inc count
+                id = w.cells[c.inputs + 2].id
+            end if
+        end for
+        return when count == 1
+        if count == 0 and local <> 0 then count = 1 end if
+        try report_values(w, 348, low, key, false, false, u64(sequence), u64(count))
+        id = 0
+    else
+        try report_values(w, 348, low, key, false, false, u64(sequence), 0)
+    end if
+end traversal_item
