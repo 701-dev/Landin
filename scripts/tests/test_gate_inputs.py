@@ -16,6 +16,7 @@ scope.  Scope holds which events reach the boards.  Verdict holds the gate
 to the shapes a reused pass, a boards-only run and a board-scope event may
 have, and Bundles the provenance the rig checks before a board runs.
 """
+import ast
 from datetime import datetime, timedelta, timezone
 import hashlib
 import importlib.util
@@ -3481,6 +3482,7 @@ DOCUMENT_READERS = {
                                " harness and never by a lane; its docstring"
                                " names the guide that gives their commands",
     "scripts/nix_tools.py": COMMENT,
+    "scripts/measurebox.py": "the docstring points to the measurement guide",
     "scripts/benchmarks.py": "measures the Benchmarks Game ports by hand; no"
                              " lane runs it, and it names its method's guide",
     "scripts/library_costs.py": "times the library against its references by"
@@ -4004,6 +4006,57 @@ class LocalApi(unittest.TestCase):
         return {"workflow_runs": [{"head_sha": sha} for sha in
                                   (self.shas[0], self.side, "f" * 40)]}
 
+    def test_predict_lean_explanatory_push_and_complete_escalation(self):
+        cwd = os.getcwd()
+        os.chdir(self.root)
+        self.addCleanup(os.chdir, cwd)
+        workflow = Path(".github/workflows/gate.yml")
+        workflow.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / workflow, workflow)
+        git(self.root, "update-ref", "refs/remotes/origin/main", self.shas[0])
+        Path("README.md").write_text("Recorded pass")
+        git(self.root, "commit", "-qam", "Record\n\nGate: explanatory")
+        run = {"id": 1, "head_sha": self.shas[-1], "event": "push",
+               "head_branch": "batch", "conclusion": "success",
+               "html_url": "https://example/run/1", "run_started_at": NOW.isoformat()}
+        required = gate_inputs.reuse_jobs(workflow.read_text())
+        table = gate_inputs.units(json.loads(gate_inputs.LANES.read_text()))
+        lean = gate_inputs.lean_required_jobs(required, gate_inputs.TIER2_CORE, table)
+        jobs = [{"name": name, "conclusion": "success"} for name in lean]
+
+        def api(path):
+            if path.startswith("actions/workflows/"):
+                return {"workflow_runs": [run]}
+            self.assertTrue(path.startswith("actions/runs/1/jobs?"), path)
+            return {"total_count": len(jobs), "jobs": jobs}
+
+        def predictions():
+            with mock.patch.object(gate_inputs, "decide_boards", return_value=(False, "", {})):
+                rows = gate_inputs.would_reuse("batch", api=api, now=NOW)
+            return [reuse for _, reuse, _ in rows[:2]]
+
+        self.assertEqual(predictions(), [True, True])
+        # A target change on main alone affects the promotion diff, but
+        # the branch push still compares against the common ancestor.
+        git(self.root, "checkout", "-q", "side")
+        target = Path("compiler/tests/server/example")
+        target.parent.mkdir(parents=True)
+        target.write_text("changed")
+        git(self.root, "add", str(target))
+        git(self.root, "commit", "-qm", "Server change on main")
+        git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.root, "checkout", "-q", "-")
+        self.assertEqual(predictions(), [True, False])
+        git(self.root, "update-ref", "refs/remotes/origin/main", self.shas[0])
+        jobs[0]["conclusion"] = "skipped"
+        self.assertEqual(predictions(), [False, False])
+        jobs[0]["conclusion"] = "success"
+        git(self.root, "commit", "--allow-empty", "-qm",
+            "Escalate\n\nGate: explanatory\nGate: complete")
+        self.assertEqual(predictions(), [False, False])
+        jobs[:] = [{"name": name, "conclusion": "success"} for name in required]
+        self.assertEqual(predictions(), [True, True])
+
     def test_comparisons_and_files_are_the_clone_s(self):
         cwd = os.getcwd()
         os.chdir(self.root)
@@ -4023,6 +4076,47 @@ class LocalApi(unittest.TestCase):
         runs = api("actions/workflows/gate.yml/runs?event=push")["workflow_runs"]
         self.assertEqual([run["head_sha"] for run in runs], [self.shas[0]])
         self.assertEqual(len(self.asked), 1)
+
+
+# (scanning file, mentioned file). run_covers recognises a wrapper in a
+# recorded command so it cannot count as evidence for the forwarded work.
+# The wrapper itself is never loaded or run by the selector.
+COMMAND_MENTIONS = {
+    ("scripts/local_selection.py", "scripts/build_host.py"),
+}
+
+
+def check_command_mention(source, scanner, mentioned):
+    """Only the basename comparison and the selector's help may name it.
+    Checking the literal at its origin also catches commands assembled in
+    a variable before being passed to subprocess or run_logged."""
+    module = Path(mentioned).stem
+    tree = ast.parse(source, filename=scanner)
+    comparisons = set()
+    prose = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            imports = [alias.name for alias in node.names]
+            if isinstance(node, ast.ImportFrom) and node.module:
+                imports.append(node.module)
+            if any(module in name.split(".") for name in imports):
+                raise AssertionError(f"{scanner}:{node.lineno} imports {mentioned}")
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "ends" and len(node.args) == 2
+                and isinstance(node.args[1], ast.Constant)
+                and node.args[1].value == Path(mentioned).name):
+            comparisons.add(node.args[1])
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and node.targets[0].id == "HOW_RUNS_COUNT"):
+            prose.add(node.value)
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                and Path(mentioned).name in node.value
+                and node not in comparisons and node not in prose):
+            raise AssertionError(f"{scanner}:{node.lineno} may execute or load {mentioned}")
+    if not comparisons:
+        raise AssertionError(f"stale command mention: {scanner} no longer compares {mentioned}")
 
 
 def scripts_run(text, tracked, read=None):
@@ -4049,7 +4143,7 @@ def scripts_run(text, tracked, read=None):
         for name in names:
             for base in (here, "scripts"):
                 module = "%s/%s.py" % (base, name.split(".")[0])
-                if module in tracked:
+                if module in tracked and (path, module) not in COMMAND_MENTIONS:
                     stack.append(module)
     return found
 
@@ -4141,6 +4235,10 @@ class KeptWorkflow(unittest.TestCase):
         tracked = set(subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True,
                                      capture_output=True, text=True,
                                      timeout=HANG).stdout.split("\0"))
+        for scanner, mentioned in COMMAND_MENTIONS:
+            self.assertIn(scanner, tracked)
+            self.assertIn(mentioned, tracked)
+            check_command_mention((ROOT / scanner).read_text(), scanner, mentioned)
         for identity, unit in sorted(units.items()):
             if unit["always"] or identity in gate_inputs.NEVER_KEPT:
                 continue
@@ -4160,6 +4258,25 @@ class KeptWorkflow(unittest.TestCase):
                                  if not history.reaches([path], globs))
                 self.assertEqual(missing, [], "add them to the lane's inputs in "
                                  ".github/gate-lanes.json")
+
+    def test_command_mentions_cannot_hide_real_dependencies(self):
+        scanner, mentioned = "scripts/local_selection.py", "scripts/build_host.py"
+        comparison = 'ends(word, "build_host.py")\n'
+        for use in ("import build_host as host", "from scripts import build_host",
+                    "from scripts.build_host import main",
+                    'subprocess.run(["python3", "scripts/build_host.py"])',
+                    'run_logged.run([HERE / "build_host.py"])',
+                    'argv = ["build_host.py"]\nsubprocess.Popen(argv)'):
+            with self.subTest(use=use), self.assertRaises(AssertionError):
+                check_command_mention(comparison + use, scanner, mentioned)
+        with self.assertRaisesRegex(AssertionError, "stale"):
+            check_command_mention("", scanner, mentioned)
+        files = {scanner: comparison + 'load("other.py")', mentioned: "",
+                 "scripts/other.py": "", "scripts/caller.py": 'load("build_host.py")'}
+        self.assertEqual(scripts_run(scanner, files, files.__getitem__),
+                         {scanner, "scripts/other.py"})
+        self.assertEqual(scripts_run("scripts/caller.py", files, files.__getitem__),
+                         {"scripts/caller.py", mentioned})
 
     def test_the_scripts_a_job_runs_are_found(self):
         tracked = {"scripts/a.py", "scripts/b.py", "scripts/c.py", "scripts/d.py",

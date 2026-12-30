@@ -127,6 +127,25 @@ class AgentEnvTest(unittest.TestCase):
         return re.findall(r"^export ([A-Za-z_][A-Za-z0-9_]*)=",
                           printed.read_text(), re.M)
 
+    def test_session_start_bounds_cold_nix_only(self):
+        hooks = json.loads(SETTINGS.read_text())["hooks"]["SessionStart"]
+        self.assertLess(sum(group["hooks"][0]["timeout"] for group in hooks), 120)
+        for group in hooks:
+            self.assertIn("--session-start", group["hooks"][0]["command"])
+        with tempfile.TemporaryDirectory() as scratch:
+            scratch = Path(scratch)
+            path, _ = self.flake_shell(scratch)
+            timer = Path(path) / "timeout"
+            timer.write_text('#!/bin/sh\necho "$@" >&2\nexit 124\n')
+            timer.chmod(0o755)
+            done = subprocess.run([str(SCRIPT), "--session-start"],
+                                  env={"PATH": path, "HOME": str(scratch)},
+                                  capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 124)
+            self.assertIn("-k 2 25 nix", done.stderr)
+            self.assertFalse(done.stdout)
+            self.run_helper(scratch, path)
+
     def test_another_checkouts_shell_gets_this_ones(self):
         #  A session started in one checkout has that checkout's shell on
         #  PATH in every worktree: the helper says so, and prints this

@@ -289,6 +289,20 @@ public main: () -> (code: i32) =
     code = relay(0) else 42
 end main
 """),
+        ("err-discard-atom", r"""bad: atom
+low: atom
+high: atom
+level: (n: i32) -> (v: low | high) ! bad =
+    fail bad when n < 0
+    v = low
+end level
+public main: () -> (code: i32) =
+    code = 0
+    _ = level(-1) else (problem)
+        if problem == bad then code = 42 end if
+    end
+end main
+"""),
         ("err-refail", r"""bad: atom
 leaf: () -> none ! bad = fail bad end leaf
 relay: () -> none ! ... =

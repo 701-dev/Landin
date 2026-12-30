@@ -85,7 +85,9 @@ else the host's memory divided by one more than its slots, so that
 the agents beside the runs keep a share.  `result.json` names the
 unit, the cap, the memory's peak and the kernel's kills under the cap
 (`oom_kills`).  Without systemd, or with `LANDIN_RUN_SCOPE=no`, a
-detached run starts as before, in a session of its own.
+detached run starts as before, in a session of its own. With
+`--require-scope` the wrapper refuses to start the command unless it
+finds itself in the named scope with a finite memory cap.
 
 Every detached run is also listed in an index of the user's, a small file
 under `$LANDIN_RUNS_DIR`, else `$XDG_STATE_HOME/landin/runs`, naming its
@@ -99,6 +101,7 @@ import datetime
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import resource
 import shutil
@@ -162,28 +165,36 @@ def memory_max():
     return "%dM" % (total // (slots + 1) // (1024 * 1024))
 
 
-def scope_prefix(output):
+def scope_stem(output):
+    """The stable part of the scope name, even if the launcher was lost."""
+    return "landin-run-" + re.sub(r"[^A-Za-z0-9_.-]", "_", output.name)[:64]
+
+
+def scope_prefix(output, env=None, *, probe=True):
     """The systemd-run command a detached run starts under, or None where
     the user's systemd cannot start a scope."""
-    if os.environ.get(SCOPE, "").lower() in ("no", "0", "off") \
+    worker_env = env
+    env = os.environ if env is None else env
+    if env.get(SCOPE, "").lower() in ("no", "0", "off") \
             or not sys.platform.startswith("linux"):
         return None
-    runner = shutil.which("systemd-run")
+    runner = shutil.which("systemd-run", path=env.get("PATH"))
     if not runner:
         return None
-    try:
-        probe = subprocess.run([runner, "--user", "--scope", "--quiet", "--", "true"],
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if probe.returncode != 0:
-        return None
-    unit = "landin-run-%s-%d" % (re.sub(r"[^A-Za-z0-9_.-]", "_", output.name)[:64],
-                                 os.getpid())
+    if probe:
+        try:
+            check = subprocess.run([runner, "--user", "--scope", "--quiet", "--", "true"],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if check.returncode != 0:
+            return None
+    cap = memory_max() if worker_env is None else worker_env[MEMORY_MAX]
+    unit = "%s-%d" % (scope_stem(output), os.getpid())
     return [runner, "--user", "--scope", "--quiet", "--collect",
             "--unit=" + unit, "--description=run_logged.py %s" % output,
-            "-p", "MemoryMax=" + memory_max(), "-p", "MemorySwapMax=0",
+            "-p", "MemoryMax=" + cap, "-p", "MemorySwapMax=0",
             "-p", "OOMPolicy=continue", "--"]
 
 
@@ -376,16 +387,22 @@ def index_records(where=None):
     return found
 
 
-def index_detached(output, command):
+def prune_index(where=None):
+    """Forget detached runs whose output has been removed."""
+    for record in index_records(where):
+        if not Path(record["output"]).exists():
+            Path(record["record"]).unlink(missing_ok=True)
+
+
+def index_detached(output, command, *, prune=True):
     """List a detached run in the index, and drop the records of runs whose
     directory is gone.  An index that cannot be written costs the run
     nothing but its listing, which is said."""
     where = runs_directory()
     try:
         where.mkdir(mode=0o700, parents=True, exist_ok=True)
-        for record in index_records(where):
-            if not Path(record["output"]).exists():
-                Path(record["record"]).unlink(missing_ok=True)
+        if prune:
+            prune_index(where)
         name = "%s-%d.json" % (re.sub(r"[^A-Za-z0-9_.-]", "_", output.name)[:64],
                                time.time_ns())
         temporary = where / (name + ".tmp")
@@ -442,10 +459,13 @@ def launch_problem(command):
     return None
 
 
-def detach(argv, output, command):
+def detach(argv, output, command, require_scope):
     """Start this wrapper again in a session of its own, in a scope unit of
     its own where systemd allows, and return at once."""
     scope = scope_prefix(output)
+    if require_scope and not scope:
+        sys.stderr.write("run_logged.py: no systemd scope available, command not started\n")
+        return 2
     read, write = os.pipe()
     if os.fork():
         os.close(write)
@@ -477,6 +497,8 @@ def detach(argv, output, command):
     os.set_inheritable(write, True)
     wrapper = [sys.executable, os.path.abspath(__file__), *argv]
     if scope:
+        if require_scope:
+            os.environ["LANDIN_EXPECTED_SCOPE"] = scope[5].removeprefix("--unit=") + ".scope"
         os.execv(scope[0], scope + wrapper)
     os.execv(sys.executable, wrapper)
 
@@ -484,7 +506,9 @@ def detach(argv, output, command):
 def started_detached(problem=""):
     """Tell the launcher the run began, or why it could not."""
     write = os.environ.pop(DETACHED, None)
-    if write is not None:
+    if write == "worker":
+        sys.stderr.write(problem)
+    elif write is not None:
         with os.fdopen(int(write), "w") as launcher:
             launcher.write(problem or STARTED)
 
@@ -537,6 +561,8 @@ def main(argv=None):
     parser.add_argument("--detach", action="store_true",
                         help="with --output: run in a session of its own that outlives"
                              " the caller, and return at once; needs --limit")
+    parser.add_argument("--require-scope", action="store_true",
+                        help="with --detach: refuse to run outside the requested capped scope")
     parser.add_argument("--limit", type=float, metavar="SECONDS",
                         help="end the command SECONDS after it starts, a wait for a"
                              " heavy-job slot not counted; required with --detach")
@@ -558,6 +584,8 @@ def main(argv=None):
                              " passed; repeat for more")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
+    if args.require_scope and not args.detach:
+        parser.error("--require-scope needs --detach")
     if (args.wait is not None or args.stop is not None) and (
             args.command or args.detach or args.limit is not None or args.light):
         parser.error("--wait and --stop take a directory and no command, --detach,"
@@ -588,7 +616,15 @@ def main(argv=None):
     if args.detach and DETACHED not in os.environ:
         if output.exists():
             parser.error("cannot create a new output directory %s: it exists" % output)
-        return detach(sys.argv[1:] if argv is None else list(argv), output, command)
+        return detach(sys.argv[1:] if argv is None else list(argv), output, command,
+                      args.require_scope)
+    cgroup = own_cgroup() if args.detach else None
+    if args.require_scope:
+        expected = os.environ.pop("LANDIN_EXPECTED_SCOPE", None)
+        cap = scope_figures(cgroup).get("memory_max")
+        if cgroup is None or cgroup.name != expected or not isinstance(cap, int) or cap <= 0:
+            started_detached("run_logged.py: no systemd scope with a memory cap, command not started\n")
+            return 2
     try:
         output.mkdir(mode=0o700, parents=True, exist_ok=False)
     except OSError as error:
@@ -601,16 +637,19 @@ def main(argv=None):
     log = output / "command.log"
     result_path = output / "result.json"
     result = {"schema": 1, "command": command, "cwd": os.getcwd(),
+              "machine": platform.machine(), "system": platform.system(),
               "started_at": timestamp(), "log": str(log)}
     #  The tree the run started on, uncommitted files included, and the
     #  lanes it says it stands for: `dev-test.sh --base=REV --uncovered`
     #  counts a passed run for the lanes whose inputs that tree shares.
-    tree = tested_tree()
+    # The worker just verified the complete tree under its checkout lock.
+    # Only its direct, capped wrapper receives this value. Never pass it on.
+    worker = args.require_scope and os.environ.get(DETACHED) == "worker"
+    tree = os.environ.pop("LANDIN_PREPARED_TREE") if worker else tested_tree()
     if tree:
         result["tree"] = tree
     if args.lane:
         result["lanes"] = list(dict.fromkeys(args.lane))
-    cgroup = own_cgroup() if args.detach else None
     if cgroup is not None and cgroup.name.startswith("landin-run-"):
         result["scope"] = cgroup.name
     else:
@@ -665,9 +704,16 @@ def main(argv=None):
     starting.write_text(json.dumps(
         {"pid": os.getpid(), "pid_start": process_start(os.getpid()),
          "started_at": result["started_at"], "grace": args.grace,
-         "command": command, "log": str(log)}) + "\n")
+         "command": command, "log": str(log),
+         **({"scope": result["scope"]} if "scope" in result else {})}) + "\n")
     starting.replace(output / "running.json")
-    started_detached()
+    if worker:
+        del os.environ[DETACHED]
+        # The service prunes alongside ticket expiry. Scanning every
+        # retained run here delays even a one-command job.
+        index_detached(output, command, prune=False)
+    else:
+        started_detached()
     print("log: %s" % log, flush=True)
     try:
         with log.open("wb") as stream:

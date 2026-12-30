@@ -3179,6 +3179,19 @@ class RoadmapStructure(unittest.TestCase):
         self.assertTrue(any("%s is planned and keeps a Blocked because"
                             % PLANNED in why for why in said))
 
+    def test_register_overview_rebases_row_links(self):
+        from check_controls import tree
+        with tree(copied=ROADMAP_INPUTS) as root:
+            row = root / checker.REGISTER_DIRECTORY / OPEN_ROW
+            links = ("[audit](../inputs/frontend.md#part) [spec](../../spec.md)"
+                     " [peer](./other.md?q#x) [web](https://example.org)"
+                     " `[code](../literal)`")
+            row.write_text("---\n---\n" + links + "\n")
+            overview = checker.register_overview(str(root))
+        self.assertIn("[audit](inputs/frontend.md#part) [spec](../spec.md)"
+                      " [peer](register/other.md?q#x) [web](https://example.org)"
+                      " `[code](../literal)`", overview)
+
     def test_a_row_with_an_unknown_family_is_reported(self):
         said = register_faults(rows={OPEN_ROW: lambda text: re.sub(
             r"^family: .*$", "family: Somebody else", text, count=1,

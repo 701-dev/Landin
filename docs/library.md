@@ -28,7 +28,7 @@ module's own section follows them, grouped by namespace.
 | Draw precomputed glyphs | [core/glyphs](../core/glyphs) |
 | Exchange Classical CAN frames | [core/can](../core/can) |
 | Update a small display in strips | [core/display](../core/display) |
-| Present pixels and process input | [core/window](../core/window) |
+| Present pixels and process input | [core/window](../core/window), [hosted/x11](../hosted/x11) |
 | Draw paths, masks and images | [core/graphics](../core/graphics) |
 | Read or write images | [core/png](../core/png), [core/bmp](../core/bmp), [core/jpeg](../core/jpeg), [core/qoi](../core/qoi) |
 | Crop, resize or convert pixels | [core/pixels](../core/pixels) |
@@ -3429,7 +3429,22 @@ continues to read the keyword syntax of `landin.package`.
 
 ## core/glyphs
 
-A baked set consists of two arrays the caller keeps alive. Store one
+For a small panel, call `g := glyphs.lookup5x7(scalar)` and then
+`glyphs.draw(g.entry, g.mask, pixels, dest, x, y, scale, colour)`.
+The pen marks the top left. At scale 1, advance six pixels per character
+and eight per line for 21 columns and eight lines on a 128 by 64 panel.
+The extra column and row stay untouched. Clear the cell before replacing
+text on an opaque background.
+
+The bundled alphabet covers printable ASCII (32 through 126). All other
+inputs, including invalid scalars, select the U+FFFD diamond. Read
+`g.entry.scalar` to see which character you got. The 480-byte table
+stores five one-bit columns per character. Lookup expands one character
+into 35 coverage bytes in the returned value without allocating.
+[The panel fixture](../compiler/tests/fixtures/runtime/library-shared-glyphs-bitmap/main.ldn)
+draws every character into a monochrome cell.
+
+For a custom set, keep two arrays alive. Store one
 `glyphs.glyph` per Unicode scalar in strictly increasing scalar order.
 Each `offset` indexes the second array, a pool of coverage bytes. Starting
 there, store `height` rows of `width` bytes from top left, without padding.
@@ -3539,6 +3554,16 @@ green and blue with weights 0.299, 0.587 and 0.114 to a byte.
 `display.mono` sets a bit for gray values of 128 or more. Each row
 starts at the high bit of a new byte. Ignore padding at the right edge.
 
+For a monochrome panel, you can draw directly into a zeroed strip
+without a pixel callback. Call `display.mono_rect(strip, area, ink, bytes)`
+once per rectangle in drawing order. Both rectangles are nonempty
+`display.rect` values in panel coordinates. Use an area of height one
+for a horizontal span. The call sets bits for true and clears them for
+false, preserving everything outside the intersection, including padding.
+An empty rectangle, an unrepresentable last coordinate or a short
+buffer returns `display.invalid` before any write. Keep padding zero and
+finish drawing before starting the transfer.
+
 Before submitting a strip, call
 `display.paint(engine, format, area.width, area.height, rgb, opacity, bytes)`
 to fill it or blend a solid colour over it. Use `0x00RRGGBB` and an
@@ -3604,18 +3629,43 @@ Unused words are zero.
 | --- | --- |
 | `resize` | backing width, height, scale |
 | `pointer` | x and y from top left in 1/256 points, primary button down (1 or 0) |
-| `key` | provider key code, down (1 or 0) |
+| `key` | provider key code, down (1 or 0), modifiers |
 | `text` | one committed Unicode scalar |
 | `focus` | gained (1) or lost (0) |
 | `scroll` | horizontal and vertical deltas in 1/256 points, positive right and down |
 | `redraw` | none |
+| `button` | button identity, down (1 or 0), modifiers |
+| `message` | none, inspect the native message |
+| `wake` | none, the requested time has arrived |
+| `close` | none, the user asked to close the window |
+
+Combine `window.shift`, `ctrl`, `alt` and `meta` as bits 1, 2, 4 and 8.
+A button transition follows a pointer sample. Read `button.a` for
+`primary` (1), `middle` (2), `secondary` (3) or a provider-specific number.
+The pointer's third word still describes only the primary button.
+Older adapters can leave modifiers zero and send just the pointer sample.
+
+Implement `window.client` to let a platform loop call your `frame` once
+per event. The callback receives your state, a `window.native` value,
+the event, monotonic milliseconds, an inout timer and your pixel slice.
+Return `paint` to present the pixels and `stop` to leave the loop after
+any requested presentation. You can decline a close request.
+Call `window.wake_at(alarm, now + 16)` to request a frame in 16 ms.
+It replaces the previous request. Assign `zeroed` to cancel.
+A loop uses `timeout` for a signed millisecond wait and `due` to consume
+the request before delivering `wake`, so the callback can rearm it.
+
+The display, window handle and view are borrowed for the run. Zero means
+absent. Inspect `host.raw` synchronously, including on translated events.
+This gives a platform service access to the original message for input
+methods and other native processing. Never retain the pointer.
 
 [The clipped tile](../examples/window/README.md) shows how to adopt a
 window or canvas, wake its loop and compare captures without a display.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-window/main.ldn)
 
-The fixture replays a pointer, a text scalar and fractional scroll deltas at two densities.
+The fixture replays input at two densities and checks a fake platform loop.
 
 ## core/graphics
 
@@ -3665,6 +3715,21 @@ reads the source pixel containing it and composites in list order
 with source-over in the supplied colour space. The result averages
 premultiplied samples before returning to straight alpha. Replay uses
 constant scratch space and walks the list for every sample.
+
+For whole-pixel rectangles, draw directly on the same straight RGBA8
+buffer. Call `graphics.fill_rect(pixels, width, height, stride, area, cut, colour)`
+or `graphics.stroke_rect(pixels, width, height, stride, area, cut, thickness, colour)`.
+Use a `graphics.box` for both `area` and `cut`. Its signed `x`, `y`,
+`right` and `bottom` count **whole pixels** from the buffer's top left.
+Right and bottom are exclusive. Empty or reversed boxes draw nothing.
+The same destination limits and stride checks apply as for replay with
+`first = 0`.
+
+The stroke extends inward by `thickness` pixels. Zero draws nothing.
+If no interior remains, the stroke fills the box. Clipping to `cut`
+and the buffer never adds a border along a clipped edge. Each covered
+pixel receives the colour once, even at corners. These calls composite
+immediately. Keep fractional edges and isolated groups in the replay list.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-graphics/main.ldn)
 
@@ -4113,8 +4178,8 @@ ChaCha20-Poly1305: authenticated encryption and decryption over buffers
 the caller owns.
 
 Use `chacha.seal(key, nonce, aad, input, output, tag)` for ChaCha20-Poly1305.
-Choose a secret 32-byte key and a 12-byte nonce. **Never reuse a nonce
-with the same key.** For example, allocate a distinct counter value for
+Choose a secret 32-byte key and a 12-byte nonce. Never reuse a nonce
+with the same key. For example, allocate a distinct counter value for
 each message and keep it across restarts. The associated data `aad` is
 authenticated and stays in the clear. It can be empty.
 
@@ -4204,9 +4269,9 @@ For X25519 key exchange, call
 `curve25519.x25519(scalar, peer, output)` with three separate 32-byte
 buffers. Choose a uniformly random secret scalar. To derive your public
 key, use a peer buffer whose first byte is 9 and whose remaining bytes
-are zero. To agree on a secret, supply the other party’s public key
-instead. **Abort if the call returns false.** The result was all zero.
-On success pass the result to your protocol’s key derivation step.
+are zero. To agree on a secret, supply the other party's public key
+instead. Abort if the call returns false: the result was all zero.
+On success pass the result to your protocol's key derivation step.
 X25519 alone does not authenticate either party. Wrong lengths and
 any overlap between the output and either input trap.
 
@@ -6013,7 +6078,7 @@ use unsigned encoding order, so widen first for numeric comparisons.
 Numeric conversions give a positive quiet NaN for any NaN (D7679).
 
 The [native comparison](../compiler/tests/reduced/README.md) checks rounding
-against GCC’s two reduced formats.
+against GCC's two reduced formats.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-reduced/main.ldn)
 
@@ -6745,7 +6810,7 @@ and restarted GMRES. Nothing allocates.
 | `sparse.element`, `sparse.diagonal` | One element by row and column, 0 where none is stored, by a binary search; and a square matrix's diagonal written into a vector. |
 | `sparse.rows_from_triplets`, `sparse.columns_from_triplets`, `sparse.triplets_scratch` | A matrix built from triplets of row, column and value in any order, into the caller's three arrays, and the length of the scratch that takes. |
 | `sparse.product_stored`, `sparse.product` | Count the slots in a sparse product and form it by columns. |
-| `sparse.cholesky_stored`, `sparse.cholesky_scratch`, `sparse.cholesky` | Count the lower factor’s slots including fill, size the index workspace and factor a symmetric positive definite matrix in natural order. |
+| `sparse.cholesky_stored`, `sparse.cholesky_scratch`, `sparse.cholesky` | Count the lower factor's slots including fill, size the index workspace and factor a symmetric positive definite matrix in natural order. |
 | `sparse.multiply_vector` | `y ← α·A·x + β·y` for dense vectors `x` and `y`: the inner loop of every iterative solver. |
 | `sparse.multiply` | `C ← α·A·B + β·C` for a sparse `A` and dense `B` and `C` of any layout. |
 | `sparse.solve_triangular` | `x ← T⁻¹·x` in place for the triangle `T` of a square matrix, `dense.lower` or `dense.upper`, its diagonal `dense.stored` or `dense.unit`. |
@@ -7156,12 +7221,12 @@ constant space and reads each scalar a bounded number of times.
 ### Comparing Latin text
 
 `unicode.collate_in(left, right, language)` returns a `cmp.order`.
-For example, “ä” precedes “z” with `locale.de` and follows it with
-`locale.sv`. The comparison reads both texts in NFD, so “é” and
-“e” followed by U+0301 compare equal. It compares all the letters
+For example, "ä" precedes "z" with `locale.de` and follows it with
+`locale.sv`. The comparison reads both texts in NFD, so "é" and
+"e" followed by U+0301 compare equal. It compares all the letters
 before considering accents, then case, lowercase first. Printable ASCII
 punctuation and symbols precede digits, which precede letters. Digits
-compare one at a time, so “10” precedes “2”.
+compare one at a time, so "10" precedes "2".
 
 The common order expands æ, œ and ß to ae, oe and ss, with a secondary
 difference. Spanish puts ñ after n. Swedish ends in å, ä, ö and groups
@@ -7854,6 +7919,50 @@ count on success and discard any partial output on failure.
 
 The two providers a hosted program starts from, the system's own provider, the process heap, HTTP, SQL and threads.
 
+## hosted/x11
+
+On Linux with libc, call `x11.run(receiver, width, height, pixels)`.
+Build the [Xlib adapter](../runtime/window/x11.c) with X11 development
+headers and link its archive from your project directory.
+
+```sh
+cc -std=c11 -c runtime/window/x11.c -o x11.o
+ar rcs liblandin_x11.a x11.o
+refine compile --library=. --root=. --link=libc -L. main.ldn -o demo
+```
+
+The first event is a resize at one pixel per point. Configuration
+changes can repeat the same size. Check each resize
+with `fit` and skip painting when the surface no longer fits. Invalid
+initial storage or a paint request beyond capacity fails with
+`window.invalid`. The adapter requires a 24-bit TrueColor default visual
+with RGB masks 0xff0000, 0xff00 and 0xff. It ignores alpha. Dimensions
+up to 32767 per side are supported. Opening an unavailable display, using
+an unsupported visual, a failed connection wait, or presenting an
+oversized image or one the adapter cannot allocate fails with
+`x11.unavailable`. Xlib retains its default protocol and I/O error handlers.
+
+On the loop thread, `host.display` is the Display pointer, `host.handle`
+the Window ID and `host.view` zero. Leave their lifetime and event queue
+to the loop. Each XEvent reaches the callback once as `host.raw`.
+Additional button events and timer wakes have no raw message.
+Untranslated packets arrive as `window.message`. Key codes are X keycodes,
+with the state before the transition. Mod1 and Mod4 stand for Alt and
+Meta. Buttons 4 through 7 scroll. The GUI supplies its own XIM filtering
+and text commits using the raw events. This provider emits no `text`.
+The [Xvfb test](../examples/window/x11/test.sh) exercises the real loop
+and reads a presented pixel back. Run it from the checkout root with
+`refine`, Xvfb and Xlib development files installed.
+
+Only Linux X11 implements this hosted loop. The separate AppKit and
+browser examples retain their own bridges. AppKit still needs an external
+framework link. Core has no X11, libc or display dependency.
+
+[Executable example](../compiler/tests/fixtures/end-to-end/window-x11/main.ldn)
+
+The red tile requests frames on a timer. The fixture checks the link
+command without opening a display.
+
 ## hosted/frames
 
 Use `frames.encode(reader, writer, format, input, output, maximum)` to
@@ -8379,7 +8488,7 @@ compiler on PATH.
 Keep a zeroed `lineedit.history` across calls. On POSIX, read a command with
 `row := try lineedit.read(posix.standard_input, posix.standard_output, "> ", past, true, lineedit.no_completion)`.
 On Windows pass the standard input and output handles. With console input
-and redirected output, Windows keeps the console’s current input mode and
+and redirected output, Windows keeps the console's current input mode and
 reads plain lines without prompting. Stop on `row.eof`.
 Otherwise `row.bytes[0..<row.length]` holds up to 4096 bytes without the
 line terminator. An empty line is a valid result.
@@ -8786,7 +8895,7 @@ use the same transport and fresh entropy as `hosted/https` and
 require TLS 1.3 to negotiate `h2`. Defer `wipe` and socket closure even if
 the handshake fails. One caller drives both directions.
 
-**Bound each burst of writes and keep reading.** HTTP/2 credit limits
+Bound each burst of writes and keep reading. HTTP/2 credit limits
 DATA bytes. It says nothing about free space in the socket. TLS writes
 whole records synchronously, including the control replies that
 `receive` sends. The event provider suspends a blocked writer but cannot
@@ -8895,7 +9004,7 @@ A server may send a graceful GOAWAY before answering. The client keeps
 reading if the last stream ID includes stream 1. Both roles reject a
 GOAWAY reporting an error.
 
-**An expired or cancelled call may already have changed server state.**
+An expired or cancelled call may already have changed server state.
 Deadlines and cancellation stop the client locally. They cannot interrupt
 a running handler. The library never retries, even after discovery changes.
 
