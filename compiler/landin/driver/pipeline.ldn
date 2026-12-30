@@ -1,0 +1,187 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/optimization
+import compiler/landin/resolution
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+lower: (host: context, r: request, cfg: modules.request, fs: modules.host,
+        w: checking.table, data: resolution.table) -> (status: i32) ! failure =
+    mut slots: [16384]lowering.slot = zeroed
+    mut values: [73728]lowering.instruction = zeroed
+    mut operands: [65536]usize = zeroed
+    mut text_work: [65536]u8 = zeroed
+    mut descriptors: [4096]lowering.image_part = zeroed
+    mut images: [4096]checking.value = zeroed
+    mut items: [512]lowering.item = zeroed
+    mut blocks: [32768]lowering.block = zeroed
+    mut symbols: [32768]usize = zeroed
+    mut variants: [32768]lowering.variant_alias = zeroed
+    mut bindings: [4096]lowering.source_binding = zeroed
+    mut sites: [4096]lowering.copy_site = zeroed
+    mut aliases: [32768]usize = zeroed
+    mut locals: [32768]usize = zeroed
+    mut rests: [32768]usize = zeroed
+    mut paths: [16384]lowering.sh_step = zeroed
+    mut cleanups: [4096]lowering.cleanup_entry = zeroed
+    mut witnesses: [257]lowering.witness = zeroed
+    mut live_jobs: [257]usize = zeroed
+    mut providers: [4097]usize = zeroed
+    mut assembly: [1024]lowering.ops_operand = zeroed
+    mut used: [32]usize = zeroed
+    t: lowering.table = (sites: sites[0..<4096], bindings: bindings[0..<4096], carriers: used[0..<0], text_work: text_work[0..<65536], images: images[0..<4096], descriptors: descriptors[0..<4096], items: items[0..<512], slots: slots[0..<16384], blocks: blocks[0..<32768], values: values[0..<73728], operands: operands[0..<65536], symbols: symbols[0..<32768], variant_aliases: variants[0..<32768], aliases: aliases[0..<32768], locals: locals[0..<32768], rests: rests[0..<32768], paths: paths[0..<16384], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<257], assembly_parts: assembly[0..<1024], providers: providers[0..<4097], used: used[0..<32])
+    mut seen: [32768]usize = zeroed
+    mut queue: [32768]usize = zeroed
+    lowering.build(w, t) else (problem)
+        try diagnose(cfg, fs, w.count[0], host.errors)
+        fail problem
+    end
+    try diagnose(cfg, fs, w.count[0], host.errors)
+    fail invalid when not try verifier.check(w, t, seen, queue)
+    status = try optimize(host, r, w, t, cfg.g.units, data.scopes, seen, queue)
+end lower
+
+optimize: (host: context, r: request, w: checking.table, t: lowering.table,
+           units: []modules.unit, scopes: []resolution.scope, seen: []mut usize, queue: []mut usize)
+          -> (status: i32) ! failure =
+    mut objective: usize = 1
+    if modules.same(r.optimize, "none") then objective = 0
+    elsif modules.same(r.optimize, "speed") then objective = 2 end if
+    mut mode: usize = 1
+    if modules.same(r.specialize, "off") then mode = 0
+    elsif modules.same(r.specialize, "all") then mode = 2 end if
+    options: optimization.pipeline_options = (objective: objective, mode: mode,
+        keep_locals: r.plan.debug, level: optimization.vector_features(w, r.plan.level))
+    mut carriers: [40961]usize = zeroed
+    mut inl_items: [512]lowering.item = zeroed
+    mut inl_slots: [16384]lowering.slot = zeroed
+    mut inl_blocks: [32768]lowering.block = zeroed
+    mut inl_values: [73728]lowering.instruction = zeroed
+    mut inl_operands: [65536]usize = zeroed
+    mut inl_assembly: [1024]lowering.ops_operand = zeroed
+    mut inl_used: [32]usize = zeroed
+    mut inl_sites: [4096]lowering.copy_site = zeroed
+    mut inl_bindings: [4096]lowering.source_binding = zeroed
+    inl_dest: lowering.table = (sites: inl_sites[0..<4096], bindings: inl_bindings[0..<4096], carriers: carriers[0..<40961], items: inl_items[0..<512], slots: inl_slots[0..<16384], blocks: inl_blocks[0..<32768], values: inl_values[0..<73728], operands: inl_operands[0..<65536], assembly_parts: inl_assembly[0..<1024], used: inl_used[0..<32], text_work: t.text_work, images: t.images, descriptors: t.descriptors, symbols: t.symbols, variant_aliases: t.variant_aliases, aliases: t.aliases, locals: t.locals, rests: t.rests, paths: t.paths, cleanups: t.cleanups, witnesses: t.witnesses, live_jobs: t.live_jobs, providers: t.providers)
+    mut inl_facts: [512]optimization.copy_facts = zeroed
+    mut inl_plans: [73728]usize = zeroed
+    mut inl_rows: [16384]optimization.copy_decision = zeroed
+    mut inl_counts: [1]usize = zeroed
+    mut inl_scratch: [294912]usize = zeroed
+    mut inl_reads: [73728]usize = zeroed
+    mut inl_plain: [16384]usize = zeroed
+    mut inl_dropped: [73728]usize = zeroed
+    mut inl_there: [65536]usize = zeroed
+    mut inl_fields: [65536]usize = zeroed
+    mut inl_live: [73728]optimization.live_value = zeroed
+    mut inl_edges: [32768]usize = zeroed
+    mut inl_copied: [73728]usize = zeroed
+    mut inl_places: [16384]optimization.home = zeroed
+    inl_work: optimization.copy_work = (facts: inl_facts[0..<512], plans: inl_plans[0..<73728], rows: inl_rows[0..<16384], counts: inl_counts[0..<1], scratch: inl_scratch[0..<294912], reads: inl_reads[0..<73728], plain: inl_plain[0..<16384], dropped: inl_dropped[0..<73728], there: inl_there[0..<65536], fields: inl_fields[0..<65536], live: inl_live[0..<73728], blocks: inl_edges[0..<32768], copied: inl_copied[0..<73728], places: inl_places[0..<16384])
+
+    mut spec_items: [512]optimization.instance_state = zeroed
+    mut spec_slots: [8192]optimization.slot_state = zeroed
+    mut spec_values: [49152]optimization.value_state = zeroed
+    mut spec_nodes: [32768]optimization.node = zeroed
+    mut spec_tree: [32768]optimization.dominator = zeroed
+    mut spec_ids: [49152]usize = zeroed
+    mut spec_keep: [49152]usize = zeroed
+    mut spec_eligible: [4096]usize = zeroed
+    mut spec_decisions: [512]optimization.specialization = zeroed
+    spec_s: optimization.specialization_work = (items: spec_items[0..<512], slots: spec_slots[0..<8192], values: spec_values[0..<49152], nodes: spec_nodes[0..<32768], tree: spec_tree[0..<32768], ids: spec_ids[0..<49152], keep: spec_keep[0..<49152], eligible: spec_eligible[0..<4096])
+
+    mut slot_ids: [73728]usize = zeroed
+    mut slot_uses: [73728]usize = zeroed
+    mut slot_edits: [73728]usize = zeroed
+    mut slot_plans: [16384]optimization.slot_plan = zeroed
+    mut slot_fields: [65536]optimization.slot_part = zeroed
+    mut slot_refs: [4]optimization.reference_field = zeroed
+    mut slot_nodes: [32768]optimization.node = zeroed
+    slot_work: optimization.slot_work = (ids: slot_ids[0..<73728], uses: slot_uses[0..<73728], edits: slot_edits[0..<73728], plans: slot_plans[0..<16384], fields: slot_fields[0..<65536], refs: slot_refs[0..<4], nodes: slot_nodes[0..<32768])
+
+    mut local_items: [512]optimization.local_item = zeroed
+    mut local_keep: [73728]usize = zeroed
+    mut local_values: [73728]optimization.local_value = zeroed
+    mut local_slots: [16384]optimization.local_slot = zeroed
+    mut local_nodes: [32768]optimization.node = zeroed
+    mut local_late: [32768]optimization.node = zeroed
+    mut local_tree: [32768]optimization.dominator = zeroed
+    mut local_reads: [262144]usize = zeroed
+    mut local_data: [512]optimization.fold_datum = zeroed
+    mut local_pending: [512]optimization.fold_frame = zeroed
+    mut local_numbers: [73728]optimization.fold_cell = zeroed
+    mut local_cells: [16384]optimization.fold_cell = zeroed
+    local_fold: optimization.fold_work = (data: local_data[0..<512], pending: local_pending[0..<512], values: local_numbers[0..<73728], slots: local_cells[0..<16384])
+    local_work: optimization.local_work = (items: local_items[0..<512], keep: local_keep[0..<73728], values: local_values[0..<73728], slots: local_slots[0..<16384], nodes: local_nodes[0..<32768], late_nodes: local_late[0..<32768], tree: local_tree[0..<32768], reads: local_reads[0..<262144], fold: local_fold)
+
+    mut proof_slots: [16384]optimization.proof_slot = zeroed
+    mut proof_values: [73728]optimization.proof_value = zeroed
+    mut proof_blocks: [32768]optimization.proof_block = zeroed
+    mut proof_history: [73728]optimization.proof_bound = zeroed
+    mut proof_bad: [147456]usize = zeroed
+    proof_proofs: optimization.proof_work = (slots: proof_slots[0..<16384], values: proof_values[0..<73728], blocks: proof_blocks[0..<32768], history: proof_history[0..<73728], bad: proof_bad[0..<147456])
+    mut proof_bit_slots: [16384]optimization.bit_slot = zeroed
+    mut proof_insertions: [8192]optimization.addition = zeroed
+    proof_bits: optimization.bit_work = (keep: local_work.keep, uses: slot_work.uses, slots: proof_bit_slots[0..<16384], insertions: proof_insertions[0..<8192], nodes: slot_work.nodes, ids: slot_work.ids)
+    proof_work: optimization.simplification_work = (slots: slot_work, local: local_work, proofs: proof_proofs, bits: proof_bits, seen: seen, queue: queue)
+
+    mut cond_selection_values: [73728]optimization.selection_value = zeroed
+    mut cond_selection_slots: [16384]optimization.selection_slot = zeroed
+    cond_selection: optimization.selection_work = (nodes: slot_work.nodes, ids: slot_work.ids, keep: local_work.keep, values: cond_selection_values[0..<73728], slots: cond_selection_slots[0..<16384])
+
+    mut move_slots: [16384]optimization.motion_slot = zeroed
+    mut move_values: [73728]optimization.motion_value = zeroed
+    mut move_blocks: [32768]optimization.motion_block = zeroed
+    mut move_moves: [73728]optimization.motion_move = zeroed
+    move_work: optimization.motion_work = (slots: move_slots[0..<16384], values: move_values[0..<73728], blocks: move_blocks[0..<32768], moves: move_moves[0..<73728], nodes: slot_work.nodes, tree: local_work.tree, ids: slot_work.ids)
+
+    mut vec_slots: [16384]optimization.loop_slot = zeroed
+    mut vec_values: [73728]optimization.loop_value = zeroed
+    mut vec_blocks: [32768]optimization.loop_block = zeroed
+    vec_loops: optimization.loop_work = (values: vec_values[0..<73728], slots: vec_slots[0..<16384], blocks: vec_blocks[0..<32768], nodes: slot_work.nodes, tree: local_work.tree)
+
+    mut step_cells: [16384]optimization.step_slot = zeroed
+    mut step_copies: [512]optimization.step_copy = zeroed
+    mut step_groups: [256]optimization.step_group = zeroed
+    mut step_units: [768]optimization.step_unit = zeroed
+    mut step_edges: [8192]optimization.step_edge = zeroed
+    mut step_order: [768]usize = zeroed
+    mut step_heap: [768]usize = zeroed
+    step_steps: optimization.step_work = (slots: step_cells[0..<16384], nodes: slot_work.nodes, copies: step_copies[0..<512], groups: step_groups[0..<256], units: step_units[0..<768], edges: step_edges[0..<8192], order: step_order[0..<768], heap: step_heap[0..<768])
+
+    mut agg_items: [512]optimization.aggregate_item = zeroed
+    mut agg_slots: [16384]optimization.aggregate_slot = zeroed
+    mut agg_code: [73728]optimization.aggregate_code = zeroed
+    mut agg_nodes: [32768]optimization.node = zeroed
+    mut agg_keep: [73728]usize = zeroed
+    mut agg_ids: [73728]usize = zeroed
+    mut agg_marks: [90112]usize = zeroed
+    mut agg_pending: [90112]usize = zeroed
+    mut agg_roots: [1810432]usize = zeroed
+    agg_s: optimization.aggregate_work = (items: agg_items[0..<512], slots: agg_slots[0..<16384], code: agg_code[0..<73728], nodes: agg_nodes[0..<32768], keep: agg_keep[0..<73728], ids: agg_ids[0..<73728], marks: agg_marks[0..<90112], pending: agg_pending[0..<90112], roots: agg_roots[0..<1810432])
+
+    mut arrange_places: [32768]optimization.placement = zeroed
+    mut arrange_saved: [32768]lowering.block = zeroed
+    arrange_layout: optimization.layout_work = (nodes: slot_work.nodes, places: arrange_places[0..<32768], saved: arrange_saved[0..<32768])
+
+    transport: optimization.transport_work = (nodes: slot_work.nodes, ids: slot_work.ids, homes: inl_work.places, keep: local_work.keep)
+    mut copy_slots: [16384]optimization.local_copy_slot = zeroed
+    mut copy_values: [73728]optimization.local_copy_value = zeroed
+    mut copy_blocks: [32768]optimization.local_copy_block = zeroed
+    mut copy_views: [16384]usize = zeroed
+    mut copy_fills: [73728]usize = zeroed
+    mut copy_state: [1016384]usize = zeroed
+    mut copy_additions: [16384]optimization.addition = zeroed
+    copies: optimization.local_copy_work = (slots: copy_slots[0..<16384], values: copy_values[0..<73728], blocks: copy_blocks[0..<32768], tree: local_work.tree, views: copy_views[0..<16384], fills: copy_fills[0..<73728], state: copy_state[0..<1016384], additions: copy_additions[0..<16384])
+    work: optimization.pipeline_work = (transport: transport, instances: spec_s, copies: inl_work, simplify_work: proof_work, selection: cond_selection, motion: move_work, loops: vec_loops, steps: step_steps, aggregates: agg_s, local_copies: copies, layout_working: arrange_layout)
+    quiet: optimization.simplification_report = (notes: [], operands: [], used: [])
+    empty: optimization.site_report = (rows: [], used: [])
+    report: optimization.pipeline_report = (sizes: [], instances: spec_decisions[0..<512], transport: [], layout_notes: [], sites: empty, simplification: quiet)
+    try optimization.optimize(w, t, inl_dest, options, work, report)
+    fail invalid when not try verifier.check(w, inl_dest, seen, queue)
+    fail refused when host.tools.cancellation() <> 0
+    status = 0
+    return when r.dry
+    status = try emit(host, r, w, inl_dest, units, slot_work.nodes, scopes, objective)
+end optimize

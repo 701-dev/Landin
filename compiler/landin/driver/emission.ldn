@@ -1,0 +1,157 @@
+import compiler/landin/aarch64
+import compiler/landin/checking
+import compiler/landin/codeview
+import compiler/landin/debug
+import compiler/landin/dwarf
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/optimization
+import compiler/landin/resolution
+import compiler/landin/routines
+import compiler/landin/syntax
+import compiler/landin/build_reports
+import compiler/landin/driver_outputs
+import compiler/landin/stack_projection
+import compiler/landin/sources
+import core/text/scanning
+
+emit: (host: context, r: request, w: checking.table, t: lowering.table,
+       units: []modules.unit, nodes: []mut optimization.node, scopes: []resolution.scope,
+       objective: usize) -> (status: i32) ! failure =
+    cpu := r.cpu
+    symbols_on := r.plan.debug
+    mut sizes: [512]usize = zeroed
+    mut depths: [512]usize = zeroed
+    mut bytes: [4194304]u8 = zeroed
+    mut scratch: [131072]u8 = zeroed
+    mut used: [2]usize = zeroed
+    mut symbols: [512]hosted.symbol = zeroed
+    mut holders: [8192]usize = zeroed
+    mut tried: [8192]usize = zeroed
+    temp: hosted.output = (bytes: scratch[0..<131072], used: used[1..<2])
+    names: hosted.namespace = (symbols: symbols[0..<512], holders: holders[0..<8192], tried: tried[0..<8192], scratch: temp)
+    result: hosted.output = (bytes: bytes[0..<4194304], used: used[0..<1])
+    c := hosted.allocate(w, t, units, names, result) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail invalid
+    end
+    mut work: [512]hosted.datum = zeroed
+    c.o.used[0] = 0
+    mut stack: bool = false
+    mut homes: [16384]frames.location = zeroed
+    mut layouts: [512]frames.frame = zeroed
+    mut trapped: [73728]bool = zeroed
+    mut pooled: [73728]bool = zeroed
+    mut d: debug.context = debug.disabled(c)
+    if symbols_on then
+        d = (h: c, homes: homes[0..<16384], layouts: layouts[0..<512], gaps: [], trapped: trapped[0..<73728], scopes: scopes, stack: false)
+    end if
+    if cpu <> 0 then
+        if c.arm then
+            levels: [4][]u8 = ["armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"]
+            try hosted.append(c.o, "\t.arch ")
+            try hosted.append(c.o, levels[cpu - 1])
+            try hosted.append(c.o, "\n")
+        end if
+        if symbols_on and not c.arm then
+            try debug.preamble(d)
+        end if
+        try hosted.append(c.o, "\t.text\n")
+        if symbols_on and c.arm then
+            try debug.preamble(d)
+        end if
+        if not c.arm and objective <> 0 and not symbols_on then
+            routines.exposures(c)
+        end if
+        hosted.rank_atoms(c)
+        try allocate(w, t, nodes, objective, symbols_on, d, cpu, pooled, sizes, depths)
+        if not c.arm then
+            stack = try routines.support(c, symbols_on, objective, pooled[0..<73728])
+        end if
+    end if
+    thread := hosted.append_data(c, work[0..<512]) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail invalid
+    end
+    if cpu <> 0 and not c.arm then
+        if symbols_on then
+            try debug_sections(d, stack)
+        end if
+        try routines.trailer(c, stack)
+    end if
+    if cpu <> 0 and c.arm then
+        stack = try aarch64.support(c, symbols_on)
+    end if
+    try hosted.finish_data(c, stack or thread)
+    if cpu <> 0 and c.arm then
+        if symbols_on then
+            try debug_sections(d, stack)
+        end if
+        try aarch64.trailer(c)
+    end if
+    status = try publish(host, r, c, units, sizes, depths)
+end emit
+
+debug_sections: (base: debug.context, stack: bool) -> none ! syntax.no_room =
+    d: debug.context = (h: base.h, homes: base.homes, layouts: base.layouts, gaps: base.gaps, trapped: base.trapped, scopes: base.scopes, stack: stack)
+    if d.h.coff then
+        try codeview.sections(d)
+    else
+        try dwarf.sections(d, "")
+    end if
+end debug_sections
+
+publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
+          sizes: []usize, depths: []usize) -> (status: i32) ! failure =
+    w := c.w
+    mut inputs: [8449][]u8 = [8449 of ""]
+    mut logical: [257][]u8 = [257 of ""]
+    mut cache: [257]build_reports.digest = zeroed
+    for i in usize(0)..<lenof w.slots do
+        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, i + 1)
+        inputs[i] = snap.name
+        key := units[w.owners[i].owner - 1].logical
+        logical[i] = scanning.spelling(w.names, key) else ""
+    end for
+    for i in usize(0)..<lenof r.responses_used do
+        inputs[lenof w.slots + i] = r.responses_used[i]
+    end for
+    mut plan := r.plan
+    mut side: [1048576]u8 = zeroed
+    mut path: [8192]u8 = zeroed
+    mut scratch: [8192]u8 = zeroed
+    mut used: [2]usize = zeroed
+    doc: hosted.output = (bytes: side[0..<lenof side], used: used[0..<1])
+    name: hosted.output = (bytes: path[0..<8192], used: used[1..<2])
+    if plan.debug or r.panic or w.caller_fills[0] <> 0 then
+        fail invalid when lenof r.stack <> 0
+        f: build_reports.files = (slots: w.slots, bytes: w.bytes, lines: w.lines,
+            logical: logical[0..<lenof w.slots], cache: cache[0..<lenof w.slots])
+        mut callers: [257]usize = zeroed
+        mut n: usize = 0
+        mut at := checking.first_caller_fill(w)
+        while at <> 0 do
+            fill := w.cells[at]
+            source := w.rows[fill.site].source
+            mut i: usize = 0
+            while i < n and callers[i] <> source do inc i end while
+            if i == n then
+                fail syntax.no_room when n == lenof callers
+                callers[n] = source
+                inc n
+            end if
+            at = fill.target
+        end while
+        plan.identity = try build_reports.create_map(plan, f, callers[0..<n], r.panic, scratch, c.o, doc)
+        try hosted.append(name, plan.output)
+        try hosted.append(name, ".sources.json")
+    elsif lenof r.stack <> 0 then
+        try stack_projection.render(c, units, plan, r.optimize, r.specialize, sizes, depths, doc)
+        try hosted.append(name, r.stack)
+    end if
+    status = driver_outputs.finish(host.fs, host.tools, host.adapter, plan,
+        inputs[0..<lenof w.slots + lenof r.responses_used], c.o.bytes[0..<c.o.used[0]],
+        path[0..<used[1]], side[0..<used[0]], r.mode, r.args, host.errors)
+end publish

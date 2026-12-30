@@ -96,10 +96,16 @@ start: (inout s: search, main: []u8) -> (id: usize) ! failure =
     try read_source(s, key, try scanning.intern(s.names, main))
 end start
 
-walk: (inout s: search, main: []u8) -> (id: usize) ! failure =
+walk: (inout s: search, main: []u8, startup: []u8) -> (id: usize) ! failure =
     id = try start(s, main)
     mut i: usize = 0
-    while i < s.sources.count do
+    mut pending := lenof startup > 0
+    while i < s.sources.count or pending do
+        if i == s.sources.count then
+            pending = false
+            try follow(s, startup, true)
+            continue
+        end if
         inc i
         item := try sources.get(s.sources.slots, s.sources.data, s.sources.lines, s.sources.count, i)
         try imports(s, item)
@@ -107,7 +113,7 @@ walk: (inout s: search, main: []u8) -> (id: usize) ! failure =
 end walk
 
 public discover: (fs: any files.filesystem, names: scanning.table, main: []u8,
-                  roots: [][]u8, library: []u8, slots: []mut sources.record,
+                  roots: [][]u8, library: []u8, startup: []u8, slots: []mut sources.record,
                   data: []mut u8, lines: []mut usize, entries: []mut modules.entry,
                   paths: []mut usize, errors: hosted.output)
                  -> (tree: modules.host from slots, lines, entries, paths) ! syntax.no_room =
@@ -145,7 +151,7 @@ public discover: (fs: any files.filesystem, names: scanning.table, main: []u8,
                      count: 0, named: 0, imports: seen[0..<1024], followed: 0,
                      listing: listing[0..<131072],
                      scratch: scratch[0..<1048576], errors: errors)
-    id := walk(s, main) else begin
+    id := walk(s, main, startup) else begin
         if before == errors.used[0] then
             try refuse(errors, "refine: source discovery exceeded its workspace for ", main)
         end if

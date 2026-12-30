@@ -1,0 +1,194 @@
+import compiler/landin/checking
+import compiler/landin/diagnostics
+import compiler/landin/driver_inputs
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/optimization
+import compiler/landin/parser
+import compiler/landin/resolution
+import compiler/landin/responses
+import compiler/landin/scanner
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/locations
+import core/text/scanning
+
+failure: type = bad_use | refused | invalid | syntax.no_room | syntax.invalid_tree |
+    scanning.absent | scanning.full | locations.outside | scanner.exhausted |
+    modules.invalid_source | resolution.unsupported | checking.unsupported |
+    lowering.unsupported | optimization.invalid_rewrite | responses.space
+
+target: (r: request, names: scanning.table) -> (t: modules.target) ! scanning.full =
+    name := r.plan.target
+    t = try modules.linux_x86_64(names)
+    if modules.among(name, "linux-arm64 darwin-arm64 freebsd-arm64 windows-arm64") then
+        t = try modules.linux_arm64(names)
+    end if
+    if modules.among(name, "windows-arm64 windows-x86-64") then
+        t.system = try scanning.intern(names, "windows")
+        t.abi = try scanning.intern(names, if t.arm then "c_windows_arm64_llp64" else "c_win64_llp64" end if)
+    elsif modules.same(name, "darwin-arm64") then
+        t.system = try scanning.intern(names, "darwin")
+        t.abi = try scanning.intern(names, "c_darwin_lp64")
+    elsif modules.among(name, "freebsd-arm64 freebsd-x86-64") then
+        t.system = try scanning.intern(names, "freebsd")
+    end if
+    t.mode = try scanning.intern(names, r.build_mode)
+end target
+
+--  A failed parse publishes no tree. Recover its diagnostics while
+--  the original host snapshots and their paths are still available.
+syntax_failure: (cfg: modules.request, fs: modules.host, work: modules.workspace,
+                 errors: hosted.output) -> none ! failure =
+    mut fixes: [12288]parser.line_edit = zeroed
+    mut order: [4096]usize = zeroed
+    for i in usize(0)..<cfg.g.used[0].files do
+        if cfg.store.trees[i].source == 0 then
+            original := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, cfg.g.files[i].snapshot)
+            snap: sources.snapshot = (id: i + 1, name: original.name, text: original.text, starts: original.starts)
+            stream := try scanner.scan(snap, cfg.names, work.tokens, work.spaces, work.faults)
+            seq := work.tokens[0..<stream.tokens]
+            faults := work.faults[0..<stream.faults]
+            try parser.layout(seq, work.spaces[0..<stream.spaces], work.layout)
+            fresh := try syntax.start_tree(cfg.store, i, snap.id, lenof snap.text)
+            pre := try parser.prelude(seq, work.layout, cfg.names, cfg.store, fresh, work.declarations, work.issues)
+            parsed := try parser.headers(seq, work.layout, cfg.names, faults, cfg.store, pre, work.declarations, work.issues)
+            total := try parser.restated(snap.text, seq, faults, cfg.store, parsed.built, work.issues, parsed.position.reports, fixes)
+            errors.used[0] = try diagnostics.render(snap, seq, faults, cfg.store, parsed.built,
+                work.issues[0..<total], fixes, order, errors.bytes)
+            return
+        end if
+    end for
+end syntax_failure
+
+diagnose: (cfg: modules.request, fs: modules.host, count: usize, errors: hosted.output) -> none ! failure =
+    for issue in cfg.g.reports[0..<count] do
+        try hosted.append(errors, "error[L")
+        if issue.code < 1000 then try hosted.append(errors, "0") end if
+        if issue.code < 100 then try hosted.append(errors, "0") end if
+        if issue.code < 10 then try hosted.append(errors, "0") end if
+        try hosted.decimal(errors, u128(issue.code))
+        try hosted.append(errors, "]: ")
+        mut message: [4096]u8 = zeroed
+        n := diagnostics.rule_text(issue.code, message)
+        fail syntax.no_room when n > lenof message
+        try hosted.append(errors, message[0..<n])
+        try hosted.append(errors, "\n")
+        if issue.source > 0 and issue.source <= cfg.g.used[0].files then
+            snap := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, cfg.g.files[issue.source - 1].snapshot)
+            errors.used[0] = diagnostics.finish(errors.bytes,
+                diagnostics.label(errors.bytes, errors.used[0], snap, issue.first, issue.limit, ""))
+        end if
+    end for
+    fail refused when count > 0
+end diagnose
+
+compile: (host: context, r: request) -> (status: i32) ! failure =
+    mut names_data: [1048576]u8 = zeroed
+    mut heads: [8193]usize = zeroed
+    mut words: [32768]scanning.entry = zeroed
+    names: scanning.table = (slots: words[0..<32768], data: names_data[0..<lenof names_data], index: heads[0..<8193])
+    mut slots: [257]sources.record = zeroed
+    mut bytes: [1048576]u8 = zeroed
+    mut lines: [131072]usize = zeroed
+    mut entries: [1024]modules.entry = zeroed
+    mut paths: [256]usize = zeroed
+    mut startup: []u8 = ""
+    if not modules.same(r.mode, "check") then
+        if r.plan.static_link and modules.among(r.plan.target, "linux-x86-64 linux-arm64") then
+            startup = "platform/linux"
+        elsif modules.among(r.plan.target, "windows-x86-64 windows-arm64") then
+            startup = "platform/windows"
+        end if
+    end if
+    fs := try driver_inputs.discover(host.fs, names, r.source, r.roots, r.library, startup, slots, bytes, lines, entries, paths, host.errors)
+    mut trees: [257]syntax.tree = zeroed
+    mut items: [32768]syntax.node = zeroed
+    mut edges: [32768]usize = zeroed
+    store: syntax.forest = (trees: trees[0..<257], items: items[0..<32768], edges: edges[0..<32768])
+    mut tokens: [32768]scanner.token = zeroed
+    mut spaces: [32768]scanner.space = zeroed
+    mut faults: [4096]scanner.fault = zeroed
+    mut layout: [32768]parser.line_fact = zeroed
+    mut declarations: [4096]usize = zeroed
+    mut issues: [4096]parser.report = zeroed
+    mut path: [65536]u8 = zeroed
+    work: modules.workspace = (tokens: tokens[0..<32768], spaces: spaces[0..<32768], faults: faults[0..<4096],
+        layout: layout[0..<32768], declarations: declarations[0..<4096], issues: issues[0..<4096], path: path[0..<65536])
+    mut overrides: [256]modules.setting = zeroed
+    for i in usize(0)..<lenof r.settings do
+        value := r.settings[i]
+        mut j: usize = 0
+        while j < lenof value and value[j] <> 61 do inc j end while
+        if j == 0 or j == lenof value then try usage(host.errors, "expected NAME=VALUE: ", value) end if
+        overrides[i].name = try scanning.intern(names, value[0..<j])
+        overrides[i].text = try scanning.intern(names, value[j + 1..<lenof value])
+    end for
+    mut units: [257]modules.unit = zeroed
+    mut owners: [257]modules.file = zeroed
+    mut nodes: [32768]modules.state = zeroed
+    mut reports: [4096]modules.issue = zeroed
+    mut progress: [1]modules.counts = zeroed
+    mut options: [4096]modules.option_row = zeroed
+    g: modules.graph = (units: units[0..<257], files: owners[0..<257], nodes: nodes[0..<32768], reports: reports[0..<4096], used: progress[0..<1])
+    cfg: modules.request = (g: g, store: store, names: names, facts: try target(r, names), bytes: bytes[0..<lenof bytes],
+        overrides: overrides[0..<lenof r.settings], options: options[0..<4096])
+    modules.load_with_startup(fs, cfg, work, startup) else (problem)
+        if problem == modules.invalid_source then try syntax_failure(cfg, fs, work, host.errors) end if
+        fail problem
+    end
+    try modules.configure(cfg)
+    if progress[0].errors > 0 then try diagnose(cfg, fs, progress[0].reports, host.errors) end if
+    fail refused when progress[0].files == 0
+    status = try resolve(host, r, fs, cfg)
+end compile
+
+resolve: (host: context, r: request, fs: modules.host, cfg: modules.request) -> (status: i32) ! failure =
+    mut replacements: [131072]u8 = zeroed
+    mut edits: [4096]resolution.edit = zeroed
+    mut scopes: [32768]resolution.scope = zeroed
+    mut decls: [32768]resolution.declaration = zeroed
+    mut facts: [32768]resolution.meaning = zeroed
+    mut imports: [4096]resolution.binding = zeroed
+    data: resolution.table = (replacements: replacements[0..<131072], edits: edits[0..<4096], scopes: scopes[0..<32768], declarations: decls[0..<32768], nodes: facts[0..<32768], reports: cfg.g.reports, imports: imports[0..<4096])
+    n := try resolution.project_names(cfg.store, cfg.names, data, cfg.g, cfg.options, cfg.bytes)
+    try diagnose(cfg, fs, n.reports, host.errors)
+    files := cfg.g.used[0].files
+    mut ordered: [257]sources.record = zeroed
+    for i in usize(0)..<files do
+        ordered[i] = fs.slots[cfg.g.files[i].snapshot - 1]
+    end for
+    status = try check_types(host, r, cfg, fs, ordered[0..<files], data, n)
+end resolve
+
+check_types: (host: context, r: request, configuration: modules.request, fs: modules.host,
+              slots: []sources.record, data: resolution.table, n: resolution.counts) -> (status: i32) ! failure =
+    owners := configuration.g.files
+    lines := fs.lines
+    bytes := configuration.bytes
+    names := configuration.names
+    store := configuration.store
+    mut facts: [65537]checking.fact = zeroed
+    mut rows: [40961]checking.row = zeroed
+    mut work: [257]checking.instance = zeroed
+    mut tables: [257]checking.conformance = zeroed
+    mut selections: [1025]checking.selection = zeroed
+    mut cells: [4097]checking.cell = zeroed
+    mut contexts: [4096]checking.issue_context = zeroed
+    mut count: [12]usize = zeroed
+    mut fills: [1]usize = zeroed
+    stop: usize = n.declarations
+    imported_count: usize = n.imports
+    w: checking.table = (owners: owners, lines: lines, caller_fills: fills[0..<1], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: facts[0..<65537], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<257], evidence: tables[0..<257], selections: selections[0..<1025], cells: cells[0..<4097], rows: rows[0..<40961], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
+    assertions := configuration.g.used[0].assertions <> 0
+    try checking.program(w, lenof slots, owners, assertions)
+    if count[0] == 0 and assertions then
+        count[0] = try modules.layout_assertions(configuration)
+    end if
+    try diagnose(configuration, fs, count[0], host.errors)
+    status = 0
+    return when modules.same(r.mode, "check")
+    fail refused when host.tools.cancellation() <> 0
+    status = try lower(host, r, configuration, fs, w, data)
+end check_types

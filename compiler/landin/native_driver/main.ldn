@@ -1,0 +1,52 @@
+--  Only the native entry owns the process arguments and standard error.
+import compiler/landin/driver
+import compiler/landin/hosted
+import compiler/landin/native_files
+import compiler/landin/native_processes
+import core/io
+import core/text
+import hosted/blocking
+import hosted/heap
+
+mut messages: [1048576]u8 = zeroed
+
+drive: () -> (code: i32) =
+    system := blocking.new()
+    disk: native_files.host = (memory: heap.new())
+    host: native_processes.host = (memory: disk.memory)
+    mut argv: [8192][]u8 = [8192 of ""]
+    count := io.arguments_length(system)
+    code = 2
+    if count > lenof argv then
+        io.write(system, io.err(system), "error[L0002]: too many arguments\n") else none
+        return
+    end if
+    for i in usize(0)..<count do
+        arg := io.argument(system, i) else begin return end
+        argv[i] = text.os_string_bytes(arg)
+    end for
+    mut used: [1]usize = zeroed
+    errors: hosted.output = (bytes: messages[0..<lenof messages], used: used[0..<1])
+    code = driver.invoke(any(addr disk), any(addr host), any(addr disk), argv[0..<count], errors)
+    io.write(system, io.err(system), messages[0..<used[0]]) else none
+end drive
+
+--  The private stage tables live only for this invocation. Keep them
+--  off the system stack, including while a child inherits its limits.
+mut workspace: [536870912]u8 = zeroed
+mut original: usize = 0
+mut prepared: usize = 0
+mut result: i32 = 1
+
+invoke: (argument: usize) -> noreturn =
+    _ = argument
+    result = drive()
+    compiler.stack_switch(addr prepared, original)
+    compiler.unreachable()
+end invoke
+
+public main: () -> (code: i32) =
+    prepared = compiler.stack_prepare(workspace[0..<lenof workspace], invoke, 0)
+    compiler.stack_switch(addr original, prepared)
+    code = result
+end main

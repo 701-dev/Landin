@@ -35,10 +35,24 @@ end parse_source
 --  line starts and assign source ids only as directories are reached.
 --  On exhaustion discard the counts and retry from the same host.
 public load: (fs: host, r: request, work: workspace) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | invalid_source =
+    try load_with_startup(fs, r, work, "")
+end load
+
+--  Add the target entry after ordinary source discovery. Like any
+--  import it can name a directory already present in the graph.
+public load_with_startup: (fs: host, r: request, work: workspace, startup: []u8) -> none ! locations.outside | syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | invalid_source =
     g: graph = r.g
     try start(fs, g)
     mut owner: usize = 1
-    while owner <= g.used[0].units do
+    mut pending := lenof startup > 0
+    while owner <= g.used[0].units or pending do
+        if owner > g.used[0].units then
+            pending = false
+            empty: syntax.node = zeroed
+            _ = try select_unit(fs, r.names, g, 0, empty, empty,
+                                try scanning.intern(r.names, startup), true, work.path)
+            continue
+        end if
         first: usize = g.used[0].files
         try list_sources(fs, r.names, g, owner)
         mut i: usize = first
@@ -61,4 +75,4 @@ public load: (fs: host, r: request, work: workspace) -> none ! locations.outside
         end while
         inc owner
     end while
-end load
+end load_with_startup
