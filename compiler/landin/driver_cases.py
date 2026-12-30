@@ -92,6 +92,9 @@ end main
         yield name, ['run', library, 'main.ldn'], source('runtime/' + name), status
     yield 'argument-root', ['run', library, 'main.ldn', '--', 'one', 'input.txt'], source('runtime/hosted-system-alone'), 0
     yield 'binary-trees', ['run', library, 'main.ldn', '--', '10'], source('runtime/benchmark-game-binary-trees'), 0
+    yield 'unused-provider', ['run', library, 'main.ldn'], source('runtime/hosted-assembly-reaches-no-evidence-entry'), 0
+    yield 'empty-result', ['check', library, 'main.ldn'], (
+        FIXTURES / 'negative/one-line-handler-without-value/program.ldn').read_bytes(), 1
     yield 'rotate', ['run', library, 'main.ldn'], source('runtime/bitwise-identities'), 42
     yield 'always-error', ['check', *base, '--color=always', 'main.ldn'], simple.replace(b'42', b'absent'), 1
     yield 'run-output', ['run', *base, '-o', 'out', 'main.ldn'], simple, 2

@@ -3,6 +3,7 @@ import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/syntax
+import compiler/landin/verifier
 
 --  Only reachable imports need definitions. A name supplied by this
 --  program takes precedence over an external declaration of that name.
@@ -55,12 +56,6 @@ static_imports: (c: hosted.context, plan: request, errors: hosted.output) -> non
     for i in usize(0)..<c.t.used[0] do
         if c.t.items[i].datum <> 0 then reach(c, found, i + 1, 0) end if
     end for
-    for i in usize(1)..c.w.count[checking.tables] do
-        table := c.w.evidence[i]
-        for j in table.providers..<table.providers + table.entries do
-            reach(c, found, c.t.providers[j], 0)
-        end for
-    end for
     while found.waiting <> 0 do
         dec found.waiting
         caller := found.pending[found.waiting]
@@ -72,6 +67,11 @@ static_imports: (c: hosted.context, plan: request, errors: hosted.output) -> non
             v := c.t.values[j]
             if v.op == lowering.call or v.op == 60 then
                 reach(c, found, usize(v.payload), caller)
+            elsif v.op == 63 then
+                source := verifier.calls_witness(c.w, c.t, v.payload)
+                for k in usize(1)..c.w.count[checking.tables] do
+                    reach(c, found, hosted.projected_target(c, v, source, k), caller)
+                end for
             end if
         end for
     end while

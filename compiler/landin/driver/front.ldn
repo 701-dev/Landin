@@ -113,6 +113,12 @@ diagnose: (cfg: modules.request, fs: modules.host, count: usize, errors: hosted.
             snap := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, cfg.g.files[issue.source - 1].snapshot)
             errors.used[0] = diagnostics.finish(errors.bytes,
                 diagnostics.label(errors.bytes, errors.used[0], snap, issue.first, issue.limit, ""))
+            if issue.code == 332 and issue.related > 0 and issue.related <= cfg.g.used[0].files then
+                control := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, cfg.g.files[issue.related - 1].snapshot)
+                errors.used[0] = diagnostics.finish(errors.bytes,
+                    diagnostics.label(errors.bytes, errors.used[0], control, issue.start, issue.stop, "this control expression needs a value"))
+                try hosted.append(errors, "  = note: D124: an early return needs no joined value, but every fallthrough edge does\n")
+            end if
         end if
     end for
     fail refused when count > 0

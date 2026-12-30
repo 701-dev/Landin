@@ -37,6 +37,19 @@ assembly_roots: (c: context, text: []u8, live: []mut usize) -> none =
     end while
 end assembly_roots
 
+--  Use the same evidence edge for table emission and static linking.
+public projected_target: (c: context, v: lowering.instruction, source: usize, k: usize) -> (target: usize) =
+    target = 0
+    return when source == 0 or c.w.evidence[k].concept_id <> c.w.evidence[source].concept_id
+    mut q := v
+    q.payload = u128(c.t.witnesses[k].plain_id)
+    if v.payload == u128(c.t.witnesses[source].pair_id) then
+        q.payload = u128(c.t.witnesses[k].pair_id)
+    end if
+    return when q.payload == 0
+    target = verifier.calls_entry(c.w, c.t, q, k)
+end projected_target
+
 --  A projection keeps the matching cell in every table of its family.
 --  Follow those code addresses as well as calls until no new routine
 --  can make another projection. States are unseen, pending and visited.
@@ -85,21 +98,11 @@ reach: (c: context, live: []mut usize) -> none =
                         assembly_roots(c, word(c, usize(v.payload)), live)
                     elsif v.op == 63 then
                         source: usize = verifier.calls_witness(w, t, v.payload)
-                        erased: bool = v.payload == u128(t.witnesses[source].pair_id)
                         mut k: usize = 1
                         while k <= w.count[checking.tables] do
-                            if w.evidence[k].concept_id == w.evidence[source].concept_id then
-                                mut q: lowering.instruction = v
-                                q.payload = u128(t.witnesses[k].plain_id)
-                                if erased then
-                                    q.payload = u128(t.witnesses[k].pair_id)
-                                end if
-                                if q.payload <> 0 then
-                                    target: usize = verifier.calls_entry(w, t, q, k)
-                                    if target <> 0 and live[target - 1] == 0 then
-                                        live[target - 1] = 1
-                                    end if
-                                end if
+                            target := projected_target(c, v, source, k)
+                            if target <> 0 and live[target - 1] == 0 then
+                                live[target - 1] = 1
                             end if
                             inc k
                         end while

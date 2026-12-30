@@ -230,6 +230,11 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         body: usize = child(w, arm, 1)
         if body <> 0 then
             recovered: edge = try flow_block(w, e, body)
+            --  Like an if arm, only a recovery that falls through
+            --  must supply the call's value. A noreturn tail cannot.
+            if recovered.state <> 0 and e.quiet == 0 and w.rows[key].typed <> 0 and w.rows[w.rows[key].typed].kind <> 3 then
+                try check_arm_value(w, key, body)
+            end if
             if w.rows[key].diverges <> 0 then
                 e = recovered
             else
