@@ -205,7 +205,7 @@ public allocate: (w: checking.table, t: lowering.table, units: []modules.unit, n
     mut mode: usize = 0
     if w.target.arm and w.target.bits == 32 then
         mode = abi.aapcs
-    elsif w.target.riscv == 0 then
+    elsif w.target.riscv == 0 and w.target.hosted <> 0 then
         mode = try abi.convention(w)
     end if
     c = (w: w, t: t, names: names, o: o, arm: mode >= abi.aapcs, mach: mode == abi.apple, coff: mode == abi.win64 or mode == abi.windows_arm, prefix: 0)

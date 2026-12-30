@@ -1,0 +1,205 @@
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  Logical x words carry operands and call results. Number the low
+--  and high halves separately, slots after the routine's SSA values.
+word: (o: hosted.output, op: []u8, id: usize, tail: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, op)
+    try hosted.decimal(o, u128(2 * (id - 1)))
+    try hosted.append(o, tail)
+    try hosted.append(o, "\n")
+end word
+
+label: (h: hosted.context, item: usize, block: usize, suffix: []u8) -> none ! syntax.no_room =
+    try hosted.append(h.o, hosted.word(h, h.prefix))
+    try hosted.decimal(h.o, u128(item))
+    try hosted.append(h.o, "_")
+    try hosted.decimal(h.o, u128(block))
+    try hosted.append(h.o, suffix)
+    try hosted.append(h.o, "\n")
+end label
+
+trap: (h: hosted.context, item: usize, op: []u8) -> none ! syntax.no_room =
+    try hosted.append(h.o, op)
+    try label(h, item, 1, "_trap")
+end trap
+
+--  Carry and signed overflow are logical results. Placement discards
+--  whichever has no reader after choosing the checking branch.
+sum: (h: hosted.context, item: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    o: hosted.output = h.o
+    try hosted.append(o, "mv x20, x5\nmv x21, x6\n")
+    subtract: bool = v.op == 43 or v.op == 45
+    if subtract then
+        try hosted.append(o, "sub x5, x20, x21\nsltu x23, x20, x21\nxori x23, x23, 1\nxor x24, x20, x21\nxor x25, x20, x5\n")
+    else
+        try hosted.append(o, "add x5, x20, x21\nsltu x23, x5, x20\nxor x24, x20, x5\nxor x25, x21, x5\n")
+    end if
+    try hosted.append(o, "and x24, x24, x25\nsrli x24, x24, 31\nmv x20, x5\nli x21, 0\n")
+    return when v.loose <> 0 or v.op >= 44
+    if v.kind == 13 or v.kind == 17 then
+        try trap(h, item, "bnez x24, ")
+    elsif subtract then
+        try trap(h, item, "beqz x23, ")
+    else
+        try trap(h, item, "bnez x23, ")
+    end if
+end sum
+
+registers: [6][]u8 = ["x10", "x11", "x12", "x13", "x14", "x15"]
+
+instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    h: hosted.context = d.h
+    r: lowering.item = h.t.items[item - 1]
+    o: hosted.output = h.o
+    op: usize = v.op
+    args: []usize = h.t.operands[v.start..<v.start + v.count]
+    if op == lowering.number or op == lowering.truth then
+        try hosted.append(o, "li x5, ")
+        if v.extra <> 0 and v.payload <> 0 then
+            try hosted.append(o, "-")
+        end if
+        try hosted.decimal(o, v.payload)
+        try hosted.append(o, "\n")
+    elsif op == lowering.load then
+        try word(o, "mv x5, v", r.values + usize(v.payload), "")
+    elsif op == lowering.store then
+        try word(o, "mv x5, v", args[0], "")
+        try word(o, "mv v", r.values + usize(v.payload), ", x5")
+        return
+    elsif op == lowering.read_datum or op == lowering.write_datum then
+        try line(o, "la x6, ", hosted.name(h, usize(v.payload)), "")
+        if op == lowering.write_datum then
+            try word(o, "mv x5, v", args[0], "")
+            try hosted.append(o, "sw x5, 0(x6)\n")
+            return
+        end if
+        try hosted.append(o, "lw x5, 0(x6)\n")
+    elsif op >= 38 and op <= 50 then
+        try word(o, "mv x5, v", args[0], "")
+        try word(o, "mv x6, v", args[1], "")
+        if op >= 42 and op <= 45 then
+            try sum(h, item, v)
+        elsif op >= 48 then
+            names: [3][]u8 = ["and", "or", "xor"]
+            try line(o, names[op - 48], " x5, x5, x6", "")
+        elsif op == 38 or op == 41 then
+            if op == 38 and v.loose == 0 then
+                try hosted.append(o, "mulhu x7, x5, x6\nmul x5, x5, x6\n")
+                try trap(h, item, "bnez x7, ")
+            else
+                try hosted.append(o, "mul x5, x5, x6\n")
+            end if
+        elsif op == 39 or op == 40 then
+            try trap(h, item, "beqz x6, ")
+            if op == 39 then
+                try hosted.append(o, "divu x5, x5, x6\n")
+            else
+                try hosted.append(o, "remu x5, x5, x6\n")
+            end if
+        else
+            fail syntax.no_room
+        end if
+    elsif op == lowering.call then
+        fail syntax.no_room when v.extra <> 0 or v.count > lenof registers
+        mut i: usize = 0
+        while i < v.count do
+            try hosted.append(o, "mv ")
+            try hosted.append(o, registers[i])
+            try word(o, ", v", args[i], "")
+            inc i
+        end while
+        try hosted.append(o, "call ")
+        try hosted.append(o, hosted.name(h, usize(v.payload)))
+        try amount(o, ", ", v.count)
+        if v.kind <> 1 then
+            try word(o, "mv v", id, ", x10")
+        end if
+        return
+    elsif op == lowering.jump or op == lowering.branch then
+        mut next: usize = usize(v.payload)
+        if op == lowering.branch then
+            try word(o, "mv x5, v", args[0], "")
+            if next == v.inside + 1 and next <> v.extra then
+                try hosted.append(o, "beqz x5, ")
+                try label(h, item, v.extra, "")
+                return
+            end if
+            try hosted.append(o, "bnez x5, ")
+            try label(h, item, next, "")
+            next = v.extra
+        end if
+        if next <> v.inside + 1 then
+            try hosted.append(o, "j ")
+            try label(h, item, next, "")
+        end if
+        return
+    elsif op == 78 then
+        if v.count > 0 then
+            try word(o, "mv x10, v", args[0], "")
+        end if
+        try hosted.append(o, "li x31, 0\n")
+        try debug.mark(d, o, "epilogue", item, id)
+        try hosted.append(o, "landin.leave\n")
+        return
+    elsif op == 80 then
+        try hosted.append(o, "unimp\n")
+        return
+    else
+        fail syntax.no_room
+    end if
+    try word(o, "mv v", id, ", x5")
+end instruction
+
+public routine: (d: debug.context, item: usize) -> none ! syntax.no_room =
+    h: hosted.context = d.h
+    o: hosted.output = h.o
+    r: lowering.item = h.t.items[item - 1]
+    name: []u8 = hosted.name(h, item)
+    try hosted.append(o, "\t.section .text.landin_routine_")
+    try hosted.decimal(o, u128(item))
+    try hosted.append(o, ",\"ax\",@progbits\n")
+    if r.exposed <> 0 or modules.same(name, "start") then
+        try line(o, "\t.globl ", name, "")
+    end if
+    try hosted.append(o, "\t.p2align 2\n")
+    try line(o, "\t.type ", name, ", @function")
+    try line(o, name, ":", "")
+    try debug.mark(d, o, "begin", item, 0)
+    try debug.row(d, o, item, 0)
+    try hosted.append(o, "\x00")
+    try hosted.decimal(o, u128(item))
+    try amount(o, " ", r.values + r.slots)
+    try hosted.append(o, "landin.entry\n")
+    fail syntax.no_room when r.parameters > lenof registers
+    mut i: usize = 0
+    while i < r.parameters do
+        try line(o, "mv x6, ", registers[i], "")
+        inc i
+        try word(o, "mv v", r.values + lowering.parameter(h.t, r, i), ", x6")
+    end while
+    mut b: usize = 0
+    while b < r.blocks do
+        part: lowering.block = h.t.blocks[r.block_base + b]
+        inc b
+        try label(h, item, b, ":")
+        i = 0
+        while i < part.count do
+            id: usize = part.start + i
+            v: lowering.instruction = h.t.values[r.value_base + id - 1]
+            try debug.mark(d, o, "value", item, id)
+            try debug.row(d, o, item, id)
+            try instruction(d, item, id, v)
+            try debug.mark(d, o, "after", item, id)
+            inc i
+        end while
+    end while
+    try label(h, item, 1, "_trap:")
+    try hosted.append(o, "unimp\n")
+    try debug.mark(d, o, "end", item, 0)
+    try hosted.append(o, "\x00")
+    try function_size(o, "", name)
+end routine

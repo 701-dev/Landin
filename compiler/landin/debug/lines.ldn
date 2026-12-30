@@ -6,13 +6,16 @@ public preamble: (c: context) -> none ! syntax.no_room =
     h: hosted.context = c.h
     o: hosted.output = h.o
     prefix: []u8 = hosted.word(h, h.prefix)
-    if h.w.target.bits == 32 and h.w.target.riscv == 0 then
+    if h.w.target.bits == 32 and h.w.target.arm then
         try hosted.append(o, "\t.cfi_sections .debug_frame\n")
     elsif not h.coff then
         if h.mach then
             try hosted.append(o, "\t.section __DWARF,__debug_line,regular,debug\n")
         else
-            try hosted.append(o, "\t.cfi_sections .debug_frame\n\t.section .debug_line,\"\",@progbits\n")
+            if h.w.target.hosted <> 0 or h.w.target.riscv <> 0 then
+                try hosted.append(o, "\t.cfi_sections .debug_frame\n")
+            end if
+            try hosted.append(o, "\t.section .debug_line,\"\",@progbits\n")
         end if
         try hosted.append(o, prefix)
         try hosted.append(o, "debug_line:\n\t.text\n")

@@ -1,0 +1,103 @@
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+line: (o: hosted.output, a: []u8, b: []u8, tail: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, a)
+    try hosted.append(o, b)
+    try hosted.append(o, tail)
+    try hosted.append(o, "\n")
+end line
+
+amount: (o: hosted.output, a: []u8, n: usize) -> none ! syntax.no_room =
+    try hosted.append(o, a)
+    try hosted.decimal(o, u128(n))
+    try hosted.append(o, "\n")
+end amount
+
+--  EXCSAVE1 holds the base even across ROTW. Save a0 through EXCSAVE2
+--  before using it as scratch. On the way back load it last.
+windows: (o: hosted.output, save: bool) -> none ! syntax.no_room =
+    mut group: usize = 0
+    while group < 4 do
+        if save then
+            try hosted.append(o, "\twsr a0, EXCSAVE2\n")
+        end if
+        try hosted.append(o, "\trsr a0, EXCSAVE1\n")
+        mut reg: usize = 1
+        while reg < 16 do
+            if save then
+                try hosted.append(o, "\ts32i a")
+            else
+                try hosted.append(o, "\tl32i a")
+            end if
+            try hosted.decimal(o, u128(reg))
+            try amount(o, ", a0, ", group * 64 + reg * 4)
+            inc reg
+        end while
+        if save then
+            try amount(o, "\trsr a1, EXCSAVE2\n\ts32i a1, a0, ", group * 64)
+        else
+            try amount(o, "\tl32i a0, a0, ", group * 64)
+        end if
+        try hosted.append(o, "\trotw 4\n")
+        inc group
+    end while
+end windows
+
+function_start: (o: hosted.output, prefix: []u8, suffix: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\t.balign 4\n\t.type ")
+    try line(o, prefix, suffix, ", @function")
+    try line(o, prefix, suffix, ":")
+end function_start
+
+function_size: (o: hosted.output, prefix: []u8, suffix: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\t.size ")
+    try hosted.append(o, prefix)
+    try hosted.append(o, suffix)
+    try line(o, ", .-", prefix, suffix)
+end function_size
+
+--  ENTRY reserves the 64 physical words, status, window and loop
+--  registers, resume PC, stack limit, padding and ABI spill area.
+public stacks: (o: hosted.output, prefix: []u8, local: []u8) -> none ! syntax.no_room =
+    special: [6][]u8 = ["WINDOWBASE", "WINDOWSTART", "SAR", "LBEG", "LEND", "LCOUNT"]
+    try hosted.append(o, "\t.section .text.landin_stack,\"ax\",@progbits\n")
+    try function_start(o, prefix, "stack_switch")
+    try hosted.append(o, "\tentry a1, 336\n\ts32i a0, a1, 0\n\ts32i a1, a2, 0\n")
+    --  Mask interrupts before borrowing the exception save registers.
+    try hosted.append(o, "\trsil a0, 15\n\twsr a1, EXCSAVE1\n\ts32i a0, a1, 256\n")
+    try hosted.append(o, "\trsr a0, PS\n\tslli a0, a0, 14\n\tsrli a0, a0, 14\n\twsr a0, PS\n\trsync\n")
+    mut i: usize = 0
+    while i < 6 do
+        try line(o, "\trsr a0, ", special[i], "")
+        try amount(o, "\ts32i a0, a1, ", 260 + i * 4)
+        inc i
+    end while
+    try line(o, "\tmovi a0, ", local, "landin_stack_entered")
+    try hosted.append(o, "\ts32i a0, a1, 284\n")
+    try line(o, "\tmovi a0, ", local, "landin_stack_limit")
+    try hosted.append(o, "\tl32i a0, a0, 0\n\ts32i a0, a1, 288\n\tl32i a0, a1, 0\n")
+    try windows(o, true)
+    try hosted.append(o, "\trsr a0, EXCSAVE1\n\tl32i a0, a0, 12\n\twsr a0, EXCSAVE1\n")
+    try hosted.append(o, "\tl32i a1, a0, 256\n\twsr a1, EPS2\n\tl32i a1, a0, 284\n\twsr a1, EPC2\n")
+    i = 2
+    while i < 6 do
+        try amount(o, "\tl32i a1, a0, ", 260 + i * 4)
+        try line(o, "\twsr a1, ", special[i], "")
+        inc i
+    end while
+    try hosted.append(o, "\tl32i a1, a0, 288\n")
+    try line(o, "\tmovi a0, ", local, "landin_stack_limit")
+    try hosted.append(o, "\ts32i a1, a0, 0\n\trsr a0, EXCSAVE1\n\tl32i a1, a0, 260\n\twsr a1, WINDOWBASE\n\trsync\n")
+    try hosted.append(o, "\trsr a0, EXCSAVE1\n\tl32i a1, a0, 264\n\twsr a1, WINDOWSTART\n")
+    try windows(o, false)
+    try line(o, "\trfi 2\n", local, "landin_stack_entered:")
+    try hosted.append(o, "\tretw\n")
+    try function_size(o, prefix, "stack_switch")
+    try function_start(o, prefix, "stack_start")
+    try hosted.append(o, "\tmov a10, a3\n\tcallx8 a2\n\till\n")
+    try function_size(o, prefix, "stack_start")
+    try hosted.append(o, "\t.pushsection .bss.landin_stack_limit,\"aw\",@nobits\n\t.balign 4\n")
+    try line(o, local, "landin_stack_limit", ":")
+    try hosted.append(o, "\t.zero 4\n\t.popsection\n")
+end stacks
