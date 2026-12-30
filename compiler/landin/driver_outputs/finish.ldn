@@ -20,26 +20,28 @@ mut seen: [4096]files.identity = zeroed
 mut kinds: [4096]bool = zeroed
 mut transcript: [131072]u8 = zeroed
 
---  The driver also uses the sidecar slot for a stack report. A source
---  map carries a build identity and needs the assembly it describes.
-source_map: (plan: toolchain.request, path: []u8) -> (yes: bool) =
-    suffix: []u8 = ".sources.json"
-    n := lenof path
-    yes = lenof plan.identity > 0 or (n >= lenof suffix and modules.same(path[n - lenof suffix..<n], suffix))
-end source_map
-
 --  Reserve the assembly even for a transient link. Its private stage
 --  and the image then share the working directory pinned by the runner.
 emit: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
        inout w: linking.work, inout g: publication.group, request: toolchain.request,
-       source: []u8, assembly: []u8, map_path: []u8, sidecar: []u8, link: bool)
+       source: []u8, assembly: []u8, docs: report_publication.reports, link: bool,
+       held: []mut i32, conflict: []mut bool)
       -> none ! linking.failure =
     try publication.prepare(h, fs, g, w.protected, source, 0, "")
-    if lenof map_path > 0 then
-        try publication.prepare(h, fs, g, w.protected, map_path, 0, "")
-    end if
+    reports: [3]report_publication.document = [docs.source_map, docs.build, docs.stack]
+    for doc in reports do
+        if lenof doc.path > 0 then
+            try publication.prepare(h, fs, g, w.protected, doc.path, 0, "")
+        end if
+    end for
     try write(fs, g, 0, assembly)
-    if lenof map_path > 0 then try write(fs, g, 1, sidecar) end if
+    mut index: usize = 1
+    for doc in reports do
+        if lenof doc.path > 0 then
+            try write(fs, g, index, doc.bytes)
+            inc index
+        end if
+    end for
     if not link then
         try publication.commit(h, fs, g, w.protected)
         return
@@ -57,20 +59,25 @@ emit: (fs: any files.filesystem, tools: any processes.runner, h: any publication
             interrupts: [], regions: [], vectors: 0, text: 0, rodata: 0, data: 0, bss: 0,
             stack: 0, reserved: 0, ram: false, esp_memory: false),
         rom: (machine: 0, chip: 0, minimum: 0, maximum: 0, offset: 0, regions: []))
-    if lenof map_path == 0 then
-        try linking.build(fs, tools, h, w, plan, board)
-    else
-        --  For a stack report leave the assembly in staging. Releasing
-        --  that reservation only removes the unpublished stage.
-        first: usize = if source_map(plan, map_path) then 0 else 1 end if
-        together: companions = (host: h, fs: fs, image: w.outputs.entries, extra: g.entries[first..<g.count])
-        try linking.build(fs, tools, any(addr together), w, plan, board)
-    end if
+    --  Only a source map refers to the assembly after the link.
+    first: usize = if lenof docs.source_map.path > 0 then 0 else 1 end if
+    paths_in_use: [5][]u8 = [source, docs.source_map.path, docs.build.path, docs.stage.path, docs.stack.path]
+    together: companions = (host: h, fs: fs, image: w.outputs.entries,
+        extra: g.entries[first..<g.count], held: held, paths: paths_in_use[0..<5], conflict: conflict)
+    try linking.build(fs, tools, any(addr together), w, plan, board)
 end emit
 
+publish_stage: (fs: any files.filesystem, h: any publication.adapter,
+                inout stage: publication.group, protected: publication.inputs,
+                doc: report_publication.document) -> none ! publication.problem =
+    try publication.prepare(h, fs, stage, protected, doc.path, 0, "")
+    try write(fs, stage, 0, doc.bytes)
+    try publication.commit(h, fs, stage, protected)
+end publish_stage
+
 publish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
-          plan: toolchain.request, inputs: [][]u8, assembly: []u8, map_path: []u8,
-          sidecar: []u8, link: bool, errors: hosted.output) -> (status: i32) ! syntax.no_room =
+          plan: toolchain.request, inputs: [][]u8, assembly: []u8, docs: report_publication.reports,
+          link: bool, errors: hosted.output) -> (status: i32) ! syntax.no_room =
     mut name: [8192]u8 = zeroed
     mut b := text.over(name)
     status = 1
@@ -79,17 +86,22 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
         text.append(b, ".s") else (e) _ = e try path_error(errors) return end
     end if
     source := text.used(b)
-    names: [3][]u8 = [source, map_path, if link then plan.output else "" end if]
+    names: [6][]u8 = [source, if link then plan.output else "" end if,
+        docs.source_map.path, docs.build.path, docs.stage.path, docs.stack.path]
     if not (try check_paths(fs, inputs, names, errors)) then
         status = 2
         return
     end if
-    mut staged: [2]publication.entry = zeroed
+    mut staged: [4]publication.entry = zeroed
     mut linked: [3]publication.entry = zeroed
-    mut why: [32768]u8 = zeroed
-    mut cleanup: [32768]u8 = zeroed
-    mut g: publication.group = (entries: staged[0..<2], count: 0, committed: false, state: 0,
+    mut held: [3]i32 = zeroed
+    mut timing: [1]publication.entry = zeroed
+    mut why: [49152]u8 = zeroed
+    mut cleanup: [49152]u8 = zeroed
+    mut g: publication.group = (entries: staged[0..<4], count: 0, committed: false, state: 0,
         why: why[0..<16384], size: 0, cleanup: cleanup[0..<16384], retained: 0)
+    mut stage: publication.group = (entries: timing[0..<1], count: 0, committed: false, state: 0,
+        why: why[32768..<49152], size: 0, cleanup: cleanup[32768..<49152], retained: 0)
     mut w: linking.work = (
         protected: (bytes: paths[0..<lenof paths], used: 0, starts: starts[0..<4096], count: 0,
             identities: ids[0..<16384], pairs: 0),
@@ -103,33 +115,73 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
         try hosted.append(errors, "error[L0005]: cannot protect compiler input paths\n")
         return
     end
+    mut conflict: [1]bool = zeroed
     mut failed := false
-    emit(fs, tools, h, w, g, plan, source, assembly, map_path, sidecar, link) else (e)
+    emit(fs, tools, h, w, g, plan, source, assembly, docs, link, held, conflict) else (e)
         _ = e
         failed = true
     end
-    --  Even a failed release after installation leaves a committed
-    --  image. Only roll back its companions when the image rolled back.
-    if link then g.committed = lenof map_path > 0 and w.outputs.committed end if
+    --  The linker has either rolled back or handed us the installed
+    --  image tokens. Keep their prior versions until the stage report
+    --  commits. It also describes unsuccessful compilations.
+    if w.outputs.committed then
+        for token in held do
+            if token <> 0 then
+                w.outputs.entries[w.outputs.count].token = token
+                inc w.outputs.count
+            end if
+        end for
+        g.committed = g.count > 1
+    end if
+    mut stage_failed := false
+    cancelled := tools.cancellation() <> 0
+    if lenof docs.stage.path > 0 and not cancelled and not conflict[0] then
+        publish_stage(fs, h, stage, w.protected, docs.stage) else (e)
+            _ = e
+            stage_failed = true
+            g.committed = false
+            w.outputs.committed = false
+        end
+    end if
+    publication.finish(h, stage, w.protected)
+    if held[0] <> 0 then publication.finish(h, w.outputs, w.protected) end if
     publication.finish(h, g, w.protected)
-    if failed and not w.outputs.committed then
-        signal := tools.cancellation()
+    signal := tools.cancellation()
+    if conflict[0] then
+        status = 2
+        try hosted.append(errors, "error[L0002]: debug artifact collides with another output: ")
+        try escaped(errors, w.outputs.why[0..<w.outputs.size])
+        try hosted.append(errors, "; choose another output path and retry\n")
+    elsif failed and not w.outputs.committed then
         if signal == 0 or w.diag.child.size > 0 then try failure(errors, plan, w, g) end if
     end if
+    if stage_failed and signal == 0 then
+        try hosted.append(errors, "error[L0005]: cannot publish stage report ")
+        try escaped(errors, docs.stage.path)
+        if stage.size > 0 then
+            try hosted.append(errors, ": ")
+            try escaped(errors, stage.why[0..<stage.size])
+        end if
+        try hosted.append(errors, "\n")
+    end if
+    try retained(errors, stage)
     try retained(errors, w.outputs)
     try retained(errors, g)
-    if not failed and g.state == publication.clean then status = 0 end if
+    if not failed and not stage_failed and stage.state == publication.clean
+        and w.outputs.state == publication.clean and g.state == publication.clean then
+        status = 0
+    end if
 end publish
 
 public finish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
-                plan: toolchain.request, inputs: [][]u8, assembly: []u8, map_path: []u8,
-                sidecar: []u8, mode: []u8, args: [][]u8, errors: hosted.output) -> (status: i32) =
+                plan: toolchain.request, inputs: [][]u8, assembly: []u8, docs: report_publication.reports,
+                mode: []u8, args: [][]u8, errors: hosted.output) -> (status: i32) =
     if tools.cancellation() <> 0 then
         status = 1
     elsif modules.same(mode, "run") then
-        status = (run(fs, tools, h, plan, inputs, assembly, map_path, sidecar, args, errors) else 71)
+        status = (run(fs, tools, h, plan, inputs, assembly, docs, args, errors) else 71)
     elsif modules.among(mode, "asm exe") then
-        status = (publish(fs, tools, h, plan, inputs, assembly, map_path, sidecar,
+        status = (publish(fs, tools, h, plan, inputs, assembly, docs,
                          modules.same(mode, "exe"), errors) else 71)
     else
         status = (unsupported(errors, mode) else 71)

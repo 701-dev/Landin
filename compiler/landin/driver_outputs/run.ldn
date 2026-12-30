@@ -1,6 +1,7 @@
 import compiler/landin/files
 import compiler/landin/processes
 import compiler/landin/publication
+import compiler/landin/report_publication
 import compiler/landin/toolchain
 import compiler/landin/hosted
 import compiler/landin/syntax
@@ -54,7 +55,7 @@ launch: (tools: any processes.runner, program: []u8, name: []u8,
 end launch
 
 execute: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
-          request: toolchain.request, inputs: [][]u8, assembly: []u8, document: []u8, sidecar: []u8,
+          request: toolchain.request, inputs: [][]u8, assembly: []u8, reports: report_publication.reports,
           directory: []u8, args: [][]u8, errors: hosted.output)
          -> (status: i32) ! syntax.no_room | mem.out_of_memory =
     mut plan := request
@@ -65,21 +66,21 @@ execute: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
     try text.append(b, "/")
     try text.append(b, name)
     size := text.length(b)
-    mut map_path := document
-    if source_map(plan, document) or (lenof document == 0 and lenof sidecar > 0) then
+    mut docs := reports
+    if lenof docs.source_map.path > 0 or lenof docs.source_map.bytes > 0 then
         try text.append(b, ".sources.json")
-        map_path = text.used(b)
+        docs.source_map.path = text.used(b)
     end if
     plan.output = path[0..<size]
-    status = try publish(fs, tools, h, plan, inputs, assembly, map_path, sidecar, true, errors)
+    status = try publish(fs, tools, h, plan, inputs, assembly, docs, true, errors)
     return when status <> 0
     return when tools.cancellation() <> 0
     status = try launch(tools, plan.output, name, args, errors)
 end execute
 
 run: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
-      plan: toolchain.request, inputs: [][]u8, assembly: []u8, map_path: []u8,
-      sidecar: []u8, args: [][]u8, errors: hosted.output) -> (status: i32) ! syntax.no_room =
+      plan: toolchain.request, inputs: [][]u8, assembly: []u8, docs: report_publication.reports,
+      args: [][]u8, errors: hosted.output) -> (status: i32) ! syntax.no_room =
     status = 1
     if not plan.native then
         status = 2
@@ -100,8 +101,8 @@ run: (fs: any files.filesystem, tools: any processes.runner, h: any publication.
     end if
     directory := path[0..<made.size]
     --  Even a full diagnostic buffer must not bypass removal.
-    status = execute(fs, tools, h, plan, inputs, assembly, map_path,
-                     sidecar, directory, args, errors) else 71
+    status = execute(fs, tools, h, plan, inputs, assembly, docs,
+                     directory, args, errors) else 71
     removed := files.ask(fs, files.remove_tree, directory)
     if removed.status <> files.ok and removed.status <> files.missing then
         mut why: [16384]u8 = zeroed

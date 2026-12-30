@@ -1,19 +1,36 @@
 import compiler/landin/files
 import compiler/landin/publication
 
---  linking.build owns its image group. Advance the assembly and source
---  map once per phase, immediately before the image, with the full set
---  of inputs discovered by the linker. The caller finishes these two
+--  linking.build owns its image group. Advance the assembly and reports
+--  once per phase, immediately before the image, with the full set
+--  of inputs discovered by the linker. The caller finishes these
 --  reservations according to the image group's final commit decision.
 companions: type = struct
     host: any publication.adapter
     fs: any files.filesystem
     image: []publication.entry
     extra: []publication.entry
+    held: []mut i32
+    paths: [][]u8
+    conflict: []mut bool
 end companions
 
 prepare: (self: companions, path: []u8, flags: i32, root: []u8,
           stage: []mut u8, why: []mut u8) -> (r: files.reply) =
+    --  The linker chooses target-specific debug paths. Check the
+    --  names it actually reserves, including against the stage report
+    --  which has no reservation yet.
+    if self.image[0].token <> 0 then
+        for i in usize(0)..<lenof self.paths do
+            if lenof self.paths[i] > 0 and files.overlaps_any(self.fs, path, self.paths[i..<i + 1]) then
+                self.conflict[0] = true
+                r = zeroed
+                files.put(r, why, path)
+                r.status = files.refused
+                return
+            end if
+        end for
+    end if
     r = self.host.prepare(path, flags, root, stage, why)
 end prepare
 
@@ -27,6 +44,18 @@ advance: (self: companions, token: i32, action: i32, p: publication.inputs,
             if cancelled.flag then
                 r.status = files.refused
                 r.size = 0
+                return
+            end if
+        end for
+    end if
+    --  linking.build finishes its own group. Take ownership of
+    --  installed tokens at release, leaving rollback and the release
+    --  of restored entries entirely to the linker.
+    if action == publication.release then
+        for i in usize(0)..<lenof self.image do
+            if self.image[i].token == token and not self.image[i].restored then
+                self.held[i] = token
+                r = zeroed
                 return
             end if
         end for

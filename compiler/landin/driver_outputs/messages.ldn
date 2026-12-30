@@ -28,27 +28,41 @@ end path_error
 
 check_paths: (fs: any files.filesystem, inputs: [][]u8, names: [][]u8, errors: hosted.output)
              -> (ok: bool) ! syntax.no_room =
+    kinds: [6][]u8 = ["artifact", "artifact", "artifact", "build report", "stage report", "stack report"]
     ok = false
     for i in usize(0)..<lenof names do
         path := names[i]
         if lenof path > 0 then
             seen := files.ask(fs, files.observe, path)
             if seen.status == files.missing and not seen.flag then
-                try hosted.append(errors, "error[L0005]: artifact output parent is missing: ")
+                try hosted.append(errors, "error[L0005]: ")
+                try hosted.append(errors, kinds[i])
+                if i < 3 then try hosted.append(errors, " output") end if
+                try hosted.append(errors, " parent is missing: ")
                 try escaped(errors, path)
                 try hosted.append(errors, "; create the parent directory or choose an output path under an existing directory, then retry\n")
                 return
             end if
             if files.overlaps_any(fs, path, inputs) then
-                try hosted.append(errors, "error[L0002]: artifact collides with source: ")
+                try hosted.append(errors, "error[L0002]: ")
+                try hosted.append(errors, kinds[i])
+                try hosted.append(errors, " collides with source: ")
                 try escaped(errors, path)
                 try hosted.append(errors, "; choose another output path and retry\n")
                 return
             end if
             for j in usize(0)..<i do
                 if lenof names[j] > 0 and files.overlaps_any(fs, path, names[j..<j + 1]) then
-                    try hosted.append(errors, "error[L0002]: artifact collides with another output: ")
+                    try hosted.append(errors, "error[L0002]: ")
+                    try hosted.append(errors, kinds[i])
+                    if j >= 3 or (i >= 4 and j == 1) then
+                        try hosted.append(errors, " collides with another output: ")
+                    else
+                        try hosted.append(errors, " collides with an artifact: ")
+                    end if
                     try escaped(errors, path)
+                    try hosted.append(errors, " and ")
+                    try escaped(errors, names[j])
                     try hosted.append(errors, "; choose another output path and retry\n")
                     return
                 end if
