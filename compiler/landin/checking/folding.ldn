@@ -196,6 +196,16 @@ check_literal: (w: table, key: usize, v: value, kind: usize, bits: usize) -> non
     end if
 end check_literal
 
+--  Retain the mathematical value at its use site. Diagnostics run
+--  after folding, when evaluating again could mutate the issue table.
+folded_range: (w: table, key: usize, v: value, kind: usize) -> none ! syntax.no_room =
+    mut r := w.rows[key]
+    r.magnitude = v.magnitude
+    r.negative = v.negative
+    w.rows[key] = r
+    try report_values(w, 300, key, 0, false, false, u64(integer), u64(kind))
+end folded_range
+
 --  Width-dependent operations require representable inputs. Stop
 --  at the first computed overflow. A literal already has its own site.
 operand_range: (w: table, key: usize, input: value, kind: usize, bits: usize) -> (v: value) ! syntax.no_room =
@@ -204,7 +214,8 @@ operand_range: (w: table, key: usize, input: value, kind: usize, bits: usize) ->
     if try literal_errors(w, key, false) then
         v = positive(conversion_overflow, 0)
     else
-        v = positive(conversion_overflow, u128(key))
+        try folded_range(w, key, v, kind)
+        v = positive(conversion_overflow, 0)
     end if
 end operand_range
 
@@ -386,7 +397,8 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> 
         end if
         if target == 20 and v.kind == integer then
             if v.negative <> 0 or v.magnitude > 1 then
-                v = positive(conversion_overflow, u128(key))
+                try folded_range(w, key, v, target)
+                v = positive(conversion_overflow, 0)
             else
                 v = boolean(v.magnitude <> 0)
             end if
@@ -438,7 +450,8 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> 
                     v = positive(conversion_overflow, 0)
                 end if
             else
-                v = positive(conversion_overflow, u128(key))
+                try folded_range(w, key, v, target)
+                v = positive(conversion_overflow, 0)
             end if
         end if
         return

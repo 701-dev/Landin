@@ -350,6 +350,7 @@ float_value: (w: table, key: usize, static: bool) -> (f: rounded) =
         index: usize = w.meanings[key - 1].bound
         if w.declarations[index - 1].sort == 4 then
             binding: usize = declared(w, index)
+            return when w.count[active_view] <> 0 and w.store.items[binding - 1].writable <> 0
             init := child(w, binding, 2)
             if init == 0 then
                 f.precision = precision
@@ -391,6 +392,7 @@ float_value: (w: table, key: usize, static: bool) -> (f: rounded) =
             return when not static
             carrier: usize = w.rows[w.rows[operand].typed].kind
             return when carrier < 6 or carrier > 20 or carrier == 18 or carrier == 19
+            return when w.count[active_view] <> 0 and not address_foldable(w, operand)
             v: value = image_value(w, operand, carrier)
             if v.kind == integer or v.kind == truth then
                 --  round_result expects three bits below its significand.

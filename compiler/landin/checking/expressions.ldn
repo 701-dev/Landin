@@ -211,7 +211,7 @@ float_operator: (k: usize) -> (allowed: bool) =
 end float_operator
 
 storage_field: (w: table, key: usize) -> (yes: bool) =
-    yes = w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0 and float_special(w, key) == 0
+    yes = w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0 and w.store.items[child(w, key, 1) - 1].kind <> syntax.k_type_name
 end storage_field
 
 --  [0590] An array supplies both the shape of the result and the
@@ -766,7 +766,11 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         end if
         return
     elsif not agrees(w, id, want) then
-        if w.rows[id].kind == fixed_array and w.rows[want].kind <> fixed_array and w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0 then
+        if parameter and k == syntax.k_integer_literal and w.rows[want].kind >= pointer then
+            try report_types(w, 301, key, owner, false, false, id, want)
+        elsif w.rows[want].kind == nominal and k == syntax.k_labeled_application and w.meanings[key - 1].application == 2 then
+            try report_types(w, 301, child(w, key, 1), owner, false, false, id, want)
+        elsif w.rows[id].kind == fixed_array and w.rows[want].kind <> fixed_array and w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0 then
             try report(w, 334, key, child(w, key, 1), false, false)
         elsif aggregate(w, id) and not aggregate(w, want) and not multiple_results(w, want) and k == syntax.k_name_reference then
             try report(w, 334, key, declared(w, w.meanings[key - 1].bound), false, false)
@@ -835,9 +839,26 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         return
     end if
     id = 0
+    if kind <> variant_kind and (k == syntax.k_name_reference or k == syntax.k_labeled_application or k == syntax.k_call) then
+        mut head := key
+        if k <> syntax.k_name_reference then head = child(w, key, 1) end if
+        bound := w.meanings[head - 1].bound
+        if bound <> 0 and w.declarations[bound - 1].sort == 5 then
+            if kind == nominal then
+                try report_types(w, 334, key, owner, false, false, 0, want)
+            else
+                try report(w, 304, key, 0, false, false)
+            end if
+            return
+        end if
+    end if
     if kind == variant_kind then
         if k == syntax.k_labeled_application and try bad_construction_arguments(w, key) then return end if
         id = try variant_value(w, key, want)
+        return
+    end if
+    if w.rows[key].initializer <> 0 and kind == nominal and k == syntax.k_element_index then
+        try report(w, 304, owner, 0, false, false)
         return
     end if
     if w.rows[key].initializer <> 0 and kind == fixed_array and (k == syntax.k_element_index or k == syntax.k_negation or (k >= syntax.k_multiply and k <= syntax.k_wrapping_subtract)) then
@@ -875,7 +896,9 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         if kind < 6 or kind > 17 then
             id = scalar_type(w, key, 13)
         end if
-        try check_number(w, key, w.rows[id].kind)
+        if not parameter or kind < pointer then
+            try check_number(w, key, w.rows[id].kind)
+        end if
         if k == syntax.k_negation then
             part: usize = child(w, key, 1)
             mut digit: row = w.rows[part]
@@ -989,7 +1012,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             try report(w, 301, key, site, false, false)
             return
         elsif w.rows[want].empty <> 0 then
-            try report(w, 335, key, site, false, false)
+            try report_types(w, 335, key, site, false, false, 0, want)
             return
         end if
         part: usize = child(w, key, 1)
@@ -1015,7 +1038,13 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             if address_foldable(w, part) then
                 known: value = try evaluate(w, part, held)
                 mask: u128 = (u128(1) << u128(w.target.bits)) - 1
-                if known.kind == integer and (known.magnitude & mask) == 0 then
+                if w.rows[key].initializer <> 0 and known.kind == arithmetic_overflow then
+                    try report_values(w, 300, part, 0, false, false, u64(pointer), 0)
+                    return
+                elsif w.rows[key].initializer <> 0 and known.kind == integer and not fits(known, held, usize(scalar_bytes(held, w.target.bits)) * 8) then
+                    try folded_range(w, part, known, held)
+                    return
+                elsif known.kind == integer and (known.magnitude & mask) == 0 then
                     try report(w, 335, key, site, false, false)
                     return
                 end if
@@ -1113,6 +1142,11 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
                 try report(w, 308, key, 0, true, false)
             else
                 id = field_type(w, base, field)
+                if w.rows[id].kind == variant_kind and owner <> 0 and w.store.items[owner - 1].kind == syntax.k_binding then
+                    try report(w, 304, key, 0, false, false)
+                    id = 0
+                    return
+                end if
                 --  A static array image can copy a field of a named
                 --  module value. It cannot evaluate a chain of reads.
                 if w.rows[key].initializer <> 0 then
@@ -1156,7 +1190,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
                 position: usize = try persist(w, w.rows[scalar_type(w, key, 16)])
                 actual := try expression(w, index, if literal(w, index) then position else 0 end if, child(w, key, 1))
                 if actual <> 0 and w.rows[actual].kind <> 16 and not try text_position(w, actual) then
-                    try report_types(w, 301, index, key, false, false, actual, position)
+                    try report_types(w, 301, index, container, false, false, actual, position)
                 end if
                 id = scalar_type(w, key, 8)
                 return
