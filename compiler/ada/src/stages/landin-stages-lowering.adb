@@ -2059,14 +2059,16 @@ package body Landin.Stages.Lowering is
       function Lower_Expression
         (Of_Tree : Syn.Tree;
          Node    : Syn.Node_Id;
-         Scope   : Res.Scope_Id) return IR.Value_Id;
+         Scope   : Res.Scope_Id;
+         Discarded : Boolean := False) return IR.Value_Id;
 
       --  Lower_Expression is this with the pointee a pointer value refers
       --  to set on the value it made.
       function Lower_Unannotated
         (Of_Tree : Syn.Tree;
          Node    : Syn.Node_Id;
-         Scope   : Res.Scope_Id) return IR.Value_Id;
+         Scope   : Res.Scope_Id;
+         Discarded : Boolean) return IR.Value_Id;
 
       function Lower_Condition
         (Of_Tree : Syn.Tree;
@@ -2087,7 +2089,8 @@ package body Landin.Stages.Lowering is
          Destination_Field : Natural := 0;
          Destination_Steps : IR.Path_Step_Array :=
            IR.No_Path_Steps;
-         Propagate : Boolean := False) return IR.Value_Id;
+         Propagate : Boolean := False;
+         Discarded : Boolean := False) return IR.Value_Id;
 
       function Lower_Short_Circuit
         (Of_Tree : Syn.Tree;
@@ -6764,7 +6767,8 @@ package body Landin.Stages.Lowering is
          Destination_Field : Natural := 0;
          Destination_Steps : IR.Path_Step_Array :=
            IR.No_Path_Steps;
-         Propagate : Boolean := False) return IR.Value_Id
+         Propagate : Boolean := False;
+         Discarded : Boolean := False) return IR.Value_Id
       is
          Site : constant Landin.Provenance.Origin :=
            Site_Of (Of_Tree, Node);
@@ -7405,7 +7409,10 @@ package body Landin.Stages.Lowering is
             Failure_Slot := IR.Add_Slot
               (Unit.all, Filling, Ty.U32, Res.No_Declaration, Site,
                Atoms => Error_Set, Sealed => True);
-            if Type_At (Of_Tree, Node)
+            --  D124: a discarded recovery can fall through without a
+            --  value. Never reload the failed call's result at that join.
+            if not Discarded
+              and then Type_At (Of_Tree, Node)
                  in Ty.Scalar_Name | Ty.Function_Value | Ty.Pointer_Value
                     | Ty.Atom_Value
             then
@@ -8100,7 +8107,8 @@ package body Landin.Stages.Lowering is
                   declare
                      Recovered : constant IR.Value_Id :=
                        Lower_Expression
-                         (Of_Tree, Recovery_Body, Recovery_Scope);
+                         (Of_Tree, Recovery_Body, Recovery_Scope,
+                          Discarded => Discarded);
                   begin
                      if Current /= IR.No_Block
                        and then Success_Slot /= IR.No_Slot
@@ -8125,6 +8133,9 @@ package body Landin.Stages.Lowering is
                   Close_With_Jump (Join, Site);
                end if;
                Open (Join);
+               if Discarded then
+                  return IR.No_Value;
+               end if;
                if Success_Slot /= IR.No_Slot then
                   return IR.Emit_Load
                     (Unit.all, Filling, Success_Slot, Site);
@@ -10338,10 +10349,11 @@ package body Landin.Stages.Lowering is
       function Lower_Expression
         (Of_Tree : Syn.Tree;
          Node    : Syn.Node_Id;
-         Scope   : Res.Scope_Id) return IR.Value_Id
+         Scope   : Res.Scope_Id;
+         Discarded : Boolean := False) return IR.Value_Id
       is
          Made : constant IR.Value_Id :=
-           Lower_Unannotated (Of_Tree, Node, Scope);
+           Lower_Unannotated (Of_Tree, Node, Scope, Discarded);
       begin
          if Current /= IR.No_Block and then Made /= IR.No_Value
            and then Type_At (Of_Tree, Node) = Ty.Pointer_Value
@@ -10474,7 +10486,8 @@ package body Landin.Stages.Lowering is
       function Lower_Unannotated
         (Of_Tree : Syn.Tree;
          Node    : Syn.Node_Id;
-         Scope   : Res.Scope_Id) return IR.Value_Id
+         Scope   : Res.Scope_Id;
+         Discarded : Boolean) return IR.Value_Id
       is
          Site : constant Landin.Provenance.Origin :=
            Site_Of (Of_Tree, Node);
@@ -11774,7 +11787,8 @@ package body Landin.Stages.Lowering is
                         Site);
                   end;
                end if;
-               return Lower_Call (Of_Tree, Node, Scope);
+               return Lower_Call
+                 (Of_Tree, Node, Scope, Discarded => Discarded);
 
             when others =>
                if Syn.Kind (Of_Tree, Node)
@@ -15874,7 +15888,9 @@ package body Landin.Stages.Lowering is
                      then
                         declare
                            Ignored : constant IR.Value_Id :=
-                             Lower_Expression (Of_Tree, Stmt, Scope);
+                             Lower_Expression
+                               (Of_Tree, Stmt, Scope,
+                                Discarded => Destination = IR.No_Slot);
                         begin
                            if Current /= IR.No_Block
                              and then Destination /= IR.No_Slot
@@ -17342,11 +17358,10 @@ package body Landin.Stages.Lowering is
                         else
                            declare
                               Ignored : constant IR.Value_Id :=
-                                Lower_Expression (Of_Tree, Value, Scope);
+                                Lower_Expression
+                                  (Of_Tree, Value, Scope, Discarded => True);
                            begin
-                              pragma Assert
-                                (Ignored /= IR.No_Value
-                                 or else Current = IR.No_Block);
+                              pragma Unreferenced (Ignored);
                            end;
                         end if;
                      end;

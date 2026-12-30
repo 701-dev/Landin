@@ -2253,10 +2253,10 @@ with zero ambient state. `runtime/library-shared-log` passes all 28 firmware
 images (`firmware_limits.py`) and `freestanding.py --all-profiles`;
 `runtime/log-structured` covers every public export including formatters,
 edge cases and error paths; `refine test core/log` passes 4/4 tests. Updated
-`docs/library.md`, `core/README.md` and `docs/capabilities.md`. Filed SR-3989
-for `_ = f() else (problem) ... end` trapping `bad_conversion` at `none/off`
-on an atom-set return when `else` omits a fallback. Tier 2 gate run
-49572741639 passed.
+`docs/library.md`, `core/README.md` and `docs/capabilities.md`. Tier 2 gate
+run 49572741639 passed. A follow-up fixed `SR-3989`. Discarding the result
+of `log.parse_level("verbose")` now runs the handler and continues at
+`none/off` without a dummy fallback or a `bad_conversion` trap.
 
 ### R27 gate
 

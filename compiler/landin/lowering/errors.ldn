@@ -109,11 +109,13 @@ end error_slots
 
 --  Allocate these before the receiver, callee and written arguments.
 --  Stored results already have their own destination.
-prepare_errors: (b: builder, key: usize, faults: usize) -> (pair: error_slots) ! syntax.no_room | unsupported =
+prepare_errors: (b: builder, key: usize, faults: usize, discarded: bool) -> (pair: error_slots) ! syntax.no_room | unsupported =
     pair = zeroed
     return when faults == 0
     pair.failure = try allocate(b, key, 0, 8)
     b.code.slots[b.code.items[b.id - 1].slot_base + pair.failure - 1].sealed = 1
+    --  A discarded handler may fall through without supplying a value.
+    return when discarded
     mut kind: usize = type_at(b.w, key)
     if kind == checking.atoms then
         kind = 8
@@ -156,11 +158,13 @@ recover_body: (b: builder, key: usize, arm: usize, failure: usize, destination: 
     body: usize = checking.child(w, arm, 1)
     if w.store.items[body - 1].kind == syntax.k_block then
         try statements_into(b, body, destination)
-    elsif destination.root <> 0 and sh_stored(type_at(w, body)) then
+    elsif destination.root == 0 then
+        try drop_value(b, body, w.meanings[arm - 1].opened)
+    elsif sh_stored(type_at(w, body)) then
         try sh_into(b, body, w.meanings[arm - 1].opened, w.rows[body].typed, destination)
     else
         recovered: usize = try expression(b, body, w.meanings[arm - 1].opened)
-        if current(b) <> 0 and destination.root <> 0 then
+        if current(b) <> 0 then
             try sh_store(b, key, destination, recovered, 0)
         end if
     end if
