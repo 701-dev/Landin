@@ -31,6 +31,22 @@ scalar_bytes: (kind: usize, bits: usize) -> (size: u64) =
     size = u64(bits / 8)
 end scalar_bytes
 
+--  Inferred descriptors can become array elements and generic fields.
+--  Give them the same storage facts as a written type.
+leaf_storage: (inout r: row, bits: usize) -> none =
+    if r.kind == atoms then
+        --  Only a bit-packed field uses the encoded width.
+        r.size = 4
+        r.alignment = 4
+    elsif r.kind == pointer or r.kind == slice or r.kind == callable then
+        r.alignment = u64(bits / 8)
+        r.size = r.alignment
+        if r.kind == slice then
+            r.size = r.size * 2
+        end if
+    end if
+end leaf_storage
+
 carrier: (width: usize) -> (kind: usize) =
     kind = 6
     return when width <= 8
@@ -646,17 +662,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
     else
         fail unsupported
     end if
-    if r.kind == atoms then
-        --  Only a bit-packed field uses the encoded width.
-        r.size = 4
-        r.alignment = 4
-    elsif r.kind == pointer or r.kind == slice or r.kind == callable then
-        r.alignment = u64(w.target.bits / 8)
-        r.size = r.alignment
-        if r.kind == slice then
-            r.size = r.size * 2
-        end if
-    end if
+    leaf_storage(r, w.target.bits)
     r.identity = id
     r.progress = 0
     if id == 0 then

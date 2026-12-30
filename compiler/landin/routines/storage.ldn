@@ -19,7 +19,8 @@ child: (c: context, p: part, field: usize, which: usize) -> (q: part) ! syntax.n
     if which <> 0 then
         q.offset = p.offset + usize(try optimization.variant_payload_field_offset(w, p.shape, which, field))
         key: usize = checking.variant_case_node(w, p.shape, which)
-        q.shape = w.rows[checking.child(w, key, field)].identity
+        payload: usize = checking.variant_payload(w, p.shape, which)
+        q.shape = checking.field_type(w, payload, checking.child(w, key, field))
     elsif r.kind == checking.fixed_array then
         q.offset = p.offset + usize(try optimization.array_element_offset(w, p.shape, u64(field - 1)))
         q.shape = r.element

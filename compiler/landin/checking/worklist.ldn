@@ -194,6 +194,7 @@ resume_arm: (w: table, s: selection) -> none ! syntax.no_room | unsupported =
     try activate(w, s.caller)
     mut r: row = w.rows[s.pending]
     r.kind = atoms
+    leaf_storage(r, w.target.bits)
     r.fields = w.work[s.target].errors
     mut at: usize = r.fields
     while at <> 0 do

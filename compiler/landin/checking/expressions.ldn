@@ -1063,6 +1063,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         _ = try expression(w, child(w, key, 3), index_type, part)
         mut r: row = w.rows[key]
         r.kind = slice
+        leaf_storage(r, w.target.bits)
         r.element = w.rows[base].element
         r.writable = writable_place(w, part)
         if w.rows[base].kind == slice then
@@ -1124,6 +1125,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         part: usize = child(w, key, 1)
         mut r: row = w.rows[key]
         r.kind = pointer
+        leaf_storage(r, w.target.bits)
         r.element = try expression(w, part, 0, key)
         return when r.element == 0
         if try address_error(w, part, key) then
