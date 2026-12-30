@@ -258,7 +258,7 @@ def fit_cases(refine, out, program):
             args, expected = driver(refine, out, source.replace("SETUP", "0"), target)
             handler = routine(args, "panic_handler")
             args["handler"] = handler["item"]
-            handler["panic"] = body == LARGE
+            handler["panic"] = True  # includes the re-entry guard
             if body == RECURSIVE:
                 handler["code"] = [dict(op="direct", callee=handler["item"], line=8, column=5)]
             routine(args, "fibre")["panic"] = True
