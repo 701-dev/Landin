@@ -258,7 +258,6 @@ flow_loop: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
                 storage = entry.value
             end if
             loan: usize = try push_fact(w, 0, loan_ref, 0, sequence, 0)
-            entry.held = try hold(w, entry.held, loan, sequence)
             if carries(w, w.rows[binder].identity, false, 0) then
                 refs = try merge_facts(w, entry.value, loan)
             end if
@@ -270,6 +269,19 @@ flow_loop: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             end if
         end if
         entry.state = try bind_alias(w, entry.state, binder, refs, storage)
+        if traversal_alias(w, binder) then
+            --  The walk borrows the storage behind the evaluated
+            --  source. Keep that loan on the binder so a call followed
+            --  by an immediate exit can end it without a conflict.
+            mut walked := storage
+            while walked > 1 do
+                f := w.facts[walked]
+                if f.tag == loan_ref then
+                    entry.state = try push_fact(w, entry.state, walked_loan, binder, f.source, sequence)
+                end if
+                walked = f.next
+            end while
+        end if
         index: usize = child(w, key, 4)
         if index <> 0 then
             entry.state = try write_place(w, entry.state, index, 0, index, false)
@@ -292,6 +304,11 @@ flow_loop: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         body: edge = try flow_block(w, e, child(w, key, item.slots))
         target = w.facts[loop_id]
         if final_round then
+            if item.kind == syntax.k_for_statement and before.quiet == 0 then
+                binder := child(w, key, 3)
+                try check_walk(w, body.state, binder)
+                try check_walk(w, target.source, binder)
+            end if
             if item.kind == syntax.k_loop_statement then
                 e.state = target.site
             else

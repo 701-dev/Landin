@@ -58,11 +58,20 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             end if
         end for
     end if
-    if w.rows[callee].typed <> 0 or w.meanings[callee - 1].bound <> 0 then
+    mut args: usize = 0
+    if start == 2 and w.store.items[callee - 1].kind == syntax.k_member_selection then
+        --  The erased receiver is the unwritten first actual. Hold
+        --  its backing through the argument list, and reconstruct a
+        --  result declared from self using that same captured value.
+        receiver := child(w, callee, 1)
+        e = try flow_node(w, e, receiver)
+        e.held = try hold(w, e.held, e.value, receiver)
+        formal := runtime_part(w, routine, 1)
+        if formal <> 0 then args = try push_fact(w, args, formal, receiver, e.value, 1) end if
+    elsif w.rows[callee].typed <> 0 or w.meanings[callee - 1].bound <> 0 then
         e = try flow_node(w, e, callee)
         e.held = try hold(w, e.held, e.value, callee)
     end if
-    mut args: usize = 0
     mut i: usize = 2
     mut result: usize = 0
     --  Constructor labels name value operands, including a fill.
@@ -104,7 +113,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
                     if root == 0 then
                         try flow_report(w, 303, part, param, false)
                     else
-                        try flow_report(w, 303, part, root, true)
+                        try flow_detail(w, 303, part, root, true, root, param)
                     end if
                 elsif p.convention == 2 and not sink_path(w, part) and e.quiet == 0 then
                     try flow_report(w, 337, part, param, false)
@@ -124,7 +133,11 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             else
                 result = try merge_facts(w, result, e.value)
             end if
-            e.held = try hold(w, e.held, e.value, part)
+            --  Copying a descriptor out of a field does not borrow
+            --  the containing object for the duration of this call.
+            if not (w.store.items[part - 1].kind == syntax.k_member_selection and place_root(w, part) == 0 and w.rows[part].lent == 0) then
+                e.held = try hold(w, e.held, e.value, part)
+            end if
         end if
         inc i
     end while
