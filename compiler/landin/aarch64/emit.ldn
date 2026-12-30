@@ -7,6 +7,7 @@ import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/placement
 import compiler/landin/syntax
+import compiler/landin/trap_sites
 
 instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
     v: lowering.instruction = inst(c, id)
@@ -57,6 +58,8 @@ instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
         try unary(c, "b", try label(c, v.extra))
     elsif op == 78 or op == 79 then
         try leave(c, id, shared)
+    elsif op == 80 and c.reports.enabled then
+        try trap(c, id, "b", "unreachable")
     elsif op == 80 then
         try ins(c, "brk #1")
     elsif op == 7 or op == 8 then
@@ -70,17 +73,18 @@ end instruction
 
 --  Entry and exit both use the same laid-out frame. The reference
 --  profile gives every scalar definition a distinct home.
-public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs: []arm64.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool, serial: []mut usize, speed: bool, depth: []mut usize, loops: []placement.loop_entry) -> none ! syntax.no_room =
+public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.frame, regs: []arm64.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool, serial: []mut usize, speed: bool, depth: []mut usize, loops: []placement.loop_entry, reports: trap_sites.table) -> none ! syntax.no_room =
     h: hosted.context = d.h
     name: []u8 = hosted.name(h, item)
     --  Linux startup runs before the thread pointer is installed.
     early: bool = modules.same(hosted.word(h, h.w.target.system), "linux") and lenof name >= 13 and modules.same(name[0..<13], "_landin_start")
     mut reaches: [73728]reached = zeroed
     mut folded: [64]u8 = zeroed
-    mut state: [10]usize = zeroed
+    mut edges: [65536]trap_edge = zeroed
+    mut state: [11]usize = zeroed
     mut marks: [65536]mark = zeroed
     mut heads: [4096]usize = zeroed
-    c: context = (d: d, h: h, plan: plan, frame: frame, regs: regs, args: args, item: item, level: level, speed: speed, depth: depth, checks: prepares_stack and not early, serial: serial, state: state[0..<10], folded: folded[0..<64], reaches: reaches[0..<plan.r.values], marks: marks[0..<65536], heads: heads[0..<4096])
+    c: context = (d: d, reports: reports, edges: edges[0..<65536], h: h, plan: plan, frame: frame, regs: regs, args: args, item: item, level: level, speed: speed, depth: depth, checks: prepares_stack and not early, serial: serial, state: state[0..<11], folded: folded[0..<64], reaches: reaches[0..<plan.r.values], marks: marks[0..<65536], heads: heads[0..<4096])
     h.names.scratch.used[0] = 0
     if h.coff then
         try ins(c, try join(c, ".section .text$landin_routine_", try num(c, item), ",\"xr\""))
@@ -155,11 +159,29 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs:
         try raw(c, try cat(c, try label(c, 1), "_exit:"))
         try epilogue(c)
     end if
+    i = 0
+    while i < state[10] do
+        h.names.scratch.used[0] = 0
+        edge: trap_edge = edges[i]
+        v: lowering.instruction = inst(c, edge.id)
+        try raw(c, try cat(c, try step_name(c, edge.serial), ":"))
+        try debug.row(d, h.o, item, edge.id)
+        try trap_sites.call(d, reports, h.o, v.source, v.first, edge.reason)
+        --  Branch relaxation counts the call and both inline words.
+        state[1] = state[1] + 12
+        inc i
+    end while
+    h.names.scratch.used[0] = 0
     if state[2] <> 0 then
         try raw(c, try cat(c, try label(c, 1), "_stack_limit:"))
         try debug.row(d, h.o, item, 0)
         try ins(c, "mov sp, x29")
-        try ins(c, "brk #1")
+        if reports.enabled then
+            try trap_sites.call(d, reports, h.o, plan.r.source, plan.r.first, 4)
+            state[1] = state[1] + 12
+        else
+            try ins(c, "brk #1")
+        end if
     end if
     try raw(c, try cat(c, try label(c, 1), "_trap:"))
     try ins(c, "brk #1")
@@ -170,4 +192,8 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs:
         try binary(c, ".size", name, try cat(c, ".-", name))
     end if
     try relax(c)
+end emit_reporting
+
+public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs: []arm64.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool, serial: []mut usize, speed: bool, depth: []mut usize, loops: []placement.loop_entry) -> none ! syntax.no_room =
+    try emit_reporting(d, plan, frame, regs, args, item, level, prepares_stack, serial, speed, depth, loops, trap_sites.disabled())
 end emit
