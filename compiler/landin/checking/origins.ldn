@@ -59,7 +59,7 @@ backing: (w: table, part: usize, refs: usize) -> (set: usize) ! syntax.no_room =
     set = refs
     if root == 0 then
         if path_parent(w, part) <> 0 then
-            set = try push_fact(w, refs, loan_ref, 0, loan_path(w, part), 0)
+            set = try push_fact(w, refs, loan_ref, 0, loan_path(w, part), part)
         end if
         return
     end if
@@ -82,7 +82,7 @@ end backing
 --  used for the write site of an ordinary origin fact.
 reference_site: (f: fact) -> (site: usize) =
     site = 0
-    if f.tag == payload_ref or f.tag == payload_read or f.tag == alias_storage then
+    if f.tag == payload_ref or f.tag == payload_read or f.tag == alias_storage or f.tag == loan_ref then
         site = f.site
     end if
 end reference_site
@@ -233,7 +233,7 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
             field = f.field
         end if
         mut written: usize = site
-        if f.tag == payload_ref or f.tag == payload_read then
+        if f.tag == payload_ref or f.tag == payload_read or f.tag == loan_ref then
             written = f.site
         end if
         set = try push_field(w, set, f.tag, root, f.source, written, field)

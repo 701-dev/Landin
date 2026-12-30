@@ -1,4 +1,5 @@
 import compiler/landin/checking
+import compiler/landin/modules
 import compiler/landin/syntax
 
 type_at: (w: checking.table, key: usize) -> (kind: usize) =
@@ -107,6 +108,12 @@ expression: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no
     k: usize = n.kind
     mut kind: usize = sh_carrier(type_at(w, key))
     value = 0
+    fact := checking.configured_kind(w, key)
+    if fact <> 0 then
+        fail unsupported when fact <> modules.integer and fact <> modules.truth
+        value = try put(b, key, if fact == modules.truth then truth else number end if, kind, w.configuration[key - 1].value, [])
+        return
+    end if
     if n.recovery <> 0 or k == syntax.k_try_expression then
         value = try recover(b, key, scope)
         return

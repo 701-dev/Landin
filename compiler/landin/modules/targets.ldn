@@ -17,6 +17,7 @@ public target: type = struct
     arch: usize
     system: usize
     abi: usize
+    c_runtime: bool
     mode: usize
 end target
 
@@ -25,7 +26,7 @@ public linux_x86_64: (names: scanning.table) -> (facts: target) ! scanning.full 
     system: usize = try scanning.intern(names, "linux")
     abi: usize = try scanning.intern(names, "c_sysv_lp64")
     mode: usize = try scanning.intern(names, "debug")
-    facts = (bits: 64, x86_level: 3, arm_level: 0, dsp: false, salt: false, arm: false, thumb2: false, vfp: false, riscv: 0, hosted: 1, arch: arch, system: system, abi: abi, mode: mode)
+    facts = (bits: 64, x86_level: 3, arm_level: 0, dsp: false, salt: false, arm: false, thumb2: false, vfp: false, riscv: 0, hosted: 1, arch: arch, system: system, abi: abi, c_runtime: false, mode: mode)
 end linux_x86_64
 
 public linux_arm64: (names: scanning.table) -> (facts: target) ! scanning.full =
@@ -42,7 +43,7 @@ public rv32: (names: scanning.table) -> (facts: target) ! scanning.full =
     system: usize = try scanning.intern(names, "freestanding")
     abi: usize = try scanning.intern(names, "c_riscv_ilp32")
     mode: usize = try scanning.intern(names, "debug")
-    facts = (bits: 32, x86_level: 0, arm_level: 0, dsp: false, salt: false, arm: false, thumb2: false, vfp: false, riscv: 7, hosted: 0, arch: arch, system: system, abi: abi, mode: mode)
+    facts = (bits: 32, x86_level: 0, arm_level: 0, dsp: false, salt: false, arm: false, thumb2: false, vfp: false, riscv: 7, hosted: 0, arch: arch, system: system, abi: abi, c_runtime: false, mode: mode)
 end rv32
 
 public linux_rv64: (names: scanning.table) -> (facts: target) ! scanning.full =

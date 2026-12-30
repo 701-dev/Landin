@@ -151,7 +151,7 @@ end binding_type
 --  particular the right operand can determine the left one's type.
 hint: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     id = 0
-    return when key == 0
+    return when key == 0 or configured_kind(w, key) == integer
     k: usize = w.store.items[key - 1].kind
     if k == syntax.k_negation or k == syntax.k_complement then
         id = try operator_hint(w, child(w, key, 1), key)
@@ -215,7 +215,8 @@ float_operator: (k: usize) -> (allowed: bool) =
 end float_operator
 
 storage_field: (w: table, key: usize) -> (yes: bool) =
-    yes = w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0 and w.store.items[child(w, key, 1) - 1].kind <> syntax.k_type_name
+    yes = w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0
+      and configured_kind(w, key) == 0 and w.store.items[child(w, key, 1) - 1].kind <> syntax.k_type_name
 end storage_field
 
 --  [0590] An array supplies both the shape of the result and the
@@ -863,9 +864,6 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     if configured_kind(w, key) == truth then
         id = scalar_type(w, key, 20)
         return
-    elsif configured_kind(w, key) == integer then
-        id = scalar_type(w, key, 16)
-        return
     end if
     id = 0
     if kind <> variant_kind and (k == syntax.k_name_reference or k == syntax.k_labeled_application or k == syntax.k_call) then
@@ -951,6 +949,11 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
                 try report(w, 338, key, binding, false, false)
             end if
             return
+        end if
+        --  A provider discovered after the root walk can pass a routine
+        --  as a value. No direct call will enqueue that callback's body.
+        if sort == 0 then
+            try schedule(w, binding)
         end if
         id = try binding_type(w, binding)
         if id == 0 and w.rows[binding].progress == 3 then
@@ -1060,6 +1063,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         _ = try expression(w, child(w, key, 3), index_type, part)
         mut r: row = w.rows[key]
         r.kind = slice
+        leaf_storage(r, w.target.bits)
         r.element = w.rows[base].element
         r.writable = writable_place(w, part)
         if w.rows[base].kind == slice then
@@ -1121,6 +1125,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         part: usize = child(w, key, 1)
         mut r: row = w.rows[key]
         r.kind = pointer
+        leaf_storage(r, w.target.bits)
         r.element = try expression(w, part, 0, key)
         return when r.element == 0
         if try address_error(w, part, key) then

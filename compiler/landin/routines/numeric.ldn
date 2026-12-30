@@ -213,36 +213,59 @@ end fp_compare
 
 fused: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
     fail syntax.no_room when c.level < 3
-    tail: []u8 = fp_suffix(kind)
-    mov: []u8 = try cat(c, "mov", tail)
-    mut spare: []u8 = "%xmm1"
-    mut size: []u8 = "$16"
-    if vector_upper(c) then
-        spare = "%ymm1"
-        size = "$32"
+    op: []u8 = try cat(c, "vfmadd231", fp_suffix(kind))
+    n: usize = width(c, id)
+    x: []u8 = try val(c, operand(c, id, 1))
+    y: []u8 = try val(c, operand(c, id, 2))
+    try carry(c, n, try val(c, operand(c, id, 3)), "%xmm0")
+    --  Either factor may already occupy %xmm1. Borrow it only when
+    --  both factors are in memory, and preserve a live vector whole.
+    if xmm(x) then
+        try binary(c, op, y, try cat(c, x, ", %xmm0"))
+    elsif xmm(y) then
+        try binary(c, op, x, try cat(c, y, ", %xmm0"))
+    else
+        mut spare: []u8 = "%xmm1"
+        mut size: []u8 = "$16"
+        if vector_upper(c) then
+            spare = "%ymm1"
+            size = "$32"
+        end if
+        try binary(c, "subq", size, "%rsp")
+        try binary(c, "vmovdqu", spare, "(%rsp)")
+        try carry(c, n, x, "%xmm1")
+        try binary(c, op, y, "%xmm1, %xmm0")
+        try binary(c, "vmovdqu", "(%rsp)", spare)
+        try binary(c, "addq", size, "%rsp")
     end if
-    try binary(c, mov, try val(c, operand(c, id, 3)), "%xmm0")
-    try binary(c, "subq", size, "%rsp")
-    try binary(c, "vmovdqu", spare, "(%rsp)")
-    try binary(c, mov, try val(c, operand(c, id, 1)), "%xmm1")
-    try binary(c, try cat(c, "vfmadd231", tail), try val(c, operand(c, id, 2)), "%xmm1, %xmm0")
-    try binary(c, "vmovdqu", "(%rsp)", spare)
-    try binary(c, "addq", size, "%rsp")
-    try binary(c, mov, "%xmm0", try val(c, id))
+    try carry(c, n, "%xmm0", try val(c, id))
 end fused
 
 half: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
     fail syntax.no_room when c.level < 3
-    a: []u8 = try val(c, operand(c, id, 1))
+    source: usize = operand(c, id, 1)
+    a: []u8 = try val(c, source)
     if kind == 18 then
-        try binary(c, "movzwl", a, "%eax")
-        try ins(c, "vmovd %eax, %xmm0")
-        try ins(c, "vcvtph2ps %xmm0, %xmm0")
-        try binary(c, "vmovss", "%xmm0", try val(c, id))
+        --  F16C would read eight bytes from memory. Load just the
+        --  binary16 and zero the other lanes before converting.
+        into: []u8 = try val(c, id)
+        try extend(c, 2, a, "%ax")
+        try binary(c, "movd", "%eax", "%xmm0")
+        if xmm(into) then
+            try binary(c, "vcvtph2ps", "%xmm0", into)
+        else
+            try ins(c, "vcvtph2ps %xmm0, %xmm0")
+            try carry(c, 4, "%xmm0", into)
+        end if
     else
-        try binary(c, "vmovss", a, "%xmm0")
-        try ins(c, "vcvtps2ph $0, %xmm0, %xmm0")
-        try ins(c, "vmovd %xmm0, %eax")
+        fail syntax.no_room when width(c, source) <> 4
+        mut input: []u8 = a
+        if not xmm(a) then
+            try carry(c, 4, a, "%xmm0")
+            input = "%xmm0"
+        end if
+        try binary(c, "vcvtps2ph", try cat(c, "$0, ", input), "%xmm0")
+        try binary(c, "movd", "%xmm0", "%eax")
         try save(c, id, "%ax")
     end if
 end half

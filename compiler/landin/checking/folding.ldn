@@ -153,7 +153,7 @@ end fold
 
 literal: (w: table, key: usize) -> (yes: bool) =
     k: usize = w.store.items[key - 1].kind
-    yes = k == syntax.k_integer_literal
+    yes = k == syntax.k_integer_literal or configured_kind(w, key) == integer
     if k == syntax.k_negation then
         part: usize = child(w, key, 1)
         yes = w.store.items[part - 1].kind == syntax.k_integer_literal
@@ -297,6 +297,12 @@ explicit_kind: (w: table, key: usize) -> (kind: usize) ! syntax.no_room | unsupp
 end explicit_kind
 
 read_digits: (w: table, key: usize, maximum: u128) -> (v: value) =
+    --  A configured integer takes its width from context like a literal,
+    --  but the source span spells the fact, not its digits.
+    if configured_kind(w, key) == integer then
+        v = positive(integer, u128(w.configuration[key - 1].value))
+        return
+    end if
     item: syntax.node = node(w, key)
     start: usize = w.slots[w.rows[key].source - 1].text_at
     first: usize = start + item.digits

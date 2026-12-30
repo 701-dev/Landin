@@ -101,17 +101,21 @@ flow_results: (w: table, e: edge, results: usize, value: usize) -> (state: usize
     end if
 end flow_results
 
-flow_block: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
+flow_block: (w: table, before: edge, key: usize, discarded: bool) -> (e: edge) ! syntax.no_room =
     e = before
     e.value = 0
     return when key == 0
     mut i: usize = 2
     while i <= w.store.items[key - 1].slots and e.state <> 0 do
-        e = try flow_node(w, e, child(w, key, i))
+        --  A call standing alone already has its own diagnostic for
+        --  dropping a result. Its recovery owes no value here.
+        e = try flow_expression(w, e, child(w, key, i), true)
         inc i
     end while
     tail: usize = child(w, key, 1)
-    e = try flow_node(w, e, tail)
+    --  Only the tail supplies this block's result. Operands within
+    --  either a statement or the tail still need their own values.
+    e = try flow_expression(w, e, tail, discarded)
     routine: usize = w.work[w.count[active_view]].routine
     results: usize = child(w, routine, 1)
     if tail <> 0 and w.rows[tail].typed <> 0 and w.rows[w.rows[tail].typed].kind <> 3 and key == child(w, routine, 3) and results <> 0 then
@@ -191,7 +195,8 @@ flow_variant_pattern: (w: table, e: edge, key: usize, subject: usize) -> (state:
     end if
 end flow_variant_pattern
 
-branches: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
+branches: (w: table, before: edge, key: usize, discarded: bool) -> (e: edge) ! syntax.no_room =
+    needs_value := not discarded and w.rows[key].typed <> 0
     mut rest: edge = before
     e = before
     e.state = 0
@@ -243,8 +248,8 @@ branches: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
                     entry.state = try write_place(w, entry.state, subject, absent, label, false)
                 end if
             end if
-            arrival: edge = try flow_block(w, entry, body)
-            if arrival.state <> 0 and rest.quiet == 0 and w.rows[key].typed <> 0 then
+            arrival: edge = try flow_block(w, entry, body, not needs_value)
+            if arrival.state <> 0 and rest.quiet == 0 and needs_value then
                 try check_arm_value(w, key, body)
             end if
             e = try join_edges(w, e, arrival)
@@ -256,8 +261,8 @@ branches: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     end while
     if not matching and rest.state <> 0 then
         fallback: usize = child(w, key, 1)
-        arrival: edge = try flow_block(w, rest, fallback)
-        if arrival.state <> 0 and rest.quiet == 0 and w.rows[key].typed <> 0 then
+        arrival: edge = try flow_block(w, rest, fallback, not needs_value)
+        if arrival.state <> 0 and rest.quiet == 0 and needs_value then
             if fallback == 0 then
                 try report(w, 332, key, child(w, child(w, key, 2), 1), false, false)
             else
@@ -347,7 +352,7 @@ flow_loop: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         if item.kind == syntax.k_while_statement then
             e = try flow_node(w, head, child(w, key, 1))
         end if
-        body: edge = try flow_block(w, e, child(w, key, item.slots))
+        body: edge = try flow_block(w, e, child(w, key, item.slots), true)
         target = w.facts[loop_id]
         if final_round then
             if item.kind == syntax.k_for_statement and before.quiet == 0 then
@@ -437,13 +442,13 @@ flow_read: (w: table, located: edge, key: usize) -> (e: edge) ! syntax.no_room =
             --  Copying an erased descriptor out of a field keeps
             --  its backing origins but does not borrow its container.
             if w.rows[w.rows[key].typed].kind <> erased_type then
-                e.value = try push_fact(w, e.value, loan_ref, 0, root, 0)
+                e.value = try push_fact(w, e.value, loan_ref, 0, field_source(w, e.state, root, key), key)
             end if
         end if
     else
         e.value = try merge_facts(w, e.value, try held_origins(w, e.value, e.state, false))
         e.value = try projected(w, e.value)
-        e.value = try push_fact(w, e.value, loan_ref, 0, loan_path(w, key), 0)
+        e.value = try push_fact(w, e.value, loan_ref, 0, loan_path(w, key), key)
     end if
 end flow_read
 
@@ -478,7 +483,11 @@ flow_destructuring: (w: table, key: usize, state: usize, refs: usize, site: usiz
 end flow_destructuring
 
 flow_node: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
-    e = try flow_operation(w, before, key)
+    e = try flow_expression(w, before, key, w.rows[key].discarded)
+end flow_node
+
+flow_expression: (w: table, before: edge, key: usize, discarded: bool) -> (e: edge) ! syntax.no_room =
+    e = try flow_operation(w, before, key, discarded)
     return when e.value <= 1
     mut id: usize = w.rows[key].typed
     --  A public alias does not expose a private record's fields.
@@ -513,9 +522,9 @@ flow_node: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         e.value = try push_field(w, e.value, tag, 0, f.source, f.site, f.field)
         i = f.next
     end while
-end flow_node
+end flow_expression
 
-flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
+flow_operation: (w: table, before: edge, key: usize, discarded: bool) -> (e: edge) ! syntax.no_room =
     e = before
     e.value = 0
     return when key == 0 or e.state == 0
@@ -599,7 +608,7 @@ flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_ro
         end if
     elsif k == syntax.k_try_expression then
         call: usize = child(w, key, 1)
-        e = try flow_call(w, e, call)
+        e = try flow_call(w, e, call, discarded)
         try exit_edge(w, e, key, true)
         if w.rows[call].diverges <> 0 then
             e.state = 0
@@ -609,13 +618,13 @@ flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_ro
     elsif k == syntax.k_bare_block and item.name <> 0 then
         target_id: usize = try push_fact(w, e.loop_id, key, e.cleanup, 0, 0)
         e.loop_id = target_id
-        e = try branches(w, e, key)
+        e = try branches(w, e, key, discarded)
         e.state = try merge_facts(w, e.state, w.facts[target_id].site)
         e.loop_id = before.loop_id
     elsif k == syntax.k_if_statement or k == syntax.k_bare_block or k == syntax.k_match_statement then
-        e = try branches(w, e, key)
+        e = try branches(w, e, key, discarded)
     elsif k == syntax.k_call or k == syntax.k_labeled_application then
-        e = try flow_call(w, e, key)
+        e = try flow_call(w, e, key, discarded)
         if w.rows[key].invalid <> 0 and w.rows[key].typed == 0 then
             e.value = try push_fact(w, 0, invalid_ref, 0, 0, 0)
         end if
@@ -654,7 +663,7 @@ flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_ro
                 refs = try backing(w, part, e.value)
             else
                 e = try flow_node(w, e, part)
-                refs = try push_fact(w, e.value, loan_ref, 0, part, 0)
+                refs = try push_fact(w, e.value, loan_ref, 0, part, key)
             end if
             e = try flow_node(w, e, child(w, key, 2))
             e = try flow_node(w, e, child(w, key, 3))
@@ -734,7 +743,7 @@ check_flows: (w: table) -> none ! syntax.no_room =
                 end if
             end for
             if w.store.items[body - 1].kind == syntax.k_block then
-                e = try flow_block(w, e, body)
+                e = try flow_block(w, e, body, false)
                 try exit_edge(w, e, routine, false)
             else
                 e = try flow_node(w, e, body)

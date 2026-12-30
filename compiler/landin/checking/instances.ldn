@@ -106,6 +106,17 @@ stable: (w: table, key: usize) -> (id: usize) ! syntax.no_room =
     id = try persist(w, r)
 end stable
 
+--  An inlined slot can name a saved array row while its element still
+--  names a type written inside the template. Keep that element available
+--  for stride queries after the instance's rows have been put away.
+array_element: (w: table, key: usize) -> (id: usize) ! syntax.no_room =
+    id = key
+    task: instance = w.work[w.count[active_view]]
+    if task.saved <> 0 and key >= task.first and key <= task.routine then
+        id = try stable(w, key)
+    end if
+end array_element
+
 static_part: (k: usize) -> (yes: bool) =
     yes = k == syntax.k_type_formal or k == syntax.k_fixed_formal
 end static_part
@@ -225,7 +236,10 @@ substitute: (w: table, env: instance, key: usize) -> (id: usize) ! syntax.no_roo
         mut r: row = zeroed
         r.source = w.rows[key].source
         r.destination = key
-        r.element = try substitute(w, env, child(w, key, w.store.items[key - 1].slots))
+        --  The descriptor survives the caller's view. Its element must
+        --  survive too, even when it names a scalar in the caller's body.
+        element := child(w, key, w.store.items[key - 1].slots)
+        r.element = try stable(w, try substitute(w, env, element))
         r.kind = pointer
         r.writable = w.store.items[key - 1].writable
         r.alignment = u64(w.target.bits / 8)

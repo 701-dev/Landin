@@ -2,6 +2,22 @@ import compiler/landin/modules
 import compiler/landin/syntax
 import core/text/scanning
 
+library_iterable: (w: table) -> (index: usize) =
+    index = 0
+    for i in usize(1)..lenof w.declarations do
+        continue when w.declarations[i - 1].sort <> 3
+        decl := declared(w, i)
+        continue when not modules.same(word(w, decl), "iterable")
+        owner := w.owners[w.rows[decl].source - 1].owner
+        continue when owner == 0
+        path := (scanning.spelling(w.names, w.units[owner - 1].logical) else [])
+        if modules.same(path, "core/iter") then
+            index = i
+            return
+        end if
+    end for
+end library_iterable
+
 --  Only the library concept supplies traversal. Retain a same-named
 --  local conformance to explain why it was not a candidate.
 traversal_item: (w: table, key: usize, low: usize, sequence: usize) -> (id: usize) ! syntax.no_room | unsupported =
@@ -11,16 +27,21 @@ traversal_item: (w: table, key: usize, low: usize, sequence: usize) -> (id: usiz
     mut count: usize = 0
     mut chosen: usize = 0
     if source.kind == nominal or source.kind == erased_type then
+        --  A loop can be the first demand for a concrete table of a
+        --  generic family. Collect only the traversal concept, leaving
+        --  unrelated families dormant as for a constrained call.
+        index := library_iterable(w)
+        if source.arity <> 0 and index <> 0 and find_table(w, index, sequence) == 0 then
+            try collect(w, sequence, index)
+        end if
         for i in usize(1)..w.count[tables] do
             c := w.evidence[i]
             continue when c.concept_id == 0 or not same_actual_type(w, sequence, c.represented)
-            decl := declared(w, c.concept_id)
-            continue when not modules.same(word(w, decl), "iterable")
-            owner := w.owners[w.rows[decl].source - 1].owner
-            continue when owner == 0
-            path := (scanning.spelling(w.names, w.units[owner - 1].logical) else [])
-            if not modules.same(path, "core/iter") then
-                local = c.concept_id
+            if c.concept_id <> index then
+                decl := declared(w, c.concept_id)
+                if modules.same(word(w, decl), "iterable") and w.owners[w.rows[decl].source - 1].owner <> 0 then
+                    local = c.concept_id
+                end if
             elsif c.arity == 2 then
                 inc count
                 chosen = i

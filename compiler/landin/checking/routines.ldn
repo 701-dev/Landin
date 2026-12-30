@@ -715,7 +715,10 @@ scalar_image: (w: table, key: usize) -> (ok: bool) ! syntax.no_room =
     kind: usize = base_kind(w, w.rows[key].typed)
     return when kind < 6 or kind > 20
     ok = true
-    return when k == syntax.k_size_of or k == syntax.k_align_of or k == syntax.k_offset_of or k == syntax.k_name_reference
+    return when k == syntax.k_size_of or k == syntax.k_align_of or k == syntax.k_offset_of
+    --  A qualified module value binds at the selection itself. Only a
+    --  storage selection needs the field checks above.
+    return when k == syntax.k_name_reference or (k == syntax.k_member_selection and w.meanings[key - 1].bound <> 0)
     if k == syntax.k_len_of then
         ok = w.rows[w.rows[child(w, key, 1)].typed].kind == fixed_array
         return

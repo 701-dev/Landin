@@ -97,6 +97,12 @@ storage_uses: (w: table, key: usize) -> none ! syntax.no_room =
         end if
     end if
     return when n.kind == syntax.k_size_of or n.kind == syntax.k_align_of or n.kind == syntax.k_offset_of
+    --  A fixed array type can supply a length without denoting a value.
+    if n.kind == syntax.k_len_of then
+        part := child(w, key, 1)
+        d := w.meanings[part - 1].bound
+        return when d <> 0 and w.declarations[d - 1].sort == 2 and w.rows[w.rows[part].typed].kind == fixed_array
+    end if
     for i in usize(1)..n.slots do
         try storage_uses(w, child(w, key, i))
     end for

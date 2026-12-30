@@ -230,6 +230,38 @@ after_call: (b: builder, key: usize, scope: usize, made: usize, pair: error_slot
     end if
 end after_call
 
+--  The wildcard binding has a narrower set than the saved subject.
+--  Store a member of that set on each edge. Exhaustiveness identifies
+--  the last remaining member without another test.
+bind_rest: (b: builder, key: usize, arm: usize, scope: usize, saved: usize) -> none ! syntax.no_room | unsupported =
+    w := b.w
+    binder := checking.child(w, arm, 3)
+    shape := w.rows[binder].identity
+    count := w.rows[shape].members
+    fail unsupported when w.rows[shape].kind <> checking.atoms or count == 0
+    local := try named(b, binder)
+    join := try fresh(b, arm, scope)
+    for i in usize(1)..count do
+        atom_id := checking.atom_at(w, shape, i)
+        fail unsupported when atom_id == 0
+        mut next: usize = 0
+        if i < count then
+            taken := try fresh(b, arm, scope)
+            next = try fresh(b, arm, scope)
+            got := try reload(b, key, saved)
+            wanted := try put(b, key, atom_op, 8, atom_id, [])
+            test := try put(b, key, equal, 20, 0, [got, wanted])
+            try choose(b, key, test, taken, next)
+            open(b, taken)
+        end if
+        member := try put(b, key, atom_op, 8, atom_id, [])
+        _ = try put(b, key, store, no_type, local, [member])
+        _ = try put(b, key, jump, no_type, join, [])
+        open(b, next)
+    end for
+    open(b, join)
+end bind_rest
+
 --  Atom dispatch shares one block across all labels of an arm.
 --  The last exhaustive label needs no comparison.
 atom_match: (b: builder, key: usize, scope: usize, destination: usize) -> none ! syntax.no_room | unsupported =
@@ -256,7 +288,13 @@ atom_match: (b: builder, key: usize, scope: usize, destination: usize) -> none !
         arm: usize = checking.child(w, key, i)
         body: usize = checking.child(w, arm, 2)
         taken: usize = try fresh(b, body, w.meanings[body - 1].opened)
-        last: usize = w.store.items[arm - 1].slots
+        mut last: usize = w.store.items[arm - 1].slots
+        binds := checking.has_pattern(w, arm)
+        if binds then
+            fail unsupported when last <> 3 or w.store.items[checking.child(w, arm, 3) - 1].kind <> syntax.k_match_binding
+            fail unsupported when w.store.items[checking.child(w, arm, 1) - 1].name <> 0
+            last = 2
+        end if
         mut next: usize = 0
         mut j: usize = 1
         while j <= last do
@@ -286,6 +324,9 @@ atom_match: (b: builder, key: usize, scope: usize, destination: usize) -> none !
             end if
         end while
         open(b, taken)
+        if binds then
+            try bind_rest(b, key, arm, w.meanings[body - 1].opened, saved)
+        end if
         try statements(b, body, destination)
         join = try merge(b, key, scope, join)
         open(b, next)

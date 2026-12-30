@@ -55,10 +55,14 @@ target: (r: request, names: scanning.table) -> (t: modules.target) ! scanning.fu
         t.system = try scanning.intern(names, "windows")
         t.abi = try scanning.intern(names, if t.arm then "c_windows_arm64_llp64" else "c_win64_llp64" end if)
     elsif modules.same(name, "darwin-arm64") then
+        t.c_runtime = true
         t.system = try scanning.intern(names, "darwin")
         t.abi = try scanning.intern(names, "c_darwin_lp64")
     elsif modules.among(name, "freebsd-arm64 freebsd-x86-64") then
+        t.c_runtime = true
         t.system = try scanning.intern(names, "freebsd")
+    elsif modules.among(name, "linux-x86-64 linux-arm64 linux-rv64") then
+        t.c_runtime = not r.plan.static_link
     end if
     t.mode = try scanning.intern(names, r.build_mode)
 end target
@@ -122,11 +126,16 @@ end diagnose_checks
 mut tokens: [262144]scanner.token = zeroed
 mut spaces: [262144]scanner.space = zeroed
 mut layout: [262144]parser.line_fact = zeroed
-mut syntax_nodes: [327680]syntax.node = zeroed
-mut syntax_edges: [327680]usize = zeroed
-mut states: [327680]modules.state = zeroed
-mut meanings: [327680]resolution.meaning = zeroed
-mut type_rows: [294913]checking.row = zeroed
+node_capacity: usize = 524288
+--  Row zero and persistent copies of generic bodies follow the node budget.
+instance_reserve: usize = 131073
+row_capacity: usize = node_capacity + instance_reserve
+mut flow_facts: [2097153]checking.fact = zeroed
+mut syntax_nodes: [node_capacity]syntax.node = zeroed
+mut syntax_edges: [node_capacity]usize = zeroed
+mut states: [node_capacity]modules.state = zeroed
+mut meanings: [node_capacity]resolution.meaning = zeroed
+mut type_rows: [row_capacity]checking.row = zeroed
 
 compile: (host: context, initial: request) -> (status: i32) ! failure =
     mut r := initial
@@ -141,8 +150,8 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     mut words: [32768]scanning.entry = zeroed
     names: scanning.table = (slots: words[0..<32768], data: names_data[0..<lenof names_data], index: heads[0..<8193])
     mut slots: [257]sources.record = zeroed
-    mut bytes: [4194304]u8 = zeroed
-    mut lines: [131072]usize = zeroed
+    mut bytes: [8388608]u8 = zeroed
+    mut lines: [262144]usize = zeroed
     mut entries: [1024]modules.entry = zeroed
     mut paths: [256]usize = zeroed
     mut startup: []u8 = ""
@@ -240,7 +249,7 @@ resolve: (host: context, r: request, fs: modules.host, cfg: modules.request, des
     --  Pass on only published nodes, with room for checking's extra rows.
     last := cfg.store.trees[files - 1]
     used := last.start + last.nodes
-    fail syntax.no_room when used + 32769 > lenof type_rows
+    fail syntax.no_room when used + instance_reserve > lenof type_rows
     mut resolved := cfg
     resolved.store.items = cfg.store.items[0..<used]
     status = try check_types(host, r, resolved, fs, ordered[0..<files], data, n, description)
@@ -253,11 +262,10 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     bytes := configuration.bytes
     names := configuration.names
     store := configuration.store
-    mut facts: [65537]checking.fact = zeroed
     last := store.trees[lenof slots - 1]
     --  Node ids are one-based. Leave room for generic instances and
     --  helper types above the last source node.
-    row_limit := last.start + last.nodes + 32769
+    row_limit := last.start + last.nodes + instance_reserve
     mut work: [2049]checking.instance = zeroed
     mut tables: [257]checking.conformance = zeroed
     mut selections: [8193]checking.selection = zeroed
@@ -267,7 +275,7 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     mut fills: [1]usize = zeroed
     stop: usize = n.declarations
     imported_count: usize = n.imports
-    w: checking.table = (owners: owners, units: configuration.g.units, lines: lines, caller_fills: fills[0..<1], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: facts[0..<65537], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<2049], evidence: tables[0..<257], selections: selections[0..<8193], cells: cells[0..<65537], rows: type_rows[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
+    w: checking.table = (owners: owners, units: configuration.g.units, lines: lines, caller_fills: fills[0..<1], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: flow_facts[0..<lenof flow_facts], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<2049], evidence: tables[0..<257], selections: selections[0..<8193], cells: cells[0..<65537], rows: type_rows[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
     assertions := configuration.g.used[0].assertions <> 0
     checking.program(w, lenof slots, owners, assertions) else (problem)
         --  A later unsupported form must not hide an earlier refusal.

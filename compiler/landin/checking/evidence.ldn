@@ -210,7 +210,7 @@ register: (w: table, site: usize, index: usize, represented: usize, family: inst
 end register
 
 --  A qualified parent is a selection whose base is a concept reference.
-parent_reference: (w: table, part: usize) -> (yes: bool) =
+public parent_reference: (w: table, part: usize) -> (yes: bool) =
     yes = part <> 0 and (w.store.items[part - 1].kind == syntax.k_concept_reference or w.store.items[part - 1].kind == syntax.k_member_selection)
 end parent_reference
 

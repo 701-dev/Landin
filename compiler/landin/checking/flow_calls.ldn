@@ -2,11 +2,15 @@ import compiler/landin/syntax
 
 call_signature: (w: table, call: usize) -> (routine: usize) =
     routine = 0
+    head := child(w, call, 1)
     mut i: usize = 1
     while i <= w.count[calls] do
         s: selection = w.selections[i]
         if s.caller == w.count[active_view] and s.site == call and s.target <> 0 then
             routine = w.work[s.target].routine
+            return
+        elsif s.caller == w.count[active_view] and s.site == head and s.entry <> 0 then
+            routine = s.related
             return
         end if
         inc i
@@ -41,7 +45,7 @@ end sink_path
 
 --  Evaluate in written order. Keep the captured origins by formal
 --  position until all arguments have run, even for labelled calls.
-flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
+flow_call: (w: table, before: edge, key: usize, discarded: bool) -> (e: edge) ! syntax.no_room =
     e = before
     e.value = 0
     routine: usize = call_signature(w, key)
@@ -150,11 +154,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             else
                 result = try merge_facts(w, result, e.value)
             end if
-            --  Copying a descriptor out of a field does not borrow
-            --  the containing object for the duration of this call.
-            if not (w.store.items[part - 1].kind == syntax.k_member_selection and place_root(w, part) == 0 and w.rows[part].lent == 0 and w.rows[w.rows[part].typed].kind == slice) then
-                e.held = try hold(w, e.held, e.value, part)
-            end if
+            e.held = try hold(w, e.held, e.value, part)
         end if
         inc i
     end while
@@ -199,18 +199,32 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         end if
         i = f.next
     end while
+    --  All inout arguments are read at the same entry point. A
+    --  lock invalidates later uses of a derived binding, including
+    --  after the call. Views held by this call are checked separately.
+    entry := e
     i = ordered
     while i > 1 do
         f: fact = w.facts[i]
         p: syntax.node = node(w, f.tag)
         if p.convention == 1 then
-            try read_place(w, e, f.place)
+            try read_place(w, entry, f.place)
             e.state = try invalidate_payloads(w, e, f.place, f.field, true)
             e.state = try lock_place(w, e, f.place, key, f.tag, false)
             root: usize = place_root(w, f.place)
             if root <> 0 and w.rows[w.rows[f.place].typed].empty <> 0 then
                 e.state = try push_fact(w, e.state, exposed_ref, root, 0, f.place)
             end if
+            e.state = try note_store(w, e.state, f.place)
+        elsif p.convention == 0 then
+            mut refs := f.source
+            while refs > 1 do
+                view := w.facts[refs]
+                if view.tag == loan_ref and view.site == 0 then
+                    e.state = try note_store(w, e.state, view.source)
+                end if
+                refs = view.next
+            end while
         end if
         if p.slots > 1 then
             target: usize = w.meanings[child(w, f.tag, 2) - 1].parameter
@@ -259,12 +273,12 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         arm: usize = w.store.trees[w.rows[key].source - 1].start + item.recovery
         body: usize = child(w, arm, 1)
         if body <> 0 then
-            recovered: edge = try flow_block(w, e, body)
-            --  Like an if arm, only a recovery that falls through
-            --  must supply the call's value. A noreturn tail cannot.
-            if recovered.state <> 0 and e.quiet == 0 and not w.rows[key].discarded
-              and w.rows[key].typed <> 0 and w.rows[w.rows[key].typed].kind <> 3 then
-                if w.store.items[arm - 1].fill <> 0 then
+            has_result := w.rows[key].typed <> 0 and w.rows[w.rows[key].typed].kind <> 3
+            recovered: edge = try flow_block(w, e, body, discarded or not has_result)
+            --  A discarded result needs no value on recovery. Only a
+            --  discard's direct operand may spell that as else none.
+            if recovered.state <> 0 and e.quiet == 0 and has_result then
+                if w.store.items[arm - 1].fill <> 0 and not w.rows[key].discarded then
                     mut missing := ret
                     if missing == 0 and w.rows[w.rows[callee].typed].kind == callable then
                         signature := signature_node(w, w.rows[callee].typed)
@@ -274,7 +288,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
                         end if
                     end if
                     try flow_report(w, 331, arm, missing, false)
-                else
+                elsif not discarded then
                     try check_arm_value(w, key, body)
                 end if
             end if

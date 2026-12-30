@@ -218,7 +218,7 @@ inst_mark: (w: checking.table, t: table, source: usize, which: usize, erased: bo
             part = checking.child(w, part, 1)
         end if
         --  Compiler constraints have no concept declaration or erased parent.
-        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference and w.meanings[part - 1].bound <> 0 then
+        if checking.parent_reference(w, part) and w.meanings[part - 1].bound <> 0 then
             parent: usize = checking.find_table(w, w.meanings[part - 1].bound, c.represented)
             try inst_mark(w, t, parent, 0, true)
         end if
@@ -480,7 +480,7 @@ inst_visit: (w: checking.table, t: table, index: usize, name: usize, depth: usiz
         if w.store.items[part - 1].kind == syntax.k_type_formal then
             part = checking.child(w, part, 1)
         end if
-        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference and w.meanings[part - 1].bound <> 0 then
+        if checking.parent_reference(w, part) and w.meanings[part - 1].bound <> 0 then
             operation = try inst_visit(w, t, w.meanings[part - 1].bound, name, depth + 1)
             return when operation <> 0
         end if
@@ -838,7 +838,7 @@ public ancestors: (w: checking.table, index: usize, names: []mut usize, start: u
             part = checking.child(w, part, 1)
         end if
         --  Compiler constraints have no concept declaration or erased parent.
-        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference and w.meanings[part - 1].bound <> 0 then
+        if checking.parent_reference(w, part) and w.meanings[part - 1].bound <> 0 then
             parent: usize = w.meanings[part - 1].bound
             mut i: usize = 0
             while i < count and names[i] <> parent do
@@ -961,11 +961,22 @@ end inst_through_tail
 
 --  A copied declaration and its operations still use the type bindings
 --  of the originating instance, even inside another copy of the template.
-public origin_view: (w: checking.table, t: table, r: item, inlined: usize) -> (ok: bool) =
-    mut job: usize = r.job
+public origin_job: (t: table, r: item, inlined: usize) -> (job: usize) =
+    job = r.job
     if inlined <> 0 then
         job = t.items[t.sites[r.site_base + inlined - 1].callee - 1].job
     end if
+end origin_job
+
+--  A measurement or slice operation keeps the syntax key of the
+--  measured type even after the originating view has been put away.
+public instruction_shape: (w: checking.table, t: table, r: item, v: instruction) -> (id: usize) =
+    site: usize = t.blocks[r.block_base + v.inside - 1].inlined
+    id = inst_view_key(w, t, origin_job(t, r, site), v.shape)
+end instruction_shape
+
+public origin_view: (w: checking.table, t: table, r: item, inlined: usize) -> (ok: bool) =
+    job: usize = origin_job(t, r, inlined)
     ok = job <= w.count[checking.jobs]
     return when not ok
     if job <> t.used[inst_active] then

@@ -214,7 +214,8 @@ check_cycles: (w: table) -> none ! syntax.no_room =
                         id: usize = w.rows[key].identity
                         if init == 0 and w.rows[id].kind == callable then
                             try report(w, 305, key, 0, false, false)
-                        elsif init == 0 and w.rows[id].progress == 2 and w.rows[id].kind <> pointer and w.rows[id].kind <> erased_type and not zeroable(w, id) then
+                        elsif init == 0 and w.rows[id].progress == 2 and w.rows[id].kind <> pointer and w.rows[id].kind <> erased_type
+                          and (w.rows[id].kind <> fixed_array or w.rows[id].length > 0) and not zeroable(w, id) then
                             try report(w, 328, key, child(w, key, 1), false, false)
                         elsif init <> 0 and packed_selection(w, init) <> 0 then
                             try report(w, 305, init, 0, false, false)
