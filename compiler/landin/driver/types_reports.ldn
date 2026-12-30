@@ -102,8 +102,9 @@ image_report: (w: checking.table, issue: modules.issue, context: checking.issue_
             mut site := issue
             try hosted.append(out, "a module value has to be one the compiler knows when it reads it, and ")
             if array <> 0 then
-                site.first = checking.node(w, array).first
-                site.limit = checking.node(w, array).limit
+                literal := checking.node(w, array)
+                site.first = literal.first
+                site.limit = literal.limit
                 try hosted.append(out, "this is not one it knows")
             else
                 try hosted.append(out, "a call runs a routine to find it")
@@ -141,7 +142,7 @@ zero_report: (w: checking.table, issue: modules.issue, key: usize, other: usize,
             try hosted.append(out, "this module array needs an explicit initial value")
             try type_note(w, issue, out, "the array type written here", "[0540]: its complete element type has no zero image; fill it from one valid element with `[n of value]`")
         elsif kind == checking.pointer or kind == checking.slice then
-            if checking.node(w, key).thread <> 0 then
+            if w.store.items[key - 1].thread <> 0 then
                 try hosted.append(out, "thread storage cannot hold a pointer or a slice")
                 try type_note(w, issue, out, "this reference binding", "D496: each thread's instance begins zeroed and takes no value, so its type needs a zero image; [0540]: pointers and slices have none")
             else
@@ -186,8 +187,9 @@ zero_report: (w: checking.table, issue: modules.issue, key: usize, other: usize,
             --  the checker's related node, but the statement owns it.
             parent := expression_parent(w, key)
             if expression_kind(w, parent) == syntax.k_assignment then
-                site.start = checking.node(w, parent).first
-                site.stop = checking.node(w, parent).limit
+                statement := checking.node(w, parent)
+                site.start = statement.first
+                site.stop = statement.limit
                 label = "the statement it is written in"
             end if
         end if
