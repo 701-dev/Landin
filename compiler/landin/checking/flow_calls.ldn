@@ -135,7 +135,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             end if
             --  Copying a descriptor out of a field does not borrow
             --  the containing object for the duration of this call.
-            if not (w.store.items[part - 1].kind == syntax.k_member_selection and place_root(w, part) == 0 and w.rows[part].lent == 0) then
+            if not (w.store.items[part - 1].kind == syntax.k_member_selection and place_root(w, part) == 0 and w.rows[part].lent == 0 and w.rows[w.rows[part].typed].kind == slice) then
                 e.held = try hold(w, e.held, e.value, part)
             end if
         end if

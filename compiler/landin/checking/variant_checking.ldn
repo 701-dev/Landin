@@ -285,8 +285,8 @@ end variant_overlap
 
 --  Partition the compatible rows on their first remaining test. A row
 --  with no remaining tests covers every value in this partition.
-variant_covered: (w: table, rows: usize, outer: usize, chosen: usize) -> (yes: bool) ! syntax.no_room =
-    yes = false
+missing_variant: (w: table, rows: usize, outer: usize, chosen: usize, path: usize) -> (missing: usize) ! syntax.no_room =
+    missing = path
     mut split: usize = 0
     mut i: usize = rows
     while i > 1 do
@@ -310,7 +310,7 @@ variant_covered: (w: table, rows: usize, outer: usize, chosen: usize) -> (yes: b
             end while
             if compatible then
                 if pending == 0 then
-                    yes = true
+                    missing = 0
                     return
                 end if
                 split = pending
@@ -324,13 +324,13 @@ variant_covered: (w: table, rows: usize, outer: usize, chosen: usize) -> (yes: b
     mut which: usize = 1
     while which <= w.rows[test.source].members do
         next: usize = try push_fact(w, chosen, which, test.place, test.source, test.site)
-        covered: bool = try variant_covered(w, rows, outer, next)
+        missing = try missing_variant(w, rows, outer, next, variant_case_node(w, test.source, which))
         w.facts[0] = cursor
-        return when not covered
+        return when missing <> 0
         inc which
     end while
-    yes = true
-end variant_covered
+    missing = 0
+end missing_variant
 
 variant_arms: (w: table, key: usize, subject: usize, part: usize) -> none ! syntax.no_room | unsupported =
     fail unsupported when w.store.items[subject - 1].kind <> syntax.k_member_selection
@@ -372,15 +372,21 @@ variant_arms: (w: table, key: usize, subject: usize, part: usize) -> none ! synt
                 end if
                 mut prior: usize = matrix
                 mut first: usize = 0
+                mut nested: usize = 0
                 while prior > 1 do
                     earlier: fact = w.facts[prior]
                     if earlier.tag == which and variant_overlap(w, tests, earlier.place) then
                         first = earlier.site
+                        if tests > 1 then
+                            nested = w.facts[tests].site
+                        elsif earlier.place > 1 then
+                            nested = w.facts[earlier.place].site
+                        end if
                     end if
                     prior = earlier.next
                 end while
                 if first <> 0 then
-                    try report_values(w, 311, label, first, false, false, u64(part), 0)
+                    try report_values(w, 311, label, first, false, false, u64(part), u64(nested))
                 end if
                 matrix = try push_fact(w, matrix, which, tests, arm, label)
             end if
@@ -399,8 +405,11 @@ variant_arms: (w: table, key: usize, subject: usize, part: usize) -> none ! synt
     else
         mut which: usize = 1
         while which <= w.rows[part].members do
-            if not try variant_covered(w, matrix, which, 0) then
-                try report_values(w, 312, subject, 0, false, false, u64(variant_case_node(w, part, which)), 0)
+            outer := variant_case_node(w, part, which)
+            mut missing := try missing_variant(w, matrix, which, 0, outer)
+            if missing <> 0 then
+                if missing == outer then missing = 0 end if
+                try report_values(w, 312, subject, 0, false, false, u64(outer), u64(missing))
             end if
             inc which
         end while

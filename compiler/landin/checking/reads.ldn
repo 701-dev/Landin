@@ -123,7 +123,6 @@ read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
     elsif not initialized(w, e.state, subject, w.rows[subject].typed) then
         try flow_report(w, 302, subject, root, true)
     end if
-    try read_payload(w, e, root)
     mut i: usize = e.state
     while i > 1 do
         f: fact = w.facts[i]
@@ -143,6 +142,7 @@ read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
         end if
         i = f.next
     end while
+    try read_payload(w, e, root)
     if traversal_alias(w, root) then try check_walk(w, e.state, root) end if
 end read_place
 
@@ -154,7 +154,7 @@ lock_place: (w: table, e: edge, part: usize, call: usize, formal: usize, sink_mo
     mut i: usize = state
     while i > 1 do
         f: fact = w.facts[i]
-        if f.tag == loan_ref and overlaps(w, loan_path(w, f.source), loan_path(w, part)) and f.place <> place_root(w, part) then
+        if (f.tag == loan_ref or f.tag == payload_read) and overlaps(w, loan_path(w, f.source), loan_path(w, part)) and f.place <> place_root(w, part) then
             state = try push_field(w, state, invalidated, f.place, 0, part, formal)
         elsif f.tag == walked_loan and overlaps(w, loan_path(w, f.source), loan_path(w, part)) then
             state = try push_field(w, state, walked_invalid, f.place, f.site, part, formal)

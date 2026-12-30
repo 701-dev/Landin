@@ -378,7 +378,11 @@ flow_read: (w: table, located: edge, key: usize) -> (e: edge) ! syntax.no_room =
                 end while
                 e.value = try result_origins(w, e.value, w.store.items[field - 1].name)
             end if
-            e.value = try push_fact(w, e.value, loan_ref, 0, root, 0)
+            --  Copying an erased descriptor out of a field keeps
+            --  its backing origins but does not borrow its container.
+            if w.rows[w.rows[key].typed].kind <> erased_type then
+                e.value = try push_fact(w, e.value, loan_ref, 0, root, 0)
+            end if
         end if
     else
         e.value = try merge_facts(w, e.value, try held_origins(w, e.value, e.state))
