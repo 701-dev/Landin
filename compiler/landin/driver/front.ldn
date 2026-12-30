@@ -42,6 +42,10 @@ target: (r: request, names: scanning.table) -> (t: modules.target) ! scanning.fu
         t.abi = 0
     elsif modules.same(name, "linux-rv64") then
         t = try modules.linux_rv64(names)
+        levels: [6][]u8 = ["rv64gc", "rv64gc_zba", "rv64gc_xtheadba", "rv64gc_zba_xtheadba", "rv64gc_zkn", "rv64gcv_zvkn"]
+        for i in usize(0)..<lenof levels do
+            if modules.same(r.plan.level, levels[i]) then t.riscv = i + 1 end if
+        end for
     elsif modules.among(name, "linux-arm64 darwin-arm64 freebsd-arm64 windows-arm64") then
         t = try modules.linux_arm64(names)
     else
@@ -87,70 +91,7 @@ syntax_failure: (cfg: modules.request, fs: modules.host, work: modules.workspace
     end for
 end syntax_failure
 
-diagnose: (cfg: modules.request, fs: modules.host, count: usize, errors: hosted.output) -> none ! failure =
-    for issue in cfg.g.reports[0..<count] do
-        try diagnose_issue(cfg, fs, issue, errors)
-    end for
-    fail refused when count > 0
-end diagnose
-
-diagnose_issue: (cfg: modules.request, fs: modules.host, issue: modules.issue, errors: hosted.output) -> none ! failure =
-    try hosted.append(errors, "error[L")
-    if issue.code < 1000 then try hosted.append(errors, "0") end if
-    if issue.code < 100 then try hosted.append(errors, "0") end if
-    if issue.code < 10 then try hosted.append(errors, "0") end if
-    try hosted.decimal(errors, u128(issue.code))
-    try hosted.append(errors, "]: ")
-    if issue.code == 6 and try missing_root(cfg, fs, issue, errors) then return end if
-    if issue.code == 201 and issue.source > 0 and issue.source <= cfg.g.used[0].files then
-        snap := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, cfg.g.files[issue.source - 1].snapshot)
-        word := snap.text[issue.first..<issue.limit]
-        key := try scanning.intern(cfg.names, word)
-        option := modules.find_option(cfg.options, cfg.g.used[0].options, key)
-        if option > 0 then try hosted.append(errors, "option ") end if
-        try hosted.append(errors, "`")
-        try hosted.append(errors, word)
-        if option > 0 then
-            try hosted.append(errors, "` is configuration-only\n")
-        else
-            try hosted.append(errors, "` is not declared in any scope this reaches\n")
-        end if
-        errors.used[0] = diagnostics.finish(errors.bytes,
-            diagnostics.label(errors.bytes, errors.used[0], snap, issue.first, issue.limit, ""))
-        if option > 0 then
-            try hosted.append(errors, "  = note: D202 [1530]: an option is available only in fixed conditions, option defaults and compiler assertions; to choose a value by `")
-            try hosted.append(errors, word)
-            try hosted.append(errors, "`, declare it in each arm of a module-level `fixed if` whose condition reads `")
-            try hosted.append(errors, word)
-            try hosted.append(errors, "`\n")
-        else
-            try hosted.append(errors, "  = note: [1860]: a name used here needs a declaration in scope; check its spelling\n")
-        end if
-        return
-    end if
-    mut message: [4096]u8 = zeroed
-    n := diagnostics.rule_text(issue.code, message)
-    fail syntax.no_room when n > lenof message
-    if issue.code == 332 then
-        try hosted.append(errors, "this control block can fall through without producing a value")
-    else
-        try hosted.append(errors, message[0..<n])
-    end if
-    try hosted.append(errors, "\n")
-    if issue.source > 0 and issue.source <= cfg.g.used[0].files then
-        snap := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, cfg.g.files[issue.source - 1].snapshot)
-        errors.used[0] = diagnostics.finish(errors.bytes,
-            diagnostics.label(errors.bytes, errors.used[0], snap, issue.first, issue.limit, ""))
-        if issue.code == 332 and issue.related > 0 and issue.related <= cfg.g.used[0].files then
-            control := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, cfg.g.files[issue.related - 1].snapshot)
-            errors.used[0] = diagnostics.finish(errors.bytes,
-                diagnostics.label(errors.bytes, errors.used[0], control, issue.start, issue.stop, "this control expression needs a value"))
-            try hosted.append(errors, "  = note: D124: an early return needs no joined value, but every fallthrough edge does\n")
-        end if
-    end if
-end diagnose_issue
-
-diagnose_checks: (cfg: modules.request, fs: modules.host, w: checking.table, r: request, errors: hosted.output) -> none ! failure =
+diagnose_checks: (w: checking.table, r: request, errors: hosted.output) -> none ! failure =
     for index in usize(0)..<w.count[0] do
         if try target_report(w, index, r, errors) then continue end if
         if try assembly_report(w, index, errors) then continue end if
@@ -160,7 +101,16 @@ diagnose_checks: (cfg: modules.request, fs: modules.host, w: checking.table, r: 
         if try types_report(w, index, errors) then continue end if
         if try flow_report(w, index, errors) then continue end if
         if try expressions_report(w, index, errors) then continue end if
-        try diagnose_issue(cfg, fs, w.issues[index], errors)
+        issue := w.issues[index]
+        try module_prefix(errors, issue.code)
+        mut message: [4096]u8 = zeroed
+        n := diagnostics.rule_text(issue.code, message)
+        fail syntax.no_room when n > lenof message
+        try hosted.append(errors, message[0..<n])
+        try hosted.append(errors, "\n")
+        if issue.source > 0 and issue.source <= lenof w.slots then
+            try target_label(w, issue.source, issue.first, issue.limit, "", errors)
+        end if
     end for
     fail refused when w.count[0] > 0
 end diagnose_checks
@@ -317,8 +267,8 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     end if
     try next_stage(r, "checking")
     if count[0] > 0 then try failed_stage(host, r, configuration, fs, stop) end if
-    try diagnose_checks(configuration, fs, w, r, host.errors)
+    try diagnose_checks(w, r, host.errors)
     try driver_warnings.warn(w, host.errors)
     fail refused when host.tools.cancellation() <> 0
-    status = try lower(host, r, configuration, fs, w, data)
+    status = try lower(host, r, configuration, w, data)
 end check_types

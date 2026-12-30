@@ -12,7 +12,7 @@ mut values: [131072]lowering.instruction = zeroed
 mut inl_values: [131072]lowering.instruction = zeroed
 mut images: [131072]checking.value = zeroed
 
-lower: (host: context, r: request, cfg: modules.request, fs: modules.host,
+lower: (host: context, r: request, cfg: modules.request,
         w: checking.table, data: resolution.table) -> (status: i32) ! failure =
     mut slots: [32768]lowering.slot = zeroed
     mut operands: [131072]usize = zeroed
@@ -38,10 +38,10 @@ lower: (host: context, r: request, cfg: modules.request, fs: modules.host,
     mut seen: [32768]usize = zeroed
     mut queue: [32768]usize = zeroed
     lowering.build(w, t) else (problem)
-        try diagnose_checks(cfg, fs, w, r, host.errors)
+        try diagnose_checks(w, r, host.errors)
         fail problem
     end
-    try diagnose_checks(cfg, fs, w, r, host.errors)
+    try diagnose_checks(w, r, host.errors)
     fail invalid when not try verifier.check(w, t, seen, queue)
     try next_stage(r, "lowering")
     handler := try check_handler(w, t, data.scopes, host.errors)

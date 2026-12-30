@@ -308,7 +308,7 @@ abi_report: (w: checking.table, issue: modules.issue, key: usize, other: usize, 
     end if
     t := w.rows[w.rows[part].identity]
     if parent.variadic <> 0 and not modules.c_variadic_calls(w.names, w.target) then
-        arch := scanning.spelling(w.names, w.target.arch) else []
+        arch := (scanning.spelling(w.names, w.target.arch) else [])
         try hosted.append(out, if modules.same(arch, "cortex_m0") then "cortex-m0" else arch end if)
         try hosted.append(out, " calls no variadic C function: its C ABI's variadic calls are not enabled")
         try type_note(w, site, out, "this variadic C signature", "D922: write a C function of fixed arity that calls this one with the arguments the program passes, link it with the program, and declare that function extern(c) instead")
