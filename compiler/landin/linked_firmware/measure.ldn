@@ -1,0 +1,216 @@
+import compiler/landin/files
+import compiler/landin/firmware
+import compiler/landin/hosted
+import compiler/landin/syntax
+import core/cmp
+import core/mem
+import core/sort
+import core/text
+
+--  Offsets keep the scratch table independent of the map's lifetime.
+public member: type = struct
+    first: usize
+    last: usize
+end member
+
+earlier: (mapping: []u8, a: member, b: member) -> (yes: bool) =
+    yes = cmp.compare(mapping[a.first..<a.last], mapping[b.first..<b.last]) == cmp.less
+end earlier
+
+archive_members: (mapping: []u8, work: []mut member, o: hosted.output, fault: hosted.output)
+                -> none ! problem =
+    marker: []u8 = "libgcc.a("
+    mut cursor: usize = 0
+    mut count: usize = 0
+    while cursor < lenof mapping do
+        hit := text.find_bytes_from(mapping, marker, text.from_offset(mapping, cursor)) else begin break end
+        first := text.offset(hit) + lenof marker
+        last := first + mem.find(mapping[first..<lenof mapping], 41)
+        if last == first or last == lenof mapping then
+            try deny(fault, "the link map names an archive member it does not close")
+        end if
+        for b in mapping[first..<last] do
+            if not ((b >= 65 and b <= 90) or (b >= 97 and b <= 122) or
+                    (b >= 48 and b <= 57) or b == 95 or b == 45 or b == 46 or b == 43) then
+                try deny(fault, "the link map names an archive member with characters a member name has not")
+            end if
+        end for
+        fail syntax.no_room when count == lenof work
+        work[count] = (first: first, last: last)
+        inc count
+        cursor = last + 1
+    end while
+    sort.sort_by(work[0..<count], mapping, earlier)
+    try hosted.append(o, ",\"runtime_members\":[")
+    mut previous: []u8 = ""
+    for item in work[0..<count] do
+        name := mapping[item.first..<item.last]
+        if not text.equal_bytes(previous, name) then
+            if lenof previous > 0 then try hosted.append(o, ",") end if
+            try quoted(o, name)
+            previous = name
+        end if
+    end for
+    try hosted.append(o, "]")
+end archive_members
+
+--  Measurement needs the first symbol's size as well as its address.
+--  It does not impose the contract check's startup symbol requirements.
+boot_symbol: (elf: []u8, d: sections, wanted: []u8) -> (address: u64, size: u64) ! mem.out_of_bounds =
+    address = absent
+    size = 0
+    for i in u64(0)..<d.count do
+        h := try header(d, i)
+        if try word(elf, h + 4) == 2 then
+            table := try word(elf, h + 16)
+            bytes := try word(elf, h + 20)
+            strings := try word(elf, h + 24)
+            fail mem.out_of_bounds when strings > 0x7fffffff
+            names := try word(elf, d.first + strings * d.step + 16)
+            fail mem.out_of_bounds when table > 0x7fffffff or names > 0x7fffffff or bytes > 0x7fffffff
+            for j in u64(1)..<bytes / 16 do
+                at := table + j * 16
+                first := names + try word(elf, at)
+                last := first + u64(lenof wanted)
+                fail mem.out_of_bounds when first > 0x7fffffff or (address == absent and last >= 0x7fffffff)
+                if address == absent and last < u64(lenof elf) and elf[usize(last)] == 0 and
+                  text.equal_bytes(elf[usize(first)..<usize(last)], wanted) then
+                    address = try word(elf, at + 4)
+                    size = try word(elf, at + 8)
+                end if
+            end for
+        end if
+    end for
+end boot_symbol
+
+boot_record: type = struct
+    address: u64
+    size: u64
+    offset: u64
+end boot_record
+
+read_boot: (elf: []u8, p: firmware.profile, m: extents, fault: hosted.output)
+          -> (b: boot_record) ! problem =
+    b = zeroed
+    return when p.boot <> firmware.boot2 and p.boot <> firmware.image_block
+    --  Measure bounds each field it reads. Unlike the contract check, it
+    --  needs no complete section directory or trailing section padding.
+    d: sections = (first: try word(elf, 32), step: try half(elf, 46), count: try half(elf, 48))
+    fail mem.out_of_bounds when d.first > 0x7fffffff
+    c: image = (elf: elf, d: d, programs: m.programs, count: m.count, p: p,
+                device: "", used: [], v: [], out: fault)
+    if p.boot == firmware.boot2 then
+        (address, size) := try boot_symbol(elf, d, "_landin_firmware_boot2")
+        if address == absent then
+            try deny(fault, "the image defines no _landin_firmware_boot2")
+        end if
+        b = (address: address, size: size, offset: try loaded(c, address + checksum_offset, 4, false))
+        if b.offset == absent then
+            try deny(fault, "no load segment holds the second stage's checksum word")
+        end if
+    else
+        (address, size) := try boot_symbol(elf, d, "_landin_firmware_image_block")
+        if address == absent or size % 4 <> 0 then
+            try deny(fault, "the image's _landin_firmware_image_block is missing or not whole words")
+        end if
+        b = (address: address, size: size, offset: try loaded(c, address, size, false))
+        if b.offset == absent then
+            try deny(fault, "no load segment holds the image block")
+        end if
+    end if
+end read_boot
+
+write_boot: (elf: []u8, p: firmware.profile, b: boot_record, stage: []u8, esp: []u8,
+             o: hosted.output, fault: hosted.output) -> none ! problem =
+    if p.boot == firmware.boot2 then
+        try hosted.append(o, ",\"boot_stage\":{\"routine\":")
+        try quoted(o, stage)
+        try number(o, ",\"address\":", b.address)
+        try number(o, ",\"bytes\":", b.size)
+        try number(o, ",\"slot\":", stage_slot)
+        try number(o, ",\"checksum\":", try word(elf, b.offset))
+        try number(o, ",\"checksum_address\":", b.address + checksum_offset)
+        try hosted.append(o, "}")
+    elsif p.boot == firmware.image_block then
+        try number(o, ",\"image_block\":{\"address\":", b.address)
+        try number(o, ",\"bytes\":", b.size)
+        try hosted.append(o, ",\"words\":[")
+        for i in u64(0)..<b.size / 4 do
+            if i > 0 then try hosted.append(o, ",") end if
+            try hosted.decimal(o, u128(try word(elf, b.offset + i * 4)))
+        end for
+        try hosted.append(o, "]}")
+    elsif p.boot == firmware.esp then
+        if lenof esp == 0 then
+            try deny(fault, "no application image was written beside the executable")
+        end if
+        try hosted.append(o, ",\"esp_image\":{")
+        try hosted.append(o, esp)
+        try hosted.append(o, "}")
+    end if
+end write_boot
+
+measured: (elf: []u8, mapping: []u8, r: report_profile, stage: []u8, esp: []u8,
+           work: []mut member, o: hosted.output, fault: hosted.output) -> none ! problem =
+    if lenof mapping == 0 then try deny(fault, "the link map is empty") end if
+    m := try scan_loads(elf, r.selected, fault)
+    b := try read_boot(elf, r.selected, m, fault)
+    try write_loads(elf, r.selected, m, o)
+    try archive_members(mapping, work, o, fault)
+    try facts(r, o)
+    try write_boot(elf, r.selected, b, stage, esp, o, fault)
+    try hosted.append(o, "}")
+end measured
+
+--  A short diagnostic buffer must leave the caller's prefix intact too.
+diagnose: (fault: hosted.output, message: []u8, path: []u8) -> none ! syntax.no_room =
+    room := lenof fault.bytes - fault.used[0]
+    fail syntax.no_room when lenof message > room or lenof path > room - lenof message
+    try hosted.append(fault, message)
+    try hosted.append(fault, path)
+end diagnose
+
+--  Append exactly one object on success, otherwise append only a fault.
+--  Supply disjoint buffers and one work slot per libgcc.a(...) occurrence.
+--  esp is the member list from esp_image.make, without surrounding braces.
+public measure_bytes: (elf: []u8, mapping: []u8, r: report_profile, stage: []u8, esp: []u8,
+                       work: []mut member, out: hosted.output, fault: hosted.output)
+                      -> (valid: bool) ! syntax.no_room =
+    start := out.used[0]
+    prior := fault.used[0]
+    valid = false
+    measured(elf, mapping, r, stage, esp, work, out, fault) else (e)
+        out.used[0] = start
+        if e == syntax.no_room then
+            fault.used[0] = prior
+            fail syntax.no_room
+        elsif e == mem.out_of_bounds then
+            fault.used[0] = prior
+            try diagnose(fault, "the linked image's headers or symbols lie outside the file", "")
+        end if
+        return
+    end
+    valid = true
+end measure_bytes
+
+--  Read the staged executable and map into consecutive parts of storage.
+public measure: (fs: any files.filesystem, executable: []u8, link_map: []u8,
+                 r: report_profile, stage: []u8, esp: []u8, storage: []mut u8,
+                 work: []mut member, out: hosted.output, fault: hosted.output)
+                -> (valid: bool) ! syntax.no_room =
+    valid = false
+    a := fs.request(files.snapshot, executable, "", 0, storage)
+    fail syntax.no_room when a.status == files.exhausted
+    if a.status <> files.ok then
+        try diagnose(fault, "the linked image cannot be read: ", executable)
+        return
+    end if
+    b := fs.request(files.snapshot, link_map, "", 0, storage[a.size..<lenof storage])
+    fail syntax.no_room when b.status == files.exhausted
+    if b.status <> files.ok then
+        try diagnose(fault, "the link map cannot be read: ", link_map)
+        return
+    end if
+    valid = try measure_bytes(storage[0..<a.size], storage[a.size..<a.size + b.size],
+                              r, stage, esp, work, out, fault)
+end measure

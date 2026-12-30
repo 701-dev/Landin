@@ -1,0 +1,87 @@
+import compiler/landin/files
+import compiler/landin/sources
+import core/mem
+import core/text
+import core/text/scanning
+
+--  In compilation order, even when the host enumerated snapshots in
+--  another order. An unassigned module has an empty logical path and a
+--  source without a published syntax tree contributes zero nodes.
+public source: type = struct
+    snapshot: sources.snapshot
+    logical: []u8
+    nodes: usize
+end source
+
+--  Landin.Json.Quoted uses short control escapes, and one replacement
+--  escape for each malformed byte in an operating-system name.
+escaped: (inout b: text.builder, s: []u8) -> none ! mem.out_of_memory =
+    digits: []u8 = "0123456789abcdef"
+    mut i: usize = 0
+    while i < lenof s do
+        c := s[i]
+        width := scanning.width(s, i)
+        if width == 0 then
+            try text.append(b, "\\ufffd")
+        elsif c == 8 then try text.append(b, "\\b")
+        elsif c == 9 then try text.append(b, "\\t")
+        elsif c == 10 then try text.append(b, "\\n")
+        elsif c == 12 then try text.append(b, "\\f")
+        elsif c == 13 then try text.append(b, "\\r")
+        elsif c < 32 then
+            try text.append(b, "\\u00")
+            try text.append_byte(b, digits[usize(c / 16)])
+            try text.append_byte(b, digits[usize(c % 16)])
+        else
+            if c == 34 or c == 92 then try text.append_byte(b, 92) end if
+            try text.append(b, s[i..<i + width])
+        end if
+        i += if width == 0 then 1 else width end if
+    end while
+end escaped
+
+--  Displayed_Name drops the physical directory, never the logical one.
+public displayed_name: (inout b: text.builder, path: []u8, logical: []u8) -> none ! mem.out_of_memory =
+    try text.append_byte(b, 34)
+    if lenof logical > 0 then
+        try escaped(b, logical)
+        try text.append_byte(b, 47)
+    end if
+    try escaped(b, path[files.split(path)..<lenof path])
+    try text.append_byte(b, 34)
+end displayed_name
+
+public render: (inout b: text.builder, o: observer, inputs: []source,
+                declarations: usize, ir_items: usize) -> none ! mem.out_of_memory =
+    try text.append(b, "{\"format\":\"landin-stage-report-1\",\"stages\":[\n")
+    try text.append(b, text.used(o.rows))
+    try text.append(b, "\n  ],\"sources\":[")
+    mut nodes: usize = 0
+    for i in usize(0)..<lenof inputs do
+        s := inputs[i]
+        id := s.snapshot.id
+        nodes += s.nodes
+        mut t: times = zeroed
+        if id > 0 and id <= lenof o.sources then t = o.sources[id - 1] end if
+        if i > 0 then try text.append(b, ",") end if
+        try text.append(b, "\n    {\"file\":")
+        try displayed_name(b, s.snapshot.name, s.logical)
+        try text.append(b, ",\"bytes\":")
+        try text.append_usize(b, lenof s.snapshot.text)
+        try text.append(b, ",\"steps\":[{\"step\":\"scanning\",\"processor_us\":")
+        try text.append_i64(b, t.scanning)
+        try text.append(b, "},{\"step\":\"parsing\",\"processor_us\":")
+        try text.append_i64(b, t.parsing)
+        try text.append(b, "}]}")
+    end for
+    if lenof inputs > 0 then try text.append(b, "\n  ") end if
+    try text.append(b, "],\"sizes\":{\"sources\":")
+    try text.append_usize(b, lenof inputs)
+    try text.append(b, ",\"nodes\":")
+    try text.append_usize(b, nodes)
+    try text.append(b, ",\"declarations\":")
+    try text.append_usize(b, declarations)
+    try text.append(b, ",\"ir_items\":")
+    try text.append_usize(b, ir_items)
+    try text.append(b, "}}\n")
+end render

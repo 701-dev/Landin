@@ -1,0 +1,134 @@
+import compiler/landin/esp_image
+import compiler/landin/firmware
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+--  Layout selection can replace the described boot kind with vector-table.
+--  Keep the original kind and the device and ROM facts beside the selected
+--  profile, which already carries all effective placements and capacities.
+public report_profile: type = struct
+    selected: firmware.profile
+    device: []u8
+    described_boot: usize
+    rom: esp_image.profile
+end report_profile
+
+cores: [12][]u8 = ["cortex-m0", "cortex-m0plus", "cortex-m3", "cortex-m4",
+    "cortex-m7", "cortex-m33", "hazard3", "sifive-e31", "esp-rv32imc",
+    "esp-rv32imac-clic", "xtensa-lx6", "xtensa-lx7"]
+boots: [4][]u8 = ["vector-table", "rp2040-boot2", "rp2350-image-block", "esp-app-image"]
+placements: [6][]u8 = ["vectors", "text", "rodata", "data", "bss", "stack"]
+stage_slot: u64 = 256
+checksum_offset: u64 = stage_slot - 4
+block_length: u64 = 20
+
+number: (o: hosted.output, label: []u8, value: u64) -> none ! syntax.no_room =
+    try hosted.append(o, label)
+    try hosted.decimal(o, u128(value))
+end number
+
+--  Names in a validated description and the stage's source identifier
+--  are restricted to spellings that need no JSON escapes.
+quoted: (o: hosted.output, value: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\"")
+    try hosted.append(o, value)
+    try hosted.append(o, "\"")
+end quoted
+
+facts: (r: report_profile, o: hosted.output) -> none ! syntax.no_room =
+    p := r.selected
+    budget := firmware.capacity(p)
+    mut unit: []u8 = "none"
+    mut cache: []u8 = "none"
+    mut layout: []u8 = "boot"
+    mut leading: u64 = 0
+    mut trailing: u64 = 0
+    if p.vfp then unit = "fpv5-d16" end if
+    if p.cache then cache = "armv7-m-l1" end if
+    if p.ram then layout = "ram" end if
+    if p.boot == firmware.boot2 then leading = stage_slot end if
+    if p.boot == firmware.image_block then trailing = block_length end if
+    try hosted.append(o, ",\"device\":")
+    try quoted(o, r.device)
+    try hosted.append(o, ",\"core\":")
+    try quoted(o, cores[p.cpu])
+    try hosted.append(o, ",\"float_unit\":")
+    try quoted(o, unit)
+    try hosted.append(o, ",\"cache\":")
+    try quoted(o, cache)
+    try hosted.append(o, ",\"layout\":")
+    try quoted(o, layout)
+    try hosted.append(o, ",\"described_boot\":")
+    try quoted(o, boots[r.described_boot])
+    try hosted.append(o, ",\"boot\":")
+    try quoted(o, boots[p.boot])
+    try number(o, ",\"vector_address\":", firmware.vector_address(p))
+    try number(o, ",\"vector_words\":", u64(lenof p.interrupts))
+    try number(o, ",\"boot_prefix\":", leading)
+    try number(o, ",\"boot_suffix\":", trailing)
+    try hosted.append(o, ",\"regions\":[")
+    for i in usize(0)..<lenof p.regions do
+        region := p.regions[i]
+        mut access: []u8 = "rx"
+        if region.writable and region.executable then
+            access = "rwx"
+        elsif region.writable then
+            access = "rw"
+        end if
+        if i > 0 then try hosted.append(o, ",") end if
+        try hosted.append(o, "{\"name\":")
+        try quoted(o, region.name)
+        try number(o, ",\"origin\":", region.origin)
+        try number(o, ",\"length\":", region.length)
+        try hosted.append(o, ",\"access\":")
+        try quoted(o, access)
+        try hosted.append(o, "}")
+    end for
+    try hosted.append(o, "],\"placed\":{")
+    placed: [6]usize = [p.vectors, p.text, p.rodata, p.data, p.bss, p.stack]
+    for i in usize(0)..<lenof placements do
+        if i > 0 then try hosted.append(o, ",") end if
+        try quoted(o, placements[i])
+        try hosted.append(o, ":")
+        try quoted(o, p.regions[placed[i]].name)
+    end for
+    try number(o, "},\"code_limit\":", budget.code)
+    try number(o, ",\"ram_layout_limit\":", budget.ram_image)
+end facts
+
+write_limits: (r: report_profile, o: hosted.output) -> none ! syntax.no_room =
+    p := r.selected
+    budget := firmware.capacity(p)
+    mut flash := budget.code
+    if p.ram then flash = 0 end if
+    try number(o, "{\"flash_limit\":", flash)
+    try number(o, ",\"static_ram_limit\":", budget.static_ram)
+    try number(o, ",\"stack_reserved\":", p.reserved)
+    try number(o, ",\"stack_top\":", budget.top)
+    try facts(r, o)
+    if p.boot == firmware.boot2 then
+        try number(o, ",\"boot_stage\":{\"slot\":", stage_slot)
+        try number(o, ",\"checksum_address\":", p.regions[p.vectors].origin + checksum_offset)
+        try hosted.append(o, "}")
+    elsif p.boot == firmware.image_block then
+        try number(o, ",\"image_block\":{\"address\":", firmware.vector_address(p) + firmware.vector_bytes(p))
+        try number(o, ",\"bytes\":", block_length)
+        try hosted.append(o, "}")
+    elsif p.boot == firmware.esp then
+        try number(o, ",\"esp_image\":{\"offset\":", r.rom.offset)
+        try number(o, ",\"chip\":", u64(r.rom.chip))
+        try number(o, ",\"min_revision\":", u64(r.rom.minimum))
+        try number(o, ",\"max_revision\":", u64(r.rom.maximum))
+        try hosted.append(o, "}")
+    end if
+    try hosted.append(o, "}")
+end write_limits
+
+--  Append the value of the firmware member for assembly or script output.
+public limits: (r: report_profile, out: hosted.output) -> none ! syntax.no_room =
+    start := out.used[0]
+    write_limits(r, out) else (e)
+        out.used[0] = start
+        fail e
+    end
+end limits
