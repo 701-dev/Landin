@@ -134,7 +134,7 @@ convert: (c: context, id: usize, v: lowering.instruction, a: usize, source: usiz
         elsif into == 19 then
             try binary(c, "movss", try val(c, a), "%xmm0")
             try binary(c, "cvtss2sd", "%xmm0", "%xmm0")
-            try binary(c, "movsd", "%xmm0", try val(c, id))
+            try carry(c, 8, "%xmm0", try val(c, id))
         elsif into == 18 then
             safe: []u8 = try cat(c, try value_label(c, id), "_finite")
             try binary(c, "movsd", try val(c, a), "%xmm0")
@@ -150,7 +150,7 @@ convert: (c: context, id: usize, v: lowering.instruction, a: usize, source: usiz
             try ins(c, "cmpq %rax, %rcx")
             try trap(c, id, "jne", "conversion")
             try raw(c, try cat(c, safe, ":"))
-            try binary(c, "movss", "%xmm0", try val(c, id))
+            try carry(c, 4, "%xmm0", try val(c, id))
         else
             try from_float(c, id, a, source, into)
         end if
@@ -221,7 +221,7 @@ convert: (c: context, id: usize, v: lowering.instruction, a: usize, source: usiz
         else
             try binary(c, op, "%rax", "%xmm0")
         end if
-        try binary(c, try cat(c, "mov", tail), "%xmm0", try val(c, id))
+        try carry(c, n, "%xmm0", try val(c, id))
         return
     elsif source <> 20 and v.loose == 0 then
         if signed(into) and signed(source) then
