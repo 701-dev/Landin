@@ -4,6 +4,7 @@ import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/syntax
+import compiler/landin/trap_sites
 import compiler/landin/x86
 
 --  Operand spellings live until the current instruction is complete.
@@ -24,7 +25,8 @@ public context: type = struct
     reached: []mut usize
     addresses: hosted.output
     forward: hosted.output
-    traps: hosted.output
+    reports: trap_sites.table
+    traps: []mut u32
     state: []mut usize
 end context
 
@@ -215,32 +217,59 @@ carry: (c: context, n: usize, src: []u8, dst: []u8) -> none ! syntax.no_room =
     end if
 end carry
 
+panic_value: (c: context, id: usize, reason: usize) -> none ! syntax.no_room =
+    if c.reports.enabled then
+        v: lowering.instruction = inst(c, id)
+        try trap_sites.call(c.d, c.reports, c.h.o, v.source, v.first, reason)
+    else
+        try ins(c, "ud2")
+    end if
+end panic_value
+
 trap: (c: context, id: usize, jump: []u8, reason: []u8) -> none ! syntax.no_room =
-    base: []u8 = try join(c, try local(c), "_V", try num(c, id))
-    target: []u8 = try join(c, base, "_trap_", reason)
-    try unary(c, jump, target)
-    mut bit: usize = 1
+    try unary(c, jump, try join(c, try value_label(c, id), "_trap_", reason))
+    mut kind: usize = 1
     if modules.same(reason, "range") then
-        bit = 2
+        kind = 0
     elsif modules.same(reason, "conversion") then
-        bit = 4
+        kind = 2
     elsif modules.same(reason, "stack") then
-        bit = 8
+        kind = 4
     end if
+    bit: usize = usize(1) << kind
     return when (c.state[1] & bit) <> 0
-    first: bool = c.state[1] == 0 and debug.enabled(c.d)
-    if first then
-        c.d.trapped[c.plan.r.value_base + id - 1] = true
-        try debug.mark(c.d, c.traps, "trap", c.item, id)
-    end if
     c.state[1] = c.state[1] | bit
-    try hosted.append(c.traps, target)
-    try hosted.append(c.traps, ":\n")
-    if first then
-        try debug.row(c.d, c.traps, c.item, id)
-    end if
-    try hosted.append(c.traps, "\tud2\n")
+    --  Allocate report records in assembly order, after inline panics.
+    --  The low three bits hold the reason, the rest the value number.
+    fail syntax.no_room when c.state[3] == lenof c.traps
+    c.traps[c.state[3]] = u32(id * 8 + kind)
+    inc c.state[3]
 end trap
+
+emit_traps: (c: context) -> none ! syntax.no_room =
+    names: [5][]u8 = ["range", "overflow", "conversion", "unreachable", "stack"]
+    mut i: usize = 0
+    while i < c.state[3] do
+        c.h.names.scratch.used[0] = 0
+        edge: usize = usize(c.traps[i])
+        id: usize = edge / 8
+        kind: usize = edge % 8
+        first: bool = i == 0 or usize(c.traps[i - 1]) / 8 <> id
+        if first and debug.enabled(c.d) then
+            c.d.trapped[c.plan.r.value_base + id - 1] = true
+            try debug.mark(c.d, c.h.o, "trap", c.item, id)
+        end if
+        try raw(c, try cat(c, try join(c, try value_label(c, id), "_trap_", names[kind]), ":"))
+        if first then
+            try debug.row(c.d, c.h.o, c.item, id)
+        end if
+        try panic_value(c, id, kind)
+        inc i
+        if i == c.state[3] or usize(c.traps[i]) / 8 <> id then
+            try debug.mark(c.d, c.h.o, "trapped", c.item, id)
+        end if
+    end while
+end emit_traps
 
 acc: (size: usize) -> (s: []u8) =
     if size == 1 then
