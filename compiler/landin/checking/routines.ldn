@@ -404,7 +404,7 @@ bind_destructuring: (w: table, key: usize, shape: usize, context: usize, outer: 
         name: usize = w.store.items[part - 1].name
         field: usize = field_named(w, shape, name)
         if not wildcard and field == 0 then
-            try report(w, 308, part, 0, true, false)
+            try report_values(w, 308, part, 0, true, false, u64(part), u64(shape))
         else
             mut j: usize = 2
             while j < i and w.store.items[child(w, key, j) - 1].name <> name do
@@ -566,7 +566,7 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         elsif task.inferred <> 0 then
             try include_errors(w, w.count[active_view], id)
         elsif faults == 0 or not subset(w, id, try describe(w, faults)) then
-            try report(w, 329, task.routine, key, false, false)
+            try report_values(w, 329, task.routine, key, false, false, u64(id), u64(w.count[active_view]))
         end if
         try condition(w, child(w, key, 2), key)
     elsif k == syntax.k_try_expression then
