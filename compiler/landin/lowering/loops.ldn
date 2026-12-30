@@ -61,7 +61,7 @@ loop_transfer: (b: builder, key: usize) -> none ! syntax.no_room | unsupported =
 end loop_transfer
 
 --  The range element and upper bound play the same roles as the
---  storage counter and length. Only ranges have a separate index.
+--  storage counter and length. Evidence loops count independently of Cur.
 traversal: type = struct
     counter: usize
     bound: usize
@@ -88,10 +88,21 @@ end loop_zero
 iterator_call: (b: builder, key: usize, state: traversal, which: usize, destination: usize) -> (result: usize) ! syntax.no_room | unsupported =
     target := try inst_direct(b.w, b.code, state.evidence, which)
     mut kind := b.code.items[target - 1].kind
-    mut args: [3]usize = zeroed
-    mut n: usize = 0
+    --  Reserve next's result slot in the same order as the bootstrap.
+    --  A stored result must stay separate from the by-value input until
+    --  the call returns. A scalar goes straight into the current cursor.
+    mut hidden := destination
+    if which == 4 then
+        hidden = try sh_slot(b, key, 0, state.shape, false)
+    end if
+    id := b.code.witnesses[state.evidence].plain_id
+    fail unsupported when id == 0
+    evidence := try put(b, key, 62, 16, id, [])
+    mut args: [4]usize = zeroed
+    args[0] = try emit(b, site(b.w, key), 63, 16, u128(id), which, [evidence])
+    mut n: usize = 1
     if inst_stored(kind) then
-        args[n] = try sh_emit(b, key, 5, 16, sh_root(sh_frame, destination), 0, 0, [])
+        args[n] = try sh_emit(b, key, 5, 16, sh_root(sh_frame, hidden), 0, 0, [])
         inc n
         kind = 3
     end if
@@ -101,9 +112,11 @@ iterator_call: (b: builder, key: usize, state: traversal, which: usize, destinat
         args[n] = try inst_pass(b, key, state.cursor)
         inc n
     end if
-    result = try put(b, key, call, kind, target, args[0..<n])
+    result = try put(b, key, 67, kind, 0, args[0..<n])
     if destination <> 0 and kind <> 3 then
         _ = try put(b, key, store, no_type, destination, [result])
+    elsif hidden <> destination then
+        try sh_copy(b, key, sh_root(sh_frame, hidden), sh_root(sh_frame, destination), state.shape)
     end if
 end iterator_call
 
@@ -178,12 +191,25 @@ loop_start: (b: builder, key: usize, scope: usize) -> (state: traversal) ! synta
         c := w.evidence[state.evidence]
         state.item = try named(b, binder)
         state.base = try sh_slot(b, key, 0, id, false)
-        try sh_into(b, low, scope, id, sh_root(sh_frame, state.base))
+        into := sh_root(sh_frame, state.base)
+        form := w.store.items[low - 1].kind
+        if source.kind == checking.nominal and form >= syntax.k_name_reference and form <= syntax.k_element_index then
+            place := try sh_reach(b, low, scope)
+            return when current(b) == 0
+            destination := try sh_addressed(b, key, into, id)
+            try sh_copy(b, key, place, destination, id)
+        else
+            try sh_into(b, low, scope, id, into)
+        end if
         return when current(b) == 0
         state.shape = w.cells[c.inputs + 1].id
         state.cursor = try sh_slot(b, key, 0, state.shape, false)
         _ = try iterator_call(b, key, state, 1, state.cursor)
-        if state.index <> 0 then try loop_zero(b, key, state.index) end if
+        --  Even an unnamed index advances with checked usize addition.
+        if state.index == 0 then
+            state.index = try allocate(b, key, 0, 16)
+        end if
+        try loop_zero(b, key, state.index)
         return
     end if
     fail unsupported when source.kind <> checking.fixed_array and source.kind <> checking.slice
