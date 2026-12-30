@@ -5,6 +5,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import sys
@@ -398,6 +399,29 @@ class Coverage(unittest.TestCase):
         self.assertEqual(self.state("compiler", self.ran(
             "./scripts/dev-test.sh", "--target=linux-rv64")), "uncovered")
 
+    def test_only_x86_64_runs_imply_compiler_coverage(self):
+        command = "./scripts/dev-test.sh"
+        self.assertEqual(self.state("compiler", self.ran(command)), "covered")
+        for machine in ("x86_64", "AMD64", "x86-64"):
+            self.assertEqual(self.state("compiler", self.ran(command, machine=machine)),
+                             "covered", machine)
+        for machine in ("aarch64", "arm64", "unknown", ""):
+            self.assertEqual(self.state("compiler", self.ran(command, machine=machine)),
+                             "uncovered", machine)
+        self.assertEqual(self.state("scaling", self.ran("./scripts/scaling.sh",
+                                                       machine="aarch64")), "uncovered")
+
+    def test_declarations_count_across_architectures(self):
+        for lane, machine in (("compiler", "aarch64"), ("arm64-compiler", "x86_64")):
+            self.assertEqual(self.state(lane, self.ran(
+                "remote", machine=machine, lanes=[lane])), "covered")
+
+    def test_a_build_wrapper_cannot_infer_coverage_from_the_forwarded_command(self):
+        wrapper = ["python3", "scripts/build_host.py", "full", "--wait", "0",
+                   "--result", "remote.json", "--", "./scripts/dev-test.sh"]
+        self.assertEqual(self.state("compiler", self.ran(*wrapper, machine="x86_64")),
+                         "uncovered")
+
     def test_a_failed_run_covers_nothing(self):
         self.assertEqual(self.state("compiler", self.ran(
             "./scripts/dev-test.sh", *self.selectors, status=1)), "uncovered")
@@ -448,7 +472,9 @@ class Coverage(unittest.TestCase):
         said = local_selection.coverage_report(covered, "HEAD", "0" * 40, [], self.tree)
         self.assertIn("not counted: old tested tree", said)
         self.assertIn("--lane LANE", said)
-        self.assertIn("boxctl fetch", said)
+        self.assertIn("build_host.py", said)
+        self.assertIn("box-runs/", said)
+        self.assertNotIn("commit first", said)
 
     def test_every_lane_covering_names_is_the_tables(self):
         self.assertLessEqual(set(local_selection.COVERING), set(TABLE["lanes"]))
@@ -475,21 +501,27 @@ class Coverage(unittest.TestCase):
 
         said = dev_test("--base=HEAD", "--uncovered")
         self.assertEqual(said.returncode, 1, said.stdout)
-        self.assertIn("compiler: no local or container run covers it", said.stdout)
-        self.assertIn("darwin-host: no local or container run covers it", said.stdout)
+        self.assertIn("compiler: no local or remote run covers it", said.stdout)
+        self.assertIn("darwin-host: no local or remote run covers it", said.stdout)
         self.assertEqual(dev_test("--help").returncode, 0)
         runs = self.repo / ".git" / local_selection.RUNS
         self.assertFalse(runs.exists())
         self.assertEqual(dev_test(*self.selectors).returncode, 0)
         self.assertEqual(len(list(runs.glob("*.json"))), 1)
         said = dev_test("--base=HEAD", "--uncovered")
-        self.assertIn("compiler: covered by", said.stdout)
+        record, = local_selection.run_records(self.repo)
+        self.assertEqual(record["machine"], platform.machine())
+        self.assertEqual(record["system"], platform.system())
+        if platform.machine().lower() in ("x86_64", "amd64", "x86-64"):
+            self.assertIn("compiler: covered by", said.stdout)
+        else:
+            self.assertIn("compiler: no local or remote run covers it", said.stdout)
         #  The control: a test program run stands for no Mac lane.
-        self.assertIn("darwin-host: no local or container run covers it", said.stdout)
+        self.assertIn("darwin-host: no local or remote run covers it", said.stdout)
         #  The run of the unchanged unit no longer stands once it changes.
         self.unit.write_text("changed again\n")
         said = dev_test("--base=HEAD", "--uncovered")
-        self.assertIn("compiler: no local or container run covers it", said.stdout)
+        self.assertIn("compiler: no local or remote run covers it", said.stdout)
 
     def test_an_old_record_is_dropped(self):
         old = local_selection.record_run(self.tree, 0, ["x"], self.repo, now=1.0)

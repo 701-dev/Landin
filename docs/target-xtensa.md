@@ -18,37 +18,42 @@ Each level is one chip's configuration, and neither contains the other:
 the classic ESP32 has instructions the S3 lacks, and the S3 has
 instructions the ESP32 lacks. Build for the chip you run on.
 
-- **The program** has no hosted `main` convention and no exit status.
-  The examples here use an entry `start: () -> none`, named with
-  `--firmware-entry`, and the compiler supplies the vectors and the
-  startup that calls it. The entry is a defined, nongeneric routine of
-  the entry module, not a C one, and need not be public: an ordinary
-  `() -> none` or `() -> noreturn` routine or a naked `() -> none` one,
-  declaring no failures, as [firmware images and
-  reset](../spec-targets.md#firmware-images-and-reset) states in full.
-- **The library:** `core`, `numeric` and `strings`, and `platform/xtensa`
-  for interrupt masks, pending and enabled lines, cycle counting, waiting
-  and barriers. The `hosted` modules need an operating system and are
-  refused.
-- **The memory map** is the device description's that the program
-  imports, and the ESP32's and ESP32-S3's descriptions each admit only
-  their own level. With none, the image has the level's reference map in
-  the chip's internal SRAM: 32 KiB of instruction RAM and 16 KiB of data
-  RAM. Images use internal SRAM only; the ESP32 and ESP32-S3
-  descriptions' startup keeps the caches off and stalls the second
-  core.
-- **C** follows the windowed ILP32 convention at both levels: `layout(c)`
-  records, fixed-arity C function types, `extern(c)` imports and `public
-  extern(c)` definitions, and C archives linked with `linker.library`. A
-  variadic C routine needs a fixed-arity C wrapper.
-- **Interrupts:** handlers run with ordinary interrupts masked, and
-  nested handlers are not claimed.
-- **Debugging:** `--debug=lines` writes line tables; `--debug=none` is
-  the default.
-- **The link** needs Espressif's GCC for the chip: unless `--toolchain`
-  names one, `xtensa-esp32-elf-gcc` at `xtensa-esp32` and
-  `xtensa-esp32s3-elf-gcc` at `xtensa-esp32s3`, from Espressif's
-  `xtensa-esp-elf` toolchain. Checking and `--emit=asm` need neither.
+A firmware program has no hosted `main` convention and no exit status.
+The examples here use an entry `start: () -> none`, named with
+`--firmware-entry`, and the compiler supplies the vectors and the startup
+that calls it. The entry is a defined, nongeneric routine of the entry
+module, not a C one, and need not be public: an ordinary `() -> none` or
+`() -> noreturn` routine or a naked `() -> none` one, declaring no
+failures, as [firmware images and
+reset](../spec-targets.md#firmware-images-and-reset) states in full.
+
+The library available is `core`, `numeric` and `strings`, and
+`platform/xtensa` for interrupt masks, pending and enabled lines, cycle
+counting, waiting and barriers. The `hosted` modules need an operating
+system and are refused.
+
+The memory map is the device description's that the program imports, and
+the ESP32's and ESP32-S3's descriptions each admit only their own level.
+With none, the image has the level's reference map in the chip's internal
+SRAM: 32 KiB of instruction RAM and 16 KiB of data RAM. Images use
+internal SRAM only; the ESP32 and ESP32-S3 descriptions' startup keeps
+the caches off and stalls the second core.
+
+C follows the windowed ILP32 convention at both levels: `layout(c)`
+records, fixed-arity C function types, `extern(c)` imports and `public
+extern(c)` definitions, and C archives linked with `linker.library`. A
+variadic C routine needs a fixed-arity C wrapper.
+
+Interrupt handlers run with ordinary interrupts masked, and nested
+handlers are not claimed.
+
+For debugging, `--debug=lines` writes line tables; `--debug=none` is the
+default.
+
+The link needs Espressif's GCC for the chip: unless `--toolchain` names
+one, `xtensa-esp32-elf-gcc` at `xtensa-esp32` and `xtensa-esp32s3-elf-gcc`
+at `xtensa-esp32s3`, from Espressif's `xtensa-esp-elf` toolchain.
+Checking and `--emit=asm` need neither.
 
 ## Running a firmware image under QEMU
 
@@ -224,8 +229,9 @@ not know, is a compiler defect.
 ### Windows, startup and interrupts
 
 Routines use ENTRY and RETW, with compiler-owned window overflow and
-underflow vectors for CALL4, CALL8 and CALL12 helpers. Each firmware profile has an aligned 1 KiB architectural vector block,
-followed immediately by its image entry. Startup initializes register
+underflow vectors for CALL4, CALL8 and CALL12 helpers. Each firmware
+profile has an aligned 1 KiB architectural vector block, followed
+immediately by its image entry. Startup initializes register
 windows, the FPU controls, stack, VECBASE and static storage before calling
 the entry. Ordinary interrupt handlers save all 64 physical address
 registers, the floating bank and control state. They run with ordinary
@@ -250,7 +256,8 @@ arguments use a2-a7 at entry and a10-a15 at the CALL8 site. An argument
 that needs more registers than remain goes as a whole to the stack,
 followed by all later arguments. A result of up to sixteen bytes uses
 a2-a5 at exit. Larger results use a caller-provided pointer in the first
-argument register. See [the C transport in the target specification](../spec-targets.md#the-selected-c-abis).
+argument register. See
+[the C transport in the target specification](../spec-targets.md#the-selected-c-abis).
 Variadic calls need fixed-arity C wrappers. The vendor compilers refuse
 C `unsigned __int128`.
 

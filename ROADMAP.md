@@ -94,8 +94,8 @@ have their exit evidence and the full matrix (including `records.py check
 --fail-stale` where records apply) has passed on the tree.
 
 **Authority.** An item's agent works on one host in its own worktree, reaches
-peer machines (macOS, board rig, other architectures) over plain SSH via
-`scripts/ssh_remote.py`, commits complete on its branch, and reports it for a
+the build worker and plain SSH peers (macOS, board rig) via
+`scripts/build_host.py`, commits complete on its branch, and reports it for a
 batch. The roadmap manager (`scripts/manager.py`) forms batches and names
 each batch's integrator. A change under `process.toml`'s `gate.alone` paths
 gates alone as a batch of one. `Promotion: maintainer` returns promotion to
@@ -122,6 +122,9 @@ Open optimization rows activating at this roadmap's planning (`SR-2543`,
 `SR-2756`, `SR-3070`, `SR-3302`, `SR-3452`, `SR-3453`, `SR-3773`, and
 `SR-3783`'s compiler half for promoting named results across loops) are
 triaged into continuous `R16`/`R22` items as their measured gains warrant.
+While `R37` is in flight, open and new compiler-touching `R16` items wait
+for `R37` to switch the production compiler so compiler work is not
+implemented twice across Ada and Landin.
 After `R37.40` switches to the Landin compiler, hint-only profile-guided
 optimization (`--profile FILE` steering inlining, spill priority and block
 layout without affecting IR semantics or verification) can also be triaged
@@ -164,7 +167,7 @@ Board records and cycles passed in batch-50 (gate `50018152986`, boards
 ### R16.91 — A routine weighed on its body after simplification (held for R16.92)
 
 Status: planned
-Depends on: none
+Depends on: R37
 
 Carried from the third roadmap (`Q-1243` option 3, 2026-12-12): `R16.91`
 (D6240, local branch `r16-91` at `dd7db5ce9`) is held unmerged and lands
@@ -176,7 +179,7 @@ net improvement against baselines with no regressions.
 ### R16.92 — Indexed-element and inlined-loop lowering
 
 Status: planned
-Depends on: none
+Depends on: R37
 
 Takes SR-3301's indexed-element and inlined-loop lowering and lands together
 with `R16.91` (`Q-1243` option 3), judged by one combined measurement.
@@ -700,7 +703,7 @@ Candidate gate `51767947568` passed.
 ### R16.105 — 128-bit division and products at libgcc's speed
 
 Status: planned
-Depends on: R16.103
+Depends on: R16.103, R37
 Review: required
 
 R16.103's shared routines leave a divide at about 200 cycles on arm64
@@ -726,7 +729,7 @@ limits and every size and time baseline that moves recorded.
 ### R16.106 — Conversions between `f16`, `bf16` and `f32` in vector loops
 
 Status: planned
-Depends on: R16.104
+Depends on: R16.104, R37
 Review: required
 
 Takes `SR-4827`, planned on Q-1536 (2026-12-25). R16.104 made every
@@ -747,6 +750,43 @@ Exit evidence: in `measure-library-numerics`, widening within 1.5 times
 GCC's time and narrowing within twice, scalar and in a vector loop, on
 arm64 and x86-64-v3; `SR-4827` closed; every other size and time
 baseline held.
+
+### R16.107 — Self-hosted compiler throughput and editor latency at parity with Ada
+
+Status: planned
+Depends on: R37
+Review: required
+
+Close the post-switch gap between the `R37` switch tolerances and strict
+parity (`<= 1.00x` Ada) for compiler execution speed. Profile the
+self-hosted `refine` on itself, the compile-time benchmark programs and
+large editor files, and optimize the measured compiler-workload hotspots
+(including hash-table lookup, spelling interning and IR pass loops).
+
+Exit evidence: paired comparisons against the last Ada release compiler
+show median `refine compile` wall time (at `none`, `size` and `speed`),
+clean Stage-2 self-rebuild time and median `refine check`/`fmt`/`lsp`
+edit latency all `<= 1.00x` Ada, with scaling preserved and all size and
+time baselines held.
+
+### R16.108 — Self-hosted compiler peak memory and emitted-code parity with Ada
+
+Status: planned
+Depends on: R37
+Review: required
+
+Close any remaining post-switch gap from `R37`'s relaxed tolerances to
+`<= 1.00x` Ada for compiler memory footprint, executable size and emitted
+code quality. Profile arena and table peak RSS during large compiles and
+self-rebuilds, tighten compiler allocation lifetimes and eliminate any
+residual emitted size, instruction, cycle, stack or hosted wall-time
+regressions left within `R37`'s switch band.
+
+Exit evidence: paired measurements against the last Ada release compiler
+show peak compile and self-rebuild RSS `<= 1.00x` Ada, stripped compiler
+and split-command executable sizes `<= 1.00x` Ada, and emitted code size,
+deterministic instruction/cycle counts, firmware stack and hosted wall
+geometric mean all `<= 1.00x` Ada, with updated baselines recorded.
 
 ### R16 gate
 
@@ -3628,7 +3668,7 @@ in run `52082773759`.
 
 ### R32.27 — Wave 4 of the prose overhaul: the target, crypto, benchmark and IR guides
 
-Status: planned
+Status: complete
 Depends on: none
 
 Alongside `R37.20` to `R37.30`. The surface is `docs/targets.md`, the
@@ -3641,9 +3681,29 @@ Exit evidence: full `python3 check.py` and `./scripts/site.sh` clean,
 the benchmark oracles and target lists unchanged, and the cross-provider
 accuracy re-check finding no ABI rule, number or limit lost.
 
+Done: the nine pages are rewritten in Fidelity mode. The three firmware
+target pages lost their "What works" bold-leadin bullet walls, which
+became ordinary prose paragraphs; the matrix page's cell-type list became
+a table and its count-reading bullets became prose; the benchmarks page's
+"What separates them" bullets, its eight-entry "Earlier runs"
+bold-leadin wall and its "Earlier measurements" bullets all became prose
+paragraphs; the crypto page's judge-sorts bold-leadin bullets became
+prose and its six curly apostrophes became straight; wrap defects were
+fixed across all nine pages and an orphaned fragment on the crypto page
+was rejoined to its paragraph. Clear prose was left alone. Every ABI
+table, target rule, measured figure, benchmark oracle, target list,
+stated limit, code block, identifier and `[NNNN]` citation stays exact
+and verbatim. Full `python3 check.py` and `./scripts/site.sh` pass clean.
+The cross-provider accuracy check found three factual items — the
+ten-program scope of the 12 and 19 December benchmark runs, the Zig
+chronology in the earlier-measurements note, and the curly-apostrophe
+count — all repaired in a follow-up commit on this branch. The
+cross-provider accuracy re-check runs with the manager before the batch.
+Batch 88's push gate passed in run `52108594386`.
+
 ### R32.28 — Wave 5 of the prose overhaul: the library, diagnostics and capabilities pages
 
-Status: planned
+Status: complete
 Depends on: none
 
 Alongside `R37.30` to `R37.40`. The surface is `docs/library.md`,
@@ -3662,9 +3722,32 @@ Exit evidence: full `python3 check.py` and `./scripts/site.sh` clean,
 finding no module behaviour, diagnostic meaning or capability claim
 lost or overstated.
 
+Done: the three pages are rewritten in Fidelity mode. The capabilities
+page's Targets section lost its fourteen-entry bold-leadin bullet wall,
+which became ordinary prose paragraphs; its "Publishing outputs" and
+"Cancelling a build" bold leadins became ordinary sentences, the inline
+bold on "Windows arm64" and "C on RV32" was removed, and one curly
+apostrophe became straight. The library page's five curly apostrophes
+and six pairs of curly double quotes became straight ASCII, four inline
+bold patterns were removed. The diagnostics page needed no prose change;
+`python3 check.py --catalogue` regenerated
+`landin-diagnostics-explanations.adb` and `./scripts/dev-build.sh`
+rebuilt. Clear prose was left alone. Every code block, module name,
+signature, diagnostic code `Lxxxx`, rule, example, target, count,
+stated limit, identifier and `[NNNN]` citation stays exact and verbatim.
+Full `python3 check.py` and `./scripts/site.sh` pass clean. The
+cross-provider accuracy check found seven dropped subject labels in the
+Targets conversion, a dropped "Generated artifacts" scope on the
+publication guarantee, a dropped "Elsewhere" that broadened an
+empty-module claim, a dropped "refused" on three L0696 forms, and
+incorrect counts in this paragraph — all repaired in a follow-up commit
+on this branch. The cross-provider accuracy re-check runs with the
+manager before the batch. Batch 89's push gate passed in run
+`52127157609`.
+
 ### R32.29 — Wave 6 of the prose overhaul: the contributor and process documents
 
-Status: planned
+Status: complete
 Depends on: none
 
 Alongside `R37.40`. The surface is `AGENTS.md`, `docs/process.md`,
@@ -3677,6 +3760,35 @@ section budgets.
 Exit evidence: full `python3 check.py` and `./scripts/site.sh` clean,
 and the cross-provider accuracy re-check finding no rule, command or
 limit lost.
+
+Done: the six pages are rewritten in Fidelity mode. `AGENTS.md` lost its
+unwrapped single-line paragraphs (up to 739 columns), now rewrapped, and
+its stiff literalisms, and stays under its 24 KiB cap at 24,546 bytes.
+`docs/process.md` kept every section within its byte budget and every
+checked anchor: its tier list and three inline bold leadins became plain
+text and 66 overlong prose lines were rewrapped. `docs/harnesses.md` lost
+its fifteen-entry bold-leadin bullet wall, which became ordinary prose
+paragraphs. `docs/documents.md`, `docs/measurement.md` and
+`docs/environments.md` lost their synthetic signposts, stiff literalisms
+and overlong prose lines; clear prose was left alone everywhere. Every
+rule, command, flag, path, threshold, number, table, heading, link target
+and citation stays exact and verbatim in the six pages, which gained no
+roadmap, register or question identity; every code block keeps its
+commands verbatim, the four shell fences in `docs/harnesses.md` that lost
+their list indentation when their bullets became prose being the only
+byte changes inside a fence. Full `python3 check.py`, `./scripts/site.sh`
+and `./scripts/dev-test.sh --base=a46c749eb2d8 --run` (FILTERED to
+`python3 check.py`) pass clean. Closing the item aged eight open register
+rows (`SR-2145`, `SR-4807` to `SR-4809`, `SR-4811`, `SR-4837` to `SR-4839`)
+past ten completed items; each activation was checked against the items
+counted and the nearest cross-line commits, and three were met:
+Q-1526's and Q-1527's answers (`bb7e310de`) and R22.128's recorded RV32
+ratios. One `Kept:` line per row records why each row still waits, four
+corrected in the follow-up commit after the cross-provider check found
+misstated facts; the three rows whose activations were met may need the
+maintainer's scheduling or retirement decision. The cross-provider
+accuracy re-check on the diff runs with the manager before the batch.
+Batch 89's push gate passed in run `52127157609`.
 
 ### R32 gate
 
@@ -5093,6 +5205,32 @@ switch, restore the matching Ada compiler and commands together, rebuild
 from clean sources and rerun the failing comparison and full gate. Require
 a reviewed explanation or fix and passing evidence before trying again.
 
+**Switch goalposts and tolerances.** `R37.40` and the `R37` gate judge the
+self-hosted compiler against the Ada reference by priority tier. **P0**
+items are hard switch blockers; **P1** items are parity goalposts (any
+miss requires a written explanation and explicit maintainer sign-off);
+**P2** items are tracked guardrails. Relaxed self-hosted compiler runtime
+tolerances reflect current Landin-vs-GNAT codegen (`docs/benchmarks.md`);
+`R16.107` and `R16.108` close those gaps to `<= 1.00x` Ada after the
+switch.
+
+| Priority | Metric | What / how it is measured | Switch tolerance vs Ada (or ceiling) | Post-switch target | Enforced at |
+| --- | --- | --- | --- | --- | --- |
+| P0 | Correctness and corpus parity | Positive, negative, runtime, ABI, debugger (GDB/LLDB/PDB), Wasm/browser and board suites across all 14 targets; frontend and diagnostic byte-for-byte parity | 0 unexplained diffs (100% pass; exact diagnostic, span and dump parity) | Same | R37.10-R37.40 |
+| P0 | Internal contract coverage | Fake-FS driver/stage tests, 32-bit target-width isolation, invalid-IR rejection, cancellation, child env, atomic publication | 100% of Ada internal contract cases accounted for | Same | R37.20, R37.30 |
+| P0 | Determinism and fixed point | Stage-2 vs Stage-3 native rebuild of `refine` and split commands (`bindings`, `dap`, `site`, `svd`); cross-host determinism; debug vs release emission equality | 0 bytes diff (exact SHA-256 match); no hash-order dependence | Same | R37.30, R37.40 |
+| P0 | Firmware hard ceilings | `library-shared-x509` flash on Cortex-M (size and speed) and RV32 (speed); `counterpart` on Cortex-M0 (size and speed) | <= 32 KiB flash (0 regression past existing ceilings) | Same | R37.30, R37.40 |
+| P0 | Clean offline bootstrap budget | Full clean source bootstrap (Python translate, native rebuild, fixture checks) on Ryzen 5 5600 and Raspberry Pi 5 (Q-1437) | <= 60 min wall, <= 8 GiB cgroup peak RSS on each host | Same | R37.40 |
+| P1 | Emitted code size (all targets) | `scripts/measure.py size` across all hosted and firmware workloads, CPU levels and 9 opt/spec profiles | <= 1.01x aggregate, <= +1% any workload (every diff declared and explained) | <= 1.00x (`R16.108`) | R37.30, R37.40 |
+| P1 | Emitted code speed (deterministic) | QEMU instruction counts (RV64, Cortex-M) and physical board cycles (all 8 rig boards) | <= 1.01x instructions; board cycles <= +1% (or port noise floor) | <= 1.00x (`R16.108`) | R37.30, R37.40 |
+| P1 | Emitted code speed (hosted wall) | Paired interleaved `measure.py` wall runs on Linux x86-64/arm64 and macOS arm64 | <= 1.03x geomean, no workload past runner noise tolerance | <= 1.00x (`R16.108`) | R37.30, R37.40 |
+| P1 | Firmware stack usage | Build-report static stack estimates and board stack-paint peaks (`library-shared-x509`, `tls-client`, firmware corpus) | <= 1.02x (and no stack budget overflow) | <= 1.00x (`R16.108`) | R37.30, R37.40 |
+| P1 | Compiler compile time (throughput) | Paired `refine compile` wall time across small, medium, large and self-build workloads at `none`, `size`, `speed`; `scaling` lane | <= 1.50x Ada wall time; scaling exponent preserved | <= 1.00x (`R16.107`) | R37.30, R37.40 |
+| P1 | Compiler peak memory (RSS) | Peak cgroup/RSS of `refine compile` on large workloads and self-rebuild | <= 1.50x Ada peak RSS | <= 1.00x (`R16.108`) | R37.30, R37.40 |
+| P1 | Interactive and LSP latency | `refine check`, `refine fmt` and `refine lsp` edit-to-diagnostic latency on large files | <= 1.50x Ada median latency | <= 1.00x (`R16.107`) | R37.30, R37.40 |
+| P2 | Compiler executable size | Stripped release binary size of `refine` and split commands (`bindings`, `dap`, `site`, `svd`) across Linux/macOS/FreeBSD | <= 1.50x Ada binary size | <= 1.00x (`R16.108`) | R37.40 |
+| P2 | Stage-2 self-rebuild time | Native Landin `refine` rebuilding itself from clean sources | <= 1.50x Ada `gprbuild`, within CI lane timeouts | <= 1.00x (`R16.107`) | R37.40 |
+
 ### R37.10 — Frontend and diagnostics, source snapshots
 
 Status: complete
@@ -5132,7 +5270,8 @@ eleven fault kinds. Restricting sign generation to punctuation fixed
 three bracketed decimals misread as literals. The translator guards
 runtime names and handles
 remainder, negation and loop exit. The scanning library supplies UTF-8
-recovery and stable spelling ids across index growth.
+recovery and stable spelling ids across index growth. Batch 88's push
+gate passed in run `52108594386`.
 
 ### R37.12 — Syntax table and dump
 
@@ -5151,7 +5290,8 @@ matched Ada on 544 nodes after relocation, copying and transfer. The
 translator now handles zeroed word records, field updates and record
 slices. The measured parser comparisons R37.15 through R37.18 precede
 R37.13. The checker now explains how to order the dependencies of a
-whole phase, settling `SR-4491`.
+whole phase, settling `SR-4491`. Batch 89's push gate passed in run
+`52127157609`.
 
 ### R37.13 — Parsing and recovery
 
@@ -5175,7 +5315,7 @@ before trailing blanks. The 2,033 required files agree on 86,165 nodes,
 missing `is` no longer abort the comparison. Written conversions keep
 both argument lists across line breaks. Separate mutation and deletion
 samples still differ on 491 of 18,000 comparisons (`SR-4950`). Ada still
-runs every stage.
+runs every stage. Batch 90's push gate passed in run `52149227502`.
 
 ### R37.14 — Diagnostics and frontend parity
 
@@ -5200,8 +5340,10 @@ and suppresses the extra report in `SR-4950`. A struct's bare `end`
 leaves the next declaration intact. Calls leave stray suffixes for
 recovery. Damaged link annotations preserve following atoms and routines.
 The translator keeps quoted `else` in messages. SR-4960 tracks differences
-on damaged input and SR-4961 an Ada failure on a misplaced import.
-Ada still runs every stage.
+on damaged input. A late import after a quoted path now produces both
+diagnostics and moves only when the prelude ends on a separate line.
+Ada still runs every stage. Batch 90's push gate passed in run
+`52149227502`.
 
 ### R37.15 — Token cursor and import prelude
 
@@ -5222,7 +5364,8 @@ token and 34 ordered reports. Review exposed missed labels on foreign
 spellings after an import. Another 33 fragments check those and keyword
 suggestions using alignment distance in `core/text/scanning`. Short-buffer
 retries exercise the translator's new support for parenthesized call
-recovery. Ada still runs every stage.
+recovery. Ada still runs every stage. Batch 89's push gate passed in
+run `52127157609`.
 
 ### R37.16 — Types and signatures
 
@@ -5245,6 +5388,7 @@ to a supposed variant part, and a missing concept pointing both labels
 at `any`. Review caught two silent acceptances, an invalid first union
 member and a second link annotation. The translator now handles arrays
 of local word records and Boolean arguments. Ada still runs every stage.
+Batch 89's push gate passed in run `52127157609`.
 
 ### R37.17 — Expressions and bindings
 
@@ -5266,7 +5410,7 @@ keeps routine heads out of linked and ordinary bindings, and preserves call clos
 depth refusal and labels on touching operators. The translator now
 recognizes word records declared in later files and gives nested
 labelled calls enough frames to reach the parser limit. Ada still runs
-every stage.
+every stage. Batch 90's push gate passed in run `52149227502`.
 
 ### R37.18 — Routine bodies and module composition
 
@@ -5288,6 +5432,7 @@ first keeps a following control, recursive call or fixed arm separate
 from a closer. An unnamed end leaves the next conformance or directive
 intact. The translator now distinguishes `returns` from `return`.
 Ada still runs every stage. R37.13 takes full recovery and repairs.
+Batch 90's push gate passed in run `52149227502`.
 
 ### R37.20 — Semantic analysis and verified IR
 
@@ -5311,7 +5456,7 @@ unchecked provider defect for imported structs as for scalars. The Ada
 checker now follows the concept a direct call uses. Both arms of the
 `u32.reverse_bytes` conditional and the struct call passed on RV32,
 settling `SR-4644`. R37.21 through R37.29 carry the remaining comparisons.
-Ada still runs every stage.
+Ada still runs every stage. Batch 91 gate run `52165670569`.
 
 ### R37.21 — Configuration, modules and imports
 
@@ -5334,7 +5479,8 @@ edges, 990 inactive nodes and 154 diagnostics. The expanded cases
 caught missing default CPU features, incorrect wide integer alignment
 and unchecked linker arguments. Review caught a missing diagnostic
 for moved and removed modules. Both translations and both Linux
-binaries now agree. Ada still runs every stage.
+binaries now agree. Ada still runs every stage. Batch 91 gate run
+`52165670569`.
 
 ### R37.22 — Complete name resolution and application matching
 
@@ -5357,7 +5503,8 @@ Review found a missing suggestion when a concept reference spelled
 an imported namespace. The resolver now supplies the full edits.
 The probes cover nested function signatures and local function values,
 shadowing, ambiguous labels, repeated refused imports and both file
-orders after table growth. Ada still runs every stage.
+orders after table growth. Ada still runs every stage. Batch 91 gate
+run `52165670569`.
 
 ### R37.23 — Types, layout and constant evaluation
 
@@ -5382,7 +5529,7 @@ Array identities keep the full count even when only a pointer fits
 on RV32. The translator now preserves wide record fields. A failed scalar load
 in Ada lowering led to copying both limbs of nested wide fields. Both
 translations and both Linux binaries agree on the comparison. Ada
-runs every stage.
+runs every stage. Batch 92 gate run `52290060304`.
 
 ### R37.24 — Expression and routine checking
 
@@ -5415,7 +5562,7 @@ reached routines need body checks. Nested array products now take
 their shape from either operand. The comparisons cover invalid
 `zeroed` operands, whole-array conversions, comparisons and field
 paths in measurements. The declaration probe folds an array field’s
-length inside arithmetic too.
+length inside arithmetic too. Batch 92 gate run `52290060304`.
 
 ### R37.25 — Generic instances and evidence
 
@@ -5447,7 +5594,7 @@ that name different scalar types at the same site, and counts the
 shared pointer error once. Only the semantic probes need a larger
 stack. `SR-5020` records Ada’s acceptance of an undeclared family head.
 `SR-5021` records differences in tied diagnostics and in expression
-checks outside the comparison groups.
+checks outside the comparison groups. Batch 92 gate run `52290060304`.
 
 ### R37.26 — Flow, origins and escape checks
 
@@ -5482,6 +5629,7 @@ leaves no body to check.
 `SR-5090` records reader limits and differences on nested patterns
 and destructuring a struct construction.
 `SR-5091` records Ada accepting a read after a nested element was sunk.
+Batch 92 gate run `52290060304`.
 
 ### R37.27 — IR construction and scalar lowering
 
@@ -5504,7 +5652,7 @@ spans, branch destinations and retry after storage exhaustion. It
 reads images only for emitted data and covers omitted and explicit
 zero initializers. The evaluator and Ada builds agree on 90 executions
 including 19 traps. Wide integer pairs use array slots and remain
-with aggregate lowering.
+with aggregate lowering. Batch 93 gate run `52350616175`.
 
 ### R37.28 — Complete lowering
 
@@ -5531,7 +5679,7 @@ Ada replies at 64 bits and 606 of 651 at 32 bits. All pairs of
 lowered projections in that survey agree. `SR-5111` records 45 earlier
 differences per width. The four named `SR-5090` cases reach their
 diagnostics. `SR-5110` records Ada's failure on a diverging collection
-operand.
+operand. Batch 93 gate run `52350616175`.
 
 ### R37.29 — IR verification and semantic parity
 
@@ -5569,7 +5717,8 @@ the lost limbs of wide variant payloads. A refused slice sink no
 longer marks its enclosing record dead. Reads and restoring writes
 respect loop back edges even before the first report. Refusing
 a write leaves the consumed place unavailable. The reader now
-distinguishes exhausted tables from unsupported lowering.
+distinguishes exhausted tables from unsupported lowering. Batch 93
+gate run `52350616175`.
 
 ### R37.30 — Native backends, tools and test infrastructure
 
@@ -5594,6 +5743,7 @@ injected failure and passed again with Ada. The ESP helper checks the
 halted PC and trap base before cleanup and reads trap counts only at
 the expected stop, settling `SR-4645`. As Q-1688 decided, R37.31
 through R37.39 carry the remaining comparisons. Ada remains in use.
+Gate run 52370476088 and boards run 52464328007 passed.
 
 ### R37.31 — Optimization and pass decisions
 
@@ -5616,6 +5766,7 @@ placement. The translator now accepts conditional breaks and the private
 probe has room for both the graph and the decisions. R37.310 through
 R37.318 carry the remaining passes and their combined evidence before
 emission. Ada still runs the production pipeline.
+Gate run 52495153388 passed.
 
 ### R37.310 — Distinct scalar transport and general rewriting
 
@@ -5638,6 +5789,7 @@ now use their caller's substitutions and source aliases keep their
 homes. The verifier checks the new parameter and result slots. Insertion
 and compaction controls cover unreachable assembly, invalid operands
 and short scratch. Production compilation still uses Ada.
+Gate run 52495153388 passed.
 
 ### R37.311 — Specialization and its analyses
 
@@ -5660,6 +5812,7 @@ retired result address when the last table leaves a signature after
 scalar transport. The larger IR exhausted the interval reader's stack,
 so it now uses the layout reader's allowance.
 Production compilation still uses Ada.
+Gate run 52495153388 passed.
 
 ### R37.312 — Inlining
 
@@ -5689,6 +5842,7 @@ The comparison reserves space for the expanded cleanup stress case.
 SR-5170 records earlier lowering differences and the Ada compiler
 failure on a recovery in a traversal bound (merged SR-5171).
 Production compilation still uses Ada.
+Gate run 52495153388 passed.
 
 ### R37.313 — Vector slots and scalar replacement
 
@@ -5709,6 +5863,7 @@ debugger homes after inlining. The inout cache skips byte-packed fields to
 preserve unaligned accesses. The verifier now accepts a parent table
 read from the second piece of an `any` pair and rejects a stray piece
 after a gap.
+Gate run 52495153388 passed.
 
 ### R37.314 — Simplification and proofs
 
@@ -5729,6 +5884,7 @@ A rotation count shared by both inputs survives the rewrite. The
 translator now initializes arrays of insertions containing whole
 instructions. R37.3140 and R37.3141 carry the earlier rewrites and
 proofs before conditional selection. Production compilation still uses Ada.
+Gate run 52495153388 passed.
 
 ### R37.3140 — Local simplification and value numbering
 
@@ -5752,6 +5908,7 @@ one replacement cannot seed another. Inlined copies keep the value
 class of a folded module constant. The verifier follows forwarded
 function values and parent tables. R37.3141 takes the proof and
 demand inputs before compaction.
+Gate run 52495153388 passed.
 
 ### R37.3141 — Check proofs and demand
 
@@ -5774,6 +5931,7 @@ another pass. Slice bounds use the element size of the generic
 instance, including after inlining. A waived check supplies no proof,
 and a loop that exhausts the search for a second counter keeps its
 increment check.
+Gate run 52495153388 passed.
 
 ### R37.315 — Conditional selection and loop invariants
 
@@ -5791,6 +5949,7 @@ matched Ada on 338 requests through layout. A checked increment selects
 its addend before it can trap. Fresh slots for inlined invariants retain
 the inline site without claiming a slot in the callee. The probes check
 nested loops, conflicting writes and a preheader that moves across a call.
+Gate run 52495153388 passed.
 
 ### R37.316 — Loop and step vectorization
 
@@ -5811,6 +5970,7 @@ instance. Whole-array transfers through address slots must agree with
 the array length. The interpreter compared 693 runs of rewritten IR
 with the scalar originals, checking overlap, exact byte addresses and
 traps after partial writes.
+Gate run 52495153388 passed.
 
 ### R37.317 — Aggregate origins and in-place reads
 
@@ -5830,6 +5990,7 @@ a copy when a write may reach the argument before the last read.
 Inlined bindings follow the incoming address, and each rewritten
 parameter has a home for a zero argument. The interpreter compared
 110 pairs of executions, including calls with overlapping arguments.
+Gate run 52495153388 passed.
 
 ### R37.318 — Optimization pipeline and pass reports
 
@@ -5852,6 +6013,7 @@ local copies after rehoming, checks cloned slots and selected failure
 arms, and keeps debugger-visible scalar stores. Across six profiles
 on two targets, the readers matched Ada on 276 comparisons. Opt-in
 notes name decisions and exhausted budgets without changing the IR.
+Gate run 52495153388 passed.
 
 ### R37.32 — Hosted x86-64 and arm64 emission
 
@@ -5876,6 +6038,7 @@ The checker and lowering now preserve variadic tails, settling
 slot in a slice bound and the reader has room for the aggregate
 fixture. R37.320 through R37.327 carry placement, both emitters,
 debug data and the integrated evidence. Ada still emits every program.
+Gate run 52514758095 passed.
 
 ### R37.320 — Hosted placement analysis
 
@@ -5897,6 +6060,7 @@ identity. The readers checked all eight policy combinations, including
 an inlined alias carried by an address, and retried with exact scratch
 space after refusals. Scalar transport now copies source bindings with their counts,
 so traversal aliases survive verification in a fresh table.
+Gate run 52514758095 passed.
 
 ### R37.321 — Hosted x86-64 allocation and frames
 
@@ -5918,6 +6082,7 @@ levels and four profiles. The opt-in x86-64 report requested by
 SR-3050 explains each of 2,520 slots and 8,963 values, including
 pinned aliases, competing intervals and spills across calls. Asking
 for the report left every plan byte unchanged.
+Gate run 52514758095 passed.
 
 ### R37.322 — Hosted arm64 allocation and frames
 
@@ -5940,6 +6105,7 @@ and counting unoptimized vector cells as scalar homes. Both hosted
 reports now explain every slot and value in symbol order, with
 identical plans under different name hashes. The debugging guide
 completes SR-3050's allocation request. Its other requests remain open.
+Gate run 52514758095 passed.
 
 ### R37.323 — Hosted symbols, static data and relocations
 
@@ -5960,6 +6126,7 @@ imports, evidence tables and nested relocations. The comparison caught
 lost text view addresses and lengths, declaration numbers in place of
 atom codes and incorrect COFF evidence flags. Forcing all spellings
 onto one hash chain left the symbols and assembly unchanged.
+Gate run 52549891167 passed.
 
 ### R37.324 — Hosted x86-64 routine emission
 
@@ -5981,6 +6148,7 @@ checks on prepared stacks. The comparison also caught lost packed
 array offsets, unmeasured generic and inferred layouts and a saved
 error checked against the caller's wider set. The trial translator
 now handles nested calls with byte literals.
+Gate run 52549891167 passed.
 
 ### R37.325 — Hosted arm64 routine emission
 
@@ -6001,6 +6169,7 @@ Windows. The 57 Linux runs included nine C peers. The variadic test
 now uses an AAPCS64 peer because the x86-64 peer reads `%al`. Branches
 across inline assembly use the long form. A cleanup case exceeded
 the reader's 2 MiB assembly buffer, now 4 MiB.
+Gate run 52549891167 passed.
 
 ### R37.326 — Hosted debug locations and unwind records
 
@@ -6021,6 +6190,7 @@ speed hold the machine instructions fixed. A result-free x86-64
 return takes its line row after the frame directives. Equal atom
 sets declared separately keep distinct DWARF types. Arrays with
 separate record layouts retain their own descriptors in both formats.
+Gate run 52549891167 passed.
 
 ### R37.327 — Integrated hosted emission
 
@@ -6044,6 +6214,7 @@ instance layout and saved errors retain the callee's set. The verifier
 accepts indirect pair reads and empty recovery arms. Indirect results
 have debug locations and COFF constants use the target section names.
 Ada remains in production.
+Gate run 52549891167 passed.
 
 ### R37.33 — RISC-V and Cortex-M emission
 
@@ -6066,6 +6237,7 @@ arguments. The checker now accepts variadic calls on RV64 and
 refuses them on RV32 and Cortex-M. The translator preserves nested
 carrier records through field updates. R37.330 through R37.336
 carry native transport, emission, firmware and execution evidence.
+Gate run 52586168300 passed.
 
 ### R37.330 — RISC-V native transport and frames
 
@@ -6084,6 +6256,7 @@ matched Ada on 498 frames at all nine processor levels, including
 register pairs, spills, saves and both sides of the stack limits.
 The private checker now admits square root and fused multiply-add
 on RV64. R37.331 replaces the selector observations supplied by Ada.
+Gate run 52586168300 passed.
 
 ### R37.331 — RISC-V selection and compaction
 
@@ -6105,6 +6278,7 @@ the selected level through checking and retains the zero addition
 after a call at both aggregate thresholds. Review probes caught
 errors in rotate width, assembly names, data symbols and the
 alignment of 128-bit slots.
+Gate run 52586168300 passed.
 
 ### R37.332 — Linux RV64 integration and debugging
 
@@ -6125,6 +6299,7 @@ GDB passed 48 sessions. The reader now preserves arguments across
 startup hooks, gives each slice check its own trap site, expands
 long copy branches and dispatches to a selected panic handler.
 Explicit bounds and record types keep both translations working.
+Gate run 52586168300 passed.
 
 ### R37.333 — Cortex-M native transport and frames
 
@@ -6302,7 +6477,8 @@ R37.10 to R37.39 checks and the [host and target matrix](roadmap/inputs/producti
 Require a separate maintainer decision on that evidence before switching.
 If declined, keep Ada and revisit the downstream dependencies.
 
-Exit evidence: record the switch decision and clean Debian logs on the
+Exit evidence: record the switch decision, the completed switch-goalpost
+table above against Ada and clean Debian logs on the
 Ryzen 5 5600 and Raspberry Pi 5. On each, show dependencies and compliance
 with Q-1437 (60 minutes and 8 GiB from generation through rebuild and
 fixture checks), fixed-point comparison, independent fixture results and
@@ -6311,8 +6487,11 @@ default does not authorize publishing a release.
 
 ### R37 gate
 
-A fresh host builds the production compiler from the current sources and
-the rebuilt compiler passes every supported lane within existing budgets.
+A fresh host builds the production compiler from the current sources, the
+rebuilt compiler passes every supported lane within existing budgets,
+every P0 goalpost in the switch table above is met, every P1 goalpost is
+within its tolerance (or explicitly signed off by the maintainer) and
+every P2 guardrail is measured and recorded against Ada.
 
 ## R38 — Resource costs a programmer can trace to source
 
