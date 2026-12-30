@@ -47,7 +47,7 @@ end flow_labels
 flow_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
     issue := w.issues[index]
     code := issue.code
-    handled = code == 302 or code == 303 or (code >= 311 and code <= 316) or (code >= 331 and code <= 333) or code == 337 or code == 348
+    handled = code == 302 or code == 303 or (code >= 310 and code <= 316) or (code >= 331 and code <= 333) or code == 337 or code == 348
     return when not handled
     try hosted.append(errors, "error[L0")
     try hosted.decimal(errors, u128(code))
@@ -57,7 +57,9 @@ flow_report: (w: checking.table, index: usize, errors: hosted.output) -> (handle
     b := usize(context.expected)
     key := flow_site(w, issue.source, issue.first, issue.limit)
     other := flow_site(w, issue.related, issue.start, issue.stop)
-    if code == 314 then
+    if code == 310 then
+        try missing_fields(w, issue, errors, key, other)
+    elsif code == 314 then
         try escape_report(w, issue, errors, a, b, other)
     elsif code == 315 then
         try loan_report(w, issue, errors, a, b, other)
@@ -78,8 +80,7 @@ flow_report: (w: checking.table, index: usize, errors: hosted.output) -> (handle
             try flow_labels(w, issue, errors, "the nominal struct body being laid out", "D137: a finite nominal value layout cannot include itself by value")
         end if
     elsif code == 348 then
-        try hosted.append(errors, "a range traversal starts with an integer")
-        try flow_labels(w, issue, errors, "this for loop", "[1150]: `a..<b` and `a..b` are integer ranges")
+        try traversal_report(w, issue, errors, a, b)
     else
         try match_report(w, issue, errors, key, other, a, b)
     end if
@@ -500,3 +501,70 @@ match_report: (w: checking.table, issue: modules.issue, errors: hosted.output, k
         try flow_labels(w, issue, errors, "the matched variant part", "D77: every arm names one case of the selected variant part")
     end if
 end match_report
+
+missing_fields: (w: checking.table, issue: modules.issue, errors: hosted.output, key: usize, other: usize) -> none ! failure =
+    mut body := other
+    mut first: usize = 2
+    if other <> 0 then
+        try hosted.append(errors, "this case construction gives no value for ")
+    else
+        try hosted.append(errors, "this struct literal gives no value for ")
+        body = w.rows[w.rows[key].typed].element
+        if key <> 0 and w.store.items[key - 1].kind == syntax.k_struct_literal then first = 3 end if
+    end if
+    mut printed: bool = false
+    if key <> 0 and body <> 0 then
+        for i in usize(1)..w.store.items[body - 1].slots do
+            field := checking.child(w, body, i)
+            mut found: bool = false
+            for j in first..w.store.items[key - 1].slots do
+                part := checking.child(w, key, j)
+                if part <> 0 and w.store.items[part - 1].name == w.store.items[field - 1].name then found = true end if
+            end for
+            continue when found
+            if printed then try hosted.append(errors, ", ") end if
+            try hosted.append(errors, "`")
+            try hosted.append(errors, flow_name(w, field))
+            try hosted.append(errors, "`")
+            printed = true
+        end for
+    end if
+    if not printed then try hosted.append(errors, "a required field") end if
+    if other <> 0 then
+        try flow_labels(w, issue, errors, "", "D76: every payload field is labelled or covered by trailing `of zeroed`")
+    else
+        try flow_labels(w, issue, errors, "", "[0670]/D72: every field is labelled or covered by a trailing `of zeroed`")
+    end if
+end missing_fields
+
+traversal_report: (w: checking.table, issue: modules.issue, errors: hosted.output, id: usize, count: usize) -> none ! failure =
+    source := w.rows[id]
+    if id == 0 then
+        try hosted.append(errors, "a range traversal starts with an integer")
+        try flow_labels(w, issue, errors, "this for loop", "[1150]: `a..<b` and `a..b` are integer ranges")
+    elsif source.kind == checking.pointer then
+        try hosted.append(errors, "this traverses a pointer, and only the exact `cstring` view has text traversal")
+        try flow_labels(w, issue, errors, "this for loop", "D184: an ordinary pointer does not inherit [0600]'s iterable conformance")
+    elsif count > 1 then
+        try hosted.append(errors, "this type has more than one iterable Cur and Item pair")
+        try flow_labels(w, issue, errors, "the loop that traverses it", "D180: a traversal source selects one exact iterable conformance without declaration-order precedence")
+    elsif source.owner <> 0 and (source.kind == checking.nominal or source.kind == checking.erased_type) then
+        try hosted.append(errors, "`")
+        try hosted.append(errors, flow_name(w, checking.declared(w, source.owner)))
+        if count == 1 then
+            try hosted.append(errors, "` has no conformance to core/iter's `iterable`; `for` takes no other concept of that name")
+            try flow_labels(w, issue, errors, "the loop that traverses it", "D1957: import core/iter and conform to `iter.iterable` in place of declaring one")
+        else
+            try hosted.append(errors, "` has no [1320] iterable conformance")
+            try flow_labels(w, issue, errors, "the loop that traverses it", "[1150]: a struct or `any C` traversal uses core/iter's `iterable`; import core/iter and conform to `iter.iterable`")
+        end if
+    else
+        if source.kind == 20 then
+            try hosted.append(errors, "this traverses `bool`")
+        else
+            try hosted.append(errors, "this value is not traversable")
+        end if
+        try hosted.append(errors, ", and a traversal source is a slice, a fixed array or an integer range")
+        try flow_labels(w, issue, errors, "this for loop", "[1150]: `for item in items` walks the elements of `items`")
+    end if
+end traversal_report
