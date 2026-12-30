@@ -3,6 +3,7 @@ import argparse
 import difflib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -44,6 +45,10 @@ def cases():
     simple = source(CONSTANT)
     base = ['--library=' + str(ROOT), '--link=libc']
     asm = ['compile', *base, '--emit=asm', 'main.ldn', '-o', 'out.s']
+    reports = ['--build-report=build.json', '--stack-report=stack.json', '--stage-report=stage.json']
+    yield 'together', [*asm, '--debug=full', *reports], simple, 0
+    yield 'clock', ['check', *base, '--stage-report=stage.json', 'main.ldn'], simple, 0
+    yield 'linked', ['compile', *base, *reports, 'main.ldn', '-o', 'program'], simple, 0
     yield 'positive', ['check', *base, 'main.ldn'], source('positive/r491-loop-assignment'), 0
     for name in ('r491-match-extra-paren', 'r491-public-import'):
         yield name, ['check', *base, 'main.ldn'], source('negative/' + name), 1
@@ -72,7 +77,7 @@ end main
         yield cpu + '-debug', [*asm, '--target=' + cpu, '--debug=full'], simple, 0
         for opt in ('none', 'size', 'speed'):
             yield cpu + '-' + opt, [*asm, '--target=' + cpu, '--optimize=' + opt,
-                                    '--stack-report=stack.json'], source('runtime/add-exits-with-its-sum'), 0
+                                    '--stack-report=stack.json', '--build-report=build.json'], source('runtime/add-exits-with-its-sum'), 0
     for name in ('VALUE', 'OPEN', 'RATIO', 'ERASED', 'SWITCH'):
         yield name, [*asm, '--optimize=none', '--specialize=off', '--stack-report=stack.json'], (
             getattr(stack, name).encode()), 0
@@ -156,6 +161,13 @@ def compare(refine, driver, out):
             files = {f.relative_to(p) for p in (before, after) for f in p.rglob('*') if f.is_file()}
             for file in sorted(files):
                 a, b = (before / file).read_bytes(), (after / file).read_bytes()
+                if file.name == 'stage.json':
+                    # Measurements vary. Keep every other byte, including
+                    # the stage order, source counts and step boundaries.
+                    for data in (a, b):
+                        json.loads(data)
+                    metric = rb'("(?:processor_us|peak_kib)":)[0-9]+'
+                    a, b = (re.sub(metric, rb'\g<1>0', data) for data in (a, b))
                 if a != b:
                     diff = difflib.diff_bytes(difflib.unified_diff, a.splitlines(True), b.splitlines(True))
                     raise AssertionError((file, b''.join(diff)[:600]))
