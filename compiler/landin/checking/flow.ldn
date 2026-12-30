@@ -47,6 +47,8 @@ end rejected_end
 exit_edge: (w: table, before: edge, site: usize, failure: bool) -> none ! syntax.no_room =
     return when before.state == 0 or before.quiet <> 0
     e: edge = try unwind(w, before, 0, failure)
+    --  A diverging cleanup leaves no exit to check.
+    return when e.state == 0
     routine: usize = w.work[w.count[active_view]].routine
     mut i: usize = 4
     while i <= w.store.items[routine - 1].slots do
