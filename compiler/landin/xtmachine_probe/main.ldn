@@ -1,0 +1,123 @@
+--  Private comparison boundary. Integers are big endian. The header
+--  is mode:u8, flags:u8, frame:u32, serial:u32, record count:u32.
+--  Flag bits 0 and 1 select far branches and jump compaction.
+import compiler/landin/hosted
+import compiler/landin/syntax
+import compiler/landin/xtmachine
+
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+byte: () -> (n: usize) ! xtmachine.invalid =
+    ch: i32 = getchar()
+    fail xtmachine.invalid when ch < 0
+    n = usize(ch)
+end byte
+
+half: () -> (n: usize) ! xtmachine.invalid =
+    high: usize = try byte()
+    n = high * 256 + try byte()
+end half
+
+word: () -> (n: usize) ! xtmachine.invalid =
+    high: usize = try half()
+    n = high * 65536 + try half()
+end word
+
+amount: () -> (n: i128) ! xtmachine.invalid =
+    high: usize = try word()
+    n = i128(high) * 4294967296 + i128(try word())
+    if high >= 2147483648 then
+        n = n - 18446744073709551616
+    end if
+end amount
+
+read_text: (store: hosted.output) -> (text: []u8 from store) ! xtmachine.invalid =
+    first: usize = store.used[0]
+    limit: usize = first + try half()
+    fail xtmachine.invalid when limit > lenof store.bytes
+    while store.used[0] < limit do
+        store.bytes[store.used[0]] = u8(try byte())
+        inc store.used[0]
+    end while
+    text = store.bytes[first..<limit]
+end read_text
+
+--  Each record starts with kind:u8 and a u16-length string. Raw
+--  lines (0) end there. Folded steps (2) add slot:u8 and amount:i64,
+--  fused branches (3) a second string. These and plain steps (1)
+--  finish with a u8 count and the ordered placement bindings.
+record: (c: xtmachine.context, store: hosted.output) -> none ! xtmachine.invalid | syntax.no_room =
+    kind: usize = try byte()
+    fail xtmachine.invalid when kind > 3
+    store.used[0] = 0
+    text: []u8 = try read_text(store)
+    if kind == 0 then
+        try hosted.append(c.o, text)
+        try hosted.append(c.o, "\n")
+        return
+    end if
+    mut folded: usize = 0
+    mut value: i128 = 0
+    mut compared: []u8 = ""
+    if kind == 2 then
+        folded = try byte()
+        value = try amount()
+    elsif kind == 3 then
+        compared = try read_text(store)
+    end if
+    mut places: [255]xtmachine.binding = zeroed
+    count: usize = try byte()
+    mut i: usize = 0
+    while i < count do
+        p: xtmachine.binding = (slot: try byte(), word: try word(), reg: try byte(), width: try byte(), offset: u64(try word()))
+        places[i] = p
+        inc i
+    end while
+    s: xtmachine.step = (places: places[0..<count], folded: folded, amount: value, compared: compared)
+    try xtmachine.select_word(c, text, s)
+end record
+
+write: (o: hosted.output) -> none =
+    mut i: usize = 0
+    while i < o.used[0] do
+        _ = putchar(i32(o.bytes[i]))
+        inc i
+    end while
+end write
+
+run: () -> (status: i32) ! xtmachine.invalid | syntax.no_room =
+    mut bytes: [1048576]u8 = zeroed
+    mut shorter: [1048576]u8 = zeroed
+    mut scratch: [131072]u8 = zeroed
+    mut labels: [32768]xtmachine.position = zeroed
+    mut cursors: [4]usize = zeroed
+    o: hosted.output = (bytes: bytes[0..<1048576], used: cursors[0..<1])
+    store: hosted.output = (bytes: scratch[0..<131072], used: cursors[1..<2])
+    mode: usize = try byte()
+    flags: usize = try byte()
+    fail xtmachine.invalid when mode > 2 or flags > 3
+    frame: usize = try word()
+    cursors[2] = try word()
+    count: usize = try word()
+    c: xtmachine.context = (o: o, serial: cursors[2..<3], mode: mode, frame: u64(frame), far: (flags & 1) <> 0)
+    mut i: usize = 0
+    while i < count do
+        try record(c, store)
+        inc i
+    end while
+    fail xtmachine.invalid when getchar() >= 0
+    if (flags & 2) <> 0 then
+        result: hosted.output = (bytes: shorter[0..<1048576], used: cursors[3..<4])
+        limit: usize = cursors[0]
+        try xtmachine.compact_jumps(bytes[0..<limit], result, labels[0..<32768])
+        write(result)
+    else
+        write(o)
+    end if
+    status = 0
+end run
+
+public main: () -> (code: i32) =
+    code = run() else 2
+end main

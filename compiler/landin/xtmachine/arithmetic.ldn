@@ -1,0 +1,227 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+native: (op: []u8) -> (mnemonic: []u8 from op) =
+    mnemonic = op
+    if modules.same(op, "mul") then
+        mnemonic = "mull"
+    elsif modules.same(op, "mulhu") then
+        mnemonic = "muluh"
+    elsif modules.same(op, "mulh") then
+        mnemonic = "mulsh"
+    elsif modules.same(op, "div") then
+        mnemonic = "quos"
+    elsif modules.same(op, "divu") then
+        mnemonic = "quou"
+    elsif modules.same(op, "rem") then
+        mnemonic = "rems"
+    elsif modules.among(op, "addi andi ori xori") then
+        limit: usize = lenof op - 1
+        mnemonic = op[0..<limit]
+    end if
+end native
+
+fold: (c: context, s: step, r: instruction, dest: usize) -> none ! invalid | syntax.no_room =
+    fail invalid when s.folded <> 2 and s.folded <> 3
+    mut operand: []u8 = r.b
+    if s.folded == 3 then
+        operand = r.d
+    end if
+    src: usize = try source(c, try place(c.mode, s, s.folded, operand), 8)
+    n: i128 = s.amount
+    fail invalid when not modules.same(r.op, "add") and (n < 0 or n > 31)
+    if modules.same(r.op, "remu") then
+        if n == 0 then
+            try constant_into(c.o, dest, 0)
+        elsif n <= 16 then
+            try extract(c.o, dest, src, 0, n)
+        else
+            try constant_into(c.o, 9, i128(u64(1) << u64(n)) - 1)
+            try three(c.o, "and", dest, src, 9)
+        end if
+    elsif n == 0 then
+        try move(c.o, dest, src)
+    elsif modules.same(r.op, "add") then
+        try immediate(c.o, "addi", dest, src, n)
+    elsif modules.same(r.op, "mul") then
+        try immediate(c.o, "slli", dest, src, n)
+    elsif n >= 16 then
+        try extract(c.o, dest, src, n, 32 - n)
+    else
+        try immediate(c.o, "srli", dest, src, n)
+    end if
+end fold
+
+addi: (c: context, r: instruction, dest: usize, p: binding) -> none ! invalid | syntax.no_room =
+    if (c.mode == placed and p.reg == frame_word) or (c.mode <> placed and c.frame <> 0 and modules.same(r.b, "x8")) then
+        disp: i128 = i128(c.frame) + try integer(r.d)
+        if c.mode == placed then
+            if disp >= -128 and disp <= 127 then
+                try immediate(c.o, "addi", dest, 7, disp)
+            else
+                try constant_into(c.o, 9, disp)
+                try three(c.o, "add", dest, 7, 9)
+            end if
+            return
+        elsif disp >= 0 and disp <= 2147483647 then
+            if disp <= 127 then
+                try immediate(c.o, "addi", dest, 7, disp)
+            else
+                try constant_into(c.o, dest, disp)
+                try three(c.o, "add", dest, 7, dest)
+            end if
+            return
+        end if
+    end if
+    src: usize = try source(c, p, 8)
+    if c.mode == placed and numeric(r.d) then
+        n: i128 = try integer(r.d)
+        if n == 0 then
+            try move(c.o, dest, src)
+            return
+        elsif n >= -128 and n <= 127 then
+            try start(c.o, "addi", dest)
+            try next_reg(c.o, src)
+            try hosted.append(c.o, ", ")
+            try hosted.append(c.o, r.d)
+            try hosted.append(c.o, "\n")
+            return
+        end if
+    end if
+    try literal(c.o, 9, r.d)
+    try three(c.o, "add", dest, src, 9)
+end addi
+
+shift: (c: context, s: step, r: instruction, dest: usize, left: usize) -> none ! invalid | syntax.no_room =
+    if modules.among(r.op, "sll srl sra") then
+        right: usize = try source(c, try place(c.mode, s, 3, r.d), 9)
+        if modules.same(r.op, "sll") then
+            try start(c.o, "ssl", right)
+        else
+            try start(c.o, "ssr", right)
+        end if
+        try hosted.append(c.o, "\n")
+        try pair(c.o, r.op, dest, left)
+    else
+        bits: i128 = try integer(r.d)
+        fail invalid when bits < 0 or bits > 31
+        if bits == 0 then
+            try move(c.o, dest, left)
+        elsif modules.same(r.op, "srli") and bits >= 16 then
+            if c.mode == placed then
+                try extract(c.o, dest, left, bits, 32 - bits)
+            else
+                try constant_into(c.o, 9, bits)
+                try raw(c.o, "ssr a9")
+                try raw(c.o, "srl a10, a8")
+            end if
+        else
+            try immediate(c.o, r.op, dest, left, bits)
+        end if
+    end if
+end shift
+
+--  A less-than test is nonzero exactly when min(left, right) differs
+--  from right. Extract the top bit of x | -x without branching.
+truth: (c: context, s: step, r: instruction, dest: usize, left: usize) -> none ! invalid | syntax.no_room =
+    if modules.among(r.op, "seqz snez") then
+        try pair(c.o, "neg", 9, left)
+        try three(c.o, "or", 9, 9, left)
+        if modules.same(r.op, "snez") then
+            try extract(c.o, dest, 9, 31, 1)
+        else
+            try raw(c.o, "srai a9, a9, 31")
+            try immediate(c.o, "addi", dest, 9, 1)
+        end if
+        return
+    end if
+    mut temp: usize = 10
+    if c.mode == placed then
+        temp = 8
+    end if
+    if modules.same(r.op, "sgtz") then
+        try raw(c.o, "movi a9, 0")
+        if c.mode == placed then
+            try three(c.o, "min", 9, 9, left)
+            try three(c.o, "xor", 9, 9, left)
+            try raw(c.o, "neg a8, a9")
+            try raw(c.o, "or a8, a8, a9")
+            try extract(c.o, dest, 8, 31, 1)
+            return
+        end if
+        try raw(c.o, "min a10, a9, a8")
+        try raw(c.o, "xor a10, a10, a8")
+    else
+        mut right: usize = 9
+        if modules.among(r.op, "slti sltiu") then
+            try literal(c.o, 9, r.d)
+        else
+            right = try source(c, try place(c.mode, s, 3, r.d), 9)
+        end if
+        if modules.among(r.op, "sltu sltiu") then
+            try three(c.o, "minu", temp, left, right)
+        else
+            try three(c.o, "min", temp, left, right)
+        end if
+        try three(c.o, "xor", temp, temp, right)
+    end if
+    try pair(c.o, "neg", 9, temp)
+    try three(c.o, "or", temp, temp, 9)
+    try extract(c.o, dest, temp, 31, 1)
+end truth
+
+calculate: (c: context, s: step, r: instruction) -> none ! invalid | syntax.no_room =
+    result: binding = try place(c.mode, s, 1, r.a)
+    mut dest: usize = target(c.mode, result)
+    if c.mode <> placed and not modules.among(r.op, "li lui") then
+        dest = 10
+    end if
+    if modules.among(r.op, "li lui la lla") then
+        return when discarded(result)
+        try literal(c.o, dest, r.b)
+        if modules.same(r.op, "lui") then
+            try immediate(c.o, "slli", dest, dest, 12)
+        end if
+    elsif s.folded <> 0 then
+        try fold(c, s, r, dest)
+    else
+        p: binding = try place(c.mode, s, 2, r.b)
+        if modules.among(r.op, "mv sext.w") then
+            return when discarded(result)
+            mut temp: usize = 8
+            if c.mode == placed and physical(result.reg) then
+                temp = result.reg
+            end if
+            dest = try source(c, p, temp)
+        elsif modules.same(r.op, "addi") then
+            try addi(c, r, dest, p)
+        else
+            left: usize = try source(c, p, 8)
+            if modules.same(r.op, "neg") then
+                try pair(c.o, "neg", dest, left)
+            elsif modules.same(r.op, "not") then
+                try raw(c.o, "movi a9, -1")
+                try three(c.o, "xor", dest, left, 9)
+            elsif modules.same(r.op, "zext.b") then
+                try extract(c.o, dest, left, 0, 8)
+            elsif modules.same(r.op, "zext.h") then
+                try extract(c.o, dest, left, 0, 16)
+            elsif modules.among(r.op, "sll srl sra slli srli srai") then
+                try shift(c, s, r, dest, left)
+            elsif modules.among(r.op, "seqz snez sgtz sltu slt slti sltiu") then
+                return when discarded(result)
+                try truth(c, s, r, dest, left)
+            elsif modules.among(r.op, "andi ori xori") then
+                try literal(c.o, 9, r.d)
+                try three(c.o, native(r.op), dest, left, 9)
+            elsif modules.among(r.op, "add sub mul mulhu mulh and or xor div divu rem remu") then
+                right: usize = try source(c, try place(c.mode, s, 3, r.d), 9)
+                try three(c.o, native(r.op), dest, left, right)
+            else
+                fail invalid
+            end if
+        end if
+    end if
+    try settle(c, result, dest)
+end calculate

@@ -1,0 +1,123 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+jump: (c: context, label: []u8) -> none ! syntax.no_room =
+    if c.mode <> placed then
+        try literal(c.o, 10, label)
+        try raw(c.o, "jx a10")
+    elsif c.far then
+        try literal(c.o, 8, label)
+        try raw(c.o, "jx a8")
+    else
+        try hosted.append(c.o, "\tj ")
+        try hosted.append(c.o, label)
+        try hosted.append(c.o, "\n")
+    end if
+end jump
+
+inverse: (op: []u8) -> (other: []u8) =
+    if modules.same(op, "beq") then
+        other = "bne"
+    elsif modules.same(op, "bne") then
+        other = "beq"
+    elsif modules.same(op, "blt") then
+        other = "bge"
+    elsif modules.same(op, "bge") then
+        other = "blt"
+    elsif modules.same(op, "bltu") then
+        other = "bgeu"
+    elsif modules.same(op, "bgeu") then
+        other = "bltu"
+    elsif modules.same(op, "beqz") then
+        other = "bnez"
+    elsif modules.same(op, "bnez") then
+        other = "beqz"
+    elsif modules.same(op, "bltz") then
+        other = "bgez"
+    elsif modules.same(op, "bgez") then
+        other = "bltz"
+    elsif modules.same(op, "blez") then
+        other = "bgtz"
+    else
+        other = "blez"
+    end if
+end inverse
+
+skip_name: (c: context) -> none ! syntax.no_room =
+    try hosted.append(c.o, ".Lxtensa_word_")
+    try hosted.decimal(c.o, u128(c.serial[0]))
+end skip_name
+
+conditional: (c: context, op: []u8, left: usize, right: usize, label: []u8) -> none ! syntax.no_room =
+    indirect: bool = c.mode <> placed or c.far
+    if indirect then
+        try start(c.o, inverse(op), left)
+    else
+        try start(c.o, op, left)
+    end if
+    if right <> 0 then
+        try next_reg(c.o, right)
+    end if
+    try hosted.append(c.o, ", ")
+    if indirect then
+        inc c.serial[0]
+        try skip_name(c)
+        try hosted.append(c.o, "\n")
+        try jump(c, label)
+        try skip_name(c)
+        try hosted.append(c.o, ":\n")
+    else
+        try hosted.append(c.o, label)
+        try hosted.append(c.o, "\n")
+    end if
+end conditional
+
+--  A zero test can consume the comparison itself. Its bindings then
+--  describe the comparison's inputs, including an immediate operand.
+fused: (c: context, s: step, r: instruction) -> none ! invalid | syntax.no_room =
+    cmp: instruction = try parse(trim(s.compared))
+    left: usize = try source(c, try place(c.mode, s, 2, cmp.b), 8)
+    mut right: usize = 0
+    if modules.among(cmp.op, "slt sltu") then
+        right = try source(c, try place(c.mode, s, 3, cmp.d), 9)
+    elsif modules.among(cmp.op, "slti sltiu") then
+        try literal(c.o, 9, cmp.d)
+        right = 9
+    else
+        fail invalid when not modules.among(cmp.op, "seqz snez")
+    end if
+    mut op: []u8 = "bnez"
+    if modules.among(cmp.op, "sltu sltiu") then
+        op = "bltu"
+    elsif modules.among(cmp.op, "slt slti") then
+        op = "blt"
+    elsif modules.same(cmp.op, "seqz") then
+        op = "beqz"
+    end if
+    if modules.same(r.op, "beqz") then
+        op = inverse(op)
+    end if
+    try conditional(c, op, left, right, r.b)
+end fused
+
+branch: (c: context, s: step, r: instruction) -> none ! invalid | syntax.no_room =
+    if lenof s.compared <> 0 then
+        try fused(c, s, r)
+        return
+    end if
+    left: usize = try source(c, try place(c.mode, s, 1, r.a), 8)
+    if r.count == 3 then
+        right: usize = try source(c, try place(c.mode, s, 2, r.b), 9)
+        try conditional(c, r.op, left, right, r.d)
+    elsif c.mode == placed and modules.among(r.op, "blez bgtz") then
+        try raw(c.o, "movi a9, 0")
+        if modules.same(r.op, "blez") then
+            try conditional(c, "bge", 9, left, r.b)
+        else
+            try conditional(c, "blt", 9, left, r.b)
+        end if
+    else
+        try conditional(c, r.op, left, 0, r.b)
+    end if
+end branch
