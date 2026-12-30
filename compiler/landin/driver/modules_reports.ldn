@@ -25,7 +25,7 @@ modules_report: (w: checking.table, index: usize, errors: hosted.output) -> (han
         mut applied := false
         if id <> 0 then
             parent_id := try syntax.enclosing(w.store, tree, id)
-            if parent_id <> 0 and checking.node(w, tree.start + parent_id).kind == syntax.k_type_application then
+            if parent_id <> 0 and w.store.items[tree.start + parent_id - 1].kind == syntax.k_type_application then
                 applied = checking.child(w, tree.start + parent_id, 1) == tree.start + id
             end if
         end if
@@ -49,7 +49,7 @@ representation_report: (w: checking.table, issue: modules.issue, snap: sources.s
     id := module_site(w.store, tree, issue)
     mut operation: usize = 0
     mut prefix: usize = 0
-    if id <> 0 and checking.node(w, tree.start + id).kind == syntax.k_member_selection then
+    if id <> 0 and w.store.items[tree.start + id - 1].kind == syntax.k_member_selection then
         (routine, alias) := try public_operation(w, tree.start + id)
         operation = routine
         prefix = alias
@@ -78,7 +78,7 @@ public_operation: (w: checking.table, key: usize) -> (routine: usize, alias: usi
     alias = 0
     base := checking.child(w, key, 1)
     shape := w.rows[base].typed
-    name := checking.node(w, key).name
+    name := w.store.items[key - 1].name
     return when shape == 0
     for i in usize(1)..w.count[checking.tables] do
         table := w.evidence[i]
@@ -94,15 +94,15 @@ public_operation: (w: checking.table, key: usize) -> (routine: usize, alias: usi
             fn := t.start + d.node
             body := checking.child(w, fn, 3)
             continue when body == 0
-            for j in usize(4)..checking.node(w, fn).slots do
+            for j in usize(4)..w.store.items[fn - 1].slots do
                 formal := checking.child(w, fn, j)
-                continue when checking.node(w, formal).kind <> syntax.k_type_formal
+                continue when w.store.items[formal - 1].kind <> syntax.k_type_formal
                 constraint := checking.child(w, formal, 1)
                 continue when constraint == 0 or w.meanings[constraint - 1].bound <> table.concept_id
                 for part in t.start + 1..body do
                     member := checking.node(w, part)
                     continue when member.kind <> syntax.k_member_selection or member.name <> name
-                    continue when member.first < checking.node(w, body).first
+                    continue when member.first < w.store.items[body - 1].first
                     root := checking.child(w, part, 1)
                     if w.meanings[root - 1].bound == w.meanings[formal - 1].declared then
                         routine = d.name

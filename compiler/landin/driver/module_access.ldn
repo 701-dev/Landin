@@ -25,7 +25,7 @@ module_access: (w: checking.table) -> none ! failure =
                     parent_id := try syntax.enclosing(w.store, tree, key - tree.start)
                     continue when parent_id == 0
                     enclosing := tree.start + parent_id
-                    kind := checking.node(w, enclosing).kind
+                    kind := w.store.items[enclosing - 1].kind
                     if kind == syntax.k_binding then
                         shape = w.rows[enclosing].identity
                     elsif kind == syntax.k_assignment then
@@ -37,7 +37,7 @@ module_access: (w: checking.table) -> none ! failure =
             end if
             desc := w.rows[shape]
             continue when desc.kind <> checking.nominal or desc.owner == 0 or desc.element == 0
-            continue when checking.node(w, desc.element).kind <> syntax.k_struct_body
+            continue when w.store.items[desc.element - 1].kind <> syntax.k_struct_body
             decl := w.declarations[desc.owner - 1]
             continue when decl.exported <> 0 or w.owners[decl.source - 1].owner == w.owners[tree.source - 1].owner
             try private_access(w, tree.source, item, checking.declared(w, desc.owner))
