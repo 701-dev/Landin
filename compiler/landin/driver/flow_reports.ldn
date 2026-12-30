@@ -740,8 +740,17 @@ traversal_report: (w: checking.table, issue: modules.issue, errors: hosted.outpu
         if count == 1 then
             try hosted.append(errors, "` has no conformance to core/iter's `iterable`; `for` takes no other concept of that name")
             try flow_labels(w, issue, errors, "the loop that traverses it", "D1957: import core/iter and conform to `iter.iterable` in place of declaring one")
+            try hosted.append(errors, "\n  = help: write `iter.iterable`")
         else
             try hosted.append(errors, "` has no [1320] iterable conformance")
+            for unit in w.units do
+                continue when unit.logical == 0
+                path := scanning.spelling(w.names, unit.logical) else []
+                if modules.same(path, "core/iter") then
+                    try flow_labels(w, issue, errors, "the loop that traverses it", "[1150]: a struct or `any C` traversal takes its one conformance to core/iter's `iter.iterable`")
+                    return
+                end if
+            end for
             try flow_labels(w, issue, errors, "the loop that traverses it", "[1150]: a struct or `any C` traversal uses core/iter's `iterable`; import core/iter and conform to `iter.iterable`")
         end if
     else

@@ -14,6 +14,36 @@ unwind: (w: table, from_edge: edge, limit: usize, failure: bool) -> (e: edge) ! 
     e.value = from_edge.value
 end unwind
 
+--  A rejected value cannot establish a loan or a new origin. Restrict
+--  recovery to type and index errors in this expression and instance.
+rejected_value: (w: table, key: usize) -> (yes: bool) =
+    yes = false
+    return when key == 0
+    item := node(w, key)
+    for i in usize(0)..<w.count[0] do
+        issue := w.issues[i]
+        continue when issue.code <> 301 and issue.code <> 306
+        continue when w.contexts[i].job <> 0 and w.contexts[i].job <> w.count[active_view]
+        if issue.source == w.rows[key].source and issue.first >= item.first and issue.limit <= item.limit then
+            yes = true
+            return
+        end if
+    end for
+end rejected_value
+
+--  A bad trailing statement can consume a would-be result expression.
+--  Preserve errors on earlier statements and explicit return edges.
+rejected_end: (w: table, body: usize) -> (yes: bool) =
+    yes = false
+    block := node(w, body)
+    return when block.kind <> syntax.k_block or block.slots < 2 or child(w, body, 1) <> 0
+    last := child(w, body, block.slots)
+    k := w.store.items[last - 1].kind
+    if k == syntax.k_discard or k == syntax.k_binding then
+        yes = rejected_value(w, last)
+    end if
+end rejected_end
+
 exit_edge: (w: table, before: edge, site: usize, failure: bool) -> none ! syntax.no_room =
     return when before.state == 0 or before.quiet <> 0
     e: edge = try unwind(w, before, 0, failure)
@@ -41,7 +71,7 @@ exit_edge: (w: table, before: edge, site: usize, failure: bool) -> none ! syntax
                 shadow: usize = shadowing_local(w, routine, result)
                 if shadow <> 0 then
                     try report_values(w, 302, shadow, result, true, false, u64(result), u64(shadow))
-                else
+                elsif site <> routine or not rejected_end(w, child(w, routine, 3)) then
                     try report_values(w, 302, site, result, true, consumed(w, e.state, result) == 0, u64(result), u64(site))
                 end if
             end if
@@ -91,6 +121,7 @@ end flow_block
 --  an answer. This is decided after checking all the arm types.
 check_arm_value: (w: table, key: usize, body: usize) -> none ! syntax.no_room =
     tail: usize = child(w, body, 1)
+    return when rejected_end(w, body)
     if tail == 0 and w.store.items[body - 1].slots == 1 then
         --  The gap between delimiters has no token to stand on.
         try report(w, 332, key, body, false, false)
@@ -466,7 +497,7 @@ flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_ro
         part: usize = child(w, key, 1)
         rhs: usize = child(w, key, 2)
         e = try locate(w, e, part)
-        if w.rows[key].refused_write <> 0 then
+        if w.rows[key].refused_write <> 0 or (item.assignment == 0 and rejected_value(w, rhs)) then
             --  Suppress follow-on unassigned reads without reviving a
             --  consumed place or replacing its loans.
             e.state = try note_assignment(w, e.state, part)
