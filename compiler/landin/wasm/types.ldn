@@ -87,7 +87,7 @@ collect: (original: context) -> (c: context from original) ! invalid =
                 reset(c.payload)
                 mut j: usize = 0
                 while j < n do
-                    try put(c.payload, try byte())
+                    try put(c.payload, try byte(c.input))
                     inc j
                 end while
                 symbol: []u8 = c.payload.bytes[0..<n]

@@ -1,17 +1,19 @@
 --  IR identities are one based. Kinds, opcodes and memory operations
 --  use the declaration positions in Types, IR and Memory respectively.
-item: type = struct
+public item: type = struct
     datum: bool
     tls: bool
     slot: usize
     address: usize
     region: usize
+    size: usize
+    alignment: usize
     sig: usize
     function_index: usize
     external_kind: usize
 end item
 
-signature: type = struct
+public signature: type = struct
     first: usize
     count: usize
     result: usize
@@ -19,14 +21,14 @@ signature: type = struct
     faults: usize
 end signature
 
-slot_info: type = struct
+public slot_info: type = struct
     offset: usize
     kind: usize
     size: usize
     home: usize
 end slot_info
 
-instruction: type = struct
+public instruction: type = struct
     action: usize
     kind: usize
     loose: bool
@@ -41,7 +43,8 @@ instruction: type = struct
     y: u64
 end instruction
 
-context: type = struct
+public context: type = struct
+    input: reader
     wasi: bool
     browser: bool
     entry: usize

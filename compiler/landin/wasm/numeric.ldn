@@ -191,7 +191,7 @@ end num_product_high
 num_check_wide: (c: context, v: instruction, sign: bool) -> none ! invalid =
     temp: usize = c.fp + 4
     try save(c, temp)
-    if v.action == 38 then
+    if v.action == ir_multiply then
         try num_product_high(c, v)
         if sign then
             --  Correct the high half for signed operands and compare
@@ -218,7 +218,7 @@ num_check_wide: (c: context, v: instruction, sign: bool) -> none ! invalid =
         try get(c, temp)
         try op(c, 0x85)
         try arg(c, v, 2)
-        if v.action == 42 then
+        if v.action == ir_add then
             try get(c, temp)
         else
             try arg(c, v, 1)
@@ -230,7 +230,7 @@ num_check_wide: (c: context, v: instruction, sign: bool) -> none ! invalid =
     else
         try get(c, temp)
         try arg(c, v, 1)
-        try op(c, num_pick(v.action == 42, 0x54, 0x56))
+        try op(c, num_pick(v.action == ir_add, 0x54, 0x56))
     end if
     try guard(c, v)
     try get(c, temp)
@@ -249,39 +249,39 @@ num_binary: (c: context, v: instruction) -> none ! invalid =
     shift: usize = num_pick(wide, 18, 0)
     uns: usize = num_pick(sign, 0, 1)
     bits: usize = 8 * width(k)
-    checked: bool = (a == 38 or a == 42 or a == 43) and not v.loose
+    checked: bool = (a == ir_multiply or a == ir_add or a == ir_subtract) and not v.loose
     --  IR order is eq, ne, lt, le, gt, ge.
     comparisons: [6]usize = [0, 1, 2, 4, 3, 5]
     if num_real(k) then
         try num_pair(c, v)
-        if a >= 53 then
-            try op(c, num_pick(k == 18, 0x5b, 0x61) + comparisons[a - 53])
+        if a >= ir_equal_to then
+            try op(c, num_pick(k == 18, 0x5b, 0x61) + comparisons[a - ir_equal_to])
         else
             base: usize = num_pick(k == 18, 0x92, 0xa0)
-            if a == 42 then
+            if a == ir_add then
                 try op(c, base)
-            elsif a == 43 then
+            elsif a == ir_subtract then
                 try op(c, base + 1)
-            elsif a == 38 then
+            elsif a == ir_multiply then
                 try op(c, base + 2)
             else
                 try op(c, base + 3)
             end if
         end if
-    elsif a >= 53 then
+    elsif a >= ir_equal_to then
         try num_pair(c, v)
         base: usize = num_pick(wide, 0x51, 0x46)
-        offset: usize = comparisons[a - 53]
+        offset: usize = comparisons[a - ir_equal_to]
         if offset < 2 then
             try op(c, base + offset)
         else
             try op(c, base + 2 * offset - 2 + uns)
         end if
-    elsif a == 39 or a == 40 then
+    elsif a == ir_divide or a == ir_remainder then
         try arg(c, v, 2)
         try op(c, num_pick(wide, 0x50, 0x45))
         try guard(c, v)
-        if sign and a == 39 then
+        if sign and a == ir_divide then
             try arg(c, v, 1)
             try constant(c, num_min(k), wide)
             try op(c, num_pick(wide, 0x51, 0x46))
@@ -292,8 +292,8 @@ num_binary: (c: context, v: instruction) -> none ! invalid =
             try guard(c, v)
         end if
         try num_pair(c, v)
-        try op(c, num_pick(a == 39, 0x6d, 0x6f) + shift + uns)
-    elsif a == 46 or a == 47 then
+        try op(c, num_pick(a == ir_divide, 0x6d, 0x6f) + shift + uns)
+    elsif a == ir_shift_left or a == ir_shift_right then
         if sign then
             try arg(c, v, 2)
             try constant(c, 0, wide)
@@ -301,13 +301,13 @@ num_binary: (c: context, v: instruction) -> none ! invalid =
             try guard(c, v)
         end if
         try num_pair(c, v)
-        try op(c, num_pick(a == 46, 0x74, 0x75 + uns) + shift)
+        try op(c, num_pick(a == ir_shift_left, 0x74, 0x75 + uns) + shift)
         try constant(c, 0, wide)
         try arg(c, v, 2)
         try constant(c, u64(bits), wide)
         try op(c, num_pick(wide, 0x54, 0x49))
         try op(c, 0x1b)
-    elsif a == 51 and bits < 32 then
+    elsif a == ir_rotate_left and bits < 32 then
         try num_pair(c, v)
         try op(c, 0x74)
         try arg(c, v, 1)
@@ -316,12 +316,12 @@ num_binary: (c: context, v: instruction) -> none ! invalid =
         try op(c, 0x6b)
         try op(c, 0x76)
         try op(c, 0x72)
-    elsif a == 52 then
+    elsif a == ir_multiply_high then
         try num_product_high(c, v)
     else
         --  Arithmetic and bitwise opcodes indexed from Multiply.
         codes: [14]usize = [0x6c, 0, 0, 0x6c, 0x6a, 0x6b, 0x6a, 0x6b, 0, 0, 0x71, 0x73, 0x72, 0x77]
-        code: usize = codes[a - 38]
+        code: usize = codes[a - ir_multiply]
         if checked and not wide then
             --  Extend both operands so the full product fits in i64.
             temp: usize = c.fp + 4
@@ -359,9 +359,9 @@ numeric: (c: context, v: instruction) -> none ! invalid =
     k: usize = v.kind
     wide: bool = carrier(k) == 0x7e
     uns: usize = num_pick(signed(k), 0, 1)
-    if a == 9 or a == 12 or a == 61 then
+    if a == ir_conversion or a == ir_pointer_address or a == ir_code_address then
         try num_convert(c, v)
-    elsif a == 10 then
+    elsif a == ir_bit_cast then
         try arg(c, v, 1)
         if k == 8 or k == 9 then
             try op(c, num_pick(k == 8, 0xbc, 0xbd))
@@ -370,7 +370,7 @@ numeric: (c: context, v: instruction) -> none ! invalid =
         else
             fail invalid
         end if
-    elsif a == 11 then
+    elsif a == ir_range_check then
         try arg(c, v, 1)
         try constant(c, v.x, wide)
         try op(c, num_pick(wide, 0x53, 0x48) + uns)
@@ -380,7 +380,7 @@ numeric: (c: context, v: instruction) -> none ! invalid =
         try op(c, num_pick(wide, 0x55, 0x4a) + uns)
         try guard(c, v)
         try arg(c, v, 1)
-    elsif a == 33 then
+    elsif a == ir_negation then
         if num_real(k) then
             try arg(c, v, 1)
             try op(c, num_pick(k == 18, 0x8c, 0x9a))
@@ -395,17 +395,17 @@ numeric: (c: context, v: instruction) -> none ! invalid =
             try arg(c, v, 1)
             try op(c, num_pick(wide, 0x7d, 0x6b))
         end if
-    elsif a == 34 then
+    elsif a == ir_complement then
         try arg(c, v, 1)
         try constant(c, 0xffffffffffffffff, wide)
         try op(c, num_pick(wide, 0x85, 0x73))
-    elsif a == 35 then
+    elsif a == ir_logical_not then
         try arg(c, v, 1)
         try op(c, 0x45)
-    elsif a == 36 then
+    elsif a == ir_square_root then
         try arg(c, v, 1)
         try op(c, num_pick(k == 18, 0x91, 0x9f))
-    elsif a >= 38 and a <= 58 then
+    elsif a >= ir_multiply and a <= ir_greater_or_equal then
         try num_binary(c, v)
     else
         --  The checker rejects binary16 conversions on wasm32.

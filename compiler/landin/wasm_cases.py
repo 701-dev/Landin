@@ -41,6 +41,9 @@ def compile_module(export, writer, args):
             return status
         with facts.open("rb") as source:
             result = subprocess.run([writer], stdin=source, stdout=subprocess.PIPE)
+        if result.returncode == 4:
+            print("error[L0505]: data and stacks exceed wasm32 linear memory", file=sys.stderr)
+            return 1
         if result.returncode == 3:
             print("error[L0504]: wasm32 decoder limit exceeded", file=sys.stderr)
             return 1
@@ -60,5 +63,88 @@ def adapter(out, export, writer):
     return path
 
 
-if __name__ == "__main__" and sys.argv[1:2] == ["--emit"]:
-    sys.exit(compile_module(*sys.argv[2:4], sys.argv[4:]))
+def samples(out):
+    tests = ROOT / "compiler/tests"
+    for case in ("declared-errors-indirect-abi/main", "evidence-projected-entries-kept/main",
+                 "module-variant-images/main", "r640-packed-static/program",
+                 "r640-packed-index-bound/program"):
+        yield "wasm32", tests / "fixtures/runtime" / (case + ".ldn")
+    for case in ("pages", "providers"):
+        yield "wasm32-wasi", tests / "wasi" / (case + ".ldn")
+    for case in ("threads", "nested", "reuse"):
+        yield "wasm32-browser", tests / "browser" / (case + ".ldn")
+    # Keep a no-entry module and an image that fits until the reserved
+    # reporting and shadow stacks are placed.
+    library = out / "library.ldn"
+    library.write_text("public identity: (x: i64) -> (y: i64) = x end identity\n")
+    for target in ("wasm32", "wasm32-wasi", "wasm32-browser"):
+        yield target, library
+
+
+def compare(out, refine, export, programs):
+    for target, path in samples(out):
+        for opt in ("none", "size", "speed"):
+            label = f"{target}-{path.parent.name}-{path.stem}-{opt}"
+            reference = out / (label + ".wasm")
+            facts = out / (label + ".facts")
+            command = ["compile", "--target=" + target, "--library=.",
+                       "--optimize=" + opt, path, "-o"]
+            for compiler, product in ((refine, reference), (export, facts)):
+                subprocess.run([compiler, *command, product], check=True, cwd=ROOT, timeout=90)
+            expected = reference.read_bytes()
+            if not expected.startswith(b"\0asm\1\0\0\0"):
+                raise ValueError(f"{label}: missing core module header")
+            request = facts.read_bytes()
+            for name, run in programs.items():
+                actual = subprocess.check_output(run, input=request, timeout=90)
+                if actual != expected:
+                    (out / (label + "." + name)).write_bytes(actual)
+                    pos = next((i for i, (x, y) in enumerate(zip(expected, actual))
+                                if x != y), min(len(expected), len(actual)))
+                    raise ValueError(f"{label} {name} differs at byte {pos}")
+            print(label, len(expected), "matched", flush=True)
+
+
+def controls(out, refine, export, wrapper, programs):
+    oversized = out / "oversized.ldn"
+    oversized.write_text("mut data: [4290000000]u8\n"
+                         "public main: () -> (code: i32) = i32(data[0]) end main\n")
+    command = ["compile", "--target=wasm32", oversized, "-o"]
+    facts = out / "oversized.facts"
+    subprocess.run([export, *command, facts], check=True, timeout=60)
+    for compiler in (refine, wrapper):
+        image = out / "refused.wasm"
+        result = subprocess.run([compiler, *command, image], capture_output=True, timeout=60)
+        if result.returncode != 1 or b"L0505" not in result.stderr or image.exists():
+            raise ValueError(f"{compiler}: expected image refusal, got {result.stderr[:400]}")
+    sample = next(out.glob("wasm32-*-library-none.facts")).read_bytes()
+    for name, run in programs.items():
+        for data, status in ((sample[:-1], 2), (sample + b"\0", 2), (facts.read_bytes(), 4)):
+            result = subprocess.run(run, input=data, capture_output=True, timeout=60)
+            if result.returncode != status or result.stdout:
+                raise ValueError(f"{name}: expected {status}, got {result.returncode}")
+    print("truncated and trailing facts, oversized linear memory refused", flush=True)
+
+
+def main():
+    if sys.argv[1:2] == ["--emit"]:
+        return compile_module(*sys.argv[2:4], sys.argv[4:])
+    from firmware_cases import readers
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("refine", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    out = args.output.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    refine = args.refine.resolve()
+    export = exporter(out)
+    programs = readers(refine, out, "compiler/landin/wasm_probe")
+    wrapper = adapter(out, export, programs["x86_64"][0])
+    compare(out, refine, export, programs)
+    controls(out, refine, export, wrapper, programs)
+    print("engine test compiler:", wrapper)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

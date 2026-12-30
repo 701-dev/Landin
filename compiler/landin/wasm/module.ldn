@@ -189,3 +189,31 @@ sections: (c: context) -> none ! invalid =
         try vector(c, 11, c.layout[3], c.data)
     end if
 end sections
+
+--  One verified unit per fresh workspace. Assemble all bodies before
+--  writing the type section so indirect-only signatures are included.
+public emit: (original: context) -> none ! invalid =
+    try read_signatures(original)
+    c: context = try collect(original)
+    try static_data(c)
+    mut i: usize = 1
+    while i < lenof c.items do
+        r: item = c.items[i]
+        if not r.datum and r.external_kind == 0 then
+            try routine(c, c.signatures[r.sig])
+        elsif r.external_kind >= 2 then
+            try op(c, 0)
+            if r.external_kind == 3 then
+                try get(c, 0)
+                try indexed(c, 0x40, 0)
+            else
+                try indexed(c, 0x3f, 0)
+            end if
+            try op(c, 11)
+            try add_function(c)
+        end if
+        inc i
+    end while
+    fail invalid when c.input.used[0] <> lenof c.input.bytes
+    try sections(c)
+end emit

@@ -43,9 +43,9 @@ guard: (c: context, v: instruction) -> none ! invalid =
     a: usize = v.action
     mut reason: usize = 2
     if not v.representation then
-        if a == 33 or (a >= 38 and a <= 40) or a == 42 or a == 43 then
+        if a == ir_negation or (a >= ir_multiply and a <= ir_remainder) or a == ir_add or a == ir_subtract then
             reason = 1
-        elsif a == 5 or a == 7 or a == 11 or a == 20 or a == 21 or a == 46 or a == 47 then
+        elsif a == ir_storage_address or a == ir_slice_address or a == ir_range_check or a == ir_load_element or a == ir_store_element or a == ir_shift_left or a == ir_shift_right then
             reason = 0
         end if
     end if
@@ -139,7 +139,7 @@ end extra
 invoke: (c: context, v: instruction) -> none ! invalid =
     s: signature = c.signatures[usize(v.x)]
     slot: usize = usize(v.y)
-    indirect: bool = v.action == 67
+    indirect: bool = v.action == ir_indirect_call
     if extra(s) then
         try indexed(c, 0x23, 0)
     end if
@@ -180,7 +180,7 @@ invoke: (c: context, v: instruction) -> none ! invalid =
 end invoke
 
 leave: (c: context, v: instruction, s: signature, result: usize, slot: usize) -> none ! invalid =
-    if v.action == 79 then
+    if v.action == ir_fail then
         try arg(c, v, 1)
         try status(c, s, false)
     else
@@ -209,12 +209,12 @@ end leave
 branch: (c: context, v: instruction, dispatch: bool, block: usize, count: usize) -> none ! invalid =
     target: usize = usize(v.x)
     mut other: usize = target
-    if v.action == 77 then
+    if v.action == ir_branch then
         other = usize(v.y)
     end if
     if dispatch then
         try i32_const(c.b, target - 1)
-        if v.action == 77 then
+        if v.action == ir_branch then
             try i32_const(c.b, other - 1)
             try arg(c, v, 1)
             try op(c, 27)
@@ -222,7 +222,7 @@ branch: (c: context, v: instruction, dispatch: bool, block: usize, count: usize)
         try save(c, c.fp + 1)
         try indexed(c, 12, count - block)
     else
-        if v.action == 77 then
+        if v.action == ir_branch then
             try arg(c, v, 1)
             try indexed(c, 13, target - block - 1)
         end if

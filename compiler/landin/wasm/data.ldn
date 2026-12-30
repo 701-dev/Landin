@@ -1,5 +1,4 @@
---  Region order is initialized, zero, thread-local. Until placement,
---  address holds the extent and region also carries the alignment.
+--  Region order is initialized, zero, thread-local.
 data_align: (cursor: usize, alignment: usize) -> (base: usize) =
     base = (cursor + alignment - 1) / alignment * alignment
 end data_align
@@ -17,7 +16,7 @@ place_data: (c: context) -> none ! invalid =
             cursor = data_align(cursor, 4)
             c.evidence[id] = cursor
             cursor = cursor + (2 + entries + parents) * 4
-            fail invalid when cursor > 0xffffffff
+            try decoder_limit(c, cursor, 0xffffffff)
         end if
         inc id
     end while
@@ -25,7 +24,7 @@ place_data: (c: context) -> none ! invalid =
     while id < lenof c.items do
         c.items[id].region = 1
         if c.items[id].datum then
-            c.items[id].address = usize(try wide(c))
+            c.items[id].size = usize(try wide(c))
             alignment: usize = try num(c)
             initialized: usize = try num(c)
             mut region: usize = 1
@@ -34,7 +33,8 @@ place_data: (c: context) -> none ! invalid =
             elsif initialized <> 0 then
                 region = 0
             end if
-            c.items[id].region = alignment * 4 + region
+            c.items[id].alignment = alignment
+            c.items[id].region = region
         end if
         inc id
     end while
@@ -46,14 +46,12 @@ place_data: (c: context) -> none ! invalid =
         end if
         id = 1
         while id < lenof c.items do
-            encoded: usize = c.items[id].region
-            if c.items[id].datum and encoded % 4 == part then
-                base: usize = data_align(cursor, encoded / 4)
-                size: usize = c.items[id].address
-                fail invalid when base > 0xffffffff
-                fail invalid when size > 0xffffffff - base
+            if c.items[id].datum and c.items[id].region == part then
+                base: usize = data_align(cursor, c.items[id].alignment)
+                size: usize = c.items[id].size
+                try decoder_limit(c, base, 0xffffffff)
+                try decoder_limit(c, base + size, 0xffffffff)
                 c.items[id].address = base
-                c.items[id].region = part
                 cursor = base + size
             end if
             inc id
@@ -62,7 +60,7 @@ place_data: (c: context) -> none ! invalid =
     end while
     c.layout[1] = data_align(cursor, 16) + 65536
     c.layout[2] = c.layout[1] + 128 * 65536
-    fail invalid when c.layout[2] > 0xffffffff
+    try decoder_limit(c, c.layout[2], 0xffffffff)
 end place_data
 
 flush_data: (c: context, start: usize) -> none ! invalid =

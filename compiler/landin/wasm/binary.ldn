@@ -1,13 +1,13 @@
 --  All output cursors belong to the caller. A section or function is
 --  assembled in its own buffer before writing its length to the parent.
-invalid: atom
+public invalid: atom
 
-buffer: type = struct
+public buffer: type = struct
     bytes: []mut u8
     used: []mut usize
 end buffer
 
-length: (b: buffer) -> (n: usize) =
+public length: (b: buffer) -> (n: usize) =
     n = b.used[0]
 end length
 

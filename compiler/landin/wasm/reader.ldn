@@ -1,8 +1,10 @@
 --  Private trusted input from wasm_reference. Integers are unsigned
 --  base-128, strings have byte lengths. The body workspace is reused
 --  between routines. Its capacities are separate from engine limits.
-extern(c) getchar: () -> (value: i32)
-extern(c) putchar: (value: i32) -> (written: i32)
+public reader: type = struct
+    bytes: []u8
+    used: []mut usize
+end reader
 
 decoder_limit: (c: context, n: usize, maximum: usize) -> none ! invalid =
     if n > maximum then
@@ -11,17 +13,18 @@ decoder_limit: (c: context, n: usize, maximum: usize) -> none ! invalid =
     end if
 end decoder_limit
 
-byte: () -> (n: usize) ! invalid =
-    ch: i32 = getchar()
-    fail invalid when ch < 0
-    n = usize(ch)
+byte: (r: reader) -> (n: usize) ! invalid =
+    i: usize = r.used[0]
+    fail invalid when i >= lenof r.bytes
+    n = usize(r.bytes[i])
+    r.used[0] = i + 1
 end byte
 
-read_word: () -> (n: u64) ! invalid =
+public read_word: (r: reader) -> (n: u64) ! invalid =
     n = 0
     mut shift: u64 = 0
     while true do
-        part: u64 = u64(try byte())
+        part: u64 = u64(try byte(r))
         fail invalid when shift == 63 and part > 1
         n = n | ((part & 127) << shift)
         return when part < 128
@@ -30,7 +33,7 @@ read_word: () -> (n: u64) ! invalid =
 end read_word
 
 wide: (c: context) -> (n: u64) ! invalid =
-    n = try read_word()
+    n = try read_word(c.input)
 end wide
 
 num: (c: context) -> (n: usize) ! invalid =
@@ -127,7 +130,7 @@ read_blocks: (c: context, count: usize) -> (dispatch: bool) ! invalid =
             if used > v.detail + 1 then
                 v.y = c.facts[v.detail + 1]
             end if
-            if (v.action == 76 or v.action == 77) and (v.x <= u64(i) or (v.action == 77 and v.y <= u64(i))) then
+            if (v.action == ir_jump or v.action == ir_branch) and (v.x <= u64(i) or (v.action == ir_branch and v.y <= u64(i))) then
                 dispatch = true
             end if
             c.values[id] = v

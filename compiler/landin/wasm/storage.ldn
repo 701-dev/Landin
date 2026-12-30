@@ -148,7 +148,7 @@ end storage_fill
 storage: (c: context, v: instruction) -> none ! invalid =
     a: usize = v.action
     p: usize = v.detail
-    writing: bool = a == 19 or a == 21 or a == 29
+    writing: bool = a == ir_store_field or a == ir_store_element or a == ir_store_variant_field
     element: bool = c.facts[p + 4] <> 0
     packed_bits: u64 = c.facts[p + 6]
     try storage_location(c, p)
@@ -168,16 +168,16 @@ storage: (c: context, v: instruction) -> none ! invalid =
         try constant(c, c.facts[p + 7], false)
         try op(c, 0x6c)
         try op(c, 0x6a)
-        if a <> 5 then
+        if a <> ir_storage_address then
             try plus(c, usize(c.facts[p + 8]))
         end if
-    elsif packed_bits > 0 and (a == 18 or a == 19) then
+    elsif packed_bits > 0 and (a == ir_load_field or a == ir_store_field) then
         try packed_access(c, v, false, writing)
         return
     end if
-    if a == 5 or a == 6 then
+    if a == ir_storage_address or a == ir_place_address then
         return
-    elsif a == 18 or a == 20 or a == 26 or a == 27 then
+    elsif a == ir_load_field or a == ir_load_element or a == ir_load_variant_tag or a == ir_load_variant_field then
         try access_cell(c, v.kind, false)
     elsif writing then
         mut i: usize = 1
@@ -186,18 +186,18 @@ storage: (c: context, v: instruction) -> none ! invalid =
         end if
         try arg(c, v, i)
         try access_cell(c, kind(c, v, i), true)
-    elsif a == 22 or a == 23 then
+    elsif a == ir_copy_array or a == ir_copy_variant then
         try storage_location(c, p + 7)
         try transfer(c, usize(c.facts[p + 10]), false)
-    elsif a == 24 then
+    elsif a == ir_clear_array then
         try transfer(c, usize(c.facts[p + 3]), true)
-    elsif a == 28 then
+    elsif a == ir_select_variant then
         try plus(c, usize(c.facts[p + 8]))
         try transfer(c, usize(c.facts[p + 9]), true)
         try storage_location(c, p)
         try constant(c, c.facts[p + 7] - 1, false)
         try access_cell(c, usize(c.facts[p + 10]), true)
-    elsif a == 25 then
+    elsif a == ir_fill_array then
         try storage_fill(c, v)
     else
         fail invalid

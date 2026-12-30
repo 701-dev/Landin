@@ -30,7 +30,7 @@ allocate_locals: (c: context, blocks: usize) -> none ! invalid =
                 try claim(c, operand(c, v, j), counts, tops)
                 inc j
             end while
-            if v.action == 64 then
+            if v.action == ir_evidence_self then
                 try claim(c, operand(c, c.values[operand(c, v, 1)], 1), counts, tops)
             end if
             if scalar(v.kind) then
@@ -113,7 +113,7 @@ end slice_address
 
 select_value: (c: context, v: instruction) -> none ! invalid =
     a: usize = v.action
-    if a == 0 then
+    if a == ir_number then
         if v.kind == 18 or v.kind == 19 then
             try real_const(c, v.kind, v.x)
         else
@@ -123,48 +123,48 @@ select_value: (c: context, v: instruction) -> none ! invalid =
             end if
             try constant(c, bits, carrier(v.kind) == 126)
         end if
-    elsif a == 1 or a == 2 or (a >= 30 and a <= 32) then
+    elsif a == ir_truth or a == ir_atom or (a >= ir_measure_size and a <= ir_measure_offset) then
         try constant(c, v.x, false)
-    elsif a == 3 then
+    elsif a == ir_load then
         try read_slot(c, usize(v.x))
-    elsif a == 4 then
+    elsif a == ir_store then
         try slot_address(c, usize(v.x))
         try arg(c, v, 1)
         try access_cell(c, kind(c, v, 1), true)
-    elsif a == 5 or a == 6 or (a >= 18 and a <= 29) then
+    elsif a == ir_storage_address or a == ir_place_address or (a >= ir_load_field and a <= ir_store_variant_field) then
         try storage(c, v)
-    elsif a == 7 then
+    elsif a == ir_slice_address then
         try slice_address(c, v)
-    elsif a == 8 then
+    elsif a == ir_empty_slice_base then
         try constant(c, v.y, false)
-    elsif a == 13 then
+    elsif a == ir_memory_access then
         try memory_op(c, v)
-    elsif a >= 14 and a <= 17 then
+    elsif a >= ir_load_indirect and a <= ir_store_datum then
         mut input: usize = 1
-        if a >= 16 then
+        if a >= ir_load_datum then
             try datum_address(c, usize(v.x))
         else
             try arg(c, v, 1)
             input = 2
         end if
-        if a == 14 or a == 16 then
+        if a == ir_load_indirect or a == ir_load_datum then
             try access_cell(c, v.kind, false)
         else
             try arg(c, v, input)
             try access_cell(c, kind(c, v, input), true)
         end if
-    elsif a == 59 then
+    elsif a == ir_failure_test then
         try arg(c, v, 1)
         try op(c, 0x45)
         try op(c, 0x45)
-    elsif a == 60 then
+    elsif a == ir_function_address then
         try i32_const(c.b, c.items[usize(v.x)].slot)
-    elsif a == 62 then
+    elsif a == ir_evidence_address then
         try i32_const(c.b, c.evidence[usize(v.x)])
-    elsif a == 63 or a == 65 then
+    elsif a == ir_evidence_function or a == ir_evidence_parent then
         try arg(c, v, 1)
         mut index: usize = usize(v.x)
-        if a == 65 then
+        if a == ir_evidence_parent then
             index = index + usize(v.y)
         elsif c.facts[v.detail + 2] <> 0 then
             try plus(c, 4)
@@ -172,10 +172,10 @@ select_value: (c: context, v: instruction) -> none ! invalid =
         end if
         try plus(c, (index + 1) * 4)
         try access_cell(c, 16, false)
-    elsif a == 64 then
+    elsif a == ir_evidence_self then
         try arg(c, c.values[operand(c, v, 1)], 1)
         try access_cell(c, 16, false)
-    elsif a == 75 then
+    elsif a == ir_choose then
         try arg(c, v, 2)
         try arg(c, v, 3)
         try arg(c, v, 1)
@@ -242,13 +242,13 @@ routine: (original: context, s: signature) -> none ! invalid =
         while j < c.blocks[i + 1] do
             c.id = c.order[j]
             v: instruction = c.values[c.id]
-            if v.action == 66 or v.action == 67 then
+            if v.action == ir_call or v.action == ir_indirect_call then
                 try invoke(c, v)
-            elsif v.action == 76 or v.action == 77 then
+            elsif v.action == ir_jump or v.action == ir_branch then
                 try branch(c, v, dispatch, i, blocks)
-            elsif v.action == 78 or v.action == 79 then
+            elsif v.action == ir_leave or v.action == ir_fail then
                 try leave(c, v, s, result, slot)
-            elsif v.action == 80 then
+            elsif v.action == ir_halt then
                 try trap(c, v, 3)
             else
                 try select_value(c, v)
