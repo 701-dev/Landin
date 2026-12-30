@@ -114,17 +114,23 @@ result_origins: (w: table, refs: usize, name: usize) -> (set: usize) ! syntax.no
     end while
 end result_origins
 
-held_origins: (w: table, refs: usize, state: usize) -> (set: usize) ! syntax.no_room =
+held_origins: (w: table, refs: usize, state: usize, aggregate: bool) -> (set: usize) ! syntax.no_room =
     set = 0
     mut i: usize = refs
     while i > 1 do
         f: fact = w.facts[i]
         if f.tag == formal_ref or f.tag == held_ref then
             set = try push_fact(w, set, held_ref, 0, f.source, 0)
-        elsif f.tag == external_ref or f.tag == readonly_external_ref then
+        elsif f.tag == external_ref or f.tag == readonly_external_ref or f.tag == invalid_ref then
             set = try push_fact(w, set, f.tag, 0, f.source, 0)
         elsif f.tag == frame_ref then
-            set = try merge_facts(w, set, try origins(w, state, f.source))
+            --  A record already holds the stored reference. Only a
+            --  reference to the record needs a further projection.
+            if aggregate then
+                set = try push_fact(w, set, frame_ref, 0, f.source, 0)
+            else
+                set = try merge_facts(w, set, try origins(w, state, f.source))
+            end if
         end if
         i = f.next
     end while

@@ -80,6 +80,19 @@ flow_detail: (w: table, code: usize, part: usize, other: usize, brief: bool, act
     while i > 0 do
         dec i
         if w.issues[i].code == code and w.issues[i].source == w.rows[part].source and w.issues[i].first == w.store.items[part - 1].first and w.issues[i].limit == w.store.items[part - 1].limit and (w.contexts[i].job == 0 or w.contexts[i].job == w.count[active_view]) then
+            --  The same conflict may first be seen on an unnamed
+            --  receiver, then at a later read of its named binding.
+            --  Prefer the declaration when that read proves liveness.
+            prior := w.contexts[i].secondary
+            if code == 315 and actual <> 0 and prior <> 0 and other <> 0 and w.store.items[other - 1].kind == syntax.k_binding and place_root(w, prior) == other and prior <> other then
+                binding := node(w, other)
+                w.issues[i].related = w.rows[other].source
+                w.issues[i].start = binding.first
+                w.issues[i].stop = binding.limit
+                w.contexts[i].secondary = other
+                w.contexts[i].actual = u64(actual)
+                w.contexts[i].expected = u64(expected)
+            end if
             return
         end if
     end while
