@@ -1,0 +1,35 @@
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+--  An empty level selects the baseline core. A named FPU selects
+--  the hard-float variant and records that choice in the ELF attributes.
+public preamble: (h: hosted.context, level: []u8, fpu: []u8) -> none ! syntax.no_room =
+    try hosted.append(h.o, "\t.syntax unified\n")
+    if lenof level == 0 then
+        try hosted.append(h.o, "\t.cpu cortex-m0\n")
+    else
+        try hosted.append(h.o, "\t.arch ")
+        try hosted.append(h.o, level)
+        try hosted.append(h.o, "\n")
+    end if
+    if lenof fpu <> 0 then
+        try hosted.append(h.o, "\t.fpu ")
+        try hosted.append(h.o, fpu)
+        try hosted.append(h.o, "\n")
+    end if
+    try hosted.append(h.o, "\t.eabi_attribute Tag_ABI_FP_number_model, 3\n")
+    if lenof fpu == 0 then
+        try hosted.append(h.o, "\t.eabi_attribute Tag_ABI_VFP_args, 0\n")
+    else
+        try hosted.append(h.o, "\t.eabi_attribute Tag_ABI_VFP_args, 1\n")
+    end if
+    try hosted.append(h.o, "\t.thumb\n\t.text\n")
+end preamble
+
+public data: (h: hosted.context, work: []mut hosted.datum) -> none ! syntax.no_room =
+    thread := hosted.append_data(h, work) else begin
+        fail syntax.no_room
+    end
+    fail syntax.no_room when thread
+    try hosted.append(h.o, "\t.section .note.GNU-stack,\"\",%progbits\n")
+end data

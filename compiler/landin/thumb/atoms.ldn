@@ -1,0 +1,103 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Error codes and ordinary atoms share the declaration ranks used in
+--  static images. An atom set can have gaps in that numbering.
+validate_atoms: (c: context, id: usize, shape: usize, r: usize) -> none ! syntax.no_room =
+    w: checking.table = c.h.w
+    mut count: usize = 0
+    mut faults: usize = 0
+    if shape == 0 then
+        faults = hosted.saved_faults(c.h.t, c.plan.r, id)
+        if faults == 0 then
+            return when id == c.plan.r.values
+            after: lowering.instruction = inst(c, id + 1)
+            return when after.op <> 79 or operand(c, id + 1, 1) <> id
+            faults = c.plan.r.faults
+            return when faults == 0
+        end if
+        mut cursor: usize = faults
+        while cursor <> 0 do
+            inc count
+            cursor = w.cells[cursor].target
+        end while
+    else
+        return when w.rows[shape].kind <> checking.atoms
+        count = w.rows[shape].members
+    end if
+    mut codes: [8192]usize = zeroed
+    fail syntax.no_room when count > lenof codes
+    mut i: usize = 0
+    while i < count do
+        mut declaration: usize = 0
+        if faults <> 0 then
+            declaration = w.cells[faults].id
+            faults = w.cells[faults].target
+        else
+            declaration = checking.atom_at(w, shape, i + 1)
+        end if
+        code: usize = c.h.names.holders[declaration - 1]
+        mut j: usize = i
+        while j > 0 and codes[j - 1] > code do
+            codes[j] = codes[j - 1]
+            dec j
+        end while
+        codes[j] = code
+        inc i
+    end while
+    --  Search back to a store in this block, stopping at a possible
+    --  side effect. A literal or a checked extraction can prove membership.
+    load_op: lowering.instruction = inst(c, id)
+    if load_op.op == lowering.load then
+        mut position: usize = c.state[record_at]
+        while position > 1 do
+            dec position
+            prev: usize = c.p.s.sequence[position - 1]
+            before: lowering.instruction = inst(c, prev)
+            break when before.inside <> load_op.inside
+            if before.op == lowering.store and before.payload == load_op.payload then
+                source: lowering.instruction = inst(c, operand(c, prev, 1))
+                if source.op == lowering.atom_op then
+                    code: usize = c.h.names.holders[usize(source.payload) - 1]
+                    i = 0
+                    while i < count do
+                        return when code == codes[i]
+                        inc i
+                    end while
+                elsif source.op == 18 then
+                    place: packed_place = try packed_origin(c, source)
+                    return when place.field <> 0 and place.shape == shape
+                end if
+                break
+            end if
+            op: usize = before.op
+            break when op > 4 and op <> 9 and op <> 11 and (op < 33 or op > 58) and op <> 75
+        end while
+    end if
+    done: []u8 = try fresh(c)
+    i = 0
+    while i < count do
+        low: usize = codes[i]
+        inc i
+        while i < count and codes[i] == codes[i - 1] + 1 do
+            inc i
+        end while
+        top: usize = codes[i - 1]
+        try immediate(c, 4, low)
+        try binary(c, "cmp", try reg(c, r), "r4")
+        if low == top then
+            try branch(c, "eq", done)
+        else
+            following: []u8 = try fresh(c)
+            try branch(c, "cc", following)
+            try immediate(c, 4, top)
+            try binary(c, "cmp", try reg(c, r), "r4")
+            try branch(c, "ls", done)
+            try put(c, try cat(c, following, ":"))
+        end if
+    end while
+    try jump(c, try trap_label(c))
+    try put(c, try cat(c, done, ":"))
+end validate_atoms

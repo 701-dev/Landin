@@ -45,6 +45,10 @@ public name: (c: context, id: usize) -> (s: []u8 from c) =
     s = word(c, c.names.symbols[id - 1].rendered)
 end name
 
+thumb_target: (c: context) -> (yes: bool) =
+    yes = c.w.target.arm and c.w.target.bits == 32
+end thumb_target
+
 local: (c: context, suffix: []u8) -> none ! syntax.no_room =
     try append(c.o, word(c, c.prefix))
     try append(c.o, suffix)
@@ -59,16 +63,21 @@ end save
 
 --  Explicit names can begin with the assembler's local prefix. Extend
 --  that prefix until no link name can capture a generated label.
-prefix_for: (c: context) -> (prefix: usize) ! syntax.no_room =
+prefix_for: (c: context, dotted: bool, declared_names: bool) -> (prefix: usize) ! syntax.no_room =
     b: output = c.names.scratch
     b.used[0] = 0
-    if not c.mach then
+    if dotted then
         try octet(b, 46)
     end if
     try octet(b, 76)
     mut i: usize = 0
     while i < c.t.used[0] do
-        s: []u8 = word(c, c.t.items[i].link_name)
+        r: lowering.item = c.t.items[i]
+        mut spelling: usize = r.link_name
+        if declared_names and spelling == 0 and r.declaration <> 0 then
+            spelling = c.w.declarations[r.declaration - 1].name
+        end if
+        s: []u8 = word(c, spelling)
         n: usize = b.used[0]
         if lenof s >= n and modules.same(s[0..<n], b.bytes[0..<n]) then
             try octet(b, 95)
@@ -79,6 +88,13 @@ prefix_for: (c: context) -> (prefix: usize) ! syntax.no_room =
     end while
     prefix = try save(c)
 end prefix_for
+
+--  Retained local symbols remain visible to the firmware linker.
+--  prefix_for rewinds names.scratch. Cache this ID before emitting a
+--  routine whose operands or literal labels still refer to that buffer.
+public data_prefix: (c: context) -> (prefix: usize) ! syntax.no_room =
+    prefix = try prefix_for(c, false, true)
+end data_prefix
 
 source_name: (c: context, units: []modules.unit, i: usize) -> (s: symbol) ! syntax.no_room =
     r: lowering.item = c.t.items[i]
@@ -100,13 +116,18 @@ source_name: (c: context, units: []modules.unit, i: usize) -> (s: symbol) ! synt
             s.source = w.declarations[decl - 1].name
         end if
         main_name: bool = modules.same(word(c, s.source), "main")
-        if r.datum == 0 and r.declaration <> 0 and s.path == 0 and main_name then
+        if r.datum == 0 and r.declaration <> 0 and s.path == 0 and main_name and not thumb_target(c) then
             s.forced = true
         end if
     elsif s.source == 0 then
         b: output = c.names.scratch
         b.used[0] = 0
-        try append(b, word(c, c.prefix))
+        mut prefix: usize = c.prefix
+        if thumb_target(c) then
+            prefix = try data_prefix(c)
+        end if
+        b.used[0] = 0
+        try append(b, word(c, prefix))
         try append(b, "landin_anonymous_")
         try decimal(b, u128(i + 1))
         s.source = try save(c)
@@ -176,13 +197,15 @@ end render
 
 public allocate: (w: checking.table, t: lowering.table, units: []modules.unit, names: namespace, o: output) -> (c: context from w, t, names, o) ! syntax.no_room | abi.invalid =
     mut mode: usize = 0
-    if w.target.riscv == 0 then
+    if w.target.arm and w.target.bits == 32 then
+        mode = abi.aapcs
+    elsif w.target.riscv == 0 then
         mode = try abi.convention(w)
     end if
     c = (w: w, t: t, names: names, o: o, arm: mode >= abi.aapcs, mach: mode == abi.apple, coff: mode == abi.win64 or mode == abi.windows_arm, prefix: 0)
     fail syntax.no_room when lenof names.symbols < t.used[0] or lenof names.holders < lenof w.names.slots or lenof names.tried < lenof w.names.slots or lenof names.scratch.used == 0 or lenof o.used == 0
     fail syntax.no_room when lenof names.holders < lenof w.declarations or lenof names.tried < lenof w.rows or lenof names.tried < t.used[0]
-    prefix: usize = try prefix_for(c)
+    prefix: usize = try prefix_for(c, not c.mach, thumb_target(c))
     c = (w: w, t: t, names: names, o: o, arm: mode >= abi.aapcs, mach: mode == abi.apple, coff: mode == abi.win64 or mode == abi.windows_arm, prefix: prefix)
     mut i: usize = 0
     while i < lenof w.names.slots do

@@ -1,0 +1,263 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+high: (n: usize) -> (r: usize) =
+    r = n + 1
+    if n == 8 then
+        r = 10
+    end if
+end high
+
+move: (c: context, dest: usize, source: usize, bytes: usize) -> none ! syntax.no_room =
+    if bytes == 1 then
+        try binary(c, "uxtb", try reg(c, dest), try reg(c, source))
+    elsif bytes == 2 then
+        try binary(c, "uxth", try reg(c, dest), try reg(c, source))
+    elsif dest <> source then
+        try binary(c, "mov", try reg(c, dest), try reg(c, source))
+        if bytes == 8 then
+            try binary(c, "mov", try reg(c, high(dest)), try reg(c, high(source)))
+        end if
+    end if
+end move
+
+access_op: (write: bool, bytes: usize) -> (op: []u8) =
+    if write then
+        op = "str"
+        if bytes == 1 then
+            op = "strb"
+        elsif bytes == 2 then
+            op = "strh"
+        end if
+    else
+        op = "ldr"
+        if bytes == 1 then
+            op = "ldrb"
+        elsif bytes == 2 then
+            op = "ldrh"
+        end if
+    end if
+end access_op
+
+home: (c: context, write: bool, bytes: usize, offset: usize, n: usize) -> none ! syntax.no_room =
+    op: []u8 = access_op(write, bytes)
+    name: []u8 = try reg(c, n)
+    if bytes == 8 then
+        other: []u8 = try reg(c, high(n))
+        above: usize = c.state[leaf_homes] - offset + c.state[sp_depth]
+        if c.p.thumb2 and above % 4 == 0 and above <= 1020 then
+            try three(c, try cat(c, op, "d"), name, other, try join(c, "[sp, #", try num(c, above), "]"))
+        elsif above <= 1016 and above % 4 == 0 then
+            try binary(c, op, name, try join(c, "[sp, #", try num(c, above), "]"))
+            try binary(c, op, other, try join(c, "[sp, #", try num(c, above + 4), "]"))
+        else
+            fail syntax.no_room when n == 6
+            try frame_address(c, offset, 6)
+            try binary(c, op, name, "[r6]")
+            try binary(c, op, other, "[r6, #4]")
+        end if
+    else
+        try memory(c, op, name, offset)
+    end if
+end home
+
+transfer: (c: context, write: bool, cell: frames.location, k: usize, n: usize, value: bool, extended: bool) -> none ! syntax.no_room =
+    mut bytes: usize = frames.target_size(c.plan, k)
+    if cell.reg >= 16 then
+        bank: []u8 = try vfp_name(c, k, cell.reg)
+        mut core: []u8 = try reg(c, n)
+        if bytes == 8 then
+            core = try join(c, core, ", ", try reg(c, high(n)))
+        end if
+        if write then
+            c.state[intended] = 1
+            try binary(c, "vmov", bank, core)
+            c.state[intended] = 0
+        else
+            try binary(c, "vmov", core, bank)
+        end if
+    elsif cell.reg <> 0 then
+        if bytes < 4 and (not write or extended) then
+            bytes = 4
+        end if
+        if write then
+            c.state[intended] = 1
+            try move(c, cell.reg, n, bytes)
+            c.state[intended] = 0
+        else
+            try move(c, n, cell.reg, bytes)
+        end if
+    elsif value and bytes < 4 then
+        if write and not extended then
+            try move(c, 7, n, bytes)
+            try home(c, write, 4, cell.offset, 7)
+        else
+            try home(c, write, 4, cell.offset, n)
+        end if
+    else
+        try home(c, write, bytes, cell.offset, n)
+    end if
+end transfer
+
+load_slot: (c: context, id: usize, n: usize) -> none ! syntax.no_room =
+    s: lowering.slot = slot(c, id)
+    try transfer(c, false, c.plan.slots[id - 1], s.kind, n, false, false)
+end load_slot
+
+store_slot: (c: context, id: usize, n: usize) -> none ! syntax.no_room =
+    s: lowering.slot = slot(c, id)
+    try transfer(c, true, c.plan.slots[id - 1], s.kind, n, false, false)
+end store_slot
+
+bits: (c: context, v: lowering.instruction) -> (n: u128) =
+    n = v.payload
+    if v.op == lowering.atom_op then
+        n = u128(c.h.names.holders[usize(v.payload) - 1])
+    elsif v.extra <> 0 and n <> 0 and v.kind < 18 then
+        n = (u128(1) << u128(8 * frames.target_size(c.plan, v.kind))) - n
+    end if
+end bits
+
+constant_into: (c: context, v: lowering.instruction, n: usize) -> none ! syntax.no_room =
+    value: u128 = bits(c, v)
+    try immediate(c, n, usize(value & 4294967295))
+    if frames.target_size(c.plan, v.kind) == 8 then
+        try immediate(c, high(n), usize(value >> 32))
+    end if
+end constant_into
+
+--  A delayed read may cross pure operations but no write or call.
+late: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    v: lowering.instruction = inst(c, id)
+    return when c.state[recording] == 0 or v.op <> 3 or v.kind < 6 or v.kind > 17
+    return when frames.target_size(c.plan, v.kind) < 4 or c.plan.values[id - 1].reg <> 0 or c.plan.slots[usize(v.payload) - 1].reg <> 0
+    mut i: usize = c.p.s.values[id - 1].start
+    while i + 1 < c.p.s.values[id - 1].last do
+        user: lowering.instruction = inst(c, c.p.s.sequence[i])
+        op: usize = user.op
+        return when op > 3 and op <> 9 and op <> 11 and (op < 33 or op > 58) and op <> 75
+        inc i
+    end while
+    yes = true
+end late
+
+carried: (c: context, id: usize) -> (yes: bool) =
+    v: lowering.instruction = inst(c, id)
+    yes = c.state[recording] <> 0 and v.kind >= 6 and v.kind <= 17 and frames.target_size(c.plan, v.kind) >= 4 and c.plan.values[id - 1].reg == 0
+end carried
+
+carry: (c: context, id: usize, n: usize) -> none =
+    return when n >= 8
+    c.carries[n] = 2 * id
+    v: lowering.instruction = inst(c, id)
+    if frames.target_size(c.plan, v.kind) == 8 then
+        c.carries[n + 1] = 2 * id + 1
+    end if
+end carry
+
+load: (c: context, id: usize, n: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    if late(c, id) then
+        try load_slot(c, usize(v.payload), n)
+        return
+    elsif c.p.values[id - 1].omitted then
+        if v.op == 0 then
+            try constant_into(c, v, n)
+        else
+            fail syntax.no_room when c.p.values[id - 1].widened == 0
+            try widen(c, operand(c, id, 1), n)
+        end if
+        return
+    end if
+    if carried(c, id) then
+        bytes: usize = frames.target_size(c.plan, v.kind)
+        mut i: usize = 0
+        while i < 8 do
+            if c.carries[i] == 2 * id and (bytes == 4 or (i <= 4 and i % 2 == 0 and c.carries[i + 1] == 2 * id + 1)) then
+                try move(c, n, i, bytes)
+                carry(c, id, n)
+                return
+            end if
+            inc i
+        end while
+        c.read[id - 1] = 1
+    end if
+    try transfer(c, false, c.plan.values[id - 1], v.kind, n, true, false)
+    if carried(c, id) then
+        carry(c, id, n)
+    end if
+end load
+
+widen: (c: context, source: usize, n: usize) -> none ! syntax.no_room =
+    try load(c, source, n)
+    v: lowering.instruction = inst(c, source)
+    try math_extend(c, v.kind, n)
+    if signed(v.kind) then
+        try three(c, "asrs", try reg(c, high(n)), try reg(c, n), "#31")
+    else
+        try immediate(c, high(n), 0)
+    end if
+end widen
+
+deliver: (c: context, id: usize, n: usize, extended: bool) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    saved: bool = carried(c, id)
+    if saved then
+        try put(c, try cat(c, "@~<", try num(c, id)))
+    end if
+    try transfer(c, true, c.plan.values[id - 1], v.kind, n, true, extended)
+    if saved then
+        try put(c, try cat(c, "@~>", try num(c, id)))
+        carry(c, id, n)
+    end if
+end deliver
+
+store: (c: context, id: usize, n: usize) -> none ! syntax.no_room =
+    try deliver(c, id, n, false)
+end store
+
+local_access: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    write: bool = v.op == 4
+    mut source: usize = id
+    if write then
+        source = operand(c, id, 1)
+    end if
+    val: frames.location = c.plan.values[source - 1]
+    key: usize = usize(v.payload)
+    cell: frames.location = c.plan.slots[key - 1]
+    s: lowering.slot = slot(c, key)
+    if not write and s.kind == 8 and s.sealed == 0 and ((s.shape <> 0 and c.plan.w.rows[s.shape].kind == checking.atoms) or hosted.saved_faults(c.h.t, c.plan.r, id) <> 0) then
+        try load_slot(c, key, val.reg)
+        try validate_atoms(c, id, s.shape, val.reg)
+        try deliver(c, id, val.reg, true)
+    elsif cell.reg >= 16 or val.reg >= 16 then
+        if write then
+            try vfp_move(c, s.kind, val.reg, val.offset, cell.reg, cell.offset)
+        else
+            try vfp_move(c, s.kind, cell.reg, cell.offset, val.reg, val.offset)
+        end if
+    elsif write and s.kind >= 6 and s.kind <= 17 and frames.target_size(c.plan, s.kind) == 8 then
+        --  A spill can still be live in its producing pair.
+        try store_slot(c, key, try integer_pair(c, source, 0, 16))
+    elsif write then
+        if val.reg <> 0 and (cell.reg <> 0 or val.reg <> 6) then
+            if cell.reg <> val.reg then
+                try transfer(c, true, cell, s.kind, val.reg, false, cell.reg <> 0)
+            end if
+        else
+            try load(c, source, 0)
+            try store_slot(c, key, 0)
+        end if
+    elsif not late(c, id) then
+        if cell.reg == 0 then
+            try load_slot(c, key, val.reg)
+            try deliver(c, id, val.reg, true)
+        elsif cell.reg <> val.reg then
+            try deliver(c, id, cell.reg, true)
+        end if
+    end if
+end local_access

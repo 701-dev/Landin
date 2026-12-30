@@ -1,0 +1,57 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+-- An erased table carries its concept's entries, then the entries of
+-- each ancestor in first-visit order, then one pointer per ancestor.
+evidence_parent_index: (c: context, source: usize, projection: usize) -> (index: usize) ! syntax.no_room =
+    w: checking.table = c.h.w
+    table: checking.conformance = w.evidence[source]
+    index = table.entries + projection
+    mut parents: [256]usize = zeroed
+    count := lowering.ancestors(w, table.concept_id, parents[0..<256], 0) else begin
+        fail syntax.no_room
+    end
+    mut i: usize = 0
+    while i < count do
+        parent: usize = checking.find_table(w, parents[i], table.represented)
+        entry: checking.conformance = w.evidence[parent]
+        index = index + entry.entries
+        inc i
+    end while
+end evidence_parent_index
+
+evidence: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    if v.op == 62 then
+        prefix: []u8 = hosted.word(c.h, c.data_prefix)
+        symbol: []u8 = try join(c, prefix, "landin_evidence_", try num(c, usize(v.payload)))
+        try address(c, 0, symbol)
+    elsif v.op == 64 then
+        fn: usize = operand(c, id, 1)
+        receiver: usize = operand(c, fn, 1)
+        try load(c, receiver, 0)
+        try emit(c, "ldr r0, [r0]")
+    else
+        fail syntax.no_room when v.op <> 63 and v.op <> 65
+        source: usize = verifier.calls_witness(c.h.w, c.h.t, v.payload)
+        fail syntax.no_room when source == 0
+        input: usize = operand(c, id, 1)
+        try load(c, input, 0)
+        mut index: usize = v.extra
+        if v.op == 65 then
+            index = try evidence_parent_index(c, source, index)
+        else
+            witness: lowering.witness = c.h.t.witnesses[source]
+            if u128(witness.pair_id) == v.payload then
+                try emit(c, "ldr r0, [r0, #4]")
+            end if
+        end if
+        -- The two leading words hold size and alignment. The decoded
+        -- entry or parent position is one-based.
+        try add_offset(c, 0, (index + 1) * 4)
+        try emit(c, "ldr r0, [r0]")
+    end if
+    try store(c, id, 0)
+end evidence

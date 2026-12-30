@@ -1931,10 +1931,12 @@ reader takes the core and float choice directly from the request.
 
 A [private copy of the Ada emitter](../../compiler/landin/cortex_reference.py)
 records the verified IR, call locations, frame limits and every
-placement attempt. Until the Landin selector emits instructions,
-Ada supplies the registers written at each position, which of
-r4 through r7 the body names and whether it makes a call. The
-reader computes the assignments, saves and offsets independently.
+placement attempt. To test the planner in isolation, this comparison
+supplies the registers Ada writes at each position, which of r4
+through r7 the body names and whether it makes a call. The reader
+computes the assignments, saves and offsets independently.
+Planner requests skip symbol allocation and the two 4 MiB
+buffers reserved for assembly and scratch text.
 The comparison retains the source request, the full trace with
 these inputs and the expected and actual output for each reader.
 
@@ -1946,17 +1948,104 @@ the frame, even when only one word goes on the stack. Both limits
 are tested on either side of the boundary. An interrupt handler
 also saves the old stack limit when the program prepares stacks.
 
-At `48cb6b539` both compiled readers and both Python translations
-matched Ada on 380 requests. The 272 calls include 74 indirect
-calls. Ten requests exceed the address limit. The table counts
-a spill home once per final frame, even if several values use it.
-Attempts include the initial frame with all values in memory and
-each retry with registers assigned.
+At `7858863e5` both compiled readers and both Python translations
+matched Ada on 435 planner requests. The 272 calls include 74
+indirect calls. Twenty requests exceed the address limit. The
+frame probes now straddle the firmware and address limits at
+all three objectives. Fifteen naked entries have no frame.
+The table counts a spill home once per final frame, even if
+several values use it. Attempts include the initial frame with
+all values in memory and each retry with registers assigned.
 
 | Core | Requests | Frames | Calls | Attempts | Spill homes |
 |---|---:|---:|---:|---:|---:|
-| M0 | 97 | 156 | 76 | 244 | 405 |
-| M3 | 61 | 87 | 40 | 131 | 270 |
-| M7 | 61 | 87 | 40 | 131 | 270 |
-| M7 with FPv5-D16 | 100 | 159 | 76 | 251 | 380 |
-| M33 | 61 | 87 | 40 | 131 | 270 |
+| M0 | 108 | 162 | 76 | 250 | 405 |
+| M3 | 72 | 93 | 40 | 137 | 270 |
+| M7 | 72 | 93 | 40 | 137 | 270 |
+| M7 with FPv5-D16 | 111 | 165 | 76 | 257 | 380 |
+| M33 | 72 | 93 | 40 | 137 | 270 |
+
+## Cortex-M instruction selection
+
+The same `--cortex-only` command runs a second comparison. Tags
+64165 down to 64151 select the same five profiles and three
+objectives. The input ends after the source files. Subtract 15
+to force spelling collisions. The [driver](../../compiler/landin/compare/cortex.ldn)
+checks addressability and calls, then emits each routine, the
+helpers it needs and the program's static data.
+
+The [selector](../../compiler/landin/thumb/emit.ldn) observes its
+own instructions. A first pass finds the calls and low registers
+that determine the frame. The next emits with those saves and
+records the registers written at each position. When allocation
+is enabled, the planner can use these writes to keep values in
+registers. Each retry restores the output position and label
+counter. After three unsuccessful attempts the selector returns
+to the layout with every value in memory. An inline assembly
+routine keeps the conservative assignments. A naked routine
+has no frame and ends with a trap if the assembly falls through.
+
+In ordinary routines the selector drops a register move into
+itself, a repeated move and a move that copies back the previous
+one. It compares operand spellings and ignores intervening location
+and unwind directives. For example, an inline `mov r2, r2` after
+a load cost two bytes on M3 until the selector checked the move
+independently of its predecessor. Naked routines keep every
+instruction as written.
+
+The [branch pass](../../compiler/landin/thumb/branches.ldn)
+shortens transfers only when it can bound the distance across
+the intervening instructions. Three inline blocks place 2,160
+`nop` instructions between a test and its target. On M0 a load
+of the target address with its Thumb bit set precedes `bx r7`.
+Thumb-2 reaches the target with `beq`. A separate sequence of
+44 constants forces an intermediate literal pool on M0. At speed
+Thumb-2 aligns a loop head to four bytes when the preceding
+transfer rules out fall-through.
+
+A single-precision multiply calls `landin.fmul` on M0 and
+`__aeabi_fmul` on the other software profiles. On M7 with
+FPv5-D16 the selector emits `vmul.f32`. If a user defines
+`landin.dmul`, the [M0 helper](../../compiler/landin/thumb/helpers.ldn)
+and its callers use `landin._dmul`.
+
+The atomic access probe uses each ordering a load or store
+admits at widths of one, two and four bytes. M33 uses `lda`,
+`stl` and their byte and halfword forms. The other cores emit
+15 barriers in this probe, including one on each side of a
+sequentially consistent store. The static data probes include a
+function address, a slice with an eight-byte addend, a UTF-16
+surrogate pair and two evidence symbols sharing one table.
+
+The [comparison](../../compiler/landin/thumb_cases.py) checks
+the verified IR, frame limits, call locations and assembly against
+Ada for both compiled readers and both Python translations.
+It assembles the matching Ada and Landin texts separately with
+`arm-eabi-as --fatal-warnings`. It compares relocations, symbols
+and architecture attributes with `arm-eabi-readelf`, the section,
+offset and operand of every `udf` with `arm-eabi-objdump -drz`
+and every byte of the two relocatable objects. The output
+directory retains both objects, the dumps and the source request.
+This comparison stops before firmware startup and linking.
+
+A 4,073-byte local exceeds the firmware budget but still allows
+the selector to emit the remaining routines, helpers and data.
+With a local of 2³² − 63 bytes the frame exceeds the address
+limit. All four readers must match the refusal and emit no assembly.
+
+At `7858863e5` all four readers matched Ada on 1,164 requests.
+Fifteen exceeded the address limit and 1,149 produced object pairs.
+Each profile used the same 77 programs at none, size and speed.
+M7 with FPv5-D16 also ran three programs for floating register
+clobbers, VFP operations and square root with fused multiply-add.
+The table counts each object once per pair. The last column
+counts programs whose object bytes changed between size and speed.
+
+| Core | Object pairs | Relocations | Trap sites | Object bytes | Size and speed differ |
+|---|---:|---:|---:|---:|---:|
+| M0 | 228 | 469 | 159 | 314,528 | 13 |
+| M3 | 228 | 388 | 159 | 298,308 | 29 |
+| M7 | 228 | 388 | 159 | 298,308 | 29 |
+| M7 with FPv5-D16 | 237 | 262 | 159 | 299,284 | 29 |
+| M33 | 228 | 388 | 159 | 299,104 | 29 |
+| Total | 1,149 | 1,895 | 795 | 1,509,532 | 129 |

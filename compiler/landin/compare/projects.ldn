@@ -183,7 +183,7 @@ project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, name
     end if
     if header < 64196 then
         target = try modules.cortex_m(names)
-        cpu: usize = (64195 - header) / 3
+        cpu: usize = (64195 - header) / 3 % 5
         target.thumb2 = cpu <> 0
         target.vfp = cpu == 3
     elsif header < 64244 or header == 64305 or (header >= 64280 and header <= 64297) then

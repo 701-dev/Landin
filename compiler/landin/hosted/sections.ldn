@@ -27,7 +27,7 @@ section: (c: context, kind: usize, id: usize, push: bool) -> none ! syntax.no_ro
     end if
     if c.coff and (kind == constant_data or kind == tables) then
         try append(o, "rdata")
-    elsif kind == constant_data then
+    elsif kind == constant_data or (kind == tables and thumb_target(c)) then
         try append(o, "rodata")
     elsif kind == written_data then
         try append(o, "data")
@@ -47,6 +47,8 @@ section: (c: context, kind: usize, id: usize, push: bool) -> none ! syntax.no_ro
     end if
     if kind == tables then
         try append(o, "landin_evidence_")
+    elsif thumb_target(c) then
+        try append(o, "landin_")
     else
         try append(o, "landin_datum_")
     end if
@@ -58,6 +60,14 @@ section: (c: context, kind: usize, id: usize, push: bool) -> none ! syntax.no_ro
             try line(o, ",\"bw\"")
         else
             try line(o, ",\"dw\"")
+        end if
+    elsif thumb_target(c) then
+        if kind == constant_data or kind == tables then
+            try line(o, ",\"a\",%progbits")
+        elsif kind == reserved then
+            try line(o, ",\"aw\",%nobits")
+        else
+            try line(o, ",\"aw\",%progbits")
         end if
     elsif kind == constant_data then
         try line(o, ",\"a\",@progbits")
@@ -109,7 +119,11 @@ object_type: (c: context, label: []u8) -> none ! syntax.no_room =
     return when c.mach or c.coff
     try append(c.o, "\t.type ")
     try append(c.o, label)
-    try line(c.o, ", @object")
+    if thumb_target(c) then
+        try line(c.o, ", %object")
+    else
+        try line(c.o, ", @object")
+    end if
 end object_type
 
 --  The assembler treats .L as private. Redirect each export to its

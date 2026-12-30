@@ -1,0 +1,311 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+
+asm_lower: (ch: u8) -> (lower: u8) =
+    lower = ch
+    if ch >= 65 and ch <= 90 then
+        lower = ch + 32
+    end if
+end asm_lower
+
+asm_taken: (text: []u8, held: []mut bool) -> none =
+    mut i: usize = 0
+    while i < lenof text do
+        ch: u8 = text[i]
+        if (ch == 123 or ch == 125) and i + 1 < lenof text and text[i + 1] == ch then
+            i = i + 2
+        elsif ch == 123 then
+            inc i
+            while i < lenof text and text[i] <> 125 do
+                inc i
+            end while
+            inc i
+        elsif checking.asm_word(ch) then
+            first: usize = i
+            while i < lenof text and checking.asm_word(text[i]) do
+                inc i
+            end while
+            r: usize = asm_reg(text[first..<i])
+            if r < lenof held then
+                held[r] = true
+            end if
+        else
+            inc i
+        end if
+    end while
+end asm_taken
+
+--  Class allocation tracks each D register and its two S aliases together.
+asm_reg: (text: []u8) -> (n: usize) =
+    n = 32
+    return when lenof text < 2 or lenof text > 3 or (lenof text == 3 and text[1] == 48)
+    first: u8 = asm_lower(text[0])
+    mut value: usize = 0
+    mut i: usize = 1
+    while i < lenof text do
+        return when text[i] < 48 or text[i] > 57
+        value = value * 10 + usize(text[i] - 48)
+        inc i
+    end while
+    if first == 114 and value < 8 then
+        n = value
+    elsif first == 100 and value < 16 then
+        n = 16 + value
+    elsif first == 115 and value < 32 then
+        n = 16 + value / 2
+    end if
+end asm_reg
+
+asm_floating: (part: lowering.ops_operand) -> (yes: bool) =
+    yes = part.kind == 18 or part.kind == 19
+end asm_floating
+
+asm_name: (part: lowering.ops_operand, n: usize) -> (name: []u8) =
+    core: [8][]u8 = ["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7"]
+    wide: [16][]u8 = ["d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10", "d11", "d12", "d13", "d14", "d15"]
+    single: [16][]u8 = ["s0", "s2", "s4", "s6", "s8", "s10", "s12", "s14", "s16", "s18", "s20", "s22", "s24", "s26", "s28", "s30"]
+    if part.kind == 18 then
+        name = single[n - 16]
+    elsif part.kind == 19 then
+        name = wide[n - 16]
+    else
+        name = core[n]
+    end if
+end asm_name
+
+asm_margin: (line: []u8) -> (trimmed: []u8 from line) =
+    mut first: usize = 0
+    mut last: usize = lenof line
+    while first < last and line[first] == 32 do
+        inc first
+    end while
+    while last > first and line[last - 1] == 32 do
+        dec last
+    end while
+    trimmed = line[first..<last]
+end asm_margin
+
+asm_contains: (text: []u8, word: []u8) -> (yes: bool) =
+    yes = true
+    mut i: usize = 0
+    while i + lenof word <= lenof text do
+        last: usize = i + lenof word
+        return when modules.same(text[i..<last], word)
+        inc i
+    end while
+    yes = false
+end asm_contains
+
+emit_verbatim: (c: context, text: []u8) -> none ! syntax.no_room =
+    if asm_contains(text, "sp") or asm_contains(text, "push") or asm_contains(text, "pop") then
+        c.state[sp_known] = 0
+    end if
+    try flush(c, true)
+    mut first: usize = 0
+    while first < lenof text do
+        mut last: usize = first
+        while last < lenof text and text[last] <> 10 do
+            inc last
+        end while
+        line: []u8 = asm_margin(text[first..<last])
+        if lenof line > 0 then
+            try emit(c, line)
+        end if
+        first = last + 1
+    end while
+end emit_verbatim
+
+asm_text: (c: context, text: []u8, parts: []lowering.ops_operand, chosen: []usize) -> none ! syntax.no_room =
+    o: hosted.output = c.h.names.scratch
+    first: usize = o.used[0]
+    mut i: usize = 0
+    while i < lenof text do
+        start: usize = i
+        ch: u8 = text[i]
+        inc i
+        if (ch == 123 or ch == 125) and i < lenof text and text[i] == ch then
+            try hosted.append(o, text[start..<i])
+            inc i
+        elsif ch == 123 then
+            name_at: usize = i
+            while i < lenof text and text[i] <> 125 do
+                inc i
+            end while
+            fail syntax.no_room when i == lenof text
+            name: []u8 = text[name_at..<i]
+            mut j: usize = 0
+            while j < lenof parts and not modules.same(name, hosted.word(c.h, parts[j].name)) do
+                inc j
+            end while
+            fail syntax.no_room when j == lenof parts
+            try hosted.append(o, asm_name(parts[j], chosen[j]))
+            inc i
+        else
+            while i < lenof text and text[i] <> 123 and text[i] <> 125 do
+                inc i
+            end while
+            try hosted.append(o, text[start..<i])
+        end if
+    end while
+    last: usize = o.used[0]
+    try emit_verbatim(c, o.bytes[first..<last])
+end asm_text
+
+asm_free: (waiting: []bool) -> (r: usize) =
+    r = lenof waiting
+    while r > 0 do
+        dec r
+        return when not waiting[r]
+    end while
+    r = lenof waiting
+end asm_free
+
+asm_memory: (c: context, part: lowering.ops_operand, write: bool, name: []u8, base: []u8) -> none ! syntax.no_room =
+    address: []u8 = try join(c, "[", base, "]")
+    if asm_floating(part) then
+        if write then
+            try binary(c, "vstr", name, address)
+        else
+            try binary(c, "vldr", name, address)
+        end if
+    else
+        mut op: []u8 = "ldr"
+        if write then
+            op = "str"
+        end if
+        bytes: usize = frames.target_size(c.plan, part.kind)
+        if bytes == 1 then
+            try binary(c, try cat(c, op, "b"), name, address)
+        elsif bytes == 2 then
+            try binary(c, try cat(c, op, "h"), name, address)
+        else
+            fail syntax.no_room when bytes > 4
+            try binary(c, op, name, address)
+        end if
+    end if
+end asm_memory
+
+asm_input: (c: context, id: usize, part: lowering.ops_operand, n: usize, name: []u8) -> none ! syntax.no_room =
+    offset: usize = c.plan.values[id - 1].offset
+    mut base: usize = n
+    if asm_floating(part) then
+        base = 6
+    end if
+    try frame_address_through(c, offset, base)
+    try asm_memory(c, part, false, name, try reg(c, base))
+    if part.kind == 11 then
+        try binary(c, "sxtb", name, name)
+    elsif part.kind == 12 then
+        try binary(c, "sxth", name, name)
+    end if
+end asm_input
+
+asm_output: (c: context, part: lowering.ops_operand, name: []u8, waiting: []bool) -> none ! syntax.no_room =
+    base: usize = asm_free(waiting)
+    fail syntax.no_room when base >= 8
+    try frame_address_through(c, c.plan.slots[part.output - 1].offset, base)
+    try asm_memory(c, part, true, name, try reg(c, base))
+end asm_output
+
+assembly: (c: context, id: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    count: usize = v.assembly_count
+    parts: []lowering.ops_operand = c.h.t.assembly_parts[v.extra..<v.extra + count]
+    text: []u8 = hosted.word(c.h, usize(v.payload))
+    after: []u8 = try fresh(c)
+    mut held: [32]bool = zeroed
+    mut waiting: [8]bool = zeroed
+    mut chosen: [256]usize = zeroed
+    mut inputs: [256]usize = zeroed
+    fail syntax.no_room when lenof parts > lenof chosen
+    asm_taken(text, held[0..<32])
+    mut i: usize = 0
+    while i < lenof parts do
+        if parts[i].register <> 0 then
+            n: usize = asm_reg(hosted.word(c.h, parts[i].register))
+            fail syntax.no_room when n >= 32
+            chosen[i] = n
+            held[n] = true
+        end if
+        inc i
+    end while
+    i = 0
+    mut arg: usize = 0
+    while i < lenof parts do
+        part: lowering.ops_operand = parts[i]
+        floating: bool = asm_floating(part)
+        if part.register == 0 then
+            mut n: usize = 0
+            if floating then
+                n = 16
+            end if
+            limit: usize = n + 8
+            while n < limit and held[n] do
+                inc n
+            end while
+            fail syntax.no_room when n == limit
+            chosen[i] = n
+            held[n] = true
+        end if
+        if part.direction == 0 or part.direction == 2 then
+            inc arg
+            inputs[i] = operand(c, id, arg)
+        end if
+        if part.output <> 0 and not floating then
+            waiting[chosen[i]] = true
+        end if
+        inc i
+    end while
+    mut phase: usize = 0
+    while phase < 2 do
+        i = 0
+        while i < lenof parts do
+            if inputs[i] <> 0 and asm_floating(parts[i]) == (phase == 0) then
+                try asm_input(c, inputs[i], parts[i], chosen[i], asm_name(parts[i], chosen[i]))
+            end if
+            inc i
+        end while
+        inc phase
+    end while
+    try branch_barrier(c)
+    try asm_text(c, text, parts, chosen[0..<count])
+
+    --  Park one core output in r12 when all eight low registers hold outputs.
+    mut aside: usize = lenof parts
+    if asm_free(waiting[0..<8]) == 8 then
+        i = 0
+        while i < lenof parts do
+            if parts[i].output <> 0 and not asm_floating(parts[i]) then
+                aside = i
+                try binary(c, "mov", "r12", asm_name(parts[i], chosen[i]))
+                waiting[chosen[i]] = false
+                break
+            end if
+            inc i
+        end while
+    end if
+    i = 0
+    while i < lenof parts do
+        if i <> aside and parts[i].output <> 0 then
+            try asm_output(c, parts[i], asm_name(parts[i], chosen[i]), waiting[0..<8])
+            if not asm_floating(parts[i]) then
+                waiting[chosen[i]] = false
+            end if
+        end if
+        inc i
+    end while
+    if aside < lenof parts then
+        n: usize = asm_free(waiting[0..<8])
+        name: []u8 = try reg(c, n)
+        waiting[n] = true
+        try binary(c, "mov", name, "r12")
+        try asm_output(c, parts[aside], name, waiting[0..<8])
+    end if
+    try unary(c, "b", after)
+    try emit(c, ".ltorg")
+    try put(c, try cat(c, after, ":"))
+end assembly

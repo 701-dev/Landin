@@ -1,0 +1,273 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+packed_place: type = struct
+    shape: usize
+    offset: usize
+    field: usize
+end packed_place
+
+packed_part: (c: context, p: packed_place, field: usize, variant: usize) -> (q: packed_place) ! syntax.no_room =
+    w: checking.table = c.plan.w
+    q = p
+    if p.shape == 0 then
+        q.offset = p.offset + (field - 1) * 4
+        return
+    end if
+    r: checking.row = frames.frame_record(c.plan, p.shape)
+    if variant <> 0 then
+        key: usize = checking.variant_case_node(w, p.shape, variant)
+        payload: usize = checking.variant_payload(w, p.shape, variant)
+        member: usize = checking.child(w, key, field)
+        q.shape = w.rows[member].identity
+        if payload <> 0 then
+            q.shape = checking.field_type(w, payload, member)
+        end if
+        q.offset = p.offset + usize(try optimization.variant_payload_field_offset(w, p.shape, variant, field))
+    elsif r.kind == checking.fixed_array then
+        q.shape = r.element
+        q.offset = p.offset + usize(try optimization.array_element_offset(w, p.shape, u64(field - 1)))
+    elsif r.kind == checking.nominal then
+        key: usize = checking.target_result_part(w, r, field)
+        q.shape = checking.field_type(w, p.shape, key)
+        if r.policy == 2 then
+            q.field = key
+        else
+            q.offset = p.offset + usize(try optimization.aggregate_field_offset(w, p.shape, field))
+        end if
+    else
+        q.shape = 0
+        mut width: usize = 4
+        if r.kind == 10 or r.kind == 15 then
+            width = 8
+        end if
+        q.offset = p.offset + (field - 1) * width
+    end if
+end packed_part
+
+packed_origin: (c: context, v: lowering.instruction) -> (p: packed_place) ! syntax.no_room =
+    p = zeroed
+    return when v.root == 0
+    if v.mode == 0 then
+        p.shape = c.h.t.items[v.root - 1].shape
+    else
+        s: lowering.slot = slot(c, v.root)
+        p.shape = s.shape
+        p.field = s.packed_field
+    end if
+    if v.base <> 0 then
+        p = try packed_part(c, p, v.base, 0)
+    end if
+    p = try follow_path(c, p, v.path)
+end packed_origin
+
+follow_path: (c: context, start: packed_place, path: usize) -> (p: packed_place) ! syntax.no_room =
+    p = start
+    mut done: usize = 0
+    while done <> path do
+        mut index: usize = path
+        while c.h.t.paths[index - 1].previous <> done do
+            index = c.h.t.paths[index - 1].previous
+        end while
+        step: lowering.sh_step = c.h.t.paths[index - 1]
+        p = try packed_part(c, p, step.field, step.variant)
+        done = index
+    end while
+end follow_path
+
+--  Packed carriers store the declared bit encoding instead of the
+--  ordinary atom code. Validate every extraction, even a discarded one.
+packed_atom: (c: context, shape: usize, encode: bool) -> none ! syntax.no_room =
+    done: []u8 = try fresh(c)
+    w: checking.table = c.plan.w
+    return when w.rows[shape].kind <> checking.atoms
+    mut i: usize = 1
+    while i <= w.rows[shape].members do
+        later: []u8 = try fresh(c)
+        code: u128 = u128(c.h.names.holders[checking.atom_at(w, shape, i) - 1])
+        encoding: u128 = w.rows[checking.child(w, shape, 2 * i)].magnitude
+        mut key: u128 = encoding
+        mut result: u128 = code
+        if encode then
+            key = code
+            result = encoding
+        end if
+        try immediate(c, 4, usize(key & 4294967295))
+        try emit(c, "cmp r0, r4")
+        try branch(c, "ne", later)
+        try immediate(c, 4, usize(key >> 32))
+        try emit(c, "cmp r1, r4")
+        try branch(c, "ne", later)
+        try immediate(c, 0, usize(result & 4294967295))
+        try immediate(c, 1, usize(result >> 32))
+        try jump(c, done)
+        try put(c, try cat(c, later, ":"))
+        inc i
+    end while
+    try jump(c, try trap_label(c))
+    try put(c, try cat(c, done, ":"))
+end packed_atom
+
+packed_memory: (c: context, write: bool, bytes: usize, n: usize) -> none ! syntax.no_room =
+    op: []u8 = access_op(write, bytes)
+    try binary(c, op, try reg(c, n), "[r2]")
+    if bytes == 8 then
+        try binary(c, op, try reg(c, high(n)), "[r2, #4]")
+    end if
+end packed_memory
+
+packed_push: (c: context, ins: []u8) -> none ! syntax.no_room =
+    try emit(c, ins)
+    c.state[sp_depth] = c.state[sp_depth] + 8
+    if c.state[sp_depth] > c.state[deepest_below] then
+        c.state[deepest_below] = c.state[sp_depth]
+    end if
+end packed_push
+
+packed_pop: (c: context, ins: []u8) -> none ! syntax.no_room =
+    try emit(c, ins)
+    c.state[sp_depth] = c.state[sp_depth] - 8
+end packed_pop
+
+packed_general: (c: context, value: usize, shape: usize, bytes: usize, mask: u128, write: bool) -> none ! syntax.no_room =
+    low: usize = usize(mask & 4294967295)
+    top: usize = usize(mask >> 32)
+    if not write then
+        try packed_memory(c, false, bytes, 0)
+        if bytes <> 8 then
+            try emit(c, "movs r1, #0")
+        end if
+        try emit(c, "mov r2, r4")
+        try math_shift_pair(c, false, "lsrs")
+        try immediate(c, 4, low)
+        try immediate(c, 5, top)
+        try emit(c, "ands r0, r4")
+        try emit(c, "ands r1, r5")
+        try packed_atom(c, shape, false)
+        if c.plan.w.rows[shape].kind == checking.atoms then
+            try validate_atoms(c, value, shape, 0)
+        end if
+        try store(c, value, 0)
+        return
+    end if
+
+    try packed_push(c, "push {r2, r4}")
+    try load(c, value, 0)
+    input: lowering.instruction = inst(c, value)
+    if frames.target_size(c.plan, input.kind) <> 8 then
+        try emit(c, "movs r1, #0")
+    end if
+    try packed_atom(c, shape, true)
+    try immediate(c, 4, 4294967295 - low)
+    try immediate(c, 5, 4294967295 - top)
+    try emit(c, "tst r0, r4")
+    try branch(c, "ne", try trap_label(c))
+    try emit(c, "tst r1, r5")
+    try branch(c, "ne", try trap_label(c))
+    try emit(c, "ldr r2, [sp, #4]")
+    try math_shift_pair(c, true, "lsrs")
+    try packed_push(c, "push {r0, r1}")
+    try immediate(c, 0, low)
+    try immediate(c, 1, top)
+    try emit(c, "ldr r2, [sp, #12]")
+    try math_shift_pair(c, true, "lsrs")
+    try emit(c, "ldr r2, [sp, #8]")
+    try packed_memory(c, false, bytes, 4)
+    if bytes <> 8 then
+        try emit(c, "movs r5, #0")
+    end if
+    try emit(c, "bics r4, r0")
+    try emit(c, "bics r5, r1")
+    try packed_pop(c, "pop {r0, r1}")
+    try emit(c, "orrs r0, r4")
+    try emit(c, "orrs r1, r5")
+    try packed_pop(c, "pop {r2, r4}")
+    try packed_memory(c, true, bytes, 0)
+end packed_general
+
+packed_thumb2: (c: context, value: usize, bytes: usize, low: usize, width: usize, write: bool) -> none ! syntax.no_room =
+    geometry: []u8 = try join(c, try hash_num(c, low), ", ", try hash_num(c, width))
+    if not write then
+        dest: usize = c.plan.values[value - 1].reg
+        try packed_memory(c, false, bytes, 0)
+        try three(c, "ubfx", try reg(c, dest), "r0", geometry)
+        try deliver(c, value, dest, true)
+    else
+        source: usize = try compare_operand(c, value, 0)
+        mut scratch: usize = 0
+        if source == 0 then
+            scratch = 1
+        end if
+        work: []u8 = try reg(c, scratch)
+        input: []u8 = try reg(c, source)
+        try three(c, "lsrs", work, input, try hash_num(c, width))
+        try branch(c, "ne", try trap_label(c))
+        try packed_memory(c, false, bytes, scratch)
+        try three(c, "bfi", work, input, geometry)
+        try packed_memory(c, true, bytes, scratch)
+    end if
+end packed_thumb2
+
+packed_access: (c: context, id: usize, v: lowering.instruction) -> (handled: bool) ! syntax.no_room =
+    p: packed_place = try packed_origin(c, v)
+    handled = p.field <> 0
+    return when not handled
+    w: checking.table = c.plan.w
+    field: checking.row = w.rows[p.field]
+    bytes: usize = field.storage / 8
+    fail syntax.no_room when field.bits == 0 or field.bits > 64 or (bytes <> 1 and bytes <> 2 and bytes <> 4 and bytes <> 8)
+    element: bool = v.op == 20 or v.op == 21
+    write: bool = v.op == 19 or v.op == 21
+    mut value: usize = id
+    if write then
+        value = operand(c, id, v.count)
+    end if
+    mut shape: usize = p.shape
+    if element then
+        array_shape: checking.row = w.rows[shape]
+        try load(c, operand(c, id, 1), 4)
+        try immediate(c, 5, usize(array_shape.length))
+        try emit(c, "cmp r4, r5")
+        try branch(c, "cs", try trap_label(c))
+        try immediate(c, 5, field.bits)
+        try emit(c, "muls r4, r5, r4")
+        try add_offset(c, 4, field.low)
+        shape = array_shape.element
+    end if
+    mut address: lowering.instruction = v
+    address.base = 0
+    address.path = 0
+    try locate(c, address, 2)
+    try add_offset(c, 2, p.offset)
+    input: lowering.instruction = inst(c, value)
+    if c.p.thumb2 and not element and field.bits < 32 and bytes < 8 and w.rows[shape].kind <> checking.atoms and frames.target_size(c.plan, input.kind) < 8 then
+        try packed_thumb2(c, value, bytes, field.low, field.bits, write)
+    else
+        if not element then
+            try immediate(c, 4, field.low)
+        end if
+        mask: u128 = (u128(1) << u128(field.bits)) - 1
+        try packed_general(c, value, shape, bytes, mask, write)
+    end if
+end packed_access
+
+measure: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    mut n: usize = 4
+    if v.op == 32 then
+        mut first: packed_place = zeroed
+        first.shape = v.shape
+        p: packed_place = try follow_path(c, first, v.path)
+        n = p.offset
+    elsif v.shape <> 0 then
+        size: optimization.byte_extent = try optimization.extent(c.h.w, v.shape)
+        n = usize(size.size)
+        if v.op == 31 then
+            n = size.alignment
+        end if
+    end if
+    try immediate(c, 0, n)
+    try store(c, id, 0)
+end measure

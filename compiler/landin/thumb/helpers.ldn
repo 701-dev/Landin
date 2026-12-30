@@ -1,0 +1,489 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/text/scanning
+
+--  The bit positions follow the Ada soft-float routine enumeration.
+helper_suffix: (which: usize, signed: bool) -> (suffix: []u8) =
+    if which == 0 then
+        suffix = "fsub"
+    elsif which == 1 then
+        suffix = "dsub"
+    elsif which == 2 then
+        suffix = "fmul"
+    elsif which == 3 then
+        suffix = "dmul"
+    elsif signed then
+        suffix = "l2f"
+    else
+        suffix = "ul2f"
+    end if
+end helper_suffix
+
+helper_name: (h: hosted.context, which: usize, signed: bool) -> (name: []u8 from h) ! syntax.no_room =
+    o: hosted.output = h.names.scratch
+    first: usize = o.used[0]
+    try hosted.append(o, "landin.")
+    mut i: usize = 0
+    while i < h.t.used[0] do
+        source: []u8 = hosted.word(h, h.names.symbols[i].source)
+        last: usize = o.used[0]
+        n: usize = last - first
+        if lenof source >= n and modules.same(source[0..<n], o.bytes[first..<last]) then
+            try hosted.append(o, "_")
+            i = 0
+        else
+            inc i
+        end if
+    end while
+    try hosted.append(o, helper_suffix(which, signed))
+    stop: usize = o.used[0]
+    id: usize = scanning.intern(h.w.names, o.bytes[first..<stop]) else 0
+    o.used[0] = first
+    fail syntax.no_room when id == 0
+    name = hosted.word(h, id)
+end helper_name
+
+helper_line: (o: hosted.output, line: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\t")
+    try hosted.append(o, line)
+    try hosted.append(o, "\n")
+end helper_line
+
+helper_cfi: (o: hosted.output, debug: bool, line: []u8) -> none ! syntax.no_room =
+    if debug then
+        try helper_line(o, line)
+    end if
+end helper_cfi
+
+helper_saved: (o: hosted.output, debug: bool, last: usize, restore: bool) -> none ! syntax.no_room =
+    return when not debug
+    mut reg: usize = 4
+    while reg <= last do
+        if restore then
+            try hosted.append(o, "\t.cfi_restore r")
+        else
+            try hosted.append(o, "\t.cfi_offset r")
+        end if
+        try hosted.decimal(o, u128(reg))
+        if not restore then
+            try hosted.append(o, ", -")
+            try hosted.decimal(o, u128(4 * (last - reg + 1)))
+        end if
+        try hosted.append(o, "\n")
+        inc reg
+    end while
+end helper_saved
+
+helper_type: (o: hosted.output, name: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\t.type ")
+    try hosted.append(o, name)
+    try hosted.append(o, ", %function\n")
+end helper_type
+
+helper_entry: (o: hosted.output, name: []u8) -> none ! syntax.no_room =
+    try helper_line(o, ".thumb_func")
+    try hosted.append(o, name)
+    try hosted.append(o, ":\n")
+end helper_entry
+
+helper_open: (o: hosted.output, name: []u8, debug: bool) -> none ! syntax.no_room =
+    try hosted.append(o, "\t.section .text.")
+    try hosted.append(o, name)
+    try hosted.append(o, ",\"ax\",%progbits\n")
+    try helper_line(o, ".balign 2")
+    try helper_type(o, name)
+    try helper_cfi(o, debug, ".cfi_startproc")
+end helper_open
+
+helper_size: (o: hosted.output, name: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\t.size ")
+    try hosted.append(o, name)
+    try hosted.append(o, ", . - ")
+    try hosted.append(o, name)
+    try hosted.append(o, "\n")
+end helper_size
+
+--  Negate y and tail-call the add helper.
+emit_fsub: (h: hosted.context, debug: bool) -> none ! syntax.no_room =
+    o: hosted.output = h.o
+    name: []u8 = try helper_name(h, 0, true)
+    try helper_open(o, name, debug)
+    try helper_entry(o, name)
+    try helper_line(o, "movs r2, #1")
+    try helper_line(o, "lsls r2, r2, #31")
+    try helper_line(o, "eors r1, r2")
+    try helper_line(o, "ldr r2, 1f")
+    try helper_line(o, "bx r2")
+    try helper_line(o, ".balign 4")
+    try hosted.append(o, "1:\n")
+    try helper_line(o, ".word __aeabi_fadd")
+    try helper_cfi(o, debug, ".cfi_endproc")
+    try helper_size(o, name)
+end emit_fsub
+
+--  All argument registers are occupied, so save r4 and call the add helper.
+emit_dsub: (h: hosted.context, debug: bool) -> none ! syntax.no_room =
+    o: hosted.output = h.o
+    name: []u8 = try helper_name(h, 1, true)
+    try helper_open(o, name, debug)
+    try helper_entry(o, name)
+    try helper_line(o, "push {r4, lr}")
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 8")
+    try helper_cfi(o, debug, ".cfi_offset r4, -8")
+    try helper_cfi(o, debug, ".cfi_offset lr, -4")
+    try helper_line(o, "movs r4, #1")
+    try helper_line(o, "lsls r4, r4, #31")
+    try helper_line(o, "eors r3, r4")
+    try helper_line(o, "bl __aeabi_dadd")
+    try helper_line(o, "pop {r4, pc}")
+    try helper_cfi(o, debug, ".cfi_endproc")
+    try helper_size(o, name)
+end emit_dsub
+
+--  In a product template A and B select the input registers. C and D
+--  are scratch registers, E receives the low word and B the high word.
+helper_product_line: (o: hosted.output, regs: []u8, template: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\t")
+    mut first: usize = 0
+    mut i: usize = 0
+    while i < lenof template do
+        ch: u8 = template[i]
+        if ch >= 65 and ch <= 69 then
+            try hosted.append(o, template[first..<i])
+            digit: usize = usize(ch - 65)
+            try hosted.append(o, regs[digit..<digit + 1])
+            first = i + 1
+        end if
+        inc i
+    end while
+    try hosted.append(o, template[first..<i])
+    try hosted.append(o, "\n")
+end helper_product_line
+
+helper_product: (o: hosted.output, regs: []u8) -> none ! syntax.no_room =
+    try helper_product_line(o, regs, "uxth rC, rA")
+    try helper_product_line(o, regs, "lsrs rA, rA, #16")
+    try helper_product_line(o, regs, "uxth rD, rB")
+    try helper_product_line(o, regs, "lsrs rB, rB, #16")
+    try helper_product_line(o, regs, "movs rE, rC")
+    try helper_product_line(o, regs, "muls rE, rD, rE")
+    try helper_product_line(o, regs, "muls rC, rB, rC")
+    try helper_product_line(o, regs, "muls rB, rA, rB")
+    try helper_product_line(o, regs, "muls rA, rD, rA")
+    try helper_product_line(o, regs, "lsls rD, rC, #16")
+    try helper_product_line(o, regs, "lsrs rC, rC, #16")
+    try helper_product_line(o, regs, "adds rE, rE, rD")
+    try helper_product_line(o, regs, "adcs rB, rC")
+    try helper_product_line(o, regs, "lsls rD, rA, #16")
+    try helper_product_line(o, regs, "lsrs rA, rA, #16")
+    try helper_product_line(o, regs, "adds rE, rE, rD")
+    try helper_product_line(o, regs, "adcs rB, rA")
+end helper_product
+
+--  Multiply normal significands and round to nearest, ties to even.
+--  Preserve the operands for the fallback on special values and exponent edges.
+emit_fmul: (h: hosted.context, debug: bool) -> none ! syntax.no_room =
+    o: hosted.output = h.o
+    name: []u8 = try helper_name(h, 2, true)
+    try helper_open(o, name, debug)
+    try helper_entry(o, name)
+    try helper_line(o, "push {r0, r1, r4, r5, r6}")
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 20")
+    try helper_saved(o, debug, 6, false)
+    try helper_line(o, "lsls r2, r0, #1")
+    try helper_line(o, "lsrs r2, r2, #24")
+    try helper_line(o, "beq 9f")
+    try helper_line(o, "lsls r3, r1, #1")
+    try helper_line(o, "lsrs r3, r3, #24")
+    try helper_line(o, "beq 9f")
+    try helper_line(o, "adds r4, r2, #1")
+    try helper_line(o, "lsrs r4, r4, #8")
+    try helper_line(o, "bne 9f")
+    try helper_line(o, "adds r4, r3, #1")
+    try helper_line(o, "lsrs r4, r4, #8")
+    try helper_line(o, "bne 9f")
+    try helper_line(o, "adds r2, r2, r3")
+    try helper_line(o, "movs r3, r0")
+    try helper_line(o, "eors r3, r1")
+    try helper_line(o, "lsrs r3, r3, #31")
+    try helper_line(o, "lsls r3, r3, #31")
+    try helper_line(o, "movs r4, #1")
+    try helper_line(o, "lsls r4, r4, #23")
+    try helper_line(o, "lsls r0, r0, #9")
+    try helper_line(o, "lsrs r0, r0, #9")
+    try helper_line(o, "orrs r0, r4")
+    try helper_line(o, "lsls r1, r1, #9")
+    try helper_line(o, "lsrs r1, r1, #9")
+    try helper_line(o, "orrs r1, r4")
+    try helper_product(o, "01456")
+    try helper_line(o, "subs r2, #127")
+    try helper_line(o, "lsls r4, r1, #16")
+    try helper_line(o, "bmi 1f")
+    try helper_line(o, "subs r2, #1")
+    try helper_line(o, "adds r6, r6, r6")
+    try helper_line(o, "adcs r1, r1")
+    try hosted.append(o, "1:\n")
+    try helper_line(o, "cmp r2, #253")
+    try helper_line(o, "bhi 9f")
+    try helper_line(o, "lsls r2, r2, #23")
+    try helper_line(o, "adds r3, r3, r2")
+    try helper_line(o, "lsls r1, r1, #8")
+    try helper_line(o, "lsrs r0, r6, #24")
+    try helper_line(o, "orrs r0, r1")
+    try helper_line(o, "adds r0, r0, r3")
+    try helper_line(o, "lsls r6, r6, #8")
+    try helper_line(o, "lsls r6, r6, #1")
+    try helper_line(o, "bcc 2f")
+    try helper_line(o, "bne 3f")
+    try helper_line(o, "lsls r4, r0, #31")
+    try helper_line(o, "beq 2f")
+    try hosted.append(o, "3:\n")
+    try helper_line(o, "adds r0, #1")
+    try hosted.append(o, "2:\n")
+    try helper_cfi(o, debug, ".cfi_remember_state")
+    try helper_line(o, "add sp, #8")
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 12")
+    try helper_line(o, "pop {r4, r5, r6}")
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 0")
+    try helper_saved(o, debug, 6, true)
+    try helper_line(o, "bx lr")
+    try helper_cfi(o, debug, ".cfi_restore_state")
+    try hosted.append(o, "9:\n")
+    try helper_line(o, "ldr r2, 8f")
+    try helper_line(o, "pop {r0, r1, r4, r5, r6}")
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 0")
+    try helper_saved(o, debug, 6, true)
+    try helper_line(o, "bx r2")
+    try helper_line(o, ".balign 4")
+    try hosted.append(o, "8:\n")
+    try helper_line(o, ".word __aeabi_fmul")
+    try helper_cfi(o, debug, ".cfi_endproc")
+    try helper_size(o, name)
+end emit_fmul
+
+--  Combine four 32-bit products, keeping the lowest word for the sticky bit.
+--  Early branches reach the fallback through the branch before the entry.
+emit_dmul: (h: hosted.context, debug: bool) -> none ! syntax.no_room =
+    o: hosted.output = h.o
+    name: []u8 = try helper_name(h, 3, true)
+    try helper_open(o, name, debug)
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 32")
+    try helper_saved(o, debug, 7, false)
+    try hosted.append(o, "7:\n")
+    try helper_line(o, "b 9f")
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 0")
+    try helper_saved(o, debug, 7, true)
+    try helper_entry(o, name)
+    try helper_line(o, "push {r0, r1, r2, r3, r4, r5, r6, r7}")
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 32")
+    try helper_saved(o, debug, 7, false)
+    try helper_line(o, "lsls r4, r1, #1")
+    try helper_line(o, "lsrs r4, r4, #21")
+    try helper_line(o, "beq 7b")
+    try helper_line(o, "lsls r5, r3, #1")
+    try helper_line(o, "lsrs r5, r5, #21")
+    try helper_line(o, "beq 7b")
+    try helper_line(o, "adds r6, r4, #1")
+    try helper_line(o, "lsrs r6, r6, #11")
+    try helper_line(o, "bne 7b")
+    try helper_line(o, "adds r6, r5, #1")
+    try helper_line(o, "lsrs r6, r6, #11")
+    try helper_line(o, "bne 7b")
+    try helper_line(o, "movs r7, #1")
+    try helper_line(o, "lsls r7, r7, #20")
+    try helper_line(o, "lsls r1, r1, #12")
+    try helper_line(o, "lsrs r1, r1, #12")
+    try helper_line(o, "orrs r1, r7")
+    try helper_line(o, "lsls r3, r3, #12")
+    try helper_line(o, "lsrs r3, r3, #12")
+    try helper_line(o, "orrs r3, r7")
+    --  al * bl: the low word for the sticky bit, the high r2.
+    try helper_product(o, "02456")
+    try helper_line(o, "mov ip, r6")
+    --  ma * mb: r4:r7.
+    try helper_line(o, "movs r0, r1")
+    try helper_line(o, "movs r4, r3")
+    try helper_product(o, "04567")
+    --  al * mb into r4:r7:r2.
+    try helper_line(o, "ldr r0, [sp, #0]")
+    try helper_line(o, "push {r4}")
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 36")
+    try helper_product(o, "03564")
+    try helper_line(o, "adds r2, r2, r4")
+    try helper_line(o, "adcs r7, r3")
+    try helper_line(o, "pop {r4}")
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 32")
+    try helper_line(o, "movs r5, #0")
+    try helper_line(o, "adcs r4, r5")
+    --  ma * bl into r4:r7:r2.
+    try helper_line(o, "ldr r3, [sp, #8]")
+    try helper_product(o, "13056")
+    try helper_line(o, "movs r5, #0")
+    try helper_line(o, "adds r2, r2, r6")
+    try helper_line(o, "adcs r7, r3")
+    try helper_line(o, "adcs r4, r5")
+    try helper_line(o, "ldr r0, [sp, #4]")
+    try helper_line(o, "ldr r1, [sp, #12]")
+    try helper_line(o, "lsls r5, r0, #1")
+    try helper_line(o, "lsrs r5, r5, #21")
+    try helper_line(o, "lsls r6, r1, #1")
+    try helper_line(o, "lsrs r6, r6, #21")
+    try helper_line(o, "adds r5, r5, r6")
+    try helper_line(o, "eors r1, r0")
+    try helper_line(o, "lsrs r1, r1, #31")
+    try helper_line(o, "lsls r1, r1, #31")
+    try helper_line(o, "movs r6, #1")
+    try helper_line(o, "lsls r6, r6, #10")
+    try helper_line(o, "subs r5, r5, r6")
+    try helper_line(o, "adds r5, #1")
+    try helper_line(o, "lsls r6, r4, #22")
+    try helper_line(o, "bmi 1f")
+    try helper_line(o, "subs r5, #1")
+    try helper_line(o, "adds r2, r2, r2")
+    try helper_line(o, "adcs r7, r7")
+    try helper_line(o, "adcs r4, r4")
+    try hosted.append(o, "1:\n")
+    try helper_line(o, "cmp r5, #0")
+    try helper_line(o, "blt 9f")
+    try helper_line(o, "adds r6, r5, #2")
+    try helper_line(o, "lsrs r6, r6, #11")
+    try helper_line(o, "bne 9f")
+    try helper_line(o, "lsls r5, r5, #20")
+    try helper_line(o, "adds r1, r1, r5")
+    try helper_line(o, "lsls r4, r4, #11")
+    try helper_line(o, "lsrs r3, r7, #21")
+    try helper_line(o, "orrs r4, r3")
+    try helper_line(o, "lsls r7, r7, #11")
+    try helper_line(o, "lsrs r3, r2, #21")
+    try helper_line(o, "orrs r3, r7")
+    try helper_line(o, "adds r1, r1, r4")
+    try helper_line(o, "lsls r2, r2, #11")
+    try helper_line(o, "lsls r2, r2, #1")
+    try helper_line(o, "bcc 2f")
+    try helper_line(o, "bne 3f")
+    try helper_line(o, "mov r6, ip")
+    try helper_line(o, "cmp r6, #0")
+    try helper_line(o, "bne 3f")
+    try helper_line(o, "lsls r6, r3, #31")
+    try helper_line(o, "beq 2f")
+    try hosted.append(o, "3:\n")
+    try helper_line(o, "movs r6, #0")
+    try helper_line(o, "adds r3, #1")
+    try helper_line(o, "adcs r1, r6")
+    try hosted.append(o, "2:\n")
+    try helper_line(o, "movs r0, r3")
+    try helper_cfi(o, debug, ".cfi_remember_state")
+    try helper_line(o, "add sp, #16")
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 16")
+    try helper_line(o, "pop {r4, r5, r6, r7}")
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 0")
+    try helper_saved(o, debug, 7, true)
+    try helper_line(o, "bx lr")
+    try helper_cfi(o, debug, ".cfi_restore_state")
+    try hosted.append(o, "9:\n")
+    try helper_line(o, "ldr r4, 8f")
+    try helper_line(o, "mov ip, r4")
+    try helper_line(o, "pop {r0, r1, r2, r3, r4, r5, r6, r7}")
+    try helper_cfi(o, debug, ".cfi_def_cfa_offset 0")
+    try helper_saved(o, debug, 7, true)
+    try helper_line(o, "bx ip")
+    try helper_line(o, ".balign 4")
+    try hosted.append(o, "8:\n")
+    try helper_line(o, ".word __aeabi_dmul")
+    try helper_cfi(o, debug, ".cfi_endproc")
+    try helper_size(o, name)
+end emit_dmul
+
+--  The signed and unsigned entries share normalization and rounding.
+--  Normalize in five bounded steps on cores without CLZ.
+emit_l2f: (h: hosted.context, debug: bool) -> none ! syntax.no_room =
+    o: hosted.output = h.o
+    name: []u8 = try helper_name(h, 4, true)
+    unsigned_name: []u8 = try helper_name(h, 4, false)
+    try helper_open(o, name, debug)
+    try helper_entry(o, name)
+    try helper_line(o, "asrs r3, r1, #31")
+    try helper_line(o, "bpl 1f")
+    try helper_line(o, "negs r0, r0")
+    try helper_line(o, "movs r2, #0")
+    try helper_line(o, "sbcs r2, r1")
+    try helper_line(o, "movs r1, r2")
+    try helper_line(o, "lsls r3, r3, #31")
+    try helper_line(o, "b 1f")
+    try helper_type(o, unsigned_name)
+    try helper_entry(o, unsigned_name)
+    try helper_line(o, "movs r3, #0")
+    try hosted.append(o, "1:\n")
+    try helper_line(o, "movs r2, #157")
+    try helper_line(o, "cmp r1, #0")
+    try helper_line(o, "bne 2f")
+    try helper_line(o, "movs r2, #125")
+    try helper_line(o, "movs r1, r0")
+    try helper_line(o, "beq 7f")
+    try helper_line(o, "movs r0, #0")
+    try hosted.append(o, "2:\n")
+    try helper_line(o, "lsls r2, r2, #23")
+    try helper_line(o, "adds r3, r3, r2")
+    try helper_line(o, "mov ip, r3")
+    try helper_line(o, "movs r2, #32")
+    mut shift: usize = 16
+    while shift <> 0 do
+        try hosted.append(o, "\tlsrs r3, r1, #")
+        try hosted.decimal(o, u128(32 - shift))
+        try hosted.append(o, "\n\tbne 3f\n\tlsls r1, r1, #")
+        try hosted.decimal(o, u128(shift))
+        try hosted.append(o, "\n\tsubs r2, #")
+        try hosted.decimal(o, u128(shift))
+        try hosted.append(o, "\n3:\n")
+        shift = shift / 2
+    end while
+    try helper_line(o, "movs r3, r0")
+    try helper_line(o, "lsrs r3, r2")
+    try helper_line(o, "orrs r1, r3")
+    try helper_line(o, "movs r3, #32")
+    try helper_line(o, "subs r3, r3, r2")
+    try helper_line(o, "lsls r0, r3")
+    try helper_line(o, "lsls r2, r2, #23")
+    try helper_line(o, "add r2, ip")
+    try helper_line(o, "lsls r3, r1, #24")
+    try helper_line(o, "lsrs r1, r1, #8")
+    try helper_line(o, "adds r1, r1, r2")
+    try helper_line(o, "lsls r3, r3, #1")
+    try helper_line(o, "bcc 6f")
+    try helper_line(o, "orrs r3, r0")
+    try helper_line(o, "bne 5f")
+    try helper_line(o, "lsls r3, r1, #31")
+    try helper_line(o, "beq 6f")
+    try hosted.append(o, "5:\n")
+    try helper_line(o, "adds r1, #1")
+    try hosted.append(o, "6:\n")
+    try helper_line(o, "movs r0, r1")
+    try hosted.append(o, "7:\n")
+    try helper_line(o, "bx lr")
+    try helper_size(o, unsigned_name)
+    try helper_cfi(o, debug, ".cfi_endproc")
+    try helper_size(o, name)
+end emit_l2f
+
+helpers_debug: (h: hosted.context, used: usize, debug: bool) -> none ! syntax.no_room =
+    if (used & 1) <> 0 then
+        try emit_fsub(h, debug)
+    end if
+    if (used & 2) <> 0 then
+        try emit_dsub(h, debug)
+    end if
+    if (used & 4) <> 0 then
+        try emit_fmul(h, debug)
+    end if
+    if (used & 8) <> 0 then
+        try emit_dmul(h, debug)
+    end if
+    if (used & 16) <> 0 then
+        try emit_l2f(h, debug)
+    end if
+end helpers_debug
+
+public helpers: (h: hosted.context, used: usize) -> none ! syntax.no_room =
+    try helpers_debug(h, used, false)
+end helpers

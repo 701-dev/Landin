@@ -1,0 +1,273 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Compare or narrow a held pair where it already lives. A spill can
+--  still be available in the scratch pair that produced it.
+integer_pair: (c: context, id: usize, fallback: usize, exclude: usize) -> (n: usize) ! syntax.no_room =
+    n = c.plan.values[id - 1].reg
+    return when n <> 0
+    if carried(c, id) then
+        while n <= 4 do
+            return when n <> exclude and c.carries[n] == 2 * id and c.carries[n + 1] == 2 * id + 1
+            n = n + 2
+        end while
+    end if
+    n = fallback
+    try load(c, id, n)
+end integer_pair
+
+compare_integer_pair: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    a: usize = operand(c, id, 1)
+    b: usize = operand(c, id, 2)
+    left: lowering.instruction = inst(c, a)
+    right: lowering.instruction = inst(c, b)
+    done: []u8 = try fresh(c)
+    yes: []u8 = try fresh(c)
+    no: []u8 = try fresh(c)
+    x: usize = try integer_pair(c, a, 0, 16)
+    mut y_lo: []u8 = ""
+    mut y_hi: []u8 = ""
+    mut constant: u128 = 0
+    if right.op == 0 then
+        constant = bits(c, right)
+    end if
+    lo: u128 = constant & 4294967295
+    hi: u128 = constant >> 32
+    if right.op == 0 and c.p.values[b - 1].omitted and lo <= 255 and hi <= 255 then
+        y_lo = try hash_num(c, usize(lo))
+        y_hi = try hash_num(c, usize(hi))
+    else
+        mut fallback: usize = 2
+        if x == 2 then
+            fallback = 0
+        end if
+        y: usize = try integer_pair(c, b, fallback, x)
+        y_lo = try reg(c, y)
+        y_hi = try reg(c, high(y))
+    end if
+    try binary(c, "cmp", try reg(c, high(x)), y_hi)
+    if v.op == 53 then
+        try branch(c, "ne", no)
+    elsif v.op == 54 then
+        try branch(c, "ne", yes)
+    else
+        mut major: []u8 = "hi"
+        if v.op <= 56 then
+            major = "cc"
+            if signed(left.kind) then
+                major = "lt"
+            end if
+        elsif signed(left.kind) then
+            major = "gt"
+        end if
+        try branch(c, major, yes)
+        try branch(c, "ne", no)
+    end if
+    try binary(c, "cmp", try reg(c, x), y_lo)
+    conditions: [6][]u8 = ["eq", "ne", "cc", "ls", "hi", "cs"]
+    try branch(c, conditions[v.op - 53], yes)
+    position: usize = c.state[record_at]
+    if position < c.plan.r.values and c.p.s.values[id - 1].last == position + 1 then
+        next: usize = c.p.s.sequence[position]
+        user: lowering.instruction = inst(c, next)
+        if user.inside == v.inside and user.op == 77 and operand(c, next, 1) == id then
+            c.state[fused_branch] = next
+            try put(c, try cat(c, no, ":"))
+            try jump(c, try label(c, user.extra))
+            try put(c, try cat(c, yes, ":"))
+            target: usize = usize(user.payload)
+            if target <> v.inside + 1 then
+                try jump(c, try label(c, target))
+            end if
+            return
+        end if
+    end if
+    try put(c, try cat(c, no, ":"))
+    try emit(c, "movs r0, #0")
+    try jump(c, done)
+    try put(c, try cat(c, yes, ":"))
+    try emit(c, "movs r0, #1")
+    try put(c, try cat(c, done, ":"))
+    try store(c, id, 0)
+end compare_integer_pair
+
+convert_above: (c: context, source: []u8, largest: usize, scratch: usize) -> none ! syntax.no_room =
+    if largest <= 255 then
+        try binary(c, "cmp", source, try hash_num(c, largest))
+    else
+        try immediate(c, scratch, largest)
+        try binary(c, "cmp", source, try reg(c, scratch))
+    end if
+    try branch(c, "hi", try trap_label(c))
+end convert_above
+
+convert_word: (c: context, id: usize, a: usize, dest_width: usize, from_width: usize, dest_sign: bool, from_sign: bool, relaxed: bool) -> none ! syntax.no_room =
+    source: usize = try compare_operand(c, a, 0)
+    name: []u8 = try reg(c, source)
+    mut scratch: usize = 4
+    if source == 4 then
+        scratch = 5
+    end if
+    if not relaxed then
+        if not from_sign and not dest_sign then
+            if dest_width < from_width then
+                try convert_above(c, name, (usize(1) << dest_width) - 1, scratch)
+            end if
+        elsif from_sign and dest_sign then
+            if dest_width < from_width then
+                mut op: []u8 = "sxtb"
+                if dest_width == 16 then
+                    op = "sxth"
+                end if
+                trial: []u8 = try reg(c, scratch)
+                try binary(c, op, trial, name)
+                try binary(c, "cmp", name, trial)
+                try branch(c, "ne", try trap_label(c))
+            end if
+        elsif not from_sign then
+            if dest_width <= from_width then
+                if dest_width == 32 then
+                    try binary(c, "cmp", name, "#0")
+                    try branch(c, "lt", try trap_label(c))
+                else
+                    try convert_above(c, name, (usize(1) << (dest_width - 1)) - 1, scratch)
+                end if
+            end if
+        elsif dest_width >= from_width then
+            try binary(c, "cmp", name, "#0")
+            try branch(c, "lt", try trap_label(c))
+        else
+            try convert_above(c, name, (usize(1) << dest_width) - 1, scratch)
+        end if
+    end if
+    dest: usize = c.plan.values[id - 1].reg
+    try move(c, dest, source, 4)
+    try store(c, id, dest)
+end convert_word
+
+convert_integer: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    a: usize = operand(c, id, 1)
+    from_value: lowering.instruction = inst(c, a)
+    from_width: usize = frames.target_size(c.plan, from_value.kind) * 8
+    dest_width: usize = frames.target_size(c.plan, v.kind) * 8
+    from_sign: bool = signed(from_value.kind)
+    dest_sign: bool = signed(v.kind)
+    relaxed: bool = v.loose <> 0
+    from_integer: bool = v.op == 9 and from_value.kind >= 6 and from_value.kind <= 17
+    dest_integer: bool = v.kind >= 6 and v.kind <= 17
+    fail syntax.no_room when from_width > 64 or dest_width > 64
+    done: []u8 = try fresh(c)
+    if from_integer and dest_integer and from_width <= 32 and dest_width <= 32 then
+        try convert_word(c, id, a, dest_width, from_width, dest_sign, from_sign, relaxed)
+        return
+    end if
+    if c.p.thumb2 and from_integer and dest_integer and from_width == 64 and dest_width == 32 then
+        source: usize = try integer_pair(c, a, 0, 16)
+        lo: []u8 = try reg(c, source)
+        hi: []u8 = try reg(c, high(source))
+        if not relaxed then
+            if from_sign <> dest_sign then
+                try binary(c, "cmp", hi, "#0")
+                try branch(c, "lt", try trap_label(c))
+            end if
+            if dest_sign then
+                try binary(c, "cmp", hi, try cat(c, lo, ", asr #31"))
+            else
+                try binary(c, "cmp", hi, "#0")
+            end if
+            try branch(c, "ne", try trap_label(c))
+        end if
+        dest: usize = c.plan.values[id - 1].reg
+        try move(c, dest, source, 4)
+        try store(c, id, dest)
+        return
+    end if
+    try load(c, a, 0)
+    try math_extend(c, from_value.kind, 0)
+    if from_width <> 64 then
+        if from_sign then
+            try emit(c, "asrs r1, r0, #31")
+        else
+            try emit(c, "movs r1, #0")
+        end if
+    end if
+    if v.kind == 20 then
+        try emit(c, "cmp r1, #0")
+        try branch(c, "ne", try trap_label(c))
+        try emit(c, "cmp r0, #1")
+        try branch(c, "hi", try trap_label(c))
+    elsif not relaxed then
+        if from_sign <> dest_sign then
+            try emit(c, "cmp r1, #0")
+            try branch(c, "lt", try trap_label(c))
+        end if
+        if dest_width < 64 then
+            if dest_sign then
+                try emit(c, "asrs r4, r0, #31")
+            else
+                try emit(c, "movs r4, #0")
+            end if
+            try emit(c, "cmp r1, r4")
+            try branch(c, "ne", try trap_label(c))
+            try math_fit(c, dest_width, dest_sign)
+        end if
+    end if
+    try put(c, try cat(c, done, ":"))
+    try store(c, id, 0)
+end convert_integer
+
+range_edge: (c: context, wide: bool, sign: bool, upper: bool, bound: u128) -> none ! syntax.no_room =
+    mut low: []u8 = "cc"
+    mut condition: []u8 = "cc"
+    if upper then
+        low = "hi"
+        condition = "hi"
+    end if
+    if sign then
+        condition = "lt"
+        if upper then
+            condition = "gt"
+        end if
+    end if
+    mut next: []u8 = ""
+    if wide then
+        next = try fresh(c)
+    end if
+    try immediate(c, 2, usize(bound & 4294967295))
+    if wide then
+        try immediate(c, 3, usize((bound >> 32) & 4294967295))
+        try emit(c, "cmp r1, r3")
+        try branch(c, condition, try trap_label(c))
+        try branch(c, "ne", next)
+        condition = low
+    end if
+    try emit(c, "cmp r0, r2")
+    try branch(c, condition, try trap_label(c))
+    if wide then
+        try put(c, try cat(c, next, ":"))
+    end if
+end range_edge
+
+range_check: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    width: usize = frames.target_size(c.plan, v.kind)
+    sign: bool = signed(v.kind)
+    mut bits: usize = 8 * width
+    if sign then
+        dec bits
+    end if
+    try load(c, operand(c, id, 1), 0)
+    try math_extend(c, v.kind, 0)
+    limit: u128 = u128(1) << u128(bits)
+    if width < 8 and v.payload >= limit then
+        try jump(c, try trap_label(c))
+    else
+        if sign or v.payload > 0 then
+            try range_edge(c, width == 8, sign, false, v.payload)
+        end if
+        if v.upper < limit - 1 then
+            try range_edge(c, width == 8, sign, true, v.upper)
+        end if
+    end if
+    try store(c, id, 0)
+end range_check

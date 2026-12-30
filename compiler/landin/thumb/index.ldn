@@ -1,0 +1,165 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+--  The address instruction owns the bounds check even when its address
+--  is folded into the later reads and writes.
+index_check: (c: context, v: lowering.instruction, n: usize, length: usize) -> none ! syntax.no_room =
+    return when v.loose <> 0
+    name: []u8 = try reg(c, n)
+    if length <= 255 then
+        try binary(c, "cmp", name, try hash_num(c, length))
+    else
+        try immediate(c, 5, length)
+        try binary(c, "cmp", name, "r5")
+    end if
+    try branch(c, "cs", try trap_label(c))
+end index_check
+
+index_shape: (c: context, v: lowering.instruction) -> (shape: checking.row) ! syntax.no_room =
+    p: packed_place = try packed_origin(c, v)
+    fail syntax.no_room when p.shape == 0
+    shape = c.plan.w.rows[p.shape]
+    fail syntax.no_room when shape.kind <> checking.fixed_array
+end index_shape
+
+index_address: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    fail syntax.no_room when v.count <> 1
+    shape: checking.row = try index_shape(c, v)
+    n: usize = try read_operand(c, operand(c, id, 1), 4)
+    try index_check(c, v, n, usize(shape.length))
+    return when c.p.values[id - 1].anchor == id
+
+    e: optimization.byte_extent = try optimization.extent(c.plan.w, shape.element)
+    stride: usize = usize(e.size)
+    try locate(c, v, 2)
+    if stride == 1 then
+        try three(c, "adds", "r2", "r2", try reg(c, n))
+    else
+        mut scale: usize = stride
+        mut shift: usize = 0
+        while scale > 1 and scale % 2 == 0 do
+            scale = scale / 2
+            inc shift
+        end while
+        if scale == 1 then
+            try three(c, "lsls", "r4", try reg(c, n), try hash_num(c, shift))
+        else
+            try move(c, 4, n, 4)
+            try immediate(c, 5, stride)
+            try emit(c, "muls r4, r5, r4")
+        end if
+        try emit(c, "adds r2, r2, r4")
+    end if
+    try store(c, id, 2)
+end index_address
+
+index_memory: (c: context, write: bool, bytes: usize, n: usize, anchor: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, anchor)
+    shape: checking.row = try index_shape(c, v)
+    stride: u64 = c.plan.w.rows[shape.element].size
+    base_slot: frames.location = c.plan.slots[v.root - 1]
+    mut base: usize = base_slot.reg
+    if base == 0 then
+        base = 2
+        try load_slot(c, v.root, base)
+    end if
+    index: usize = try read_operand(c, operand(c, anchor, 1), 4)
+    offset: []u8 = try join(c, try reg(c, base), ", ", try reg(c, index))
+    mut address_text: []u8 = try join(c, "[", offset, "]")
+    if stride <> 1 then
+        fail syntax.no_room when not c.p.thumb2 or (stride <> 2 and stride <> 4 and stride <> 8)
+        mut shift: usize = 1
+        if stride == 4 then
+            shift = 2
+        elsif stride == 8 then
+            shift = 3
+        end if
+        scaled: []u8 = try join(c, offset, ", lsl #", try num(c, shift))
+        address_text = try join(c, "[", scaled, "]")
+    end if
+    try binary(c, access_op(write, bytes), try reg(c, n), address_text)
+end index_memory
+
+--  An ordinary indirect word access also reads held operands in place.
+--  This preserves the allocator's write masks for explicit addresses.
+index_indirect: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    write: bool = v.op == 15
+    anchor: usize = c.p.values[id - 1].anchor
+    mut n: usize = c.plan.values[id - 1].reg
+    mut kind: usize = v.kind
+    if write then
+        input: usize = operand(c, id, 2)
+        source: lowering.instruction = inst(c, input)
+        kind = source.kind
+        if anchor <> 0 then
+            n = try read_operand(c, input, 0)
+        end if
+    end if
+    bytes: usize = frames.target_size(c.plan, kind)
+    fail syntax.no_room when bytes == 0 or bytes > 4
+    if anchor <> 0 then
+        try index_memory(c, write, bytes, n, anchor)
+    else
+        base: usize = try read_operand(c, operand(c, id, 1), 2)
+        if write then
+            n = try read_operand(c, operand(c, id, 2), 0)
+        end if
+        address_text: []u8 = try join(c, "[", try reg(c, base), "]")
+        try binary(c, access_op(write, bytes), try reg(c, n), address_text)
+    end if
+    if not write then
+        try deliver(c, id, n, true)
+    end if
+end index_indirect
+
+element: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    shape: checking.row = try index_shape(c, v)
+    e: optimization.byte_extent = try optimization.extent(c.plan.w, shape.element)
+    bytes: usize = usize(e.size)
+    fail syntax.no_room when bytes <> 1 and bytes <> 2 and bytes <> 4 and bytes <> 8
+    write: bool = v.op == 21
+    index: usize = try read_operand(c, operand(c, id, 1), 4)
+    try index_check(c, v, index, usize(shape.length))
+    mut shift: usize = 0
+    while (usize(1) << shift) < bytes do
+        inc shift
+    end while
+    try locate(c, v, 2)
+    mut n: usize = 0
+    mut base: []u8 = "[r2]"
+    direct: bool = not c.plan.reference and bytes <= 4
+    if direct and c.p.thumb2 and bytes > 1 then
+        base = try join(c, "[r2, ", try reg(c, index), try cat(c, ", lsl ", try cat(c, try hash_num(c, shift), "]")))
+    else
+        mut offset: []u8 = try reg(c, index)
+        if bytes > 1 then
+            try three(c, "lsls", "r4", offset, try hash_num(c, shift))
+            offset = "r4"
+        end if
+        if direct then
+            base = try join(c, "[r2, ", offset, "]")
+        else
+            try three(c, "adds", "r2", "r2", offset)
+        end if
+    end if
+    if write then
+        if direct then
+            n = try read_operand(c, operand(c, id, 2), 0)
+        else
+            try load(c, operand(c, id, 2), 0)
+        end if
+    elsif direct then
+        n = c.plan.values[id - 1].reg
+    end if
+    op: []u8 = access_op(write, bytes)
+    try binary(c, op, try reg(c, n), base)
+    if bytes == 8 then
+        try binary(c, op, "r1", "[r2, #4]")
+    end if
+    if not write then
+        try deliver(c, id, n, direct)
+    end if
+end element
