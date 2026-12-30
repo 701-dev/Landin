@@ -52,6 +52,34 @@ def cases():
     base = ['--library=' + str(ROOT), '--link=libc']
     asm = ['compile', *base, '--emit=asm', 'main.ldn', '-o', 'out.s']
     reports = ['--build-report=build.json', '--stack-report=stack.json', '--stage-report=stage.json']
+    for name, args in (
+            ('missing-source', []),
+            ('missing-value', ['-L']),
+            ('missing-before-flag', ['--stdout', '-L', '--check']),
+            ('detached', ['-L', 'absent']),
+            ('attached', ['--check', '-Labsent']),
+            ('equals', ['--stdout', '-L=absent']),
+            ('repeat', ['--check', 'main.ldn', '--check']),
+            ('flag-value', ['--stdout=yes']),
+            ('conflict', ['--stdout', 'main.ldn', '--check']),
+            ('repeat-source', ['main.ldn', 'main.ldn']),
+            ('many-sources', ['--stdout', 'main.ldn', 'other.ldn']),
+            ('stdin', ['-']),
+            ('invalid-emit', ['--emit=invalid']),
+            ('compile-option', ['--emit=asm']),
+            ('warning', ['--warn=all']),
+            ('invalid-warning', ['--warn=invalid']),
+            ('shared', ['-q', '--color=never', '--check', '--target=linux-arm64'])):
+        yield 'fmt-' + name, ['fmt', *args], simple, 2
+    yield 'compile-check', ['compile', '--check', 'main.ldn'], simple, 2
+    yield 'check-stdout', ['check', '--stdout', 'main.ldn'], simple, 2
+    yield 'identify-operand', ['--identify', 'x'], simple, 2
+    yield 'identify-command', ['compile', '--identify'], simple, 2
+    yield 'identify-repeat', ['--identify', '--identify'], simple, 2
+    yield 'identify-shared', ['--color=never', '--identify'], simple, 0
+    yield 'directory-first', ['check', *base, 'tmp', 'main.ldn'], simple, 1
+    yield 'directory-last', ['check', *base, 'main.ldn', 'tmp'], simple, 1
+    yield 'directory-mixed', ['check', *base, '--root=.', 'tmp', 'main.ldn'], simple, 2
     yield 'together', [*asm, '--debug=full', *reports], simple, 0
     yield 'clock', ['check', *base, '--stage-report=stage.json', '--build-report=build.json', 'main.ldn'], simple, 0
     yield 'check-alias', ['check', *base, '--stage-report=main.ldn', 'main.ldn'], simple, 2
@@ -97,6 +125,12 @@ end main
             ('dense-lapack-symmetric-drivers-f64', 1)):
         yield name, ['run', library, 'main.ldn'], source('runtime/' + name), status
     yield 'naked-view', ['run', library, 'main.ldn'], source('runtime/assembly-naked-labels'), 42
+    cortex = ['compile', library, '--target=cortex-m0', '--emit=asm', 'main.ldn', '-o', 'out.s']
+    routine = b'start: () -> none =\nend start\n'
+    yield 'private-entry', [*cortex, '--firmware-entry=start'], routine, 0
+    yield 'missing-entry', [*cortex, '--firmware-entry=nope'], routine, 1
+    yield 'wrong-entry', [*cortex, '--firmware-entry=start'], (
+        b'start: (n: i32) -> none =\nend start\n'), 1
     yield 'two-locals', ['compile', library, '--target=cortex-m0', '--firmware-entry=start',
                          '--emit=asm', 'main.ldn', '-o', 'out.s'], b"""start: () -> none =
     mut first: [2304]u8 = zeroed
@@ -213,7 +247,23 @@ def run(exe, work, name, args, data):
     return result.returncode
 
 
+def unsupported_format(driver, out):
+    # These are intentionally independent-only checks. Valid formatting
+    # requests must fail explicitly and leave the unformatted file intact.
+    data = b'public main:()->(code:i32)=code=42 end main\n'
+    for mode in ('', '--check', '--stdout'):
+        work = out / ('unsupported-fmt' + mode)
+        args = ['fmt', *([mode] if mode else []), 'main.ldn']
+        status = run(driver, work, work.name, args, data)
+        if (status != 2 or (work / 'stdout').read_bytes() or (work / 'main.ldn').read_bytes() != data
+                or (work / 'stderr').read_bytes() !=
+                b'error[L0002]: the independent driver does not implement source formatting\n'):
+            raise AssertionError(('unsupported formatting', work))
+    print('3 independent formatting requests explicitly refused without rewriting', flush=True)
+
+
 def compare(refine, driver, out):
+    unsupported_format(driver, out)
     failures = []
     count = 0
     for name, args, data, expected in cases():

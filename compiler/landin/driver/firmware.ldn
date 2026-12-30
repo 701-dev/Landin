@@ -73,6 +73,41 @@ firmware_plan: (c: directive_context, fs: any files.filesystem, base: toolchain.
     plan.libraries = (bytes: store.bytes, items: libs[0..<nl])
 end firmware_plan
 
+firmware_entry: (w: checking.table, t: lowering.table, name: []u8, errors: hosted.output) -> (id: usize) ! failure =
+    mut source: usize = 0
+    mut first: usize = 0
+    mut limit: usize = 0
+    for i in usize(0)..<lenof w.declarations do
+        d := w.declarations[i]
+        continue when d.sort > 4 or d.name == 0 or w.owners[d.source - 1].owner <> 1
+        continue when not modules.same(try scanning.spelling(w.names, d.name), name)
+        key := checking.declared(w, i + 1)
+        continue when w.configuration[key - 1].inactive <> 0
+        n := checking.node(w, key)
+        source = d.source
+        first = n.anchor
+        limit = n.after
+        id = t.symbols[i]
+        continue when id == 0
+        item := t.items[id - 1]
+        return when item.datum == 0 and item.blocks > 0 and item.parameters == 0 and item.result == 0
+          and item.faults == 0 and n.machine <> 1 and item.c_abi == 0 and item.template == 0
+    end for
+    if source == 0 then
+        for i in usize(0)..<lenof w.slots do
+            if w.owners[i].owner == 1 then
+                source = i + 1
+                break
+            end if
+        end for
+    end if
+    try hosted.append(errors, "error[L0502]: firmware requires --firmware-entry=")
+    try hosted.append(errors, if lenof name == 0 then "NAME" else name end if)
+    try hosted.append(errors, " naming a nongeneric entry-module definition () -> none or noreturn with an empty error set\n")
+    try driver_label(w, errors, source, first, limit)
+    fail refused
+end firmware_entry
+
 cortex_image: (host: context, r: request, w: checking.table, t: lowering.table,
                nodes: []mut optimization.node, objective: usize, app: directive_context,
                description: directive_context, device_info: device) -> (status: i32) ! failure =
@@ -96,7 +131,8 @@ cortex_image: (host: context, r: request, w: checking.table, t: lowering.table,
     temp: hosted.output = (bytes: scratch[0..<lenof scratch], used: counts[1..<2])
     names: hosted.namespace = (symbols: symbols[0..<2048], holders: holders[0..<lenof holders], tried: tried[0..<lenof tried], scratch: temp)
     out: hosted.output = (bytes: assembly_bytes[0..<lenof assembly_bytes], used: counts[0..<1])
-    h := hosted.allocate(w, t, w.units, names, out) else begin fail invalid end
+    entry_id := try firmware_entry(w, t, r.firmware_entry, host.errors)
+    h := hosted.allocate_with_entry(w, t, w.units, names, out, entry_id) else begin fail invalid end
     hosted.rank_atoms(h)
     empty_handler: firmware.handler = (symbol: "", naked: false, placement: 0, ramtext: false)
     mut handlers: [512]firmware.handler = [of empty_handler]
@@ -104,7 +140,7 @@ cortex_image: (host: context, r: request, w: checking.table, t: lowering.table,
     mut items: [2048]firmware.item = [of empty_item]
     mut used: [16]bool = zeroed
     mut live: [2048]usize = zeroed
-    mut entry: []u8 = ""
+    entry := hosted.name(h, entry_id)
     mut panic: []u8 = ""
     for i in usize(0)..<t.used[0] do
         item := t.items[i]
@@ -117,11 +153,6 @@ cortex_image: (host: context, r: request, w: checking.table, t: lowering.table,
         source := w.bytes[file.first..<file.limit]
         if file.owner == 1 and item.datum == 0 and item.blocks > 0 then
             name := try scanning.spelling(w.names, decl.name)
-            if modules.same(name, r.firmware_entry) and item.parameters == 0 and item.result == 0
-              and item.faults == 0 and n.machine <> 1 and item.c_abi == 0 and item.template == 0 then
-                entry = hosted.name(h, i + 1)
-                live[i] = 1
-            end if
             if modules.same(name, "panic_handler") then panic = hosted.name(h, i + 1) end if
         end if
         if n.region_end <> 0 or n.section_end <> 0 or n.keep <> 0 or n.vector_end <> 0 or n.boot <> 0 then
@@ -139,12 +170,6 @@ cortex_image: (host: context, r: request, w: checking.table, t: lowering.table,
             handlers[index] = (symbol: hosted.name(h, i + 1), naked: n.machine == 2, placement: items[i].placement, ramtext: false)
         end if
     end for
-    if lenof entry == 0 then
-        try hosted.append(host.errors, "error[L0502]: firmware requires --firmware-entry=")
-        try hosted.append(host.errors, if lenof r.firmware_entry == 0 then "NAME" else r.firmware_entry end if)
-        try hosted.append(host.errors, " naming a nongeneric entry-module definition () -> none or noreturn with an empty error set\n")
-        fail refused
-    end if
     hosted.follow(h, live)
     sections := items[0..<t.used[0]]
     vectors := handlers[0..<lenof p.interrupts]
@@ -154,6 +179,7 @@ cortex_image: (host: context, r: request, w: checking.table, t: lowering.table,
     level: []u8 = if modules.same(r.plan.level, "armv6-m") then "" else r.plan.level end if
     try thumb.preamble(h, level, if p.vfp then "fpv5-d16" else "" end if)
     try firmware.startup(f)
+    try hosted.append(out, "\n")
     try cortex_routines(h, debug.disabled(h), f, sections, live, nodes, objective, modules.same(level, "armv8-m.main"), host.errors)
     try hosted.append(out, "\t.section .note.GNU-stack,\"\",%progbits\n")
     mut paths: [65536]u8 = zeroed

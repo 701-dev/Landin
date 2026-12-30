@@ -52,6 +52,12 @@ read_source: (inout s: search, path: usize) -> none ! failure =
     if answer.status == files.missing then
         try refuse(s.errors, "error[L0003]: source not found: ", name)
     elsif answer.status <> files.ok then
+        dir := files.ask(s.fs, files.directory, name)
+        if dir.flag then
+            try hosted.append(s.errors, "error[L0003]: ")
+            try hosted.append(s.errors, name)
+            try refuse(s.errors, " is a directory: name its source files, or compile it as a module with --root=DIR ", name)
+        end if
         try refuse(s.errors, "error[L0003]: source not readable: ", name)
     end if
     s.sources = table
@@ -65,12 +71,7 @@ end read_source
 start: (inout s: search, operands: [][]u8) -> (id: usize) ! failure =
     main := operands[0]
     dir := files.ask(s.fs, files.directory, main)
-    if dir.flag and lenof operands == 1 then
-        if lenof s.roots == 0 then
-            try hosted.append(s.errors, "error[L0003]: ")
-            try hosted.append(s.errors, main)
-            try refuse(s.errors, " is a directory: name its source files, or compile it as a module with --root=DIR ", main)
-        end if
+    if lenof operands == 1 and lenof s.roots > 0 and dir.flag then
         id = try scanning.intern(s.names, main)
         index := try directory(s, id)
         _ = try collect(s, index, false)
