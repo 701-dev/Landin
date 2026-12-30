@@ -138,7 +138,9 @@ check_callbacks: (w: table, files: usize) -> none ! syntax.no_room =
         mut key: usize = t.start + 1
         while key <= t.start + t.nodes do
             kind := w.store.items[key - 1].kind
-            if kind == syntax.k_call or kind == syntax.k_labeled_application then
+            if kind == syntax.k_binding and w.meanings[key - 1].declared <> 0 and w.declarations[w.meanings[key - 1].declared - 1].sort == 4 then
+                mark_image_fields(w, child(w, key, 2))
+            elsif kind == syntax.k_call or kind == syntax.k_labeled_application then
                 try static_arguments(w, key)
             elsif w.rows[key].identity == key and w.rows[key].kind == callable and w.store.items[key - 1].c_abi <> 0 then
                 fault: usize = late_fault(w, key)

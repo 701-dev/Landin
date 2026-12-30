@@ -80,6 +80,21 @@ storage_uses: (w: table, key: usize) -> none ! syntax.no_room =
                 end if
             end for
         end if
+    elsif n.kind == syntax.k_struct_literal then
+        fill := child(w, key, 1)
+        id := w.rows[key].typed
+        if fill <> 0 and w.store.items[fill - 1].kind == syntax.k_zeroed_literal and w.rows[id].kind == nominal then
+            body := w.rows[id].element
+            for i in usize(1)..w.store.items[body - 1].slots do
+                field := child(w, body, i)
+                continue when w.rows[field_type(w, id, field)].kind <> atoms
+                mut supplied := false
+                for j in usize(3)..n.slots do
+                    if w.store.items[child(w, key, j) - 1].name == w.store.items[field - 1].name then supplied = true end if
+                end for
+                if not supplied then try report(w, 328, fill, field, false, false) end if
+            end for
+        end if
     elsif n.kind == syntax.k_assignment or n.kind == syntax.k_binding then
         value := child(w, key, 2)
         if value <> 0 and w.store.items[value - 1].kind == syntax.k_zeroed_literal then
