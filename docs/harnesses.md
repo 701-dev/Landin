@@ -42,6 +42,11 @@ It reads `CLAUDE.md` (the symlink to `AGENTS.md`), the two skills under
 `.claude/skills/` and the hook in `.claude/settings.json`; accept the
 project's hooks when it asks on first opening the checkout.
 
+Each SessionStart hook has 35 seconds. On a cold cache the helper limits
+Nix to 25 seconds or skips it if `timeout` is missing. If the shell did
+not load, run `. "$(./scripts/agent_env.sh)"` to populate the cache and
+load the environment for the current command.
+
 For an item, run `python3 scripts/item.py start ITEM` in the main
 checkout, open a new session in the worktree it names, and paste the
 brief as the first message. The `change` skill orders the rest. After a
@@ -167,11 +172,32 @@ Set `[manager] launch` as in `process.local.toml.example`.
 `manager.py handoff FILE --launch` starts a successor. End the outgoing
 turn immediately. The successor follows the brief and claims with
 `manager.py started --token TOKEN`. A retry shares that token. Cancellation
-invalidates it and attempts to archive the cancelled generation's agents.
-To adopt a ledger, run `manager.py begin --generation N --ledger FILE
---handoff FILE` with the previous handoff and give the brief to the manager
-labelled for N. It claims with `manager.py started`. An ordinary first
-generation has no claim to make.
+invalidates it and force-archives the cancelled generation's agents.
+If listing or archiving fails, repeat `handoff --cancel`. The claim
+stays revoked. An idle agent with `waitingOn > 0` still has outstanding
+work. Keep its subscription until the result arrives. The default agent
+list includes background workspaces. `started` archives predecessor agents
+and leaves their workspaces for the host's workspace sweep to report.
+Check for other users before archiving an empty workspace.
+
+An ordinary first manager runs `begin` itself and skips the claim.
+To start from an owner's shell instead, seed a pending generation in
+the main checkout and launch its labelled agent directly. For example,
+with the owner's ledger in FILE and a new clone with no manager, run
+
+```sh
+python3 scripts/manager.py begin --generation 1 --ledger FILE > /dev/null &&
+    paseo run --no-wait --cwd "$PWD" --env ROADMAP_MANAGER=1 \
+        --label landin-role=manager --label landin-manager-generation=1 \
+        'Run python3 scripts/manager.py brief and follow its instructions.'
+```
+
+For adoption substitute N in both places and add `--handoff PREVIOUS`
+to `begin`. The agent claims with `manager.py started`. Only a holder
+can use `handoff --launch`. The live ledger is now `.git/manager/ledger.md`
+in the main checkout. Put any pointers to host instructions there.
+The example launch template passes a path to the saved brief so even
+large ledgers stay within the shell's argument limit.
 
 For recovery from the owner's shell with `PASEO_AGENT_ID` unset, use
 `manager.py handoff --cancel --owner "reason"` to resume the old generation
@@ -277,7 +303,9 @@ The client contacts the worker over TCP. On a connection failure it
 switches immediately to SSH (`--via=ssh` to force it). If SSH fails,
 it retries with the same run ID for up to 60 seconds within the
 remaining wait, or up to ten minutes with `--wait 0`. A failed
-connection never starts a local build.
+connection never starts a local build. To test a lost worker with
+`item.py run`, make both TCP and SSH unavailable. Stopping the worker
+alone lets SSH run the command and return its exit status.
 
 `try` and `full` open the session if `item.py start` has not already done so. Supply a name
 after the verb for other work. Each pool reuses its own checkout,
@@ -285,7 +313,9 @@ retaining ignored objects and unchanged source timestamps. Use
 `--fresh` to replace it. The command limit defaults to 1800 seconds
 for a try and 7200 for a full run, starting when a slot is held.
 The wrapper verifies its systemd scope and memory cap before running
-the command. The summary says when the command reached its time limit.
+the command. The summary separates run time from queue time and says
+when the command reached its time limit. A final refusal ends the run.
+Use `attach` after a wait expires or a connection is lost.
 `--reuse` joins a matching run or takes a passed result. Use
 `cancel RUN` to stop one and `close NAME` to remove idle checkouts
 and temporary refs. Saved results survive close.

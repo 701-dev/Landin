@@ -50,10 +50,10 @@ second = ""            # another provider's model, for reviews
 # publish = false  # true shares the ledger and handoffs with the project remote
 # Both finish and manager handover use these daemon-wide commands.
 # Keep {force} as a placeholder. Item cleanup always passes an empty string.
-# agents = "paseo ls -g --json"
+# agents = "paseo ls -g --background --json"
 # archive = "paseo archive {id} {force}"
 # workspace_archive = "paseo workspace archive {id}"
-# launch = "env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --no-wait --cwd {cwd} --env ROADMAP_MANAGER=1 --label landin-role=manager --label landin-manager-generation={generation} --provider antigravity/gemini-4-neon --thinking medium --mode full-access --title 'Roadmap manager, generation {generation}' \"$(cat {prompt})\""
+# launch = "env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --no-wait --cwd {cwd} --env ROADMAP_MANAGER=1 --label landin-role=manager --label landin-manager-generation={generation} --provider antigravity/gemini-4-neon --thinking medium --mode full-access --title 'Roadmap manager, generation {generation}' 'Read and follow the manager brief in '{prompt}"
 
 # Remote machines reached over plain SSH from this host via `scripts/build_host.py`.
 # Agents stay on this host and run target-specific checks or hardware tools on

@@ -385,7 +385,7 @@ def connection(host, request, ssh):
                 proc.terminate()
 
 
-def receive(host, request, via):
+def receive(host, request, via, *, acknowledged=None):
     """Reconnect using the original id. An uncertain submission is safe
     to repeat even if the connection broke before the first reply."""
     ssh = via == "ssh" or not host.get("address")
@@ -400,6 +400,9 @@ def receive(host, request, via):
             with connection(host, request, ssh) as replies:
                 for line in replies:
                     reply = json.loads(line)
+                    if acknowledged:
+                        acknowledged()
+                        acknowledged = None
                     if "id" in reply:
                         request["id"] = reply["id"]
                         if request["operation"] == "submit":
@@ -456,8 +459,9 @@ def store_result(root, host, args, reply, files, outcome):
     scope = " ".join(tags)
     if result.get("limit_reached"):
         scope += " limit reached"
+    runtime = max(0, result["elapsed_seconds"] - result.get("slot_wait_seconds", 0))
     summary = (f"{reply['pool']} {reply['name']} {reply['id']} exit {status} "
-               f"{result['elapsed_seconds']:.1f}s (queued {reply['queued']:.1f}s) "
+               f"{runtime:.1f}s (queued {reply['queued']:.1f}s) "
                f"tree {result['tree'][:12]} {result['machine']} {scope}\n"
                f"  {shlex.join(result['command'])[:500]}\n  log {host['ssh']}:{result['log']}\n")
     if status:
@@ -515,6 +519,7 @@ def store_result(root, host, args, reply, files, outcome):
 
 
 def build(root, args, trailing):
+    session = contextlib.ExitStack()
     run = getattr(args, "run", None)
     outcome = {"outcome": "no-result", "id": run, "exit_status": None}
     try:
@@ -526,6 +531,10 @@ def build(root, args, trailing):
                        operation=args.command, wait=args.wait, log=args.log)
         if args.command in ("try", "full", "open", "close"):
             name, _ = identity(root, args.name)
+            # The worker serializes tickets, but the push to refs/build/NAME
+            # precedes its lock. Protect that interval across linked worktrees
+            # until the first reply, without locking during the command.
+            session.enter_context(protocol.lock(item.common_directory(root) / f"build-{name}.lock", remove=True))
             request["name"] = name
             if args.command in ("try", "full"):
                 if not trailing:
@@ -541,9 +550,10 @@ def build(root, args, trailing):
             request["id"] = outcome["id"] = run
             if args.result:
                 protocol.save(args.result, outcome)
-        reply, files = receive(host, request, args.via)
+        reply, files = receive(host, request, args.via, acknowledged=session.close)
         outcome["id"] = request.get("id")
         if reply.get("outcome") == "no-result":
+            outcome["final"] = True
             raise RemoteError(reply["reason"])
         if reply.get("outcome") == "running":
             outcome["outcome"] = "running"
@@ -571,8 +581,9 @@ def build(root, args, trailing):
         outcome["reason"] = str(error)
         return 125
     finally:
+        session.close()
         if (outcome["id"] and outcome["outcome"] != "finished" and args.command != "cancel"
-                and not outcome.get("reason", "").startswith("cancelled")):
+                and not outcome.get("final")):
             print(f"python3 scripts/build_host.py attach {outcome['id']}", file=sys.stderr)
         if args.result:
             protocol.save(args.result, outcome)

@@ -1,6 +1,8 @@
 """Manager and item commands in disposable clones with a local bare origin."""
 import json
 import os
+import shlex
+import tomllib
 from pathlib import Path
 import subprocess
 import sys
@@ -24,6 +26,9 @@ class Manager(Clone):
         self.home = self.clone / ".git/manager"
         self.items = self.clone / ".git/landin-items"
         (self.clone / "process.toml").write_text('[project]\nremote = "origin"\n')
+        self.register = self.clone / manager.lib.REGISTER_PAGE
+        self.register.parent.mkdir()
+        self.register.write_text("unrelated rows\n## Questions for the maintainer\nwhich choice?\n")
         self.config = self.clone / "process.local.toml"
         self.config.write_text("""[build]
 ssh = "builder"
@@ -85,6 +90,41 @@ launch = "cp {prompt} prompt-{generation} && test ! -f fail"
         self.assertFalse(self.refs())
         self.assertFalse((self.clone / ".git/items").exists())
 
+    def test_example_launch_passes_the_path_as_one_instruction(self):
+        example = Path(manager.__file__).parents[1] / "process.local.toml.example"
+        line = next(line for line in example.read_text().splitlines() if line.startswith("# launch = "))
+        launch = tomllib.loads(line[2:])["launch"]
+        path = "/a directory/manager's brief"
+        argv = shlex.split(launch.format(cwd=".", generation=2, prompt=shlex.quote(path)))
+        self.assertEqual(argv[-1], "Read and follow the manager brief in " + path)
+
+    def test_failed_listing_blocks_claim_until_cleanup(self):
+        self.call("begin")
+        self.call("handoff", "form", "--launch")
+        token = json.loads(self.pending.read_text())["token"]
+        agents = self.clone / "agents.json"
+        agents.write_text("invalid")
+        self.assertIn("cannot list agents", self.call("handoff", "--cancel", ok=False))
+        agents.write_text(json.dumps(self.rows))
+        self.call("started", "--token", token, agent="new", ok=False)
+        self.call("handoff", "--cancel")
+        self.assertFalse(self.pending.exists())
+
+    def test_questions_heading(self):
+        brief = self.call("begin")
+        self.assertIn("which choice?", brief)
+        self.assertNotIn("unrelated rows", brief)
+        self.register.write_text("## Questions for the maintainer (old)\n")
+        self.assertIn("lacks the heading", self.call("brief", ok=False))
+
+    def test_background_agents(self):
+        session = manager.Manager(self.clone)
+        session.settings = manager.DEFAULTS
+        with mock.patch.object(subprocess, "run", return_value=mock.Mock(
+                stdout=json.dumps([dict(row("background"), waitingOn=1), self.rows[-1]]))) as run:
+            self.assertEqual([a["id"] for a in manager.live_agents(session)], ["background"])
+            self.assertIn("--background", run.call_args.args[0].split())
+
     def test_config_and_explicit_publication(self):
         config = self.config.read_text()
         self.config.write_text(config + "events = 2\n")
@@ -135,11 +175,16 @@ launch = "cp {prompt} prompt-{generation} && test ! -f fail"
         self.call("begin")
         launch = ("handoff", "form", "--launch")
         self.call(*launch)
+        self.rows[1]["status"] = "running"
+        (self.clone / "agents.json").write_text(json.dumps(self.rows))
         first = json.loads(self.pending.read_text())["token"]
         self.assertIn("started --token " + first, (self.clone / "prompt-2").read_text())
         self.call("handoff", "--cancel")
-        self.assertEqual(set((self.clone / "archived").read_text().split()), {"new", "other"})
+        self.assertEqual((self.clone / "archived").read_text().splitlines(),
+                         ["new --force", "other --force"])
         self.call(*launch)
+        self.rows[1]["status"] = "idle"
+        (self.clone / "agents.json").write_text(json.dumps(self.rows))
         second = json.loads(self.pending.read_text())["token"]
         self.assertNotEqual(first, second)
         self.call("started", agent="other", ok=False)
@@ -180,6 +225,8 @@ launch = "cp {prompt} prompt-{generation} && test ! -f fail"
         self.assertIn("generation 2", prompt)
         self.assertIn(self.form, prompt)
         self.assertIn("subscribe_agent", prompt)
+        self.assertIn("waitingOn > 0", prompt)
+        self.assertIn('list_questions with scope: "host"', prompt)
         self.assertIn("pending since", self.call("status"))
         self.call("event", "late", ok=False)
         self.call("started", ok=False)
@@ -187,6 +234,11 @@ launch = "cp {prompt} prompt-{generation} && test ! -f fail"
         self.fail_file.touch()
         self.call("handoff", "--retry", ok=False)
         self.assertTrue(self.pending.exists())
+        token = json.loads(self.pending.read_text())["token"]
+        self.assertIn("archive failed", self.call("handoff", "--cancel", ok=False))
+        self.fail_file.unlink()
+        self.call("started", "--token", token, agent="new", ok=False)
+        self.call("handoff", "--retry", ok=False)
         self.call("handoff", "--cancel")
         self.call("event", "resumed")
         self.call("started", agent="new", ok=False)

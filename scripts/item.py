@@ -812,7 +812,7 @@ def remote_result(path):
             if record.get("outcome") == "finished" and type(record.get("exit_status")) is int:
                 return record["exit_status"], ""
             reason = record.get("reason") or "client ended without a verdict"
-            if record.get("id") and not reason.startswith("cancelled"):
+            if record.get("id") and not record.get("final") and not reason.startswith("cancelled"):
                 reason += f"; python3 scripts/build_host.py attach {record['id']}"
             return None, reason
     except (OSError, ValueError):
@@ -4191,6 +4191,8 @@ def archive_item_agents(item, home):
                 workspaces.add(workspace)
             if agent == os.environ.get("PASEO_AGENT_ID"):
                 reason = "caller"
+            elif row.get("waitingOn"):
+                reason = "waiting on background work"
             elif row.get("status") not in ("idle", "closed", "error"):
                 reason = row.get("status") or "unknown status"
             elif not manager.archive(session, agent, ""):

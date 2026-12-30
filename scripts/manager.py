@@ -33,7 +33,7 @@ import sharedstate  # noqa: E402
 
 HANDOFF_PARTS = ("RUNNING:", "NEXT:", "OWED:", "WATCH:", "NOT VERIFIED:")
 DEFAULTS = {"events": 40, "ledger_lines": 150, "handoff_bytes": 6000, "launch": "",
-            "publish": False, "agents": "paseo ls -g --json", "archive": "paseo archive {id} {force}",
+            "publish": False, "agents": "paseo ls -g --background --json", "archive": "paseo archive {id} {force}",
             "workspace_archive": "paseo workspace archive {id}"}
 LEDGER = """# Ledger
 
@@ -219,7 +219,11 @@ def brief(manager: Manager, incoming=None, token=None) -> str:
     claim_command = "manager.py started" + (f" --token {token}" if token else "")
     reports = manager.reports()
     register = manager.main_checkout / lib.REGISTER_PAGE
-    questions = register.read_text().split("## Open questions", 1)[-1].strip() if register.exists() else ""
+    heading = "## Questions for the maintainer"
+    lines = register.read_text().splitlines()
+    if heading not in lines:
+        raise SystemExit(f"manager.py: {register} lacks the heading {heading!r}")
+    questions = "\n".join(lines[lines.index(heading) + 1:]).strip()
     on_main = {path.name for path in (manager.main_checkout / lib.QUESTION_DIR).glob("Q-*.md")}
     for state_file in sorted(manager.items.glob("*/state.json")):  # asked on a branch, not yet on main
         state = json.loads(state_file.read_text())
@@ -240,8 +244,10 @@ def brief(manager: Manager, incoming=None, token=None) -> str:
         f"Hand over after {manager.settings['events']} events (`manager.py event TEXT` counts them); "
         f"{len(manager.events(generation))} so far.",
         ("Run manager.py agents and subscribe_agent for each listed agent. "
-        "Then for each agent that is not running read its status, last activity and saved report.md. "
-        f"Create your own heartbeat, then call take_over_questions, then run {claim_command}. "
+        "Read each settled agent’s status, last activity and saved report.md. "
+        "An idle agent with waitingOn > 0 still has work pending. "
+        'Create your own heartbeat. Call list_questions with scope: "host" and pass the outgoing '
+        f"manager's question IDs to take_over_questions. Then run {claim_command}. "
         "Stop if another agent won. Retry started if archiving failed. "
         if claim_needed else "Create your own heartbeat. ") +
         "The heartbeat should check manager.py status and after 15 minutes pending run "
@@ -346,21 +352,25 @@ def cmd_handoff(manager: Manager, args) -> None:
             raise SystemExit("manager.py: only the outgoing manager may retry or cancel")
         if args.file or not pending.get("old"):
             raise SystemExit("manager.py: retry or cancel needs a pending handover and no file")
+        if pending.get("cancelling") and args.retry:
+            raise SystemExit("manager.py: cancellation in progress; repeat handoff --cancel")
         if args.cancel:
+            # Revoke the claim even if listing or archiving fails. Keep
+            # the generation available for a second cleanup attempt.
+            manager.record("pending", {**pending, "cancelling": True})
             try:
                 agents = live_agents(manager)
             except (OSError, ValueError, subprocess.CalledProcessError) as error:
-                print(f"manager.py: cannot list agents to archive: {error}", file=sys.stderr)
-                agents = []
+                raise SystemExit(f"manager.py: cannot list agents; repeat handoff --cancel: {error}")
             targets = [row for row in agents
                        if row["labels"]["landin-role"] == "manager"
                        and row["labels"].get("landin-manager-generation") == str(pending["generation"])
                        and row["id"] != pending["old"]]
+            failed = [row["id"] for row in targets if not archive(manager, row["id"], "--force")]
+            if failed:
+                raise SystemExit(f"manager.py: archive failed for {failed}; repeat handoff --cancel")
             record_owner(manager, args)
             (manager.home / "pending.json").unlink()
-            for row in targets:
-                if not archive(manager, row["id"], ""):
-                    print(f"manager.py: cancelled, but could not archive {row['id']}", file=sys.stderr)
             print("handover cancelled; continue this generation")
             return
     elif not args.file:
@@ -428,7 +438,7 @@ def claim(manager, agent, token):
         if holder.get("id") == agent and holder.get("archiving"):
             return
         raise SystemExit("manager.py: no claim available; stop")
-    if pending.get("token") != token:
+    if pending.get("cancelling") or pending.get("token") != token:
         raise SystemExit("manager.py: stale or missing handover token; stop")
     # The holder record commits the claim. If interrupted after that
     # rename, only its winner can finish advancing the generation.

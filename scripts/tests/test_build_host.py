@@ -161,6 +161,39 @@ git_bin = "{bindir}"
                           self.cli(*args, status=status, cwd=linked))
         self.assertTrue(session_hook.survives(["python3", "scripts/build_host.py", "attach", "id"]))
 
+    def test_summary_excludes_only_the_slot_wait_from_elapsed(self):
+        run = self.call("try", "--", "true")
+        path = self.service.runs / "r41-10" / run / "result.json"
+        worker.save(path, dict(worker.read(path), elapsed_seconds=156.5, slot_wait_seconds=155.5))
+        self.call("attach", run)
+        self.assertIn("exit 0 1.0s (queued ", self.said)
+
+    def test_push_and_close_share_lock_until_acknowledged(self):
+        path = self.root / ".git/build-r41-10.lock"
+
+        def held(*args):
+            with self.assertRaises(BlockingIOError):
+                with worker.lock(path, False):
+                    pass
+
+        @contextlib.contextmanager
+        def connection(host, request, ssh):
+            held()
+            def replies():
+                if request["operation"] == "submit":
+                    yield b'{"event":"progress","phase":"queued","id":"run"}'
+                    with worker.lock(path, False, remove=True):
+                        pass
+                yield b'{"event":"result"}'
+            yield replies()
+
+        with mock.patch.object(build_host, "push", held), mock.patch.object(build_host, "connection", connection):
+            for operation in ("try", "close"):
+                args = mock.Mock(command=operation, run=None, wait=0, result=None)
+                args.name = "r41-10"
+                self.assertEqual(build_host.build(self.root, args, ["true"]), 0)
+                self.assertFalse(path.exists())
+
     def test_hygiene_and_patch(self):
         (self.root / "new").write_text("uncommitted")
         (self.root / "changed").write_text("client edit")
@@ -502,6 +535,8 @@ touch "$HOME/probed"
         self.assertTrue((self.home / "refused").exists())
         self.assertEqual(self.answer["outcome"], "no-result")
         self.assertIn("systemd-run refused its scope", self.said)
+        self.assertTrue(self.answer["final"])
+        self.assertNotIn("build_host.py attach", self.said)
         self.assertFalse((self.wt / "ran").exists())
         # A failed probe must not select the local wrapper's unscoped fallback.
         self.call("try", "--", "touch", "ran", status=125)

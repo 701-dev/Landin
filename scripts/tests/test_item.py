@@ -166,7 +166,7 @@ class Archive(unittest.TestCase):
         def row(agent, workspace, status="idle", name=FIRST):
             return dict(id=agent, workspaceId=workspace, status=status, labels={"landin-item": name})
 
-        rows = [row("me", "a"), row("busy", "b", "running"), row("peer", "b"),
+        rows = [row("me", "a"), dict(row("waiting", "w"), waitingOn=1), row("busy", "b", "running"), row("peer", "b"),
                 row("other", "c", name=SECOND), row("review", "c"), row("failed", "d"),
                 row("done", "e", "error"), row("also", "e", "closed")]
         manager = item.manager
@@ -182,7 +182,7 @@ class Archive(unittest.TestCase):
         self.assertEqual([call.args[1:] for call in archive.call_args_list],
                          [(name, "") for name in ("peer", "review", "failed", "done", "also")])
         run.assert_called_once_with("custom e", shell=True, cwd=Path.cwd())
-        for name in ("me", "busy", "failed"):
+        for name in ("me", "busy", "failed", "waiting"):
             self.assertIn(f"skipped agent {name}", out.getvalue())
 
     def test_missing_paseo(self):
@@ -284,6 +284,10 @@ if sys.argv[1] == "full":
             dict(outcome="no-result", id="ticket", reason="cancelled in queue")))
         with mock.patch("run_logged.wrapper_alive", return_value=False):
             self.assertEqual(item.run_state(directory), "no result: cancelled in queue")
+
+        (directory / "remote.json").write_text(json.dumps(
+            dict(outcome="no-result", id="ticket", reason="scope refused", final=True)))
+        self.assertEqual(item.remote_result(directory / "remote.json"), (None, "scope refused"))
 
     def test_remote_refusals_do_not_confuse_status_with_outcome(self):
         for command in ([item.DEV_TEST_COMMAND], [sys.executable, item.FIRMWARE_LIMITS],
