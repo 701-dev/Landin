@@ -182,9 +182,10 @@ field_report: (w: checking.table, index: usize, out: hosted.output, key: usize) 
                 field := checking.child(w, body, i)
                 if i > 1 then try hosted.append(out, ", ") end if
                 try hosted.append(out, "`")
-                try hosted.append(out, routine_word(w, field))
+                field_name := routine_word(w, field)
+                try hosted.append(out, field_name)
                 try hosted.append(out, "`")
-                if lenof name > 0 and lenof routine_word(w, field) > 0 and routine_word(w, field)[0] == name[0] then position = i end if
+                if lenof name > 0 and lenof field_name > 0 and field_name[0] == name[0] then position = i end if
             end for
             try hosted.append(out, ", and `")
             try hosted.append(out, routine_word(w, checking.child(w, body, position)))

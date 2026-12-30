@@ -278,7 +278,7 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
         elsif w.rows[selector].kind == pointer and w.rows[selector].empty <> 0 then
             try pointer_arms(w, key, subject, selector)
         else
-            fail unsupported when w.rows[selector].kind <> atoms
+            try atom_arms(w, key, subject, selector)
         end if
     else
         inc last
@@ -467,11 +467,13 @@ traversal_header: (w: table, key: usize) -> none ! syntax.no_room | unsupported 
                     permission = writable_place(w, low)
                 elsif source.kind == slice and source.view == 0 then
                     permission = source.writable
-                else
-                    fail unsupported
                 end if
-                id = source.element
-                fail unsupported when id == 0 or id >= lenof w.rows
+                if source.kind == fixed_array or (source.kind == slice and source.view == 0) then
+                    id = source.element
+                    fail unsupported when id == 0 or id >= lenof w.rows
+                else
+                    id = try traversal_item(w, key, low, sequence)
+                end if
             end if
         end if
     else
