@@ -149,6 +149,30 @@ end configuration_reports
 
 fixed_report: (cfg: modules.request, t: syntax.tree, id: usize, issue: modules.issue, snap: sources.snapshot, o: hosted.output) -> none ! failure =
     item := try syntax.element(cfg.store, t, id)
+    --  Only override failures point to the name (bad literal) or
+    --  the whole option (range). A bad default points inside it.
+    if item.kind == syntax.k_option_declaration and (issue.code == 301 or issue.code == 300) then
+        for override in cfg.overrides do
+            continue when override.name <> item.name
+            declared := try syntax.element(cfg.store, t, try syntax.slot(cfg.store, t, id, 1))
+            kind := try scanning.spelling(cfg.names, declared.name)
+            name := try scanning.spelling(cfg.names, item.name)
+            try module_part(o, "option `", name, "`: --option=")
+            try module_part(o, name, "=", try scanning.spelling(cfg.names, override.text))
+            if issue.code == 301 then
+                try hosted.append(o, " is not a typed literal for ")
+                try hosted.append(o, kind)
+                try module_label(o, snap, issue)
+                module_related(o, snap, issue, "the declared option type")
+                try module_note(o, "[1530]/D202: overrides use true or false for bool, or optional minus and decimal digits for an integer")
+            else
+                try module_part(o, " is outside its type range (", kind, ")")
+                try module_label(o, snap, issue)
+                try module_note(o, "[1530]/D202: the option value must fit its declared scalar type on the selected target")
+            end if
+            return
+        end for
+    end if
     if issue.code == 301 then
         if modules.same(snap.text[issue.start..<issue.stop], "compiler.assert") then
             try hosted.append(o, "compiler.assert needs bool")
