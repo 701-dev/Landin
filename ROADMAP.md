@@ -6490,7 +6490,7 @@ no longer hides a later unknown option before the command.
 
 ### R37.37 — Project, editor and split commands
 
-Status: planned
+Status: active
 Depends on: R37.368
 
 Port the remaining commands including projects, formatting,
