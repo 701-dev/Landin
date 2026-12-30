@@ -3,6 +3,8 @@
  * spawning and waiting to this system's own C headers.
  */
 #define _GNU_SOURCE
+#include <errno.h>
+#include <unistd.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
@@ -10,6 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+extern bool l_lookup(const char *, const char *, int32_t, int32_t);
 extern int32_t l_o_cloexec(void);
 extern int32_t l_f_setfd(void);
 extern int32_t l_fd_cloexec(void);
@@ -51,5 +54,8 @@ int main(void)
     if (l_cloexec_default() != POSIX_SPAWN_CLOEXEC_DEFAULT)
         return 8;
 #endif
+    /* An empty name cannot identify an environment variable. */
+    if (!l_lookup(".", "", ENOENT, X_OK))
+        return 9;
     return 42;
 }

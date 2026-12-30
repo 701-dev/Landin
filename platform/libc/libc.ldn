@@ -21,6 +21,23 @@ compiler.assert(compiler.os == linux or compiler.os == darwin
                 or compiler.os == wasi or compiler.os == browser)
 
 fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> browser then
+    --- Test execute permission (search permission for directories) with
+    --- the real user and group IDs. A successful check cannot guarantee
+    --- a later execution, since the path or its permissions can change.
+    public x_ok: i32 = 1
+
+    --- Check the NUL-terminated path for the requested permissions.
+    --- Return zero on success or -1 with the reason in errno.
+    public extern(c) access: (path: ptr u8, mode: i32) -> (status: i32)
+
+    --- Address of the environment value for a NUL-terminated name, or
+    --- zero when absent. Copy the value before changing the environment.
+    public extern(c) getenv: (name: ptr u8) -> (address: usize)
+
+    --- Address of the C library's error message. Copy the terminated
+    --- bytes before the next call, which may reuse the same storage.
+    public extern(c) strerror: (number: i32) -> (address: usize)
+
     --- Open the file at the NUL-terminated `path` and return its descriptor,
     --- or -1 with the reason in errno.  `flags` is `o_rdonly` or `o_wronly`,
     --- or'd with `o_creat` and `o_trunc`; with `o_creat` the one variadic

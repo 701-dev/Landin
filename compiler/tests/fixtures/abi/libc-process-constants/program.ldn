@@ -48,3 +48,10 @@ fixed if compiler.os == darwin then
         value = libc.posix_spawn_cloexec_default
     end l_cloexec_default
 end if
+
+public extern(c) l_lookup: (path: ptr u8, name: ptr u8, number: i32, mode: i32)
+                           -> (yes: bool) =
+    message := libc.strerror(number)
+    yes = mode == libc.x_ok and libc.access(path, libc.x_ok) == 0
+          and libc.getenv(name) == 0 and message <> 0 and libc.strlen(ptr(message)) > 0
+end l_lookup
