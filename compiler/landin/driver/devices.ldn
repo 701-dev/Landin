@@ -1,0 +1,199 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+check_device: (c: directive_context, r: request, d: device) -> none ! failure =
+    o := c.errors
+    core := try field_text(c, d.core, 1)
+    if d.core.id <> 0 then
+        mut family: []u8 = "cortex-m0"
+        mut level: []u8 = ""
+        mut levels: []u8 = ""
+        if modules.among(core, "cortex-m0 cortex-m0plus") then
+            level = "armv6-m"
+            levels = "armv6-m alone"
+        elsif modules.same(core, "cortex-m3") then
+            level = "armv7-m"
+            levels = "armv7-m or armv6-m"
+        elsif modules.among(core, "cortex-m4 cortex-m7") then
+            level = "armv7e-m"
+            levels = "armv7e-m, armv7-m or armv6-m"
+        elsif modules.same(core, "cortex-m33") then
+            level = "armv8-m.main"
+            levels = "armv8-m.main, armv7-m or armv6-m"
+        elsif modules.among(core, "hazard3 sifive-e31 esp-rv32imac-clic esp-rv32imc") then
+            family = "rv32"
+            level = "rv32imac"
+            levels = "rv32imac or rv32imc"
+            if modules.same(core, "hazard3") then levels = "rv32imac_zbb_zbkb, rv32imac or rv32imc"
+            elsif modules.same(core, "esp-rv32imc") then
+                level = "rv32imc"
+                levels = "rv32imc alone"
+            end if
+        elsif modules.among(core, "xtensa-lx6 xtensa-lx7") then
+            family = "xtensa"
+            level = if modules.same(core, "xtensa-lx6") then "xtensa-esp32" else "xtensa-esp32s3" end if
+            levels = if modules.same(core, "xtensa-lx6") then "xtensa-esp32 alone" else "xtensa-esp32s3 alone" end if
+        else
+            try hosted.append(o, "error[L0399]: this is not a core refine builds for")
+            try end_problem(c, try argument(c, d.core, 1), false, "D542: compiler.core names \"cortex-m0\", \"cortex-m0plus\", \"cortex-m3\", \"cortex-m4\", \"cortex-m7\", \"cortex-m33\", \"hazard3\", \"sifive-e31\", \"esp-rv32imc\", \"esp-rv32imac-clic\", \"xtensa-lx6\" or \"xtensa-lx7\"")
+        end if
+        requested := r.plan.level
+        allowed := modules.same(level, requested)
+            or (modules.same(family, "rv32") and modules.same(requested, "rv32imc"))
+            or (modules.same(core, "hazard3") and modules.same(requested, "rv32imac_zbb_zbkb"))
+            or (modules.same(family, "cortex-m0") and (modules.same(requested, "armv6-m")
+                or (not modules.same(level, "armv6-m") and modules.same(requested, "armv7-m"))))
+        if not modules.same(family, r.plan.target) then
+            try hosted.append(o, "error[L0515]: this description is for a ")
+            try hosted.append(o, core)
+            try hosted.append(o, ", and this build is for ")
+            try hosted.append(o, r.plan.target)
+            try hosted.append(o, "\n")
+            try site_label(c, d.core, false, "")
+            try hosted.append(o, "  = note: D543: build it with --target=")
+            try hosted.append(o, family)
+            try hosted.append(o, " --level=")
+            try hosted.append(o, level)
+            try hosted.append(o, ", or import no description on this target\n")
+            fail refused
+        elsif not allowed and not modules.same(try field_text(c, d.named, 1), "constrained-reference") then
+            try hosted.append(o, "error[L0515]: this description's core is a ")
+            try hosted.append(o, core)
+            try hosted.append(o, ", an ")
+            try hosted.append(o, level)
+            try hosted.append(o, " core, and this build is at --level=")
+            try hosted.append(o, requested)
+            try hosted.append(o, ", which it does not execute\n")
+            try site_label(c, d.core, false, "")
+            try hosted.append(o, "  = note: D543: a ")
+            try hosted.append(o, core)
+            if modules.same(family, "xtensa") then
+                try hosted.append(o, " executes its exact chip configuration, --level=")
+            else
+                try hosted.append(o, " executes its own level and the ")
+                try hosted.append(o, if modules.same(family, "rv32") then "RV32" else "M-profile" end if)
+                try hosted.append(o, " levels below it, --level=")
+            end if
+            try hosted.append(o, levels)
+            try hosted.append(o, "; build at one of them\n")
+            fail refused
+        end if
+        try peripherals(c, d, core, requested)
+    end if
+    try check_boot(c, r, d, core)
+    if modules.among(r.plan.target, "cortex-m0 rv32 xtensa") then try check_regions(c, d) end if
+end check_device
+
+dimension: (c: directive_context, s: directive_site, index: usize) -> (size: usize) ! failure =
+    arg := try argument(c, s, index)
+    size = 0
+    if arg.id <> 0 then size = try modules.dimension(c.cfg, c.cfg.store.trees[s.source - 1], arg.id) end if
+end dimension
+
+peripherals: (c: directive_context, d: device, core: []u8, requested: []u8) -> none ! failure =
+    o := c.errors
+    m7 := modules.same(core, "cortex-m7")
+    if d.float_unit.id <> 0 then
+        if not modules.same(try field_text(c, d.float_unit, 1), "fpv5-d16") then
+            try hosted.append(o, "error[L0545]: this is not a float unit refine builds")
+            try end_problem(c, try argument(c, d.float_unit, 1), false, "D615: refine builds \"fpv5-d16\", the Cortex-M7's single- and double-precision unit, on a cortex-m7; write compiler.float_unit(\"fpv5-d16\"), or leave the directive out for a core with no float unit")
+        elsif not m7 then
+            try hosted.append(o, "error[L0545]: this description's core is a ")
+            try hosted.append(o, core)
+            try hosted.append(o, ", which refine builds with no fpv5-d16 unit\n")
+            try site_label(c, d.float_unit, false, "")
+            try hosted.append(o, "  = note: D615: a float unit is a fact of the core; refine builds \"fpv5-d16\" on a cortex-m7, and a ")
+            try hosted.append(o, core)
+            try hosted.append(o, " with none; remove compiler.float_unit or name the core it is built into\n")
+            fail refused
+        elsif not modules.same(requested, "armv7e-m") then
+            try hosted.append(o, "error[L0546]: this description's float unit, fpv5-d16, needs --level=armv7e-m, and this build is at --level=")
+            try hosted.append(o, requested)
+            try end_problem(c, d.float_unit, false, "D615: a float unit changes the C ABI, so a description that has one is built at the level whose architecture holds it; build with --level=armv7e-m")
+        end if
+    end if
+    return when d.cache.id == 0
+    line := try dimension(c, d.cache, 2)
+    if not modules.same(try field_text(c, d.cache, 1), "armv7-m-l1") then
+        try hosted.append(o, "error[L0610]: this is not a cache refine builds")
+        try end_problem(c, try argument(c, d.cache, 1), false, "D971: refine builds \"armv7-m-l1\", Armv7-M's level 1 instruction and data caches with the SCB's maintenance operations, on a cortex-m7; write compiler.cache(\"armv7-m-l1\", 32), or leave the directive out for a cacheless profile")
+    elsif not m7 then
+        try hosted.append(o, "error[L0610]: this description's core is a ")
+        try hosted.append(o, core)
+        try hosted.append(o, ", which refine builds with no armv7-m-l1 cache")
+        try end_problem(c, d.cache, false, "D971: a cache is a fact of the core; refine builds \"armv7-m-l1\" on a cortex-m7 alone; remove compiler.cache or name the core it is built into")
+    elsif line <> 32 then
+        try hosted.append(o, "error[L0611]: an armv7-m-l1 cache's lines are 32 bytes, and this says ")
+        try hosted.decimal(o, u128(line))
+        try end_problem(c, try argument(c, d.cache, 2), false, "D971: the line is the core's, which every maintained range is a whole number of; write compiler.cache(\"armv7-m-l1\", 32)")
+    end if
+end peripherals
+
+check_regions: (c: directive_context, d: device) -> none ! failure =
+    o := c.errors
+    mut ram: []u8 = ""
+    for i in usize(0)..<d.count do
+        s := d.regions[i]
+        name := try field_text(c, s, 1)
+        origin := u128(try dimension(c, s, 2))
+        limit := origin + u128(try dimension(c, s, 3))
+        for earlier in d.regions[0..<i] do
+            first := u128(try dimension(c, earlier, 2))
+            if first < limit and origin < first + u128(try dimension(c, earlier, 3)) then
+                try hosted.append(o, "error[L0514]: region ")
+                try hosted.append(o, name)
+                try hosted.append(o, " overlaps region ")
+                try hosted.append(o, try field_text(c, earlier, 1))
+                try hosted.append(o, "; the region it overlaps is at ")
+                try earlier_site(c, earlier)
+                try end_problem(c, s, false, "D543: no byte is in two regions; make one end where the next begins")
+            end if
+        end for
+        flags := try field_text(c, s, 4)
+        continue when modules.among(flags, "rx rwx")
+        if modules.same(name, try field_text(c, d.text, 2)) then
+            try hosted.append(o, "error[L0514]: text needs a region code runs in, and ")
+            try hosted.append(o, name)
+            try hosted.append(o, " is ")
+            try hosted.append(o, flags)
+            try end_problem(c, d.text, false, "D543: place text in an \"rx\" or \"rwx\" region")
+        end if
+        if modules.same(name, try field_text(c, d.data, 2)) then ram = name end if
+    end for
+    for t in c.cfg.store.trees[0..<c.cfg.g.used[0].files] do
+        for i in usize(1)..t.nodes do
+            n := c.cfg.store.items[t.start + i - 1]
+            continue when n.region_end == 0 and n.section_end == 0
+            continue when c.cfg.g.nodes[t.start + i - 1].inactive <> 0
+            s: directive_site = (source: t.source, id: i)
+            snap := try snapshot_at(c, s)
+            if n.region_end > n.region + 1 then
+                region := snap.text[n.region + 1..<n.region_end - 1]
+                mut found := d.named.id == 0 and modules.among(region, "FLASH RAM")
+                for other in d.regions[0..<d.count] do
+                    if modules.same(region, try field_text(c, other, 1)) then found = true end if
+                end for
+                if not found then
+                    try hosted.append(o, "error[L0517]: ")
+                    try hosted.append(o, if d.named.id == 0 then "constrained-reference" else try field_text(c, d.named, 1) end if)
+                    try hosted.append(o, " has no region named ")
+                    try hosted.append(o, region)
+                    try end_problem(c, s, true, "D547: link(region: \"NAME\") places a routine or module datum in a region of the selected description, without a section of its own")
+                end if
+            end if
+            if lenof ram <> 0 and n.section_end >= n.section + 10 and modules.same(snap.text[n.section + 1..<n.section + 9], ".ramtext")
+              and (snap.text[n.section + 9] == 46 or snap.text[n.section + 9] == 34) then
+                try hosted.append(o, "error[L0578]: this routine is RAM code, and ")
+                try hosted.append(o, try field_text(c, d.named, 1))
+                try hosted.append(o, "'s data region, ")
+                try hosted.append(o, ram)
+                try hosted.append(o, ", is not one code runs in\n")
+                try site_label(c, s, true, "")
+                try site_label(c, s, false, "the declaration it places")
+                try hosted.append(o, "  = note: D688: .ramtext runs in the data region, which reset copies it into, so that region must be \"rwx\"; place the routine in .text, or in an executable RAM region with link(region: \"NAME\")\n")
+                fail refused
+            end if
+        end for
+    end for
+end check_regions
