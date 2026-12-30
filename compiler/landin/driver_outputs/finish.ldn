@@ -30,7 +30,7 @@ mut transcript: [131072]u8 = zeroed
 emit: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
        inout w: linking.work, inout g: publication.group, request: toolchain.request,
        source: []u8, assembly: []u8, docs: report_publication.reports, link: bool,
-       held: []mut i32, conflict: []mut bool)
+       held: []mut i32, conflict: []mut bool, board: linking.board)
       -> none ! linking.failure =
     try publication.prepare(h, fs, g, w.protected, source, 0, "")
     reports: [3]report_publication.document = [docs.source_map, docs.build, docs.stack]
@@ -59,13 +59,8 @@ emit: (fs: any files.filesystem, tools: any processes.runner, h: any publication
         fail publication.refused when directory.status <> files.ok
         plan.directory = cwd[0..<directory.size]
     end if
-    board: linking.board = (derived: "", device: "", used: [], binary: cwd[0..<0],
-        profile: (cpu: 0, reference: false, boot: 0, stage: false, vfp: false, cache: false,
-            interrupts: [], regions: [], vectors: 0, text: 0, rodata: 0, data: 0, bss: 0,
-            stack: 0, reserved: 0, ram: false, esp_memory: false),
-        rom: (machine: 0, chip: 0, minimum: 0, maximum: 0, offset: 0, regions: []))
-    --  Only a source map refers to the assembly after the link.
-    first: usize = if lenof docs.source_map.path > 0 then 0 else 1 end if
+    --  Firmware keeps the assembly alongside the linked image.
+    first: usize = if toolchain.firmware(plan) or lenof docs.source_map.path > 0 then 0 else 1 end if
     paths_in_use: [5][]u8 = [source, docs.source_map.path, docs.build.path, docs.stage.path, docs.stack.path]
     together: companions = (host: h, fs: fs, image: w.outputs.entries,
         extra: g.entries[first..<g.count], held: held, paths: paths_in_use[0..<5], conflict: conflict)
@@ -84,6 +79,19 @@ end publish_stage
 publish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
           plan: toolchain.request, inputs: publication.inputs, assembly: []u8, docs: report_publication.reports,
           watch: any observer, link: bool, errors: hosted.output) -> (status: i32) ! syntax.no_room =
+    mut empty: [1]u8 = zeroed
+    board: linking.board = (derived: "", device: "", used: [], binary: empty[0..<0],
+        profile: (cpu: 0, reference: false, boot: 0, stage: false, vfp: false, cache: false,
+            interrupts: [], regions: [], vectors: 0, text: 0, rodata: 0, data: 0, bss: 0,
+            stack: 0, reserved: 0, ram: false, esp_memory: false),
+        rom: (machine: 0, chip: 0, minimum: 0, maximum: 0, offset: 0, regions: []))
+    status = try publish_with_board(fs, tools, h, plan, inputs, assembly, docs, watch, link, errors, board)
+end publish
+
+public publish_with_board: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
+                            plan: toolchain.request, inputs: publication.inputs, assembly: []u8, docs: report_publication.reports,
+                            watch: any observer, link: bool, errors: hosted.output, board: linking.board)
+                           -> (status: i32) ! syntax.no_room =
     mut name: [8192]u8 = zeroed
     mut b := text.over(name)
     status = 1
@@ -99,8 +107,8 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
         return
     end if
     mut staged: [4]publication.entry = zeroed
-    mut linked: [3]publication.entry = zeroed
-    mut held: [3]i32 = zeroed
+    mut linked: [5]publication.entry = zeroed
+    mut held: [5]i32 = zeroed
     mut timing: [1]publication.entry = zeroed
     mut why: [49152]u8 = zeroed
     mut cleanup: [49152]u8 = zeroed
@@ -110,11 +118,11 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
         why: why[32768..<49152], size: 0, cleanup: cleanup[32768..<49152], retained: 0)
     mut w: linking.work = (
         protected: inputs,
-        outputs: (entries: linked[0..<3], count: 0, committed: false, state: 0,
+        outputs: (entries: linked[0..<5], count: 0, committed: false, state: 0,
             why: why[16384..<32768], size: 0, cleanup: cleanup[16384..<32768], retained: 0),
         scanned: (names: keys[0..<4096], seen: seen[0..<4096], assembly: kinds[0..<4096], count: 0, total: 0),
         data: content[0..<lenof content], diag: (output: transcript[0..<lenof transcript], child: zeroed,
-            blocks: [], messages: why[0..<0], reports: [], count: 0, missing: 0, phase: ""))
+            blocks: [], messages: why[0..<0], reports: [], count: 0, missing: 0, foreign: 0, phase: ""))
     if link then
         linking.assembly_inputs(fs, w.protected, w.scanned, assembly, 0, w.data) else (e)
             _ = e
@@ -125,7 +133,7 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
     try watch.writing()
     mut conflict: [1]bool = zeroed
     mut failed := false
-    emit(fs, tools, h, w, g, plan, source, assembly, docs, link, held, conflict) else (e)
+    emit(fs, tools, h, w, g, plan, source, assembly, docs, link, held, conflict, board) else (e)
         _ = e
         failed = true
     end
@@ -139,7 +147,7 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
                 inc w.outputs.count
             end if
         end for
-        g.committed = g.count > 1
+        g.committed = toolchain.firmware(plan) or g.count > 1
     end if
     mut stage_failed := false
     cancelled := tools.cancellation() <> 0
@@ -161,7 +169,9 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
         try escaped(errors, w.outputs.why[0..<w.outputs.size])
         try hosted.append(errors, "; choose another output path and retry\n")
     elsif failed and not w.outputs.committed then
-        if signal == 0 or w.diag.child.size > 0 then try failure(errors, plan, w, g) end if
+        if signal == 0 or w.diag.child.size > 0 then
+            if not try firmware_failure(errors, plan, w, board) then try failure(errors, plan, w, g) end if
+        end if
     end if
     if stage_failed and signal == 0 then
         try hosted.append(errors, "error[L0005]: cannot publish stage report ")
@@ -179,7 +189,7 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
         and w.outputs.state == publication.clean and g.state == publication.clean then
         status = 0
     end if
-end publish
+end publish_with_board
 
 public finish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
                 plan: toolchain.request, inputs: publication.inputs, main: []u8, assembly: []u8, docs: report_publication.reports,

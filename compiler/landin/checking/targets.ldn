@@ -188,7 +188,10 @@ check_reserved: (w: table, key: usize, kind: usize) -> none ! syntax.no_room | u
     policy := target_member(w, child(w, key, 5), "compiler")
     return when modules.same(policy, "preserve")
     part := child(w, key, 3)
-    image := try fixed_bound(w, part, 0, 0, 0)
+    --  Only the mask is required to be fixed. Check reserved bits
+    --  when the value can be folded, leaving runtime writes legal.
+    return when not address_foldable(w, part)
+    image := try evaluate(w, part, kind)
     named := try fixed_bound(w, child(w, key, 6), 0, 0, 0)
     bits := usize(scalar_bytes(kind, w.target.bits)) * 8
     return when image.kind <> integer or named.kind <> integer or not fits(image, kind, bits) or not fits(named, kind, bits)

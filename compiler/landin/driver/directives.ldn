@@ -166,17 +166,23 @@ device: type = struct
     second: directive_site
     regions: [128]directive_site
     count: usize
+    vectors: directive_site
+    vector_region: directive_site
     text: directive_site
+    rodata: directive_site
     data: directive_site
+    bss: directive_site
+    interrupts: [512]directive_site
+    irqs: usize
 end device
 
 --  Only the configuration pass knows which tool directives were active.
 --  Take ownership of its unknown-builtin report for description directives
 --  we recognize, retaining all other reports in their original order.
-validate_directives: (host: context, r: request, cfg: modules.request, fs: modules.host) -> (vfp: bool) ! failure =
+validate_directives: (host: context, r: request, cfg: modules.request, fs: modules.host, inout d: device) -> (vfp: bool) ! failure =
     vfp = false
     c: directive_context = (cfg: cfg, fs: fs, errors: host.errors)
-    mut d: device = zeroed
+    d = zeroed
     mut outside: directive_site = zeroed
     mut elsewhere: directive_site = zeroed
     mut kept: usize = 0
@@ -208,6 +214,11 @@ validate_directives: (host: context, r: request, cfg: modules.request, fs: modul
                     elsif modules.same(name, "float_unit") then d.float_unit = s
                     elsif modules.same(name, "boot") then d.boot = s
                     elsif modules.same(name, "esp_image") then d.esp = s
+                    elsif modules.same(name, "vectors") then d.vectors = s
+                    elsif modules.same(name, "interrupt") then
+                        fail syntax.no_room when d.irqs == lenof d.interrupts
+                        d.interrupts[d.irqs] = s
+                        inc d.irqs
                     end if
                 else
                     if modules.same(name, "region") then
@@ -217,6 +228,9 @@ validate_directives: (host: context, r: request, cfg: modules.request, fs: modul
                     else
                         part := try field_text(c, s, 1)
                         if modules.same(part, "text") then d.text = s
+                        elsif modules.same(part, "vectors") then d.vector_region = s
+                        elsif modules.same(part, "rodata") then d.rodata = s
+                        elsif modules.same(part, "bss") then d.bss = s
                         elsif modules.same(part, "stack") then d.stack = s
                         elsif modules.same(part, "data") then d.data = s
                         end if

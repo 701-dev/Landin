@@ -204,7 +204,8 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     try next_stage(r, "loading")
     try next_stage(r, "syntax")
     try modules.configure(cfg)
-    cfg.facts.vfp = try validate_directives(host, r, cfg, fs)
+    mut description: device = zeroed
+    cfg.facts.vfp = try validate_directives(host, r, cfg, fs, description)
     try next_stage(r, "configuration")
     try configuration_reports(host, cfg, fs)
     fail refused when progress[0].errors > 0
@@ -212,10 +213,10 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     --  the project nor occupy checking's shared diagnostic storage.
     progress[0].reports = 0
     fail refused when progress[0].files == 0
-    status = try resolve(host, r, fs, cfg)
+    status = try resolve(host, r, fs, cfg, description)
 end compile
 
-resolve: (host: context, r: request, fs: modules.host, cfg: modules.request) -> (status: i32) ! failure =
+resolve: (host: context, r: request, fs: modules.host, cfg: modules.request, description: device) -> (status: i32) ! failure =
     mut replacements: [131072]u8 = zeroed
     mut edits: [4096]resolution.edit = zeroed
     mut scopes: [32768]resolution.scope = zeroed
@@ -243,11 +244,11 @@ resolve: (host: context, r: request, fs: modules.host, cfg: modules.request) -> 
     fail syntax.no_room when used + 32769 > lenof type_rows
     mut resolved := cfg
     resolved.store.items = cfg.store.items[0..<used]
-    status = try check_types(host, r, resolved, fs, ordered[0..<files], data, n)
+    status = try check_types(host, r, resolved, fs, ordered[0..<files], data, n, description)
 end resolve
 
 check_types: (host: context, r: request, configuration: modules.request, fs: modules.host,
-              slots: []sources.record, data: resolution.table, n: resolution.counts) -> (status: i32) ! failure =
+              slots: []sources.record, data: resolution.table, n: resolution.counts, description: device) -> (status: i32) ! failure =
     owners := configuration.g.files
     lines := fs.lines
     bytes := configuration.bytes
@@ -282,5 +283,5 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     try diagnose_checks(w, r, host.errors)
     try driver_warnings.warn(w, host.errors)
     fail refused when host.tools.cancellation() <> 0
-    status = try lower(host, r, configuration, w, data)
+    status = try lower(host, r, configuration, w, data, fs, description)
 end check_types
