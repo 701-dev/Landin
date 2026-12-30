@@ -27,7 +27,7 @@ def build(refine, out):
        *(f"-Dreal_{name}=__real_{name}" for name in WRAPPED))
     reference = out / "reference"
     subprocess.run(["gprbuild", "-p", "-P", "compiler/landin/reference.gpr",
-                    "process_reference.adb", "-largs", out / "ada_faults.o",
+                    "process_reference.adb", "-largs", out / "ada_faults.o", "-llandin",
                     *("-Wl,--wrap=" + name for name in WRAPPED)],
                    cwd=ROOT, check=True, env=os.environ | {"REFERENCE_OUTPUT": str(reference)})
     sources = [PLATFORM / f"landin_{name}.c" for name in
