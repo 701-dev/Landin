@@ -6298,7 +6298,7 @@ Ada remains in production.
 
 ### R37.361 — Child processes, streams and cancellation
 
-Status: planned
+Status: active
 Depends on: R37.360
 
 Port tool lookup, the process runner, channels and resource sampling.
