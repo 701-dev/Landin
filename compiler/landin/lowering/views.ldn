@@ -3,25 +3,33 @@ import compiler/landin/modules
 import compiler/landin/syntax
 import core/text/scanning
 
+--  A module compiled on its own keeps all declarations and tables.
+--  A program keeps the imports reached from its checked bodies.
+program_roots: (w: checking.table) -> (rooted: bool) =
+    rooted = true
+    for d in w.declarations do
+        continue when d.sort <> 0 or d.exported == 0 or d.source > lenof w.owners
+        return when w.owners[d.source - 1].owner == 1 and modules.same(scanning.spelling(w.names, d.name) else "", "main")
+    end for
+    rooted = false
+end program_roots
+
 --  D516: a naked definition with a C view is reached through the
 --  view. Checking still visits the body even if no call reaches it.
 --  Borrow the unused local map until definition numbering begins.
-unused_views: (w: checking.table, omit: []mut usize) -> none ! syntax.no_room =
-    mut rooted := false
-    mut naked := false
+unused_imports: (w: checking.table, omit: []mut usize, rooted: bool) -> none ! syntax.no_room =
     for i in usize(0)..<lenof w.declarations do
         omit[i] = 0
-        d := w.declarations[i]
-        continue when d.sort <> 0
+        continue when not rooted or w.declarations[i].sort <> 0
         key := checking.declared(w, i + 1)
         n := w.store.items[key - 1]
-        if n.machine == 2 and n.symbol_end <> 0 then naked = true end if
-        if n.exported <> 0 and d.source <= lenof w.owners and w.owners[d.source - 1].owner == 1
-          and modules.same(scanning.spelling(w.names, d.name) else "", "main") then
-            rooted = true
-        end if
+        if n.external <> 0 and n.c_abi <> 0 then omit[i] = 1 end if
     end for
-    return when not rooted or not naked
+    return when not rooted
+    for k in usize(0)..<checking.text_nodes(w) do
+        id := w.meanings[k].bound
+        if id <> 0 and w.rows[k + 1].reached <> 0 then omit[id - 1] = 0 end if
+    end for
     for i in usize(0)..<lenof w.declarations do
         continue when w.declarations[i].sort <> 0
         key := checking.declared(w, i + 1)
@@ -33,20 +41,10 @@ unused_views: (w: checking.table, omit: []mut usize) -> none ! syntax.no_room =
             continue when w.declarations[j].sort <> 0
             view := checking.declared(w, j + 1)
             v := w.store.items[view - 1]
-            continue when v.external == 0 or v.c_abi == 0 or v.symbol_end == 0
+            continue when v.external == 0 or v.c_abi == 0
             continue when try checking.link_identity(w, view) <> symbol
-            omit[i] = 1
-            omit[j] = 1
-            for tree in w.store.trees do
-                for k in tree.start..<tree.start + tree.nodes do
-                    if w.rows[k + 1].reached <> 0 and w.meanings[k].bound == j + 1 then
-                        omit[i] = 0
-                        omit[j] = 0
-                        break
-                    end if
-                end for
-                break when omit[i] == 0
-            end for
+            omit[i] = omit[j]
+            break when omit[i] == 0
         end for
     end for
-end unused_views
+end unused_imports

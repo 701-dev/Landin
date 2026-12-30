@@ -237,8 +237,9 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
         inc i
     end while
     defer inst_end(w, t)
-    try inst_prepare(w, t, true)
-    try unused_views(w, t.locals)
+    rooted := program_roots(w)
+    try inst_prepare(w, t, rooted)
+    try unused_imports(w, t.locals, rooted)
     --  Enumerate the dense definition order directly. No worklist,
     --  spelling id or hash bucket can affect an item's symbol.
     i = 1

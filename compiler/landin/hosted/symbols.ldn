@@ -122,7 +122,8 @@ source_name: (c: context, units: []modules.unit, i: usize) -> (s: symbol) ! synt
             s.source = w.declarations[decl - 1].name
         end if
         main_name: bool = modules.same(word(c, s.source), "main")
-        if r.datum == 0 and r.declaration <> 0 and s.path == 0 and main_name and not thumb_target(c) then
+        if r.datum == 0 and r.declaration <> 0 and s.path == 0 and main_name and not thumb_target(c)
+          and w.declarations[decl - 1].exported <> 0 then
             s.forced = true
         end if
     elsif s.source == 0 then
