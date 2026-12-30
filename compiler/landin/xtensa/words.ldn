@@ -103,20 +103,35 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction,
             names: [3][]u8 = ["and", "xor", "or"]
             try line(o, names[op - 48], " x5, x5, x6", "")
         elsif op == 38 or op == 41 then
-            if op == 38 and v.loose == 0 then
-                fail syntax.no_room when signed
+            if op == 38 and v.loose == 0 and signed then
+                try hosted.append(o, "mulh x7, x5, x6\nmul x5, x5, x6\nsrai x28, x5, 31\nmv x20, x7\nmv x21, x28\n")
+                try trap(h, item, "bne x20, x21, ")
+            elsif op == 38 and v.loose == 0 then
                 try hosted.append(o, "mulhu x7, x5, x6\nmul x5, x5, x6\n")
                 try trap(h, item, "bnez x7, ")
             else
                 try hosted.append(o, "mul x5, x5, x6\n")
             end if
         elsif op == 39 or op == 40 then
-            fail syntax.no_room when signed
             try trap(h, item, "beqz x6, ")
-            if op == 39 then
-                try hosted.append(o, "divu x7, x5, x6\nmv x5, x7\n")
+            --  The minimum signed word divided by -1 overflows. Its
+            --  remainder is representable and needs no such branch.
+            if signed and op == 39 then
+                try hosted.append(o, "li x7, -2147483648\nmv x20, x5\nmv x21, x7\n")
+                try step(h, "bne x20, x21, ", serial[0], "_divide")
+                try hosted.append(o, "mv x20, x6\nli x21, -1\n")
+                try trap(h, item, "beq x20, x21, ")
+                try step(h, "", serial[0], "_divide:")
+            end if
+            if signed then
+                try hosted.append(o, "div x7, x5, x6\n")
             else
-                try hosted.append(o, "divu x7, x5, x6\nmul x18, x7, x6\nsub x5, x5, x18\n")
+                try hosted.append(o, "divu x7, x5, x6\n")
+            end if
+            if op == 39 then
+                try hosted.append(o, "mv x5, x7\n")
+            else
+                try hosted.append(o, "mul x18, x7, x6\nsub x5, x5, x18\n")
             end if
         else
             fail syntax.no_room

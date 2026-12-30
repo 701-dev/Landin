@@ -35,6 +35,11 @@ WINDOW = SOURCE.replace("x: u32, y: u32", "x: u32, y: u32, a: u32, b: u32, c: u3
     "z = x + y", "z = if x < y then ((x | y) ^ (x & y)) + (a << b) + c * d else y % x + d / x end if"
 ).replace("add(counted, 41)", "add(counted, 3, 5, 1, 5, 6)")
 
+# Both factors are negative. The quotient truncates towards zero.
+SIGNED = SOURCE.replace("u32", "i32").replace(
+    "x + y", "(x - 8) * (y - 10) + y / (x - 3) - y % (x - 3) + 10"
+).replace("add(counted, 41)", "add(counted, 5)")
+
 
 # A separate windowed peer raises the level-one software interrupt
 # and acknowledges it from the handler. Both calls have void results.
@@ -107,15 +112,15 @@ def execute(directory, tools, chip, expected):
 
 
 def compare(output, refine, selectors, writers, images, tools, chip, device, ram, objective,
-            debug, prepared=False, window=False):
+            debug, prepared=False, arithmetic=None):
     reference = "reference" if chip == "esp32" else "reference_lx7"
     path = ROOT / ("devices/descriptions" if device else "platform/xtensa") / (chip if device else reference)
     profile = description(path)
-    source = (f"import descriptions/{chip}\n" if device else "") + (WINDOW if window else SOURCE)
-    interrupt = not (device or prepared or window)
+    source = (f"import descriptions/{chip}\n" if device else "") + (arithmetic or SOURCE)
+    interrupt = not (device or prepared or arithmetic)
     if interrupt:
         source = INTERRUPT
-    if window and chip == "esp32s3":
+    if arithmetic == WINDOW and chip == "esp32s3":
         source = source.replace("3, 5, 1, 5, 6)", "1, 5, 1, 5, 42)")
     if prepared:
         source += PREPARE
@@ -129,8 +134,8 @@ def compare(output, refine, selectors, writers, images, tools, chip, device, ram
     gcc = gcc_tool(args, "gcc")
     work = output / "work"
     key = f"{path.name}-{layout}-{opt}-{level}" + ("-prepared" if prepared else "")
-    if window:
-        key += "-window"
+    if arithmetic:
+        key += "-window" if arithmetic == WINDOW else "-signed"
     ada, landin = (output / side / key for side in ("ada", "landin"))
     if interrupt:
         compile_peer(work, args)
@@ -208,7 +213,9 @@ def cases(output, refine, selectors, writers, images, tools):
             if not device:
                 for objective in range(3):
                     compare(output, refine, selectors, writers, images, tools, chip, device,
-                            False, objective, True, window=True)
+                            False, objective, True, arithmetic=WINDOW)
+                    compare(output, refine, selectors, writers, images, tools, chip, device,
+                            True, objective, True, arithmetic=SIGNED)
 
 
 def main():
