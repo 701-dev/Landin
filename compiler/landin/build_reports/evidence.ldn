@@ -1,0 +1,198 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+import compiler/landin/toolchain
+import core/text/locations
+
+--  Stable ids are one-based. These are final backend counts, distinct
+--  from an optimizer's growth estimate and a linked image's byte length.
+public routine: type = struct
+    item: usize
+    shared_with: usize
+    frame_bytes: u64
+    stack_bytes: u64
+    spill_bytes: u64
+    save_bytes: u64
+    register_count: usize
+    spill_count: usize
+    instructions: usize
+    stack_loads: usize
+    stack_stores: usize
+    direct_calls: usize
+    indirect_calls: usize
+    refused: [4]u8
+    position: usize
+end routine
+
+public layout: type = struct
+    nominal: usize
+    policy: usize
+    size: u64
+    alignment: usize
+    start: usize
+    count: usize
+end layout
+
+public evidence: type = struct
+    objective: usize
+    mode: usize
+    items: []lowering.item
+    jobs: []checking.instance
+    instances: []optimization.specialization
+    copies: []optimization.copy_decision
+    routines: []routine
+    layouts: []layout
+    offsets: []u64
+end evidence
+
+number: (o: hosted.output, prefix: []u8, value: u128) -> none ! syntax.no_room =
+    try hosted.append(o, prefix)
+    try hosted.decimal(o, value)
+end number
+
+word: (o: hosted.output, prefix: []u8, value: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, prefix)
+    try hosted.append(o, value)
+    try hosted.append(o, "\"")
+end word
+
+reasons: [9][]u8 = ["disabled", "no-static-dispatch", "unknown-evidence", "address-exposed",
+                    "single-instance", "forced", "profitable", "cost-threshold", "unsupported-proof"]
+copy_reasons: [10][]u8 = ["copied", "no-body", "callee-shape", "assembly", "weight", "recursive",
+                          "arguments", "failure-shape", "crossing", "budget"]
+policies: [4][]u8 = ["natural", "c", "packed", "c-packed"]
+objectives: [3][]u8 = ["none", "size", "speed"]
+modes: [3][]u8 = ["off", "auto", "all"]
+
+instances: (o: hosted.output, e: evidence) -> none ! syntax.no_room | locations.outside =
+    return when lenof e.instances == 0
+    fail locations.outside when lenof e.items > lenof e.instances
+    mut first := true
+    for i in usize(0)..<lenof e.items do
+        t := e.items[i].template
+        if t <> 0 then
+            if not first then try hosted.append(o, ",") end if
+            first = false
+            d := e.instances[i]
+            fail locations.outside when d.reason >= lenof reasons
+            try number(o, "\n{\"item\":", u128(i + 1))
+            try number(o, ",\"template\":", u128(t))
+            try number(o, ",\"instance\":", u128(e.jobs[d.instance].discovery))
+            action: []u8 = if d.selected == 0 then "declined" else "specialized" end if
+            try word(o, ",\"action\":\"", action)
+            try word(o, ",\"reason\":\"", reasons[d.reason])
+            try number(o, ",\"entry_calls\":", u128(d.entries))
+            try number(o, ",\"loop_depth\":", u128(d.depth))
+            try number(o, ",\"represented_bytes\":", u128(d.represented))
+            try number(o, ",\"benefit\":", u128(d.score))
+            try number(o, ",\"estimated_growth\":", u128(d.growth))
+            try number(o, ",\"direct_calls_made\":", u128(d.direct))
+            try hosted.append(o, ",\"retains_evidence_abi\":")
+            try hosted.append(o, if d.retained == 0 then "false" else "true" end if)
+            try hosted.append(o, ",\"retains_fallback\":")
+            try hosted.append(o, if d.fallback == 0 then "false}" else "true}" end if)
+        end if
+    end for
+end instances
+
+--  The inliner discovers sites in rounds. Prepend in reverse discovery
+--  order to keep each caller's own decisions stable in linear time.
+copies: (o: hosted.output, e: evidence, work: []mut usize) -> none ! syntax.no_room | locations.outside =
+    return when lenof e.copies == 0
+    n := lenof e.items
+    fail syntax.no_room when n > lenof work or lenof e.copies > lenof work - n
+    for i in usize(0)..<n do work[i] = 0 end for
+    mut j := lenof e.copies
+    while j > 0 do
+        caller := e.copies[j - 1].caller
+        fail locations.outside when caller == 0 or caller > n
+        work[n + j - 1] = work[caller - 1]
+        work[caller - 1] = j
+        dec j
+    end while
+    mut first := true
+    for i in usize(0)..<n do
+        j = work[i]
+        while j > 0 do
+            if not first then try hosted.append(o, ",") end if
+            first = false
+            d := e.copies[j - 1]
+            fail locations.outside when d.reason >= lenof copy_reasons
+            try number(o, "\n{\"caller\":", u128(d.caller))
+            try number(o, ",\"callee\":", u128(d.callee))
+            try word(o, ",\"action\":\"", if d.reason == 0 then "copied" else "kept" end if)
+            try word(o, ",\"reason\":\"", copy_reasons[d.reason])
+            try number(o, ",\"weight\":", u128(d.cost))
+            try number(o, ",\"loop_depth\":", u128(d.depth))
+            try number(o, ",\"within\":", u128(d.within))
+            try number(o, ",\"source\":", u128(d.source))
+            try number(o, ",\"first\":", u128(d.first))
+            try number(o, ",\"last\":", u128(d.limit))
+            try hosted.append(o, "}")
+            j = work[n + j - 1]
+        end while
+    end for
+end copies
+
+routines: (o: hosted.output, rows: []routine) -> none ! syntax.no_room =
+    for i in usize(0)..<lenof rows do
+        if i > 0 then try hosted.append(o, ",") end if
+        r := rows[i]
+        try number(o, "\n{\"item\":", u128(r.item))
+        try number(o, ",\"shared_with\":", u128(r.shared_with))
+        try number(o, ",\"frame_bytes\":", u128(r.frame_bytes))
+        try number(o, ",\"stack_bytes\":", u128(r.stack_bytes))
+        try number(o, ",\"spill_bytes\":", u128(r.spill_bytes))
+        try number(o, ",\"save_bytes\":", u128(r.save_bytes))
+        try number(o, ",\"register_count\":", u128(r.register_count))
+        try number(o, ",\"spill_count\":", u128(r.spill_count))
+        try number(o, ",\"instructions\":", u128(r.instructions))
+        try number(o, ",\"stack_loads\":", u128(r.stack_loads))
+        try number(o, ",\"stack_stores\":", u128(r.stack_stores))
+        try number(o, ",\"direct_calls\":", u128(r.direct_calls))
+        try number(o, ",\"indirect_calls\":", u128(r.indirect_calls))
+        if r.refused[0] <> 0 and r.refused[0] <> 32 then
+            mut n: usize = 4
+            while n > 0 and (r.refused[n - 1] == 32 or r.refused[n - 1] == 0) do dec n end while
+            try word(o, ",\"kept_homes\":{\"register\":\"", r.refused[0..<n])
+            try number(o, ",\"position\":", u128(r.position))
+            try hosted.append(o, "}")
+        end if
+        try hosted.append(o, "}")
+    end for
+end routines
+
+public build: (o: hosted.output, r: toolchain.request, e: evidence, work: []mut usize)
+              -> none ! syntax.no_room | locations.outside =
+    fail locations.outside when e.objective >= lenof objectives or e.mode >= lenof modes
+    try word(o, "{\"format\":\"landin-build-report-1\",\"target\":\"", r.target)
+    try word(o, ",\"level\":\"", r.level)
+    try word(o, ",\"optimize\":\"", objectives[e.objective])
+    try word(o, ",\"specialize\":\"", modes[e.mode])
+    try hosted.append(o, ",\"specializations\": [")
+    try instances(o, e)
+    try hosted.append(o, "],\"copies\": [")
+    try copies(o, e, work)
+    try hosted.append(o, "],\"routines\": [")
+    try routines(o, e.routines)
+    try hosted.append(o, "],\"layouts\": [")
+    for i in usize(0)..<lenof e.layouts do
+        if i > 0 then try hosted.append(o, ",") end if
+        p := e.layouts[i]
+        fail locations.outside when p.policy >= lenof policies
+        fail locations.outside when p.start > lenof e.offsets or p.count > lenof e.offsets - p.start
+        try number(o, "\n{\"nominal\":", u128(p.nominal))
+        try word(o, ",\"policy\":\"", policies[p.policy])
+        try number(o, ",\"size\":", u128(p.size))
+        try number(o, ",\"alignment\":", u128(p.alignment))
+        try hosted.append(o, ",\"offsets\": [")
+        for j in usize(0)..<p.count do
+            if j > 0 then try hosted.append(o, ",") end if
+            try hosted.decimal(o, u128(e.offsets[p.start + j]))
+        end for
+        try hosted.append(o, "]}")
+    end for
+    try hosted.append(o, "]}\n")
+end build

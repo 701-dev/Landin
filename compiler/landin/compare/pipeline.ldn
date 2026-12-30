@@ -223,7 +223,10 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     end if
     try optimization.optimize(w, t, inl_dest, options, work, report)
     if enabled then
-        show_pipeline_notes(w, inl_dest, units, report, inl_work)
+        if try observe(w, inl_dest, units, options, report, inl_work) then
+            done = 1
+            return
+        end if
     end if
     if plans then
         try snapshot(w, inl_dest, seen, queue, 27)

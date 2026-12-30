@@ -150,7 +150,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
         b: usize = try read_bytes(text, header == 65531)
         used = try sources.add(slots, data, lines, used, name[0..<a], text[0..<b])
     end while
-    fail bad_input when (header < 64082 or header >= 64121 and header < 64166 or header >= 64196) and getchar() >= 0
+    fail bad_input when (header < 64082 or header >= 64121 and header < 64166 or header >= 64196) and not input_complete()
     --  All input buffers have been reused before the first lookup.
     if (header >= 65532 and header <= 65534) or header >= 64082 and header <= 65529 then
         --  These frames have at most 4,096 nodes and 8,192 tokens
@@ -269,19 +269,3 @@ batch: () -> (result: i32) ! bad_input | locations.outside | locations.exhausted
     mut spellings: [131072]u8 = zeroed
     result = try read_batch(header, data, lines, text, spellings)
 end batch
-
-public main: () -> (code: i32) =
-    code = 3
-    ok: i32 = controls() else 0
-    return when ok <> 1
-    scanned: i32 = retry() else 0
-    return when scanned <> 1
-    answer := batch() else (reason)
-        code = 2
-        if reason == syntax.no_room then
-            code = 4
-        end if
-        return
-    end
-    code = answer
-end main

@@ -1,0 +1,158 @@
+--  Native observer, compiled in place of compare/observer.ldn. The
+--  machine counts and assembly follow the host frame. The Landin
+--  pipeline supplies the unit, source order and all optimization facts.
+import compiler/landin/build_reports
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/optimization
+import compiler/landin/plan_input
+import compiler/landin/sources
+import compiler/landin/syntax
+import compiler/landin/toolchain
+import core/text/locations
+import core/text/scanning
+
+input_complete: () -> (ok: bool) =
+    ok = true
+end input_complete
+
+send_report: (bytes: []u8) -> none ! bad_input =
+    for b in bytes do
+        fail bad_input when putchar(i32(b)) < 0
+    end for
+end send_report
+
+read_routine: () -> (r: build_reports.routine) ! bad_input =
+    r = zeroed
+    r.item = try size()
+    r.shared_with = try size()
+    r.frame_bytes = u64(try size())
+    r.stack_bytes = u64(try size())
+    r.spill_bytes = u64(try size())
+    r.save_bytes = u64(try size())
+    r.register_count = try size()
+    r.spill_count = try size()
+    r.instructions = try size()
+    r.stack_loads = try size()
+    r.stack_stores = try size()
+    r.direct_calls = try size()
+    r.indirect_calls = try size()
+    _ = try read_bytes(r.refused, false)
+    r.position = try size()
+end read_routine
+
+request: (data: []mut u8, empty: []mut toolchain.span) -> (r: toolchain.request from data, empty) ! bad_input =
+    r = plan_input.read(data, empty, empty) else begin fail bad_input end
+end request
+
+map_report: (f: build_reports.files, r: toolchain.request) -> none ! bad_input | locations.outside | syntax.no_room =
+    mut path: [8192]u8 = zeroed
+    mut callers: [257]usize = zeroed
+    panic := try size()
+    count := try size()
+    fail bad_input when count > lenof callers
+    for i in usize(0)..<count do callers[i] = try size() end for
+    mut raw: [2097152]u8 = zeroed
+    mut side: [1048576]u8 = zeroed
+    n := try read_bytes(raw, true)
+    mut sizes: [2]usize = [n, 0]
+    assembly: hosted.output = (bytes: raw[0..<lenof raw], used: sizes[0..<1])
+    o: hosted.output = (bytes: side[0..<lenof side], used: sizes[1..<2])
+    id := try build_reports.create_map(r, f, callers[0..<count], panic == 1, path, assembly, o)
+    try send_report(id)
+    try send_report(side[0..<sizes[1]])
+    try send_report(raw[0..<sizes[0]])
+end map_report
+
+standalone: () -> none ! bad_input | locations.exhausted | locations.outside | syntax.no_room =
+    mut data: [65536]u8 = zeroed
+    mut empty: [1]toolchain.span = zeroed
+    r := try request(data, empty[0..<0])
+    mut slots: [257]sources.record = zeroed
+    mut storage: [2097152]u8 = zeroed
+    mut lines: [131072]usize = zeroed
+    mut logical: [257][]u8 = [257 of ""]
+    mut names: [65536]u8 = zeroed
+    mut cache: [257]build_reports.digest = zeroed
+    mut path: [8192]u8 = zeroed
+    mut content: [1048576]u8 = zeroed
+    count := try size()
+    fail bad_input when count > lenof slots
+    mut used: usize = 0
+    for i in usize(0)..<count do
+        n := try read_bytes(path, false)
+        m := try read_bytes(content, true)
+        _ = try sources.add(slots, storage, lines, i, path[0..<n], content[0..<m])
+        width := try read_bytes(names[used..<lenof names], false)
+        logical[i] = names[used..<used + width]
+        used += width
+    end for
+    f: build_reports.files = (slots: slots[0..<count], bytes: storage[0..<lenof storage], lines: lines[0..<lenof lines], logical: logical[0..<count], cache: cache[0..<count])
+    try map_report(f, r)
+    fail bad_input when getchar() >= 0
+end standalone
+
+observe: (w: checking.table, t: lowering.table, units: []modules.unit, options: optimization.pipeline_options, report: optimization.pipeline_report, copies: optimization.copy_work) -> (done: bool) ! bad_input =
+    mut data: [65536]u8 = zeroed
+    mut empty: [1]toolchain.span = zeroed
+    r := try request(data, empty[0..<0])
+    mut cache: [257]build_reports.digest = zeroed
+    mut logical: [257][]u8 = [257 of ""]
+    for i in usize(0)..<lenof w.slots do
+        key := units[w.owners[i].owner - 1].logical
+        logical[i] = scanning.spelling(w.names, key) else ""
+    end for
+    f: build_reports.files = (slots: w.slots, bytes: w.bytes, lines: w.lines, logical: logical[0..<lenof w.slots], cache: cache[0..<lenof w.slots])
+    mut firmware: [65536]u8 = zeroed
+    fw := try read_bytes(firmware, false)
+    mut rows: [512]build_reports.routine = zeroed
+    n := try size()
+    fail bad_input when n > lenof rows
+    for i in usize(0)..<n do rows[i] = try read_routine() end for
+    mut layouts: [512]build_reports.layout = zeroed
+    mut offsets: [4096]u64 = zeroed
+    m := try size()
+    fail bad_input when m > lenof layouts
+    mut next: usize = 0
+    for i in usize(0)..<m do
+        mut p: build_reports.layout = zeroed
+        p.nominal = try size()
+        p.policy = try size()
+        p.size = u64(try size())
+        p.alignment = try size()
+        p.start = next
+        p.count = try size()
+        fail bad_input when p.count > lenof offsets - next
+        layouts[i] = p
+        while next < p.start + p.count do
+            offsets[next] = u64(try size())
+            inc next
+        end while
+    end for
+    e: build_reports.evidence = (items: t.items[0..<t.used[0]], jobs: w.work, objective: options.objective, mode: options.mode,
+        instances: report.instances, copies: copies.rows[0..<copies.counts[0]], routines: rows[0..<n],
+        layouts: layouts[0..<m], offsets: offsets[0..<next])
+    mut bytes: [1048576]u8 = zeroed
+    mut used: [1]usize = zeroed
+    mut work: [16896]usize = zeroed
+    o: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    try send_report("\nREPORT\n")
+    map_report(f, r) else (err) _ = err fail bad_input end
+    build_reports.json(o, r, f, w, t, e, firmware[0..<fw], work) else (err) _ = err fail bad_input end
+    try send_report(bytes[0..<used[0]])
+    fail bad_input when getchar() >= 0
+    done = true
+end observe
+
+public main: () -> (code: i32) =
+    code = 2
+    mode := size() else begin return end
+    if mode == 0 then
+        standalone() else (err) _ = err return end
+        code = 0
+    else
+        code = (batch() else 2)
+    end if
+end main

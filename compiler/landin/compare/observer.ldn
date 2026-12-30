@@ -1,0 +1,31 @@
+--  The native report probe supplies a second observer of the same
+--  verified pipeline. This reader requires EOF immediately after the host.
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/optimization
+
+input_complete: () -> (ok: bool) =
+    ok = getchar() < 0
+end input_complete
+
+observe: (w: checking.table, t: lowering.table, units: []modules.unit, options: optimization.pipeline_options, report: optimization.pipeline_report, copies: optimization.copy_work) -> (done: bool) ! bad_input =
+    show_pipeline_notes(w, t, units, report, copies)
+    done = false
+end observe
+
+public main: () -> (code: i32) =
+    code = 3
+    ok: i32 = controls() else 0
+    return when ok <> 1
+    scanned: i32 = retry() else 0
+    return when scanned <> 1
+    answer := batch() else (reason)
+        code = 2
+        if reason == syntax.no_room then
+            code = 4
+        end if
+        return
+    end
+    code = answer
+end main
