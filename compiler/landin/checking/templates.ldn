@@ -145,6 +145,7 @@ end validate_template
 union_parts: type = struct
     pointers: usize
     known: usize
+    first: usize
     invalid: usize
 end union_parts
 
@@ -172,7 +173,10 @@ union_shape: (w: table, key: usize, depth: usize) -> (shape: union_parts) ! synt
                 prior = site
                 shape.pointers = 1
             end if
-            shape.known += part.known
+            if part.known <> 0 and (part.known > 1 or part.first <> shape.first) then
+                shape.first = part.first
+                shape.known = if shape.known == 0 then part.known else 2 end if
+            end if
         end for
         if depth == 0 and shape.pointers <> 0 and shape.known > 1 then
             try report(w, 696, key, 0, false, false)
@@ -183,10 +187,71 @@ union_shape: (w: table, key: usize, depth: usize) -> (shape: union_parts) ! synt
         index := w.meanings[head - 1].bound
         if index <> 0 and w.declarations[index - 1].sort == 1 then
             shape.known = 1
+            shape.first = index
         elsif index <> 0 and w.declarations[index - 1].sort == 2 then
-            shape = try union_shape(w, child(w, declared(w, index), 1), depth + 1)
+            decl := declared(w, index)
+            if w.rows[decl].counting <> 0 then
+                shape.invalid = 1
+                return
+            end if
+            w.rows[decl].counting = 1
+            shape = try union_shape(w, child(w, decl, 1), depth + 1)
+            w.rows[decl].counting = 0
         elsif index == 0 or w.declarations[index - 1].sort <> 6 then
             shape.invalid = 1
         end if
     end if
 end union_shape
+
+--  A fixed count can depend on an as yet unknown magnitude. The
+--  operators permitted in the count do not depend on its value.
+signature_bounds: (w: table, key: usize, count: bool) -> none ! syntax.no_room =
+    return when key == 0
+    n := node(w, key)
+    if count then
+        if n.kind == syntax.k_call or n.kind == syntax.k_labeled_application or n.kind == syntax.k_complement or n.kind == syntax.k_wrapping_multiply or (n.kind >= syntax.k_wrapping_add and n.kind <= syntax.k_bitwise_or) then
+            try report(w, 305, key, 0, false, false)
+            return
+        end if
+        return when n.kind == syntax.k_size_of or n.kind == syntax.k_align_of
+    end if
+    for i in usize(1)..n.slots do
+        try signature_bounds(w, child(w, key, i), count or (n.kind == syntax.k_array_type and i == 1))
+    end for
+end signature_bounds
+
+--  A rejected signature cannot supply a deduction pattern. A named
+--  static actual has to denote a type before any runtime argument can
+--  depend on it. Record the rejection on the call, as for a failed
+--  contextual check, so a later lookup does not attempt substitution.
+static_arguments: (w: table, key: usize) -> none ! syntax.no_room =
+    head := child(w, key, 1)
+    return when head == 0
+    index := w.meanings[head - 1].bound
+    return when index == 0 or w.declarations[index - 1].sort <> 0
+    routine := declared(w, index)
+    return when not template(w, routine)
+    mut rejected := w.rows[routine].invalid <> 0
+    for i in usize(2)..w.store.items[key - 1].slots do
+        arg := child(w, key, i)
+        continue when w.meanings[arg - 1].role <> 2
+        value := child(w, arg, 1)
+        continue when value == 0
+        kind := w.store.items[value - 1].kind
+        d := w.meanings[value - 1].bound
+        if kind == syntax.k_bitwise_or or ((kind == syntax.k_name_reference or kind == syntax.k_member_selection) and d <> 0 and w.declarations[d - 1].sort <> 1 and w.declarations[d - 1].sort <> 2 and w.declarations[d - 1].sort <> 6) then
+            for j in usize(4)..w.store.items[routine - 1].slots do
+                formal := child(w, routine, j)
+                if w.store.items[formal - 1].name == w.store.items[arg - 1].name then
+                    try report(w, 327, arg, formal, false, false)
+                    rejected = true
+                    break
+                end if
+            end for
+        end if
+    end for
+    if rejected then
+        refuse_expression(w, key)
+        w.rows[key].visited = 1
+    end if
+end static_arguments

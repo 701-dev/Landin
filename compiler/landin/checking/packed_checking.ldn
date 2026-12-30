@@ -21,11 +21,8 @@ end packed_selection
 packed_fit: (w: table, key: usize, id: usize, bits: usize, depth: usize) -> none ! syntax.no_room | unsupported =
     return when key == 0 or bits == 0 or w.rows[key].typed == 0
     n: syntax.node = node(w, key)
+    return when n.kind == syntax.k_zeroed_literal
     r: row = w.rows[id]
-    if n.kind == syntax.k_zeroed_literal then
-        if r.kind == atoms then try report(w, 328, key, id, false, false) end if
-        return
-    end if
     if r.kind == fixed_array then
         mut first: usize = 1
         if n.kind == syntax.k_array_repetition then
@@ -60,3 +57,48 @@ packed_address_error: (w: table, part: usize, key: usize) -> (refused: bool) ! s
         try report(w, 336, part, key, false, false)
     end if
 end packed_address_error
+
+--  Check storage requirements while the caller's instance is active.
+--  A parameter can have the correct value type but require an address
+--  that the packed field cannot supply.
+storage_uses: (w: table, key: usize) -> none ! syntax.no_room =
+    return when key == 0
+    n := node(w, key)
+    if n.kind == syntax.k_call or n.kind == syntax.k_labeled_application then
+        target := w.rows[key].destination
+        if target <> 0 and w.declarations[target - 1].sort == 0 then
+            routine := declared(w, target)
+            for i in usize(2)..n.slots do
+                raw := child(w, key, i)
+                mut part := raw
+                if w.store.items[raw - 1].kind == syntax.k_call_argument then part = child(w, raw, 1) end if
+                continue when part == 0 or packed_selection(w, part) == 0
+                position := argument_position(w, routine, raw, i - 1, 1)
+                formal := runtime_part(w, routine, position)
+                if formal <> 0 and w.store.items[formal - 1].convention == 1 then
+                    try report(w, 336, part, formal, false, false)
+                end if
+            end for
+        end if
+    elsif n.kind == syntax.k_assignment or n.kind == syntax.k_binding then
+        value := child(w, key, 2)
+        if value <> 0 and w.store.items[value - 1].kind == syntax.k_zeroed_literal then
+            id := w.rows[value].typed
+            t := w.rows[id]
+            if t.kind == atoms then
+                try report(w, 328, value, key, false, false)
+            elsif t.kind == nominal and t.progress == 2 and zeroable(w, id) and not zeroable_image(w, id, true) then
+                try report(w, 328, value, child(w, key, 1), false, false)
+            end if
+        end if
+    elsif n.kind == syntax.k_name_reference or n.kind == syntax.k_member_selection then
+        d := w.meanings[key - 1].bound
+        if d <> 0 and w.declarations[d - 1].sort == 2 and w.rows[key].typed <> 0 and w.rows[key].visited <> 0 then
+            try report(w, 338, key, declared(w, d), false, false)
+        end if
+    end if
+    return when n.kind == syntax.k_size_of or n.kind == syntax.k_align_of or n.kind == syntax.k_offset_of
+    for i in usize(1)..n.slots do
+        try storage_uses(w, child(w, key, i))
+    end for
+end storage_uses
