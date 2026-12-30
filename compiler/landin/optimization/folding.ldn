@@ -422,10 +422,7 @@ local_fold: (b: local_body, id: usize) -> none ! syntax.no_room =
         --  Lowering recorded the descriptor in the originating routine's
         --  active view. Folding runs after that view has been put away.
         site: usize = b.t.blocks[b.r.block_base + v.inside - 1].inlined
-        mut job: usize = b.r.job
-        if site <> 0 then
-            job = b.t.items[b.t.sites[b.r.site_base + site - 1].callee - 1].job
-        end if
+        job: usize = lowering.origin_job(b.t, b.r, site)
         v.shape = lowering.inst_view_key(b.w, b.t, job, v.shape)
         answer = fold_measure(b, v)
     elsif op == lowering.read_datum then

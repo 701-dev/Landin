@@ -117,12 +117,15 @@ end frame_record
 --  The checker has already measured declared records and variants.
 --  Lowering can also introduce result bundles and array descriptors
 --  with shape information only. Measure those from their fields or elements.
-frame_shape: (c: context, id: usize) -> (extent: frame_extent) ! syntax.no_room =
+frame_shape: (c: context, key: usize, job: usize) -> (extent: frame_extent) ! syntax.no_room =
     extent = zeroed
+    --  An array and each of its elements can name separate syntax rows
+    --  in the saved view of an inlined routine.
+    id: usize = lowering.inst_view_key(c.w, c.t, job, key)
     fail syntax.no_room when id == 0 or id >= lenof c.w.rows
     shape: checking.row = c.w.rows[id]
     if shape.kind == checking.fixed_array then
-        element: frame_extent = try frame_shape(c, shape.element)
+        element: frame_extent = try frame_shape(c, shape.element, job)
         extent.alignment = element.alignment
         if shape.length == 0 then
             extent.alignment = 1
@@ -168,12 +171,12 @@ frame_fields: (c: context, id: usize, first: usize) -> (extent: frame_extent) ! 
     while i <= count do
         field: usize = checking.target_result_part(c.w, shape, i)
         part: usize = checking.field_type(c.w, id, field)
-        held: frame_extent = try frame_shape(c, part)
+        held: frame_extent = try frame_shape(c, part, c.r.job)
         mut alignment: usize = held.alignment
         if shape.policy == 3 then
             alignment = 1
         elsif shape.policy == 1 and i == count and c.w.rows[part].kind == checking.fixed_array and c.w.rows[part].length == 0 then
-            element: frame_extent = try frame_shape(c, c.w.rows[part].element)
+            element: frame_extent = try frame_shape(c, c.w.rows[part].element, c.r.job)
             alignment = element.alignment
         end if
         at: u64 = try frame_align(extent.bytes, alignment, frame_object_limit)
@@ -203,7 +206,7 @@ frame_slot_extent: (c: context, s: lowering.slot, first: usize) -> (extent: fram
     if s.kind == checking.nominal and s.address == 0 then
         extent = try frame_fields(c, slot_shape(c, s), first)
     elsif s.kind == checking.fixed_array and s.address == 0 then
-        extent = try frame_shape(c, slot_shape(c, s))
+        extent = try frame_shape(c, s.shape, lowering.origin_job(c.t, c.r, s.inlined))
     else
         extent = frame_value(c, s.kind)
     end if
@@ -237,7 +240,7 @@ public field_offset: (c: context, id: usize, field: usize) -> (offset: usize) ! 
         shape: checking.row = c.w.rows[slot_shape(c, s)]
         if shape.kind == checking.fixed_array then
             fail syntax.no_room when u64(field) > shape.length
-            element: frame_extent = try frame_shape(c, shape.element)
+            element: frame_extent = try frame_shape(c, shape.element, lowering.origin_job(c.t, c.r, s.inlined))
             fail syntax.no_room when element.bytes <> 0 and u64(field - 1) > u64(below) / element.bytes
             above = usize(u64(field - 1) * element.bytes)
         elsif shape.kind == 10 or shape.kind == 15 then
