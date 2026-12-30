@@ -145,6 +145,8 @@ def driver(refine, out, source, target, refused=False):
     for file in ("stack.json", "build.json", "out.s"):
         (out / file).unlink(missing_ok=True)
     link = ["--link=libc"] if target.startswith("linux") else []
+    if target.endswith("x86-64"):
+        link.append("--level=x86-64-v1")
     run = subprocess.run([*lane_refine.command(refine, "compile"), "--library=" + str(ROOT),
                           "--target=" + target, *link, "--optimize=none", "--specialize=off",
                           "--emit=asm", "--stack-report=stack.json", "--build-report=build.json",
@@ -209,6 +211,35 @@ def parity(refine, out, program):
     print(f"Stack reports: {len(targets) + 2} byte comparisons on {len(targets)} targets")
 
 
+def fit_cases(refine, out, program):
+    setup = "compiler.stack_prepare(memory[0..<2048], fibre, 3)"
+    for target in ("linux-x86-64", "linux-arm64", "linux-rv64", "cortex-m0"):
+        for body in (SMALL, LARGE, RECURSIVE):
+            source = HANDLER.replace("BODY", body)
+            # Obtain the same handler's statistics without a prepared stack
+            # first. The prepared program may be refused before writing them.
+            args, expected = driver(refine, out, source.replace("SETUP", "0"), target)
+            handler = routine(args, "panic_handler")
+            args["handler"] = handler["item"]
+            handler["panic"] = body == LARGE
+            if body == RECURSIVE:
+                handler["code"] = [dict(op="direct", callee=handler["item"], line=8, column=5)]
+            require(not probe(program, **args, fit=True), (target, "no prepared stack"))
+            routine(args, "main")["code"] = [dict(op="prepare")]
+            observed = probe(program, **args, fit=True)
+            prepared = source.replace("SETUP", setup)
+            if body == SMALL:
+                driver(refine, out, prepared, target)
+                require(not observed, (target, observed))
+            else:
+                diagnostic = driver(refine, out, prepared, target, refused=True)
+                message, location = observed.split(b"\n")
+                require(b"error[L0508]: " + message + b"\n" in diagnostic and
+                        b"--> main.ldn:" + location + b"\n" in diagnostic,
+                        (target, observed, diagnostic))
+    print("Stack fit: 12 prepared and 12 unprepared Ada comparisons")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     lane_refine.argument(parser)
@@ -223,6 +254,7 @@ def main():
                         "--link=libc", "compiler/landin/stack_reports_probe", "-o", program],
                        check=True, cwd=ROOT, timeout=300)
         parity(args.refine, out, program)
+        fit_cases(args.refine, out, program)
 
 
 if __name__ == "__main__":
