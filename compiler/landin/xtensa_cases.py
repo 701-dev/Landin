@@ -32,7 +32,8 @@ end start
 # Exercise a7 as the sixth incoming argument, a checked shift, divergent
 # branch arms, bitwise operations, a multiply, division and remainder.
 WINDOW = SOURCE.replace("x: u32, y: u32", "x: u32, y: u32, a: u32, b: u32, c: u32, d: u32").replace(
-    "z = x + y", "z = if x < y then ((x | y) ^ (x & y)) + (a << b) + c * d else y % x + d / x end if"
+    "z = x + y", "z = if x < y then ((x | y) ^ (x & y)) + (a << b) + c * d +% 4294967295 +% 1 "
+    "else y % x + d / x end if"
 ).replace("add(counted, 41)", "add(counted, 3, 5, 1, 5, 6)")
 
 # Both factors are negative. The quotient truncates towards zero.

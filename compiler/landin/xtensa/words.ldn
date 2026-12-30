@@ -71,10 +71,16 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction,
     args: []usize = h.t.operands[v.start..<v.start + v.count]
     if op == lowering.number then
         try hosted.append(o, "li x5, ")
-        if v.extra <> 0 and v.payload <> 0 then
+        --  The logical immediate is the signed spelling of the word,
+        --  including the upper half of the unsigned range.
+        mut magnitude: u128 = v.payload
+        if v.extra == 0 and magnitude >= 2147483648 then
+            magnitude = 4294967296 - magnitude
+            try hosted.append(o, "-")
+        elsif v.extra <> 0 and magnitude <> 0 then
             try hosted.append(o, "-")
         end if
-        try hosted.decimal(o, v.payload)
+        try hosted.decimal(o, magnitude)
         try hosted.append(o, "\n")
     elsif op == lowering.load then
         try word(o, "mv x5, v", r.values + usize(v.payload), "")
