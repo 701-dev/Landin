@@ -2788,7 +2788,7 @@ The launcher uses fixture metadata, including extra source roots,
 program arguments and C peers. Its `--all` scope is FILTERED to shared
 fixtures on the native host. The internal compiler suites are separate.
 
-The Linux x86-64 runs used the debug Ada compiler at `98b131cfda2e`
+The earlier Linux x86-64 runs used the debug Ada compiler at `98b131cfda2e`
 and the separate Landin driver at `a1190e633bd1`. The shared fixtures,
 harness and Ada sources were unchanged. The Ada run passed all four
 groups with 37,617 checks. The Landin run failed all four with 32,953
@@ -2809,10 +2809,10 @@ The pinned diagnostic codes differed for 406 negative fixtures. These
 counts overlap. Some recorded commands also request unsupported targets.
 
 The first Landin run at `8327b79ce` passed 287 positive, 895 runtime and
-34 ABI fixtures. Remaining failures include unsupported lowering in
+34 ABI fixtures. Failures then included unsupported lowering in
 `declaration-text-operands`, a checker trap in `codec-cross` and workspace
-or internal limit failures. The full comparison does not establish a
-replacement for the Ada compiler.
+or internal limit failures. The [later comparison](#independent-abi-execution-and-fixture-parity)
+repeats all four groups after the fixes.
 
 ### Comparing all negative reports
 
@@ -2986,6 +2986,67 @@ exceeded the old 8 MiB buffer. The independent driver now reserves
 16 MiB for assembly. Its syntax, flow and instruction tables also have
 larger fixed bounds. These capacities describe the trial compiler.
 Larger programs can still exhaust its workspace.
+
+### Independent ABI execution and fixture parity
+
+On Linux x86-64, both drivers passed all four groups of the
+[fixture launcher](#shared-fixtures-with-the-independent-driver)
+with `--all`. Each run made 37,617 checks. Both used the same release
+harness and fixture tree at `7e6ff3193`. The Ada compiler at that
+revision built the independent driver from `fafc15ada`. No fixture,
+expectation or exclusion changed. These are FILTERED runs of the
+shared fixtures on one host. The internal compiler suites and other
+hosts remain separate.
+
+| Group | Coverage per driver |
+| --- | --- |
+| Positive emission | 296 native assemblies |
+| Recorded expectations | 854 negative, 14 positive and 51 end-to-end commands |
+| Runtime and ABI execution | 6,972 runtime executions and 246 with C peers |
+| Other native negatives | 758 refusals |
+
+Of the 57 ABI fixtures, 48 run four profiles each and nine also run
+`none-all` and `speed-all`. The harness compiles each to assembly,
+links it with its C peers and checks the program's output when pinned
+and its exit status or trap. Four fixtures expect a trap in each of
+their four profiles.
+
+Before the flow correction, only `r670-noreturn` still failed in the
+ABI group. All six profiles stopped at L0343. In
+[`deferred`](../../compiler/tests/fixtures/abi/r670-noreturn/program.ldn),
+`return` starts the cleanups. They run in reverse order. The
+[C peer](../../compiler/tests/fixtures/abi/r670-noreturn/peer.c) sees
+`mark(7)` and exit status 42. The deferred call to `stop(42)` prevents
+both `mark(99)` and the return to the caller. The checker now tests
+for a normal exit only on paths that survive cleanup.
+The [flow comparisons](semantics.md#flow-origins-and-escape-checks)
+also cover a result left unassigned on such a path and a reachable
+return before the cleanup is registered.
+
+The recorded group also invokes `refine --target=synthetic-32 --wat`
+directly. A list of individual fixture selectors misses this check.
+At `9f4eafa73` the independent driver stopped at the first option
+and reported its placement. It now remembers the misplaced option
+and checks subsequent options before the command. Both drivers
+report `unknown option: --wat` and exit 2. The
+[driver pairs](../../compiler/landin/driver_cases.py) also check
+invalid values, repeated options and warning controls in that position.
+
+The retained products distinguish execution from byte identity.
+All 246 pairs of linked ABI programs had the same global definitions
+by name and kind (`nm -g --defined-only`). Of those pairs, 159 had
+identical assemblies and executables. For example, in
+`auxiliary-from-c` with `none-off`, the independent assembly has an
+extra conversion check in `placeholder` and reserves 624 bytes for
+`scalar_at` where Ada reserves 608.
+
+Of the 6,972 runtime executable pairs, 3,788 matched byte for byte.
+The independent driver also kept assembly and a source map for
+`args-help` and `failure-words-every-phrase` in all four profiles.
+Ada kept neither for those runs. Each extra map names three files
+in `core/big/limbs` and its assembly digest matches the saved file.
+The launcher checks the programs' behaviour. It leaves these product
+differences for the whole-toolchain comparison.
 
 ### Selected fixtures with the independent driver
 

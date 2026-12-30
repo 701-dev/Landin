@@ -6467,7 +6467,7 @@ panic dispatch and frame clearing. The ABI comparison remains separate.
 
 ### R37.368 — Independent ABI execution and fixture parity
 
-Status: active
+Status: complete
 Depends on: R37.367
 
 Close the remaining ABI differences with the fixtures' C peers.
@@ -6479,6 +6479,14 @@ with Ada and once with the independent Landin driver on the same host
 and fixture tree. Both must pass all four groups, including runtime
 and ABI execution, with no exclusions added to obtain parity. Retain
 both logs, the paired products and the compared revisions.
+
+Done: Ada and the independent Landin driver each passed all
+[four shared fixture groups](roadmap/inputs/backends.md#independent-abi-execution-and-fixture-parity)
+on Linux x86-64. Each run passed 37,617 checks, including 6,972
+runtime executions and 246 executions with C peers across 57 ABI
+fixtures. No exclusions changed. A deferred `noreturn` call now
+ends the return path without a spurious L0343. A misplaced option
+no longer hides a later unknown option before the command.
 
 ### R37.37 — Project, editor and split commands
 

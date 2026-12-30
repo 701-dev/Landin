@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.368 — Independent ABI execution and fixture parity.**
+**Next roadmap item: R37.37 — Project, editor and split commands (planned).**
 
 ## Questions, bugs and ideas
 
