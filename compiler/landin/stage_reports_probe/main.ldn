@@ -1,0 +1,115 @@
+--  Replay the driver's notifications, with a deterministic processor and
+--  peak counter. Each source supplies its own compilation id and node count.
+import compiler/landin/stage_reports
+import compiler/landin/processes
+import compiler/landin/sources
+import compiler/landin/plan_input
+import compiler/landin/toolchain
+import core/text
+
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+clock: type = struct
+    calls: []mut i64
+end clock
+
+sample: (self: clock) -> (value: processes.usage) ! processes.unavailable =
+    inc self.calls[0]
+    value = (processor_us: 10 * self.calls[0], peak_kib: 100 + self.calls[0], allocated: 0)
+end sample
+
+clock is processes.meter (sample: sample)
+
+receive: (data: []mut u8, inout at: usize) -> (name: []u8 from data) ! toolchain.invalid =
+    n := try plan_input.half()
+    fail toolchain.invalid when n > lenof data - at
+    first := at
+    for i in first..<first + n do
+        b := getchar()
+        fail toolchain.invalid when b < 0
+        data[i] = u8(b)
+    end for
+    at += n
+    name = data[first..<at]
+end receive
+
+events: (inout o: stage_reports.observer, m: any processes.meter)
+        -> none ! stage_reports.failure | toolchain.invalid =
+    stages: [5][]u8 = ["syntax", "configuration", "resolution", "checking", "lowering"]
+    steps: [5][]u8 = ["optimization", "verification", "backend", "text check", "writing and toolchain"]
+    depth := try plan_input.half()
+    batches := try plan_input.half()
+    return when depth == 0
+    try stage_reports.began(o, m)
+    for batch in usize(0)..<batches do
+        try stage_reports.parsing_batch(o, m, false)
+        count := try plan_input.half()
+        for i in usize(0)..<count do
+            id := try plan_input.half()
+            try stage_reports.watch_source(o, m, id, stage_reports.scan_started)
+            try stage_reports.watch_source(o, m, id, stage_reports.parsing)
+            try stage_reports.watch_source(o, m, id, stage_reports.done)
+        end for
+        try stage_reports.parsing_batch(o, m, true)
+    end for
+    try stage_reports.loaded(o, m, depth <= 2)
+    return when depth <= 2
+    for i in usize(0)..<lenof stages do
+        return when depth < i + 2
+        try stage_reports.began(o, m)
+        try stage_reports.ended(o, m, stages[i])
+    end for
+    return when depth == 6
+    try stage_reports.began(o, m)
+    for i in usize(0)..<lenof steps do
+        if i <> 3 or depth == 8 then try stage_reports.emission_began(o, m, steps[i]) end if
+    end for
+    try stage_reports.ended(o, m, "emission")
+end events
+
+run: () -> none ! stage_reports.failure | toolchain.invalid =
+    mut calls: [1]i64 = zeroed
+    meter: clock = (calls: calls[0..<1])
+    mut rows: [4096]u8 = zeroed
+    mut steps: [512]u8 = zeroed
+    mut times: [16]stage_reports.times = zeroed
+    mut names: [4096]u8 = zeroed
+    blank: sources.snapshot = (id: 0, name: "", text: "", starts: [])
+    empty: stage_reports.source = (snapshot: blank, logical: "", nodes: 0)
+    mut inputs: [16]stage_reports.source = [16 of empty]
+    mut at: usize = 0
+    capacity := try plan_input.half()
+    count := try plan_input.half()
+    fail toolchain.invalid when count > lenof inputs
+    for i in usize(0)..<count do
+        id := try plan_input.half()
+        path := try receive(names, at)
+        logical := try receive(names, at)
+        bytes := try receive(names, at)
+        nodes := try plan_input.half()
+        snap: sources.snapshot = (id: id, name: path, text: bytes, starts: [])
+        inputs[i] = (snapshot: snap, logical: logical, nodes: nodes)
+    end for
+    declarations := try plan_input.half()
+    items := try plan_input.half()
+    enabled := capacity <> 0
+    mut o := stage_reports.start(enabled, rows, steps, times)
+    try events(o, any(addr meter))
+    if not enabled then
+        fail toolchain.invalid when calls[0] <> 0
+        return
+    end if
+    mut buffer: [8192]u8 = zeroed
+    fail toolchain.invalid when capacity > lenof buffer
+    mut b := text.over(buffer[0..<capacity])
+    try stage_reports.render(b, o, inputs[0..<count], declarations, items)
+    for byte in text.used(b) do _ = putchar(i32(byte)) end for
+end run
+
+public main: () -> (code: i32) =
+    code = 0
+    run() else (problem)
+        code = if problem == toolchain.invalid then 2 else 1 end if
+    end
+end main
