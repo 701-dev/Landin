@@ -1,0 +1,95 @@
+import compiler/landin/modules
+
+firmware_machine: (v: vector, r: request) -> none ! space | invalid =
+    if modules.same(r.target, "xtensa") then
+        try arg(v, "-mabi=windowed")
+        try arg(v, "-Wa,--abi-windowed")
+        try arg(v, "-Wa,--auto-litpools")
+        try arg(v, "-Wa,--longcalls")
+    elsif modules.same(r.target, "rv32") then
+        try part(v, "-march=")
+        try pair(v, r.level, "_zicsr_zifencei")
+        try arg(v, "-mabi=ilp32")
+    else
+        if modules.same(r.level, "armv6-m") then
+            try arg(v, "-mcpu=cortex-m0")
+        else
+            try pair(v, "-march=", r.level)
+        end if
+        try arg(v, "-mthumb")
+        if r.hard_float then
+            try arg(v, "-mfloat-abi=hard")
+            try arg(v, "-mfpu=fpv5-d16")
+        else
+            try arg(v, "-mfloat-abi=soft")
+        end if
+        try arg(v, "-mabi=aapcs")
+    end if
+end firmware_machine
+
+public assemble: (v: vector, r: request) -> none ! space | invalid =
+    if darwin(r) then
+        try arg(v, "-arch")
+        try arg(v, "arm64")
+        if r.debug then
+            try arg(v, "-gdwarf-4")
+        end if
+    elsif firmware(r) then
+        try firmware_machine(v, r)
+        try arg(v, "-Wa,--fatal-warnings")
+        if r.debug then
+            try arg(v, "-Wa,--gdwarf-4")
+        end if
+    else
+        fail invalid
+    end if
+    try arg(v, "-x")
+    try arg(v, "assembler")
+    try arg(v, "-c")
+    try file(v, r.assembly)
+    try arg(v, "-o")
+    try operand(v, r.output)
+    try arg(v, ".o")
+end assemble
+
+public bundle: (v: vector, r: request) -> none ! space | invalid =
+    fail invalid when not darwin(r)
+    try arg(v, "/usr/bin/dsymutil")
+    try file(v, r.output)
+    try arg(v, "-o")
+    try operand(v, r.output)
+    try arg(v, ".dSYM")
+end bundle
+
+firmware_link: (v: vector, r: request) -> none ! space | invalid =
+    try firmware_machine(v, r)
+    try arg(v, "-nostdlib")
+    try arg(v, "-nostartfiles")
+    try arg(v, "-nodefaultlibs")
+    if lenof r.libraries.items <> 0 then
+        try arg(v, "-static")
+    end if
+    try listed(v, r.directories, "-L", false)
+    try operand(v, r.output)
+    try arg(v, ".o")
+    try listed(v, r.libraries, "-l", false)
+    try arg(v, "-lgcc")
+    try forward(v, "--gc-sections")
+    try forward(v, "--build-id=none")
+    try forward(v, "--emit-relocs")
+    try forward(v, "-T")
+    try arg(v, "-Xlinker")
+    if lenof r.script == 0 then
+        try operand(v, r.output)
+        try arg(v, ".ld")
+    else
+        try file(v, r.script)
+    end if
+    try forward(v, "-Map")
+    try arg(v, "-Xlinker")
+    try operand(v, r.output)
+    try arg(v, ".map")
+    try arg(v, "-o")
+    try file(v, r.output)
+    try finish(v, r, "")
+end firmware_link

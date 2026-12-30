@@ -139,10 +139,10 @@ the maintenance is left out (D974, D975). Each port is checked against
 its expected output by [the board tools](../environments/boards/README.md),
 which record a RAM run, loaded into SRAM without writing flash, and a
 boot check from power-on separately (D593-D596, D647-D655, D901, D902).
-The gate runs both on the maintainer's rig on a push to `main`, daily
-and by dispatch, never for a branch, and takes a passed run's legs only
-when its images, harness, records and board jobs are the same bytes
-(D904, D905, D1647, D2774, D2775).
+The cached STM32H753 profile runs from SRAM only. The
+[physical gate](process.md#physical-boards-and-promotion) can reuse
+passed results when the board inputs match (D904, D905, D1647,
+D2774, D2775).
 The derived linker script is written as `OUT.ld`, or alone with its
 limits by `--emit=linker-script` (D589), a developer's own is linked with
 `--linker-script=FILE` and held to a contract of five clauses, among
@@ -2552,14 +2552,24 @@ checks the interrupt result in QEMU. The [machine comparison](../compiler/landin
 also exercises spills, register windows and long branches. The
 [ESP writer and reader](../compiler/landin/esp_cases.py) compare ROM
 images for ESP32, ESP32-S3, ESP32-C3 and ESP32-C5.
+The [WebAssembly comparison](../compiler/landin/wasm_cases.py) checks
+module bytes against Ada before the engine tests run freestanding,
+WASI and browser programs, including nested Workers.
+The [toolchain comparison](../compiler/landin/toolchain_cases.py) checks
+which drivers to try, what to install when none can start and which
+arguments and settings to pass. It runs Linux and firmware links and
+both Windows link paths with LLD, using the same assembly for each pair.
 `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
 programs in accelerated VMs, where it also builds and tests `refine` on
 FreeBSD x86-64, and Cortex-M firmware under QEMU, with separate runtime,
 C ABI and debugger verdicts; RV64 Linux runs under QEMU's user emulation, as
-above. On a push to `main`, daily and by dispatch it also runs all eight
-board ports on the physical rig, each RAM run followed by its boot check.
+above. In the project repository the daily schedule, a manual dispatch
+and a push to `main` marked `Gate: complete` require board evidence.
+The [rig](../environments/boards/README.md) checks eight ports on
+seven boards. The Pico 2 runs both RP2350 ports. The gate can reuse
+[earlier results](process.md#physical-boards-and-promotion).
 The gate's scripts job holds every workflow to the pinned actionlint, which
 runs the pinned shellcheck over every `run:` script; both, the editor
 grammar's tree-sitter CLI and the link checker come from the nix-packages

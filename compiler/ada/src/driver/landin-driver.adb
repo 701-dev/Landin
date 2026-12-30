@@ -3571,7 +3571,8 @@ package body Landin.Driver is
                   & " was found; looked, in this order, for "
                   & Unbounded.To_String (Looked)),
                Landin.Backend.Toolchain.Install_Advice
-                 (Facts, Unbounded.To_String (Toolchain), Native_Target));
+                 (Facts, Unbounded.To_String (Toolchain), Native_Target,
+                  Landin.Targets.Levels.Name (Level)));
          end Note_Unavailable_Toolchain;
 
          procedure Note_Unavailable_Debug_Bundle;

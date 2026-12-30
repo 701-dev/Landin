@@ -1,0 +1,110 @@
+import compiler/landin/modules
+
+x86_options: (v: vector, r: request) -> none ! space | invalid =
+    if freebsd(r) then
+        try arg(v, "-fno-integrated-as")
+    end if
+    try arg(v, "-Wl,--gc-sections")
+    try part(v, "-Wa,-march=generic64")
+    if modules.same(r.level, "x86-64-v1") then
+        try end_arg(v)
+        return
+    end if
+    try part(v, "+cx16+lahf_sahf+popcnt+sse3+ssse3+sse4.1+sse4.2")
+    if not modules.same(r.level, "x86-64-v2") then
+        try part(v, "+avx+avx2+bmi+bmi2+f16c+fma+lzcnt+movbe+xsave")
+    end if
+    crypto: bool = modules.same(r.level, "x86-64-v3-crypto")
+    if crypto then
+        try part(v, "+aes+pclmul+sha")
+    elsif modules.same(r.level, "x86-64-v4") then
+        try part(v, "+avx512f+avx512bw+avx512cd+avx512dq+avx512vl")
+    end if
+    try end_arg(v)
+    if linux(r) then
+        if crypto then
+            try arg(v, "-Wl,-z,x86-64-v3")
+        else
+            try pair(v, "-Wl,-z,", r.level)
+        end if
+    end if
+end x86_options
+
+elf_options: (v: vector, r: request) -> none ! space | invalid =
+    if lenof r.identity <> 0 then
+        try pair(v, "-Wl,--build-id=0x", r.identity)
+    end if
+    if freebsd(r) then
+        try arg(v, "-Wl,--discard-locals")
+    end if
+    if modules.same(machine(r), "x86_64") then
+        try x86_options(v, r)
+    elsif modules.same(r.target, "linux-rv64") then
+        try pair(v, "-march=", r.level)
+        try arg(v, "-mabi=lp64d")
+        try arg(v, "-Wa,--fatal-warnings")
+        try arg(v, "-Wl,--gc-sections")
+    else
+        try arg(v, "-Wl,--gc-sections")
+        if freebsd(r) then
+            try pair(v, "-march=", r.level)
+            try arg(v, "-Wa,-L")
+        else
+            try pair(v, "-Wa,-march=", r.level)
+        end if
+    end if
+end elf_options
+
+--  The target and feature level have already been checked together.
+public link_arguments: (v: vector, r: request) -> none ! space | invalid =
+    if r.static_link then
+        fail invalid when not linux(r) or lenof r.libraries.items <> 0 or lenof r.directories.items <> 0
+        try arg(v, "-nostdlib")
+        try arg(v, "-static")
+        try arg(v, "-no-pie")
+        try arg(v, "-Wl,-e,_landin_start")
+    elsif firmware(r) then
+        try firmware_link(v, r)
+        return
+    elsif windows(r) then
+        try windows_link(v, r)
+        return
+    elsif darwin(r) then
+        try arg(v, "-arch")
+        try arg(v, "arm64")
+        try arg(v, "-Wl,-dead_strip")
+        if r.debug then
+            try arg(v, "-gdwarf-4")
+            if not r.object then
+                try arg(v, "-x")
+                try arg(v, "assembler")
+                try arg(v, "-save-temps=obj")
+            end if
+        end if
+    else
+        fail invalid when not linux(r) and not freebsd(r)
+    end if
+    try listed(v, r.directories, "-L", false)
+    try listed(v, r.directories, "-Wl,-rpath,", true)
+    if r.object then
+        fail invalid when not darwin(r)
+        try operand(v, r.output)
+        try arg(v, ".o")
+    else
+        try file(v, r.assembly)
+        if darwin(r) and r.debug then
+            try arg(v, "-x")
+            try arg(v, "none")
+        end if
+    end if
+    try listed(v, r.libraries, "-l", false)
+    if freebsd(r) and r.threads then
+        try arg(v, "-lthr")
+    end if
+    try arg(v, "-o")
+    try file(v, r.output)
+    try finish(v, r, "")
+    if not darwin(r) then
+        try elf_options(v, r)
+    end if
+end link_arguments

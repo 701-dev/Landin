@@ -1,0 +1,124 @@
+--  Private comparison protocol. The batch count, per-request output
+--  capacity, flags, string lengths and list counts are big-endian u16.
+import compiler/landin/toolchain
+import compiler/landin/modules
+
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+half: () -> (n: usize) ! toolchain.invalid =
+    hi: i32 = getchar()
+    lo: i32 = getchar()
+    fail toolchain.invalid when hi < 0 or lo < 0
+    n = usize(hi * 256 + lo)
+end half
+
+receive: (data: []mut u8, cursor: []mut usize) -> (p: toolchain.span) ! toolchain.invalid =
+    n: usize = try half()
+    fail toolchain.invalid when n > lenof data - cursor[0]
+    p = (first: cursor[0], limit: cursor[0] + n)
+    while cursor[0] < p.limit do
+        b: i32 = getchar()
+        fail toolchain.invalid when b <= 0
+        data[cursor[0]] = u8(b)
+        inc cursor[0]
+    end while
+end receive
+
+read_list: (data: []mut u8, cursor: []mut usize, items: []mut toolchain.span) -> (count: usize) ! toolchain.invalid =
+    count = try half()
+    fail toolchain.invalid when count > lenof items
+    mut i: usize = 0
+    while i < count do
+        items[i] = try receive(data, cursor)
+        inc i
+    end while
+end read_list
+
+field: (data: []u8, p: toolchain.span) -> (word: []u8 from data) =
+    word = data[p.first..<p.limit]
+end field
+
+--  A second NUL ends a nonempty vector. Empty vectors use one NUL.
+boundary: (v: toolchain.vector) -> none ! toolchain.space =
+    fail toolchain.space when v.used[0] >= lenof v.bytes
+    v.bytes[v.used[0]] = 0
+    inc v.used[0]
+end boundary
+
+plan: (v: toolchain.vector, r: toolchain.request) -> none ! toolchain.space | toolchain.invalid =
+    try toolchain.candidates(v, r)
+    try boundary(v)
+    return when toolchain.wasm(r)
+    try toolchain.install_advice(v, r)
+    try boundary(v)
+    try toolchain.settings(v, r)
+    try boundary(v)
+    try toolchain.linked_image(v, r)
+    try boundary(v)
+    try toolchain.library_files(v, r, "peer")
+    try boundary(v)
+    darwin: bool = modules.same(r.target, "darwin-arm64")
+    if toolchain.firmware(r) or darwin then
+        try toolchain.assemble(v, r)
+    end if
+    try boundary(v)
+    try toolchain.link_arguments(v, r)
+    try boundary(v)
+    if darwin and r.debug then
+        try toolchain.bundle(v, r)
+    end if
+    try boundary(v)
+end plan
+
+one: () -> none ! toolchain.space | toolchain.invalid =
+    capacity: usize = try half()
+    flags: usize = try half()
+    mut data: [65535]u8 = zeroed
+    mut cursor: [1]usize = zeroed
+    mut fields: [9]toolchain.span = zeroed
+    mut dirs: [256]toolchain.span = zeroed
+    mut libs: [256]toolchain.span = zeroed
+    mut i: usize = 0
+    while i < lenof fields do
+        fields[i] = try receive(data, cursor)
+        inc i
+    end while
+    d: usize = try read_list(data, cursor, dirs)
+    l: usize = try read_list(data, cursor, libs)
+    directories: toolchain.paths = (bytes: data[0..<65535], items: dirs[0..<d])
+    libraries: toolchain.paths = (bytes: data[0..<65535], items: libs[0..<l])
+    target: []u8 = field(data, fields[0])
+    level: []u8 = field(data, fields[1])
+    driver: []u8 = field(data, fields[2])
+    selected: []u8 = field(data, fields[3])
+    assembly: []u8 = field(data, fields[4])
+    output: []u8 = field(data, fields[5])
+    directory: []u8 = field(data, fields[6])
+    script: []u8 = field(data, fields[7])
+    identity: []u8 = field(data, fields[8])
+    r: toolchain.request = (target: target, level: level, driver: driver, linker: selected, assembly: assembly, output: output, directory: directory, script: script, identity: identity, directories: directories, libraries: libraries, native: flags % 2 == 1, debug: flags / 2 % 2 == 1, static_link: flags / 4 % 2 == 1, threads: flags / 8 % 2 == 1, hard_float: flags / 16 % 2 == 1, object: flags / 32 % 2 == 1)
+    mut buffer: [65535]u8 = zeroed
+    mut used: [1]usize = zeroed
+    v: toolchain.vector = (bytes: buffer[0..<capacity], used: used[0..<1])
+    try plan(v, r)
+    i = 0
+    while i < used[0] do
+        fail toolchain.invalid when putchar(i32(buffer[i])) < 0
+        inc i
+    end while
+end one
+
+run: () -> (result: i32) ! toolchain.invalid | toolchain.space =
+    mut n: usize = try half()
+    while n > 0 do
+        try one()
+        dec n
+    end while
+    fail toolchain.invalid when getchar() >= 0
+    result = 0
+end run
+
+public main: () -> (code: i32) =
+    code = run() else 2
+end main

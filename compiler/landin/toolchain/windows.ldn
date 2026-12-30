@@ -1,0 +1,108 @@
+import compiler/landin/modules
+
+leaf: (path: []u8, backslash: bool) -> (name: []u8 from path) =
+    mut i: usize = lenof path
+    while i > 0 and path[i - 1] <> 47 and (not backslash or path[i - 1] <> 92) do
+        dec i
+    end while
+    stop: usize = lenof path
+    name = path[i..<stop]
+end leaf
+
+contains: (s: []u8, needle: []u8, fold: bool) -> (found: bool) =
+    found = true
+    mut i: usize = 0
+    while i + lenof needle <= lenof s do
+        mut j: usize = 0
+        while j < lenof needle do
+            mut b: u8 = s[i + j]
+            if fold and b >= 65 and b <= 90 then
+                b = b + 32
+            end if
+            break when b <> needle[j]
+            inc j
+        end while
+        return when j == lenof needle
+        inc i
+    end while
+    found = false
+end contains
+
+microsoft: (r: request) -> (yes: bool) =
+    yes = windows(r) and contains(leaf(r.driver, true), "-windows-msvc", true)
+end microsoft
+
+public linked_image: (v: vector, r: request) -> none ! space | invalid =
+    try part(v, r.output)
+    if windows(r) and not microsoft(r) and not contains(leaf(r.output, false), ".", false) then
+        try part(v, ".exe")
+    end if
+    try end_arg(v)
+end linked_image
+
+pdb: (v: vector, path: []u8) -> none ! space | invalid =
+    stop: usize = lenof path
+    mut n: usize = stop
+    if n > 4 then
+        at: usize = n - 4
+        if modules.same(path[at..<stop], ".exe") then
+            n = at
+        end if
+    end if
+    try operand(v, path[0..<n])
+    try arg(v, ".pdb")
+end pdb
+
+windows_link: (v: vector, r: request) -> none ! space | invalid =
+    msvc: bool = microsoft(r)
+    if msvc then
+        try part(v, "--target=")
+        try pair(v, machine(r), "-pc-windows-msvc")
+        try arg(v, "-nostdlib")
+        try arg(v, "-Wl,/ENTRY:_landin_start")
+        try arg(v, "-Wl,/SUBSYSTEM:CONSOLE")
+        try arg(v, "-Wl,/STACK:8388608")
+        try arg(v, "-Wl,/NODEFAULTLIB")
+        try arg(v, "-Wl,/OPT:REF")
+        try arg(v, "-Wl,/INCREMENTAL:NO")
+        try arg(v, "-Wl,/Brepro")
+    else
+        try arg(v, "-nostdlib")
+        try arg(v, "-Wl,-e,_landin_start")
+        try arg(v, "-Wl,--stack,8388608")
+        try arg(v, "-Wl,--gc-sections")
+        try arg(v, "-Wl,-Xlink=-Brepro")
+    end if
+    try listed(v, r.directories, "-L", false)
+    try file(v, r.assembly)
+    try listed(v, r.libraries, "-l", false)
+    try arg(v, "-o")
+    try file(v, r.output)
+    if r.debug then
+        if msvc then
+            try arg(v, "-Wl,/DEBUG")
+            try part(v, "-Wl,/PDB:")
+            try pdb(v, r.output)
+            try arg(v, "-Wl,/PDBALTPATH:%_PDB%")
+        else
+            try part(v, "-Wl,--pdb=")
+            try pdb(v, r.output)
+            try arg(v, "-Wl,-Xlink=/pdbaltpath:%_PDB%")
+        end if
+        try arg(v, "-save-temps=cwd")
+        if lenof r.directory <> 0 then
+            if not msvc then
+                try arg(v, "-Xlinker")
+                try pair(v, "-Xlink=/pdbsourcepath:", r.directory)
+            elsif contains(leaf(r.linker, false), "lld", false) then
+                try arg(v, "-Xlinker")
+                try pair(v, "/PDBSOURCEPATH:", r.directory)
+            end if
+        end if
+    end if
+    if msvc then
+        try finish(v, r, "link")
+    else
+        try finish(v, r, "lld")
+    end if
+end windows_link

@@ -1,0 +1,112 @@
+import compiler/landin/modules
+
+linux: (r: request) -> (yes: bool) =
+    yes = modules.among(r.target, "linux-x86-64 linux-arm64 linux-rv64")
+end linux
+
+freebsd: (r: request) -> (yes: bool) =
+    yes = modules.among(r.target, "freebsd-x86-64 freebsd-arm64")
+end freebsd
+
+windows: (r: request) -> (yes: bool) =
+    yes = modules.among(r.target, "windows-x86-64 windows-arm64")
+end windows
+
+darwin: (r: request) -> (yes: bool) =
+    yes = modules.same(r.target, "darwin-arm64")
+end darwin
+
+public firmware: (r: request) -> (yes: bool) =
+    yes = modules.among(r.target, "cortex-m0 rv32 xtensa")
+end firmware
+
+public wasm: (r: request) -> (yes: bool) =
+    yes = modules.among(r.target, "wasm32 wasm32-wasi wasm32-browser")
+end wasm
+
+machine: (r: request) -> (name: []u8) =
+    if modules.among(r.target, "linux-x86-64 freebsd-x86-64 windows-x86-64") then
+        name = "x86_64"
+    elsif modules.same(r.target, "linux-rv64") then
+        name = "riscv64"
+    else
+        name = "aarch64"
+    end if
+end machine
+
+xtensa_driver: (r: request) -> (name: []u8) =
+    if modules.same(r.level, "xtensa-esp32s3") then
+        name = "xtensa-esp32s3-elf-gcc"
+    else
+        name = "xtensa-esp32-elf-gcc"
+    end if
+end xtensa_driver
+
+public candidates: (v: vector, r: request) -> none ! space | invalid =
+    if wasm(r) then
+        return
+    elsif lenof r.driver <> 0 then
+        try arg(v, r.driver)
+    elsif linux(r) then
+        cpu: []u8 = machine(r)
+        x86: bool = modules.same(cpu, "x86_64")
+        if x86 then
+            try arg(v, "x86_64-pc-linux-gnu-gcc")
+        end if
+        try pair(v, cpu, "-linux-gnu-gcc")
+        try pair(v, cpu, "-redhat-linux-gcc")
+        if not x86 then
+            try pair(v, cpu, "-unknown-linux-gnu-gcc")
+        end if
+        if r.native then
+            try arg(v, "gcc")
+        end if
+    elsif freebsd(r) then
+        try pair(v, machine(r), "-unknown-freebsd14.4-clang")
+        if r.native then
+            try arg(v, "cc")
+        end if
+    elsif windows(r) then
+        try pair(v, machine(r), "-w64-mingw32-clang")
+    elsif darwin(r) then
+        try arg(v, "/usr/bin/clang")
+    elsif modules.same(r.target, "cortex-m0") then
+        try arg(v, "arm-eabi-gcc")
+        try arg(v, "arm-none-eabi-gcc")
+    elsif modules.same(r.target, "rv32") then
+        try arg(v, "riscv64-elf-gcc")
+        try arg(v, "riscv64-unknown-elf-gcc")
+    elsif modules.same(r.target, "xtensa") then
+        try arg(v, xtensa_driver(r))
+    else
+        fail invalid
+    end if
+end candidates
+
+public settings: (v: vector, r: request) -> none ! space | invalid =
+    if linux(r) and r.static_link then
+        try part(v, "NIX_DONT_SET_RPATH_")
+        try pair(v, machine(r), "_unknown_linux_gnu=1")
+    end if
+end settings
+
+public library_files: (v: vector, r: request, name: []u8) -> none ! space | invalid =
+    if microsoft(r) then
+        try pair(v, name, ".lib")
+        return
+    elsif darwin(r) then
+        try part(v, "lib")
+        try pair(v, name, ".tbd")
+        try part(v, "lib")
+        try pair(v, name, ".dylib")
+    elsif windows(r) then
+        try part(v, "lib")
+        try pair(v, name, ".dll.a")
+        try pair(v, name, ".lib")
+    elsif not firmware(r) then
+        try part(v, "lib")
+        try pair(v, name, ".so")
+    end if
+    try part(v, "lib")
+    try pair(v, name, ".a")
+end library_files

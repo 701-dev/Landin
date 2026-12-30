@@ -419,7 +419,8 @@ package body Landin.Backend.Toolchain is
    function Install_Advice
      (Facts : Landin.Targets.Target_Facts;
       Named : String;
-      Native : Boolean) return String
+      Native : Boolean;
+      Level : String := "") return String
    is
       Triplet : constant String :=
         Landin.Targets.Capabilities.Triplet (Facts);
@@ -507,7 +508,7 @@ package body Landin.Backend.Toolchain is
            & "-linux-gnu`), or name a driver with --toolchain=NAME"
            & Without;
       end if;
-      return "install " & Driver_For (Facts, Named)
+      return "install " & Driver_For (Facts, Named, Level)
         & ", or name another driver with --toolchain=NAME" & Without;
    end Install_Advice;
 
