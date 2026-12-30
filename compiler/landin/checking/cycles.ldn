@@ -84,11 +84,18 @@ end follow_expression
 --  Walk the dependency graph of stored images separately from the
 --  scalar fold. A field copy depends on the containing image, and a
 --  literal depends on its supplied fields. A measurement reads no image.
-image_dependencies: (w: table, key: usize) -> none ! syntax.no_room =
+image_dependencies: (w: table, key: usize, operand: bool) -> none ! syntax.no_room =
     return when key == 0
     n := node(w, key)
     return when n.kind == syntax.k_len_of or n.kind == syntax.k_size_of or n.kind == syntax.k_align_of or n.kind == syntax.k_offset_of or n.kind == syntax.k_address_of
     index := w.meanings[key - 1].bound
+    t := w.rows[w.rows[key].typed]
+    if n.kind == syntax.k_element_index or (storage_field(w, key) and t.kind <> fixed_array and t.kind <> nominal) then
+        if n.kind == syntax.k_element_index or w.meanings[child(w, key, 1) - 1].bound == 0 or w.declarations[w.meanings[child(w, key, 1) - 1].bound - 1].sort <> 2 then
+            try report(w, 304, key, 0, false, false)
+        end if
+        return
+    end if
     if index <> 0 and (n.kind == syntax.k_name_reference or n.kind == syntax.k_member_selection) then
         if w.declarations[index - 1].sort == 4 then
             try image_cycle(w, declared(w, index))
@@ -104,11 +111,31 @@ image_dependencies: (w: table, key: usize) -> none ! syntax.no_room =
         end if
         i = 2
     end if
+    --  Fold once per numeric leaf, after checking for storage reads.
+    --  Its contextual width is the element or field width, including
+    --  when that width came from the first element of an inferred array.
+    op := n.kind >= syntax.k_negation and n.kind <= syntax.k_logical_or
+    before := w.count[0]
     while i <= n.slots do
-        try image_dependencies(w, child(w, key, i))
+        try image_dependencies(w, child(w, key, i), operand or op)
         return when w.rows[key].skip_right <> 0
         inc i
     end while
+    return when operand or not op or before <> w.count[0] or t.kind < 6 or t.kind > 17
+    if n.kind == syntax.k_divide or n.kind == syntax.k_remainder then
+        right := child(w, key, 2)
+        d := w.meanings[right - 1].bound
+        if d <> 0 and w.declarations[d - 1].sort == 4 and child(w, declared(w, d), 2) == 0 then
+            try report(w, 306, right, 0, false, false)
+            return
+        end if
+    end if
+    amount := image_value(w, key, t.kind)
+    if amount.kind == arithmetic_overflow or (amount.kind == integer and not fits(amount, t.kind, usize(scalar_bytes(t.kind, w.target.bits)) * 8)) then
+        try report_values(w, 300, key, 0, false, false, u64(amount.magnitude & narrow), u64(t.kind))
+    elsif amount.kind == conversion_overflow and amount.magnitude <> 0 then
+        try report(w, 300, usize(amount.magnitude), 0, false, false)
+    end if
 end image_dependencies
 
 image_cycle: (w: table, key: usize) -> none ! syntax.no_room =
@@ -124,7 +151,7 @@ image_cycle: (w: table, key: usize) -> none ! syntax.no_room =
     r.active = 1
     r.reported = 1
     w.rows[key] = r
-    try image_dependencies(w, child(w, key, 2))
+    try image_dependencies(w, child(w, key, 2), false)
     w.rows[key].active = 0
 end image_cycle
 
@@ -158,6 +185,15 @@ check_cycles: (w: table) -> none ! syntax.no_room =
                 key: usize = declared(w, index)
                 if walk == 0 and w.rows[key].invalid == 0 then
                     init: usize = child(w, key, 2)
+                    if init <> 0 and child(w, key, 1) == 0 and w.store.items[init - 1].kind == syntax.k_array_repetition then
+                        id := w.rows[key].identity
+                        if w.rows[id].kind == fixed_array then
+                            size := w.rows[w.rows[id].element].size
+                            if size <> 0 and w.rows[id].length > ceiling(w) / size then
+                                try report(w, 300, child(w, init, 1), 0, false, false)
+                            end if
+                        end if
+                    end if
                     try storage_uses(w, init)
                     at: usize = distinct_image_address(w, init, false)
                     if at <> 0 then
