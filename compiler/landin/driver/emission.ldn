@@ -107,7 +107,7 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     e: build_reports.evidence = (items: t.items[0..<t.used[0]], jobs: w.work, objective: objective,
         mode: options.mode, instances: instances, copies: copies.rows[0..<copies.counts[0]],
         routines: rows[0..<recorded[0]], layouts: types[0..<m], offsets: offsets[0..<lenof offsets])
-    try step(r, "writing and toolchain")
+    if not modules.same(r.mode, "asm") then try step(r, "text check") end if
     status = try publish(host, r, c, units, sizes, depths, e)
 end emit
 
@@ -179,9 +179,8 @@ publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
         mut work: [16896]usize = zeroed
         try build_reports.json(out, plan, f, w, c.t, e, "", work)
     end if
-    try next_stage(r, "emission")
     clock: hosted.output = (bytes: stage[0..<lenof stage], used: used[4..<5])
-    try timings(r, w, units, c.t.used[0], clock)
+    watch: final_step = (r: r, w: w, units: units, items: c.t.used[0], out: clock)
     if r.dry then
         try preview(host, r, plan, path[0..<used[1]])
         status = 0
@@ -191,8 +190,8 @@ publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
         source_map: (path: path[0..<used[1]], bytes: side[0..<used[0]]),
         stack: (path: r.stack, bytes: stack[0..<used[2]]),
         build: (path: r.build, bytes: build[0..<used[3]]),
-        stage: (path: r.stage, bytes: stage[0..<used[4]]))
+        stage: (path: r.stage, bytes: ""))
     status = driver_outputs.finish(host.fs, host.tools, host.adapter, plan,
         inputs[0..<lenof w.slots + lenof r.responses_used], c.o.bytes[0..<c.o.used[0]],
-        docs, r.mode, r.args, host.errors)
+        docs, any(addr watch), r.mode, r.args, host.errors)
 end publish

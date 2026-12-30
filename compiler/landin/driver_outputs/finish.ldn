@@ -9,6 +9,13 @@ import compiler/landin/syntax
 import compiler/landin/modules
 import core/text
 
+--  The driver owns the samples and the rows. Close the last step after
+--  tool execution while publication can still roll back the generation.
+public observer: type = concept (provider: type)
+    writing: (self: provider) -> none ! syntax.no_room
+    complete: (self: provider) -> (bytes: []u8 from self) ! syntax.no_room
+end observer
+
 --  One compiler invocation at a time. Keep the linker's input scan off
 --  the call stack. Each call starts with empty tables and fresh handles.
 mut content: [67108864]u8 = zeroed
@@ -69,15 +76,16 @@ end emit
 
 publish_stage: (fs: any files.filesystem, h: any publication.adapter,
                 inout stage: publication.group, protected: publication.inputs,
-                doc: report_publication.document) -> none ! publication.problem =
+                doc: report_publication.document, watch: any observer) -> none ! publication.problem =
+    bytes := watch.complete() else begin fail publication.refused end
     try publication.prepare(h, fs, stage, protected, doc.path, 0, "")
-    try write(fs, stage, 0, doc.bytes)
+    try write(fs, stage, 0, bytes)
     try publication.commit(h, fs, stage, protected)
 end publish_stage
 
 publish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
           plan: toolchain.request, inputs: [][]u8, assembly: []u8, docs: report_publication.reports,
-          link: bool, errors: hosted.output) -> (status: i32) ! syntax.no_room =
+          watch: any observer, link: bool, errors: hosted.output) -> (status: i32) ! syntax.no_room =
     mut name: [8192]u8 = zeroed
     mut b := text.over(name)
     status = 1
@@ -115,6 +123,14 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
         try hosted.append(errors, "error[L0005]: cannot protect compiler input paths\n")
         return
     end
+    if link then
+        linking.assembly_inputs(fs, w.protected, w.scanned, assembly, 0, w.data) else (e)
+            _ = e
+            try hosted.append(errors, "error[L0005]: cannot establish assembly input paths\n")
+            return
+        end
+    end if
+    try watch.writing()
     mut conflict: [1]bool = zeroed
     mut failed := false
     emit(fs, tools, h, w, g, plan, source, assembly, docs, link, held, conflict) else (e)
@@ -136,7 +152,7 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
     mut stage_failed := false
     cancelled := tools.cancellation() <> 0
     if lenof docs.stage.path > 0 and not cancelled and not conflict[0] then
-        publish_stage(fs, h, stage, w.protected, docs.stage) else (e)
+        publish_stage(fs, h, stage, w.protected, docs.stage, watch) else (e)
             _ = e
             stage_failed = true
             g.committed = false
@@ -175,13 +191,13 @@ end publish
 
 public finish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
                 plan: toolchain.request, inputs: [][]u8, assembly: []u8, docs: report_publication.reports,
-                mode: []u8, args: [][]u8, errors: hosted.output) -> (status: i32) =
+                watch: any observer, mode: []u8, args: [][]u8, errors: hosted.output) -> (status: i32) =
     if tools.cancellation() <> 0 then
         status = 1
     elsif modules.same(mode, "run") then
-        status = (run(fs, tools, h, plan, inputs, assembly, docs, args, errors) else 71)
+        status = (run(fs, tools, h, plan, inputs, assembly, docs, watch, args, errors) else 71)
     elsif modules.among(mode, "asm exe") then
-        status = (publish(fs, tools, h, plan, inputs, assembly, docs,
+        status = (publish(fs, tools, h, plan, inputs, assembly, docs, watch,
                          modules.same(mode, "exe"), errors) else 71)
     else
         status = (unsupported(errors, mode) else 71)

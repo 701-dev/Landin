@@ -97,7 +97,7 @@ end script_inputs
 
 --  Comment syntax differs across assemblers. Even a directive behind
 --  a comment marker counts. Quotes inside /* ... */ open no strings.
-assembly_inputs: (fs: any files.filesystem, inout p: publication.inputs, inout state: scan,
+public assembly_inputs: (fs: any files.filesystem, inout p: publication.inputs, inout state: scan,
                   s: []u8, depth: usize, buffer: []mut u8) -> none ! publication.problem =
     mut at: usize = 0
     mut comment := false

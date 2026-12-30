@@ -38,7 +38,7 @@ reference_alias: (c: hosted.context, item: usize) -> (owner: usize) ! syntax.no_
     fail syntax.no_room
 end reference_alias
 
-public collect: (c: hosted.context, item: usize, plan: frames.context, frame: frames.frame, depth: usize)
+public collect: (c: hosted.context, item: usize, plan: frames.context, frame: frames.frame, depth: usize, first: usize, held_count: usize)
                 -> (row: build_reports.routine) ! syntax.no_room =
     fail syntax.no_room when item == 0 or item > lenof c.names.symbols
     symbol := c.names.symbols[item - 1]
@@ -57,7 +57,8 @@ public collect: (c: hosted.context, item: usize, plan: frames.context, frame: fr
     row.save_bytes = u64(frame.save_total)
     row.spill_count = frame.spill_count
     if c.arm then
-        row.register_count = frame.save_count
+        row.register_count = held_count
+        instructions(row, c.o.bytes[first..<c.o.used[0]], true)
         return
     end if
     mut held: [27]bool = zeroed
@@ -68,5 +69,5 @@ public collect: (c: hosted.context, item: usize, plan: frames.context, frame: fr
         if held[i] then inc row.register_count end if
     end for
     fail syntax.no_room when symbol.code_start > symbol.code_end or symbol.code_end > c.o.used[0]
-    instructions(row, c.o.bytes[symbol.code_start..<symbol.code_end])
+    instructions(row, c.o.bytes[symbol.code_start..<symbol.code_end], false)
 end collect

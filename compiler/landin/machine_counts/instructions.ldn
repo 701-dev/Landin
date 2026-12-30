@@ -128,15 +128,79 @@ instruction: (inout row: build_reports.routine, derived: []mut bool, line: []u8)
     update(derived, op, trim(line[first..<limit]), trim(last), count)
 end instruction
 
-instructions: (inout row: build_reports.routine, code: []u8) -> none =
-    mut derived: [15]bool = zeroed
+--  Arm numbers x0 through x30 from one. The frame pointer and SP
+--  always denote stack addresses. A word write loses the high bits.
+arm_id: (name: []u8) -> (id: usize) =
+    id = 0
+    return when lenof name < 2 or lenof name > 3 or (name[0] <> 120 and name[0] <> 119)
+    for i in usize(1)..<lenof name do
+        if name[i] < 48 or name[i] > 57 then id = 0 return end if
+        id = id * 10 + usize(name[i] - 48)
+    end for
+    id = if id < 31 then id + 1 else 0 end if
+end arm_id
+
+on_stack: (derived: []bool, name: []u8) -> (yes: bool) =
+    yes = modules.among(name, "sp x29 fp") or (lenof name > 0 and name[0] == 120 and derived[arm_id(name)])
+end on_stack
+
+arm_instruction: (inout row: build_reports.routine, derived: []mut bool, line: []u8) -> none =
+    space := mem.find(line, 32)
+    op := line[0..<space]
+    inc row.instructions
+    if modules.among(op, "bl blr") then
+        if modules.same(op, "bl") then inc row.direct_calls else inc row.indirect_calls end if
+        clear(derived)
+        return
+    end if
+    return when space == lenof line
+    args := line[space + 1..<lenof line]
+    open := mem.find(args, 91)
+    load := starts(op, "ld")
+    if load or starts(op, "st") then
+        if open < lenof args then
+            mut i := open + 1
+            while i < lenof args and args[i] <> 44 and args[i] <> 93 do inc i end while
+            if on_stack(derived, trim(args[open + 1..<i])) then
+                if load then inc row.stack_loads else inc row.stack_stores end if
+            end if
+        end if
+        return when not load
+    end if
+    mut parts: [3][]u8 = [3 of ""]
+    mut at: usize = 0
+    mut n: usize = 0
+    while at < open and n < 3 do
+        stop := at + mem.find(args[at..<open], 44)
+        parts[n] = trim(args[at..<stop])
+        at = stop + 1
+        inc n
+    end while
+    if load then
+        for i in usize(0)..<n do derived[arm_id(parts[i])] = false end for
+        return
+    end if
+    dest := arm_id(parts[0])
+    return when dest == 0 or modules.among(op, "cmp cmn tst cbz cbnz tbz tbnz br ret")
+    derived[dest] = parts[0][0] == 120 and modules.among(op, "mov add adds sub subs")
+        and (on_stack(derived, parts[1]) or (modules.among(op, "add adds") and on_stack(derived, parts[2])))
+end arm_instruction
+
+instructions: (inout row: build_reports.routine, code: []u8, arm: bool) -> none =
+    mut derived: [32]bool = zeroed
     mut start: usize = 0
     while start < lenof code do
         limit := start + mem.find(code[start..<lenof code], 10)
         if limit > start and code[limit - 1] == 58 then
-            clear(derived[0..<15])
+            clear(derived[0..<32])
         elsif limit > start + 1 and code[start] == 9 and code[start + 1] <> 46 then
-            instruction(row, derived[0..<15], code[start + 1..<limit])
+            if code[start + 1] <> 35 and code[start + 1] <> 47 then
+                if arm then
+                    arm_instruction(row, derived[0..<32], code[start + 1..<limit])
+                else
+                    instruction(row, derived[0..<15], code[start + 1..<limit])
+                end if
+            end if
         end if
         start = limit + 1
     end while

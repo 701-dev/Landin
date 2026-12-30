@@ -51,6 +51,7 @@ allocate: (w: checking.table, t: lowering.table, nodes: []mut optimization.node,
             info: placement.usage = try placement.measure(w, t, r, s, objective == 2, objective == 1, true, true)
             plan: frames.context = (w: w, t: t, r: r, slots: cells[0..<r.slots], values: defs[0..<r.values], frame_work: work, reference: objective == 0)
             mut count: usize = 0
+            mut held: usize = 0
             mut saved: usize = 0
             mut reg: usize = 1
             mut fits: bool = true
@@ -59,6 +60,7 @@ allocate: (w: checking.table, t: lowering.table, nodes: []mut optimization.node,
                 ac: arm64.context = (plan: plan, s: s, info: info, speed: objective == 2, debug: keep, regs: bank[0..<97])
                 count = try arm64.make(ac)
                 while reg <= 96 do
+                    if bank[reg].held then inc held end if
                     if bank[reg].saved then
                         inc saved
                     end if
@@ -91,6 +93,7 @@ allocate: (w: checking.table, t: lowering.table, nodes: []mut optimization.node,
                     inc j
                 end while
             end if
+            first := h.o.used[0]
             mut depth: [1]usize = zeroed
             if arm then
                 try aarch64.emit(d, plan, frame, bank, arguments, i + 1, cpu, checks, serial[0..<1], objective == 2, depth[0..<1], s.loops)
@@ -100,7 +103,7 @@ allocate: (w: checking.table, t: lowering.table, nodes: []mut optimization.node,
             sizes[i] = frame.size
             depths[i] = 16 + frame.size + depth[0]
             if lenof rows > 0 then
-                rows[recorded[0]] = try machine_counts.collect(h, i + 1, plan, frame, depths[i])
+                rows[recorded[0]] = try machine_counts.collect(h, i + 1, plan, frame, depths[i], first, held)
                 inc recorded[0]
             end if
             lowering.inst_end(w, t)

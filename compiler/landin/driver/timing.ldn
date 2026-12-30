@@ -1,3 +1,4 @@
+import compiler/landin/driver_outputs
 import compiler/landin/checking
 import compiler/landin/report_publication
 import compiler/landin/publication
@@ -104,3 +105,23 @@ check_report: (host: context, r: request, w: checking.table, units: []modules.un
         status = if problem == report_publication.conflict then 2 else 1 end if
     end
 end check_report
+
+final_step: type = struct
+    r: request
+    w: checking.table
+    units: []modules.unit
+    items: usize
+    out: hosted.output
+end final_step
+
+writing: (self: final_step) -> none ! syntax.no_room =
+    step(self.r, "writing and toolchain") else begin fail syntax.no_room end
+end writing
+
+complete: (self: final_step) -> (bytes: []u8 from self) ! syntax.no_room =
+    next_stage(self.r, "emission") else begin fail syntax.no_room end
+    timings(self.r, self.w, self.units, self.items, self.out) else begin fail syntax.no_room end
+    bytes = self.out.bytes[0..<self.out.used[0]]
+end complete
+
+final_step is driver_outputs.observer (writing: writing, complete: complete)
