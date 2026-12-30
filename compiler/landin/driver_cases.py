@@ -1,0 +1,265 @@
+"""Build the independent driver and retain both sides of each native comparison."""
+import argparse
+import difflib
+import json
+import os
+import re
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+from files_cases import PLATFORM, ROOT
+import stack_reports_cases as stack
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+import lane_refine  # noqa: E402
+
+FIXTURES = ROOT / 'compiler/tests/fixtures'
+CONSTANT = 'runtime/constant-return-exits-with-its-code'
+
+
+def build(refine, out):
+    # Link only the platform primitives already used by the host probes.
+    names = ('file_identity', 'format_replace', 'executable', 'publication',
+             'tool_process', 'channel', 'resource_usage')
+    objects = []
+    for name in names:
+        source = PLATFORM / f'landin_{name}.c'
+        obj = out / (source.stem + '.o')
+        subprocess.run(['cc', '-O2', '-c', source, '-o', obj], check=True)
+        objects.append(obj)
+    subprocess.run(['ar', 'rcs', out / 'libhostfiles.a', *objects], check=True)
+    exe = out / 'independent'
+    subprocess.run([*lane_refine.command(refine, 'compile'), '--root=.', '--library=.',
+                    '--link=libc', '-L', out, 'compiler/landin/native_driver', '-o', exe],
+                   cwd=ROOT, timeout=900, check=True)
+    return exe
+
+
+def source(fixture):
+    return (FIXTURES / fixture / 'main.ldn').read_bytes()
+
+
+def cases():
+    simple = source(CONSTANT)
+    base = ['--library=' + str(ROOT), '--link=libc']
+    asm = ['compile', *base, '--emit=asm', 'main.ldn', '-o', 'out.s']
+    reports = ['--build-report=build.json', '--stack-report=stack.json', '--stage-report=stage.json']
+    yield 'together', [*asm, '--debug=full', *reports], simple, 0
+    yield 'clock', ['check', *base, '--stage-report=stage.json', '--build-report=build.json', 'main.ldn'], simple, 0
+    yield 'check-alias', ['check', *base, '--stage-report=main.ldn', 'main.ldn'], simple, 2
+    yield 'check-stack', ['check', *base, '--stack-report=stack.json', 'main.ldn'], simple, 2
+    yield 'response-alias', ['@request'], simple, 2
+    yield 'directory', ['run', *base, '--root=.', 'entry'], simple, 42
+    yield 'unrooted', ['run', *base, 'entry'], simple, 1
+    for name in ('unresolved', 'configuration-only'):
+        declaration = b'option absent: i32 = 1\n' if name == 'configuration-only' else b''
+        yield name, ['check', *base, '--stage-report=stage.json', 'main.ldn'], (
+            declaration + simple.replace(b'42', b'absent')), 1
+    yield 'trap', ['run', *base, 'main.ldn'], b"""public main: () -> (code: i32) =
+    compiler.unreachable()
+end main
+""", 132
+    yield 'linked', ['compile', *base, *reports, 'main.ldn', '-o', 'program'], simple, 0
+    yield 'configuration', ['run', *base, '--option=yes=true', 'main.ldn'], b"""option yes: bool = false
+fixed if yes then
+    answer: i32 = 42
+else
+    answer: i32 = 1
+end if
+public main: () -> (code: i32) =
+    code = answer
+end main
+""", 42
+    yield 'dry-reports', [*asm, '--dry-run', '--debug=full', *reports], simple, 0
+    yield 'dry-link', ['compile', *base, '--dry-run', 'main.ldn', '-o', 'test'], simple, 0
+    yield 'run-reports', ['run', *base, *reports, 'main.ldn'], simple, 42
+    yield 'collision', [*asm, '--stage-report=out.s'], simple, 2
+    library = '--library=' + str(ROOT)
+    for module in ('core/text', 'core/io', 'core/math', 'hosted/blocking'):
+        program = b'import ' + module.encode() + b'\n' + simple
+        yield 'import-' + module.replace('/', '-'), ['check', library, 'main.ldn'], program, 0
+    # Exercise run with only the source and library, independently
+    # of the launcher's metadata (extra roots, C linkage or run args).
+    for name, status in (
+            ('core-text-search-everyday', 42), ('fractional-conversions', 42),
+            ('complex-signs', 42), ('filter-fractional-q15', 42),
+            ('encoding-utf-3', 42), ('any-aggregate-storage', 42),
+            ('checked-negation-traps', 132), ('hosted-system-alone', 2),
+            ('benchmark-game-binary-trees', 1), ('cstring-first-nul-validation', 1),
+            ('dense-lapack-symmetric-drivers-f64', 1)):
+        yield name, ['run', library, 'main.ldn'], source('runtime/' + name), status
+    yield 'argument-root', ['run', library, 'main.ldn', '--', 'one', 'input.txt'], source('runtime/hosted-system-alone'), 0
+    yield 'binary-trees', ['run', library, 'main.ldn', '--', '10'], source('runtime/benchmark-game-binary-trees'), 0
+    yield 'unused-provider', ['run', library, 'main.ldn'], source('runtime/hosted-assembly-reaches-no-evidence-entry'), 0
+    yield 'empty-result', ['check', library, 'main.ldn'], (
+        FIXTURES / 'negative/one-line-handler-without-value/program.ldn').read_bytes(), 1
+    yield 'rotate', ['run', library, 'main.ldn'], source('runtime/bitwise-identities'), 42
+    yield 'always-error', ['check', *base, '--color=always', 'main.ldn'], simple.replace(b'42', b'absent'), 1
+    yield 'run-output', ['run', *base, '-o', 'out', 'main.ldn'], simple, 2
+    yield 'always', ['check', *base, '--color=always', 'main.ldn'], simple, 0
+    yield 'check-emit', ['check', *base, '--emit=asm', 'main.ldn'], simple, 2
+    warning = b"""public main: () -> (code: i32) =
+    mut a: i32 = 2147483647
+    mut b: i32 = 1
+    a = a + i32(1)
+    code = a
+end main
+"""
+    yield 'unwritten', ['run', *base, 'main.ldn'], warning, 132
+    yield 'unwritten-color', ['run', *base, '--color=always', 'main.ldn'], warning, 132
+    yield 'positive', ['check', *base, 'main.ldn'], source('positive/r491-loop-assignment'), 0
+    for name in ('r491-match-extra-paren', 'r491-public-import'):
+        yield name, ['check', *base, '--stage-report=stage.json', 'main.ldn'], source('negative/' + name), 1
+    yield 'option', ['check', '--unknown', 'main.ldn'], simple, 2
+    yield 'missing-response', ['check', '@missing'], simple, 2
+    yield 'response', ['@request'], simple, 42
+    yield 'dry', [*asm, '--dry-run'], simple, 0
+    yield 'alias', [*asm[:-1], 'alias.ldn'], simple, 2
+    yield 'missing-parent', [*asm[:-1], 'absent/a.s'], simple, 2
+    yield 'root', ['run', *base, '--root=.', 'main.ldn'], (
+        b'import sibling\npublic main: () -> (code: i32) =\n    code = sibling.answer()\nend main\n'), 42
+    yield 'streams', ['run', *base, 'main.ldn', '--', 'space here', '@literal'], b"""
+extern(c) putchar: (b: i32) -> (written: i32)
+public main: () -> (code: i32) =
+    _ = putchar(65)
+    code = 23
+end main
+""", 23
+    yield 'static', ['run', '--library=' + str(ROOT), 'main.ldn'], simple, 42
+    yield 'exe', ['compile', *base, 'main.ldn', '-o', 'program'], simple, 0
+    yield 'abi', asm, source('abi/link-symbol-exports'), 0
+    for name in ('fail', 'cancel'):
+        yield name, ['compile', *base, *reports, '--toolchain=./tool', 'main.ldn', '-o', 'program'], simple, (
+            143 if name == 'cancel' else 1)
+    for cpu in ('linux-x86-64', 'linux-arm64'):
+        yield cpu + '-debug', [*asm, '--target=' + cpu, '--debug=full'], simple, 0
+        for opt in ('none', 'size', 'speed'):
+            yield cpu + '-' + opt, [*asm, '--target=' + cpu, '--optimize=' + opt,
+                                    '--stack-report=stack.json', '--build-report=build.json'], source('runtime/add-exits-with-its-sum'), 0
+    for name in ('VALUE', 'OPEN', 'RATIO', 'ERASED', 'SWITCH'):
+        yield name, [*asm, '--optimize=none', '--specialize=off', '--stack-report=stack.json'], (
+            getattr(stack, name).encode()), 0
+
+
+def prepare(work, name, data):
+    work.mkdir()
+    (work / 'tmp').mkdir()
+    (work / 'main.ldn').write_bytes(data)
+    if name == 'argument-root':
+        shutil.copyfile(FIXTURES / 'runtime/hosted-system-alone/input.txt', work / 'input.txt')
+    if name == 'alias':
+        os.link(work / 'main.ldn', work / 'alias.ldn')
+    if name == 'root':
+        (work / 'sibling').mkdir()
+        (work / 'sibling/value.ldn').write_text('public answer: () -> (n: i32) =\n    n = 42\nend answer\n')
+    if name in ('directory', 'unrooted'):
+        (work / 'entry').mkdir()
+        (work / 'entry/main.ldn').write_bytes(data)
+    if name == 'response-alias':
+        (work / 'request').write_text('compile\n--link=libc\n--emit=asm\nmain.ldn\n-o\nrequest\n')
+    if name == 'response':
+        (work / 'request').write_text('run\n--link=libc\nmain.ldn\n')
+    if name == 'abi':
+        shutil.copyfile(FIXTURES / 'abi/link-symbol-exports/peer.c', work / 'peer.c')
+    if name in ('fail', 'cancel'):
+        (work / 'program').write_bytes(b'prior')
+        (work / 'tool').write_text(f'#!{sys.executable}\n' + """
+import os, signal, sys
+from pathlib import Path
+Path(os.environ['DRIVER_RECORD']).write_text(os.environ['DRIVER_MARKER'])
+Path(sys.argv[sys.argv.index('-o') + 1]).write_bytes(b'partial')
+if os.environ['DRIVER_MARKER'] == 'cancel':
+    os.kill(os.getppid(), signal.SIGTERM)
+    signal.pause()
+else:
+    print('injected failure', file=sys.stderr)
+    sys.exit(17)
+""")
+        (work / 'tool').chmod(0o700)
+
+
+def run(exe, work, name, args, data):
+    prepare(work, name, data)
+    env = os.environ | {'TMPDIR': str(work / 'tmp'), 'DRIVER_MARKER': name,
+                        'DRIVER_RECORD': str(work / 'environment')}
+    result = subprocess.run([exe, *args], cwd=work, capture_output=True, timeout=60, env=env)
+    (work / 'stdout').write_bytes(result.stdout)
+    (work / 'stderr').write_bytes(result.stderr)
+    (work / 'status').write_text(str(result.returncode))
+    if result.returncode == 0 and name in ('abi', 'exe'):
+        if name == 'abi':
+            subprocess.run(['cc', 'out.s', 'peer.c', '-o', 'program'], cwd=work, check=True)
+        child = subprocess.run(['./program'], cwd=work, timeout=10, capture_output=True)
+        if (child.returncode, child.stdout, child.stderr) != (42, b'', b''):
+            raise AssertionError((name, child))
+    return result.returncode
+
+
+def compare(refine, driver, out):
+    failures = []
+    count = 0
+    for name, args, data, expected in cases():
+        folder = out / name
+        folder.mkdir()
+        (folder / 'arguments.json').write_text(json.dumps(args))
+        before, after = folder / 'ada', folder / 'landin'
+        try:
+            # Debug records include the absolute working directory. Reuse
+            # its spelling while retaining disjoint, unmodified products.
+            statuses = []
+            work = folder / 'work'
+            for exe, path in ((refine, before), (driver, after)):
+                try:
+                    statuses.append(run(exe, work, name, args, data))
+                finally:
+                    work.rename(path)
+            for path in (before, after):
+                if list((path / 'tmp').iterdir()) or list(path.rglob('.refine-publication-*')):
+                    raise AssertionError(('temporary files retained', path))
+                if (path / 'main.ldn').read_bytes() != data:
+                    raise AssertionError(('source replaced', path))
+                if name in ('fail', 'cancel') and ((path / 'program').read_bytes() != b'prior'
+                        or (path / 'environment').read_text() != name):
+                    raise AssertionError(('prior generation or child environment', path))
+            if statuses != [expected, expected]:
+                raise AssertionError((statuses, [(p / 'stderr').read_bytes()[:400] for p in (before, after)]))
+            files = {f.relative_to(p) for p in (before, after) for f in p.rglob('*') if f.is_file()}
+            for file in sorted(files):
+                a, b = (before / file).read_bytes(), (after / file).read_bytes()
+                if file.name == 'stage.json':
+                    # Measurements vary. Keep every other byte, including
+                    # the stage order, source counts and step boundaries.
+                    for data in (a, b):
+                        json.loads(data)
+                    metric = rb'("(?:processor_us|peak_kib)":)[0-9]+'
+                    a, b = (re.sub(metric, rb'\g<1>0', data) for data in (a, b))
+                if a != b:
+                    diff = difflib.diff_bytes(difflib.unified_diff, a.splitlines(True), b.splitlines(True))
+                    raise AssertionError((file, b''.join(diff)[:600]))
+            count += 1
+        except (AssertionError, OSError, subprocess.SubprocessError) as problem:
+            print(name, problem, flush=True)
+            failures.append(name)
+    print(f'{count} paired driver cases matched', flush=True)
+    if failures:
+        raise SystemExit('mismatches: ' + ', '.join(failures))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    lane_refine.argument(parser)
+    parser.add_argument('out', type=Path)
+    parser.add_argument('--driver', type=Path)
+    parser.add_argument('--build-only', action='store_true')
+    args = parser.parse_args()
+    out = args.out.resolve()
+    out.mkdir()
+    driver = args.driver.resolve() if args.driver else build(args.refine, out)
+    if not args.build_only:
+        compare(args.refine, driver, out)
+
+
+if __name__ == '__main__':
+    main()

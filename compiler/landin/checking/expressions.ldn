@@ -3,6 +3,27 @@
 --  scalar can use the expression's own row as its descriptor.
 import compiler/landin/syntax
 import compiler/landin/modules
+import core/text/scanning
+
+--  D182 names the public alias. Neither a lookalike record nor a
+--  declaration called position in a different module qualifies.
+text_position: (w: table, id: usize) -> (yes: bool) ! syntax.no_room | unsupported =
+    yes = false
+    return when w.rows[id].kind <> nominal
+    for i in usize(0)..<lenof w.declarations do
+        d := w.declarations[i]
+        continue when d.sort <> 2 or d.exported == 0 or d.source > lenof w.owners
+        owner := w.owners[d.source - 1].owner
+        continue when owner == 0 or owner > lenof w.units
+        key := declared(w, i + 1)
+        continue when not modules.same(word(w, key), "position")
+        path := scanning.spelling(w.names, w.units[owner - 1].logical) else []
+        if modules.same(path, "core/text") then
+            yes = try describe(w, key) == id
+            return
+        end if
+    end for
+end text_position
 
 scalar_type: (w: table, key: usize, kind: usize) -> (id: usize) =
     mut r: row = w.rows[key]
@@ -71,15 +92,40 @@ binding_type: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         return
     end if
     k: usize = w.store.items[key - 1].kind
-    return when k == syntax.k_match_binding or k == syntax.k_destructured_name
+    return when k == syntax.k_match_binding
+    if k == syntax.k_destructured_name then
+        --  The enclosing pattern follows its leaves in postorder.
+        --  Only the outer binding has a source. Its span starts before
+        --  the leaf, unlike patterns inside the source expression.
+        tree: syntax.tree = w.store.trees[r.source - 1]
+        mut parent: usize = key + 1
+        while parent <= tree.start + tree.nodes do
+            item: syntax.node = node(w, parent)
+            if item.kind == syntax.k_destructuring_binding and item.first <= w.store.items[key - 1].first and child(w, parent, 1) <> 0 then
+                try check_destructuring(w, parent)
+                id = w.rows[key].identity
+                return
+            end if
+            inc parent
+        end while
+        fail unsupported
+    end if
     fail unsupported when k <> syntax.k_binding
     if child(w, key, 1) <> 0 then
         id = try describe(w, key)
         return
     end if
+    init: usize = child(w, key, 2)
+    if init == 0 then
+        owner: usize = traversal_owner(w, key)
+        if owner <> 0 then
+            try traversal_header(w, owner)
+            id = w.rows[key].identity
+            return
+        end if
+    end if
     r.inferring = 1
     w.rows[key] = r
-    init: usize = child(w, key, 2)
     previous: usize = w.count[inferring_binding]
     w.count[inferring_binding] = 1
     id = try expression(w, init, 0, key)
@@ -1039,7 +1085,10 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
                     return
                 end if
                 position: usize = try persist(w, w.rows[scalar_type(w, key, 16)])
-                _ = try expression(w, index, position, child(w, key, 1))
+                actual := try expression(w, index, if literal(w, index) then position else 0 end if, child(w, key, 1))
+                if actual <> 0 and w.rows[actual].kind <> 16 and not try text_position(w, actual) then
+                    try report_types(w, 301, index, key, false, false, actual, position)
+                end if
                 id = scalar_type(w, key, 8)
                 return
             end if

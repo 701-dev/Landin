@@ -1,0 +1,207 @@
+import compiler/landin/build_reports
+import compiler/landin/checking
+import compiler/landin/modules
+import core/mem
+
+starts: (s: []u8, prefix: []u8) -> (yes: bool) =
+    yes = lenof s >= lenof prefix and modules.same(s[0..<lenof prefix], prefix)
+end starts
+
+trim: (s: []u8) -> (part: []u8 from s) =
+    mut first: usize = 0
+    mut limit := lenof s
+    while first < limit and s[first] == 32 do inc first end while
+    while first < limit and s[limit - 1] == 32 do dec limit end while
+    part = s[first..<limit]
+end trim
+
+--  Only the base contributes a stack address in disp(base,index,scale).
+base: (part: []u8) -> (name: []u8 from part) =
+    name = part[0..<0]
+    open := mem.find(part, 40)
+    return when open == lenof part
+    mut i := open + 1
+    while i < lenof part and part[i] <> 44 and part[i] <> 41 do inc i end while
+    if i < lenof part then name = trim(part[open + 1..<i]) end if
+end base
+
+--  The checker numbers the fourteen allocatable general registers
+--  from one. Narrow writes clear the same cell as a full-width write.
+register_id: (name: []u8) -> (id: usize) =
+    id = 0
+    return when lenof name < 3 or lenof name > 5 or name[0] <> 37
+    id = checking.asm_register(name[1..<lenof name], false, false, true)
+    if id > 14 then id = 0 end if
+end register_id
+
+wide: (name: []u8) -> (yes: bool) =
+    yes = lenof name >= 3 and name[1] == 114 and not modules.among(name[lenof name - 1..<lenof name], "b d w")
+end wide
+
+holds: (derived: []bool, name: []u8) -> (yes: bool) =
+    yes = modules.same(name, "%rsp") or modules.same(name, "%rbp") or (wide(name) and derived[register_id(name)])
+end holds
+
+clear: (derived: []mut bool) -> none =
+    for i in usize(0)..<lenof derived do derived[i] = false end for
+end clear
+
+--  Track stack-derived bases only within a straight-line run.
+update: (derived: []mut bool, op: []u8, first: []u8, last: []u8, operands: usize) -> none =
+    if modules.among(op, "call syscall") then
+        clear(derived)
+    elsif starts(op, "div") or starts(op, "idiv") or starts(op, "mul")
+      or (starts(op, "imul") and operands == 1) or modules.among(op, "cqto cltd cqo cdq") then
+        derived[1] = false
+        derived[3] = false
+    elsif operands == 2 and not starts(op, "cmp") and not starts(op, "test") then
+        dest := register_id(last)
+        return when dest == 0
+        if starts(op, "lea") then
+            derived[dest] = wide(last) and holds(derived, base(first))
+        elsif starts(op, "mov") then
+            derived[dest] = wide(last) and holds(derived, first)
+        elsif starts(op, "add") or starts(op, "sub") then
+            derived[dest] = wide(last) and (derived[dest] or (starts(op, "add") and holds(derived, first)))
+        else
+            derived[dest] = false
+        end if
+    end if
+end update
+
+operand: (inout row: build_reports.routine, derived: []bool, op: []u8, part: []u8, dest: bool) -> none =
+    return when starts(op, "lea") or not holds(derived, base(part))
+    if not dest or not (starts(op, "mov") or starts(op, "set") or starts(op, "pop")) then
+        inc row.stack_loads
+    end if
+    if dest and not (starts(op, "cmp") or starts(op, "test") or starts(op, "call")
+      or starts(op, "push") or starts(op, "j") or starts(op, "div") or starts(op, "idiv")
+      or starts(op, "mul") or starts(op, "imul")) then
+        inc row.stack_stores
+    end if
+end operand
+
+instruction: (inout row: build_reports.routine, derived: []mut bool, line: []u8) -> none =
+    space := mem.find(line, 32)
+    op := line[0..<space]
+    mut start := space
+    if start < lenof line then inc start end if
+    inc row.instructions
+    if modules.same(op, "call") then
+        inc row.stack_stores
+        if start < lenof line and line[start] == 42 then
+            inc row.indirect_calls
+        else
+            inc row.direct_calls
+        end if
+    elsif starts(op, "push") then
+        inc row.stack_stores
+    elsif starts(op, "pop") or modules.same(op, "ret") then
+        inc row.stack_loads
+    end if
+
+    --  Commas in quoted symbols and indexed addresses stay in the operand.
+    first := start
+    mut limit := lenof line
+    mut count: usize = 0
+    mut depth: usize = 0
+    mut quoted := false
+    for i in start..<lenof line do
+        if line[i] == 34 then
+            quoted = not quoted
+        elsif not quoted then
+            if line[i] == 40 then
+                inc depth
+            elsif line[i] == 41 and depth > 0 then
+                dec depth
+            elsif line[i] == 44 and depth == 0 then
+                operand(row, derived, op, line[start..<i], false)
+                if count == 0 then limit = i end if
+                inc count
+                start = i + 1
+            end if
+        end if
+    end for
+    last := line[start..<lenof line]
+    operand(row, derived, op, last, true)
+    if lenof last <> 0 then inc count end if
+    update(derived, op, trim(line[first..<limit]), trim(last), count)
+end instruction
+
+--  Arm numbers x0 through x30 from one. The frame pointer and SP
+--  always denote stack addresses. A word write loses the high bits.
+arm_id: (name: []u8) -> (id: usize) =
+    id = 0
+    return when lenof name < 2 or lenof name > 3 or (name[0] <> 120 and name[0] <> 119)
+    for i in usize(1)..<lenof name do
+        if name[i] < 48 or name[i] > 57 then id = 0 return end if
+        id = id * 10 + usize(name[i] - 48)
+    end for
+    id = if id < 31 then id + 1 else 0 end if
+end arm_id
+
+on_stack: (derived: []bool, name: []u8) -> (yes: bool) =
+    yes = modules.among(name, "sp x29 fp") or (lenof name > 0 and name[0] == 120 and derived[arm_id(name)])
+end on_stack
+
+arm_instruction: (inout row: build_reports.routine, derived: []mut bool, line: []u8) -> none =
+    space := mem.find(line, 32)
+    op := line[0..<space]
+    inc row.instructions
+    if modules.among(op, "bl blr") then
+        if modules.same(op, "bl") then inc row.direct_calls else inc row.indirect_calls end if
+        clear(derived)
+        return
+    end if
+    return when space == lenof line
+    args := line[space + 1..<lenof line]
+    open := mem.find(args, 91)
+    load := starts(op, "ld")
+    if load or starts(op, "st") then
+        if open < lenof args then
+            mut i := open + 1
+            while i < lenof args and args[i] <> 44 and args[i] <> 93 do inc i end while
+            if on_stack(derived, trim(args[open + 1..<i])) then
+                if load then inc row.stack_loads else inc row.stack_stores end if
+            end if
+        end if
+        return when not load
+    end if
+    mut parts: [3][]u8 = [3 of ""]
+    mut at: usize = 0
+    mut n: usize = 0
+    while at < open and n < 3 do
+        stop := at + mem.find(args[at..<open], 44)
+        parts[n] = trim(args[at..<stop])
+        at = stop + 1
+        inc n
+    end while
+    if load then
+        for i in usize(0)..<n do derived[arm_id(parts[i])] = false end for
+        return
+    end if
+    dest := arm_id(parts[0])
+    return when dest == 0 or modules.among(op, "cmp cmn tst cbz cbnz tbz tbnz br ret")
+    derived[dest] = parts[0][0] == 120 and modules.among(op, "mov add adds sub subs")
+        and (on_stack(derived, parts[1]) or (modules.among(op, "add adds") and on_stack(derived, parts[2])))
+end arm_instruction
+
+instructions: (inout row: build_reports.routine, code: []u8, arm: bool) -> none =
+    mut derived: [32]bool = zeroed
+    mut start: usize = 0
+    while start < lenof code do
+        limit := start + mem.find(code[start..<lenof code], 10)
+        if limit > start and code[limit - 1] == 58 then
+            clear(derived[0..<32])
+        elsif limit > start + 1 and code[start] == 9 and code[start + 1] <> 46 then
+            if code[start + 1] <> 35 and code[start + 1] <> 47 then
+                if arm then
+                    arm_instruction(row, derived[0..<32], code[start + 1..<limit])
+                else
+                    instruction(row, derived[0..<15], code[start + 1..<limit])
+                end if
+            end if
+        end if
+        start = limit + 1
+    end while
+end instructions

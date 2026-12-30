@@ -1,0 +1,164 @@
+--  D251. A checked body can have several specializations. A use in
+--  any of them justifies the declaration, which is reported only once.
+import compiler/landin/checking
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+
+candidate: u8 = 1
+needed: u8 = 2
+local_binding: usize = 10
+
+--  The checker puts a generic routine's rows away after checking it.
+--  Read that view without exchanging it or disturbing lowering.
+view: (task: checking.instance, key: usize) -> (at: usize) =
+    at = key
+    if task.saved <> 0 and key >= task.first and key <= task.routine then
+        at = task.saved + key - task.first
+    end if
+end view
+
+kind_of: (w: checking.table, task: checking.instance, key: usize) -> (kind: usize) =
+    id := w.rows[view(task, key)].typed
+    kind = w.rows[view(task, id)].kind
+end kind_of
+
+--  An inline field or array element belongs to its root binding.
+--  A write through a pointer or slice leaves the descriptor alone.
+require_mut: (w: checking.table, task: checking.instance, place: usize, marks: []mut u8) -> none =
+    mut key := place
+    while key <> 0 do
+        mut index := w.meanings[key - 1].bound
+        if index <> 0 then
+            return when w.declarations[index - 1].sort <> local_binding
+            --  Consecutive bindings sharing a type have one leading mut.
+            while index > 1 and w.store.items[checking.declared(w, index) - 1].shares <> 0 do
+                dec index
+            end while
+            marks[index - 1] = needed
+            return
+        end if
+        k := w.store.items[key - 1].kind
+        return when k <> syntax.k_member_selection and k <> syntax.k_element_index
+        key = checking.child(w, key, 1)
+        kind := kind_of(w, task, key)
+        return when kind == checking.pointer or kind == checking.slice
+    end while
+end require_mut
+
+visit: (w: checking.table, task: checking.instance, key: usize, parent: usize, marks: []mut u8) -> none =
+    return when key == 0 or (key <= lenof w.configuration and w.configuration[key - 1].inactive <> 0)
+    k := w.store.items[key - 1].kind
+    at := view(task, key)
+    if k == syntax.k_binding and w.store.items[key - 1].writable <> 0 and w.store.items[key - 1].shares == 0 then
+        index := w.meanings[key - 1].declared
+        if index <> 0 and w.declarations[index - 1].sort == local_binding and
+           w.declarations[index - 1].traversal == 0 and marks[index - 1] == 0 then
+            marks[index - 1] = candidate
+        end if
+    elsif k == syntax.k_assignment or k == syntax.k_increment or k == syntax.k_decrement or
+          k == syntax.k_inclusive_slice or k == syntax.k_half_open_slice then
+        require_mut(w, task, checking.child(w, key, 1), marks)
+    elsif k == syntax.k_address_of then
+        --  Erasing an address to a concept with only reading entries
+        --  does not take a mutable view.
+        if w.store.items[parent - 1].kind <> syntax.k_any_construction or
+           operation(w, w.rows[view(task, parent)].owner, 0) <> 0 then
+            require_mut(w, task, checking.child(w, key, 1), marks)
+        end if
+    elsif k == syntax.k_for_statement and checking.child(w, key, 2) == 0 then
+        sequence := checking.child(w, key, 1)
+        if kind_of(w, task, sequence) == checking.fixed_array then
+            require_mut(w, task, sequence, marks)
+        end if
+    elsif k == syntax.k_match_binding and w.store.items[key - 1].convention == 1 then
+        mut arm := w.rows[at].owner
+        while arm <> 0 and w.rows[view(task, arm)].pattern_subject == 0 do
+            arm = w.rows[view(task, arm)].owner
+        end while
+        if arm <> 0 then require_mut(w, task, w.rows[view(task, arm)].pattern_subject, marks) end if
+    end if
+    --  An array lent directly to a parameter needs mut only for []mut.
+    lent := w.rows[at].lent
+    if lent <> 0 and w.rows[view(task, lent)].writable <> 0 then
+        require_mut(w, task, key, marks)
+    end if
+    for i in usize(1)..w.store.items[key - 1].slots do
+        visit(w, task, checking.child(w, key, i), key, marks)
+    end for
+    recovery := w.store.items[key - 1].recovery
+    if recovery <> 0 then
+        visit(w, task, w.store.trees[w.rows[key].source - 1].start + recovery, key, marks)
+    end if
+end visit
+
+blanks: (gap: []u8) -> (only: bool) =
+    only = false
+    for b in gap do
+        return when b <> 32 and b <> 9
+    end for
+    only = true
+end blanks
+
+emit: (errors: hosted.output, snap: sources.snapshot, item: syntax.node) -> none ! syntax.no_room =
+    stop := item.first + 3
+    return when item.anchor <= stop or not modules.same(snap.text[item.first..<stop], "mut")
+    name := snap.text[item.anchor..<item.after]
+    out := errors.bytes
+    mut n := diagnostics.put(out, errors.used[0], "warning[L0326]: `")
+    n = diagnostics.put(out, n, name)
+    n = diagnostics.put(out, n, "` is declared `mut` and nothing writes it\n")
+    n = diagnostics.label(out, n, snap, item.first, stop, "")
+    n = diagnostics.put(out, n, "  = note: D251: the language permits this declaration; without `mut` it means the same\n")
+    if blanks(snap.text[stop..<item.anchor]) then
+        n = diagnostics.put(out, n, "  = help: declare `")
+        n = diagnostics.put(out, n, name)
+        n = diagnostics.put(out, n, "` without `mut`\n")
+    end if
+    fail syntax.no_room when n > lenof out
+    errors.used[0] = n
+end emit
+
+--  Call only after successful checking. The marks belong to this pass,
+--  so the checked program stays available to lowering and reports.
+public warn: (w: checking.table, errors: hosted.output) -> none ! syntax.no_room =
+    mut marks: [262144]u8 = zeroed
+    fail syntax.no_room when lenof w.declarations > lenof marks
+    for task in w.work[1..<w.count[checking.jobs] + 1] do
+        routine := task.routine
+        if routine <> 0 and w.store.items[routine - 1].kind == syntax.k_function_declaration then
+            visit(w, task, checking.child(w, routine, 3), routine, marks)
+        end if
+    end for
+    for i in usize(1)..w.count[checking.calls] do
+        arguments(w, w.selections[i], marks)
+    end for
+
+    --  Resolution visits the initializer before declaring its name.
+    --  Restore source order when an initializer declares locals too.
+    mut order: [8192]usize = zeroed
+    for source in usize(1)..lenof w.slots do
+        t := w.store.trees[source - 1]
+        mut count: usize = 0
+        for key in t.start + 1..t.start + t.nodes do
+            index := w.meanings[key - 1].declared
+            continue when index == 0 or marks[index - 1] <> candidate
+            fail syntax.no_room when count >= lenof order
+            mut at := count
+            while at > 0 and w.store.items[order[at - 1] - 1].first > w.store.items[key - 1].first do
+                order[at] = order[at - 1]
+                dec at
+            end while
+            order[at] = key
+            inc count
+        end for
+        if count > 0 then
+            snap := (sources.get(w.slots, w.bytes, w.lines, lenof w.slots, source) else begin fail syntax.no_room end)
+            for key in order[0..<count] do
+                try emit(errors, snap, checking.node(w, key))
+            end for
+        end if
+    end for
+end warn

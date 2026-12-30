@@ -334,6 +334,28 @@ end describe
 --  An indirection needs only an identity. Keep the enclosing field
 --  for any layout requests in a count, even inside a callback or
 --  pointer. A named alias must establish its own type at declaration.
+--  A written union can include a named error set. Use the same
+--  linked representation as inferred sets so all consumers, including
+--  generic substitutions, see individual atoms in declaration order.
+flatten_atoms: (w: table, key: usize, total: usize) -> (r: row) ! syntax.no_room =
+    r = zeroed
+    r.kind = atoms
+    first := try reserve(w, total)
+    for i in usize(1)..w.store.items[key - 1].slots do
+        part := w.rows[child(w, key, i)].identity
+        for n in usize(1)..w.rows[part].members do
+            id := atom_at(w, part, n)
+            mut prior: usize = 0
+            while prior < r.members and w.cells[first + prior].id <> id do inc prior end while
+            continue when prior < r.members
+            at := first + r.members
+            if r.members == 0 then r.fields = first else w.cells[at - 1].target = at end if
+            w.cells[at].id = id
+            inc r.members
+        end for
+    end for
+end flatten_atoms
+
 describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect: bool) -> (id: usize) ! syntax.no_room | unsupported =
     fail unsupported when key == 0
     mut r: row = w.rows[key]
@@ -481,13 +503,18 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
             end if
         end if
         mut required: usize = 1
+        mut expanded: usize = 0
+        mut nested := false
         mut i: usize = 1
         while i <= item.slots do
             part: usize = try describe(w, child(w, key, i))
             member: row = w.rows[part]
+            expanded += member.members
             if item.slots == 1 and member.kind == atoms and member.owner == 0 then
                 --  A single error-set name can stand for a whole set.
                 id = part
+            elsif member.kind == atoms and member.owner == 0 and item.encoded == 0 then
+                nested = true
             elsif member.kind == pointer then
                 fail unsupported when r.kind == pointer or item.slots <> 2
                 r.kind = pointer
@@ -512,6 +539,13 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
             end if
             inc i
         end while
+        if nested then
+            fail unsupported when r.kind == pointer
+            set := try flatten_atoms(w, key, expanded)
+            r.fields = set.fields
+            r.members = set.members
+            r.empty = 0
+        end if
         --  Without an explicit carrier the largest written code
         --  sets the minimum width of a packed field.
         if item.encoded <> 0 and item.bits == 0 then

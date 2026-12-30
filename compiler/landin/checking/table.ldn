@@ -27,6 +27,7 @@ public row: type = struct
     diverges: usize
     refused_write: usize
     recovery_type: usize
+    discarded: bool
     sink_subject: usize
     pattern_subject: usize
     lent: usize
@@ -101,6 +102,7 @@ public table: type = struct
     meanings: []resolution.meaning
     configuration: []mut modules.state
     owners: []modules.file
+    units: []modules.unit
     facts: []mut fact
     work: []mut instance
     evidence: []mut conformance
@@ -130,6 +132,17 @@ public declared: (w: table, index: usize) -> (key: usize) =
     d: resolution.declaration = w.declarations[index - 1]
     key = w.store.trees[d.source - 1].start + d.node
 end declared
+
+--  Resolution records the loop's node within its own source tree.
+traversal_owner: (w: table, key: usize) -> (owner: usize) =
+    owner = 0
+    index: usize = w.meanings[key - 1].declared
+    return when index == 0
+    d: resolution.declaration = w.declarations[index - 1]
+    if d.traversal <> 0 then
+        owner = w.store.trees[d.source - 1].start + d.traversal
+    end if
+end traversal_owner
 
 word: (w: table, key: usize) -> (text: []u8 from w) =
     text = scanning.spelling(w.names, w.store.items[key - 1].name) else []

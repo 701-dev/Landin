@@ -1,0 +1,84 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/parser
+import compiler/landin/scanner
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Only the library supplies its namespaces when configured. Retain
+--  directory evidence for shadow warnings without reading shadow files.
+follow: (inout s: search, logical: []u8, library: bool) -> none ! failure =
+    return when modules.among(logical, "landin/compiler landin/assembler landin/linker")
+    key := try scanning.intern(s.names, logical)
+    for i in usize(0)..<s.followed do
+        return when s.imports[i] == key
+    end for
+    if s.followed < lenof s.imports then
+        s.imports[s.followed] = key
+        inc s.followed
+    end if
+    if library and s.library <> 0 then
+        index := try candidate(s, s.library, logical)
+        return when index == 0 or s.entries[index - 1].kind == modules.denied
+        _ = try collect(s, index, false)
+        for i in usize(0)..<lenof s.roots do
+            break when s.roots[i] == s.library
+            _ = try candidate(s, s.roots[i], logical)
+        end for
+    else
+        mut rival := false
+        for i in usize(0)..<lenof s.roots do
+            index := try candidate(s, s.roots[i], logical)
+            if index <> 0 then
+                if s.entries[index - 1].kind == modules.denied then
+                    return when not rival
+                    continue
+                end if
+                return when try collect(s, index, rival)
+                rival = true
+            end if
+        end for
+    end if
+end follow
+
+--  Use the language's import parser for aliases, selections, comments
+--  and line breaks. Leave syntax diagnostics to the driver's parse pass.
+imports: (inout s: search, work: modules.workspace, item: sources.snapshot) -> none ! failure =
+    tokens := work.tokens
+    spaces := work.spaces
+    faults := work.faults
+    stream := try scanner.scan(item, s.names, tokens, spaces, faults)
+    return when stream.faults <> 0 or tokens[0].kind <> scanner.kw_import
+    seq := tokens[0..<stream.tokens]
+    layout := work.layout
+    try parser.layout(seq, spaces[0..<stream.spaces], layout)
+    mut trees: [1]syntax.tree = zeroed
+    mut nodes: [2048]syntax.node = zeroed
+    mut edges: [2048]usize = zeroed
+    declarations := work.declarations
+    issues := work.issues
+    store: syntax.forest = (trees: trees[0..<1], items: nodes[0..<2048], edges: edges[0..<2048])
+    fresh := try syntax.start_tree(store, 0, 1, lenof item.text)
+    part := try parser.prelude(seq, layout, s.names, store, fresh, declarations, issues)
+    return when part.position.reports <> 0
+    mut path: [8192]u8 = zeroed
+    mut used: [1]usize = zeroed
+    out: hosted.output = (bytes: path[0..<8192], used: used[0..<1])
+    for i in usize(0)..<part.built.imports do
+        id := declarations[i]
+        node := try syntax.element(store, part.built, id)
+        used[0] = 0
+        mut library := false
+        for j in usize(0)..<node.slots do
+            child := try syntax.slot(store, part.built, id, j + 1)
+            segment := try syntax.element(store, part.built, child)
+            break when segment.kind <> syntax.k_import_segment
+            word := try scanning.spelling(s.names, segment.name)
+            if j == 0 then library = modules.library_root(word)
+            else try hosted.append(out, "/") end if
+            try hosted.append(out, word)
+        end for
+        try follow(s, path[0..<used[0]], library)
+    end for
+end imports

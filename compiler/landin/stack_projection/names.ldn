@@ -1,0 +1,98 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/stack_reports as stacks
+import compiler/landin/syntax
+import core/text/locations
+
+--  Keep report text separate from the backend's scratch and intern table.
+--  Each string ends at the next offset, including the empty word at zero.
+names: type = struct
+    text: hosted.output
+    offsets: []mut usize
+    files: []mut usize
+    count: usize
+end names
+
+finish: (inout pool: names) -> (id: usize) ! syntax.no_room =
+    id = pool.count
+    inc pool.count
+    fail syntax.no_room when pool.count >= lenof pool.offsets
+    pool.offsets[pool.count] = pool.text.used[0]
+end finish
+
+site: (c: hosted.context, units: []modules.unit, inout pool: names, source: usize, first: usize, limit: usize) -> (s: stacks.site) ! syntax.no_room =
+    s = zeroed
+    return when source == 0
+    fail syntax.no_room when source > lenof pool.files
+    if pool.files[source - 1] == 0 then
+        owner := c.w.owners[source - 1]
+        path := hosted.word(c, owner.path)
+        logical := hosted.word(c, units[owner.owner - 1].logical)
+        if lenof logical <> 0 then
+            try hosted.append(pool.text, logical)
+            try hosted.append(pool.text, "/")
+        end if
+        mut start := lenof path
+        while start > 0 and path[start - 1] <> 47 do
+            dec start
+        end while
+        try hosted.append(pool.text, path[start..<lenof path])
+        file := try finish(pool)
+        pool.files[source - 1] = file
+    end if
+    snapshot := c.w.slots[source - 1]
+    bytes := c.w.bytes[snapshot.text_at..<snapshot.text_end]
+    lines := c.w.lines[snapshot.lines_at..<snapshot.lines_end]
+    pos := locations.locate(bytes, lines, first) else begin
+        fail syntax.no_room
+    end
+    s = (file: pool.files[source - 1], line: pos.line, column: pos.column,
+        source: source, first: first, limit: limit)
+end site
+
+declaration: (c: hosted.context, r: lowering.item) -> (id: usize) =
+    id = r.declaration
+    if id == 0 then
+        id = r.template
+    end if
+    if id == 0 and r.job <> 0 then
+        id = c.w.meanings[c.w.work[r.job].routine - 1].declared
+    end if
+end declaration
+
+--  Qualified symbols follow source declarations even for a routine with
+--  an explicit external name or a specialized copy of a template.
+describe: (c: hosted.context, units: []modules.unit, inout pool: names, r: lowering.item, inout item: stacks.item) -> none ! syntax.no_room =
+    decl := declaration(c, r)
+    if decl <> 0 then
+        d := c.w.declarations[decl - 1]
+        logical := hosted.word(c, units[c.w.owners[d.source - 1].owner - 1].logical)
+        if lenof logical == 0 then
+            try hosted.append(pool.text, "main")
+        else
+            start := pool.text.used[0]
+            try hosted.append(pool.text, logical)
+            for i in start..<pool.text.used[0] do
+                if pool.text.bytes[i] == 47 then
+                    pool.text.bytes[i] = 46
+                end if
+            end for
+        end if
+        try hosted.append(pool.text, ".")
+        try hosted.append(pool.text, hosted.word(c, d.name))
+        item.name = try finish(pool)
+        node := checking.node(c.w, checking.declared(c.w, decl))
+        item.naked = node.machine == 2
+    end if
+    mut link := r.link_name
+    if link == 0 and r.declaration <> 0 then
+        link = c.w.declarations[r.declaration - 1].name
+    end if
+    if link <> 0 then
+        try hosted.append(pool.text, hosted.word(c, link))
+        item.link = try finish(pool)
+    end if
+    item.origin = try site(c, units, pool, r.source, r.first, r.limit)
+end describe

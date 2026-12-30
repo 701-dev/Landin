@@ -2487,6 +2487,10 @@ also checks assignment, cleanup and reference lifetimes on a subset
 of the language. Its [IR verifier](../compiler/landin/verifier/graph.ldn)
 checks lowered units before the [comparison driver](../compiler/landin/compare.py)
 compares them with Ada on in-memory projects at two target widths.
+Use `--native-only` for every comparison mode on the current sources.
+This runs the compiled Linux x86-64 and arm64 readers against Ada.
+The trial Python translator cannot read the module loader's listener
+concept, so these runs omit both translations and their mutation controls.
 The driver also compares the [Landin simplifier](../compiler/landin/optimization/simplification.ldn)
 with Ada after check proofs and dead code removal. It checks which
 instructions survive and compares the verified result, including
@@ -2578,7 +2582,18 @@ cover [stage timing](../compiler/landin/stage_reports_cases.py),
 [stack depths](../compiler/landin/stack_reports_cases.py),
 [firmware measurements](../compiler/landin/firmware_measure_cases.py)
 and [publication after a failure](../compiler/landin/report_publication_cases.py).
-`refine` still uses Ada for these passes.
+The [independent driver](../compiler/landin/driver_cases.py) connects
+the Landin stages in a separate executable. On Linux x86-64 its 71
+paired cases exercise `check`, `compile` and `run`, including imports
+of `core/text`, `core/io`, `core/math` and `hosted/blocking`, the L0326
+warning, failed links, cancellation and cleanup. The cases compare
+Linux x86-64 and Arm64 assembly and reports and execute programs on
+x86-64. The [full shared fixture comparison](../roadmap/inputs/backends.md#shared-fixtures-with-the-independent-driver)
+passed all four groups with Ada and failed all four with Landin.
+Landin passed 1,268 of 1,616 runtime fixtures and accepted 116
+negative fixtures that required rejection. It can exhaust its fixed
+workspaces and implements only some command options and diagnostics.
+The installed `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
 programs in accelerated VMs, where it also builds and tests `refine` on

@@ -176,13 +176,16 @@ integer_binary: (c: context, id: usize, v: lowering.instruction, a: usize) -> no
     name: []u8 = try cat(c, op, suffix(n))
     checked: bool = v.loose == 0 and (v.op == 42 or v.op == 43 or v.op == 38)
     commutes: bool = v.op <> 43 and v.op <> 45
-    clear: bool = not modules.same(right, dst) or modules.same(left, dst)
+    --  A forwarded memory operand can still need the old destination
+    --  as its base or index, even for an operation on a narrower value.
+    forwarded: bool = c.plan.values[b - 1].forwarded
+    addressed := forwarded and gp(c, id) and not is_reg(right) and names_register(right, try held(c, id, 8))
+    clear: bool = modules.same(left, dst) or (not modules.same(right, dst) and not addressed)
     direct: bool = gp(c, id) and (clear or commutes)
     mut target: []u8 = acc(n)
     if direct then
         target = dst
     end if
-    forwarded: bool = c.plan.values[b - 1].forwarded
     if modules.same(op, "imul") and right[0] == 36 then
         if not checked and direct and n >= 4 and gp(c, a) then
             factor: lowering.instruction = inst(c, b)
@@ -217,6 +220,7 @@ integer_binary: (c: context, id: usize, v: lowering.instruction, a: usize) -> no
         try carry(c, n, left, dst)
         try binary(c, name, right, dst)
     elsif direct then
+        if addressed then try carry(c, n, right, dst) end if
         try binary(c, name, left, dst)
     elsif forwarded and commutes then
         try carry(c, n, right, target)

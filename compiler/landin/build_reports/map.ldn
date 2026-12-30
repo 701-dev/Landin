@@ -76,8 +76,10 @@ end finish_hash
 --  large file table needs only one copy. Publish neither result on error.
 --  The returned id goes to the link plan, including on hosted ELF.
 public create_map: (r: toolchain.request, f: files, callers: []usize, panic: bool,
-                    path: []mut u8, assembly: hosted.output, o: hosted.output)
-                   -> (id: []u8 from o) ! syntax.no_room | locations.outside =
+                    path: []mut u8, assembly: hosted.output, sidecar: hosted.output)
+                   -> (id: []u8 from sidecar) ! syntax.no_room | locations.outside =
+    mut cursor: [1]usize = [sidecar.used[0]]
+    o: hosted.output = (bytes: sidecar.bytes, used: cursor[0..<1])
     try hosted.append(o, "{\n  \"build_id\":\"")
     first := o.used[0]
     fail syntax.no_room when lenof o.bytes - first < 64
@@ -96,7 +98,7 @@ public create_map: (r: toolchain.request, f: files, callers: []usize, panic: boo
     sha2.update_256(build, assembly.bytes[0..<assembly.used[0]])
     try finish_hash(build, o.bytes[first..<first + 64])
     try hosted.append(o, "\n  ]\n}\n")
-    id = o.bytes[first..<first + 64]
+    id = sidecar.bytes[first..<first + 64]
     --  Append through a private cursor so a short buffer can be retried
     --  without ever hashing half an identity as original assembly.
     mut size: [1]usize = [assembly.used[0]]
@@ -106,4 +108,5 @@ public create_map: (r: toolchain.request, f: files, callers: []usize, panic: boo
     sha2.update_256(image, assembly.bytes[0..<size[0]])
     try finish_hash(image, o.bytes[second..<second + 64])
     assembly.used[0] = size[0]
+    sidecar.used[0] = cursor[0]
 end create_map

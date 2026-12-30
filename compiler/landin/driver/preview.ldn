@@ -1,0 +1,64 @@
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/processes
+import compiler/landin/syntax
+import compiler/landin/toolchain
+import core/mem
+
+action: (o: hosted.output, verb: []u8, path: []u8) -> none ! syntax.no_room =
+    return when lenof path == 0
+    try hosted.append(o, verb)
+    try debug.quoted(o, path)
+    try hosted.append(o, "\n")
+end action
+
+preview: (host: context, r: request, request_plan: toolchain.request, companion: []u8)
+         -> none ! failure =
+    mut plan := request_plan
+    o := host.output
+    mut path: [8192]u8 = zeroed
+    mut counts: [2]usize = zeroed
+    name: hosted.output = (bytes: path[0..<8192], used: counts[0..<1])
+    link := modules.same(r.mode, "exe")
+    if link then
+        try hosted.append(name, plan.output)
+        try hosted.append(name, ".s")
+        plan.assembly = path[0..<counts[0]]
+        try action(o, "write ", plan.assembly)
+    end if
+    try action(o, "write ", plan.output)
+    try action(o, "write ", companion)
+    try action(o, "write ", r.build)
+    try action(o, "write ", r.stage)
+    try action(o, "write ", r.stack)
+    return when not link
+    mut bytes: [65536]u8 = zeroed
+    mut resolved: [8192]u8 = zeroed
+    v: toolchain.vector = (bytes: bytes[0..<lenof bytes], used: counts[1..<2])
+    try toolchain.candidates(v, plan)
+    mut at: usize = 0
+    mut chosen := bytes[0..<mem.find(bytes[0..<counts[1]], 0)]
+    while at < counts[1] do
+        stop := at + mem.find(bytes[at..<counts[1]], 0)
+        candidate := bytes[at..<stop]
+        reply := host.tools.resolve(candidate, resolved)
+        if reply.status == processes.ok then
+            chosen = candidate
+            break
+        end if
+        at = stop + 1
+    end while
+    try hosted.append(o, "run [")
+    try debug.quoted(o, chosen)
+    at = counts[1]
+    try toolchain.link_arguments(v, plan)
+    while at < counts[1] do
+        stop := at + mem.find(bytes[at..<counts[1]], 0)
+        try hosted.append(o, ",")
+        try debug.quoted(o, bytes[at..<stop])
+        at = stop + 1
+    end while
+    try hosted.append(o, "]\n")
+    if lenof plan.identity == 0 then try action(o, "remove ", plan.assembly) end if
+end preview

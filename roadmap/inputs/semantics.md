@@ -8,6 +8,11 @@ Both selection and lookup use the scanner's shared spelling table.
 The Landin path also [lowers and verifies units](#verification-and-semantic-parity)
 for comparison with Ada before optimization.
 
+The commands use [the compiled readers](frontend.md#repeat-from-the-repository-root)
+on both architectures. Earlier four-reader runs include two Python
+translations and their mutation controls. The current module listener
+requires `--native-only`.
+
 ## Comparison boundaries
 
 At `d5a4805bf3f9`, counting lines including comments with `wc -l` under
@@ -29,7 +34,7 @@ Follow the [frontend recipe](frontend.md#repeat-from-the-repository-root)
 through building the Ada reference. To run just the new comparison use
 
 ```sh
-python3 compiler/landin/compare.py --resolution-only "$refine" "$out/ada/reference" "$out/scopes"
+python3 compiler/landin/compare.py --native-only --resolution-only "$refine" "$out/ada/reference" "$out/scopes"
 ```
 
 The [driver](../../compiler/landin/compare.py) sends tag 65,529 and a
@@ -74,7 +79,7 @@ Build the [reference](../../compiler/landin/reference.adb) as in the
 the repository root, compare only the rooted requests with
 
 ```sh
-python3 compiler/landin/compare.py --projects-only "$refine" "$out/ada/reference" "$out/projects"
+python3 compiler/landin/compare.py --native-only --projects-only "$refine" "$out/ada/reference" "$out/projects"
 ```
 
 Each request has a `.in` file. Redirect it into the reference or either
@@ -161,7 +166,7 @@ Build the Ada reference as in the [frontend recipe](frontend.md#repeat-from-the-
 Run all the semantic comparisons with one pair of builds.
 
 ```sh
-python3 compiler/landin/compare.py --semantics-only "$refine" "$out/ada/reference" "$out/semantics"
+python3 compiler/landin/compare.py --native-only --semantics-only "$refine" "$out/ada/reference" "$out/semantics"
 ```
 
 The [declaration walk](../../compiler/landin/resolution/declarations.ldn)
@@ -297,7 +302,7 @@ Run just the [declaration cases](../../compiler/landin/type_cases.py)
 with the following command. `--semantics-only` includes them too.
 
 ```sh
-python3 compiler/landin/compare.py --types-only "$refine" "$out/ada/reference" "$out/types"
+python3 compiler/landin/compare.py --native-only --types-only "$refine" "$out/ada/reference" "$out/types"
 ```
 
 Each of 553 groups runs with Linux x86-64 and RV32 target facts.
@@ -462,7 +467,7 @@ Build the probe as above. The following command runs the
 `--semantics-only` includes them and the earlier semantic comparisons.
 
 ```sh
-python3 compiler/landin/compare.py --expressions-only "$refine" "$out/ada/reference" "$out/expressions"
+python3 compiler/landin/compare.py --native-only --expressions-only "$refine" "$out/ada/reference" "$out/expressions"
 ```
 
 Each request supplies files through the same fake host used for project
@@ -533,7 +538,7 @@ Build the probe as above. To run the [instance cases](../../compiler/landin/inst
 alone, use
 
 ```sh
-python3 compiler/landin/compare.py --instances-only "$refine" "$out/ada/reference" "$out/instances"
+python3 compiler/landin/compare.py --native-only --instances-only "$refine" "$out/ada/reference" "$out/instances"
 ```
 
 The [Ada reader](../../compiler/landin/reference.adb) and
@@ -660,7 +665,7 @@ The [driver](../../compiler/landin/compare.py) includes the
 To repeat just these groups, use a fresh output directory.
 
 ```sh
-python3 compiler/landin/compare.py --flow-only "$refine" "$out/ada/reference" "$out/flow"
+python3 compiler/landin/compare.py --native-only --flow-only "$refine" "$out/ada/reference" "$out/flow"
 ```
 
 The [flow pass](../../compiler/landin/checking/flow.ldn) runs after
@@ -778,7 +783,7 @@ Run the [frontend recipe](frontend.md#repeat-from-the-repository-root)
 through the Ada reference build, then use a fresh output directory.
 
 ```sh
-python3 compiler/landin/compare.py --scalar-only "$refine" "$out/ada/reference" "$out/scalars"
+python3 compiler/landin/compare.py --native-only --scalar-only "$refine" "$out/ada/reference" "$out/scalars"
 ```
 
 The [Landin builder](../../compiler/landin/lowering/program.ldn) walks
@@ -803,8 +808,8 @@ private test output. Neither compiler reads it. Each Landin run fills
 roomy arrays, fails with space for one instruction too few and retries
 in the same storage with exactly enough items, slots, blocks, instructions
 and operands. Both successful projections must equal Ada byte for byte.
-The driver repeats this on the two Python translations and on binaries
-compiled for Linux x86-64 and arm64, the latter under QEMU.
+The driver repeats this on binaries compiled for Linux x86-64 and
+arm64, the latter under QEMU.
 
 For programs with a hosted entry the test evaluates the matching integer
 and Boolean instructions and compares the answer to an expected value
@@ -856,7 +861,7 @@ and nested routines.
 Use a fresh output directory with the [same Ada reader](#ir-construction-and-scalar-lowering).
 
 ```sh
-python3 compiler/landin/compare.py --lowering-only "$refine" "$out/ada/reference" "$out/lowered"
+python3 compiler/landin/compare.py --native-only --lowering-only "$refine" "$out/ada/reference" "$out/lowered"
 ```
 
 [The cases](../../compiler/landin/lowering_cases.py) include complete
@@ -876,9 +881,8 @@ descriptors, variant tags and function targets. A run that fills the
 instruction array one instruction short must fail. A retry in the same
 storage with the measured lengths for items, slots, blocks, instructions,
 operands, paths, image cells, descriptors and assembly operands must
-give the same projection. The driver checks the two translations and
-the two Linux binaries described above. It saves the request, Ada answer
-and four actual answers under the group name and target width.
+give the same projection. The driver saves the request, the Ada answer
+and each reader's answer under the group name and target width.
 
 The following observations distinguish programs with similar results.
 
@@ -940,6 +944,12 @@ flow selection alone.
 ```sh
 python3 compiler/landin/lowering_audit.py "$out/ada/reference" "$out/lowered/x86_64" "$out/survey"
 python3 compiler/landin/parity.py "$out/ada/reference" "$out/lowered/x86_64" "$out/parity" --survey "$base_survey"
+```
+
+On `35cfb1e98866`, run the lowering comparison without `--native-only`
+to generate the Python reader for this additional check.
+
+```sh
 python3 compiler/landin/malformed.py "$out/lowered/x86_64.py" "$out/ada/reference"
 ```
 

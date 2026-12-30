@@ -3,6 +3,7 @@ import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/syntax
+import compiler/landin/trap_sites
 
 --  Reserve the whole generated routine prefix, including names used only
 --  by the entry stub. Both the call and the definition use this search.
@@ -92,7 +93,7 @@ end_stub: (h: hosted.context, name: []u8) -> none ! syntax.no_room =
     end if
 end end_stub
 
-stack_stub: (h: hosted.context, symbols_on: bool) -> none ! syntax.no_room =
+stack_stub: (h: hosted.context, symbols_on: bool, reports: trap_sites.table) -> none ! syntax.no_room =
     o: hosted.output = h.o
     prefix: []u8 = hosted.word(h, h.prefix)
     swap: []u8 = try runtime_name(h, "stack_switch")
@@ -188,7 +189,11 @@ stack_stub: (h: hosted.context, symbols_on: bool) -> none ! syntax.no_room =
     if h.coff then
         try hosted.append(o, "\t.seh_save_fplr_x 16\n\t.seh_endprologue\n")
     end if
-    try hosted.append(o, "\tmov x0, x20\n\tblr x19\n\tbrk #1\n")
+    try hosted.append(o, "\tmov x0, x20\n\tblr x19\n")
+    if reports.enabled then
+        try trap_sites.call(debug.disabled(h), reports, o, 0, 0, 3)
+    end if
+    try hosted.append(o, "\tbrk #1\n")
     if symbols_on then
         try hosted.append(o, "\t.cfi_endproc\n")
         if h.coff then
@@ -333,7 +338,7 @@ thread_start: (h: hosted.context, symbols_on: bool) -> none ! syntax.no_room =
     try hosted.append(o, "landin_limit_slot,8,3\n")
 end thread_start
 
-public support: (h: hosted.context, symbols_on: bool) -> (stack: bool) ! syntax.no_room =
+public support_reporting: (h: hosted.context, symbols_on: bool, reports: trap_sites.table) -> (stack: bool) ! syntax.no_room =
     stack = false
     mut i: usize = 0
     while i < h.t.used[0] do
@@ -350,8 +355,12 @@ public support: (h: hosted.context, symbols_on: bool) -> (stack: bool) ! syntax.
     end while
     h.names.scratch.used[0] = 0
     if stack then
-        try stack_stub(h, symbols_on)
+        try stack_stub(h, symbols_on, reports)
     end if
+end support_reporting
+
+public support: (h: hosted.context, symbols_on: bool) -> (stack: bool) ! syntax.no_room =
+    stack = try support_reporting(h, symbols_on, trap_sites.disabled())
 end support
 
 public trailer: (h: hosted.context) -> none ! syntax.no_room =

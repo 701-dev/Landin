@@ -202,7 +202,7 @@ end register
 validate_families: (w: table) -> none ! syntax.no_room =
     mut i: usize = 1
     while i <= w.count[nodes] do
-        if w.store.items[i - 1].kind == syntax.k_conformance_declaration then
+        if w.meanings[i - 1].opened <> 0 and w.store.items[i - 1].kind == syntax.k_conformance_declaration then
             before: usize = w.count[0]
             n: usize = formals(w, i, 3)
             if n <> 0 then
@@ -272,7 +272,7 @@ end applicable
 collect: (w: table, actual: usize, requested: usize) -> none ! syntax.no_room | unsupported =
     mut i: usize = 1
     while i <= w.count[nodes] do
-        if w.store.items[i - 1].kind == syntax.k_conformance_declaration and w.rows[i].invalid == 0 then
+        if w.meanings[i - 1].opened <> 0 and w.store.items[i - 1].kind == syntax.k_conformance_declaration and w.rows[i].invalid == 0 then
             target: usize = child(w, i, 1)
             index: usize = w.meanings[child(w, i, 2) - 1].bound
             if index == 0 then
@@ -286,7 +286,7 @@ collect: (w: table, actual: usize, requested: usize) -> none ! syntax.no_room | 
                 head: usize = w.meanings[child(w, target, 1) - 1].bound
                 mut j: usize = 1
                 while j < i do
-                    if w.store.items[j - 1].kind == syntax.k_conformance_declaration and w.rows[j].invalid == 0 and w.meanings[child(w, j, 2) - 1].bound == index and (n <> 0 or formals(w, j, 3) <> 0) then
+                    if w.meanings[j - 1].opened <> 0 and w.store.items[j - 1].kind == syntax.k_conformance_declaration and w.rows[j].invalid == 0 and w.meanings[child(w, j, 2) - 1].bound == index and (n <> 0 or formals(w, j, 3) <> 0) then
                         prior: usize = child(w, j, 1)
                         if w.store.items[prior - 1].kind == syntax.k_type_application and w.meanings[child(w, prior, 1) - 1].bound == head then
                             try report(w, 317, i, j, false, false)

@@ -77,7 +77,7 @@ completes); each may run beside anything and is never the next
 item.
 
 ```text
-Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.3140, R37.3141, R37.315, R37.316, R37.317, R37.318, R37.32, R37.320, R37.321, R37.322, R37.323, R37.324, R37.325, R37.326, R37.327, R37.33, R37.330, R37.331, R37.332, R37.333, R37.334, R37.335, R37.336, R37.34, R37.35, R37.36, R37.360, R37.361, R37.362, R37.363, R37.364, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
+Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.3140, R37.3141, R37.315, R37.316, R37.317, R37.318, R37.32, R37.320, R37.321, R37.322, R37.323, R37.324, R37.325, R37.326, R37.327, R37.33, R37.330, R37.331, R37.332, R37.333, R37.334, R37.335, R37.336, R37.34, R37.35, R37.36, R37.360, R37.361, R37.362, R37.363, R37.364, R37.365, R37.366, R37.367, R37.368, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
 Continuous: R16.87 onward, R22.110 onward, R29.50 onward, R32.20 onward
 ```
 
@@ -6538,7 +6538,7 @@ preserve prior outputs. Ada remains in production.
 
 ### R37.364 — Independent compiler driver
 
-Status: planned
+Status: complete
 Depends on: R37.363
 
 Port the core driver and connect the separate Landin stages in their
@@ -6550,10 +6550,82 @@ Compare diagnostics, output streams, status, cancellation, child
 environments, file publication and cleanup under injected failures
 and on native hosts. Retain the paired inputs and products.
 
-### R37.37 — Project, editor and split commands
+Done: The [independent driver](roadmap/inputs/backends.md#independent-compiler-driver)
+matched 71 pairs on two Linux x86-64 hosts, including library imports,
+warnings, cancellation and reports from the IR. A failed map write
+preserves both cursors. Every `compare.py` mode accepts `--native-only`
+to run both compiled readers without translating the module listener.
+Both drivers passed the 20 selected fixtures after fixes to startup
+and register use. The full launcher passed
+all four groups with Ada and failed all four with Landin, which
+accepted 116 negative fixtures. Under [Q-1908](roadmap/questions/Q-1908.md),
+R37.365 through R37.368 must close every difference before R37.37.
+Ada remains in production.
+
+### R37.365 — Independent negative checks and diagnostics
 
 Status: planned
 Depends on: R37.364
+
+Match Ada's refusals, warnings, source labels, notes and repairs for
+both recorded and unrecorded negative fixtures. Start with the 116
+false acceptances in the [driver comparison](roadmap/inputs/backends.md#shared-fixtures-with-the-independent-driver).
+A refused compilation must leave prior products intact.
+
+Exit evidence: run the negative fixtures through
+`scripts/fixture-compiler.sh` against both drivers. Match every pinned
+status, code and recorded stream. Check the output directory after
+failed compilations, including the stack handler refusals. Retain the
+paired results.
+
+### R37.366 — Independent positive emission and recorded commands
+
+Status: planned
+Depends on: R37.365
+
+Close the positive emission differences and the remaining recorded
+positive and end-to-end command differences. Include target selection,
+static link checks, diagnostics and the products the commands publish.
+
+Exit evidence: run `scripts/fixture-compiler.sh` against both drivers.
+Pass positive emission and all recorded expectations, including the
+commands for other targets. Keep the negative checks passing and retain
+the paired streams, statuses and artifacts.
+
+### R37.367 — Independent runtime execution
+
+Status: planned
+Depends on: R37.366
+
+Close the runtime differences across every fixture profile. Trace
+checker traps, unsupported lowering, exhausted workspaces and wrong
+code to their producing stages. Use each fixture's roots, program
+arguments, input files and link settings.
+
+Exit evidence: run every applicable runtime fixture through
+`scripts/fixture-compiler.sh` against both drivers. Match the expected
+output, exit or trap in every profile and retain the paired results.
+Keep the preceding fixture comparisons passing.
+
+### R37.368 — Independent ABI execution and fixture parity
+
+Status: planned
+Depends on: R37.367
+
+Close the remaining ABI differences with the fixtures' C peers.
+Verify the whole independent comparison together before porting the
+remaining commands.
+
+Exit evidence: run `scripts/fixture-compiler.sh DRIVER --all` once
+with Ada and once with the independent Landin driver on the same host
+and fixture tree. Both must pass all four groups, including runtime
+and ABI execution, with no exclusions added to obtain parity. Retain
+both logs, the paired products and the compared revisions.
+
+### R37.37 — Project, editor and split commands
+
+Status: planned
+Depends on: R37.368
 
 Port the remaining commands including projects, formatting,
 documentation, the language server, bindings, DAP, site and SVD.

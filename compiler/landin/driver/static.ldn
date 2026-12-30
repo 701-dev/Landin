@@ -1,0 +1,111 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+--  Only reachable imports need definitions. A name supplied by this
+--  program takes precedence over an external declaration of that name.
+links: type = struct
+    seen: [2049]bool
+    pending: [2048]usize
+    waiting: usize
+    missing: [2048]usize
+    callers: [2048]usize
+    count: usize
+end links
+
+reach: (c: hosted.context, inout found: links, id: usize, caller: usize) -> none =
+    return when id == 0 or found.seen[id]
+    found.seen[id] = true
+    if c.t.items[id - 1].foreign == 0 then
+        found.pending[found.waiting] = id
+        inc found.waiting
+        return
+    end if
+    name := c.names.symbols[id - 1].source
+    return when name == 0
+    for i in usize(0)..<c.t.used[0] do
+        if c.t.items[i].foreign == 0 and c.names.symbols[i].source == name then
+            reach(c, found, i + 1, caller)
+            return
+        end if
+    end for
+    for i in usize(0)..<found.count do
+        return when found.missing[i] == name
+    end for
+    found.missing[found.count] = name
+    found.callers[found.count] = caller
+    inc found.count
+end reach
+
+static_imports: (c: hosted.context, plan: request, errors: hosted.output) -> none ! syntax.no_room | refused =
+    return when not plan.plan.static_link or modules.same(plan.mode, "asm")
+    return when not modules.among(plan.plan.target, "linux-x86-64 linux-arm64")
+    mut found: links = zeroed
+    fail syntax.no_room when c.t.used[0] > lenof found.pending
+    roots: [5][]u8 = ["_landin_start", "main", "_landin_host_initialize_arguments", "_landin_host_check_level", "panic_handler"]
+    for root in roots do
+        for i in usize(0)..<c.t.used[0] do
+            if modules.same(hosted.word(c, c.names.symbols[i].source), root) then
+                reach(c, found, i + 1, 0)
+            end if
+        end for
+    end for
+    for i in usize(0)..<c.t.used[0] do
+        if c.t.items[i].datum <> 0 then reach(c, found, i + 1, 0) end if
+    end for
+    while found.waiting <> 0 do
+        dec found.waiting
+        caller := found.pending[found.waiting]
+        r := c.t.items[caller - 1]
+        for j in r.descriptors..<r.descriptors + r.descriptor_count do
+            reach(c, found, c.t.descriptors[j].target, caller)
+        end for
+        for j in r.value_base..<r.value_base + r.values do
+            v := c.t.values[j]
+            if v.op == lowering.call or v.op == 60 then
+                reach(c, found, usize(v.payload), caller)
+            elsif v.op == 63 then
+                source := verifier.calls_witness(c.w, c.t, v.payload)
+                for k in usize(1)..c.w.count[checking.tables] do
+                    reach(c, found, hosted.projected_target(c, v, source, k), caller)
+                end for
+            end if
+        end for
+    end while
+    return when found.count == 0
+
+    --  A link refusal precedes the warnings from source checking.
+    out := c.o
+    try hosted.append(out, "error[L0500]: a static link of ")
+    try hosted.append(out, plan.plan.target)
+    try hosted.append(out, " has no C library to define ")
+    for i in usize(0)..<found.count do
+        if i <> 0 then try hosted.append(out, if i + 1 == found.count then ", or " else ", " end if) end if
+        try hosted.append(out, "`")
+        try hosted.append(out, hosted.word(c, found.missing[i]))
+        try hosted.append(out, "`, which ")
+        caller := found.callers[i]
+        if caller == 0 or c.t.items[caller - 1].declaration == 0 then
+            try hosted.append(out, "the program")
+        else
+            decl := c.w.declarations[c.t.items[caller - 1].declaration - 1]
+            owner := c.w.owners[decl.source - 1].owner
+            if owner > 1 then
+                try hosted.append(out, hosted.word(c, c.w.units[owner - 1].logical))
+                try hosted.append(out, "'s ")
+            end if
+            try hosted.append(out, "`")
+            try hosted.append(out, hosted.word(c, decl.name))
+            try hosted.append(out, "`")
+        end if
+        try hosted.append(out, " refers to")
+    end for
+    try hosted.append(out, "\n  = note: link with --link=libc, which keeps C's runtime and library\n")
+    try hosted.append(out, errors.bytes[0..<errors.used[0]])
+    errors.used[0] = 0
+    try hosted.append(errors, out.bytes[0..<out.used[0]])
+    fail refused
+end static_imports

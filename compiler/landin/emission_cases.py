@@ -188,9 +188,8 @@ def peer(directory, system, arm, dump, stem):
         raise ValueError(f"{directory}: {stem} C peer failed")
 
 
-def controls(output, arch):
+def controls(output, reader):
     """Challenge the two optimized call shapes admitted by the verifier."""
-    reader = output / (arch + ".py")
     source, marker, _ = reader.read_text().partition("sys.exit(main())")
     if not marker:
         raise ValueError(f"{reader}: missing entry point")
@@ -246,7 +245,7 @@ def controls(output, arch):
         raise ValueError(f"{reader}: incomplete call controls {sorted(tested)}")
 
 
-def compare(reference, programs, output, host, frame, run):
+def compare(reference, programs, output, host, frame, run, translations):
     def check(task):
         system, level, profile, name, source, debug, status = task
         arm = level in allocation.ARM_LEVELS
@@ -317,6 +316,6 @@ def compare(reference, programs, output, host, frame, run):
         for count, unit in pool.map(check, jobs):
             total.update(count)
             digest.update(unit)
-    for arch in ("x86_64", "arm64"):
-        controls(output, arch)
+    for reader in translations:
+        controls(output, reader)
     print(len(jobs), "optimized hosted units, reports off and on", dict(total), digest.hexdigest())

@@ -1,0 +1,38 @@
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Use the parsed path segments, independent of whitespace or a
+--  selected-name list. The label still covers the full import.
+missing_root: (cfg: modules.request, fs: modules.host, issue: modules.issue,
+               errors: hosted.output) -> (handled: bool) ! failure =
+    handled = false
+    return when lenof fs.roots <> 0 or issue.source == 0
+    tree := cfg.store.trees[issue.source - 1]
+    for i in usize(1)..tree.imports do
+        id := try syntax.slot(cfg.store, tree, tree.nodes, i)
+        item := try syntax.element(cfg.store, tree, id)
+        continue when item.first <> issue.first
+        for j in usize(1)..item.slots do
+            part := try syntax.element(cfg.store, tree, try syntax.slot(cfg.store, tree, id, j))
+            break when part.kind <> syntax.k_import_segment
+            name := try scanning.spelling(cfg.names, part.name)
+            if j == 1 then
+                return when modules.library_root(name)
+                try hosted.append(errors, "module `")
+            else
+                try hosted.append(errors, "/")
+            end if
+            try hosted.append(errors, name)
+        end for
+        try hosted.append(errors, "` is not found: no import root was given\n")
+        snap := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, cfg.g.files[issue.source - 1].snapshot)
+        errors.used[0] = diagnostics.label(errors.bytes, errors.used[0], snap, issue.first, issue.limit, "")
+        try hosted.append(errors, "  = note: [1420]: an import outside the library is found under the roots --root names; compile the module's directory with --root=DIR\n")
+        handled = true
+        return
+    end for
+end missing_root

@@ -1,0 +1,359 @@
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/processes
+import compiler/landin/publication
+import compiler/landin/responses
+import compiler/landin/sources
+import compiler/landin/stage_reports
+import compiler/landin/syntax
+import compiler/landin/toolchain
+import core/mem
+
+--  All borrowed strings live until the process and publication groups close.
+request: type = struct
+    plan: toolchain.request
+    source: []u8
+    roots: [][]u8
+    library: []u8
+    settings: [][]u8
+    protected: publication.inputs
+    mode: []u8
+    build_mode: []u8
+    optimize: []u8
+    specialize: []u8
+    build: []u8
+    stage: []u8
+    watch: timing
+    stack: []u8
+    args: [][]u8
+    cpu: usize
+    dry: bool
+    panic: bool
+    color: bool
+end request
+
+bad_use: atom
+refused: atom
+invalid: atom
+
+usage: (errors: hosted.output, problem: []u8, subject: []u8) -> none ! syntax.no_room | bad_use =
+    try hosted.append(errors, "error[L0002]: ")
+    try usage_tail(errors, problem, subject)
+end usage
+
+usage_tail: (errors: hosted.output, problem: []u8, subject: []u8) -> none ! syntax.no_room | bad_use =
+    try hosted.append(errors, problem)
+    try hosted.append(errors, subject)
+    try hosted.append(errors, "\n")
+    fail bad_use
+end usage_tail
+
+context: type = struct
+    fs: any files.filesystem
+    meter: any processes.meter
+    channel: any processes.channel
+    tools: any processes.runner
+    adapter: any publication.adapter
+    output: hosted.output
+    errors: hosted.output
+end context
+
+fixed if compiler.arch == arm64 then
+    native: []u8 = "linux-arm64"
+else
+    native: []u8 = "linux-x86-64"
+end if
+
+validate: (errors: hosted.output, key: []u8, value: []u8, choices: []u8, description: []u8)
+          -> none ! syntax.no_room | bad_use =
+    return when modules.among(value, choices)
+    try hosted.append(errors, "error[L0002]: ")
+    try hosted.append(errors, key)
+    if lenof value == 0 then
+        try usage_tail(errors, " needs a value; it takes ", description)
+    end if
+    try hosted.append(errors, " does not take `")
+    try hosted.append(errors, value)
+    try usage_tail(errors, "`; it takes ", description)
+end validate
+
+valid_setting: (value: []u8, earlier: [][]u8) -> (yes: bool) =
+    yes = false
+    split := mem.find(value, 61)
+    return when split == 0 or split + 1 >= lenof value
+    for i in usize(0)..<split do
+        c := value[i]
+        return when c <> 95 and (c < 97 or c > 122) and (i == 0 or c < 48 or c > 57)
+    end for
+    for other in earlier do
+        return when lenof other > split and modules.same(other[0..<split + 1], value[0..<split + 1])
+    end for
+    yes = true
+end valid_setting
+
+parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: publication.inputs) -> (status: i32) ! failure =
+    errors := host.errors
+    mut roots: [256][]u8 = [256 of ""]
+    mut dirs: [256]toolchain.span = zeroed
+    mut directories: usize = 0
+    mut settings: [256][]u8 = [256 of ""]
+    empty: toolchain.paths = (bytes: "", items: [])
+    mut p: toolchain.request = (target: native, level: "", driver: "", linker: "",
+        assembly: "", output: "", directory: "", script: "", identity: "", directories: empty,
+        libraries: empty, native: true, debug: false, static_link: true, threads: false,
+        hard_float: false, object: false)
+    mut rows: [32768]u8 = zeroed
+    mut steps: [4096]u8 = zeroed
+    mut times: [257]stage_reports.times = zeroed
+    mut observations: [1]stage_reports.observer = [stage_reports.start(false, rows, steps, times)]
+    watch: timing = (meter: host.meter, data: observations[0..<1])
+    mut r: request = (plan: p, source: "", roots: [], library: "", settings: [], protected: protected,
+        mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", stack: "", build: "", stage: "", watch: watch,
+        args: [], cpu: 0, dry: false, panic: false, color: forced_color(args))
+    mut command: []u8 = ""
+    mut literal := false
+    mut paths: usize = 0
+    mut options: usize = 0
+    mut seen: [20][]u8 = [20 of ""]
+    mut count: usize = 0
+    mut i: usize = 0
+    while i < lenof args do
+        word := args[i]
+        inc i
+        if not literal and modules.same(word, "--") then
+            if modules.same(command, "run") then
+                r.args = args[i..<lenof args]
+                break
+            end if
+            literal = true
+        elsif not literal and lenof word > 0 and word[0] == 45 then
+            mut split: usize = 0
+            while split < lenof word and word[split] <> 61 do inc split end while
+            attached := lenof word > 2 and modules.same(word[0..<2], "-L") and word[2] <> 61
+            if attached then split = 2 end if
+            stem := word[0..<split]
+            key: []u8 = if modules.same(stem, "-o") then "--output" else stem end if
+            flag := modules.among(key, "--quiet -q --dry-run --panic-map")
+            if not flag and not modules.among(key, "--root --library --option --build-mode --optimize --specialize --target --level --link --toolchain --linker --emit --output --stack-report --build-report --stage-report --debug --color --diagnostics -L") then
+                try usage(errors, "unknown option: ", word)
+            end if
+            if not modules.among(key, "--root --option -L --quiet -q") then
+                for j in usize(0)..<count do
+                    if modules.same(seen[j], key) then try usage(errors, stem, " may be given once") end if
+                end for
+                fail syntax.no_room when count == lenof seen
+                seen[count] = key
+                inc count
+            end if
+            mut value: []u8 = ""
+            if flag then
+                if split < lenof word then try usage(errors, "option takes no value: ", stem) end if
+            elsif attached then
+                value = word[2..<lenof word]
+            elsif split < lenof word then
+                value = word[split + 1..<lenof word]
+            elsif i < lenof args and (lenof args[i] == 0 or args[i][0] <> 45) then
+                value = args[i]
+                inc i
+            end if
+            if modules.same(key, "--optimize") then
+                try validate(errors, stem, value, "none size speed", "none, size or speed")
+            elsif modules.same(key, "--specialize") then
+                try validate(errors, stem, value, "off auto all", "off, auto or all")
+            elsif modules.same(key, "--color") then
+                try validate(errors, stem, value, "auto always never", "auto, always or never")
+            elsif modules.same(key, "--build-mode") then
+                try validate(errors, stem, value, "debug release", "debug or release")
+            elsif modules.same(key, "--link") then
+                try validate(errors, stem, value, "static libc", "static or libc")
+            elsif modules.same(key, "--emit") then
+                try validate(errors, stem, value, "asm exe ir ir-annotated linker-script", "asm, exe, ir, ir-annotated or linker-script")
+            elsif modules.same(key, "--debug") then
+                try validate(errors, stem, value, "none full lines", "none, full or lines")
+            elsif modules.same(key, "--diagnostics") then
+                try validate(errors, stem, value, "human short json", "human, short or json")
+            elsif not flag and lenof value == 0 then
+                try usage(errors, stem, " needs a value")
+            end if
+            if lenof command == 0 and not modules.among(key, "--quiet -q --color --diagnostics") then
+                try usage(errors, stem, " follows its command")
+            end if
+            if (modules.among(command, "check run") and modules.among(key, "--emit --output --dry-run"))
+                or (modules.same(command, "check") and modules.among(key, "--panic-map --debug --toolchain --linker --stack-report")) then
+                try hosted.append(errors, "error[L0002]: ")
+                try usage_tail(errors, stem, if modules.same(command, "check") then " is not an option of check" else " is not an option of run" end if)
+            end if
+            if modules.same(key, "--dry-run") then r.dry = true
+            elsif modules.same(key, "--panic-map") then r.panic = true
+            elsif modules.same(key, "--diagnostics") and not modules.same(value, "human") then
+                try usage(errors, "unsupported diagnostics: ", value)
+            elsif modules.same(key, "-L") then
+                directory := files.ask(host.fs, files.directory, value)
+                if not directory.flag then
+                    try hosted.append(errors, "error[L0002]: -L ")
+                    try usage_tail(errors, value, " is not a directory; name the directory that holds the library, relative to the working directory or absolute")
+                end if
+                fail syntax.no_room when directories == lenof dirs
+                stop := expanded.arguments[i - 1].limit
+                dirs[directories] = (first: stop - lenof value, limit: stop)
+                inc directories
+            elsif modules.same(key, "--root") then
+                fail syntax.no_room when paths == lenof roots
+                roots[paths] = value
+                inc paths
+            elsif modules.same(key, "--option") then
+                if not valid_setting(value, settings[0..<options]) then
+                    try usage(errors, "invalid or repeated build option: ", value)
+                end if
+                fail syntax.no_room when options == lenof settings
+                settings[options] = value
+                inc options
+            elsif modules.same(key, "--library") then r.library = value
+            elsif modules.same(key, "--build-mode") then r.build_mode = value
+            elsif modules.same(key, "--optimize") then r.optimize = value
+            elsif modules.same(key, "--specialize") then r.specialize = value
+            elsif modules.same(key, "--target") then p.target = value
+            elsif modules.same(key, "--level") then p.level = value
+            elsif modules.same(key, "--link") then
+                p.static_link = modules.same(value, "static")
+            elsif modules.same(key, "--toolchain") then p.driver = value
+            elsif modules.same(key, "--linker") then p.linker = value
+            elsif modules.same(key, "--emit") then r.mode = value
+            elsif modules.same(key, "--output") then p.output = value
+            elsif modules.same(key, "--stage-report") then r.stage = value
+            elsif modules.same(key, "--build-report") then r.build = value
+            elsif modules.same(key, "--stack-report") then r.stack = value
+            elsif modules.same(key, "--debug") then
+                if not modules.among(value, "full none") then try usage(errors, "unknown debug mode: ", value) end if
+                p.debug = modules.same(value, "full")
+            end if
+        elsif lenof command == 0 then
+            command = word
+        elsif lenof r.source == 0 then
+            r.source = word
+        elsif not modules.same(word, r.source) then
+            try usage(errors, "unexpected operand: ", word)
+        end if
+    end while
+    if not modules.among(command, "check compile run") then try usage(errors, "unknown command: ", command) end if
+    if lenof r.source == 0 then
+        if modules.same(command, "compile") then
+            try usage(errors, "--emit and -o need a source to compile", "")
+        elsif modules.same(command, "run") then
+            try usage(errors, "run needs a source to compile and run: refine run program.ldn", "")
+        end if
+        try usage(errors, "missing source", "")
+    end if
+    if not modules.among(r.mode, "exe asm") then try usage(errors, "unsupported emission: ", r.mode) end if
+    p.directories = (bytes: expanded.bytes, items: dirs[0..<directories])
+    if directories > 0 and p.static_link and modules.among(p.target, "linux-x86-64 linux-arm64") then
+        try hosted.append(errors, "error[L0500]: a static link of ")
+        try hosted.append(errors, p.target)
+        try hosted.append(errors, " links no C library, so it searches no directory: -L ")
+        try hosted.append(errors, expanded.bytes[dirs[0].first..<dirs[0].limit])
+        try hosted.append(errors, "\n  = note: link with --link=libc, which keeps C's runtime and library\n")
+        fail refused
+    end if
+    if not modules.same(command, "compile") then
+        r.mode = command
+    elsif lenof p.output == 0 then
+        p.output = if modules.same(r.mode, "asm") then "a.s" else "a.out" end if
+    end if
+    arm := modules.among(p.target, "linux-arm64 darwin-arm64 windows-arm64 freebsd-arm64")
+    if not arm and not modules.among(p.target, "linux-x86-64 windows-x86-64 freebsd-x86-64") then
+        try usage(errors, "unsupported target: ", p.target)
+    end if
+    p.native = modules.same(p.target, native)
+    if not p.native and modules.same(command, "run") then
+        try hosted.append(errors, "error[L0002]: run runs a program on this compiler's own host, and not on ")
+        try hosted.append(errors, p.target)
+        try hosted.append(errors, "; build one for ")
+        try hosted.append(errors, p.target)
+        try usage_tail(errors, " with refine compile --target=", p.target)
+    end if
+    if lenof p.level == 0 then p.level = if arm then "armv8-a" else "x86-64-v3" end if end if
+    x86: [5][]u8 = ["x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4", "x86-64-v3-crypto"]
+    a64: [4][]u8 = ["armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"]
+    if arm then
+        for j in usize(0)..<lenof a64 do if modules.same(a64[j], p.level) then r.cpu = j + 1 end if end for
+    else
+        for j in usize(0)..<lenof x86 do if modules.same(x86[j], p.level) then r.cpu = j + 1 end if end for
+    end if
+    if r.cpu == 0 then try usage(errors, "unknown CPU level: ", p.level) end if
+    r.roots = roots[0..<paths]
+    r.settings = settings[0..<options]
+    r.plan = p
+    r.watch.data[0].enabled = lenof r.stage > 0
+    try stage_reports.began(r.watch.data[0], host.meter)
+    --  At this boundary the protected set contains response files only.
+    --  Diagnose a collision before trying to load a source it may name.
+    outputs: [4][]u8 = [if modules.same(command, "compile") then p.output else "" end if,
+                        r.build, r.stage, r.stack]
+    labels: [4][]u8 = ["", "build report ", "stage report ", "stack report "]
+    for j in usize(0)..<lenof outputs do
+        if lenof outputs[j] > 0 then
+            for k in usize(0)..<protected.count do
+                path := publication.path_at(protected, k)
+                one: [1][]u8 = [path]
+                if files.overlaps_any(host.fs, outputs[j], one) then
+                    try hosted.append(errors, "error[L0002]: ")
+                    try hosted.append(errors, labels[j])
+                    try hosted.append(errors, "output ")
+                    try hosted.append(errors, outputs[j])
+                    try hosted.append(errors, " collides with or cannot be proved separate from input ")
+                    try usage_tail(errors, path, "; check paths and access or choose another output path and retry")
+                end if
+            end for
+        end if
+    end for
+    status = try compile(host, r)
+end parse
+
+dispatch: (host: context, args: [][]u8) -> (status: i32) ! failure =
+    mut bytes: [2097152]u8 = zeroed
+    mut arguments: [8192]sources.span = zeroed
+    mut inputs: [8192]responses.input = zeroed
+    mut expanded: responses.expansion = (bytes: bytes[0..<lenof bytes], arguments: arguments[0..<8192],
+        inputs: inputs[0..<8192], count: 0, consumed: 0, problem: "", subject: zeroed)
+    try responses.expand(host.fs, args, expanded)
+    if lenof expanded.problem > 0 then
+        try usage(host.errors, expanded.problem, bytes[expanded.subject.first..<expanded.subject.limit])
+    end if
+    mut words: [8192][]u8 = [8192 of ""]
+    mut paths: [3145728]u8 = zeroed
+    mut starts: [16384]usize = zeroed
+    mut ids: [32768]u64 = zeroed
+    mut protected: publication.inputs = (bytes: paths[0..<lenof paths], used: 0,
+        starts: starts[0..<lenof starts], count: 0, identities: ids[0..<lenof ids], pairs: 0)
+    for i in usize(0)..<expanded.count do
+        words[i] = bytes[arguments[i].first..<arguments[i].limit]
+    end for
+    for i in usize(0)..<expanded.consumed do
+        path := bytes[inputs[i].path.first..<inputs[i].path.limit]
+        publication.protect(protected, path, inputs[i].object) else begin fail syntax.no_room end
+    end for
+    args_view := words[0..<expanded.count]
+    defer color_report(host.errors, paths, forced_color(args_view))
+    status = try parse(host, args_view, expanded, protected)
+end dispatch
+
+public invoke: (fs: any files.filesystem, tools: any processes.runner, adapter: any publication.adapter,
+                meter: any processes.meter, channel: any processes.channel, args: [][]u8, output: hosted.output, errors: hosted.output) -> (status: i32) =
+    host: context = (fs: fs, tools: tools, meter: meter, channel: channel, adapter: adapter, output: output, errors: errors)
+    status = 1
+    return when not tools.begin_invocation()
+    defer tools.end_invocation()
+    status = dispatch(host, args) else (reason)
+        if errors.used[0] == 0 then
+            hosted.append(errors, "refine: independent driver: ") else none
+            hosted.append(errors, []u8(compiler.name(reason))) else none
+            hosted.append(errors, "\n") else none
+        end if
+        if reason == bad_use then 2 else 1 end if
+    end
+    signal := tools.cancellation()
+    if signal > 0 then
+        status = 128 + signal
+    end if
+end invoke

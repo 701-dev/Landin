@@ -527,6 +527,9 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         if w.store.items[signature_node(w, target) - 1].kind == syntax.k_function_declaration then
             mut env: instance = zeroed
             env.routine = target
+            --  A provider can first become live while the worklist is
+            --  running, after the initial walk over entry declarations.
+            reach(w, target)
             job: usize = try enqueue(w, env, key)
             try record_call(w, key, job, 0, 0, 0, 0)
         else

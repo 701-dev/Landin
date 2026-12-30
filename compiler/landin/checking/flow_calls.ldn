@@ -47,6 +47,17 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     routine: usize = call_signature(w, key)
     item: syntax.node = node(w, key)
     callee: usize = child(w, key, 1)
+    --  Calling through any supplies the receiver outside the written
+    --  argument list. A forwarded generic call still writes it.
+    mut start: usize = 1
+    if routine <> 0 and w.store.items[routine - 1].kind == syntax.k_concept_entry then
+        for edge in w.selections[1..<w.count[calls] + 1] do
+            if edge.caller == w.count[active_view] and edge.site == callee and edge.dynamic <> 0 and edge.erased == 0 then
+                start = 2
+                break
+            end if
+        end for
+    end if
     if w.rows[callee].typed <> 0 or w.meanings[callee - 1].bound <> 0 then
         e = try flow_node(w, e, callee)
         e.held = try hold(w, e.held, e.value, callee)
@@ -67,7 +78,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             end if
             mut param: usize = 0
             if routine <> 0 then
-                pos = argument_position(w, routine, arg, i - 1, 1)
+                pos = argument_position(w, routine, arg, i - 1, start)
                 param = runtime_part(w, routine, pos)
             end if
             mut storage: usize = 0
@@ -219,6 +230,12 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         body: usize = child(w, arm, 1)
         if body <> 0 then
             recovered: edge = try flow_block(w, e, body)
+            --  Like an if arm, only a recovery that falls through
+            --  must supply the call's value. A noreturn tail cannot.
+            if recovered.state <> 0 and e.quiet == 0 and not w.rows[key].discarded
+              and w.rows[key].typed <> 0 and w.rows[w.rows[key].typed].kind <> 3 then
+                try check_arm_value(w, key, body)
+            end if
             if w.rows[key].diverges <> 0 then
                 e = recovered
             else
