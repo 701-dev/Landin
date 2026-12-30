@@ -16,6 +16,8 @@ def audit(output, generated, chip):
     an unresolved indirect edge or an unknown instruction fails the audit.
     """
     run = Run(output)
+    # GCC runs in the audit directory, beside the generated control.
+    generated = generated.resolve()
     source = ROOT / 'compiler/ada/src/stages/landin-targets-firmware.adb'
     expression = source.read_text().split('function Is_RV32_Helper')[1].split(';')[0]
     roots = sorted(set(re.findall(r'"(__\w+)"', expression)))
