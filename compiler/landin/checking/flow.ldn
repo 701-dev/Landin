@@ -235,10 +235,10 @@ branches: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             --  In the empty arm a read of the subject itself carries
             --  no reference. Do not clear the origins of a whole record
             --  just because one selected field is empty.
-            if matching and w.store.items[arm - 1].slots == 2 and w.store.items[subject - 1].kind == syntax.k_name_reference then
+            if subject <> 0 and w.store.items[arm - 1].slots == 2 and w.store.items[subject - 1].kind == syntax.k_name_reference then
                 empty := w.rows[w.rows[subject].typed].empty
                 label := child(w, arm, 1)
-                if empty <> 0 and w.meanings[label - 1].bound == empty then
+                if empty <> 0 and label <> 0 and w.meanings[label - 1].bound == empty then
                     absent := try push_fact(w, 0, absent_ref, 0, 0, 0)
                     entry.state = try write_place(w, entry.state, subject, absent, label, false)
                 end if

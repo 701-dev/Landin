@@ -217,13 +217,13 @@ list_sources: (fs: host, names: scanning.table, g: graph, owner: usize) -> none 
         return
     end if
     parent: []u8 = try scanning.spelling(names, path)
+    --  Named entry files are the initial snapshots, even across
+    --  directories. Only directory modules sort by child path.
+    explicit := folder.snapshot <> 0 and path == fs.main
     first: usize = g.used[0].files
     mut i: usize = 0
     while i < lenof fs.entries do
         e: entry = fs.entries[i]
-        --  Named entry files are the initial snapshots, even across
-        --  directories. Only directory modules sort by child path.
-        explicit := folder.snapshot <> 0 and path == fs.main
         if e.kind >= regular and (if explicit then e.snapshot > 0 and e.snapshot <= folder.snapshot
                                   else try child_path(names, parent, e.path) end if) then
             if e.kind == unreadable then

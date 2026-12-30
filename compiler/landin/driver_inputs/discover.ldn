@@ -43,9 +43,9 @@ refuse: (errors: hosted.output, message: []u8, path: []u8) -> none ! syntax.no_r
     fail syntax.no_room
 end refuse
 
-read_source: (inout s: search, path: usize, spelling: usize) -> none ! failure =
+read_source: (inout s: search, path: usize) -> none ! failure =
     fail syntax.no_room when s.count >= lenof s.entries
-    name := try scanning.spelling(s.names, spelling)
+    name := try scanning.spelling(s.names, path)
     mut table := s.sources
     answer := files.load(s.fs, table, name, false, s.scratch)
     fail syntax.no_room when answer.status == files.exhausted
@@ -99,7 +99,7 @@ start: (inout s: search, operands: [][]u8) -> (id: usize) ! failure =
         s.folders[index - 1].visited = true
         s.folders[index - 1].populated = true
         name := try scanning.intern(s.names, path)
-        try read_source(s, name, name)
+        try read_source(s, name)
         s.entries[index - 1].snapshot = s.sources.count
         if id == 0 then id = folder_id end if
     end for

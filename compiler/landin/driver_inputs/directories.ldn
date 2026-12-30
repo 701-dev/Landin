@@ -49,6 +49,8 @@ directory: (inout s: search, id: usize) -> (index: usize) ! failure =
         end if
         if same then
             item.identity = prior.identity
+            --  An alias of a named source directory is also a back edge.
+            item.snapshot = prior.snapshot
             break
         end if
     end for
@@ -130,7 +132,7 @@ collect: (inout s: search, index: usize, rival: bool) -> (found: bool) ! failure
             inc s.count
             return
         end if
-        try read_source(s, key, key)
+        try read_source(s, key)
     end while
     s.folders[index - 1].populated = found
 end collect
