@@ -48,8 +48,9 @@ what a successor needs is never only in the conversation.
    scripts/firmware_limits.py --base=origin/main`, which judges every
    Cortex-M, RV32 and Xtensa place's image limits and the programs lanes'
    and board ports' images from built images; run anything longer than a few minutes as `item.py run ITEM
-   NAME --limit SECONDS -- COMMAND`, which is `run_logged.py --detach` kept
-   in the state, and wait with the `run_logged.py --wait DIR` it prints,
+   NAME --limit SECONDS -- COMMAND`. With `[build]` configured, `start` opens
+   a session and `run` starts a detached client for `build_host.py full`.
+   Use `--here` to stay local. Wait with the `run_logged.py --wait DIR` it prints,
    in the background where the harness notifies on completion. Script controls: `python3
    scripts/script_tests.py NAME ...` runs named modules and shards
    `check.py`'s controls; whole `test_check_controls` under plain unittest
@@ -84,13 +85,13 @@ what a successor needs is never only in the conversation.
    that gates alone. Before the first push, on the merged tree: `python3
    scripts/firmware_limits.py --base=origin/main`, `./scripts/dev-test.sh
    --base=origin/main --run`, then `--uncovered`, which names the lanes no
-   local or container run of these inputs covered; run what can be run of
-   them, on the second host's container where there is one, since each is
-   a lane the first push otherwise hears from first. Without the locked
-   tools here, run `firmware_limits.py --base=MERGE-BASE` on the container
-   and `boxctl fetch` it: `item.py push`'s pre-push step then takes that
-   run for the same tree; a container run counts for `--uncovered` the
-   same way, fetched under `box-runs/`.
+   local or remote run covered. With a build host, use `python3
+   scripts/build_host.py full --wait 0 --reuse -- COMMAND` for each build
+   or test command. The results return automatically. Run `--uncovered`
+   locally and check the remaining lanes you can run before pushing.
+   `item.py push` uses that same build host for its selected tests and
+   firmware checks. If it reports no result, repeat the push to rejoin
+   the run. Keep a long push in a local `run_logged.py --detach --light` run.
    `item.py push NAME --watch` refuses a stale `citations.txt`, runs the
    pre-push checks the changed paths select (`--no-check` when a failure is
    not the change's), pushes for the Tier 2 lean gate, records the head's
@@ -137,7 +138,8 @@ what a successor needs is never only in the conversation.
 8. **Finish**: `item.py finish NAME` for the batch and for each member,
    from anywhere in the clone, refuses until main's gate passed, and while
    the branch holds a commit main does not, then removes the worktree, the local and remote branch, and moves the state
-   to `landin-items/done/`, where it stays. It archives agents labelled
+   to `landin-items/done/`, where it stays. It closes the build session
+   and archives agents labelled
    `landin-item=NAME`, then their workspaces, without force. Check the
    skips for the caller, running agents and workspaces still in use.
    The session's shell is then

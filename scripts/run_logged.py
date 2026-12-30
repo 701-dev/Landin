@@ -163,6 +163,11 @@ def memory_max():
     return "%dM" % (total // (slots + 1) // (1024 * 1024))
 
 
+def scope_stem(output):
+    """The stable part of the scope name, even if the launcher was lost."""
+    return "landin-run-" + re.sub(r"[^A-Za-z0-9_.-]", "_", output.name)[:64]
+
+
 def scope_prefix(output):
     """The systemd-run command a detached run starts under, or None where
     the user's systemd cannot start a scope."""
@@ -180,8 +185,7 @@ def scope_prefix(output):
         return None
     if probe.returncode != 0:
         return None
-    unit = "landin-run-%s-%d" % (re.sub(r"[^A-Za-z0-9_.-]", "_", output.name)[:64],
-                                 os.getpid())
+    unit = "%s-%d" % (scope_stem(output), os.getpid())
     return [runner, "--user", "--scope", "--quiet", "--collect",
             "--unit=" + unit, "--description=run_logged.py %s" % output,
             "-p", "MemoryMax=" + memory_max(), "-p", "MemorySwapMax=0",
@@ -667,7 +671,8 @@ def main(argv=None):
     starting.write_text(json.dumps(
         {"pid": os.getpid(), "pid_start": process_start(os.getpid()),
          "started_at": result["started_at"], "grace": args.grace,
-         "command": command, "log": str(log)}) + "\n")
+         "command": command, "log": str(log),
+         **({"scope": result["scope"]} if "scope" in result else {})}) + "\n")
     starting.replace(output / "running.json")
     started_detached()
     print("log: %s" % log, flush=True)

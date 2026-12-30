@@ -10,6 +10,8 @@
 try and full send the working tree including uncommitted changes to the
 [build] worker. Wait again with attach if the wait expires. --result
 distinguishes finished commands from running (124) or no-result (125).
+--apply records apply_outcome separately (applied, unchanged or refused).
+A refused patch stays on disk and the command keeps its exit status.
 
 Plain SSH hosts:
     build_host.py list
@@ -423,7 +425,7 @@ def receive(host, request, via):
             time.sleep(2)
 
 
-def store_result(root, host, args, reply, files):
+def store_result(root, host, args, reply, files, outcome):
     result = reply["result"]
     _, records = identity(root, reply["name"])
     directory = records / protocol.checked(reply["id"], "[a-zA-Z0-9-]+")
@@ -441,12 +443,20 @@ def store_result(root, host, args, reply, files):
             protocol.write(path, base64.b64decode(entry["data"], validate=True))
     protocol.save(directory / "result.json", result)
     patch = directory / "changes.patch"
+    if args.apply:
+        outcome["apply_outcome"] = "unchanged"
     if patch.stat().st_size:
         print(f"patch: {patch}")
         if args.apply:
-            if local_selection.working_tree(root) != result["tree"]:
-                raise RemoteError(f"local tree changed, --apply refused; patch saved in {patch}")
-            git("apply", "--binary", str(patch), cwd=root)
+            try:
+                if local_selection.working_tree(root) != result["tree"]:
+                    raise RemoteError("local tree changed")
+                git("apply", "--binary", str(patch), cwd=root)
+                outcome["apply_outcome"] = "applied"
+            except (OSError, lib.GitError, RemoteError) as error:
+                reason = f"{error}, --apply refused; patch saved in {patch}"
+                print(reason, file=sys.stderr)
+                outcome.update(apply_outcome="refused", reason=reason)
     if (directory / "artifacts").exists():
         print(f"artifacts: {directory / 'artifacts'}")
     status = result["exit_status"]
@@ -499,7 +509,7 @@ def build(root, args, trailing):
             print(f"still running ({reply['phase']})")
             return 124
         if reply.get("outcome") == "finished":
-            status = store_result(root, host, args, reply, files)
+            status = store_result(root, host, args, reply, files, outcome)
             outcome.update(outcome="finished", exit_status=status)
             return status
         if reply.get("cancelled"):

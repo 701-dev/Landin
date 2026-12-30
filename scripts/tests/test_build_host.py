@@ -21,7 +21,9 @@ sys.path.insert(0, str(SCRIPTS / "tests"))
 from temporary_git import environment
 
 sys.path.insert(0, str(SCRIPTS))
+import build_host
 import build_worker as worker
+import item
 import local_selection
 import session_hook
 
@@ -40,7 +42,7 @@ class Loopback(unittest.TestCase):
         self.root = self.home / "source"
         self.repo = self.home / "receiver"
         self.wt = self.home / "wt/r41-10"
-        identity = "R" + "41.10"
+        self.identity = identity = "R" + "41.10"
         self.records = self.root / ".git/landin-items" / identity
         bindir = self.home / "bin"
         bindir.mkdir()
@@ -94,7 +96,8 @@ sys.exit(run_logged.main())
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.git("init", "-q", str(self.repo))
         self.records.mkdir(parents=True)
-        worker.save(self.records / "state.json", dict(item=identity, branch="topic"))
+        worker.save(self.records / "state.json",
+                    dict(item=identity, branch="topic", runs=[], worktree=str(self.root)))
         self.token = self.home / "token"
         worker.write(self.token, b"example")
         self.config = self.home / "landin-worker/process.local.toml"
@@ -180,6 +183,7 @@ git_bin = "{bindir}"
                   'test "$(cat new)" = uncommitted && test "$(cat changed)" = "client edit" && '
                   'test "$(cat cache/file)" = warm && test "$FROM_FLAKE" = yes && '
                   'test "$PYTHON_CPU_COUNT:$LANDIN_TEST_JOBS" = 16:32 && echo result >record')
+        self.assertEqual(self.answer["apply_outcome"], "applied")
         self.assertEqual((self.root / "record").read_text(), "result\n")
         self.assertEqual(before, (self.wt / "source").stat().st_mtime_ns)
         self.call("try", "--fresh", "--", "test", "!", "-e", "cache/file")
@@ -198,6 +202,51 @@ git_bin = "{bindir}"
             self.call("try", "--", "touch", "ran", status=125)
         self.assertIn("source", self.said)
         self.assertFalse((self.wt / "ran").exists())
+
+    def test_item_wait_is_unbounded_and_keeps_command_status(self):
+        # The detached client is light. The worker takes the full pool slot.
+        directory = self.records / "runs" / "job"
+        with mock.patch.dict(os.environ, LANDIN_RUN_SCOPE="no"):
+            start = subprocess.run(
+                [sys.executable, str(SCRIPTS / "item.py"), "--repo", str(self.root),
+                 "run", self.identity, "job", "--limit", "30", "--cwd", str(self.root / "sub"),
+                 "--", "sh", "-ec", "test -e file; exit 125"],
+                cwd=self.root, capture_output=True, text=True, timeout=30)
+        self.assertEqual(start.returncode, 0, start.stderr)
+        waited = subprocess.run([sys.executable, str(SCRIPTS / "run_logged.py"),
+                                 "--wait", str(directory), "--timeout", "60"],
+                                capture_output=True, text=True, timeout=90)
+        self.assertEqual(waited.returncode, 1, waited.stdout + waited.stderr)
+        self.assertEqual(item.run_state(directory), "finished, exit 125")
+        wrapper = worker.read(directory / "result.json")
+        self.assertNotIn("heavy_job_slot", wrapper)
+        self.assertEqual(wrapper["command"][2:8], ["full", "r41-10", "--wait", "0", "--limit", "30"])
+        result = worker.read(directory / "remote.json")
+        self.assertEqual(result["outcome"], "finished")
+        actual = worker.read(self.records / "runs" / result["id"] / "result.json")
+        self.assertEqual(actual["exit_status"], 125)
+        self.assertEqual(actual["heavy_job_slot"], "slot-0")
+
+    def test_lost_worker_with_unbounded_wait(self):
+        # Lose both transports after the first progress reply. Advance
+        # only the client's clock through the ten-minute reconnect budget.
+        request = dict(operation="submit", wait=0, id="run")
+        calls = []
+
+        @contextlib.contextmanager
+        def disconnect(host, request, ssh):
+            calls.append((request["operation"], request["id"], ssh))
+            if ssh:
+                raise ConnectionError("disconnected")
+            yield [b'{"event":"progress","phase":"started","id":"run"}']
+
+        with mock.patch.object(build_host, "connection", disconnect), \
+                mock.patch.object(build_host, "time") as clock:
+            clock.monotonic.side_effect = [0, 599, 600]
+            with self.assertRaisesRegex(build_host.RemoteError, "lost build worker"):
+                build_host.receive({"address": "127.0.0.1"}, request, "auto")
+        self.assertEqual(calls, [("submit", "run", False), ("attach", "run", True),
+                                 ("attach", "run", True)])
 
     def test_running_cancel_and_limit(self):
         run = self.call("try", "--wait", ".01", "--", "sleep", "60", status=124)
@@ -237,7 +286,7 @@ git_bin = "{bindir}"
             queued = self.call("try", "--wait", ".01", "--", "false", status=124)
             self.cli("cancel", queued)
             with mock.patch.object(worker, "SLOT_WAIT", 0):
-                self.call("attach", run, status=125)
+                self.call("attach", run, "--wait", "0", status=125)
             self.assertIn("no slot", self.said)
             self.assertEqual(self.answer["outcome"], "no-result")
             self.assertFalse((self.wt / "ran").exists())
@@ -254,6 +303,13 @@ git_bin = "{bindir}"
         with mock.patch.object(self.service, "observe", side_effect=Restart):
             with self.assertRaises(Restart):
                 self.service.process(path)
+        # Simulate a restart before even the launcher's handshake made
+        # it to disk. The wrapper's own running record survives.
+        job = worker.read(path)
+        job.pop("scope")
+        job.update(phase="launching")
+        worker.save(path, job)
+        path.with_suffix(".launch").unlink()
         worker.Worker(self.config).process(path)
         self.call("attach", run)
         self.assertEqual((self.wt / "count").read_text(), "once\n")
@@ -265,6 +321,38 @@ git_bin = "{bindir}"
         self.service.process(lost)
         self.call("attach", "lost", status=125)
         self.assertIn("lost", self.said)
+
+    def test_lost_launcher_releases_only_an_idle_worktree(self):
+        self.cli("open", "r41-10")
+        marker = self.wt.with_suffix(".active")
+        with mock.patch.object(self.service, "start") as launch:
+            run = self.call("try", "--wait", ".01", "--", "touch", "ran", status=124)
+        ticket = launch.call_args.args[0]
+        worker.save(ticket, dict(worker.read(ticket), phase="launching", launched=0))
+        marker.write_text(str(ticket))
+        worker.Worker(self.config).process(ticket)
+        self.call("attach", run, "--wait", "0", status=125)
+        self.assertEqual(self.answer["outcome"], "no-result")
+        self.assertIn("lost launcher", self.said)
+        self.assertFalse((self.wt / "ran").exists())
+        # A surviving child must block reuse even without a launcher.
+        with mock.patch.object(worker, "execute", return_value=b"live") as units:
+            with self.assertRaisesRegex(ValueError, "scope still active"):
+                worker.idle(self.wt)
+        self.assertEqual(units.call_args.args[0][-1], f"landin-run-{run}-*.scope")
+        self.assertTrue(marker.exists())
+        self.call("try", "--fresh", "--", "true")
+        self.assertFalse(marker.exists())
+        # A host restart loses the scope as well as the wrapper.
+        job = worker.read(ticket)
+        job.pop("outcome")
+        worker.save(ticket, dict(job, boot="old boot"))
+        marker.write_text(str(ticket))
+        self.service.process(ticket)
+        self.call("attach", run, status=125)
+        self.assertIn("lost run after host restart", self.said)
+        self.cli("close", "r41-10")
+        self.assertFalse(marker.exists())
 
     def test_plain_host_keeps_ignored_files(self):
         self.cli("check", "builder")
@@ -292,8 +380,12 @@ git_bin = "{bindir}"
         run = self.call("try", "--wait", ".01", "--", "sh", "-c",
                         "echo recording >record", status=124)
         (self.root / "source").write_text("another edit")
-        self.call("attach", run, "--apply", status=125)
+        self.call("attach", run, "--apply")
         self.assertIn("local tree changed", self.said)
+        self.assertEqual(self.answer["outcome"], "finished")
+        self.assertEqual(self.answer["apply_outcome"], "refused")
+        self.assertEqual(self.answer["exit_status"], 0)
+        self.assertIn("--apply refused", self.answer["reason"])
         self.assertFalse((self.root / "record").exists())
         self.assertTrue((self.records / "runs" / run / "changes.patch").exists())
 

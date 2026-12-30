@@ -47,7 +47,7 @@ DEFAULTS = {
 # tier is and how agents are launched.  Anything else there is refused,
 # since a rule that is not in the tree is not a rule a reader can see.
 LOCAL_TABLES = {"tiers": None, "launch": None, "hosts": None, "build": None,
-                "manager": {"launch", "archive", "agents", "publish"}}
+                "manager": {"launch", "archive", "agents", "publish", "workspace_archive"}}
 
 
 class ConfigError(RuntimeError):
@@ -99,7 +99,7 @@ def load_config(root: Path, local: bool = True) -> dict:
                     what = f"[{table}]" + (f" {', '.join(sorted(extra))}" if table in LOCAL_TABLES else "")
                     raise ConfigError(
                         f"process.local.toml sets {what}: a host's own file may set only [tiers], [launch], [hosts], "
-                        "[build] and [manager] launch, archive, agents, publish; "
+                        "[build] and [manager] launch, archive, agents, publish, workspace_archive; "
                         "everything else is the tree's, in process.toml")
                 config.setdefault(table, {}).update(values)
     return config

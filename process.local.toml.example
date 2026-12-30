@@ -1,7 +1,7 @@
 # Copy to process.local.toml, which Git ignores: what depends on this
 # host's subscriptions, orchestrator and SSH peers stays out of the repository.
 # Only these may be set here: [tiers], [launch], [hosts], [build]
-# and [manager] launch, archive, agents, publish.
+# and [manager] launch, archive, agents, publish, workspace_archive.
 # Every other setting is the project's and goes in process.toml; the
 # tools refuse it here.
 
@@ -52,6 +52,7 @@ second = ""            # another provider's model, for reviews
 # Keep {force} as a placeholder. Item cleanup always passes an empty string.
 # agents = "paseo ls -g --json"
 # archive = "paseo archive {id} {force}"
+# workspace_archive = "paseo workspace archive {id}"
 # launch = "env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --no-wait --cwd {cwd} --env ROADMAP_MANAGER=1 --label landin-role=manager --label landin-manager-generation={generation} --provider antigravity/gemini-4-neon --thinking medium --mode full-access --title 'Roadmap manager, generation {generation}' \"$(cat {prompt})\""
 
 # Remote machines reached over plain SSH from this host via `scripts/build_host.py`.

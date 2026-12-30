@@ -111,14 +111,23 @@ def idle(wt):
     in its scope. A detached process can outlive its process group."""
     marker = wt.with_name(wt.name + ".active")
     if marker.exists():
-        job = read(Path(marker.read_text()))
+        ticket = Path(marker.read_text())
+        job = read(ticket)
         if job["boot"] == boot_id():
-            if "scope" not in job:
-                raise ValueError(f"unconfirmed scope for {job['id']}, check {marker}")
+            scope = job.get("scope")
+            if not scope:
+                # The launcher can die after spawning the wrapper but before
+                # recording its unit. Check both the wrapper and any surviving
+                # scope members before releasing even a failed run's checkout.
+                directory = ticket.with_suffix("")
+                running = directory / "running.json"
+                if running.exists() and run_logged.wrapper_alive(read(running)):
+                    raise ValueError(f"previous wrapper still active: {job['id']}")
+                scope = run_logged.scope_stem(directory) + "-*.scope"
             active = execute(["systemctl", "--user", "list-units", "--no-legend",
-                              "--state=activating,active,deactivating", job["scope"]], wt.parent)
+                              "--state=activating,active,deactivating", scope], wt.parent)
             if active.strip():
-                raise ValueError(f"previous scope still active: {job['scope']}")
+                raise ValueError(f"previous scope still active: {scope}")
         marker.unlink()
 
 
@@ -358,24 +367,32 @@ class Worker:
                     # Keep the launcher's handshake even across a service
                     # restart between detach and the ticket update.
                     with ticket.with_suffix(".launch").open("wb") as stream:
-                        launch = subprocess.run([*cmd, "--", *command], cwd=wt, env=env,
-                                                stdout=stream, stderr=subprocess.PIPE,
-                                                timeout=max(0, deadline - time.monotonic()))
+                        try:
+                            launch = subprocess.run([*cmd, "--", *command], cwd=wt, env=env,
+                                                    stdout=stream, stderr=subprocess.PIPE,
+                                                    timeout=max(0, deadline - time.monotonic()))
+                        except subprocess.TimeoutExpired as error:
+                            raise ValueError("lost launcher at preparation deadline") from error
                     if launch.returncode:
-                        marker.unlink()
                         raise ValueError(launch.stderr.decode(errors="replace")[-1500:])
                 if job["phase"] == "launching":
                     launch = ticket.with_suffix(".launch")
+                    running = directory / "running.json"
                     while not launch.exists() or not launch.stat().st_size:
+                        # The wrapper records its scope before the launcher
+                        # acknowledges detach. Recover it without relaunching.
+                        if running.exists() and (unit := read(running).get("scope")):
+                            break
                         if time.time() - job["launched"] >= 60:
                             raise ValueError("lost launcher before detach")
                         TICK.wait(0.2)
-                    scope = re.search(rb"^scope: ([^,]+),", launch.read_bytes(), re.M)
-                    if not scope:
-                        self.stop(directory)
-                        wt.with_name(wt.name + ".active").unlink(missing_ok=True)
-                        raise ValueError("no systemd scope created, stopped run")
-                    update("detached", scope=scope[1].decode() + ".scope")
+                    else:
+                        scope = re.search(rb"^scope: ([^,]+),", launch.read_bytes(), re.M)
+                        if not scope:
+                            self.stop(directory)
+                            raise ValueError("no systemd scope created, stopped run")
+                        unit = scope[1].decode() + ".scope"
+                    update("detached", scope=unit)
                 result = self.observe(directory, job, cancel)
                 if not job.get("scope") or result.get("scope") != job["scope"]:
                     raise ValueError("missing or wrong systemd scope")

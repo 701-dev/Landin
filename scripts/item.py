@@ -4,7 +4,7 @@
     python3 scripts/item.py start ITEM          # worktree, branch, brief, identities
     python3 scripts/item.py resume [ITEM]       # where a reopened session stands
     python3 scripts/item.py note ITEM TEXT      # one line in the item's journal
-    python3 scripts/item.py run ITEM NAME --limit S [--cwd DIR] -- COMMAND ...
+    python3 scripts/item.py run ITEM NAME --limit S [--here] [--cwd DIR] -- COMMAND ...
     python3 scripts/item.py push ITEM [--watch] [--boards] [--no-check]
                                                 # pre-push checks, push, gate
     python3 scripts/item.py gate ITEM [--watch] # the gate runs of the branch head
@@ -97,7 +97,7 @@ jobs, `boards --rerun-failed` re-runs only the failed jobs of that run.
 `push` refuses a stale `citations.txt` before pushing, then runs the cheap
 checks the changed paths select (the formatting case, the lowering suite,
 the debugger workloads' closures, the library's comments, the whole
-`check.py` after a merge), refusing on the first that fails unless
+`check.py` after a merge or on arm64), refusing on the first that fails unless
 `--no-check`; `--boards` dispatches the boards beside the gate.
 
 A member of a batch refuses to push, merge, wait for the token or promote
@@ -132,6 +132,7 @@ import datetime
 import fcntl
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -733,6 +734,7 @@ def start(arguments):
         if arguments.work is not None:
             state["work"] = True
         save(state, cwd)
+    build_session("open", item, worktree)
     if not reservation:
         #  A batch: no brief and no reservations of its own; its members
         #  bring theirs.
@@ -774,24 +776,72 @@ def start(arguments):
 
 # ----------------------------------------------------------- runs and gates
 
+def build_configured():
+    """Use the same file as build_host.py, even in a linked worktree."""
+    try:
+        return bool(projectlib.load_config(main_checkout()).get("build"))
+    except (OSError, ValueError, projectlib.ConfigError) as error:
+        raise Refused(f"cannot read build configuration: {error}") from error
+
+
+def build_client(operation, item):
+    # finish may already have removed the checkout we ran from.
+    root = ROOT if ROOT.is_dir() else main_checkout()
+    return [sys.executable, str(root / "scripts/build_host.py"), operation, slug(item)]
+
+
+def build_session(operation, item, cwd):
+    """Sessions can also open lazily. Leave a retry when cleanup cannot run."""
+    try:
+        if not build_configured():
+            return
+        command = build_client(operation, item)
+        result = subprocess.run(command, cwd=cwd, text=True, capture_output=True)
+        if result.returncode:
+            raise Refused((result.stderr or result.stdout).strip())
+    except (Refused, OSError) as error:
+        print(f"note: could not {operation} build session for {item}: {error}"
+              f"\nretry: python3 scripts/build_host.py {operation} {slug(item)}")
+
+
+def remote_result(path):
+    """Only the worker can say the command ended, including with 124 or 125."""
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(record, dict):
+            if record.get("outcome") == "finished" and type(record.get("exit_status")) is int:
+                return record["exit_status"], ""
+            reason = record.get("reason") or "client ended without a verdict"
+            if record.get("id"):
+                reason += f"; python3 scripts/build_host.py attach {record['id']}"
+            return None, reason
+    except (OSError, ValueError):
+        pass
+    return None, f"missing or invalid {path}"
+
+
 def run_state(directory):
-    """finished (with its status), running, or lost, for a run directory."""
+    """The local wrapper owns liveness, the remote command its result."""
     directory = Path(directory)
     result = directory / "result.json"
+    running = directory / "running.json"
     if result.exists():
         data = json.loads(result.read_text(encoding="utf-8"))
-        return "finished, exit %s" % data.get("exit_status", "?")
-    running = directory / "running.json"
-    if running.exists():
-        pid = json.loads(running.read_text(encoding="utf-8")).get("pid")
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return "lost: its wrapper ended without a result"
-        except (PermissionError, TypeError):
-            pass
-        return "running"
-    return "not started"
+        state = "finished, exit %s" % data.get("exit_status", "?")
+    elif running.exists():
+        data = json.loads(running.read_text(encoding="utf-8"))
+        if gate_module("run_logged").wrapper_alive(data):
+            return "running"
+        state = "lost: its wrapper ended without a result"
+    else:
+        return "not started"
+    remote = directory / "remote.json"
+    command = data.get("command", [])
+    if remote.exists() or (len(command) > 2 and Path(command[1]).name == "build_host.py"
+                           and command[2] == "full" and str(remote) in command):
+        status, reason = remote_result(remote)
+        return f"no result: {reason}" if status is None else f"finished, exit {status}"
+    return state
 
 
 #  Seconds a printed background wait allows past a run's limit, for its
@@ -816,10 +866,23 @@ def run(arguments):
     directory.parent.mkdir(parents=True, exist_ok=True)
     #  A watch only waits, and takes none of the host's heavy-job slots.
     light = ["--light"] if getattr(arguments, "light", False) else []
+    launch, limit = command, arguments.limit
+    if not light and not arguments.here and build_configured():
+        if limit <= 0:
+            raise Refused("--limit must be positive")
+        root = git("rev-parse", "--show-toplevel", cwd=where, check=False)
+        if not root or common_directory(where) != common_directory():
+            raise Refused("remote --cwd must be in this clone; use --here to run locally")
+        launch = [*build_client("full", item), "--wait", "0", "--limit", str(limit),
+                  "--result", str(directory / "remote.json"), "--cwd",
+                  str(where.relative_to(Path(root).resolve())), "--", *command]
+        # Slot wait, preparation and transfer margin outside the worker limit.
+        limit += RUN_WAIT_MARGIN + 1200
+        light = ["--light"]
     started = subprocess.run(
         [sys.executable, str(ROOT / "scripts/run_logged.py"), "--output",
-         str(directory), "--detach", "--limit", str(arguments.limit), *light,
-         "--", *command], cwd=where, stdout=subprocess.PIPE,
+         str(directory), "--detach", "--limit", str(limit), *light,
+         "--", *launch], cwd=where, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, text=True)
     if started.returncode != 0:
         said = (started.stderr.strip().splitlines() or ["it said nothing"])[-1]
@@ -836,7 +899,7 @@ def run(arguments):
     #  outlasts the run's limit and a slot's wait before it rather than
     #  returning 124 at --wait's default while the run goes on.
     print("wait: python3 scripts/run_logged.py --wait %s --timeout %d" % (
-        directory, arguments.limit + RUN_WAIT_MARGIN))
+        directory, limit + RUN_WAIT_MARGIN))
     print("  in the background, for its completion notification; from a"
           " tool with a shorter limit, without --timeout, again on exit 124")
     return 0
@@ -1706,7 +1769,7 @@ def wait_command(item, session=False):
         return ("python3 scripts/item.py queue --wait %s --why TEXT, again"
                 " on exit 124 (the line keeps %s while it asks at least every"
                 " %d seconds)" % (item, item, SESSION_LINE))
-    return ("python3 scripts/item.py run %s queue-wait --limit 7200 --"
+    return ("python3 scripts/item.py run %s queue-wait --limit 7200 --light --"
             " python3 scripts/item.py queue --wait %s --timeout 7000, then"
             " wait on the run it names; or python3 scripts/item.py queue"
             " --wait %s, again on exit 124" % (item, item, item))
@@ -1960,7 +2023,22 @@ def citations_problem(worktree):
 REGISTER_PATHS = ("ROADMAP.md", "roadmap/")
 
 
-def register_problem(worktree, since=None):
+def prepush_directory(item):
+    runs = item_directory(item) / "runs" / "prepush"
+    runs.mkdir(parents=True, exist_ok=True)
+    # A previous attempt's remote result must never answer for a new one.
+    return Path(tempfile.mkdtemp(dir=runs))
+
+
+def documents_command(logs):
+    # Command inference is architecture-specific. Declare the whole lane
+    # explicitly so the local --uncovered also sees it on an arm64 host.
+    return [sys.executable, str(ROOT / "scripts/run_logged.py"), "--output",
+            str(logs / "documents"), "--lane", "documents", "--",
+            sys.executable, "check.py"]
+
+
+def register_problem(worktree, since=None, item=None):
     """What `check.py` refuses in the worktree's register, or None.
 
     A merge can bring completed items that age an open row past its limit,
@@ -1975,7 +2053,7 @@ def register_problem(worktree, since=None):
     changed = since and git("diff", "--name-only", since, "HEAD", "--",
                             *REGISTER_PATHS, cwd=worktree, check=False)
     if changed:
-        result = subprocess.run([sys.executable, "check.py"], cwd=worktree,
+        result = subprocess.run(documents_command(prepush_directory(item)), cwd=worktree,
                                 text=True, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT)
         if result.returncode == 0:
@@ -2059,7 +2137,7 @@ def prepush_checks(worktree, since, roadmap_checked=False):
     """The cheap checks the push's changes since SINCE call for, as
     (what they hold, command) pairs: one dev-test.sh invocation with every
     selector, the library's comment check, and the whole check.py after a
-    merge, which brings other items' rows and completions."""
+    merge or on arm64 unless the roadmap check already ran it."""
     paths = changed_paths(worktree, since)
     added = changed_paths(worktree, since, added=True)
     selectors = []
@@ -2086,9 +2164,11 @@ def prepush_checks(worktree, since, roadmap_checked=False):
                         "test_library_docs"]))
     merged = since and git("rev-list", "--merges", "%s..HEAD" % since,
                            cwd=worktree, check=False)
-    if merged and not roadmap_checked:
-        checks.append(("the whole check.py, after a merge",
-                       [sys.executable, "check.py"]))
+    # On arm64 --uncovered cannot infer documents from an earlier bare
+    # check.py. Run the declared lane before asking for coverage.
+    arm64 = platform.machine().lower() in ("arm64", "aarch64")
+    if not roadmap_checked and (merged or (arm64 and (Path(worktree) / "check.py").is_file())):
+        checks.append(("the whole check.py", [sys.executable, "check.py"]))
     if since:
         checks += base_checks(worktree, since)
     return checks
@@ -2186,25 +2266,44 @@ def run_prepush(item, worktree, checks):
     """Run CHECKS in WORKTREE, each logged under the item's runs; the
     first that fails as a refusal naming it, unless it is REPORTED, whose
     finding is printed and the push goes on."""
-    logs = item_directory(item) / "runs" / "prepush"
-    logs.mkdir(parents=True, exist_ok=True)
+    logs = prepush_directory(item)
+    build = build_configured()
     for number, (what, command, *mode) in enumerate(checks, 1):
         log = logs / ("%d.log" % number)
         print("pre-push check: %s: %s" % (what, shlex.join(command)),
               flush=True)
+        remote = None
+        launch = command
+        if command == [sys.executable, "check.py"]:
+            launch = documents_command(logs)
+        elif build and (command[0] == DEV_TEST_COMMAND and "--uncovered" not in command
+                        or command[:2] in ([sys.executable, "scripts/script_tests.py"],
+                                            [sys.executable, FIRMWARE_LIMITS])):
+            remote = logs / f"{number}.json"
+            # The worker supplies its own pinned Python, possibly on a
+            # different architecture from the interpreter driving the push.
+            cmd = ["python3", *command[1:]] if command[0] == sys.executable else command
+            launch = [*build_client("full", item), "--wait", "0", "--reuse",
+                      "--result", str(remote), "--", *cmd]
         with open(log, "w", encoding="utf-8") as out:
-            result = subprocess.run(command, cwd=worktree, text=True,
+            result = subprocess.run(launch, cwd=worktree, text=True,
                                     stdout=out, stderr=subprocess.STDOUT,
                                     stdin=subprocess.DEVNULL)
-        if result.returncode != 0 and REPORTED in mode:
+        status = result.returncode
+        if remote:
+            status, reason = remote_result(remote)
+            if status is None:
+                raise Refused(f"pre-push check of {what}: no result, nothing was pushed"
+                              f"\n{reason}\nlog: {log}\nrepeat the push to reuse the run")
+        if status != 0 and REPORTED in mode:
             lines = log.read_text(encoding="utf-8",
                                   errors="replace").splitlines()
             print("  reported, not refused (exit %d)%s:\n%s" % (
-                result.returncode, "; the first 40 lines of %d, the rest in"
+                status, "; the first 40 lines of %d, the rest in"
                 " %s" % (len(lines), log) if len(lines) > 40 else "",
                 "\n".join("    " + line for line in lines[:40])), flush=True)
             continue
-        if result.returncode != 0:
+        if status != 0:
             text = log.read_text(encoding="utf-8", errors="replace")
             tail = text.splitlines()[-15:]
             named = repairs(text)
@@ -2212,7 +2311,7 @@ def run_prepush(item, worktree, checks):
                 "the pre-push check of %s failed (exit %d): %s\n%s\nits"
                 " log: %s\n%snothing was pushed; fix it, or push with"
                 " --no-check when the failure is not the change's"
-                % (what, result.returncode, shlex.join(command),
+                % (what, status, shlex.join(command),
                    "\n".join("  " + line for line in tail), log,
                    "the repair it names, once the differences are read:\n%s\n"
                    % "\n".join("  " + each for each in named)
@@ -3342,7 +3441,7 @@ def push(arguments):
         pushed_base = pushed
     since = pushed_base or git("merge-base", "HEAD", landing_base(
         target_of(state), worktree), cwd=worktree, check=False)
-    refused = register_problem(worktree, since)
+    refused = register_problem(worktree, since, item)
     if refused:
         raise Refused(refused + "\nnothing was pushed")
     if arguments.no_check:
@@ -4092,7 +4191,7 @@ def archive_item_agents(item, home):
                 workspaces.add(workspace)
             if agent == os.environ.get("PASEO_AGENT_ID"):
                 reason = "caller"
-            elif row.get("status") not in ("idle", "closed"):
+            elif row.get("status") not in ("idle", "closed", "error"):
                 reason = row.get("status") or "unknown status"
             elif not manager.archive(session, agent, ""):
                 reason = "archive failed"
@@ -4103,7 +4202,7 @@ def archive_item_agents(item, home):
         for workspace in sorted(workspaces):
             if workspace in keep:
                 print(f"skipped workspace {workspace}: still in use")
-            elif subprocess.run(["paseo", "workspace", "archive", workspace], cwd=home).returncode:
+            elif not manager.archive_workspace(session, workspace):
                 print(f"could not archive workspace {workspace}")
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
         print(f"note: Paseo cleanup incomplete for {item}: {error}")
@@ -4238,6 +4337,7 @@ def finish(arguments):
     done.mkdir(parents=True, exist_ok=True)
     destination = unique_done_path(done, item)
     os.replace(item_directory(item), destination)
+    build_session("close", item, home)
     archive_item_agents(item, home)
     print("finished %s; its state is kept in %s" % (item, destination))
     if removed_fixes:
@@ -4346,11 +4446,16 @@ def next_step(state):
 
 def phase_step(state):
     item = state["item"]
-    lost = [entry for entry in state["runs"]
-            if run_state(entry["directory"]).startswith("lost")]
-    if lost:
-        return ("run %s was lost (%s); read its log and start it anew under"
-                " another name" % (lost[0]["name"], lost[0]["directory"]))
+    for entry in state["runs"]:
+        status = run_state(entry["directory"])
+        if status.startswith("no result:"):
+            # A lost client may still have a live worker. Keep the attach
+            # command when known instead of recommending a duplicate run.
+            return (f"run {entry['name']}: {status}; "
+                    f"check {entry['directory']}/command.log before retrying")
+        if status.startswith("lost"):
+            return ("run %s was lost (%s); read its log and start it anew under"
+                    " another name" % (entry["name"], entry["directory"]))
     phase = state["phase"]
     member = in_batch(state)
     if member:
@@ -4916,7 +5021,8 @@ def main(argv=None):
     sub.add_argument("--cwd", metavar="DIR", help="the directory the command"
                      " runs in, such as a stream's worktree (the item's"
                      " worktree)")
-    sub.add_argument("--light", action="store_true", help="take none of the"
+    sub.add_argument("--here", action="store_true", help="run locally even with a build host")
+    sub.add_argument("--light", action="store_true", help="wait locally, taking none of the"
                      " host's heavy-job slots: a command that only waits")
     sub.set_defaults(handler=run)
 
