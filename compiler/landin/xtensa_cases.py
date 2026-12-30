@@ -15,6 +15,9 @@ sys.path.insert(0, str(ROOT / "environments/xtensa"))
 from remote import observe
 from tools import Tools
 
+sys.path.insert(0, str(ROOT / "environments/boards"))
+from common import Failed, validate_ram_image
+
 SOURCE = """link(vector: 0) public extern(interrupt) irq: () -> none =
     counted += 10
 end irq
@@ -123,6 +126,19 @@ def compare(output, refine, selectors, writers, images, tools, chip, device, ram
         (landin / "decoded").write_bytes(lines)
         if b"main.ldn" not in lines or (device and b"prepare.ldn" not in lines):
             raise ValueError(key + " missing source lines")
+    if device and ram:
+        # Apply the board helper's admission check offline. A valid
+        # windowed ELF for the other chip must still be refused.
+        elf = landin / "core.elf"
+        if validate_ram_image(elf, chip) != int(limits.split()[-1]):
+            raise ValueError(key + " warm vector base differs")
+        other = "esp32s3" if chip == "esp32" else "esp32"
+        try:
+            validate_ram_image(elf, other)
+        except Failed:
+            pass
+        else:
+            raise ValueError(key + " admitted on the other chip")
     if not device:
         execute(landin, tools, chip)
 
