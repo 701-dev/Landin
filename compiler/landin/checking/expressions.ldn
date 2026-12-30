@@ -151,7 +151,7 @@ end binding_type
 --  particular the right operand can determine the left one's type.
 hint: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     id = 0
-    return when key == 0
+    return when key == 0 or configured_kind(w, key) == integer
     k: usize = w.store.items[key - 1].kind
     if k == syntax.k_negation or k == syntax.k_complement then
         id = try operator_hint(w, child(w, key, 1), key)
@@ -215,7 +215,8 @@ float_operator: (k: usize) -> (allowed: bool) =
 end float_operator
 
 storage_field: (w: table, key: usize) -> (yes: bool) =
-    yes = w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0 and w.store.items[child(w, key, 1) - 1].kind <> syntax.k_type_name
+    yes = w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0
+      and configured_kind(w, key) == 0 and w.store.items[child(w, key, 1) - 1].kind <> syntax.k_type_name
 end storage_field
 
 --  [0590] An array supplies both the shape of the result and the
@@ -862,9 +863,6 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     kind: usize = w.rows[want].kind
     if configured_kind(w, key) == truth then
         id = scalar_type(w, key, 20)
-        return
-    elsif configured_kind(w, key) == integer then
-        id = scalar_type(w, key, 16)
         return
     end if
     id = 0

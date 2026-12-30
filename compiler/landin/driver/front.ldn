@@ -55,10 +55,14 @@ target: (r: request, names: scanning.table) -> (t: modules.target) ! scanning.fu
         t.system = try scanning.intern(names, "windows")
         t.abi = try scanning.intern(names, if t.arm then "c_windows_arm64_llp64" else "c_win64_llp64" end if)
     elsif modules.same(name, "darwin-arm64") then
+        t.c_runtime = true
         t.system = try scanning.intern(names, "darwin")
         t.abi = try scanning.intern(names, "c_darwin_lp64")
     elsif modules.among(name, "freebsd-arm64 freebsd-x86-64") then
+        t.c_runtime = true
         t.system = try scanning.intern(names, "freebsd")
+    elsif modules.among(name, "linux-x86-64 linux-arm64 linux-rv64") then
+        t.c_runtime = not r.plan.static_link
     end if
     t.mode = try scanning.intern(names, r.build_mode)
 end target

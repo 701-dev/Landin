@@ -353,7 +353,7 @@ image_source: (w: checking.table, key: usize, depth: usize) -> (source: usize) !
     source = key
     return when key == 0
     fail unsupported when depth > lenof w.store.items
-    return when checking.float_special(w, key) <> 0
+    return when checking.configured_kind(w, key) <> 0 or checking.float_special(w, key) <> 0
     if w.rows[key].distinct_cast <> 0 and w.rows[key].distinct_cast <> w.rows[key].typed then
         wrapped: usize = try image_source(w, checking.child(w, key, 2), depth + 1)
         source = 0
