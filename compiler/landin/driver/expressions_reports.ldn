@@ -151,8 +151,8 @@ expression_signature: (w: checking.table, id: usize, errors: hosted.output) -> n
         if w.rows[shape].kind == checking.atoms and w.rows[shape].members > 0 then
             for i in usize(0)..<w.rows[shape].members do
                 if i > 0 then try hosted.append(errors, " | ") end if
-                atom := checking.declared(w, checking.atom_at(w, shape, i + 1))
-                try hosted.append(errors, try scanning.spelling(w.names, w.store.items[atom - 1].name))
+                atom_key := checking.declared(w, checking.atom_at(w, shape, i + 1))
+                try hosted.append(errors, try scanning.spelling(w.names, w.store.items[atom_key - 1].name))
             end for
         else
             try signature_text(w, faults, errors)
