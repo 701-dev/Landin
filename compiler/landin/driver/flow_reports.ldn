@@ -60,14 +60,17 @@ flow_report: (w: checking.table, index: usize, errors: hosted.output) -> (handle
     if code == 310 then
         try missing_fields(w, issue, errors, key, other)
     elsif code == 314 then
-        try escape_report(w, issue, errors, a, b, other)
+        try escape_report(w, issue, errors, a, b, context.secondary)
     elsif code == 315 then
         try loan_report(w, issue, errors, a, b, other, key)
     elsif code == 316 then
-        try source_report(w, issue, errors, a, b, other)
+        try source_report(w, issue, errors, a, b, context.secondary)
+        try expression_instance(w, context.job, errors)
     elsif code == 302 then
         try assignment_report(w, issue, errors, a, b, key, other)
-    elsif code == 303 or code == 337 then
+    elsif code == 303 then
+        try place_report(w, issue, errors, context.primary, context.secondary, b)
+    elsif code == 337 then
         try place_report(w, issue, errors, key, if a == 0 then other else a end if, b)
     elsif code == 331 or code == 332 then
         try control_report(w, issue, errors, key, other)
@@ -107,6 +110,8 @@ escape_report: (w: checking.table, issue: modules.issue, errors: hosted.output, 
         else
             try hosted.append(errors, "this frame-origin reference cannot be kept in storage that outlives this frame")
         end if
+    elsif formal == 0 and other <> 0 and w.store.items[other - 1].kind == syntax.k_parameter and w.store.items[other - 1].slots > 1 then
+        try hosted.append(errors, "this parameter may be kept only in the storage its `escaping into` names")
     elsif formal == 0 then
         try hosted.append(errors, "this non-escaping parameter cannot be retained in storage belonging to another origin")
     elsif w.store.items[formal - 1].escapes <> 0 then
@@ -147,6 +152,10 @@ source_report: (w: checking.table, issue: modules.issue, errors: hosted.output, 
         try hosted.append(errors, "` for a view of its storage")
     elsif outside <> 0 then
         try hosted.append(errors, "this writable `from` result also carries an independent storage origin")
+        if outside == result then
+            try flow_labels(w, issue, errors, label, "[0790]/D222: pass each alternative as an explicit source, or return it separately")
+            return
+        end if
         try flow_labels(w, issue, errors, label, "[0790]/D222: `")
         try hosted.append(errors, flow_name(w, outside))
         try hosted.append(errors, "` is module storage, which needs no `from`; ")
@@ -168,8 +177,11 @@ source_report: (w: checking.table, issue: modules.issue, errors: hosted.output, 
         try hosted.append(errors, "the returned reference does not derive from exactly the parameters named by its `from` clause")
         try flow_labels(w, issue, errors, label, "[0790]: the `from` clause of return `")
         try hosted.append(errors, name)
-        try hosted.append(errors, "` and every returning body edge must name the same sources; this edge derives from ")
-        try hosted.append(errors, source)
+        try hosted.append(errors, "` and every returning body edge must name the same sources")
+        if param <> 0 then
+            try hosted.append(errors, "; this edge derives from ")
+            try hosted.append(errors, source)
+        end if
     end if
 end source_report
 
@@ -368,6 +380,22 @@ assignment_report: (w: checking.table, issue: modules.issue, errors: hosted.outp
     try flow_labels(w, issue, errors, "declared here with no value", "[1910]: a name must be assigned on every path; only written Boolean literals fix an `if` condition for this check")
 end assignment_report
 
+--  Inserting `mut` at the name must affect just this binding and
+--  must not follow a modifier such as `public`.
+can_mark_mutable: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = false
+    item := checking.node(w, key)
+    return when item.shares <> 0 or item.first <> item.anchor
+    index := w.meanings[key - 1].declared
+    return when index == 0
+    d := w.declarations[index - 1]
+    if index < lenof w.declarations and w.declarations[index].source == d.source and w.declarations[index].inside == d.inside then
+        next := checking.node(w, checking.declared(w, index + 1))
+        return when next.kind == syntax.k_binding and next.shares <> 0
+    end if
+    yes = true
+end can_mark_mutable
+
 place_report: (w: checking.table, issue: modules.issue, errors: hosted.output, key: usize, other: usize, formal: usize) -> none ! failure =
     mut k: usize = 0
     mut related: usize = 0
@@ -419,6 +447,9 @@ place_report: (w: checking.table, issue: modules.issue, errors: hosted.output, k
         if related == syntax.k_parameter then
             try hosted.append(errors, "` is an `in` or `sink` parameter, so its value may not be replaced")
             try flow_labels(w, issue, errors, "declared here", "[1900]: to change a copy, copy the value into a `mut` local; to change the caller's place, declare the parameter `inout`")
+        elsif related == syntax.k_binding and checking.traversed_collection(w, other) <> 0 then
+            try hosted.append(errors, "` is an element of read-only storage, so it may not be written")
+            try flow_labels(w, issue, errors, "declared here", "[1160]: over `[]mut T` or mutable array storage an element is a writable place, and over anything else it is not")
         else
             try hosted.append(errors, "` is not mutable, so it may not be written")
             if formal <> 0 and w.rows[w.rows[key].typed].kind == checking.slice and w.rows[w.rows[key].typed].writable <> 0 then
@@ -428,7 +459,7 @@ place_report: (w: checking.table, issue: modules.issue, errors: hosted.output, k
                 return
             end if
             try flow_labels(w, issue, errors, "declared here", "[1900]: mutable bindings, named returns and `inout` parameters may be written")
-            if related == syntax.k_binding then
+            if related == syntax.k_binding and can_mark_mutable(w, other) then
                 try hosted.append(errors, "\n  = help (guess): declare `")
                 try hosted.append(errors, name)
                 try hosted.append(errors, "` with `mut`")
@@ -501,6 +532,9 @@ control_report: (w: checking.table, report: modules.issue, errors: hosted.output
         if k == syntax.k_if_statement and checking.child(w, key, 1) == 0 then
             try hosted.append(errors, "this value-producing `if` has a fallthrough path with no value")
             try flow_labels(w, issue, errors, "this condition has an untaken edge", "D124: every fallthrough edge of a control expression produces its joined value")
+        elsif related == syntax.k_block and w.store.items[other - 1].slots == 1 and checking.child(w, other, 1) == 0 then
+            try hosted.append(errors, "this control expression can fall through an empty block without producing a value")
+            try flow_labels(w, issue, errors, "this block is empty", "D124: an early return needs no joined value, but every fallthrough edge does")
         elsif other == 0 and issue.stop - issue.start == 4 then
             try hosted.append(errors, "this arm produces no value, because the `else` after its call divides the `if` rather than recovering the call")
             try flow_labels(w, issue, errors, "this `else` divides the `if`", "[1820]: to recover from a failing call inside an `if` arm, wrap the call and its recovery in parentheses, `(call(...) else value)` or `(call(...) else begin return end)`, or bind the error with `else (problem) ... end`")
@@ -575,19 +609,33 @@ match_report: (w: checking.table, issue: modules.issue, errors: hosted.output, k
             end if
             try hosted.append(errors, "` twice")
             try flow_labels(w, issue, errors, "first matched here", "D7739: each case path must match exactly one arm")
+        elsif b == 2 then
+            try hosted.append(errors, "this match has two `ptr` arms")
+            try flow_labels(w, issue, errors, "first matched here", "[0480]: a pointer union has one present case")
+        elsif b == 1 then
+            try hosted.append(errors, "this case is matched twice")
+            try flow_labels(w, issue, errors, "first matched here", "[0480]: an exhaustive match names each case at most once")
         else
             try hosted.append(errors, "this atom is matched twice")
             try flow_labels(w, issue, errors, "first matched here", "[0640]: an exhaustive match names each atom at most once")
         end if
     elsif issue.code == 312 then
         try hosted.append(errors, "this match has no arm for `")
-        try hosted.append(errors, flow_name(w, a))
+        try hosted.append(errors, if a == 0 then "ptr" else flow_name(w, a) end if)
         if b <> 0 then
             try hosted.append(errors, ".")
             try hosted.append(errors, flow_name(w, b))
         end if
         try hosted.append(errors, "`")
-        try flow_labels(w, issue, errors, "", "[1210]: each `.` steps into a case's payload; add an arm whose nested pattern names this path")
+        if b <> 0 then
+            try flow_labels(w, issue, errors, "", "[1210]: each `.` steps into a case's payload; add an arm whose nested pattern names this path")
+        elsif a == 0 or w.rows[w.rows[key].typed].kind == checking.pointer then
+            try flow_labels(w, issue, errors, "", "[0480]: matching a pointer union names the empty case and `ptr`")
+        elsif w.store.items[a - 1].kind == syntax.k_atom_declaration then
+            try flow_labels(w, issue, errors, "", "[0640]: matching an atom union is exhaustive")
+        else
+            try flow_labels(w, issue, errors, "", "D77: matching a variant part is exhaustive")
+        end if
     elsif related == syntax.k_match_statement then
         try hosted.append(errors, "a match subject is an atom set, a variant part or a pointer union")
         try flow_labels(w, issue, errors, "this match", "[1210]: each arm names an atom or a case; compare numbers with `if` and `elsif`")

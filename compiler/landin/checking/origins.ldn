@@ -136,11 +136,17 @@ held_origins: (w: table, refs: usize, state: usize, aggregate: bool) -> (set: us
     end while
 end held_origins
 
-traversal_alias: (w: table, root: usize) -> (yes: bool) =
-    yes = false
-    loop_key: usize = traversal_owner(w, root)
+--  Only the element of a collection traversal has the collection's
+--  permissions. Neither the index nor a range variable is an element.
+public traversed_collection: (w: table, root: usize) -> (collection: usize) =
+    collection = 0
+    loop_key := traversal_owner(w, root)
     return when loop_key == 0 or root <> child(w, loop_key, 3) or child(w, loop_key, 2) <> 0
-    source: row = w.rows[w.rows[child(w, loop_key, 1)].typed]
+    collection = child(w, loop_key, 1)
+end traversed_collection
+
+traversal_alias: (w: table, root: usize) -> (yes: bool) =
+    source: row = w.rows[w.rows[traversed_collection(w, root)].typed]
     yes = source.kind == fixed_array or (source.kind == slice and source.view == 0)
 end traversal_alias
 
@@ -418,6 +424,7 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
     mut i: usize = e.state
     mut independent: bool = false
     mut writable_independent: bool = false
+    mut exposed: bool = false
     mut known: bool = false
     mut absent: bool = false
     mut raw: bool = false
@@ -442,8 +449,14 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
                 if frame_source == 0 or f.source < frame_source then
                     frame_source = f.source
                 end if
+            elsif f.tag == exposed_ref then
+                exposed = true
+            elsif f.tag == loan_ref then
+                --  Only a derived place identifies the storage. Reading
+                --  a module binding can also yield an unknown reference.
+                root := place_root(w, f.source)
+                if module_place(w, root) then external_source = root end if
             elsif f.tag == external_ref or f.tag == readonly_external_ref then
-                if f.tag == external_ref then external_source = f.source end if
                 independent = true
                 writable_independent = writable_independent or f.tag == external_ref
             elsif f.tag == formal_ref or f.tag == held_ref then
@@ -499,7 +512,13 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
         if held <> 0 then
             try report_values(w, 316, site, result, false, false, u64(held), u64(held))
         else
-            if not writable_independent or not mutable then external_source = 0 end if
+            if mutable and (writable_independent or exposed) and w.store.items[result - 1].slots > 1 then
+                --  With no named backing place, identify the result
+                --  carrying the independent alternative instead.
+                if external_source == 0 then external_source = result end if
+            else
+                external_source = 0
+            end if
             try report_values(w, 316, site, result, false, false, u64(parameter_source), u64(external_source))
         end if
     end if
