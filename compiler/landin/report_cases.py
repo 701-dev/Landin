@@ -100,10 +100,12 @@ def map_case(refine, program, work, target, kind='panic'):
     fixture = 'caller-parameters' if kind == 'caller' else 'constant-return-exits-with-its-code'
     (work / entry).write_bytes((FIXTURES / fixture / 'main.ldn').read_bytes().replace(b'\n', b'\r\n'))
     files = [entry]
-    if kind == 'caller':
-        (work / 'other.ldn').write_bytes((FIXTURES / fixture / 'other.ldn').read_bytes())
+    if kind in ('caller', 'debug'):
+        if kind == 'caller':
+            (work / 'other.ldn').write_bytes((FIXTURES / fixture / 'other.ldn').read_bytes())
+            files.append('other.ldn')
         (work / 'unused.ldn').write_text('unused: i32 = 7\n')
-        files.extend(['other.ldn', 'unused.ldn'])
+        files.append('unused.ldn')
     req, facts, original, expected, _ = compiler(refine, work, target, files, map_kind=kind)
     raw = bytearray(half(0) + req + half(len(facts['sources'])))
     for source in facts['sources']:
@@ -118,11 +120,14 @@ def map_case(refine, program, work, target, kind='panic'):
 
 def integrated_case(refine, program, work, fixture, target, profile):
     (work / 'entry').mkdir(parents=True)
-    source = (FIXTURES / fixture / 'main.ldn').read_text()
-    (work / 'entry/main.ldn').write_text(source)
-    req, facts, original, mapped, build = compiler(refine, work, target, ['entry/main.ldn'], profile)
-    require(len(facts['sources']) == 1, (work, 'unexpected startup sources'))
-    raw = half(1) + pipeline.request(profile, 64, True, frame(host(source)))
+    files = {'entry/' + path.name: path.read_text()
+             for path in sorted((FIXTURES / fixture).glob('*.ldn'))}
+    for path, contents in files.items():
+        (work / path).write_text(contents)
+    req, facts, original, mapped, build = compiler(refine, work, target, files, profile)
+    require(len(facts['sources']) == len(files), (work, 'unexpected startup sources'))
+    project = host(files.pop('entry/main.ldn'), files)
+    raw = half(1) + pipeline.request(profile, 64, True, frame(project))
     raw += req + blob(b'') + machine(facts['build']) + half(1) + half(0) + blob(original, 4)
     execute(program, work, raw, mapped + build, True)
 
@@ -146,7 +151,13 @@ def compare(refine, program, out):
             for profile in pipeline.PROFILES[:5]:
                 integrated_case(refine, program, out / (fixture + '-' + profile),
                                 fixture, 'linux-x86-64', profile)
-        print('16 maps and 17 paired build reports and maps matched', flush=True)
+        for fixture in ('caller-parameters', 'generic-any-construction-evidence',
+                        'any-heterogeneous-dispatch', 'any-composed-dispatch',
+                        'any-by-value-self', 'any-inferred-construction'):
+            for profile in ('size', 'speed'):
+                integrated_case(refine, program, out / (fixture + '-' + profile),
+                                fixture, 'linux-x86-64', profile)
+        print('16 maps and 29 paired build reports and maps matched', flush=True)
     finally:
         resource.setrlimit(resource.RLIMIT_STACK, (soft, hard))
 

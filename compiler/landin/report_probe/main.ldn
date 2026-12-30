@@ -60,6 +60,17 @@ map_report: (f: build_reports.files, r: toolchain.request) -> none ! bad_input |
     mut sizes: [2]usize = [n, 0]
     assembly: hosted.output = (bytes: raw[0..<lenof raw], used: sizes[0..<1])
     o: hosted.output = (bytes: side[0..<lenof side], used: sizes[1..<2])
+    --  Fail partway through the native identity, then retry with the
+    --  same source cache. The original assembly length must survive.
+    if not toolchain.wasm(r) and n < lenof raw then
+        tight: hosted.output = (bytes: raw[0..<n + 1], used: sizes[0..<1])
+        failed := build_reports.create_map(r, f, callers[0..<count], panic == 1, path, tight, o) else (err)
+            fail bad_input when err <> syntax.no_room
+            ""
+        end
+        fail bad_input when lenof failed <> 0 or sizes[0] <> n
+        sizes[1] = 0
+    end if
     id := try build_reports.create_map(r, f, callers[0..<count], panic == 1, path, assembly, o)
     try send_report(id)
     try send_report(side[0..<sizes[1]])
