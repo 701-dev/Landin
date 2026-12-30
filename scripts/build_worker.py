@@ -33,7 +33,7 @@ import host_slots
 import local_selection
 import run_logged
 
-VERSION = 1
+VERSION = 2
 ENVIRONMENT = ("LANDIN_BUILD_MODE", "LANDIN_BUILD_INCREMENTAL", "LANDIN_TEST_TARGET")
 SECRET_PATHS = (".env", "docs/secrets.md")
 INLINE = 4 * 1024 * 1024
@@ -164,6 +164,16 @@ def prepare(repo, wt, request, deadline):
         (wt / ".git/objects/info/alternates").write_text(objects + "\n")
     (wt / ".git/info/exclude").write_text(request["exclude"])
     env = dict(os.environ, GIT_INDEX_FILE=str(private))
+    # Preserve the private index for repairs. A command can have edited
+    # either the public index or untracked sources even on a snapshot hit.
+    try:
+        if (private.exists() and (wt / ".git/index").exists()
+                and git(wt, "rev-parse", "HEAD", "origin/main", "HEAD^{tree}").split()
+                == [head, main, git(wt, "write-tree")]
+                and local_selection.working_tree(wt) == tree):
+            return
+    except ValueError:
+        pass  # damaged public index or refs, repair below
     for attempt in range(2):
         if attempt:
             private.unlink(missing_ok=True)
@@ -193,6 +203,9 @@ def files(directory, request, log):
         names.insert(0, "changes.patch")
     if log or any(arg.endswith("firmware_limits.py") for arg in request["cmd"]):
         names.append("command.log")
+        if "script" in request:
+            names.extend(str(path.relative_to(directory))
+                         for path in sorted((directory / "artifacts/steps").glob("*.log")))
     for name in names:
         try:
             path = inside(directory, name)
@@ -238,8 +251,9 @@ def collect_artifacts(wt, directory, relative):
 def collect(wt, directory, job):
     job.update(artifacts=[], file_errors=[], patch=False)
     try:
-        collect_patch(wt, directory, job)
-        job["patch"] = True
+        if job.get("changes", True):
+            collect_patch(wt, directory, job)
+            job["patch"] = True
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         job["file_errors"].append(f"changes.patch: {error}")
     for relative in job["fetch"]:
@@ -277,6 +291,8 @@ class Worker:
         self.boot = boot_id()
         self.relay = relay
         self.environments = {}
+        self.prepared = {}
+        self.scope_ready = False
         self.cache_lock = threading.Lock()
 
     def pool(self, pool):
@@ -336,7 +352,7 @@ class Worker:
                 directory = path.with_suffix("")
                 if directory.is_dir():
                     shutil.rmtree(directory)
-                for suffix in (".launch", ".lock", ".cancel", ".ticket"):
+                for suffix in (".launch", ".lock", ".cancel", ".script", ".ticket"):
                     path.with_suffix(suffix).unlink(missing_ok=True)
 
     def start(self, path):
@@ -393,37 +409,65 @@ class Worker:
                     if job["fresh"]:
                         self.remove(wt)
                     self.claim(wt)
+                    self.prepared.pop(wt, None)
                     prepare(self.repo, wt, job, deadline)
                     env = self.environment(wt, job["pool"], job["env"], deadline, update)
+                    if job["phase"] == "preparing environment":
+                        # Sourcing a new environment ran checkout code after
+                        # verification. Never attest a tree it changed.
+                        if local_selection.working_tree(wt) != job["tree"]:
+                            raise Mismatch("environment preparation changed the working tree")
+                    self.prepared[wt] = env.copy()
                     cwd = inside(wt, job["cwd"])
                     if cancel.exists():
                         raise ValueError("cancelled before launch")
-                    update("launching", launched=time.time())
+                    update("launching", launched=time.time(), direct=True)
                     cmd = ["python3", str(SCRIPTS / "run_logged.py"), "--output", str(directory),
                            "--detach", "--require-scope", "--limit", str(job["limit"])]
                     cmd += ["--lane=" + lane for lane in job["lanes"]]
                     # Start at the root so run_logged records the entire tree.
                     command = job["cmd"]
+                    if "script" in job:
+                        command = [*command, str(ticket.with_suffix(".script"))]
+                        env.update(PYTHONPATH=os.pathsep.join((str(SCRIPTS), env.get("PYTHONPATH", ""))),
+                                   LANDIN_STEP_DIR=str(directory / "artifacts/steps"),
+                                   LANDIN_STEP_ROOT=str(wt))
                     if cwd != wt:
                         command = ["sh", "-c", 'cd "$1" && shift && exec "$@"', "build",
                                    str(cwd), *command]
                     marker = wt.with_name(wt.name + ".active")
                     write(marker, str(ticket).encode())
-                    # Keep the launcher's handshake even across a service
-                    # restart between detach and the ticket update.
+                    # This supervisor already survives the client. Launch the
+                    # detached wrapper directly, without forking the service.
+                    scope = run_logged.scope_prefix(directory, env, probe=not self.scope_ready)
+                    if not scope:
+                        raise ValueError("no systemd scope available, command not started")
+                    unit = scope[5].removeprefix("--unit=") + ".scope"
+                    env.update({run_logged.DETACHED: "worker", "LANDIN_EXPECTED_SCOPE": unit,
+                                "LANDIN_PREPARED_TREE": job["tree"]})
                     with ticket.with_suffix(".launch").open("wb") as stream:
-                        try:
-                            launch = subprocess.run([*cmd, "--", *command], cwd=wt, env=env,
-                                                    stdout=stream, stderr=subprocess.PIPE,
-                                                    timeout=max(0, deadline - time.monotonic()))
-                        except subprocess.TimeoutExpired as error:
-                            raise ValueError("lost launcher at preparation deadline") from error
-                    if launch.returncode:
-                        raise ValueError(launch.stderr.decode(errors="replace")[-1500:])
+                        child = subprocess.Popen([*scope, *cmd, "--", *command], cwd=wt, env=env,
+                                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                                 stderr=stream, start_new_session=True)
+                    threading.Thread(target=child.wait, daemon=True).start()
+                    while not (directory / "running.json").exists():
+                        if child.poll() is not None:
+                            # A short run can publish both records and exit
+                            # between the existence check and poll().
+                            if (directory / "running.json").exists():
+                                break
+                            error = ticket.with_suffix(".launch").read_bytes()[-1500:]
+                            raise ValueError("systemd-run refused its scope or wrapper failed: "
+                                             + error.decode(errors="replace"))
+                        if time.monotonic() >= deadline:
+                            raise ValueError("lost launcher at preparation deadline")
+                        TICK.wait(.01)
+                    self.scope_ready = True
+                    update("detached", scope=unit)
                 if job["phase"] == "launching":
                     launch = ticket.with_suffix(".launch")
                     running = directory / "running.json"
-                    while not launch.exists() or not launch.stat().st_size:
+                    while job.get("direct") or not launch.exists() or not launch.stat().st_size:
                         # The wrapper records its scope before the launcher
                         # acknowledges detach. Recover it without relaunching.
                         if running.exists() and (unit := read(running).get("scope")):
@@ -454,7 +498,7 @@ class Worker:
                     except ValueError:
                         if attempt == 9:
                             raise
-                        TICK.wait(.2)
+                        TICK.wait(.03 if attempt < 2 else .25)
                 # The wrapper's result is durable. Keep the ticket detached
                 # until files are ready so restart can repeat collection only.
                 update("detached", status=result["exit_status"])
@@ -490,7 +534,7 @@ class Worker:
                     if not result.exists():
                         self.stop(directory)
                         raise ValueError("no slot before the queue deadline")
-            TICK.wait(0.2)
+            TICK.wait(.01 if time.time() - job["launched"] < 2 else .2)
         return read(result)
 
     def claim(self, wt):
@@ -499,7 +543,38 @@ class Worker:
             raise ValueError(f"not a worker checkout: {wt}")
         marker.touch()
 
+    def probe(self, request):
+        wt = self.work / request["name"]
+        # Never queue behind a build, invoke agent_env.sh or create a ticket.
+        # One transient service across sessions, including after a restart.
+        with lock(self.work / (wt.name + ".lock"), False), tempfile.TemporaryFile() as output:
+            idle(wt)
+            if wt not in self.prepared or not wt.is_dir() or wt.is_symlink():
+                raise ValueError("run try for this item first to prepare its checkout")
+            env = self.prepared[wt]
+            command = request["cmd"]
+            if not isinstance(command, list) or not command or not all(isinstance(a, str) for a in command):
+                raise ValueError("pass a probe command")
+            with tempfile.TemporaryDirectory() as scratch:
+                if "snippet" in request:
+                    source = Path(scratch) / "main.ldn"
+                    source.write_text(request["snippet"])
+                    command = [*command, str(source)]
+                done = subprocess.run([
+                    "systemd-run", "--user", "--pipe", "--wait", "--collect", "--quiet",
+                    "--unit=landin-build-probe", "--working-directory=" + str(wt),
+                    "-p", "RuntimeMaxSec=2s", "-p", "KillSignal=SIGKILL",
+                    "-p", "MemoryMax=128M", "-p", "MemorySwapMax=0", "-p", "TasksMax=8",
+                    "-p", "CPUQuota=100%", "-p", "LimitFSIZE=1M", "-p", "LimitCORE=0",
+                    "--", sys.executable, "-I", str(SCRIPTS / "build_probe.py")],
+                    input=json.dumps([env, command]).encode(), stdout=output,
+                    stderr=subprocess.STDOUT, timeout=6)
+            output.seek(max(0, output.tell() - 3500))
+            return dict(event="result", status=done.returncode,
+                        output=output.read().decode(errors="replace"))
+
     def remove(self, wt):
+        self.prepared.pop(wt, None)
         if wt.exists():
             self.claim(wt)
             shutil.rmtree(wt)
@@ -536,10 +611,18 @@ class Worker:
                 raise ValueError("run id already belongs to another request")
             return path
         checked(request["pool"], "try|full")
+        if "script" in request:
+            if request["reuse"] or request["cmd"] not in (["python3"], ["bash"]):
+                raise ValueError("submit a Python or Bash script without --reuse")
+            # Write once, before publishing the ticket. Pollers and queue
+            # scans need only the flag, even for a large submitted script.
+            write(path.with_suffix(".script"), request["script"].encode())
+            request = dict(request, script=True)
         if request["reuse"] and not request["fresh"]:
             keys = ("tree", "head", "main", "cmd", "cwd", "env", "pool", "lanes", "fetch")
             for old, job in self.tickets(name):
-                if (all(job[k] == request[k] for k in keys)
+                if ("script" not in job and job.get("changes", True) == request.get("changes", True)
+                        and all(job[k] == request[k] for k in keys)
                         and ("outcome" not in job or job.get("status") == 0)):
                     return old
         save(path, dict(request, phase="queued", created=time.time(), boot=self.boot))
@@ -564,11 +647,15 @@ class Worker:
                     errors = list(job.get("file_errors", []))
                     try:
                         tail, tags = log_summary(directory / "command.log")
+                        if "script" in job:
+                            for step in (directory / "artifacts/steps").glob("*.log"):
+                                tags = sorted(set(tags).union(log_summary(step)[1]))
                     except OSError as error:
                         tail, tags = "", []
                         errors.append(f"cannot read command.log: {error}")
                     yield dict(event="result", outcome="finished", id=run, name=job["name"],
-                               pool=job["pool"], result=result, tail=tail, tags=tags, file_errors=errors,
+                               pool=job["pool"], result=result, script="script" in job,
+                               tail=tail, tags=tags, file_errors=errors,
                                queued=job["preparing"] - job["created"] + result.get("slot_wait_seconds", 0))
                 else:
                     yield dict(event=job["phase"], outcome="no-result", id=run, reason=job["reason"])
@@ -600,12 +687,12 @@ class Worker:
             if remaining <= 0:
                 yield dict(event="result", outcome="running", id=run, phase=phase)
                 return
-            TICK.wait(min(remaining, 0.25))
+            TICK.wait(min(remaining, .015 if time.time() - job["created"] < 2 else .25))
 
     def handle(self, request):
         if not hmac.compare_digest(request.pop("token", ""), self.secret):
             raise ValueError("invalid build token")
-        if request.get("version") != VERSION:
+        if request.get("version") not in (1, VERSION):
             raise ValueError("protocol version mismatch, run build_host.py setup HOST")
         operation = request["operation"]
         if operation == "status":
@@ -615,14 +702,32 @@ class Worker:
                               for p in ("try", "full")},
                        active={j["id"]: j["phase"] for _, j in self.tickets() if "outcome" not in j})
             return
-        if operation in ("open", "close", "submit"):
+        if operation in ("open", "close", "submit", "pin", "probe"):
             checked(request["name"], r"[a-z0-9][a-z0-9-]*")
+        if operation == "probe":
+            try:
+                yield self.probe(request)
+            except BlockingIOError:
+                raise ValueError("try checkout busy, wait for the current job before probing") from None
+            return
         if operation in ("open", "close"):
             with lock(self.runs / (request["name"] + ".sessions"), remove=True):
                 self.session(request)
             yield dict(event="result", session=request["name"], operation=operation)
             return
         run = checked(request["id"], r"[a-zA-Z0-9-]+")
+        if operation == "pin":
+            name = request["name"]
+            ref = f"refs/build/{name}"
+            snapshot = None
+            with lock(self.runs / (name + ".sessions"), remove=True):
+                found = git(self.repo, "for-each-ref", "--format=%(objectname) %(tree) %(parent)", ref)
+                expected = [request["tree"], *dict.fromkeys((request["head"], request["main"]))]
+                if found and found.split()[1:] == expected:
+                    snapshot = found.split()[0]
+                    git(self.repo, "update-ref", f"refs/build-runs/{name}/{run}", snapshot)
+            yield dict(event="result", snapshot=snapshot)
+            return
         if operation == "submit":
             if (not isinstance(request["cmd"], list) or not request["cmd"]
                     or not all(isinstance(arg, str) for arg in request["cmd"])

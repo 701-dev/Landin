@@ -283,18 +283,16 @@ Before an item closes:
 
 ## Local agent feedback
 
-Gather independent searches and reads in one tool response before deciding
-what to change. Run dependent steps in order, and keep checks that share
-mutable build outputs within the existing lock and worker limits. Preserve
-the same model, reasoning effort, required checks and review depth when
-reducing orchestration overhead.
-
-With a [build host](harnesses.md#single-host-agents-with-ssh) configured,
-one call sends a snapshot of this worktree, including uncommitted changes,
-and waits for the command. You can keep editing while it runs.
+Batch independent reads. Order dependent steps and respect build locks,
+worker limits and review depth. With a [build host](harnesses.md#single-host-agents-with-ssh),
+send the working tree including local edits once. For a build, fixtures
+and comparison, use [one script](harnesses.md#build-scripts-and-probes).
 
 ```sh
 python3 scripts/build_host.py try -- ./scripts/dev-test.sh --suite=parser
+python3 scripts/build_host.py try --python checks.py
+python3 scripts/build_host.py try --shell - < checks.sh
+python3 scripts/build_host.py probe -- uname -m
 ```
 
 If still running after 270 seconds, the client exits 124 and prints
@@ -304,12 +302,9 @@ No result exits 125. A finished command returns its own status, even
 124 or 125. Tools use `--result FILE` and read `outcome` (`running`,
 `finished` or `no-result`), `id` and `exit_status`.
 
-Several exact suites or cases can be selected in one developer invocation.
-The wrapper performs the build check once, then the harness runs the union
-of the selections. Do not replace that union with a narrower selection to
-make feedback faster. `--fixture` repeats as well, and may join them: each
-named fixture executes in turn within one case.
-For example, on the appropriate Linux development host:
+Combine all affected `--suite`, `--case` and `--fixture` selectors in one
+invocation. The harness checks the build once, runs the union of cases
+and executes each named fixture. On a suitable Linux host, for example,
 
 ```sh
 feedback_parent=$(mktemp -d)

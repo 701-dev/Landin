@@ -2,6 +2,8 @@
 """Run checks and commands on other machines over SSH from one host.
 
     build_host.py try [NAME] [--wait S] [--apply] [--fetch PATH] ... -- CMD ...
+    build_host.py try [NAME] --python FILE | --shell FILE  (use - for stdin)
+    build_host.py probe [NAME] -- CMD ...
     build_host.py full [NAME] [--reuse] [--lane NAME] [--result FILE] ... -- CMD ...
     build_host.py attach RUN [--wait S] [--log]
     build_host.py cancel RUN
@@ -319,7 +321,7 @@ def push(root, host, *refs):
         raise RemoteError(f"git push to {target} failed: {done.stderr.strip()}")
 
 
-def snapshot(root, host, name, run):
+def snapshot(root, host, name, run, via):
     tree = local_selection.working_tree(root)
     if not tree:
         raise RemoteError("cannot read the working tree")
@@ -329,13 +331,25 @@ def snapshot(root, host, name, run):
         raise RemoteError(f"refusing private paths in snapshot: {private}; check .git/info/exclude")
     head = git("rev-parse", "HEAD", cwd=root)
     main = git("rev-parse", "--verify", "origin/main^{commit}", cwd=root)
-    parents = ["-p", head] + (["-p", main] if main != head else [])
-    commit = git("commit-tree", tree, *parents, "-m", "Build working tree", cwd=root)
-    # Pin each submitted snapshot even when another caller advances NAME.
-    refs = [f"{commit}:refs/build/{name}"]
+    commit = None
     if run:
-        refs.append(f"{commit}:refs/build-runs/{name}/{run}")
-    push(root, host, *refs)
+        # The worker pins a matching snapshot under this run's own ref.
+        # A miss (including after close) takes the normal atomic push.
+        lookup = dict(version=protocol.VERSION, token=protocol.token(host["token"]),
+                      operation="pin", name=name, id=run, tree=tree, head=head, main=main)
+        try:
+            with connection(host, lookup, via == "ssh" or not host.get("address")) as replies:
+                commit = json.loads(next(replies)).get("snapshot")
+        except (OSError, StopIteration, ValueError):
+            pass
+    if not commit:
+        parents = ["-p", head] + (["-p", main] if main != head else [])
+        commit = git("commit-tree", tree, *parents, "-m", "Build working tree", cwd=root)
+        # Pin each submitted snapshot even when another caller advances NAME.
+        refs = [f"{commit}:refs/build/{name}"]
+        if run:
+            refs.append(f"{commit}:refs/build-runs/{name}/{run}")
+        push(root, host, *refs)
     path = item.common_directory(root) / "info/exclude"
     return dict(name=name, tree=tree, head=head, main=main, snapshot=commit,
                 exclude=path.read_text() if path.exists() else "")
@@ -364,6 +378,8 @@ systemctl --user restart landin-build-worker.service
 @contextlib.contextmanager
 def connection(host, request, ssh):
     data = json.dumps(request).encode() + b"\n"
+    if len(data) > 1024 * 1024:
+        raise RemoteError("encoded request exceeds 1 MiB, shorten the script or arguments")
     if not ssh:
         with socket.create_connection((host["address"], host["port"]), timeout=10) as stream:
             stream.settimeout(75)
@@ -416,6 +432,8 @@ def receive(host, request, via, *, acknowledged=None):
                         print(f"{reply['id']} {reply['phase']}", file=sys.stderr, flush=True)
                 raise ConnectionError("worker closed the connection")
         except OSError as error:
+            if request["operation"] == "probe":
+                raise RemoteError(f"probe connection lost: {error}") from error
             if not ssh:
                 print(f"build worker unavailable ({error}), using SSH", file=sys.stderr)
                 ssh = True
@@ -464,9 +482,12 @@ def store_result(root, host, args, reply, files, outcome):
                f"{runtime:.1f}s (queued {reply['queued']:.1f}s) "
                f"tree {result['tree'][:12]} {result['machine']} {scope}\n"
                f"  {shlex.join(result['command'])[:500]}\n  log {host['ssh']}:{result['log']}\n")
-    if status:
+    report = sys.stderr if reply.get("script") else sys.stdout
+    if reply.get("script"):
+        print(tail, end="", flush=True)
+    elif status:
         summary += tail.encode()[-2450:].decode(errors="replace").strip() + "\n"
-    print(summary, end="", flush=True)
+    print(summary, end="", flush=True, file=report)
     outcome.update(outcome="finished", exit_status=status)
     if args.result:
         protocol.save(args.result, outcome)
@@ -485,7 +506,7 @@ def store_result(root, host, args, reply, files, outcome):
             fetched.add(name)
         except (OSError, ValueError, RemoteError, subprocess.SubprocessError) as error:
             retry = f"python3 scripts/build_host.py attach {reply['id']}"
-            if name == "command.log":
+            if name == "command.log" or name.startswith("artifacts/steps/"):
                 retry += " --log"
             errors.append(f"{name} not fetched: {error}. Retry with {retry}")
     if errors:
@@ -493,7 +514,7 @@ def store_result(root, host, args, reply, files, outcome):
         for error in errors:
             print(f"result kept: {error}", file=sys.stderr)
     if any(name.startswith("artifacts/") for name in fetched):
-        print(f"artifacts: {directory / 'artifacts'}")
+        print(f"artifacts: {directory / 'artifacts'}", file=report)
     patch = directory / "changes.patch"
     if "changes.patch" not in fetched:
         if args.apply:
@@ -505,7 +526,7 @@ def store_result(root, host, args, reply, files, outcome):
         if args.apply:
             outcome["apply_outcome"] = "unchanged"
         return
-    print(f"patch: {patch}")
+    print(f"patch: {patch}", file=report)
     if args.apply:
         try:
             if local_selection.working_tree(root) != result["tree"]:
@@ -529,6 +550,12 @@ def build(root, args, trailing):
             raise RemoteError(f"configure [build] in {config}")
         request = dict(version=protocol.VERSION, token=protocol.token(host["token"]),
                        operation=args.command, wait=args.wait, log=args.log)
+        if args.command == "probe":
+            if not trailing:
+                raise RemoteError("pass -- COMMAND ...")
+            request.update(name=identity(root, args.name)[0], cmd=trailing)
+            if args.snippet:
+                request["snippet"] = sys.stdin.read() if args.snippet == "-" else Path(args.snippet).read_text()
         if args.command in ("try", "full", "open", "close"):
             name, _ = identity(root, args.name)
             # The worker serializes tickets, but the push to refs/build/NAME
@@ -537,6 +564,13 @@ def build(root, args, trailing):
             session.enter_context(protocol.lock(item.common_directory(root) / f"build-{name}.lock", remove=True))
             request["name"] = name
             if args.command in ("try", "full"):
+                if args.python or args.shell:
+                    if trailing or args.reuse:
+                        raise RemoteError("scripts take neither -- COMMAND nor --reuse")
+                    path = args.python or args.shell
+                    request["script"] = sys.stdin.read() if path == "-" else Path(path).read_text()
+                    trailing = ["python3" if args.python else "bash"]
+                request["changes"] = args.apply or args.patch
                 if not trailing:
                     raise RemoteError("pass -- COMMAND ...")
                 run = time.strftime("%Y%m%dT%H%M%SZ-", time.gmtime()) + secrets.token_hex(8)
@@ -545,7 +579,7 @@ def build(root, args, trailing):
                                fetch=args.fetch, env={k: os.environ[k] for k in protocol.ENVIRONMENT
                                                       if k in os.environ})
             if args.command != "close":
-                request.update(snapshot(root, host, name, run))
+                request.update(snapshot(root, host, name, run, args.via))
         if run:
             request["id"] = outcome["id"] = run
             if args.result:
@@ -555,6 +589,13 @@ def build(root, args, trailing):
         if reply.get("outcome") == "no-result":
             outcome["final"] = True
             raise RemoteError(reply["reason"])
+        if args.command == "probe":
+            print(reply["output"], end="")
+            if reply["status"] and not reply["output"]:
+                print(f"probe exited {reply['status']} without output (limits 2s, 128 MiB). "
+                      "Use try for a logged run.", file=sys.stderr)
+            outcome.update(outcome="finished", exit_status=reply["status"])
+            return reply["status"]
         if reply.get("outcome") == "running":
             outcome["outcome"] = "running"
             print(f"still running ({reply['phase']})")
@@ -624,19 +665,29 @@ def main() -> int:
 
     p = sub.add_parser("setup", help="deploy origin/main to the configured build host")
     p.add_argument("host")
-    operations = ("try", "full", "open", "close", "status", "attach", "cancel")
+    operations = ("probe", "try", "full", "open", "close", "status", "attach", "cancel")
     for operation in operations:
         p = sub.add_parser(operation, epilog=parser.epilog)
         p.add_argument("--via", choices=("auto", "ssh"), default="auto")
         p.add_argument("--wait", type=float, default=270, help="seconds, 0 for no bound")
         p.add_argument("--result", type=Path)
-        p.add_argument("--log", action="store_true", help="also fetch command.log")
-        p.add_argument("--apply", action="store_true", help="apply changes if the tree still matches")
+        if operation == "probe":
+            p.set_defaults(log=False, apply=False)
+        else:
+            p.add_argument("--log", action="store_true", help="also fetch command.log")
+            p.add_argument("--apply", action="store_true", help="apply changes if the tree still matches")
         if operation in ("attach", "cancel"):
             p.add_argument("run")
         elif operation in ("open", "close"):
             p.add_argument("name")
+        elif operation == "probe":
+            p.add_argument("--snippet", metavar="FILE", help="append a temporary .ldn file from FILE or -")
+            p.add_argument("name", nargs="?")
         elif operation in ("try", "full"):
+            scripts = p.add_mutually_exclusive_group()
+            for language in ("python", "shell"):
+                scripts.add_argument("--" + language, metavar="FILE", help="script file or - for stdin")
+            p.add_argument("--patch", action="store_true", help="collect changes for later application")
             p.add_argument("name", nargs="?")
             p.add_argument("--limit", type=int, default=1800 if operation == "try" else 7200)
             p.add_argument("--lane", action="append", default=[])
