@@ -50,16 +50,17 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     --  Calling through any supplies the receiver outside the written
     --  argument list. A forwarded generic call still writes it.
     mut start: usize = 1
-    if routine <> 0 and w.store.items[routine - 1].kind == syntax.k_concept_entry then
-        for edge in w.selections[1..<w.count[calls] + 1] do
-            if edge.caller == w.count[active_view] and edge.site == callee and edge.dynamic <> 0 and edge.erased == 0 then
-                start = 2
-                break
-            end if
-        end for
+    if w.store.items[callee - 1].kind == syntax.k_member_selection then
+        base := child(w, callee, 1)
+        if w.rows[w.rows[base].typed].kind == erased_type then
+            --  Infallible dispatch records just the member selection.
+            --  It has a receiver even without a signature job.
+            start = 2
+        end if
     end if
+    mut result: usize = 0
     mut args: usize = 0
-    if start == 2 and w.store.items[callee - 1].kind == syntax.k_member_selection then
+    if start == 2 then
         --  The erased receiver is the unwritten first actual. Hold
         --  its backing through the argument list, and reconstruct a
         --  result declared from self using that same captured value.
@@ -79,14 +80,17 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             end if
             refs = f.next
         end while
-        formal := runtime_part(w, routine, 1)
-        if formal <> 0 then args = try push_fact(w, args, formal, receiver, e.value, 1) end if
+        if routine <> 0 then
+            formal := runtime_part(w, routine, 1)
+            if formal <> 0 then args = try push_fact(w, args, formal, receiver, e.value, 1) end if
+        else
+            result = e.value
+        end if
     elsif w.rows[callee].typed <> 0 or w.meanings[callee - 1].bound <> 0 then
         e = try flow_node(w, e, callee)
         e.held = try hold(w, e.held, e.value, callee)
     end if
     mut i: usize = 2
-    mut result: usize = 0
     --  Constructor labels name value operands, including a fill.
     application: usize = w.meanings[key - 1].application
     construction: bool = application == 2 or application == 3
