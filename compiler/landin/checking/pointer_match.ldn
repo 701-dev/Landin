@@ -28,7 +28,7 @@ pointer_arms: (w: table, key: usize, subject: usize, selector: usize) -> none ! 
                 end if
             end if
             if (seen & mask) <> 0 then
-                try report(w, 311, label, first[mask], false, false)
+                try report_values(w, 311, label, first[mask], false, false, 0, u64(mask))
             else
                 first[mask] = label
             end if
@@ -69,7 +69,12 @@ pointer_arms: (w: table, key: usize, subject: usize, selector: usize) -> none ! 
         end while
         inc i
     end while
-    if seen <> 3 then
+    if (seen & 1) == 0 then
+        empty := declared(w, w.rows[selector].empty)
+        try report_values(w, 312, subject, 0, false, false, u64(empty), 0)
+    end if
+    if (seen & 2) == 0 then
+        --  The present case has no declaration of its own.
         try report(w, 312, subject, 0, false, false)
     end if
 end pointer_arms
@@ -125,8 +130,7 @@ atom_arms: (w: table, key: usize, subject: usize, selector: usize) -> none ! syn
                 if binds then
                     try report_values(w, 333, label, subject, false, false, 4, 0)
                 end if
-                mut prior := seen
-                while prior > 1 and w.facts[prior].tag <> d do prior = w.facts[prior].next end while
+                prior := matched_atom(w, seen, d)
                 if prior > 1 then
                     try report(w, 311, label, w.facts[prior].site, false, false)
                 else
@@ -137,10 +141,20 @@ atom_arms: (w: table, key: usize, subject: usize, selector: usize) -> none ! syn
         end for
     end for
     if not complete and count < w.rows[selector].members then
-        try report(w, 312, subject, 0, false, false)
+        for i in usize(1)..w.rows[selector].members do
+            atom_id := atom_at(w, selector, i)
+            if matched_atom(w, seen, atom_id) <= 1 then
+                try report_values(w, 312, subject, 0, false, false, u64(declared(w, atom_id)), 0)
+            end if
+        end for
     end if
     w.facts[0] = cursor
 end atom_arms
+
+matched_atom: (w: table, seen: usize, atom_id: usize) -> (prior: usize) =
+    prior = seen
+    while prior > 1 and w.facts[prior].tag <> atom_id do prior = w.facts[prior].next end while
+end matched_atom
 
 --  D434 narrows only the new binding. The subject retains its full
 --  set, and the remaining declaration identities keep their order.
@@ -155,9 +169,7 @@ bind_remaining_atoms: (w: table, binder: usize, selector: usize, seen: usize, co
     r.fields = try reserve(w, w.rows[selector].members - count)
     for i in usize(1)..w.rows[selector].members do
         atom_id := atom_at(w, selector, i)
-        mut prior := seen
-        while prior > 1 and w.facts[prior].tag <> atom_id do prior = w.facts[prior].next end while
-        continue when prior > 1
+        continue when matched_atom(w, seen, atom_id) > 1
         at := r.fields + r.members
         if r.members > 0 then w.cells[at - 1].target = at end if
         w.cells[at].id = atom_id
