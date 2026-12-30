@@ -304,6 +304,39 @@ extract: (c: context, id: usize, v: lowering.instruction, bytes: usize, prefix: 
     try save(c, id, acc(bytes))
 end extract
 
+--  SSE2 inserts only words. For a byte keep the neighbouring byte
+--  in its word. For a larger lane replace the low lane and, where
+--  necessary, exchange it with the requested lane before and after.
+insert_sse2: (c: context, bytes: usize, index: usize, dest: []u8) -> none ! syntax.no_room =
+    if bytes == 1 then
+        word: []u8 = try imm(c, index / 2)
+        try ins(c, "movzbl %al, %eax")
+        try binary(c, "pextrw", try join(c, word, ", ", dest), "%ecx")
+        if index % 2 == 1 then
+            try ins(c, "shll $8, %eax")
+            try ins(c, "andl $255, %ecx")
+        else
+            try ins(c, "andl $65280, %ecx")
+        end if
+        try ins(c, "orl %ecx, %eax")
+        try binary(c, "pinsrw", try cat(c, word, ", %eax"), dest)
+    elsif bytes == 8 then
+        try ins(c, "movq %rax, %xmm0")
+        if index == 0 then
+            try binary(c, "movsd", "%xmm0", dest)
+        else
+            try binary(c, "punpcklqdq", "%xmm0", dest)
+        end if
+    else
+        swaps: [4][]u8 = ["", "$0xe1", "$0xc6", "$0x27"]
+        swap: []u8 = try join(c, swaps[index], ", ", dest)
+        try ins(c, "movd %eax, %xmm0")
+        if index <> 0 then try binary(c, "pshufd", swap, dest) end if
+        try binary(c, "movss", "%xmm0", dest)
+        if index <> 0 then try binary(c, "pshufd", swap, dest) end if
+    end if
+end insert_sse2
+
 insert_lane: (c: context, id: usize, v: lowering.instruction, bytes: usize, scratch: []u8, prefix: []u8, wide: bool) -> none ! syntax.no_room =
     scalar: usize = operand(c, id, 2)
     floating: bool = v.lane_type == 18 or v.lane_type == 19
@@ -378,7 +411,10 @@ insert_lane: (c: context, id: usize, v: lowering.instruction, bytes: usize, scra
         end if
         try binary(c, try join(c, prefix, "pinsr", vector_suffix(bytes)), try join(c, try imm(c, within), ", ", reg), tail)
     else
-        fail syntax.no_room
+        if floating then
+            try move(c, bytes, src, acc(bytes))
+        end if
+        try insert_sse2(c, bytes, within, dest)
     end if
     if wide then
         try binary(c, "vinsertf128", try cat(c, which, ", %xmm0"), try join(c, into, ", ", into))
