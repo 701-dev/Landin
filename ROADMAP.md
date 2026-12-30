@@ -6429,12 +6429,15 @@ Done: Each driver passed 12,426 checks on the same
 [1,973 fixtures](roadmap/inputs/backends.md#positive-emission-and-recorded-commands).
 The independent driver now emits all 296 native positives and matches
 65 positive and end-to-end recordings, including target selection,
-static link refusals and firmware publication. All 1,612 negative
+static link refusals and firmware publication. The `fmt` recording
+checks an option refusal. The driver now validates option values and
+command applicability. It cannot format source yet. All 1,612 negative
 reports still match. All assembly pairs agree on external symbols.
 Only `from-c` differs in assembly bytes. Cortex-M checks the full frame
-against the stack reservation, including multiple locals. Both
-private readers now accept type-only modules and retain the whole
-discarded `try` expression in a temporary's span.
+against the stack reservation, including multiple locals. Assembly
+for that target still requires a firmware entry. Both private readers
+now accept type-only modules and retain the whole discarded `try`
+expression in a temporary's span.
 
 ### R37.367 — Independent runtime execution
 
