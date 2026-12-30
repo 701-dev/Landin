@@ -1,0 +1,137 @@
+import compiler/landin/checking
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+actual_name: (w: checking.table, key: usize) -> (name: []u8 from w) =
+    name = scanning.spelling(w.names, w.store.items[key - 1].name) else []
+end actual_name
+
+actual_module: (w: checking.table, source: usize) -> (path: []u8 from w) =
+    owner := w.owners[source - 1].owner
+    path = scanning.spelling(w.names, w.units[owner - 1].logical) else []
+end actual_module
+
+actual_decl: (w: checking.table, source: usize, index: usize, out: hosted.output) -> none ! syntax.no_room =
+    if index == 0 then
+        try hosted.append(out, "zeroable")
+        return
+    end if
+    home := w.declarations[index - 1].source
+    if w.owners[home - 1].owner <> w.owners[source - 1].owner then
+        module := actual_module(w, home)
+        mut i := lenof module
+        while i > 0 and module[i - 1] <> 47 do dec i end while
+        if i < lenof module then
+            try hosted.append(out, module[i..<lenof module])
+            try hosted.append(out, ".")
+        end if
+    end if
+    try hosted.append(out, actual_name(w, checking.declared(w, index)))
+end actual_decl
+
+actual_scalar: (kind: usize) -> (name: []u8) =
+    words: []u8 = "u8 u16 u32 u64 u128 i8 i16 i32 i64 i128 usize isize f32 f64 bool"
+    mut id: usize = 6
+    mut start: usize = 0
+    for i in usize(0)..lenof words do
+        if i == lenof words or words[i] == 32 then
+            if id == kind then
+                name = words[start..<i]
+                return
+            end if
+            inc id
+            start = i + 1
+        end if
+    end for
+    name = ""
+end actual_scalar
+
+actual_type: (w: checking.table, source: usize, id: usize, out: hosted.output) -> none ! syntax.no_room =
+    r := w.rows[id]
+    if r.kind >= 6 and r.kind <= 20 then
+        try hosted.append(out, actual_scalar(r.kind))
+    elsif r.kind == checking.fixed_array then
+        try hosted.append(out, "[")
+        try hosted.decimal(out, u128(r.length))
+        try hosted.append(out, "]")
+        try actual_type(w, source, r.element, out)
+    elsif r.kind == checking.pointer or r.kind == checking.slice then
+        if r.view <> 0 then
+            try hosted.append(out, if r.view == 1 then "utf8" elsif r.view == 2 then "utf16" else "cstring" end if)
+            return
+        end if
+        try hosted.append(out, if r.kind == checking.pointer then "ptr " else "[]" end if)
+        if r.writable <> 0 then try hosted.append(out, "mut ") end if
+        try actual_type(w, source, r.element, out)
+    elsif r.kind == checking.erased_type then
+        try hosted.append(out, "any ")
+        try actual_decl(w, source, r.owner, out)
+    elsif r.owner <> 0 and r.owner <= lenof w.declarations then
+        try actual_decl(w, source, r.owner, out)
+        if r.arity > 0 then
+            try hosted.append(out, "(")
+            for i in usize(0)..<r.arity do
+                if i > 0 then try hosted.append(out, ", ") end if
+                input := w.cells[r.actuals + i]
+                if input.id == 0 then
+                    try hosted.decimal(out, u128(input.amount))
+                else
+                    try actual_type(w, source, input.id, out)
+                end if
+            end for
+            try hosted.append(out, ")")
+        end if
+    else
+        try hosted.append(out, if r.kind == checking.atoms then "atom" else "value" end if)
+    end if
+end actual_type
+
+--  D1367 is found in the flow of an instance. Identify its first
+--  call and count other instances reporting the same source span.
+result_instance: (w: checking.table, info: replacement, out: hosted.output) -> none ! syntax.no_room =
+    task := w.work[info.job]
+    return when task.arity == 0
+    mut site: usize = 0
+    for call in w.selections[1..<w.count[checking.calls] + 1] do
+        if call.target == info.job then
+            site = call.site
+            break
+        end if
+    end for
+    source := w.rows[task.routine].source
+    try hosted.append(out, "  = note: in the instance `")
+    try hosted.append(out, actual_name(w, task.routine))
+    try hosted.append(out, "(")
+    for i in usize(0)..<task.arity do
+        if i > 0 then try hosted.append(out, ", ") end if
+        c := w.cells[task.actuals + i]
+        try hosted.append(out, actual_name(w, c.formal))
+        try hosted.append(out, ": ")
+        if c.id == 0 then
+            try hosted.decimal(out, u128(c.amount))
+        else
+            try actual_type(w, source, c.id, out)
+        end if
+    end for
+    try hosted.append(out, ")`")
+    if site <> 0 then
+        snap := (sources.get(w.slots, w.bytes, w.lines, lenof w.slots, w.rows[site].source) else begin fail syntax.no_room end)
+        loc := (sources.position(snap, w.store.items[site - 1].first) else begin fail syntax.no_room end)
+        try hosted.append(out, " the call at ")
+        out.used[0] = diagnostics.escaped(out.bytes, out.used[0], snap.name)
+        try hosted.append(out, ":")
+        try hosted.decimal(out, u128(loc.line))
+        try hosted.append(out, ":")
+        try hosted.decimal(out, u128(loc.column))
+        try hosted.append(out, " made")
+    end if
+    if info.more > 0 then
+        try hosted.append(out, ", and ")
+        try hosted.decimal(out, u128(info.more))
+        try hosted.append(out, if info.more == 1 then " more instance" else " more instances" end if)
+    end if
+    try hosted.append(out, "\n")
+end result_instance
