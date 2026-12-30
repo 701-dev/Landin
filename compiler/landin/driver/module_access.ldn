@@ -10,7 +10,18 @@ module_access: (w: checking.table) -> none ! failure =
         for key in tree.start + 1..tree.start + tree.nodes do
             item := checking.node(w, key)
             mut shape: usize = 0
-            if item.kind == syntax.k_member_selection then
+            if item.kind == syntax.k_call and w.count[0] > 0 then
+                try order_reports(w, tree.source, key)
+                continue
+            elsif item.kind == syntax.k_conformance_declaration then
+                for i in usize(0)..<w.count[0] do
+                    issue := w.issues[i]
+                    if issue.code == 341 and issue.source == tree.source and issue.first == item.first and try old_entry(w, key, issue) then
+                        w.issues[i].code = 696
+                    end if
+                end for
+                continue
+            elsif item.kind == syntax.k_member_selection then
                 continue when w.meanings[key - 1].bound <> 0
                 base := checking.child(w, key, 1)
                 shape = w.rows[base].typed
