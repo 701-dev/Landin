@@ -6517,7 +6517,7 @@ Ada remains in production.
 
 ### R37.370 — Built-in help, information and CLI contracts
 
-Status: planned
+Status: active
 Depends on: R37.37
 
 Finish the command catalogue, help and reference, version and targets,
