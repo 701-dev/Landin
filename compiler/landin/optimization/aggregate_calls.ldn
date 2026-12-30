@@ -52,9 +52,14 @@ aggregate_argument: (w: checking.table, t: lowering.table, r: lowering.item, v: 
         if stores_result(t, callee) then
             inc skip
         end if
-    else
+    end if
+    defer lowering.inst_end(w, t)
+    if target == 0 then
         sig = usize(v.payload)
         return when sig == 0
+        --  A nested callback's parameter and result types belong to
+        --  the instance that supplied the call, even after inlining.
+        return when not lowering.origin_view(w, t, r, t.blocks[r.block_base + v.inside - 1].inlined)
         key = checking.signature_node(w, sig)
         results: usize = checking.child(w, key, 1)
         if results <> 0 and w.store.items[results - 1].slots > 1 then
@@ -102,9 +107,12 @@ end aggregate_argument
 
 --  A function address can be stored in an image, in an evidence
 --  table, or in a value. Include all exposed targets of this type.
-indirect_retains: (w: checking.table, t: lowering.table, s: aggregate_work, sig: usize, position: usize) -> (yes: bool) =
+indirect_retains: (w: checking.table, t: lowering.table, s: aggregate_work, caller: lowering.item, call: lowering.instruction, position: usize) -> (yes: bool) =
     yes = true
+    sig: usize = usize(call.payload)
     return when sig == 0
+    return when not lowering.origin_view(w, t, caller, t.blocks[caller.block_base + call.inside - 1].inlined)
+    defer lowering.inst_end(w, t)
     mut j: usize = 0
     while j < t.used[3] do
         v: lowering.instruction = t.values[j]
@@ -130,7 +138,7 @@ passes_address: (w: checking.table, t: lowering.table, s: aggregate_work, r: low
     role: usize = aggregate_argument(w, t, r, v, a)
     if role == aggregate_place then
         if v.op == 67 then
-            yes = not indirect_retains(w, t, s, usize(v.payload), a)
+            yes = not indirect_retains(w, t, s, r, v, a)
         else
             slot: usize = aggregate_formal(t, v, a)
             yes = slot <> 0 and not s.slots[slot - 1].retains

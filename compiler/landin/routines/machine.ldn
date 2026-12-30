@@ -162,8 +162,10 @@ asm_transfer: (c: context, kind: usize, reg: usize, place: []u8, input: bool) ->
     mut held: usize = size
     if kind == 18 then
         mnemonic = "movss"
+        if xmm(place) then mnemonic = "movaps" end if
     elsif kind == 19 then
         mnemonic = "movsd"
+        if xmm(place) then mnemonic = "movapd" end if
     elsif input and size < 8 and (size < 4 or kind == 13) then
         held = 8
         mut start: []u8 = "movz"
@@ -173,10 +175,12 @@ asm_transfer: (c: context, kind: usize, reg: usize, place: []u8, input: bool) ->
         mnemonic = try join(c, start, suffix(size), "q")
     end if
     name: []u8 = try asm_reg(c, reg, held)
+    --  Operand transfers belong to the verbatim block. Keep their
+    --  spelling even at a level where selection would use VEX.
     if input then
-        try binary(c, mnemonic, place, name)
+        try unary(c, mnemonic, try join(c, place, ", ", name))
     else
-        try binary(c, mnemonic, name, place)
+        try unary(c, mnemonic, try join(c, name, ", ", place))
     end if
 end asm_transfer
 
@@ -293,20 +297,22 @@ machine: (c: context, id: usize) -> none ! syntax.no_room =
         try binary(c, "testq", try imm(c, size - 1), "%rcx")
         try trap(c, id, "jnz", "conversion")
     end if
+    --  Atomic and volatile transfers use only the selected low bits.
+    transfer := try cat(c, "mov", suffix(size))
     if op == 1 or op == 6 then
-        try move(c, size, "(%rcx)", a)
+        try binary(c, transfer, "(%rcx)", a)
     else
-        try move(c, size, try val(c, operand(c, id, 2)), a)
+        try binary(c, transfer, try val(c, operand(c, id, 2)), a)
         if op == 3 or (op == 2 and sequential) then
             try binary(c, try cat(c, "xchg", suffix(size)), a, "(%rcx)")
         elsif op == 4 then
             try binary(c, try cat(c, "lock xadd", suffix(size)), a, "(%rcx)")
         elsif op == 5 then
             d: []u8 = try asm_reg(c, 3, size)
-            try move(c, size, try val(c, operand(c, id, 3)), d)
+            try binary(c, transfer, try val(c, operand(c, id, 3)), d)
             try binary(c, try cat(c, "lock cmpxchg", suffix(size)), d, "(%rcx)")
         else
-            try move(c, size, a, "(%rcx)")
+            try binary(c, transfer, a, "(%rcx)")
         end if
     end if
     if op <> 2 and op <> 7 then

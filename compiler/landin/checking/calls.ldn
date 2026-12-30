@@ -1,6 +1,6 @@
 import compiler/landin/syntax
 
-field_named: (w: table, id: usize, name: usize) -> (field: usize) =
+public field_named: (w: table, id: usize, name: usize) -> (field: usize) =
     field = 0
     return when w.rows[id].kind <> nominal
     body: usize = w.rows[id].element

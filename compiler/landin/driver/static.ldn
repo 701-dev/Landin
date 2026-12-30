@@ -40,9 +40,39 @@ reach: (c: hosted.context, inout found: links, id: usize, caller: usize) -> none
     inc found.count
 end reach
 
-static_imports: (c: hosted.context, plan: request, errors: hosted.output) -> none ! syntax.no_room | refused =
+static_imports: (c: hosted.context, plan: request, errors: hosted.output) -> none ! failure =
     return when not plan.plan.static_link or modules.same(plan.mode, "asm")
-    return when not modules.among(plan.plan.target, "linux-x86-64 linux-arm64")
+    return when not modules.among(plan.plan.target, "linux-x86-64 linux-arm64 linux-rv64")
+    mut library: usize = 0
+    mut directory: usize = 0
+    for tree in c.w.store.trees[0..<lenof c.w.slots] do
+        for key in tree.start..<tree.start + tree.nodes do
+            continue when c.w.configuration[key].directive == 0
+            (is_library, name) := try link_directive(c.w, tree, key)
+            if is_library then
+                library = name
+                break
+            elsif directory == 0 then
+                directory = name
+            end if
+        end for
+        break when library <> 0
+    end for
+    out := c.o
+    if library <> 0 or directory <> 0 then
+        try hosted.append(out, "error[L0500]: a static link of ")
+        try hosted.append(out, plan.plan.target)
+        if library <> 0 then
+            try hosted.append(out, " cannot link the C library `")
+            try hosted.append(out, hosted.word(c, library))
+            try hosted.append(out, "` the program asks for with linker.library")
+        else
+            try hosted.append(out, " links no C library, so it searches no directory: linker.directory(\"")
+            try hosted.append(out, hosted.word(c, directory))
+            try hosted.append(out, "\")")
+        end if
+        try refuse_static(out, errors)
+    end if
     mut found: links = zeroed
     fail syntax.no_room when c.t.used[0] > lenof found.pending
     roots: [5][]u8 = ["_landin_start", "main", "_landin_host_initialize_arguments", "_landin_host_check_level", "panic_handler"]
@@ -77,8 +107,6 @@ static_imports: (c: hosted.context, plan: request, errors: hosted.output) -> non
     end while
     return when found.count == 0
 
-    --  A link refusal precedes the warnings from source checking.
-    out := c.o
     try hosted.append(out, "error[L0500]: a static link of ")
     try hosted.append(out, plan.plan.target)
     try hosted.append(out, " has no C library to define ")
@@ -103,9 +131,14 @@ static_imports: (c: hosted.context, plan: request, errors: hosted.output) -> non
         end if
         try hosted.append(out, " refers to")
     end for
+    try refuse_static(out, errors)
+end static_imports
+
+--  A link refusal precedes the warnings from source checking.
+refuse_static: (out: hosted.output, errors: hosted.output) -> none ! syntax.no_room | refused =
     try hosted.append(out, "\n  = note: link with --link=libc, which keeps C's runtime and library\n")
     try hosted.append(out, errors.bytes[0..<errors.used[0]])
     errors.used[0] = 0
     try hosted.append(errors, out.bytes[0..<out.used[0]])
     fail refused
-end static_imports
+end refuse_static

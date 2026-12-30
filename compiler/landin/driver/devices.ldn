@@ -159,7 +159,12 @@ check_regions: (c: directive_context, d: device) -> none ! failure =
             try hosted.append(o, flags)
             try end_problem(c, d.text, false, "D543: place text in an \"rx\" or \"rwx\" region")
         end if
-        if modules.same(name, try field_text(c, d.data, 2)) then ram = name end if
+        --  In a RAM-only ESP image the loader puts .ramtext with
+        --  text on the instruction bus, never in the data alias.
+        if modules.same(name, try field_text(c, d.data, 2))
+          and not modules.same(try field_text(c, d.boot, 1), "esp-app-image") then
+            ram = name
+        end if
     end for
     for t in c.cfg.store.trees[0..<c.cfg.g.used[0].files] do
         for i in usize(1)..t.nodes do

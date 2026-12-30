@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.366 — Independent positive emission and recorded commands (planned).**
+**Next roadmap item: R37.367 — Independent runtime execution (planned).**
 
 ## Questions, bugs and ideas
 

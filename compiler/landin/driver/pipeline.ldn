@@ -13,7 +13,7 @@ mut inl_values: [131072]lowering.instruction = zeroed
 mut images: [131072]checking.value = zeroed
 
 lower: (host: context, r: request, cfg: modules.request,
-        w: checking.table, data: resolution.table) -> (status: i32) ! failure =
+        w: checking.table, data: resolution.table, fs: modules.host, description: device) -> (status: i32) ! failure =
     mut slots: [32768]lowering.slot = zeroed
     mut operands: [131072]usize = zeroed
     mut text_work: [65536]u8 = zeroed
@@ -46,6 +46,9 @@ lower: (host: context, r: request, cfg: modules.request,
     fail invalid when not try verifier.check(w, t, seen, queue)
     try next_stage(r, "lowering")
     handler := try check_handler(w, t, data.scopes, host.errors)
+    if modules.same(r.mode, "check") and w.target.hosted <> 0 then
+        try check_link(host, r, w, t)
+    end if
     if modules.same(r.mode, "check") and (not handler or not prepares_stack(t)) then
         status = try check_report(host, r, w, cfg.g.units, t)
         return
@@ -53,15 +56,17 @@ lower: (host: context, r: request, cfg: modules.request,
     if not modules.same(r.mode, "check") then
         try image_budget(r, w, t, host.errors)
     end if
-    if modules.among(r.plan.target, "cortex-m0 rv32 xtensa linux-rv64 synthetic-32") then
+    if modules.among(r.plan.target, "rv32 xtensa linux-rv64 synthetic-32") then
         try usage(host.errors, "unsupported emission target: ", r.plan.target)
     end if
     try step(r, "optimization")
-    status = try optimize(host, r, w, t, cfg.g.units, data.scopes, seen, queue)
+    directives: directive_context = (cfg: cfg, fs: fs, errors: host.errors)
+    status = try optimize(host, r, w, t, cfg.g.units, data.scopes, seen, queue, directives, description)
 end lower
 
 optimize: (host: context, r: request, w: checking.table, t: lowering.table,
-           units: []modules.unit, scopes: []resolution.scope, seen: []mut usize, queue: []mut usize)
+           units: []modules.unit, scopes: []resolution.scope, seen: []mut usize, queue: []mut usize,
+           directives: directive_context, description: device)
           -> (status: i32) ! failure =
     options := choices(r, w)
     mut carriers: [294913]usize = zeroed
@@ -193,6 +198,13 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     fail invalid when not try verifier.check(w, inl_dest, seen, queue)
     fail refused when host.tools.cancellation() <> 0
     try step(r, "backend")
+    if modules.same(r.plan.target, "cortex-m0") then
+        if lenof r.stack <> 0 or lenof r.build <> 0 or r.panic or r.plan.debug then
+            try usage(host.errors, "the independent Cortex-M backend does not yet emit build or stack reports, panic maps or debug information", "")
+        end if
+        status = try emit_firmware(host, r, w, inl_dest, slot_work.nodes, options.objective, directives, description)
+        return
+    end if
     status = try emit(host, r, w, inl_dest, units, slot_work.nodes, scopes, options, report.instances, inl_work)
 end optimize
 

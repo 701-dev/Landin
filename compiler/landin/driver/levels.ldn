@@ -1,0 +1,89 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  Compatibility identity describes the bootstrap toolchain. Share
+--  its level names and order with option validation and selection.
+described: [15][]u8 = ["linux-x86-64", "linux-arm64", "darwin-arm64",
+    "freebsd-x86-64", "freebsd-arm64", "linux-rv64", "cortex-m0", "rv32",
+    "synthetic-32", "xtensa", "windows-x86-64", "windows-arm64",
+    "wasm32", "wasm32-wasi", "wasm32-browser"]
+
+x86_levels: [5][]u8 = ["x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4", "x86-64-v3-crypto"]
+arm_levels: [4][]u8 = ["armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"]
+thumb_levels: [4][]u8 = ["armv6-m", "armv7-m", "armv7e-m", "armv8-m.main"]
+rv32_levels: [3][]u8 = ["rv32imc", "rv32imac", "rv32imac_zbb_zbkb"]
+rv64_levels: [6][]u8 = ["rv64gc", "rv64gc_zba", "rv64gc_xtheadba", "rv64gc_zba_xtheadba", "rv64gc_zkn", "rv64gcv_zvkn"]
+xtensa_levels: [2][]u8 = ["xtensa-esp32", "xtensa-esp32s3"]
+wasm_levels: [1][]u8 = ["wasm32"]
+
+levels_of: (name: []u8) -> (levels: [][]u8) =
+    if modules.among(name, "linux-x86-64 freebsd-x86-64 windows-x86-64") then
+        levels = x86_levels[0..<lenof x86_levels]
+    elsif modules.same(name, "linux-arm64") then
+        levels = arm_levels[0..<lenof arm_levels]
+    elsif modules.among(name, "darwin-arm64 freebsd-arm64 windows-arm64") then
+        levels = arm_levels[0..<2]
+    elsif modules.same(name, "cortex-m0") then
+        levels = thumb_levels[0..<lenof thumb_levels]
+    elsif modules.same(name, "rv32") then
+        levels = rv32_levels[0..<lenof rv32_levels]
+    elsif modules.same(name, "linux-rv64") then
+        levels = rv64_levels[0..<lenof rv64_levels]
+    elsif modules.same(name, "xtensa") then
+        levels = xtensa_levels[0..<lenof xtensa_levels]
+    elsif modules.among(name, "wasm32 wasm32-wasi wasm32-browser") then
+        levels = wasm_levels[0..<lenof wasm_levels]
+    else
+        levels = []
+    end if
+end levels_of
+
+list_levels: (o: hosted.output, levels: [][]u8) -> none ! syntax.no_room =
+    for i in usize(0)..<lenof levels do
+        if i > 0 then try hosted.append(o, ", ") end if
+        try hosted.append(o, levels[i])
+    end for
+end list_levels
+
+identify: (o: hosted.output) -> none ! syntax.no_room =
+    try hosted.append(o, "refine - the Landin bootstrap compiler\nuse refine version for build identity\n")
+    try hosted.append(o, "language frontend: scanner, parser, names, types, definite assignment\n")
+    try hosted.append(o, "target-neutral IR: lowered and verified\nbackends: ")
+    for i in usize(0)..<lenof described do
+        continue when modules.same(described[i], "synthetic-32")
+        if i > 0 then try hosted.append(o, if i + 1 == lenof described then " and " else ", " end if) end if
+        try hosted.append(o, described[i])
+    end for
+    try hosted.append(o, "\nexecutable output: direct wasm32 binary or assembled and linked by a target-selected native toolchain\n")
+    try hosted.append(o, "targets described: ")
+    try list_levels(o, described)
+    try hosted.append(o, "\n")
+    for name in described do
+        levels := levels_of(name)
+        continue when lenof levels == 0
+        try hosted.append(o, "levels of ")
+        try hosted.append(o, name)
+        try hosted.append(o, ": ")
+        try list_levels(o, levels)
+        try hosted.append(o, "\n")
+    end for
+end identify
+
+select_level: (o: hosted.output, name: []u8, level: []u8) -> (cpu: usize) ! failure =
+    levels := levels_of(name)
+    cpu = 1
+    return when lenof levels == 0 and lenof level == 0
+    for i in usize(0)..<lenof levels do
+        cpu = i + 1
+        return when modules.same(levels[i], level)
+    end for
+    try hosted.append(o, "error[L0009]: unknown level for ")
+    try hosted.append(o, name)
+    try hosted.append(o, ": ")
+    try hosted.append(o, level)
+    try hosted.append(o, "; valid levels: ")
+    try list_levels(o, levels)
+    try hosted.append(o, "; refine targets lists every target and its levels\n")
+    fail refused
+end select_level

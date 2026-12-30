@@ -1,0 +1,158 @@
+import compiler/landin/checking
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import compiler/landin/toolchain
+import core/mem
+import core/text/scanning
+
+--  Only the configuration pass marks active link requests. Their syntax
+--  nodes are otherwise hidden from resolution and checking.
+link_directive: (w: checking.table, tree: syntax.tree, key: usize) -> (is_library: bool, name: usize) ! failure =
+    call := try syntax.slot(w.store, tree, key - tree.start + 1, 1)
+    member := try syntax.slot(w.store, tree, call, 1)
+    selected := try syntax.element(w.store, tree, member)
+    is_library = modules.same(try scanning.spelling(w.names, selected.name), "library")
+    arg := try syntax.element(w.store, tree, w.configuration[key].directive)
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, tree.source)
+    name = try decoded_literal(w.names, snap, arg)
+end link_directive
+
+directory_name: (path: hosted.output, source: []u8, value: []u8) -> none ! syntax.no_room =
+    slash := files.split(source)
+    if slash > 0 and modules.same(value, ".") then
+        try hosted.append(path, source[0..<if slash == 1 then 1 else slash - 1 end if])
+        return
+    end if
+    if lenof value > 0 and value[0] <> 47 then try hosted.append(path, source[0..<slash]) end if
+    try hosted.append(path, value)
+end directory_name
+
+--  Keep the original spelling for reports and give the driver absolute
+--  directories. A relative path must survive a change of working directory.
+link_storage: type = struct
+    bytes: [131072]u8
+    used: [1]usize
+    directories: [2048]toolchain.span
+    libraries: [2048]toolchain.span
+    written: [2048]toolchain.span
+    places: [2048]directive_site
+    requests: [2048]directive_site
+    paths: usize
+    count: usize
+end link_storage
+
+absolute_path: (fs: any files.filesystem, o: hosted.output, value: []u8) -> none ! failure =
+    mut stop := lenof value
+    while stop > 1 and value[stop - 1] == 47 do dec stop end while
+    mut start: usize = 0
+    if stop == 0 or value[0] <> 47 then
+        while start + 1 < stop and value[start] == 46 and value[start + 1] == 47 do
+            start += 2
+            while start < stop and value[start] == 47 do inc start end while
+        end while
+        mut cwd: [8192]u8 = zeroed
+        reply := fs.request(files.working_directory, "", "", 0, cwd)
+        fail invalid when reply.status <> files.ok
+        try hosted.append(o, cwd[0..<reply.size])
+        if modules.same(value[start..<stop], ".") then start = stop end if
+        if start < stop then try hosted.append(o, "/") end if
+    end if
+    try hosted.append(o, value[start..<stop])
+end absolute_path
+
+search_path: (fs: any files.filesystem, inout storage: link_storage, value: []u8, site: directive_site)
+             -> none ! failure =
+    i := storage.paths
+    fail syntax.no_room when i == lenof storage.directories
+    o: hosted.output = (bytes: storage.bytes[0..<lenof storage.bytes], used: storage.used[0..<1])
+    storage.places[i] = site
+    storage.written[i] = (first: o.used[0], limit: o.used[0] + lenof value)
+    try hosted.append(o, value)
+    first := o.used[0]
+    try absolute_path(fs, o, value)
+    storage.directories[i] = (first: first, limit: o.used[0])
+    inc storage.paths
+end search_path
+
+command_paths: (fs: any files.filesystem, inout storage: link_storage, paths: toolchain.paths) -> none ! failure =
+    for p in paths.items do
+        try search_path(fs, storage, paths.bytes[p.first..<p.limit], zeroed)
+    end for
+end command_paths
+
+collect_links: (fs: any files.filesystem, w: checking.table, inout storage: link_storage, plan: toolchain.request)
+               -> none ! failure =
+    try command_paths(fs, storage, plan.directories)
+    mut bytes: [16384]u8 = zeroed
+    mut used: [1]usize = zeroed
+    path: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    for tree in w.store.trees[0..<lenof w.slots] do
+        for key in tree.start..<tree.start + tree.nodes do
+            continue when w.configuration[key].directive == 0
+            (is_library: library, name: id) := try link_directive(w, tree, key)
+            value := try scanning.spelling(w.names, id)
+            site: directive_site = (source: tree.source, id: key - tree.start + 1)
+            if library then
+                o: hosted.output = (bytes: storage.bytes[0..<lenof storage.bytes], used: storage.used[0..<1])
+                i := storage.count
+                fail syntax.no_room when i == lenof storage.libraries
+                storage.requests[i] = site
+                storage.libraries[i] = (first: o.used[0], limit: o.used[0] + lenof value)
+                try hosted.append(o, value)
+                inc storage.count
+            else
+                snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, tree.source)
+                used[0] = 0
+                try directory_name(path, snap.name, value)
+                try search_path(fs, storage, bytes[0..<used[0]], site)
+            end if
+        end for
+    end for
+end collect_links
+
+missing_library: (w: checking.table, plan: toolchain.request, storage: link_storage, index: usize, o: hosted.output)
+                 -> none ! failure =
+    span := storage.libraries[index]
+    name := storage.bytes[span.first..<span.limit]
+    mut bytes: [65536]u8 = zeroed
+    mut used: [1]usize = zeroed
+    v: toolchain.vector = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    try toolchain.library_files(v, plan, name)
+    try hosted.append(o, "error[L0509]: the link found no library `")
+    try hosted.append(o, name)
+    try hosted.append(o, "`: no ")
+    mut at: usize = 0
+    while at < used[0] do
+        stop := at + mem.find(bytes[at..<used[0]], 0)
+        if at <> 0 then try hosted.append(o, if stop + 1 == used[0] then " or " else ", " end if) end if
+        try hosted.append(o, bytes[at..<stop])
+        at = stop + 1
+    end while
+    try hosted.append(o, " in ")
+    for i in usize(0)..<storage.paths do
+        p := storage.written[i]
+        try hosted.append(o, storage.bytes[p.first..<p.limit])
+        place := storage.places[i]
+        if place.source == 0 then
+            try hosted.append(o, " (-L), ")
+        else
+            snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, place.source)
+            node := try syntax.element(w.store, w.store.trees[place.source - 1], place.id)
+            pos := try sources.position(snap, node.first)
+            try hosted.append(o, " (linker.directory at ")
+            try hosted.append(o, snap.name)
+            try hosted.append(o, ":")
+            try hosted.decimal(o, u128(pos.line))
+            try hosted.append(o, "), ")
+        end if
+    end for
+    if storage.paths > 0 then try hosted.append(o, "or ") end if
+    try hosted.append(o, "the C driver's own directories\n")
+    site := storage.requests[index]
+    n := try syntax.element(w.store, w.store.trees[site.source - 1], site.id)
+    try driver_label(w, o, site.source, n.first, n.limit)
+    try hosted.append(o, "  = note: [1590]/D525: name the directory that holds it with linker.directory(\"DIR\") beside the source, or with -L DIR when building\n")
+end missing_library

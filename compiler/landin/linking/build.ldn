@@ -66,6 +66,7 @@ post_link: (fs: any files.filesystem, inout w: work, plan: toolchain.request, ta
     out: hosted.output = (bytes: w.outputs.why, used: used[0..<1])
     if lenof plan.libraries.items > 0 then
         section := linked_firmware.foreign_section_of(elf)
+        w.diag.foreign = section.kind
         try linked_firmware.foreign_message(section, out)
     end if
     if used[0] == 0 and (lenof plan.script <> 0 or target.profile.ram) then
@@ -101,7 +102,22 @@ run: (fs: any files.filesystem, tools: any processes.runner, h: any publication.
     try toolchain.link_arguments(checked, plan)
     w.diag.phase = "inputs"
     try inspect(fs, w.protected, w.scanned, plan.assembly, true, 0, w.data)
-    if lenof plan.script > 0 then try inspect(fs, w.protected, w.scanned, plan.script, false, 0, w.data) end if
+    --  The tool starts in a private working directory. Retain the
+    --  caller's script spelling for inspection and diagnostics only.
+    mut script: [16384]u8 = zeroed
+    if lenof plan.script > 0 then
+        try inspect(fs, w.protected, w.scanned, plan.script, false, 0, w.data)
+        if plan.script[0] <> 47 then
+            mut cwd: [8192]u8 = zeroed
+            directory := fs.request(files.working_directory, "", "", 0, cwd)
+            fail publication.refused when directory.status <> files.ok
+            mut b := text.over(script)
+            try text.append(b, cwd[0..<directory.size])
+            try text.append_byte(b, 47)
+            try text.append(b, plan.script)
+            plan.script = text.used(b)
+        end if
+    end if
     mut names: [8192]u8 = zeroed
     driver := try choose(fs, tools, w, plan, names)
     try protect_tools(fs, tools, w, plan, driver)

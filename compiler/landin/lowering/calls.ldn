@@ -225,7 +225,7 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
 end invoke
 
 --  A discarded result still owns the hidden destination of the call.
-drop_value: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | unsupported =
+drop_value: (b: builder, key: usize, scope: usize, explicit: bool) -> none ! syntax.no_room | unsupported =
     mut operand: usize = key
     if b.w.store.items[key - 1].kind == syntax.k_try_expression then
         operand = checking.child(b.w, key, 1)
@@ -233,7 +233,10 @@ drop_value: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | un
     kind: usize = type_at(b.w, operand)
     if kind == checking.slice or kind == checking.erased_type or (operand <> key and sh_stored(kind)) then
         shape: usize = try sh_id(b, operand)
-        temp: sh_place = try sh_temp(b, operand, shape)
+        --  An explicit discard binds the whole expression. A standalone
+        --  try instead gives the call a destination for its result.
+        site := if explicit then key else operand end if
+        temp: sh_place = try sh_temp(b, site, shape)
         try sh_into(b, key, scope, shape, temp)
     elsif sh_wide(kind) then
         try wide_discard(b, key, scope)

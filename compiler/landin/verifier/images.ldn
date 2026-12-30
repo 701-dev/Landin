@@ -545,7 +545,7 @@ images_datum: (w: checking.table, t: lowering.table, r: lowering.item) -> (ok: b
         return when (r.text_width <> 1 and r.text_width <> 2) or r.kind <> checking.fixed_array or r.shape <> 0 or r.declaration <> 0
         return when r.text_key == 0 or r.text_key > lenof w.store.items
         text: syntax.node = checking.node(w, r.text_key)
-        return when text.kind <> syntax.k_text_literal and text.kind <> syntax.k_raw_literal
+        return when text.kind <> syntax.k_text_literal and text.kind <> syntax.k_raw_literal and (r.text_width <> 1 or not lowering.names_declaration(w, r.text_key))
         return when r.image_count == 0 or r.descriptor_count <> 0 or r.repeated <> 0 or r.view_present <> 0 or r.bool_image <> 0 or r.text_target <> 0
         mut kind: usize = 6
         if r.text_width == 2 then

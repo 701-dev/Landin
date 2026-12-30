@@ -102,7 +102,9 @@ count_part: (w: table, key: usize, via: usize, written: usize, body: usize) -> (
             end if
             return
         end if
-    elsif k == syntax.k_name_reference or k == syntax.k_member_selection then
+    --  A lone identifier in a type application is parsed as a type
+    --  reference until the formal selects its fixed-value reading.
+    elsif k == syntax.k_name_reference or k == syntax.k_member_selection or (k == syntax.k_type_reference and w.meanings[key - 1].bound <> 0) then
         index: usize = w.meanings[key - 1].bound
         if index == 0 and k == syntax.k_member_selection then
             --  A field copy can have a valid module image without

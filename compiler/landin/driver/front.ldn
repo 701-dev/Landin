@@ -28,13 +28,14 @@ target: (r: request, names: scanning.table) -> (t: modules.target) ! scanning.fu
     name := r.plan.target
     if modules.same(name, "cortex-m0") then
         t = try modules.cortex_m(names)
-        t.thumb2 = modules.among(r.plan.level, "armv7-m armv7e-m armv8-m.main")
+        t.thumb2 = r.cpu >= 2
+        t.dsp = r.cpu == 3
     elsif modules.same(name, "rv32") then
         t = try modules.rv32(names)
-        if modules.same(r.plan.level, "rv32imac") then t.riscv = 8 end if
-        if modules.same(r.plan.level, "rv32imac_zbb_zbkb") then t.riscv = 9 end if
+        t.riscv = 6 + r.cpu
     elsif modules.same(name, "xtensa") then
         t = try modules.xtensa(names)
+        t.salt = r.cpu == 2
     elsif modules.same(name, "synthetic-32") then
         t = try modules.rv32(names)
         t.riscv = 0
@@ -42,12 +43,10 @@ target: (r: request, names: scanning.table) -> (t: modules.target) ! scanning.fu
         t.abi = 0
     elsif modules.same(name, "linux-rv64") then
         t = try modules.linux_rv64(names)
-        levels: [6][]u8 = ["rv64gc", "rv64gc_zba", "rv64gc_xtheadba", "rv64gc_zba_xtheadba", "rv64gc_zkn", "rv64gcv_zvkn"]
-        for i in usize(0)..<lenof levels do
-            if modules.same(r.plan.level, levels[i]) then t.riscv = i + 1 end if
-        end for
+        t.riscv = r.cpu
     elsif modules.among(name, "linux-arm64 darwin-arm64 freebsd-arm64 windows-arm64") then
         t = try modules.linux_arm64(names)
+        t.arm_level = r.cpu
     else
         t = try modules.linux_x86_64(names)
         t.x86_level = r.cpu
@@ -160,7 +159,7 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     mut path: [65536]u8 = zeroed
     work: modules.workspace = (tokens: tokens[0..<lenof tokens], spaces: spaces[0..<lenof spaces], faults: faults[0..<4096],
         layout: layout[0..<lenof layout], declarations: declarations[0..<lenof declarations], issues: issues[0..<4096], path: path[0..<65536])
-    fs := try driver_inputs.discover(host.fs, work, names, r.source, r.roots, r.library, startup, slots, bytes, lines, entries, paths, objects, host.errors)
+    fs := try driver_inputs.discover(host.fs, work, names, r.operands, r.roots, r.library, startup, slots, bytes, lines, entries, paths, objects, host.errors)
     --  Keep the identity returned by each read. A new lookup here or
     --  at publication would forget a source renamed during compilation.
     for i in usize(0)..<lenof fs.slots do
@@ -204,7 +203,8 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     try next_stage(r, "loading")
     try next_stage(r, "syntax")
     try modules.configure(cfg)
-    cfg.facts.vfp = try validate_directives(host, r, cfg, fs)
+    mut description: device = zeroed
+    cfg.facts.vfp = try validate_directives(host, r, cfg, fs, description)
     try next_stage(r, "configuration")
     try configuration_reports(host, cfg, fs)
     fail refused when progress[0].errors > 0
@@ -212,10 +212,10 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     --  the project nor occupy checking's shared diagnostic storage.
     progress[0].reports = 0
     fail refused when progress[0].files == 0
-    status = try resolve(host, r, fs, cfg)
+    status = try resolve(host, r, fs, cfg, description)
 end compile
 
-resolve: (host: context, r: request, fs: modules.host, cfg: modules.request) -> (status: i32) ! failure =
+resolve: (host: context, r: request, fs: modules.host, cfg: modules.request, description: device) -> (status: i32) ! failure =
     mut replacements: [131072]u8 = zeroed
     mut edits: [4096]resolution.edit = zeroed
     mut scopes: [32768]resolution.scope = zeroed
@@ -243,11 +243,11 @@ resolve: (host: context, r: request, fs: modules.host, cfg: modules.request) -> 
     fail syntax.no_room when used + 32769 > lenof type_rows
     mut resolved := cfg
     resolved.store.items = cfg.store.items[0..<used]
-    status = try check_types(host, r, resolved, fs, ordered[0..<files], data, n)
+    status = try check_types(host, r, resolved, fs, ordered[0..<files], data, n, description)
 end resolve
 
 check_types: (host: context, r: request, configuration: modules.request, fs: modules.host,
-              slots: []sources.record, data: resolution.table, n: resolution.counts) -> (status: i32) ! failure =
+              slots: []sources.record, data: resolution.table, n: resolution.counts, description: device) -> (status: i32) ! failure =
     owners := configuration.g.files
     lines := fs.lines
     bytes := configuration.bytes
@@ -282,5 +282,5 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     try diagnose_checks(w, r, host.errors)
     try driver_warnings.warn(w, host.errors)
     fail refused when host.tools.cancellation() <> 0
-    status = try lower(host, r, configuration, w, data)
+    status = try lower(host, r, configuration, w, data, fs, description)
 end check_types

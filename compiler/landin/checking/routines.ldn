@@ -832,13 +832,14 @@ public program: (w: table, files: usize, owners: []modules.file, layout_assertio
         order_ties(w)
         return
     end if
-    --  A declaration still needs a type inside an unchecked body.
-    --  Only inference demands its initializer at this point.
+    --  Visit written local types even in an unchecked body. Inferring
+    --  a local from its initializer belongs to the enclosing routine:
+    --  calls and recovery arms need that routine's active view.
     while i <= lenof w.declarations do
         sort: usize = w.declarations[i - 1].sort
         if sort == 4 or sort == 10 then
             key: usize = declared(w, i)
-            if w.declarations[i - 1].traversal == 0 and w.store.items[key - 1].kind == syntax.k_binding and (sort == 4 or w.rows[key].reached == 0) then
+            if w.declarations[i - 1].traversal == 0 and w.store.items[key - 1].kind == syntax.k_binding and (sort == 4 or (w.rows[key].reached == 0 and child(w, key, 1) <> 0)) then
                 _ = try binding_type(w, key)
             end if
         end if

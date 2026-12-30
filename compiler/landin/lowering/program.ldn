@@ -237,17 +237,19 @@ public build: (w: checking.table, t: table) -> none ! syntax.no_room | unsupport
         inc i
     end while
     defer inst_end(w, t)
-    try inst_prepare(w, t, true)
+    rooted := program_roots(w)
+    try inst_prepare(w, t, rooted)
     --  Enumerate the dense definition order directly. No worklist,
     --  spelling id or hash bucket can affect an item's symbol.
     i = 1
     while i <= lenof w.declarations do
         t.symbols[i - 1] = 0
+        omitted := t.locals[i - 1] == 0
         t.locals[i - 1] = 0
         sort: usize = w.declarations[i - 1].sort
         if sort == 0 or sort == 4 then
             key: usize = checking.declared(w, i)
-            if w.rows[key].reached <> 0 and (sort == 4 or not inst_template(w, key)) then
+            if not omitted and w.rows[key].reached <> 0 and (sort == 4 or not inst_template(w, key)) then
                 try enter(w, t, i, key, inst_job(w, key))
             end if
         end if

@@ -55,7 +55,7 @@ exercise: (fs: any files.filesystem, tools: any processes.runner, h: any publica
             why: why[0..<16384], size: 0, cleanup: cleanup[0..<16384], retained: 0),
         scanned: (names: keys[0..<4096], seen: seen[0..<4096], assembly: kinds[0..<4096], count: 0, total: 0),
         data: content[0..<lenof content], diag: (output: output[0..<lenof output], child: zeroed,
-            blocks: [], messages: messages[0..<8192], reports: reports[0..<16], count: 0, missing: 0, phase: ""))
+            blocks: [], messages: messages[0..<8192], reports: reports[0..<16], count: 0, missing: 0, foreign: 0, phase: ""))
     mut size: usize = 0
     if toolchain.firmware(plan) then
         r := fs.request(files.snapshot, "derived.ld", "", 0, script)

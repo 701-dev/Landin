@@ -14,6 +14,7 @@ import core/mem
 request: type = struct
     plan: toolchain.request
     source: []u8
+    operands: [][]u8
     roots: [][]u8
     library: []u8
     settings: [][]u8
@@ -96,6 +97,14 @@ end valid_setting
 
 parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: publication.inputs) -> (status: i32) ! failure =
     errors := host.errors
+    mut identity := false
+    mut format_check := false
+    mut format_stdout := false
+    mut help := false
+    mut verbose := false
+    mut link_seen := false
+    mut operands: [257][]u8 = [257 of ""]
+    mut files_given: usize = 0
     mut roots: [256][]u8 = [256 of ""]
     mut dirs: [256]toolchain.span = zeroed
     mut directories: usize = 0
@@ -111,14 +120,14 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
     mut observations: [1]stage_reports.observer = [stage_reports.start(false, rows, steps, times)]
     watch: timing = (meter: host.meter, data: observations[0..<1])
     mut reservation: [1]usize = [4096]
-    mut r: request = (plan: p, source: "", roots: [], library: "", settings: [], protected: protected,
+    mut r: request = (plan: p, source: "", operands: [], roots: [], library: "", settings: [], protected: protected,
         mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", firmware_entry: "", reservation: reservation[0..<1], stack: "", build: "", stage: "", watch: watch,
         args: [], cpu: 0, dry: false, panic: false, color: forced_color(args))
     mut command: []u8 = ""
     mut literal := false
     mut paths: usize = 0
     mut options: usize = 0
-    mut seen: [20][]u8 = [20 of ""]
+    mut seen: [32][]u8 = [32 of ""]
     mut count: usize = 0
     mut i: usize = 0
     while i < lenof args do
@@ -130,6 +139,10 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
                 break
             end if
             literal = true
+        elsif not literal and modules.among(word, "--identify --version") then
+            if lenof command > 0 then try usage(errors, "version query conflicts with another command", "") end if
+            command = "version"
+            identity = modules.same(word, "--identify")
         elsif not literal and lenof word > 0 and word[0] == 45 then
             mut split: usize = 0
             while split < lenof word and word[split] <> 61 do inc split end while
@@ -137,11 +150,17 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             if attached then split = 2 end if
             stem := word[0..<split]
             key: []u8 = if modules.same(stem, "-o") then "--output" else stem end if
-            flag := modules.among(key, "--quiet -q --dry-run --panic-map")
-            if not flag and not modules.among(key, "--root --library --option --build-mode --optimize --specialize --target --level --firmware-entry --link --toolchain --linker --emit --output --stack-report --build-report --stage-report --debug --color --diagnostics -L") then
+            if modules.same(command, "fmt") and modules.same(word, "-") then
+                try usage(errors, "fmt does not read standard input; save the source to a file and run refine fmt --stdout source.ldn, ",
+                    "or let the editor format through refine lsp")
+            end if
+            flag := modules.among(key, shared_flags) or modules.among(key, other_flags)
+                or modules.among(key, "--dry-run --panic-map --keep-asm --check --stdout")
+            if not flag and not modules.among(key, "--color --diagnostics") and not modules.among(key, program_values)
+              and not modules.among(key, emission_values) and not modules.among(key, compile_values) and not modules.among(key, other_values) then
                 try usage(errors, "unknown option: ", word)
             end if
-            if not modules.among(key, "--root --option -L --quiet -q") then
+            if not modules.among(key, shared_flags) and not modules.among(key, "--root --option -L --warn --allow --deny --code --filter") then
                 for j in usize(0)..<count do
                     if modules.same(seen[j], key) then try usage(errors, stem, " may be given once") end if
                 end for
@@ -176,18 +195,31 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
                 try validate(errors, stem, value, "none full lines", "none, full or lines")
             elsif modules.same(key, "--diagnostics") then
                 try validate(errors, stem, value, "human short json", "human, short or json")
+            elsif modules.same(key, "--warnings") then
+                try validate(errors, stem, value, "default all none", "default, all or none")
+            elsif modules.among(key, "--code --allow --deny --warn") then
+                try selector(errors, key, value)
+            elsif modules.same(key, "--firmware-layout") then
+                try validate(errors, stem, value, "boot ram", "boot or ram")
+            elsif modules.same(key, "--kind") then
+                try validate(errors, stem, value, "program library", "program or library")
             elsif not flag and lenof value == 0 then
-                try usage(errors, stem, " needs a value")
+                try usage(errors, if modules.same(key, "--output") then "-o" else stem end if, " needs a value")
             end if
-            if lenof command == 0 and not modules.among(key, "--quiet -q --color --diagnostics") then
-                try usage(errors, stem, " follows its command")
-            end if
-            if (modules.among(command, "check run") and modules.among(key, "--emit --output --dry-run"))
-                or (modules.same(command, "check") and modules.among(key, "--panic-map --debug --toolchain --linker --stack-report")) then
+            if not identity and not accepts(command, key) then
+                if lenof command == 0 then try usage(errors, stem, " follows its command") end if
                 try hosted.append(errors, "error[L0002]: ")
-                try usage_tail(errors, stem, if modules.same(command, "check") then " is not an option of check" else " is not an option of run" end if)
+                try hosted.append(errors, stem)
+                try usage_tail(errors, " is not an option of ", command)
             end if
-            if modules.same(key, "--dry-run") then r.dry = true
+            if modules.among(key, "--keep-asm --depfile --firmware-layout --warnings --warn --allow --deny")
+              or modules.among(key, other_flags) or modules.among(key, other_values) then
+                try usage(errors, "unsupported option: ", stem)
+            elsif modules.among(key, "--help -h") then help = true
+            elsif modules.among(key, "--verbose -v -vv") then verbose = true
+            elsif modules.same(key, "--check") then format_check = true
+            elsif modules.same(key, "--stdout") then format_stdout = true
+            elsif modules.same(key, "--dry-run") then r.dry = true
             elsif modules.same(key, "--panic-map") then r.panic = true
             elsif modules.same(key, "--diagnostics") and not modules.same(value, "human") then
                 try usage(errors, "unsupported diagnostics: ", value)
@@ -220,7 +252,9 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             elsif modules.same(key, "--firmware-entry") then r.firmware_entry = value
             elsif modules.same(key, "--level") then p.level = value
             elsif modules.same(key, "--link") then
+                link_seen = true
                 p.static_link = modules.same(value, "static")
+            elsif modules.same(key, "--linker-script") then p.script = value
             elsif modules.same(key, "--toolchain") then p.driver = value
             elsif modules.same(key, "--linker") then p.linker = value
             elsif modules.same(key, "--emit") then r.mode = value
@@ -234,12 +268,32 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             end if
         elsif lenof command == 0 then
             command = word
-        elsif lenof r.source == 0 then
-            r.source = word
-        elsif not modules.same(word, r.source) then
-            try usage(errors, "unexpected operand: ", word)
+        else
+            mut repeated := false
+            for j in usize(0)..<files_given do
+                if modules.same(word, operands[j]) then
+                    repeated = true
+                    break
+                end if
+            end for
+            continue when repeated and not modules.same(command, "fmt")
+            fail syntax.no_room when files_given == lenof operands
+            operands[files_given] = word
+            inc files_given
+            if files_given == 1 then r.source = word end if
         end if
     end while
+    if help then try usage(errors, "unsupported option: --help", "") end if
+    if verbose then try usage(errors, "unsupported option: --verbose", "") end if
+    if identity then
+        if files_given > 0 then try usage(errors, "version takes no operands", "") end if
+        try identify(host.output)
+        status = 0
+        return
+    end if
+    if modules.same(command, "fmt") then
+        try format_request(host, operands[0..<files_given], format_check, format_stdout)
+    end if
     if not modules.among(command, "check compile run") then try usage(errors, "unknown command: ", command) end if
     if lenof r.source == 0 then
         if modules.same(command, "compile") then
@@ -285,22 +339,33 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
         elsif not extra then p.level = if arm then "armv8-a" else "x86-64-v3" end if
         end if
     end if
-    x86: [5][]u8 = ["x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4", "x86-64-v3-crypto"]
-    a64: [4][]u8 = ["armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"]
-    if extra then
-        if (modules.same(p.target, "cortex-m0") and modules.among(p.level, "armv6-m armv7-m armv7e-m armv8-m.main"))
-          or (modules.same(p.target, "rv32") and modules.among(p.level, "rv32imc rv32imac rv32imac_zbb_zbkb"))
-          or (modules.same(p.target, "xtensa") and modules.among(p.level, "xtensa-esp32 xtensa-esp32s3"))
-          or (modules.same(p.target, "linux-rv64") and modules.among(p.level, "rv64gc rv64gc_zba rv64gc_xtheadba rv64gc_zba_xtheadba rv64gc_zkn rv64gcv_zvkn"))
-          or (modules.same(p.target, "synthetic-32") and lenof p.level == 0) then
-            r.cpu = 1
-        end if
-    elsif arm then
-        for j in usize(0)..<lenof a64 do if modules.same(a64[j], p.level) then r.cpu = j + 1 end if end for
-    else
-        for j in usize(0)..<lenof x86 do if modules.same(x86[j], p.level) then r.cpu = j + 1 end if end for
+    r.cpu = try select_level(errors, p.target, p.level)
+    linux := modules.among(p.target, "linux-x86-64 linux-arm64 linux-rv64")
+    if lenof p.script > 0 and (not modules.among(p.target, "cortex-m0 rv32 xtensa")
+      or not modules.same(r.mode, "exe") or lenof r.firmware_entry == 0) then
+        try usage(errors, "--linker-script links firmware: it needs --target=cortex-m0 or --target=rv32,", " --firmware-entry=NAME and --emit=exe (D546)")
     end if
-    if r.cpu == 0 then try usage(errors, "unknown CPU level: ", p.level) end if
+    if not link_seen then
+        p.static_link = linux
+    elsif modules.among(p.target, "cortex-m0 rv32 xtensa synthetic-32") then
+        try hosted.append(errors, "error[L0002]: --link chooses how a hosted executable is linked, and ")
+        try usage_tail(errors, p.target, " has no hosted system")
+    elsif modules.among(p.target, "windows-arm64 windows-x86-64") then
+        try hosted.append(errors, "error[L0002]: --link chooses between Linux's two links, and ")
+        try usage_tail(errors, p.target, " has one: the program starts at platform/windows and links kernel32, with no C runtime")
+    elsif p.static_link and not linux then
+        try hosted.append(errors, "error[L0002]: --link=static needs a Linux target; ")
+        try usage_tail(errors, p.target, " reaches its system only through its C library, so it links with --link=libc, the default there")
+    end if
+    if paths > 0 and files_given > 1 then
+        for path in operands[0..<files_given] do
+            info := files.ask(host.fs, files.directory, path)
+            if info.flag then
+                try usage(errors, "a rooted request names one entry-module directory, or the entry module's source files; ",
+                    "to add a source file to a directory's module, name that directory's `.ldn` files in place of the directory")
+            end if
+        end for
+    end if
     if paths > 0 and (lenof r.source < 4 or not modules.same(r.source[lenof r.source - 4..<lenof r.source], ".ldn")) then
         file := files.ask(host.fs, files.regular, r.source)
         if file.flag then
@@ -310,6 +375,7 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             fail refused
         end if
     end if
+    r.operands = operands[0..<files_given]
     r.roots = roots[0..<paths]
     r.settings = settings[0..<options]
     r.plan = p
@@ -336,6 +402,10 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             end for
         end if
     end for
+    if lenof r.source >= 2 and modules.same(r.source[lenof r.source - 2..<lenof r.source], ".s") then
+        status = try assembly_operand(host, r)
+        return
+    end if
     status = try compile(host, r)
 end parse
 

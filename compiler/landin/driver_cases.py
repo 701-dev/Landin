@@ -2,6 +2,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import difflib
+import hashlib
 import json
 import os
 import re
@@ -9,6 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 from files_cases import PLATFORM, ROOT
 import stack_reports_cases as stack
@@ -50,6 +52,34 @@ def cases():
     base = ['--library=' + str(ROOT), '--link=libc']
     asm = ['compile', *base, '--emit=asm', 'main.ldn', '-o', 'out.s']
     reports = ['--build-report=build.json', '--stack-report=stack.json', '--stage-report=stage.json']
+    for name, args in (
+            ('missing-source', []),
+            ('missing-value', ['-L']),
+            ('missing-before-flag', ['--stdout', '-L', '--check']),
+            ('detached', ['-L', 'absent']),
+            ('attached', ['--check', '-Labsent']),
+            ('equals', ['--stdout', '-L=absent']),
+            ('repeat', ['--check', 'main.ldn', '--check']),
+            ('flag-value', ['--stdout=yes']),
+            ('conflict', ['--stdout', 'main.ldn', '--check']),
+            ('repeat-source', ['main.ldn', 'main.ldn']),
+            ('many-sources', ['--stdout', 'main.ldn', 'other.ldn']),
+            ('stdin', ['-']),
+            ('invalid-emit', ['--emit=invalid']),
+            ('compile-option', ['--emit=asm']),
+            ('warning', ['--warn=all']),
+            ('invalid-warning', ['--warn=invalid']),
+            ('shared', ['-q', '--color=never', '--check', '--target=linux-arm64'])):
+        yield 'fmt-' + name, ['fmt', *args], simple, 2
+    yield 'compile-check', ['compile', '--check', 'main.ldn'], simple, 2
+    yield 'check-stdout', ['check', '--stdout', 'main.ldn'], simple, 2
+    yield 'identify-operand', ['--identify', 'x'], simple, 2
+    yield 'identify-command', ['compile', '--identify'], simple, 2
+    yield 'identify-repeat', ['--identify', '--identify'], simple, 2
+    yield 'identify-shared', ['--color=never', '--identify'], simple, 0
+    yield 'directory-first', ['check', *base, 'tmp', 'main.ldn'], simple, 1
+    yield 'directory-last', ['check', *base, 'main.ldn', 'tmp'], simple, 1
+    yield 'directory-mixed', ['check', *base, '--root=.', 'tmp', 'main.ldn'], simple, 2
     yield 'together', [*asm, '--debug=full', *reports], simple, 0
     yield 'clock', ['check', *base, '--stage-report=stage.json', '--build-report=build.json', 'main.ldn'], simple, 0
     yield 'check-alias', ['check', *base, '--stage-report=main.ldn', 'main.ldn'], simple, 2
@@ -94,6 +124,22 @@ end main
             ('benchmark-game-binary-trees', 1), ('cstring-first-nul-validation', 1),
             ('dense-lapack-symmetric-drivers-f64', 1)):
         yield name, ['run', library, 'main.ldn'], source('runtime/' + name), status
+    yield 'naked-view', ['run', library, 'main.ldn'], source('runtime/assembly-naked-labels'), 42
+    cortex = ['compile', library, '--target=cortex-m0', '--emit=asm', 'main.ldn', '-o', 'out.s']
+    routine = b'start: () -> none =\nend start\n'
+    yield 'private-entry', [*cortex, '--firmware-entry=start'], routine, 0
+    yield 'missing-entry', [*cortex, '--firmware-entry=nope'], routine, 1
+    yield 'wrong-entry', [*cortex, '--firmware-entry=start'], (
+        b'start: (n: i32) -> none =\nend start\n'), 1
+    yield 'two-locals', ['compile', library, '--target=cortex-m0', '--firmware-entry=start',
+                         '--emit=asm', 'main.ldn', '-o', 'out.s'], b"""start: () -> none =
+    mut first: [2304]u8 = zeroed
+    mut second: [2304]u8 = zeroed
+    first[20] = 3
+    second[10] = first[20]
+    _ = first[20] + second[10]
+end start
+""", 1
     yield 'argument-root', ['run', library, 'main.ldn', '--', 'one', 'input.txt'], source('runtime/hosted-system-alone'), 0
     yield 'binary-trees', ['run', library, 'main.ldn', '--', '10'], source('runtime/benchmark-game-binary-trees'), 0
     yield 'unused-provider', ['run', library, 'main.ldn'], source('runtime/hosted-assembly-reaches-no-evidence-entry'), 0
@@ -201,7 +247,23 @@ def run(exe, work, name, args, data):
     return result.returncode
 
 
+def unsupported_format(driver, out):
+    # These are intentionally independent-only checks. Valid formatting
+    # requests must fail explicitly and leave the unformatted file intact.
+    data = b'public main:()->(code:i32)=code=42 end main\n'
+    for mode in ('', '--check', '--stdout'):
+        work = out / ('unsupported-fmt' + mode)
+        args = ['fmt', *([mode] if mode else []), 'main.ldn']
+        status = run(driver, work, work.name, args, data)
+        if (status != 2 or (work / 'stdout').read_bytes() or (work / 'main.ldn').read_bytes() != data
+                or (work / 'stderr').read_bytes() !=
+                b'error[L0002]: the independent driver does not implement source formatting\n'):
+            raise AssertionError(('unsupported formatting', work))
+    print('3 independent formatting requests explicitly refused without rewriting', flush=True)
+
+
 def compare(refine, driver, out):
+    unsupported_format(driver, out)
     failures = []
     count = 0
     for name, args, data, expected in cases():
@@ -305,6 +367,120 @@ def negative_streams(refine, driver, out):
         raise SystemExit('\n'.join(failures) or 'no negative fixtures')
 
 
+def checked_map(path):
+    """Check both digests before comparing the source table across emissions."""
+    side = (path / 'output.s.sources.json').read_bytes()
+    doc = json.loads(side)
+    assembly = (path / 'output.s').read_bytes()
+    body, marker, trailer = assembly.rpartition(b'# Landin caller files ')
+    rows = side.split(b'"files": [\n', 1)[1].rsplit(b'\n  ]', 1)[0]
+    identity = hashlib.sha256(b'Landin caller files\n' + rows + b'\n' + body).hexdigest()
+    if (not marker or trailer.splitlines()[0] != identity.encode()
+            or doc.pop('build_id') != identity
+            or doc.pop('assembly_sha256') != hashlib.sha256(assembly).hexdigest()):
+        raise ValueError(f'invalid caller map in {path}')
+    return doc
+
+
+def assemble(path):
+    """Check the file with the host assembler and retain its external symbols."""
+    obj = path / 'output.o'
+    subprocess.run(['cc', '-c', path / 'products/output.s', '-o', obj], check=True, timeout=120)
+    symbols = subprocess.check_output(['nm', '-g', '-P', obj], timeout=30)
+    (path / 'symbols').write_bytes(symbols)
+    return sorted(line.split()[:2] for line in symbols.splitlines())
+
+
+def positive_products(refine, driver, out):
+    """Retain native emission and every recorded positive or end-to-end command."""
+    from assemble_targets import host_target
+
+    target = host_target()
+    if not target:
+        raise SystemExit('no native fixture lane for this host')
+    commands = []
+    for meta in fixture_meta.discover(['positive', 'end-to-end']):
+        base = '../tests/fixtures/' + meta.label
+        if meta.cls == 'positive' and meta.applies_to(target):
+            commands.append((meta, 'emit', ['compile', *meta.module_arguments(base),
+                                            '--emit=asm', '-o', 'output.s']))
+        if meta.get('expect'):
+            commands.append((meta, 'recorded', meta.verdict_arguments(base)))
+
+    def capture(command):
+        meta, mode, args = command
+        folder = out / mode / meta.label
+        folder.mkdir(parents=True)
+        (folder / 'arguments.json').write_text(json.dumps(args))
+        problems = []
+        # A fresh sibling of compiler/ada preserves both ../tests and
+        # --library=../.. while isolating even the default destinations.
+        for label, exe in [('ada', refine), ('landin', driver)]:
+            path = folder / label
+            path.mkdir()
+            products = path / 'products'
+            with tempfile.TemporaryDirectory(dir=ROOT / 'compiler') as work:
+                (Path(work) / 'build').mkdir()
+                run = subprocess.run([exe, *args], cwd=work, capture_output=True, timeout=120)
+                shutil.copytree(work, products, symlinks=True)
+            (path / 'stdout').write_bytes(run.stdout)
+            (path / 'stderr').write_bytes(run.stderr)
+            (path / 'status').write_text(str(run.returncode))
+            if mode == 'emit':
+                asm = products / 'output.s'
+                if run.returncode or not asm.is_file() or not asm.stat().st_size:
+                    problems.append(label + ' emission')
+                codes = re.findall(rb'(?m)^(?:error|warning)\[(L[0-9]+)\]', run.stderr)
+                if [code.decode() for code in codes] != meta.codes:
+                    problems.append(label + ' codes')
+            else:
+                report = run.stdout if meta.stream == 'output' else run.stdout + run.stderr
+                base = '../tests/fixtures/' + meta.label
+                if (run.returncode != meta.status or (meta.stream == 'output' and run.stderr)
+                        or fixture_meta.recorded_report(report, base) != (meta.directory / meta['expect']).read_bytes()):
+                    problems.append(label + ' recording')
+        left, right = folder / 'ada', folder / 'landin'
+        for stream in ('status', 'stdout', 'stderr'):
+            if (left / stream).read_bytes() != (right / stream).read_bytes():
+                problems.append(stream)
+        a, b = left / 'products', right / 'products'
+        # Native positives pin successful emission and the ordered codes.
+        # Inventory code generation differences independently of that verdict.
+        different = False
+        for name in sorted({f.relative_to(p) for p in (a, b) for f in p.rglob('*')}):
+            x, y = a / name, b / name
+            if x.is_symlink() or y.is_symlink():
+                if not x.is_symlink() or not y.is_symlink() or x.readlink() != y.readlink():
+                    problems.append(str(name))
+            elif x.is_dir() and y.is_dir():
+                continue
+            elif not x.is_file() or not y.is_file():
+                problems.append(str(name))
+            elif mode == 'emit' and name == Path('output.s'):
+                different = x.read_bytes() != y.read_bytes()
+                if assemble(left) != assemble(right):
+                    problems.append('external symbols')
+            elif mode == 'emit' and name == Path('output.s.sources.json'):
+                if checked_map(a) != checked_map(b):
+                    problems.append('source table')
+            elif x.read_bytes() != y.read_bytes():
+                problems.append(str(name) + ' bytes')
+        return problems, different
+
+    failures, changed = [], []
+    with ThreadPoolExecutor(int(os.environ.get('LANDIN_TEST_JOBS', '1'))) as pool:
+        for (meta, mode, _), (problems, different) in zip(commands, pool.map(capture, commands)):
+            if problems:
+                failures.append(f'{mode} {meta.label}: {", ".join(problems)}')
+            if different:
+                changed.append(meta.label)
+    emitted = sum(mode == 'emit' for _, mode, _ in commands)
+    print(f'{emitted} paired emissions, {len(commands) - emitted} paired recordings, {len(failures)} failures')
+    print(f'{emitted - len(changed)} byte-identical assemblies, {len(changed)} different:', *changed)
+    if failures or not emitted or emitted == len(commands):
+        raise SystemExit('\n'.join(failures) or 'empty comparison')
+
+
 def negative_products(refine, driver, out):
     """Check both an empty destination and a prior generation on refusal."""
     failures = []
@@ -356,6 +532,8 @@ def main():
                        help='retain and compare every negative report in a disposable checkout')
     modes.add_argument('--negative-products', action='store_true',
                        help='check publication on every shared negative compile refusal')
+    modes.add_argument('--positive-products', action='store_true',
+                       help='retain native positive assembly and recorded command products and streams')
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir()
@@ -364,6 +542,8 @@ def main():
         negative_streams(args.refine, driver, out)
     elif args.negative_products:
         negative_products(args.refine, driver, out)
+    elif args.positive_products:
+        positive_products(args.refine, driver, out)
     elif not args.build_only:
         compare(args.refine, driver, out)
 

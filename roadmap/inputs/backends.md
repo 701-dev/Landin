@@ -2854,6 +2854,85 @@ compile twice per driver with an explicit destination. An empty
 directory must stay empty. In the second run the prior output and
 source map must keep their bytes and file identities.
 
+### Positive emission and recorded commands
+
+The Linux x86-64 comparison at `be9e222f0` selects 296 native positive
+emissions, 14 recorded positive commands, 51 recorded end-to-end commands
+and the 1,612 negatives above. Each driver passed all 12,426 checks
+in the FILTERED launcher run. This includes recordings for other targets.
+At `792ad39bda35` the independent driver failed five emissions and
+disagreed with two positive and 35 end-to-end recordings.
+
+The launcher requires fresh assembly and the fixture's ordered diagnostic
+codes for a native positive. The separate product comparison saves both
+drivers' arguments, status, streams and output trees. It also assembles
+each native output with `cc`, compares the names and kinds of the external
+symbols with `nm` and checks each caller map's file table and digests.
+It counts identical assembly files separately. The recorded commands
+test both refusals and successful plans, including which paths a link
+would write or remove. None of the 65 commands left a product behind.
+
+At `f927d975c` the independent driver matched one recording,
+`end-to-end/link-library-directory-option-elsewhere`, by skipping
+`--check` and rejecting `-L` whenever the command was `fmt`. The
+revised parser checks values before command applicability. Thus
+`fmt -L` needs a value, while `fmt -L dir` rejects the option before
+looking up the directory. This recording tests option handling only.
+The independent driver cannot format source. Three separate cases
+verify that plain `fmt`, `fmt --check` and `fmt --stdout` refuse valid
+requests without changing the source. They do not count as pairs.
+The `--identify` recording checks the fixed bootstrap identity. Its
+target list includes backends the independent driver cannot emit for.
+
+Run these commands after preparing the temporary prefix above. The
+library and fixtures must belong to the same checkout.
+
+```sh
+mapfile -t selection < <(PYTHONPATH=compiler/tests python3 -c '
+import fixture_meta
+for m in fixture_meta.discover(["positive", "end-to-end", "negative"]):
+    if m.get("expect") or m.applies_to("linux-x86-64"):
+        print("--fixture=" + m.label)')
+./scripts/fixture-compiler.sh "$refine" "${selection[@]}"
+./scripts/fixture-compiler.sh "$out/prefix/bin/refine" "${selection[@]}"
+python3 compiler/landin/driver_cases.py --refine "$refine" \
+    --driver "$out/prefix/bin/refine" --positive-products "$out/positive"
+```
+
+All pairs agreed on status, streams, published paths and external symbols.
+Of the 296 assemblies, 295 matched byte for byte. `positive/from-c`
+uses different atom numbers, routine order and instruction sequences.
+For example, the independent compiler's `source_operand` prefers an
+immediate. In `host_alloc` it loads 16 again where Ada copies it from
+`%rdi`. In `narrowing` the independent compiler emits a register copy
+and a division separately. Ada's `Fused_Form` folds the copy into
+`vdivsd` by reading the dividend directly from `%xmm0` instead of
+copying it to `%xmm8` first.
+The caller map lists the same files and source digests. Its assembly
+digest and build identity reflect the respective assembly bytes.
+As a separate check, linking each assembly with `cc -nostdlib -static
+-Wl,--gc-sections -Wl,-e,_landin_start` discarded unused examples,
+including one that requests Raylib. Both programs printed the usage
+message and exited 2 with no arguments, then echoed one and two
+arguments with exit 0. This exercises the entry point only.
+
+The independent Cortex-M driver also linked the serial example using
+the Arm toolchain. The micro:bit in QEMU printed `sum of squares: 385`.
+Six links with the generated layouts succeeded again with those layouts
+supplied as developer scripts. Eight deliberately failed links preserved
+the prior assembly, object, script, map and executable. A separate pair
+checks L0507 with two 2,304-byte locals in a 4 KiB stack reservation.
+The entry tests compare assembly for a private entry and L0502 source
+labels for missing and mistyped entries. Assembly without an explicit
+entry and Cortex-M stack reports remain outside this coverage.
+
+The [lowering comparison](#slot-intervals) now includes seven more
+single-source positives. Both compiled readers matched Ada on 326
+groups at both widths, with 618 units and 34 refusals. The reader
+used to exit 2 after checking a module containing only type declarations.
+A unit with no instructions now verifies again with zero capacity.
+Only a nonempty unit can test a buffer one instruction short.
+
 ### Selected fixtures with the independent driver
 
 On the 20 selected fixtures both drivers passed all 346 checks. The

@@ -142,6 +142,7 @@ image_budget: (r: request, w: checking.table, t: lowering.table, errors: hosted.
     mut written: u128 = 0
     mut reserved: u128 = 0
     mut included: [32768]bool = zeroed
+    fail syntax.no_room when lenof w.declarations > lenof included
     for item in t.items[0..<t.used[0]] do
         id := item.declaration
         continue when id == 0 or included[id - 1]

@@ -54,7 +54,7 @@ end launch
 
 execute: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
           request: toolchain.request, inputs: publication.inputs, main: []u8, assembly: []u8, reports: report_publication.reports,
-          watch: any observer, directory: []u8, args: [][]u8, errors: hosted.output)
+          watch: any observer, directory: []u8, args: [][]u8, missing: []mut usize, errors: hosted.output)
          -> (status: i32) ! syntax.no_room | mem.out_of_memory =
     mut plan := request
     name := program_name(main)
@@ -70,7 +70,7 @@ execute: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
         docs.source_map.path = text.used(b)
     end if
     plan.output = path[0..<size]
-    status = try publish(fs, tools, h, plan, inputs, assembly, docs, watch, true, errors)
+    status = try publish(fs, tools, h, plan, inputs, assembly, docs, watch, true, missing, errors)
     return when status <> 0
     return when tools.cancellation() <> 0
     watch.flush(errors)
@@ -79,7 +79,7 @@ end execute
 
 run: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
       plan: toolchain.request, inputs: publication.inputs, main: []u8, assembly: []u8, docs: report_publication.reports,
-      watch: any observer, args: [][]u8, errors: hosted.output) -> (status: i32) ! syntax.no_room =
+      watch: any observer, args: [][]u8, missing: []mut usize, errors: hosted.output) -> (status: i32) ! syntax.no_room =
     status = 1
     if not plan.native then
         status = 2
@@ -101,7 +101,7 @@ run: (fs: any files.filesystem, tools: any processes.runner, h: any publication.
     directory := path[0..<made.size]
     --  Even a full diagnostic buffer must not bypass removal.
     status = execute(fs, tools, h, plan, inputs, main, assembly, docs,
-                     watch, directory, args, errors) else 71
+                     watch, directory, args, missing, errors) else 71
     removed := files.ask(fs, files.remove_tree, directory)
     if removed.status <> files.ok and removed.status <> files.missing then
         mut why: [16384]u8 = zeroed

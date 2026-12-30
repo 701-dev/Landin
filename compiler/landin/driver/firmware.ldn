@@ -1,0 +1,213 @@
+import compiler/landin/checking
+import compiler/landin/debug
+import compiler/landin/driver_outputs
+import compiler/landin/files
+import compiler/landin/firmware
+import compiler/landin/hosted
+import compiler/landin/linking
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/optimization
+import compiler/landin/report_publication
+import compiler/landin/syntax
+import compiler/landin/thumb
+import compiler/landin/toolchain
+import core/text
+import core/text/scanning
+
+--  Collect only the link directives selected by configuration. Directory
+--  options precede the directories relative to the declaring sources.
+firmware_plan: (c: directive_context, fs: any files.filesystem, base: toolchain.request, store: hosted.output,
+                dirs: []mut toolchain.span, libs: []mut toolchain.span)
+               -> (plan: toolchain.request from base, store, dirs, libs) ! failure =
+    plan = base
+    --  static_link selects the hosted Linux startup. Firmware always
+    --  uses its own startup and archive link plan.
+    plan.static_link = false
+    mut buffer: [8192]u8 = zeroed
+    cwd := fs.request(files.working_directory, "", "", 0, buffer)
+    fail invalid when cwd.status <> files.ok
+    mut nd: usize = 0
+    mut nl: usize = 0
+    for pos in base.directories.items do
+        fail syntax.no_room when nd == lenof dirs
+        first := store.used[0]
+        if base.directories.bytes[pos.first] <> 47 then
+            try hosted.append(store, buffer[0..<cwd.size])
+            try hosted.append(store, "/")
+        end if
+        try hosted.append(store, base.directories.bytes[pos.first..<pos.limit])
+        dirs[nd] = (first: first, limit: store.used[0])
+        inc nd
+    end for
+    for tree in c.cfg.store.trees[0..<c.cfg.g.used[0].files] do
+        for i in usize(1)..tree.nodes do
+            arg := c.cfg.g.nodes[tree.start + i - 1].directive
+            continue when arg == 0
+            s: directive_site = (source: tree.source, id: i)
+            head := directive_node(c, try part_at(c, try part_at(c, s, 1), 1))
+            word := try field_text(c, s, 1)
+            first := store.used[0]
+            if modules.same(try scanning.spelling(c.cfg.names, head.name), "directory") then
+                fail syntax.no_room when nd == lenof dirs
+                if lenof word > 0 and word[0] <> 47 then
+                    snap := try snapshot_at(c, s)
+                    if snap.name[0] <> 47 then
+                        try hosted.append(store, buffer[0..<cwd.size])
+                        try hosted.append(store, "/")
+                    end if
+                    try hosted.append(store, snap.name[0..<files.split(snap.name)])
+                end if
+                try hosted.append(store, word)
+                dirs[nd] = (first: first, limit: store.used[0])
+                inc nd
+            else
+                fail syntax.no_room when nl == lenof libs
+                try hosted.append(store, word)
+                libs[nl] = (first: first, limit: store.used[0])
+                inc nl
+            end if
+        end for
+    end for
+    plan.directories = (bytes: store.bytes, items: dirs[0..<nd])
+    plan.libraries = (bytes: store.bytes, items: libs[0..<nl])
+end firmware_plan
+
+firmware_entry: (w: checking.table, t: lowering.table, name: []u8, errors: hosted.output) -> (id: usize) ! failure =
+    mut source: usize = 0
+    mut first: usize = 0
+    mut limit: usize = 0
+    for i in usize(0)..<lenof w.declarations do
+        d := w.declarations[i]
+        continue when d.sort > 4 or d.name == 0 or w.owners[d.source - 1].owner <> 1
+        continue when not modules.same(try scanning.spelling(w.names, d.name), name)
+        key := checking.declared(w, i + 1)
+        continue when w.configuration[key - 1].inactive <> 0
+        n := checking.node(w, key)
+        source = d.source
+        first = n.anchor
+        limit = n.after
+        id = t.symbols[i]
+        continue when id == 0
+        item := t.items[id - 1]
+        return when item.datum == 0 and item.blocks > 0 and item.parameters == 0 and item.result == 0
+          and item.faults == 0 and n.machine <> 1 and item.c_abi == 0 and item.template == 0
+    end for
+    if source == 0 then
+        for i in usize(0)..<lenof w.slots do
+            if w.owners[i].owner == 1 then
+                source = i + 1
+                break
+            end if
+        end for
+    end if
+    try hosted.append(errors, "error[L0502]: firmware requires --firmware-entry=")
+    try hosted.append(errors, if lenof name == 0 then "NAME" else name end if)
+    try hosted.append(errors, " naming a nongeneric entry-module definition () -> none or noreturn with an empty error set\n")
+    try driver_label(w, errors, source, first, limit)
+    fail refused
+end firmware_entry
+
+cortex_image: (host: context, r: request, w: checking.table, t: lowering.table,
+               nodes: []mut optimization.node, objective: usize, app: directive_context,
+               description: directive_context, device_info: device) -> (status: i32) ! failure =
+    empty_region: firmware.region = (name: "", origin: 0, length: 0, writable: false, executable: false)
+    mut regions: [16]firmware.region = [of empty_region]
+    mut slots: [512]bool = zeroed
+    fail invalid when device_info.named.id == 0 or device_info.count == 0 or device_info.count > lenof regions
+    for i in usize(0)..<device_info.count do
+        s := device_info.regions[i]
+        flags := try field_text(description, s, 4)
+        regions[i] = (name: try field_text(description, s, 1), origin: u64(try dimension(description, s, 2)),
+            length: u64(try dimension(description, s, 3)), writable: modules.among(flags, "rw rwx"),
+            executable: modules.among(flags, "rx rwx"))
+    end for
+    p := try cortex_profile(description, device_info, regions, slots)
+    mut symbols: [2048]hosted.symbol = zeroed
+    mut holders: [32768]usize = zeroed
+    mut tried: [294913]usize = zeroed
+    mut scratch: [4194304]u8 = zeroed
+    mut counts: [5]usize = zeroed
+    temp: hosted.output = (bytes: scratch[0..<lenof scratch], used: counts[1..<2])
+    names: hosted.namespace = (symbols: symbols[0..<2048], holders: holders[0..<lenof holders], tried: tried[0..<lenof tried], scratch: temp)
+    out: hosted.output = (bytes: assembly_bytes[0..<lenof assembly_bytes], used: counts[0..<1])
+    entry_id := try firmware_entry(w, t, r.firmware_entry, host.errors)
+    h := hosted.allocate_with_entry(w, t, w.units, names, out, entry_id) else begin fail invalid end
+    hosted.rank_atoms(h)
+    empty_handler: firmware.handler = (symbol: "", naked: false, placement: 0, ramtext: false)
+    mut handlers: [512]firmware.handler = [of empty_handler]
+    empty_item: firmware.item = (id: 0, kind: 0, placement: 0, section: "", keep: false, alignment: 0, push: false)
+    mut items: [2048]firmware.item = [of empty_item]
+    mut used: [16]bool = zeroed
+    mut live: [2048]usize = zeroed
+    entry := hosted.name(h, entry_id)
+    mut panic: []u8 = ""
+    for i in usize(0)..<t.used[0] do
+        item := t.items[i]
+        items[i].id = i + 1
+        if item.datum <> 0 or symbols[i].visible then live[i] = 1 end if
+        continue when item.declaration == 0
+        decl := w.declarations[item.declaration - 1]
+        n := checking.node(w, checking.declared(w, item.declaration))
+        file := w.owners[decl.source - 1]
+        source := w.bytes[file.first..<file.limit]
+        if file.owner == 1 and item.datum == 0 and item.blocks > 0 then
+            name := try scanning.spelling(w.names, decl.name)
+            if modules.same(name, "panic_handler") then panic = hosted.name(h, i + 1) end if
+        end if
+        if n.region_end <> 0 or n.section_end <> 0 or n.keep <> 0 or n.vector_end <> 0 or n.boot <> 0 then
+            live[i] = 1
+        end if
+        items[i].keep = n.keep <> 0
+        if n.region_end > n.region + 1 then
+            items[i].placement = 1 + try region_index(p.regions, source[n.region + 1..<n.region_end - 1])
+        end if
+        if n.section_end > n.section + 1 then items[i].section = source[n.section + 1..<n.section_end - 1] end if
+        if n.align_end <> 0 then items[i].alignment = (text.parse_usize(source[n.alignment..<n.align_end]) else begin fail invalid end) end if
+        if n.vector_end <> 0 then
+            index := (text.parse_usize(source[n.vector..<n.vector_end]) else begin fail invalid end)
+            fail invalid when index >= lenof p.interrupts
+            handlers[index] = (symbol: hosted.name(h, i + 1), naked: n.machine == 2, placement: items[i].placement, ramtext: false)
+        end if
+    end for
+    hosted.follow(h, live)
+    sections := items[0..<t.used[0]]
+    vectors := handlers[0..<lenof p.interrupts]
+    firmware.used_regions(sections, vectors, used)
+    mut f: firmware.context = (p: p, handlers: vectors, used: used[0..<lenof p.regions], entry: entry,
+        limit_cell: "", panic: panic, unreachable: 0, debug: r.plan.debug, out: out, scratch: temp)
+    level: []u8 = if modules.same(r.plan.level, "armv6-m") then "" else r.plan.level end if
+    try thumb.preamble(h, level, if p.vfp then "fpv5-d16" else "" end if)
+    try firmware.startup(f)
+    try hosted.append(out, "\n")
+    try cortex_routines(h, debug.disabled(h), f, sections, live, nodes, objective, modules.same(level, "armv8-m.main"), host.errors)
+    try hosted.append(out, "\t.section .note.GNU-stack,\"\",%progbits\n")
+    mut paths: [65536]u8 = zeroed
+    mut dirs: [1024]toolchain.span = zeroed
+    mut libs: [1024]toolchain.span = zeroed
+    store: hosted.output = (bytes: paths[0..<lenof paths], used: counts[2..<3])
+    mut plan := try firmware_plan(app, host.fs, r.plan, store, dirs, libs)
+    plan.hard_float = p.vfp
+    mut script: [524288]u8 = zeroed
+    f.out = (bytes: script[0..<lenof script], used: counts[3..<4])
+    temp.used[0] = 0
+    try firmware.linker_script(f, lenof plan.libraries.items > 0)
+    if r.dry then
+        try preview(host, r, plan, "")
+        status = 0
+        return
+    end if
+    board: linking.board = (derived: script[0..<counts[3]], device: try field_text(description, device_info.named, 1),
+        profile: p, used: f.used, binary: scratch[0..<0],
+        rom: (machine: 0, chip: 0, minimum: 0, maximum: 0, offset: 0, regions: []))
+    mut stage: [262144]u8 = zeroed
+    clock: hosted.output = (bytes: stage[0..<lenof stage], used: counts[4..<5])
+    watch: final_step = (channel: host.channel, r: r, w: w, units: w.units, items: t.used[0], out: clock)
+    empty: report_publication.document = (path: "", bytes: "")
+    docs: report_publication.reports = (source_map: empty, stack: empty, build: empty, stage: (path: r.stage, bytes: ""))
+    link := modules.same(r.mode, "exe")
+    if link then try step(r, "text check") end if
+    mut missing: [1]usize = zeroed
+    status = try driver_outputs.publish_with_board(host.fs, host.tools, host.adapter, plan,
+        r.protected, assembly_bytes[0..<counts[0]], docs, any(addr watch), link, missing, host.errors, board)
+end cortex_image

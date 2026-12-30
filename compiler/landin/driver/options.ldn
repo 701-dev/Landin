@@ -1,0 +1,85 @@
+import compiler/landin/diagnostics
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  Recognize the command catalogue even when the action behind an
+--  option is unavailable. Check arity and values before applicability,
+--  and applicability before any action such as looking up a directory.
+shared_flags: []u8 = "--help -h --verbose -v -vv --quiet -q"
+other_flags: []u8 = "--full --stdio --json --list --vendor --update"
+other_values: []u8 = "--code --filter --runner --profile --kind --project"
+program_values: []u8 = "--root --library --option --build-mode --optimize --specialize --target --level --firmware-entry --firmware-layout --link --build-report --stage-report -L --warnings --warn --allow --deny"
+emission_values: []u8 = "--toolchain --linker --linker-script --stack-report --debug"
+compile_values: []u8 = "--emit --output --depfile"
+
+accepts: (command: []u8, key: []u8) -> (yes: bool) =
+    if modules.among(key, shared_flags) or modules.among(key, "--color --diagnostics") then
+        yes = true
+    elsif modules.same(command, "fmt") then
+        yes = modules.among(key, "--check --stdout")
+    elsif modules.among(key, program_values) then
+        yes = modules.among(command, "check compile run")
+    elsif modules.among(key, emission_values) or modules.same(key, "--panic-map") then
+        yes = modules.among(command, "compile run")
+    else
+        yes = modules.same(command, "compile") and (modules.among(key, compile_values) or modules.among(key, "--dry-run --keep-asm"))
+    end if
+end accepts
+
+selector: (errors: hosted.output, key: []u8, value: []u8) -> none ! syntax.no_room | bad_use =
+    fix := modules.same(key, "--code")
+    return when not fix and modules.same(value, "all")
+    mut code: usize = 0
+    if lenof value == 5 and value[0] == 76 then
+        for c in value[1..<5] do
+            if c < 48 or c > 57 then
+                code = 0
+                break
+            end if
+            code = 10 * code + usize(c - 48)
+        end for
+    end if
+    row := diagnostics.lookup(code)
+    if row.code <> 0 then
+        if fix then
+            return when row.retired == 0 and row.fixes <> 0
+            try hosted.append(errors, "error[L0002]: --code takes a code whose diagnostics can carry a fix; those of `")
+            try hosted.append(errors, value)
+            try hosted.append(errors, "` never do, and `refine explain ")
+            try usage_tail(errors, value, "` says what the code means")
+        end if
+        return when row.retired == 0 and row.warning <> 0
+    end if
+    try validate(errors, key, value, "", if fix then "CODE" else "CODE or all" end if)
+end selector
+
+--  Validate the explicit source list, then stop before opening any
+--  source for rewriting. The independent compiler has no formatter.
+format_request: (host: context, operands: [][]u8, checking_only: bool, printing: bool)
+                -> none ! syntax.no_room | bad_use =
+    errors := host.errors
+    if lenof operands == 0 then try usage(errors, "fmt needs a source to format", "") end if
+    mut directory := false
+    for i in usize(0)..<lenof operands do
+        path := operands[i]
+        info := files.ask(host.fs, files.directory, path)
+        if info.flag then
+            directory = true
+        else
+            for earlier in operands[0..<i] do
+                if modules.same(path, earlier) then try usage(errors, "fmt is given one source twice: ", path) end if
+            end for
+        end if
+    end for
+    if checking_only and printing then
+        try usage(errors, "fmt --check reports and fmt --stdout prints; give one", "")
+    end if
+    if printing and not directory and lenof operands > 1 then
+        try hosted.append(errors, "error[L0002]: fmt --stdout prints one source; it was given ")
+        try hosted.decimal(errors, u128(lenof operands))
+        try usage_tail(errors, "", "")
+    end if
+    try usage(errors, "the independent driver does not implement source formatting", "")
+end format_request

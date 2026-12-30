@@ -19,6 +19,8 @@ public diagnostics: type = struct
     count: usize
     --  The first unresolved library, meaningful only after an unplaced link failure.
     missing: usize
+    --  The linked ELF validator classifies the first forbidden section.
+    foreign: usize
     phase: []u8
 end diagnostics
 

@@ -58,8 +58,12 @@ measure: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
             n = size.alignment
         end if
     end if
-    try binary(c, "movabsq", try imm(c, n), "%rax")
-    try save(c, id, acc(width(c, id)))
+    if not c.plan.reference and gp(c, id) and width(c, id) == 8 then
+        try binary(c, "movabsq", try imm(c, n), try val(c, id))
+    else
+        try binary(c, "movabsq", try imm(c, n), "%rax")
+        try save(c, id, acc(width(c, id)))
+    end if
 end measure
 
 address: type = struct

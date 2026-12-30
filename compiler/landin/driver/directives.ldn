@@ -46,6 +46,10 @@ literal_id: (c: directive_context, s: directive_site) -> (id: usize) ! failure =
     id = 0
     return when n.kind <> syntax.k_text_literal and n.kind <> syntax.k_raw_literal
     snap := try snapshot_at(c, s)
+    id = try decoded_literal(c.cfg.names, snap, n)
+end literal_id
+
+decoded_literal: (names: scanning.table, snap: sources.snapshot, n: syntax.node) -> (id: usize) ! failure =
     mut cursor := checking.text_open(snap.text, n.first, n.limit, n.kind == syntax.k_raw_literal)
     mut data: [8192]u8 = zeroed
     mut j: usize = 0
@@ -61,8 +65,8 @@ literal_id: (c: directive_context, s: directive_site) -> (id: usize) ! failure =
             j = j + size
         end if
     end while
-    id = try scanning.intern(c.cfg.names, data[0..<j])
-end literal_id
+    id = try scanning.intern(names, data[0..<j])
+end decoded_literal
 
 site_label: (c: directive_context, s: directive_site, brief: bool, message: []u8) -> none ! failure =
     snap := try snapshot_at(c, s)
@@ -88,10 +92,7 @@ directory_check: (c: directive_context, host: context, s: directive_site) -> non
     mut bytes: [16384]u8 = zeroed
     mut used: [1]usize = zeroed
     path: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
-    if lenof value > 0 and value[0] <> 47 then
-        try hosted.append(path, snap.name[0..<files.split(snap.name)])
-    end if
-    try hosted.append(path, value)
+    try directory_name(path, snap.name, value)
     name := bytes[0..<used[0]]
     answer := files.ask(host.fs, files.directory, name)
     return when answer.flag
@@ -166,17 +167,23 @@ device: type = struct
     second: directive_site
     regions: [128]directive_site
     count: usize
+    vectors: directive_site
+    vector_region: directive_site
     text: directive_site
+    rodata: directive_site
     data: directive_site
+    bss: directive_site
+    interrupts: [512]directive_site
+    irqs: usize
 end device
 
 --  Only the configuration pass knows which tool directives were active.
 --  Take ownership of its unknown-builtin report for description directives
 --  we recognize, retaining all other reports in their original order.
-validate_directives: (host: context, r: request, cfg: modules.request, fs: modules.host) -> (vfp: bool) ! failure =
+validate_directives: (host: context, r: request, cfg: modules.request, fs: modules.host, inout d: device) -> (vfp: bool) ! failure =
     vfp = false
     c: directive_context = (cfg: cfg, fs: fs, errors: host.errors)
-    mut d: device = zeroed
+    d = zeroed
     mut outside: directive_site = zeroed
     mut elsewhere: directive_site = zeroed
     mut kept: usize = 0
@@ -208,6 +215,11 @@ validate_directives: (host: context, r: request, cfg: modules.request, fs: modul
                     elsif modules.same(name, "float_unit") then d.float_unit = s
                     elsif modules.same(name, "boot") then d.boot = s
                     elsif modules.same(name, "esp_image") then d.esp = s
+                    elsif modules.same(name, "vectors") then d.vectors = s
+                    elsif modules.same(name, "interrupt") then
+                        fail syntax.no_room when d.irqs == lenof d.interrupts
+                        d.interrupts[d.irqs] = s
+                        inc d.irqs
                     end if
                 else
                     if modules.same(name, "region") then
@@ -217,6 +229,9 @@ validate_directives: (host: context, r: request, cfg: modules.request, fs: modul
                     else
                         part := try field_text(c, s, 1)
                         if modules.same(part, "text") then d.text = s
+                        elsif modules.same(part, "vectors") then d.vector_region = s
+                        elsif modules.same(part, "rodata") then d.rodata = s
+                        elsif modules.same(part, "bss") then d.bss = s
                         elsif modules.same(part, "stack") then d.stack = s
                         elsif modules.same(part, "data") then d.data = s
                         end if

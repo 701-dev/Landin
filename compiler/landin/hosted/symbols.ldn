@@ -122,7 +122,8 @@ source_name: (c: context, units: []modules.unit, i: usize) -> (s: symbol) ! synt
             s.source = w.declarations[decl - 1].name
         end if
         main_name: bool = modules.same(word(c, s.source), "main")
-        if r.datum == 0 and r.declaration <> 0 and s.path == 0 and main_name and not thumb_target(c) then
+        if r.datum == 0 and r.declaration <> 0 and s.path == 0 and main_name and not thumb_target(c)
+          and w.declarations[decl - 1].exported <> 0 then
             s.forced = true
         end if
     elsif s.source == 0 then
@@ -202,6 +203,12 @@ render: (c: context, initial: symbol) -> (s: symbol) ! syntax.no_room =
 end render
 
 public allocate: (w: checking.table, t: lowering.table, units: []modules.unit, names: namespace, o: output) -> (c: context from w, t, names, o) ! syntax.no_room | abi.invalid =
+    c = try allocate_with_entry(w, t, units, names, o, 0)
+end allocate
+
+--  Firmware can select a private routine as an external entry. Reserve
+--  its spelling before disambiguating homonyms in imported modules.
+public allocate_with_entry: (w: checking.table, t: lowering.table, units: []modules.unit, names: namespace, o: output, entry: usize) -> (c: context from w, t, names, o) ! syntax.no_room | abi.invalid =
     mut mode: usize = 0
     if w.target.arm and w.target.bits == 32 then
         mode = abi.aapcs
@@ -221,7 +228,11 @@ public allocate: (w: checking.table, t: lowering.table, units: []modules.unit, n
     end while
     i = 0
     while i < t.used[0] do
-        s: symbol = try source_name(c, units, i)
+        mut s: symbol = try source_name(c, units, i)
+        if i + 1 == entry then
+            s.forced = true
+            s.visible = true
+        end if
         inc names.holders[s.source - 1]
         names.symbols[i] = s
         inc i
@@ -237,7 +248,7 @@ public allocate: (w: checking.table, t: lowering.table, units: []modules.unit, n
         names.symbols[i] = try render(c, s)
         inc i
     end while
-end allocate
+end allocate_with_entry
 
 riscv_or_xtensa: (c: context) -> (yes: bool) =
     yes = c.w.target.riscv <> 0 or (c.w.target.bits == 32 and not c.w.target.arm)
