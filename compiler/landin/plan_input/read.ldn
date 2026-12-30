@@ -37,9 +37,8 @@ field: (data: []u8, p: toolchain.span) -> (word: []u8 from data) =
     word = data[p.first..<p.limit]
 end field
 
-public read: (data: []mut u8, dirs: []mut toolchain.span, libs: []mut toolchain.span)
-             -> (r: toolchain.request from data, dirs, libs) ! toolchain.invalid =
-    flags := try half()
+public read: (data: []mut u8, dirs: []mut toolchain.span, libs: []mut toolchain.span) -> (r: toolchain.request from data, dirs, libs) ! toolchain.invalid =
+    flags: usize = try half()
     mut cursor: [1]usize = zeroed
     mut fields: [9]toolchain.span = zeroed
     mut i: usize = 0
@@ -49,8 +48,8 @@ public read: (data: []mut u8, dirs: []mut toolchain.span, libs: []mut toolchain.
     end while
     d: usize = try read_list(data, cursor, dirs)
     l: usize = try read_list(data, cursor, libs)
-    directories: toolchain.paths = (bytes: data[0..<lenof data], items: dirs[0..<d])
-    libraries: toolchain.paths = (bytes: data[0..<lenof data], items: libs[0..<l])
+    directories: toolchain.paths = (bytes: data, items: dirs[0..<d])
+    libraries: toolchain.paths = (bytes: data, items: libs[0..<l])
     target: []u8 = field(data, fields[0])
     level: []u8 = field(data, fields[1])
     driver: []u8 = field(data, fields[2])

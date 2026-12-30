@@ -32,7 +32,34 @@ def prepare(refine, oracle, planner, out, platform):
             (out / 'request').write_bytes(r.encode())
 
 
-def execute(root, mingw, microsoft):
+def rollback(root, request):
+    """Repeat with old executable, object and directory at every commit step."""
+    import os
+    import tempfile
+
+    for kind in ('f', 'c'):
+        for phase in (1, 2):
+            for index in (1, 2, 3):
+                with tempfile.TemporaryDirectory(dir=root) as name:
+                    work = Path(name)
+                    (work / 'program.dSYM').mkdir()
+                    prior = [work / p for p in ('program', 'program.o', 'program.dSYM/prior')]
+                    for path in prior:
+                        path.write_bytes(b'old')
+                    identities = [p.stat().st_ino for p in prior]
+                    fault = f'{kind}{phase}.{index}'
+                    result = subprocess.run([root / 'probe'], cwd=work, input=request,
+                                            env=os.environ | {'PROBE_FAULT': fault},
+                                            capture_output=True, timeout=90)
+                    if (result.returncode != 1 or not result.stdout.startswith(b'publish\0')
+                            or any(p.read_bytes() != b'old' for p in prior)
+                            or [p.stat().st_ino for p in prior] != identities
+                            or list(work.glob('.refine-publication-*'))):
+                        raise ValueError((fault, result, list(work.iterdir())))
+    print('Darwin rollback passed for capture and installation of all three outputs')
+
+
+def execute(root, mingw, microsoft, faults):
     root = root.resolve()
     for policy in (['darwin'] if sys.platform == 'darwin' else ['mingw', 'microsoft']):
         products = {}
@@ -92,10 +119,13 @@ def execute(root, mingw, microsoft):
         print(policy, products, flush=True)
         if products['ada'] != products['landin']:
             raise ValueError('linked images differ')
+        if policy == 'darwin' and faults:
+            rollback(root, request)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--faults', action='store_true')
     parser.add_argument('--prepare', choices=['darwin', 'windows'])
     parser.add_argument('--mingw', default='x86_64-w64-mingw32-clang')
     parser.add_argument('--microsoft', default='clang')
@@ -104,4 +134,4 @@ if __name__ == '__main__':
     if args.prepare:
         prepare(*(p.resolve() for p in args.paths), args.prepare)
     else:
-        execute(Path(__file__).parent, args.mingw, args.microsoft)
+        execute(Path(__file__).parent, args.mingw, args.microsoft, args.faults)

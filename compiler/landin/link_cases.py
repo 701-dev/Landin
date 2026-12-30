@@ -174,15 +174,11 @@ def links(refine, programs, oracle, out):
         firmware(refine, programs, out, 'xtensa', 'xtensa-' + chip, 'descriptions/' + chip)
 
 
-def publication(programs, reference, out):
-    """Drive the same four native handles through both transaction policies."""
-    names = ['program', 'program.o', 'program.ld', 'program.map']
-    with tempfile.TemporaryDirectory(dir=out) as name:
-        work = Path(name)
-        (work / 'program.s').write_bytes(b'nop\n')
-        (work / 'derived.ld').write_bytes(b'script')
-        driver = work / 'driver'
-        driver.write_text(f'#!{sys.executable}\n' + """
+def fake_link(work):
+    (work / 'program.s').write_bytes(b'nop\n')
+    (work / 'derived.ld').write_bytes(b'script')
+    driver = work / 'driver'
+    driver.write_text(f'#!{sys.executable}\n' + """
 from pathlib import Path
 import os, signal, sys
 args = sys.argv[1:]
@@ -196,11 +192,21 @@ if mode == phase + '-fail':
     sys.exit(17)
 if mode == phase + '-cancel':
     os.kill(os.getppid(), signal.SIGTERM)
+if phase == 'link' and mode == 'race':
+    (Path(__file__).parent / 'program').write_bytes(b'another writer')
 if phase == 'link' and mode != 'map-absent':
     Path(str(dest) + '.map').write_bytes(b'new')
 """)
-        driver.chmod(0o700)
-        r = Request('cortex-m0', 'armv6-m', driver=str(driver), assembly=str(work / 'program.s'))
+    driver.chmod(0o700)
+    return Request('cortex-m0', 'armv6-m', driver=str(driver), assembly=str(work / 'program.s'))
+
+
+def publication(programs, reference, out):
+    """Drive the same four native handles through both transaction policies."""
+    names = ['program', 'program.o', 'program.ld', 'program.map']
+    with tempfile.TemporaryDirectory(dir=out) as name:
+        work = Path(name)
+        r = fake_link(work)
         faults = [''] + [f'{kind}{phase}.{i}' for kind in ('f', 'c')
                          for phase in (5, 0, 1, 2) for i in range(1, 5)]
         for fault in faults:
@@ -244,6 +250,11 @@ if phase == 'link' and mode != 'map-absent':
                             (exe, fault, transcript))
                 require((work / 'program.o').read_bytes() == b'old' and
                         not any((work / n).exists() for n in names if n != 'program.o'), fault)
+        for exe in programs:
+            (work / 'program').write_bytes(b'old')
+            invoke(exe, r, work, env=os.environ | {'TOOL_FAULT': 'race'}, status=1)
+            require((work / 'program').read_bytes() == b'another writer', exe)
+            require((work / 'program.o').read_bytes() == b'old', exe)
         # MinGW may have written the .exe even on a failed link.
         windows = replace(r, target='windows-x86-64', level='x86-64-v3')
         for exe in programs:
@@ -251,7 +262,34 @@ if phase == 'link' and mode != 'map-absent':
             transcript = invoke(exe, windows, work, env=os.environ | {'TOOL_FAULT': 'link-fail'}, status=1)
             require(b'tool rejected the request' in transcript and
                     (work / 'program').read_bytes() == b'old' and not (work / 'program.exe').exists(), exe)
-        print('four outputs: 33 paired transactions and eight tool faults passed', flush=True)
+        print('four outputs: 33 paired transactions and eight tool faults and a concurrent edit passed', flush=True)
+
+
+def cleanup(programs, reference, out):
+    # A refused finish after installation must leave the entire new
+    # generation in place, with evidence of the prior one for recovery.
+    names = ['program', 'program.o', 'program.ld', 'program.map']
+    for index in range(1, 5):
+        fault = f'f4.{index}'
+        for exe in [reference, *programs]:
+            with tempfile.TemporaryDirectory(dir=out) as name:
+                root = Path(name)
+                for n in names:
+                    (root / n).write_bytes(b'old')
+                r = fake_link(root)
+                command = [exe, *names] if exe == reference else [exe]
+                result = subprocess.run(command, input=r.encode(), cwd=root, capture_output=True,
+                                        env=os.environ | {'PROBE_FAULT': fault}, timeout=15)
+                require(result.returncode == 1 and b'injected refusal' in result.stdout, (fault, result))
+                if exe != reference:
+                    require(result.stdout.startswith(b'publish\0\0\0\0\1'), (fault, result.stdout))
+                for n in names:
+                    expected = b'script' if n == 'program.ld' else b'new'
+                    require((root / n).read_bytes() == expected, (fault, exe, n))
+                stage, = root.glob('.refine-publication-*')
+                old, = (stage / 'recovery').glob('.previous-*')
+                require(old.read_bytes() == b'old', (fault, exe, old))
+    print('four retained-prior comparisons passed', flush=True)
 
 
 def inputs(programs, out):
@@ -319,6 +357,7 @@ def main():
     programs, reference, oracle = build(refine, out)
     inputs(programs, out)
     publication(programs, reference, out)
+    cleanup(programs, reference, out)
     links(refine, programs, oracle, out)
 
 
