@@ -82,17 +82,17 @@ end command_paths
 collect_links: (fs: any files.filesystem, w: checking.table, inout storage: link_storage, plan: toolchain.request)
                -> none ! failure =
     try command_paths(fs, storage, plan.directories)
-    o: hosted.output = (bytes: storage.bytes[0..<lenof storage.bytes], used: storage.used[0..<1])
     mut bytes: [16384]u8 = zeroed
     mut used: [1]usize = zeroed
     path: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
     for tree in w.store.trees[0..<lenof w.slots] do
         for key in tree.start..<tree.start + tree.nodes do
             continue when w.configuration[key].directive == 0
-            (library, id) := try link_directive(w, tree, key)
+            (is_library: library, name: id) := try link_directive(w, tree, key)
             value := try scanning.spelling(w.names, id)
             site: directive_site = (source: tree.source, id: key - tree.start + 1)
             if library then
+                o: hosted.output = (bytes: storage.bytes[0..<lenof storage.bytes], used: storage.used[0..<1])
                 i := storage.count
                 fail syntax.no_room when i == lenof storage.libraries
                 storage.requests[i] = site

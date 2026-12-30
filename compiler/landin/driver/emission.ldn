@@ -31,11 +31,11 @@ symbol_storage: type = struct
     tried: [294913]usize
 end symbol_storage
 
-symbols_for: (w: checking.table, t: lowering.table, inout storage: symbol_storage)
-             -> (c: hosted.context from w, t, storage) ! failure =
+symbols_for: (w: checking.table, t: lowering.table, inout storage: symbol_storage, bytes: []mut u8)
+             -> (c: hosted.context from w, t, storage, bytes) ! failure =
     temp: hosted.output = (bytes: storage.scratch[0..<131072], used: storage.used[1..<2])
     names: hosted.namespace = (symbols: storage.symbols[0..<2048], holders: storage.holders[0..<lenof storage.holders], tried: storage.tried[0..<lenof storage.tried], scratch: temp)
-    result: hosted.output = (bytes: assembly_bytes[0..<lenof assembly_bytes], used: storage.used[0..<1])
+    result: hosted.output = (bytes: bytes, used: storage.used[0..<1])
     c = hosted.allocate(w, t, w.units, names, result) else (reason)
         fail syntax.no_room when reason == syntax.no_room
         fail invalid
@@ -47,7 +47,7 @@ end symbols_for
 --  and link identities as emission, without running any backend passes.
 check_link: (host: context, r: request, w: checking.table, t: lowering.table) -> none ! failure =
     mut storage: symbol_storage = zeroed
-    c := try symbols_for(w, t, storage)
+    c := try symbols_for(w, t, storage, assembly_bytes)
     _ = try verify_entry(c, r, host.errors)
     try static_imports(c, r, host.errors)
 end check_link
@@ -82,7 +82,7 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     mut sizes: [2048]usize = zeroed
     mut depths: [2048]usize = zeroed
     mut storage: symbol_storage = zeroed
-    c := try symbols_for(w, t, storage)
+    c := try symbols_for(w, t, storage, assembly_bytes)
     temp := c.names.scratch
     mut work: [2048]hosted.datum = zeroed
     roots := try verify_entry(c, r, host.errors)

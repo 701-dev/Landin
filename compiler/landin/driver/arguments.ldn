@@ -336,6 +336,10 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             end for
         end if
     end for
+    if lenof r.source >= 2 and modules.same(r.source[lenof r.source - 2..<lenof r.source], ".s") then
+        status = try assembly_operand(host, r)
+        return
+    end if
     status = try compile(host, r)
 end parse
 
