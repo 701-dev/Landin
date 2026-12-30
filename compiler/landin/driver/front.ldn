@@ -11,10 +11,11 @@ import compiler/landin/responses
 import compiler/landin/scanner
 import compiler/landin/sources
 import compiler/landin/syntax
+import compiler/landin/toolchain
 import core/text/locations
 import core/text/scanning
 
-failure: type = bad_use | refused | invalid | syntax.no_room | syntax.invalid_tree |
+failure: type = toolchain.space | toolchain.invalid | bad_use | refused | invalid | syntax.no_room | syntax.invalid_tree |
     scanning.absent | scanning.full | locations.outside | scanner.exhausted |
     modules.invalid_source | resolution.unsupported | checking.unsupported |
     lowering.unsupported | optimization.invalid_rewrite | responses.space

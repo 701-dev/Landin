@@ -29,10 +29,10 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     mut scratch: [131072]u8 = zeroed
     mut used: [2]usize = zeroed
     mut symbols: [512]hosted.symbol = zeroed
-    mut holders: [8192]usize = zeroed
-    mut tried: [8192]usize = zeroed
+    mut holders: [40961]usize = zeroed
+    mut tried: [40961]usize = zeroed
     temp: hosted.output = (bytes: scratch[0..<131072], used: used[1..<2])
-    names: hosted.namespace = (symbols: symbols[0..<512], holders: holders[0..<8192], tried: tried[0..<8192], scratch: temp)
+    names: hosted.namespace = (symbols: symbols[0..<512], holders: holders[0..<40961], tried: tried[0..<40961], scratch: temp)
     result: hosted.output = (bytes: bytes[0..<4194304], used: used[0..<1])
     c := hosted.allocate(w, t, units, names, result) else (reason)
         fail syntax.no_room when reason == syntax.no_room
@@ -152,6 +152,11 @@ publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
     elsif lenof r.stack <> 0 then
         try stack_projection.render(c, units, plan, r.optimize, r.specialize, sizes, depths, doc)
         try hosted.append(name, r.stack)
+    end if
+    if r.dry then
+        try preview(host, r, plan, path[0..<used[1]])
+        status = 0
+        return
     end if
     status = driver_outputs.finish(host.fs, host.tools, host.adapter, plan,
         inputs[0..<lenof w.slots + lenof r.responses_used], c.o.bytes[0..<c.o.used[0]],

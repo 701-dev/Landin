@@ -43,6 +43,7 @@ context: type = struct
     fs: any files.filesystem
     tools: any processes.runner
     adapter: any publication.adapter
+    output: hosted.output
     errors: hosted.output
 end context
 
@@ -193,8 +194,8 @@ dispatch: (host: context, args: [][]u8) -> (status: i32) ! failure =
 end dispatch
 
 public invoke: (fs: any files.filesystem, tools: any processes.runner, adapter: any publication.adapter,
-                args: [][]u8, errors: hosted.output) -> (status: i32) =
-    host: context = (fs: fs, tools: tools, adapter: adapter, errors: errors)
+                args: [][]u8, output: hosted.output, errors: hosted.output) -> (status: i32) =
+    host: context = (fs: fs, tools: tools, adapter: adapter, output: output, errors: errors)
     status = 1
     return when not tools.begin_invocation()
     defer tools.end_invocation()

@@ -181,7 +181,5 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     try optimization.optimize(w, t, inl_dest, options, work, report)
     fail invalid when not try verifier.check(w, inl_dest, seen, queue)
     fail refused when host.tools.cancellation() <> 0
-    status = 0
-    return when r.dry
     status = try emit(host, r, w, inl_dest, units, slot_work.nodes, scopes, objective)
 end optimize
