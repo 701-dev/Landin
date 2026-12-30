@@ -28,7 +28,7 @@
 --  Subtract 248 from an allocation tag to use a single hash chain.
 --  Tags 64822..64802 select hosted debugging in ABI order, each at
 --  none, size and speed. Hosted assembly requests end at the last source.
---  Tags 64087..64085 and 64084..64082 select Xtensa logical words
+--  Tags 64087..64085 and 64084..64082 select Xtensa assembly
 --  without and with lines, followed by directory and description paths.
 --  Tags 64120..64106 and 64105..64097 add firmware lines to Thumb
 --  and RV32. The source frame is followed by directory and description paths.

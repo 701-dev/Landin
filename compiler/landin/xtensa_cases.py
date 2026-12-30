@@ -1,0 +1,151 @@
+"""Compare verified Xtensa assembly, linked boot and RAM images and execution."""
+import argparse
+import json
+from pathlib import Path
+import struct
+import subprocess
+import sys
+
+import esp_cases
+from compare import frame, host, probe_stack
+from firmware_cases import PREPARE, ROOT, build, check_link, description, gcc_tool, readers, request, same, string
+from firmware_execution import check_frames, emit
+
+sys.path.insert(0, str(ROOT / "environments/xtensa"))
+from remote import observe
+from tools import Tools
+
+SOURCE = """link(vector: 0) public extern(interrupt) irq: () -> none =
+    counted += 10
+end irq
+mut counted: u32 = 1
+public add: (x: u32, y: u32) -> (z: u32) = z = x + y end add
+link(symbol: "start") start: () -> none =
+    counted = add(counted, 41)
+end start
+"""
+
+
+def selector_input(source, path, work, objective, debug, device):
+    # The description reader supplies the memory map and interrupts.
+    # Retain those file identities and compile the actual naked stage.
+    files = sorted(path.glob("*.ldn"))
+    supplied = {str(f): f.read_text() if f.name == "prepare.ldn" else ""
+                for f in files if device}
+    data = struct.pack(">H", (64084 if debug else 64087) - objective)
+    data += frame(host(source, supplied, entry="app", roots=[str(ROOT / "devices")]))
+    if debug:
+        extra = [] if device else files
+        data += string(str(work)) + struct.pack(">H", len(extra))
+        for file in extra:
+            data += string("/landin-library/" + str(file.relative_to(ROOT)))
+    return data
+
+
+def execute(directory, tools, chip):
+    symbols = {row.split()[-1]: int(row.split()[1], 16)
+               for row in (directory / "symbols").read_text().splitlines()
+               if len(row.split()) >= 8 and row.split()[0][:-1].isdigit()}
+    # Read the source-level result cell at the normal firmware stop.
+    symbols["_landin_xtensa_fixture_status"] = symbols["counted"]
+    result = observe(tools.qemu, chip, directory / "core.elf", symbols, directory)
+    (directory / "observation.json").write_text(json.dumps(result, indent=2) + "\n")
+    cells = result["values"]
+    if cells["_landin_xtensa_fixture_status"] != 42 or cells["_landin_firmware_trap_count"]:
+        raise ValueError(f"{directory} unexpected execution {cells}")
+
+
+def compare(output, refine, selectors, writers, images, tools, chip, device, ram, objective,
+            debug, prepared=False):
+    reference = "reference" if chip == "esp32" else "reference_lx7"
+    path = ROOT / ("devices/descriptions" if device else "platform/xtensa") / (chip if device else reference)
+    profile = description(path)
+    source = (f"import descriptions/{chip}\n" if device else "") + SOURCE
+    if prepared:
+        source += PREPARE
+    layout = "ram" if ram else "boot"
+    opt = ("none", "size", "speed")[objective]
+    level = "lines" if debug else "none"
+    args = ["--target=xtensa", "--level=xtensa-" + chip, "--firmware-layout=" + layout,
+            "--optimize=" + opt, "--debug=" + level]
+    if device:
+        args.append("--root=" + str(ROOT / "devices"))
+    gcc = gcc_tool(args, "gcc")
+    work = output / "work"
+    key = f"{path.name}-{layout}-{opt}-{level}" + ("-prepared" if prepared else "")
+    ada, landin = (output / side / key for side in ("ada", "landin"))
+    build(work, refine, args, source, gcc, False, None, "")
+    ada.parent.mkdir(exist_ok=True)
+    work.rename(ada)
+    work.mkdir()
+    data = request(profile, ram, {0: ("irq", False, "", False)}, [], debug, prepared=prepared)
+    result = emit(work, writers, data, "writer")
+    (work / "outputs").write_bytes(result)
+    limits, startup, script, stage, padding, *extra = result.split(b"\0")
+    if prepared:
+        # Keep the driver's stack intrinsic lowering, replacing both the
+        # window save/restore code and the prepared startup.
+        stack, = extra
+        (work / "stacks.s").write_bytes(stack)
+    else:
+        data = selector_input(source, path, work, objective, debug, device)
+        trace = emit(work, selectors, data, "selector")
+        header, _, asm = trace.partition(b"\n\n")
+        if not header.startswith(b" 0\n 27\n") or asm.count(b"\0") != 1 + device:
+            raise ValueError(key + " missing verified unit, startup or boot stage")
+        check_frames(key, header, ada, False)
+        full = asm.replace(b"\0", startup + b"\n", 1).replace(b"\0", stage)
+        (work / "selected.s").write_bytes(full)
+    build(work, refine, args, source, gcc, True, None, "")
+    landin.parent.mkdir(exist_ok=True)
+    work.rename(landin)
+    same(key + "/assembler input", (landin / "assembled.s").read_bytes(),
+         (landin / "core.elf.s").read_bytes())
+    same(key + "/linker input", (landin / "linked.ld").read_bytes(), script)
+    files = ["core.elf.ld"]
+    if device and not ram:
+        files.append("core.elf.bin")
+        esp_cases.check(images, chip, landin / "core.elf", controls=objective == 0)
+    check_link(key, ada, landin, limits, debug, files)
+    if debug:
+        lines = subprocess.check_output([gcc_tool(args, "readelf"), "--debug-dump=decodedline",
+                                         landin / "core.elf"])
+        (landin / "decoded").write_bytes(lines)
+        if b"main.ldn" not in lines or (device and b"prepare.ldn" not in lines):
+            raise ValueError(key + " missing source lines")
+    if not device:
+        execute(landin, tools, chip)
+
+
+def cases(output, refine, selectors, writers, images, tools):
+    for chip in ("esp32", "esp32s3"):
+        for device in (False, True):
+            for ram in (False, True):
+                for objective in range(3):
+                    compare(output, refine, selectors, writers, images, tools, chip, device,
+                            ram, objective, debug=objective != 1)
+            compare(output, refine, selectors, writers, images, tools, chip, device,
+                    False, 0, True, prepared=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("refine", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--tools", type=Path, required=True)
+    args = parser.parse_args()
+    output, refine = args.output.resolve(), args.refine.resolve()
+    output.mkdir(parents=True)
+    tools = Tools(args.tools)
+    writers = readers(refine, output, "compiler/landin/firmware_probe")
+    root = output / "selector"
+    root.mkdir()
+    programs = readers(refine, root, "compiler/landin/compare")
+    images = esp_cases.build(refine, output)
+    with probe_stack(programs, root, 512) as probes:
+        cases(output, refine, probes, writers, images, tools)
+    tools.finish(output)
+
+
+if __name__ == "__main__":
+    main()

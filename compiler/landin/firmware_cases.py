@@ -205,7 +205,7 @@ def substitute(directory, args):
         # Match a section by its item identity or explicit source name,
         # independent of its region, flags, alignment and section type.
         contributors = {}
-        for section in sections:
+        for section in ([] if (directory / "stacks.s").exists() else sections):
             name = section.split(b" ", 1)[1].split(b",")[0]
             key = re.search(rb"\.landin_(?:routine_|datum_)?(\d+)$", name)
             suffix = rb"[^,\n]*\.landin_(?:routine_|datum_)?" + key[1] if key else re.escape(name)
@@ -227,6 +227,12 @@ def substitute(directory, args):
                     end = built.index(b"\n", end) + 1
                 same("item section", built[match.start():end], section)
                 built = built[:match.start()] + section + built[end:]
+        if (directory / "stacks.s").exists():
+            expected, = sections
+            begin = built.index(b"\t.section .text.landin_stack,")
+            end = built.index(b"\t.popsection\n", begin) + len(b"\t.popsection\n")
+            same("Xtensa stack helpers", built[begin:end], expected)
+            built = built[:begin] + expected + built[end:]
         if (directory / "irq.s").exists():
             expected = irq_body(built)
             handler = (directory / "irq.s").read_bytes()
