@@ -218,17 +218,63 @@ def routine(args, name):
     return next(row for row in args["items"] if row.get("name") == "main." + name)
 
 
+def windows_startup(args, main):
+    # The driver links the real platform/windows even for assembly. Its
+    # startup routines make direct calls only. Describe the graph here
+    # and locate the foreign calls in the library at their current lines.
+    rows = {r["name"].removeprefix("platform.windows."): r for r in args["items"]
+            if r.get("name", "").startswith("platform.windows.")}
+    calls = {
+        "host_length": "leading trailing",
+        "to_host": "leading trailing",
+        "split": "unit_at blank",
+        "taken": "virtual_alloc exit_process",
+        "vector": "host_length taken bytes_at to_host",
+        "read_start": ("command_line split taken vector environment_strings unit_at "
+                       "units_at vector free_environment_strings"),
+        "_landin_start": "check_level read_start keep_root program_main exit_process",
+        "_landin_host_initialize_command_line": "read_start keep_root",
+    }
+    main.update(link="main", exported=True)
+    rows["program_main"]["link"] = "main"
+    for name, row in rows.items():
+        if not row["emitted"]:
+            row["external"] = True
+            continue
+        file = "windows"
+        if name == "check_level":
+            file = "level"
+        elif name in ("leading", "trailing", "to_host", "host_length"):
+            file = "wide"
+        path = f"platform/windows/{file}.ldn"
+        source = (ROOT / path).read_bytes()
+
+        def origin(at):
+            return dict(file=path, line=source.count(b"\n", 0, at) + 1,
+                        column=at - source.rfind(b"\n", 0, at))
+
+        row.update(origin(row["first"]))
+        row["panic"] = name not in ("check_level", "leading", "trailing", "blank",
+                                    "_landin_host_initialize_command_line")
+        row["code"] = []
+        for dest in calls.get(name, "").split():
+            at = source.index(dest.encode() + b"(", row["first"], row["last"])
+            row["code"].append(dict(op="direct", callee=rows[dest]["item"], **origin(at)))
+
+
 def parity(refine, out, program):
     targets = ("linux-x86-64", "linux-arm64", "linux-rv64", "darwin-arm64", "freebsd-x86-64",
                "freebsd-arm64", "cortex-m0", "rv32", "xtensa", "wasm32", "wasm32-wasi",
-               "wasm32-browser")
+               "wasm32-browser", "windows-x86-64", "windows-arm64")
     for target in targets:
         args, expected = driver(refine, out, VALUE, target)
         leaf, apply, main = (routine(args, s) for s in ("leaf", "apply", "main"))
-        leaf.update(sig=1, panic=target.startswith(("linux", "freebsd", "darwin")))
+        leaf.update(sig=1, panic=target.startswith(("linux", "freebsd", "darwin", "windows")))
         apply.update(code=[dict(op="other"), dict(op="indirect", operand=1, sig=1)])
         main.update(code=[dict(op="address", callee=leaf["item"]),
                           dict(op="direct", callee=apply["item"])])
+        if target.startswith("windows"):
+            windows_startup(args, main)
         compare(program, args, expected)
 
     args, expected = driver(refine, out, OPEN, "linux-x86-64")
@@ -263,14 +309,7 @@ def parity(refine, out, program):
                                                        dict(op="prepare"), dict(op="switch")])
         compare(program, args, expected)
 
-    for target in ("windows-x86-64", "windows-arm64"):
-        # Windows always imports platform/windows. Compare its machine
-        # and trap facts without projecting that separate runtime here.
-        args, expected = driver(refine, out, VALUE, target)
-        args["items"] = []
-        require(probe(program, **args).splitlines()[:2] == expected.splitlines()[:2], target)
-    print(f"Stack reports: {len(targets) + len(switches) + 3} byte comparisons on {len(targets)} targets"
-          " and 2 Windows machine and trap comparisons")
+    print(f"Stack reports: {len(targets) + len(switches) + 3} byte comparisons on {len(targets)} targets")
 
 
 def fit_cases(refine, out, program):
