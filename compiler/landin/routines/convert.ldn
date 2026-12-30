@@ -1,5 +1,6 @@
 import compiler/landin/lowering
 import compiler/landin/syntax
+import compiler/landin/x86
 
 limit: (c: context, id: usize, bound: []u8, jump: []u8, kind: []u8) -> none ! syntax.no_room =
     if not c.plan.reference and short_constant(bound) then
@@ -120,7 +121,8 @@ from_float: (c: context, id: usize, a: usize, source: usize, into: usize) -> non
     try ins(c, "xorq %rdx, %rdx")
     try raw(c, try cat(c, store, ":"))
     try ins(c, "movq %rdx, %rax")
-    try save(c, id, acc(width(c, id)))
+    n := width(c, id)
+    try binary(c, try cat(c, "mov", suffix(n)), acc(n), try val(c, id))
 end from_float
 
 
@@ -160,7 +162,14 @@ convert: (c: context, id: usize, v: lowering.instruction, a: usize, source: usiz
         try integer_conversion(c, id, v, a, source)
         return
     end if
-    if signed(source) and into <> 20 then
+    --  Convert a held quadword in place. A plain unsigned 32-bit
+    --  indirect or element load has already cleared the high half.
+    mut converts: []u8 = "%rax"
+    input := inst(c, a)
+    direct := (into == 18 or into == 19) and not c.plan.reference and gp(c, a) and (m == 8 or (m == 4 and not signed(source) and (input.op == 14 or input.op == 20) and not x86.packed_part(c.allocation, a)))
+    if direct then
+        converts = try held(c, a, 8)
+    elsif signed(source) and into <> 20 then
         mut op: []u8 = "movq"
         if m < 8 then
             op = try join(c, "movs", suffix(m), "q")
@@ -206,11 +215,12 @@ convert: (c: context, id: usize, v: lowering.instruction, a: usize, source: usiz
             base: []u8 = try value_label(c, id)
             high: []u8 = try cat(c, base, "_unsigned")
             done: []u8 = try cat(c, base, "_converted")
-            try ins(c, "testq %rax, %rax")
+            try binary(c, "testq", converts, converts)
             try unary(c, "js", high)
-            try binary(c, op, "%rax", "%xmm0")
+            try binary(c, op, converts, "%xmm0")
             try unary(c, "jmp", done)
             try raw(c, try cat(c, high, ":"))
+            if direct then try binary(c, "movq", converts, "%rax") end if
             try ins(c, "movq %rax, %rdx")
             try ins(c, "shrq $1, %rax")
             try ins(c, "andq $1, %rdx")
@@ -219,7 +229,7 @@ convert: (c: context, id: usize, v: lowering.instruction, a: usize, source: usiz
             try binary(c, try cat(c, "add", tail), "%xmm0", "%xmm0")
             try raw(c, try cat(c, done, ":"))
         else
-            try binary(c, op, "%rax", "%xmm0")
+            try binary(c, op, converts, "%xmm0")
         end if
         try carry(c, n, "%xmm0", try val(c, id))
         return

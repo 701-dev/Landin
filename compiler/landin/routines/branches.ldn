@@ -140,7 +140,7 @@ comparison: (c: context, id: usize, v: lowering.instruction, a: usize) -> none !
     end if
 end comparison
 
-choice: (c: context, id: usize, test: usize) -> none ! syntax.no_room =
+choice: (c: context, id: usize, test: usize, kind: usize) -> none ! syntax.no_room =
     n: usize = width(c, id)
     a: usize = operand(c, id, 2)
     b: usize = operand(c, id, 3)
@@ -157,6 +157,28 @@ choice: (c: context, id: usize, test: usize) -> none ! syntax.no_room =
             if cmp.op == 55 or cmp.op == 57 then
                 flags = "a"
             end if
+        end if
+    end if
+    --  An integer choice of one or zero is the condition or its inverse.
+    --  Writing the 32-bit name clears the upper half of a wider result.
+    if not c.plan.reference and kind >= 6 and kind <= 17 then
+        yes: lowering.instruction = inst(c, a)
+        no: lowering.instruction = inst(c, b)
+        up := yes.payload == 1 and yes.extra == 0 and no.payload == 0
+        down := yes.payload == 0 and no.payload == 1 and no.extra == 0
+        if yes.op == lowering.number and no.op == lowering.number and (up or down) then
+            mut into: []u8 = "%eax"
+            if gp(c, id) then into = try held(c, id, 4) end if
+            if fused then
+                if down then flags = inverse(flags) end if
+                try unary(c, try cat(c, "set", flags), "%al")
+                try binary(c, "movzbl", "%al", into)
+            else
+                try binary(c, "movzbl", try val(c, test), into)
+                if down then try binary(c, "xorl", "$1", into) end if
+            end if
+            if not gp(c, id) then try save(c, id, acc(n)) end if
+            return
         end if
     end if
     mut size: usize = 4
