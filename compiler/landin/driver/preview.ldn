@@ -93,7 +93,7 @@ assembly_operand: (host: context, r: request) -> (status: i32) ! failure =
     mut plan := r.plan
     if not modules.same(r.mode, "exe") then
         try usage(host.errors, "an assembly operand is linked, which --emit=exe asks for; Landin source is what is checked or emitted", "")
-    elsif lenof r.roots <> 0 then
+    elsif lenof r.roots <> 0 or lenof r.operands <> 1 then
         try usage(host.errors, "an assembly operand is linked alone, without --root or another operand", "")
     elsif toolchain.firmware(plan) then
         try usage(host.errors, "an assembly operand can be linked only for a hosted target; a firmware image is laid out by its description, so either compile the source with --root and --firmware-entry, or assemble the --keep-asm output and link it yourself with the toolchain and the OUT.ld refine writes beside a firmware image", "")

@@ -2,6 +2,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import difflib
+import hashlib
 import json
 import os
 import re
@@ -95,6 +96,16 @@ end main
             ('benchmark-game-binary-trees', 1), ('cstring-first-nul-validation', 1),
             ('dense-lapack-symmetric-drivers-f64', 1)):
         yield name, ['run', library, 'main.ldn'], source('runtime/' + name), status
+    yield 'naked-view', ['run', library, 'main.ldn'], source('runtime/assembly-naked-labels'), 42
+    yield 'two-locals', ['compile', library, '--target=cortex-m0', '--firmware-entry=start',
+                         '--emit=asm', 'main.ldn', '-o', 'out.s'], b"""start: () -> none =
+    mut first: [2304]u8 = zeroed
+    mut second: [2304]u8 = zeroed
+    first[20] = 3
+    second[10] = first[20]
+    _ = first[20] + second[10]
+end start
+""", 1
     yield 'argument-root', ['run', library, 'main.ldn', '--', 'one', 'input.txt'], source('runtime/hosted-system-alone'), 0
     yield 'binary-trees', ['run', library, 'main.ldn', '--', '10'], source('runtime/benchmark-game-binary-trees'), 0
     yield 'unused-provider', ['run', library, 'main.ldn'], source('runtime/hosted-assembly-reaches-no-evidence-entry'), 0
@@ -306,6 +317,30 @@ def negative_streams(refine, driver, out):
         raise SystemExit('\n'.join(failures) or 'no negative fixtures')
 
 
+def checked_map(path):
+    """Check both digests before comparing the source table across emissions."""
+    side = (path / 'output.s.sources.json').read_bytes()
+    doc = json.loads(side)
+    assembly = (path / 'output.s').read_bytes()
+    body, marker, trailer = assembly.rpartition(b'# Landin caller files ')
+    rows = side.split(b'"files": [\n', 1)[1].rsplit(b'\n  ]', 1)[0]
+    identity = hashlib.sha256(b'Landin caller files\n' + rows + b'\n' + body).hexdigest()
+    if (not marker or trailer.splitlines()[0] != identity.encode()
+            or doc.pop('build_id') != identity
+            or doc.pop('assembly_sha256') != hashlib.sha256(assembly).hexdigest()):
+        raise ValueError(f'invalid caller map in {path}')
+    return doc
+
+
+def assemble(path):
+    """Check the file with the host assembler and retain its external symbols."""
+    obj = path / 'output.o'
+    subprocess.run(['cc', '-c', path / 'products/output.s', '-o', obj], check=True, timeout=120)
+    symbols = subprocess.check_output(['nm', '-g', '-P', obj], timeout=30)
+    (path / 'symbols').write_bytes(symbols)
+    return sorted(line.split()[:2] for line in symbols.splitlines())
+
+
 def positive_products(refine, driver, out):
     """Retain native emission and every recorded positive or end-to-end command."""
     from assemble_targets import host_target
@@ -359,18 +394,39 @@ def positive_products(refine, driver, out):
             if (left / stream).read_bytes() != (right / stream).read_bytes():
                 problems.append(stream)
         a, b = left / 'products', right / 'products'
-        for name in {f.relative_to(p) for p in (a, b) for f in p.rglob('*') if f.is_file() or f.is_symlink()}:
-            if not (a / name).is_file() or not (b / name).is_file():
+        # Native positives pin successful emission and the ordered codes.
+        # Inventory code generation differences independently of that verdict.
+        different = False
+        for name in sorted({f.relative_to(p) for p in (a, b) for f in p.rglob('*')}):
+            x, y = a / name, b / name
+            if x.is_symlink() or y.is_symlink():
+                if not x.is_symlink() or not y.is_symlink() or x.readlink() != y.readlink():
+                    problems.append(str(name))
+            elif x.is_dir() and y.is_dir():
+                continue
+            elif not x.is_file() or not y.is_file():
                 problems.append(str(name))
-            elif (a / name).read_bytes() != (b / name).read_bytes():
+            elif mode == 'emit' and name == Path('output.s'):
+                different = x.read_bytes() != y.read_bytes()
+                if assemble(left) != assemble(right):
+                    problems.append('external symbols')
+            elif mode == 'emit' and name == Path('output.s.sources.json'):
+                if checked_map(a) != checked_map(b):
+                    problems.append('source table')
+            elif x.read_bytes() != y.read_bytes():
                 problems.append(str(name) + ' bytes')
-        if problems:
-            return f'{mode} {meta.label}: {", ".join(problems)}'
+        return problems, different
 
+    failures, changed = [], []
     with ThreadPoolExecutor(int(os.environ.get('LANDIN_TEST_JOBS', '1'))) as pool:
-        failures = [error for error in pool.map(capture, commands) if error]
+        for (meta, mode, _), (problems, different) in zip(commands, pool.map(capture, commands)):
+            if problems:
+                failures.append(f'{mode} {meta.label}: {", ".join(problems)}')
+            if different:
+                changed.append(meta.label)
     emitted = sum(mode == 'emit' for _, mode, _ in commands)
-    print(f'{emitted} paired emissions, {len(commands) - emitted} paired recordings, {len(failures)} differences')
+    print(f'{emitted} paired emissions, {len(commands) - emitted} paired recordings, {len(failures)} failures')
+    print(f'{emitted - len(changed)} byte-identical assemblies, {len(changed)} different:', *changed)
     if failures or not emitted or emitted == len(commands):
         raise SystemExit('\n'.join(failures) or 'empty comparison')
 

@@ -199,6 +199,9 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     fail refused when host.tools.cancellation() <> 0
     try step(r, "backend")
     if modules.same(r.plan.target, "cortex-m0") then
+        if lenof r.stack <> 0 or lenof r.build <> 0 or r.panic or r.plan.debug then
+            try usage(host.errors, "the independent Cortex-M backend does not yet emit build or stack reports, panic maps or debug information", "")
+        end if
         status = try emit_firmware(host, r, w, inl_dest, slot_work.nodes, options.objective, directives, description)
         return
     end if

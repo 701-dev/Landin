@@ -127,7 +127,7 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
     mut literal := false
     mut paths: usize = 0
     mut options: usize = 0
-    mut seen: [20][]u8 = [20 of ""]
+    mut seen: [24][]u8 = [24 of ""]
     mut count: usize = 0
     mut i: usize = 0
     while i < lenof args do
