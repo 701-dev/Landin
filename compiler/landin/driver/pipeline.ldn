@@ -6,6 +6,8 @@ import compiler/landin/resolution
 import compiler/landin/syntax
 import compiler/landin/verifier
 
+mut images: [131072]checking.value = zeroed
+
 lower: (host: context, r: request, cfg: modules.request, fs: modules.host,
         w: checking.table, data: resolution.table) -> (status: i32) ! failure =
     mut slots: [16384]lowering.slot = zeroed
@@ -13,8 +15,7 @@ lower: (host: context, r: request, cfg: modules.request, fs: modules.host,
     mut operands: [65536]usize = zeroed
     mut text_work: [65536]u8 = zeroed
     mut descriptors: [4096]lowering.image_part = zeroed
-    mut images: [4096]checking.value = zeroed
-    mut items: [512]lowering.item = zeroed
+    mut items: [2048]lowering.item = zeroed
     mut blocks: [32768]lowering.block = zeroed
     mut symbols: [32768]usize = zeroed
     mut variants: [32768]lowering.variant_alias = zeroed
@@ -30,7 +31,7 @@ lower: (host: context, r: request, cfg: modules.request, fs: modules.host,
     mut providers: [65537]usize = zeroed
     mut assembly: [1024]lowering.ops_operand = zeroed
     mut used: [32]usize = zeroed
-    t: lowering.table = (sites: sites[0..<4096], bindings: bindings[0..<4096], carriers: used[0..<0], text_work: text_work[0..<65536], images: images[0..<4096], descriptors: descriptors[0..<4096], items: items[0..<512], slots: slots[0..<16384], blocks: blocks[0..<32768], values: values[0..<73728], operands: operands[0..<65536], symbols: symbols[0..<32768], variant_aliases: variants[0..<32768], aliases: aliases[0..<32768], locals: locals[0..<32768], rests: rests[0..<lenof w.store.items], paths: paths[0..<16384], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<lenof live_jobs], assembly_parts: assembly[0..<1024], providers: providers[0..<lenof providers], used: used[0..<32])
+    t: lowering.table = (sites: sites[0..<4096], bindings: bindings[0..<4096], carriers: used[0..<0], text_work: text_work[0..<65536], images: images[0..<lenof images], descriptors: descriptors[0..<4096], items: items[0..<2048], slots: slots[0..<16384], blocks: blocks[0..<32768], values: values[0..<73728], operands: operands[0..<65536], symbols: symbols[0..<32768], variant_aliases: variants[0..<32768], aliases: aliases[0..<32768], locals: locals[0..<32768], rests: rests[0..<lenof w.store.items], paths: paths[0..<16384], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<lenof live_jobs], assembly_parts: assembly[0..<1024], providers: providers[0..<lenof providers], used: used[0..<32])
     mut seen: [32768]usize = zeroed
     mut queue: [32768]usize = zeroed
     lowering.build(w, t) else (problem)
@@ -53,7 +54,7 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
           -> (status: i32) ! failure =
     options := choices(r, w)
     mut carriers: [294913]usize = zeroed
-    mut inl_items: [512]lowering.item = zeroed
+    mut inl_items: [2048]lowering.item = zeroed
     mut inl_slots: [16384]lowering.slot = zeroed
     mut inl_blocks: [32768]lowering.block = zeroed
     mut inl_values: [73728]lowering.instruction = zeroed
@@ -62,8 +63,8 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     mut inl_used: [32]usize = zeroed
     mut inl_sites: [4096]lowering.copy_site = zeroed
     mut inl_bindings: [4096]lowering.source_binding = zeroed
-    inl_dest: lowering.table = (sites: inl_sites[0..<4096], bindings: inl_bindings[0..<4096], carriers: carriers[0..<lenof w.rows], items: inl_items[0..<512], slots: inl_slots[0..<16384], blocks: inl_blocks[0..<32768], values: inl_values[0..<73728], operands: inl_operands[0..<65536], assembly_parts: inl_assembly[0..<1024], used: inl_used[0..<32], text_work: t.text_work, images: t.images, descriptors: t.descriptors, symbols: t.symbols, variant_aliases: t.variant_aliases, aliases: t.aliases, locals: t.locals, rests: t.rests, paths: t.paths, cleanups: t.cleanups, witnesses: t.witnesses, live_jobs: t.live_jobs, providers: t.providers)
-    mut inl_facts: [512]optimization.copy_facts = zeroed
+    inl_dest: lowering.table = (sites: inl_sites[0..<4096], bindings: inl_bindings[0..<4096], carriers: carriers[0..<lenof w.rows], items: inl_items[0..<2048], slots: inl_slots[0..<16384], blocks: inl_blocks[0..<32768], values: inl_values[0..<73728], operands: inl_operands[0..<65536], assembly_parts: inl_assembly[0..<1024], used: inl_used[0..<32], text_work: t.text_work, images: t.images, descriptors: t.descriptors, symbols: t.symbols, variant_aliases: t.variant_aliases, aliases: t.aliases, locals: t.locals, rests: t.rests, paths: t.paths, cleanups: t.cleanups, witnesses: t.witnesses, live_jobs: t.live_jobs, providers: t.providers)
+    mut inl_facts: [2048]optimization.copy_facts = zeroed
     mut inl_plans: [73728]usize = zeroed
     mut inl_rows: [16384]optimization.copy_decision = zeroed
     mut inl_counts: [1]usize = zeroed
@@ -77,9 +78,9 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     mut inl_edges: [32768]usize = zeroed
     mut inl_copied: [73728]usize = zeroed
     mut inl_places: [16384]optimization.home = zeroed
-    inl_work: optimization.copy_work = (facts: inl_facts[0..<512], plans: inl_plans[0..<73728], rows: inl_rows[0..<16384], counts: inl_counts[0..<1], scratch: inl_scratch[0..<294912], reads: inl_reads[0..<73728], plain: inl_plain[0..<16384], dropped: inl_dropped[0..<73728], there: inl_there[0..<65536], fields: inl_fields[0..<65536], live: inl_live[0..<73728], blocks: inl_edges[0..<32768], copied: inl_copied[0..<73728], places: inl_places[0..<16384])
+    inl_work: optimization.copy_work = (facts: inl_facts[0..<2048], plans: inl_plans[0..<73728], rows: inl_rows[0..<16384], counts: inl_counts[0..<1], scratch: inl_scratch[0..<294912], reads: inl_reads[0..<73728], plain: inl_plain[0..<16384], dropped: inl_dropped[0..<73728], there: inl_there[0..<65536], fields: inl_fields[0..<65536], live: inl_live[0..<73728], blocks: inl_edges[0..<32768], copied: inl_copied[0..<73728], places: inl_places[0..<16384])
 
-    mut spec_items: [512]optimization.instance_state = zeroed
+    mut spec_items: [2048]optimization.instance_state = zeroed
     mut spec_slots: [8192]optimization.slot_state = zeroed
     mut spec_values: [49152]optimization.value_state = zeroed
     mut spec_nodes: [32768]optimization.node = zeroed
@@ -87,8 +88,8 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     mut spec_ids: [49152]usize = zeroed
     mut spec_keep: [49152]usize = zeroed
     mut spec_eligible: [4096]usize = zeroed
-    mut spec_decisions: [512]optimization.specialization = zeroed
-    spec_s: optimization.specialization_work = (items: spec_items[0..<512], slots: spec_slots[0..<8192], values: spec_values[0..<49152], nodes: spec_nodes[0..<32768], tree: spec_tree[0..<32768], ids: spec_ids[0..<49152], keep: spec_keep[0..<49152], eligible: spec_eligible[0..<4096])
+    mut spec_decisions: [2048]optimization.specialization = zeroed
+    spec_s: optimization.specialization_work = (items: spec_items[0..<2048], slots: spec_slots[0..<8192], values: spec_values[0..<49152], nodes: spec_nodes[0..<32768], tree: spec_tree[0..<32768], ids: spec_ids[0..<49152], keep: spec_keep[0..<49152], eligible: spec_eligible[0..<4096])
 
     mut slot_ids: [73728]usize = zeroed
     mut slot_uses: [73728]usize = zeroed
@@ -99,7 +100,7 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     mut slot_nodes: [32768]optimization.node = zeroed
     slot_work: optimization.slot_work = (ids: slot_ids[0..<73728], uses: slot_uses[0..<73728], edits: slot_edits[0..<73728], plans: slot_plans[0..<16384], fields: slot_fields[0..<65536], refs: slot_refs[0..<4], nodes: slot_nodes[0..<32768])
 
-    mut local_items: [512]optimization.local_item = zeroed
+    mut local_items: [2048]optimization.local_item = zeroed
     mut local_keep: [73728]usize = zeroed
     mut local_values: [73728]optimization.local_value = zeroed
     mut local_slots: [16384]optimization.local_slot = zeroed
@@ -107,12 +108,12 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     mut local_late: [32768]optimization.node = zeroed
     mut local_tree: [32768]optimization.dominator = zeroed
     mut local_reads: [262144]usize = zeroed
-    mut local_data: [512]optimization.fold_datum = zeroed
-    mut local_pending: [512]optimization.fold_frame = zeroed
+    mut local_data: [2048]optimization.fold_datum = zeroed
+    mut local_pending: [2048]optimization.fold_frame = zeroed
     mut local_numbers: [73728]optimization.fold_cell = zeroed
     mut local_cells: [16384]optimization.fold_cell = zeroed
-    local_fold: optimization.fold_work = (data: local_data[0..<512], pending: local_pending[0..<512], values: local_numbers[0..<73728], slots: local_cells[0..<16384])
-    local_work: optimization.local_work = (items: local_items[0..<512], keep: local_keep[0..<73728], values: local_values[0..<73728], slots: local_slots[0..<16384], nodes: local_nodes[0..<32768], late_nodes: local_late[0..<32768], tree: local_tree[0..<32768], reads: local_reads[0..<262144], fold: local_fold)
+    local_fold: optimization.fold_work = (data: local_data[0..<2048], pending: local_pending[0..<2048], values: local_numbers[0..<73728], slots: local_cells[0..<16384])
+    local_work: optimization.local_work = (items: local_items[0..<2048], keep: local_keep[0..<73728], values: local_values[0..<73728], slots: local_slots[0..<16384], nodes: local_nodes[0..<32768], late_nodes: local_late[0..<32768], tree: local_tree[0..<32768], reads: local_reads[0..<262144], fold: local_fold)
 
     mut proof_slots: [16384]optimization.proof_slot = zeroed
     mut proof_values: [73728]optimization.proof_value = zeroed
@@ -141,15 +142,15 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     vec_loops: optimization.loop_work = (values: vec_values[0..<73728], slots: vec_slots[0..<16384], blocks: vec_blocks[0..<32768], nodes: slot_work.nodes, tree: local_work.tree)
 
     mut step_cells: [16384]optimization.step_slot = zeroed
-    mut step_copies: [512]optimization.step_copy = zeroed
+    mut step_copies: [2048]optimization.step_copy = zeroed
     mut step_groups: [256]optimization.step_group = zeroed
     mut step_units: [768]optimization.step_unit = zeroed
     mut step_edges: [8192]optimization.step_edge = zeroed
     mut step_order: [768]usize = zeroed
     mut step_heap: [768]usize = zeroed
-    step_steps: optimization.step_work = (slots: step_cells[0..<16384], nodes: slot_work.nodes, copies: step_copies[0..<512], groups: step_groups[0..<256], units: step_units[0..<768], edges: step_edges[0..<8192], order: step_order[0..<768], heap: step_heap[0..<768])
+    step_steps: optimization.step_work = (slots: step_cells[0..<16384], nodes: slot_work.nodes, copies: step_copies[0..<2048], groups: step_groups[0..<256], units: step_units[0..<768], edges: step_edges[0..<8192], order: step_order[0..<768], heap: step_heap[0..<768])
 
-    mut agg_items: [512]optimization.aggregate_item = zeroed
+    mut agg_items: [2048]optimization.aggregate_item = zeroed
     mut agg_slots: [16384]optimization.aggregate_slot = zeroed
     mut agg_code: [73728]optimization.aggregate_code = zeroed
     mut agg_nodes: [32768]optimization.node = zeroed
@@ -158,7 +159,7 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     mut agg_marks: [90112]usize = zeroed
     mut agg_pending: [90112]usize = zeroed
     mut agg_roots: [1810432]usize = zeroed
-    agg_s: optimization.aggregate_work = (items: agg_items[0..<512], slots: agg_slots[0..<16384], code: agg_code[0..<73728], nodes: agg_nodes[0..<32768], keep: agg_keep[0..<73728], ids: agg_ids[0..<73728], marks: agg_marks[0..<90112], pending: agg_pending[0..<90112], roots: agg_roots[0..<1810432])
+    agg_s: optimization.aggregate_work = (items: agg_items[0..<2048], slots: agg_slots[0..<16384], code: agg_code[0..<73728], nodes: agg_nodes[0..<32768], keep: agg_keep[0..<73728], ids: agg_ids[0..<73728], marks: agg_marks[0..<90112], pending: agg_pending[0..<90112], roots: agg_roots[0..<1810432])
 
     mut arrange_places: [32768]optimization.placement = zeroed
     mut arrange_saved: [32768]lowering.block = zeroed
@@ -176,7 +177,7 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     work: optimization.pipeline_work = (transport: transport, instances: spec_s, copies: inl_work, simplify_work: proof_work, selection: cond_selection, motion: move_work, loops: vec_loops, steps: step_steps, aggregates: agg_s, local_copies: copies, layout_working: arrange_layout)
     quiet: optimization.simplification_report = (notes: [], operands: [], used: [])
     empty: optimization.site_report = (rows: [], used: [])
-    report: optimization.pipeline_report = (sizes: [], instances: spec_decisions[0..<512], transport: [], layout_notes: [], sites: empty, simplification: quiet)
+    report: optimization.pipeline_report = (sizes: [], instances: spec_decisions[0..<2048], transport: [], layout_notes: [], sites: empty, simplification: quiet)
     try optimization.optimize(w, t, inl_dest, options, work, report)
     try step(r, "verification")
     fail invalid when not try verifier.check(w, inl_dest, seen, queue)

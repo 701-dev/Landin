@@ -45,19 +45,19 @@ end follow
 --  Use the language's import parser for aliases, selections, comments
 --  and line breaks. Leave syntax diagnostics to the driver's parse pass.
 imports: (inout s: search, item: sources.snapshot) -> none ! failure =
-    mut tokens: [32768]scanner.token = zeroed
-    mut spaces: [32768]scanner.space = zeroed
-    mut faults: [256]scanner.fault = zeroed
+    tokens := s.work.tokens
+    spaces := s.work.spaces
+    faults := s.work.faults
     stream := try scanner.scan(item, s.names, tokens, spaces, faults)
     return when stream.faults <> 0 or tokens[0].kind <> scanner.kw_import
     seq := tokens[0..<stream.tokens]
-    mut layout: [32768]parser.line_fact = zeroed
+    layout := s.work.layout
     try parser.layout(seq, spaces[0..<stream.spaces], layout)
     mut trees: [1]syntax.tree = zeroed
     mut nodes: [2048]syntax.node = zeroed
     mut edges: [2048]usize = zeroed
-    mut declarations: [2048]usize = zeroed
-    mut issues: [256]parser.report = zeroed
+    declarations := s.work.declarations
+    issues := s.work.issues
     store: syntax.forest = (trees: trees[0..<1], items: nodes[0..<2048], edges: edges[0..<2048])
     fresh := try syntax.start_tree(store, 0, 1, lenof item.text)
     part := try parser.prelude(seq, layout, s.names, store, fresh, declarations, issues)

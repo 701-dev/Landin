@@ -121,6 +121,9 @@ end diagnose
 --  These indexed tables are overwritten by the producer of each
 --  occupied prefix. Keep their unused capacity off the invocation stack.
 --  The driver, like its publication workspace, serves one request at a time.
+mut tokens: [131072]scanner.token = zeroed
+mut spaces: [131072]scanner.space = zeroed
+mut layout: [131072]parser.line_fact = zeroed
 mut syntax_nodes: [262144]syntax.node = zeroed
 mut syntax_edges: [262144]usize = zeroed
 mut states: [262144]modules.state = zeroed
@@ -152,7 +155,13 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
             startup = "platform/windows"
         end if
     end if
-    fs := try driver_inputs.discover(host.fs, names, r.source, r.roots, r.library, startup, slots, bytes, lines, entries, paths, objects, host.errors)
+    mut faults: [4096]scanner.fault = zeroed
+    mut declarations: [4096]usize = zeroed
+    mut issues: [4096]parser.report = zeroed
+    mut path: [65536]u8 = zeroed
+    work: modules.workspace = (tokens: tokens[0..<lenof tokens], spaces: spaces[0..<lenof spaces], faults: faults[0..<4096],
+        layout: layout[0..<lenof layout], declarations: declarations[0..<4096], issues: issues[0..<4096], path: path[0..<65536])
+    fs := try driver_inputs.discover(host.fs, work, names, r.source, r.roots, r.library, startup, slots, bytes, lines, entries, paths, objects, host.errors)
     --  Keep the identity returned by each read. A new lookup here or
     --  at publication would forget a source renamed during compilation.
     for i in usize(0)..<lenof fs.slots do
@@ -161,15 +170,6 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     end for
     mut trees: [257]syntax.tree = zeroed
     store: syntax.forest = (trees: trees[0..<257], items: syntax_nodes[0..<lenof syntax_nodes], edges: syntax_edges[0..<lenof syntax_edges])
-    mut tokens: [32768]scanner.token = zeroed
-    mut spaces: [32768]scanner.space = zeroed
-    mut faults: [4096]scanner.fault = zeroed
-    mut layout: [32768]parser.line_fact = zeroed
-    mut declarations: [4096]usize = zeroed
-    mut issues: [4096]parser.report = zeroed
-    mut path: [65536]u8 = zeroed
-    work: modules.workspace = (tokens: tokens[0..<32768], spaces: spaces[0..<32768], faults: faults[0..<4096],
-        layout: layout[0..<32768], declarations: declarations[0..<4096], issues: issues[0..<4096], path: path[0..<65536])
     mut overrides: [256]modules.setting = zeroed
     for i in usize(0)..<lenof r.settings do
         value := r.settings[i]

@@ -27,32 +27,32 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     objective := options.objective
     cpu := r.cpu
     symbols_on := r.plan.debug
-    mut sizes: [512]usize = zeroed
-    mut depths: [512]usize = zeroed
+    mut sizes: [2048]usize = zeroed
+    mut depths: [2048]usize = zeroed
     mut bytes: [4194304]u8 = zeroed
     mut scratch: [131072]u8 = zeroed
     mut used: [2]usize = zeroed
-    mut symbols: [512]hosted.symbol = zeroed
+    mut symbols: [2048]hosted.symbol = zeroed
     mut holders: [32768]usize = zeroed
     mut tried: [294913]usize = zeroed
     temp: hosted.output = (bytes: scratch[0..<131072], used: used[1..<2])
-    names: hosted.namespace = (symbols: symbols[0..<512], holders: holders[0..<lenof holders], tried: tried[0..<lenof tried], scratch: temp)
+    names: hosted.namespace = (symbols: symbols[0..<2048], holders: holders[0..<lenof holders], tried: tried[0..<lenof tried], scratch: temp)
     result: hosted.output = (bytes: bytes[0..<4194304], used: used[0..<1])
     c := hosted.allocate(w, t, units, names, result) else (reason)
         fail syntax.no_room when reason == syntax.no_room
         fail invalid
     end
-    mut work: [512]hosted.datum = zeroed
+    mut work: [2048]hosted.datum = zeroed
     c.o.used[0] = 0
     try static_imports(c, r, host.errors)
     mut stack: bool = false
     mut homes: [16384]frames.location = zeroed
-    mut layouts: [512]frames.frame = zeroed
+    mut layouts: [2048]frames.frame = zeroed
     mut trapped: [73728]bool = zeroed
     mut pooled: [73728]bool = zeroed
     mut d: debug.context = debug.disabled(c)
     if symbols_on then
-        d = (h: c, homes: homes[0..<16384], layouts: layouts[0..<512], gaps: [], trapped: trapped[0..<73728], scopes: scopes, stack: false)
+        d = (h: c, homes: homes[0..<16384], layouts: layouts[0..<2048], gaps: [], trapped: trapped[0..<73728], scopes: scopes, stack: false)
     end if
     if c.arm then
         levels: [4][]u8 = ["armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"]
@@ -77,14 +77,14 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     reports: trap_sites.table = (enabled: modules.among(r.plan.target, "linux-x86-64 linux-arm64"),
         units: units, strings: strings[0..<lenof strings], count: markers[0..<1],
         bytes: (bytes: records[0..<lenof records], used: markers[1..<2]))
-    mut rows: [512]build_reports.routine = zeroed
+    mut rows: [2048]build_reports.routine = zeroed
     mut recorded: [1]usize = zeroed
     limit: usize = if lenof r.build == 0 then 0 else lenof rows end if
     try allocate(w, t, nodes, objective, symbols_on, d, cpu, pooled, sizes, depths, rows[0..<limit], recorded, reports)
     if not c.arm then
         stack = try routines.support_reporting(c, symbols_on, objective, pooled[0..<73728], reports)
     end if
-    thread := hosted.append_data(c, work[0..<512]) else (reason)
+    thread := hosted.append_data(c, work[0..<2048]) else (reason)
         fail syntax.no_room when reason == syntax.no_room
         fail invalid
     end
@@ -109,7 +109,7 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     if not modules.same(r.plan.target, "darwin-arm64") then
         try hosted.append(c.o, "\t.file \"landin\"\n")
     end if
-    mut types: [512]build_reports.layout = zeroed
+    mut types: [2048]build_reports.layout = zeroed
     mut offsets: [4096]u64 = zeroed
     mut m: usize = 0
     if lenof r.build > 0 then m = try machine_counts.layouts(w, types, offsets) end if

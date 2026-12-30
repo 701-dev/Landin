@@ -7,11 +7,11 @@ import compiler/landin/syntax
 --  Only reachable imports need definitions. A name supplied by this
 --  program takes precedence over an external declaration of that name.
 links: type = struct
-    seen: [513]bool
-    pending: [512]usize
+    seen: [2049]bool
+    pending: [2048]usize
     waiting: usize
-    missing: [512]usize
-    callers: [512]usize
+    missing: [2048]usize
+    callers: [2048]usize
     count: usize
 end links
 

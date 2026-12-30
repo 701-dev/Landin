@@ -82,11 +82,11 @@ end project
 --  Match the hosted pipeline's item and value capacities. Value zero
 --  remains available for an absent operand, even in the first routine.
 public render: (c: hosted.context, units: []modules.unit, plan: toolchain.request, optimize: []u8, specialize: []u8, frames: []usize, depths: []usize, o: hosted.output) -> none ! syntax.no_room =
-    mut items: [513]stacks.item = zeroed
+    mut items: [2049]stacks.item = zeroed
     mut values: [73729]stacks.instruction = zeroed
     mut order: [73729]usize = zeroed
     mut aggregates: [4096]usize = zeroed
-    mut tables: [513]stacks.evidence = zeroed
+    mut tables: [2049]stacks.evidence = zeroed
     mut entries: [16385]stacks.entry = zeroed
     mut keys: [4096]prototype = zeroed
     mut sigs: signatures = (representatives: keys[0..<4096], count: 0)
@@ -140,7 +140,7 @@ public render: (c: hosted.context, units: []modules.unit, plan: toolchain.reques
             items[id].stack = u64(depths[i])
         end if
     end for
-    (count: families, past) := try evidence(c, items[0..<count], tables[0..<513], entries[0..<16385])
+    (count: families, past) := try evidence(c, items[0..<count], tables[0..<2049], entries[0..<16385])
     checks := routines.prepares(c)
     reference := modules.same(optimize, "none")
     speed := modules.same(optimize, "speed")
@@ -191,10 +191,10 @@ public render: (c: hosted.context, units: []modules.unit, plan: toolchain.reques
         words: words[0..<pool.count], items: items[0..<count], values: values[0..<length],
         order: order[0..<next], aggregates: aggregates[0..<images], tables: tables[0..<families],
         entries: entries[0..<past])
-    mut nodes: [513]stacks.node = zeroed
-    mut path: [513]usize = zeroed
-    mut pending: [513]usize = zeroed
-    mut sorted: [513]usize = zeroed
+    mut nodes: [2049]stacks.node = zeroed
+    mut path: [2049]usize = zeroed
+    mut pending: [2049]usize = zeroed
+    mut sorted: [2049]usize = zeroed
     mut edges: [32768]stacks.edge = zeroed
     mut openings: [32768]stacks.opening = zeroed
     w: stacks.workspace = (nodes: nodes[0..<count], path: path[0..<count], pending: pending[0..<count],

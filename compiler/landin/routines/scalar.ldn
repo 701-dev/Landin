@@ -61,6 +61,15 @@ scalar: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
     if op == 9 or op == 11 then
         try convert(c, id, v, a, left.kind)
         return
+    elsif op == 51 then
+        --  Simplification made a rotate from complementary constant
+        --  shifts. Its count is already strictly within the width.
+        amount := inst(c, operand(c, id, 2))
+        dest := if gp(c, id) then try val(c, id) else reg end if
+        try carry(c, n, try val(c, a), dest)
+        try binary(c, try cat(c, "rol", suffix(n)), try imm(c, usize(amount.payload)), dest)
+        if not gp(c, id) then try save(c, id, dest) end if
+        return
     elsif op == 46 or op == 47 then
         try shift(c, id, v)
         return
