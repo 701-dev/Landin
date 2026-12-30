@@ -46,9 +46,16 @@ assignment_state: (w: checking.table, task: checking.instance, key: usize, resul
     end if
 end assignment_state
 
+replacement: type = struct
+    tail: usize
+    job: usize
+    more: usize
+end replacement
+
 --  Read each specialization in its saved view. Keep the site on the
 --  result declaration so a second instance does not repeat the warning.
-replaced_results: (w: checking.table, task: checking.instance, replaced: []mut usize) -> none =
+replaced_results: (w: checking.table, job: usize, replaced: []mut replacement) -> none =
+    task := w.work[job]
     routine := task.routine
     body := checking.child(w, routine, 3)
     results := checking.child(w, routine, 1)
@@ -58,8 +65,12 @@ replaced_results: (w: checking.table, task: checking.instance, replaced: []mut u
     for i in usize(1)..w.store.items[results - 1].slots do
         result := checking.child(w, results, i)
         index := w.meanings[result - 1].declared
-        if index <> 0 and replaced[index - 1] == 0 and assignment_state(w, task, body, index, unwritten) == written then
-            replaced[index - 1] = tail
+        if index <> 0 and assignment_state(w, task, body, index, unwritten) == written then
+            if replaced[index - 1].tail == 0 then
+                replaced[index - 1] = (tail: tail, job: job, more: 0)
+            else
+                inc replaced[index - 1].more
+            end if
         end if
     end for
 end replaced_results

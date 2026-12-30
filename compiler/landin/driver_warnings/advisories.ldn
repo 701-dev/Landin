@@ -57,7 +57,7 @@ references: (w: checking.table, t: syntax.tree, used: []mut u8) -> none =
     end for
 end references
 
-collect: (w: checking.table, key: usize, marks: []u8, used: []u8, replaced: []usize,
+collect: (w: checking.table, key: usize, marks: []u8, used: []u8, replaced: []replacement,
           items: []mut advice, inout count: usize) -> none ! syntax.no_room =
     item := checking.node(w, key)
     if item.kind == syntax.k_atom_union_type then
@@ -80,7 +80,7 @@ collect: (w: checking.table, key: usize, marks: []u8, used: []u8, replaced: []us
     if modules.among(name, "u8 u16 u32 u64 u128 i8 i16 i32 i64 i128 usize isize bool f32 f64 utf8 utf16 cstring") then
         try add(items, count, 692, key, 0, item.anchor)
     end if
-    tail := replaced[index - 1]
+    tail := replaced[index - 1].tail
     if tail <> 0 then
         try add(items, count, 693, tail, key, w.store.items[tail - 1].first)
     end if
@@ -131,7 +131,7 @@ removable: (snap: sources.snapshot, item: syntax.node) -> (yes: bool) =
     yes = true
 end removable
 
-write_advice: (w: checking.table, errors: hosted.output, snap: sources.snapshot, a: advice) -> none ! syntax.no_room =
+write_advice: (w: checking.table, errors: hosted.output, snap: sources.snapshot, a: advice, replaced: []replacement) -> none ! syntax.no_room =
     item := checking.node(w, a.key)
     if a.code == 326 then
         try emit(errors, snap, item)
@@ -192,4 +192,8 @@ write_advice: (w: checking.table, errors: hosted.output, snap: sources.snapshot,
     end if
     fail syntax.no_room when n > lenof out
     errors.used[0] = n
+    if a.code == 693 then
+        info := replaced[w.meanings[a.other - 1].declared - 1]
+        try result_instance(w, info, errors)
+    end if
 end write_advice

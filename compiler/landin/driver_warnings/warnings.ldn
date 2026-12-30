@@ -131,12 +131,13 @@ end emit
 --  so the checked program stays available to lowering and reports.
 public warn: (w: checking.table, errors: hosted.output) -> none ! syntax.no_room =
     mut marks: [32768]u8 = zeroed
-    mut replaced: [32768]usize = zeroed
+    mut replaced: [32768]replacement = zeroed
     fail syntax.no_room when lenof w.declarations > lenof marks
-    for task in w.work[1..<w.count[checking.jobs] + 1] do
+    for job in usize(1)..w.count[checking.jobs] do
+        task := w.work[job]
         routine := task.routine
         if routine <> 0 and w.store.items[routine - 1].kind == syntax.k_function_declaration then
-            replaced_results(w, task, replaced)
+            replaced_results(w, job, replaced)
             visit(w, task, checking.child(w, routine, 3), routine, marks)
         end if
     end for
@@ -167,7 +168,7 @@ public warn: (w: checking.table, errors: hosted.output) -> none ! syntax.no_room
                 fail syntax.no_room when n > lenof errors.bytes
                 errors.used[0] = n
             else
-                try write_advice(w, errors, snap, a)
+                try write_advice(w, errors, snap, a, replaced)
             end if
         end for
     end for
