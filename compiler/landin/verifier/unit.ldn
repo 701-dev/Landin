@@ -152,12 +152,10 @@ transfer: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.i
         end if
         return when (v.lanes <> 0) <> (s.vector <> 0)
         if s.vector <> 0 then
-            --  An inlined operation can use a caller's array directly.
-            --  Resolve both rows in the slot's original instance.
-            job := lowering.origin_job(t, r, s.inlined)
-            shape: checking.row = w.rows[lowering.inst_view_key(w, t, job, s.shape)]
-            element := lowering.inst_view_key(w, t, job, shape.element)
-            return when shape.length <> u64(v.lanes) or w.rows[element].kind <> v.lane_type
+            array := storage_root(w, t, r, 1, usize(v.payload))
+            element := storage_element(w, t, array)
+            return when array.length <> u64(v.lanes) or element.descriptor == 0
+            return when w.rows[element.descriptor].kind <> v.lane_type
             if v.op == 4 then
                 return when v.count <> 1
                 source: lowering.instruction = operand(t, r, v, 0)

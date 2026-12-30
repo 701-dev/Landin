@@ -860,7 +860,7 @@ valid_pieces: (w: checking.table, t: lowering.table, r: lowering.item, s: loweri
     return when count == 0 or count > 4 or count > r.slots - s.piece + 1
     mut i: usize = 0
     while i < count do
-        part: storage_shape = storage_child(w, place, i + 1, 0)
+        part: storage_shape = storage_child(w, t, place, i + 1, 0)
         piece: lowering.slot = t.slots[r.slot_base + s.piece - 1 + i]
         return when not storage_scalar(part.kind) or part.kind <> piece.kind or piece.address <> 0 or piece.piece_owner <> id
         inc i

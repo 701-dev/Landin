@@ -6,6 +6,7 @@ import compiler/landin/syntax
 --  describes a scalar slot, a synthetic pair component or pooled text.
 storage_shape: type = struct
     descriptor: usize
+    job: usize
     kind: usize
     element: usize
     length: u64
@@ -55,25 +56,26 @@ storage_root: (w: checking.table, t: lowering.table, r: lowering.item, mode: usi
         if local_slot.shape <> 0 then
             --  Argument copies can name a generic callee's slot in
             --  the caller's block, before the copied entry is opened.
-            mut job: usize = r.job
-            if local_slot.inlined <> 0 then
-                job = t.items[t.sites[r.site_base + local_slot.inlined - 1].callee - 1].job
-            end if
+            job := lowering.origin_job(t, r, local_slot.inlined)
             return when job > w.count[checking.jobs]
             result = storage_typed(w, lowering.inst_view_key(w, t, job, local_slot.shape))
+            result.job = job
         elsif mode == 1 and storage_scalar(local_slot.kind) then
             result.kind = local_slot.kind
         end if
     end if
 end storage_root
 
-storage_element: (w: checking.table, place: storage_shape) -> (result: storage_shape) =
+storage_element: (w: checking.table, t: lowering.table, place: storage_shape) -> (result: storage_shape) =
     result = zeroed
     return when place.kind <> checking.fixed_array
     if place.element <> 0 then
         result.kind = place.element
     elsif place.descriptor <> 0 then
-        result = storage_typed(w, w.rows[place.descriptor].element)
+        --  Nested descriptors use the owning slot's bindings too.
+        key := lowering.inst_view_key(w, t, place.job, w.rows[place.descriptor].element)
+        result = storage_typed(w, key)
+        result.job = place.job
     end if
 end storage_element
 
@@ -121,14 +123,14 @@ storage_payload: (w: checking.table, place: storage_shape, tag: u128, field: usi
     result = storage_field(w, holder, field, checking.child(w, key, field))
 end storage_payload
 
-storage_child: (w: checking.table, place: storage_shape, position: usize, tag: usize) -> (result: storage_shape) =
+storage_child: (w: checking.table, t: lowering.table, place: storage_shape, position: usize, tag: usize) -> (result: storage_shape) =
     result = zeroed
     return when position == 0
     if tag <> 0 then
         result = storage_payload(w, place, u128(tag), position)
     elsif place.kind == checking.fixed_array then
         if u64(position) <= place.length then
-            result = storage_element(w, place)
+            result = storage_element(w, t, place)
         end if
     elsif place.kind == checking.nominal and place.descriptor <> 0 then
         mut row: checking.row = w.rows[place.descriptor]
@@ -154,7 +156,7 @@ storage_path: (w: checking.table, t: lowering.table, place: storage_shape, tail:
             next_step = t.paths[next_step - 1].previous
         end while
         step: lowering.sh_step = t.paths[next_step - 1]
-        result = storage_child(w, result, step.field, step.variant)
+        result = storage_child(w, t, result, step.field, step.variant)
         done = next_step
     end while
 end storage_path
@@ -162,7 +164,7 @@ end storage_path
 storage_place: (w: checking.table, t: lowering.table, r: lowering.item, mode: usize, root: usize, base: usize, tail: usize) -> (result: storage_shape) =
     result = storage_root(w, t, r, mode, root)
     if base <> 0 then
-        result = storage_child(w, result, base, 0)
+        result = storage_child(w, t, result, base, 0)
     end if
     result = storage_path(w, t, result, tail)
 end storage_place
@@ -195,14 +197,14 @@ storage_scalar: (kind: usize) -> (yes: bool) =
     yes = kind >= 6 and kind <= 20 and kind <> 10 and kind <> 15
 end storage_scalar
 
-storage_copy_agrees: (w: checking.table, left: storage_shape, right: storage_shape) -> (ok: bool) =
+storage_copy_agrees: (w: checking.table, t: lowering.table, left: storage_shape, right: storage_shape) -> (ok: bool) =
     ok = false
     mut target: storage_shape = left
     mut source_shape: storage_shape = right
     while target.kind == checking.fixed_array and source_shape.kind == checking.fixed_array do
         return when target.length <> source_shape.length
-        target = storage_element(w, target)
-        source_shape = storage_element(w, source_shape)
+        target = storage_element(w, t, target)
+        source_shape = storage_element(w, t, source_shape)
     end while
     return when target.kind <> source_shape.kind
     if target.kind == checking.nominal or target.kind == checking.variant_kind then
@@ -259,7 +261,7 @@ storage: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.in
         if op == 6 then
             ok = true
         elsif count == 1 then
-            element: storage_shape = storage_element(w, place)
+            element: storage_shape = storage_element(w, t, place)
             ok = element.kind <> 0
         else
             ok = place.kind == checking.nominal or place.kind == checking.fixed_array
@@ -280,7 +282,7 @@ storage: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.in
         else
             return when v.extra <> 0
         end if
-        leaf_shape: storage_shape = storage_path(w, t, storage_element(w, reached), v.below)
+        leaf_shape: storage_shape = storage_path(w, t, storage_element(w, t, reached), v.below)
         return when not storage_scalar(leaf_shape.kind)
         if op == 20 then
             ok = v.kind == leaf_shape.kind
@@ -295,11 +297,11 @@ storage: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.in
             return when place.kind <> checking.variant_kind
         end if
         source_shape: storage_shape = storage_place(w, t, r, v.from_mode, v.from_root, v.from_base, v.from_path)
-        ok = v.kind == 1 and storage_copy_agrees(w, place, source_shape)
+        ok = v.kind == 1 and storage_copy_agrees(w, t, place, source_shape)
     elsif op == 24 then
         ok = v.kind == 1 and (place.kind == checking.fixed_array or place.kind == checking.nominal)
     elsif op == 25 then
-        element: storage_shape = storage_element(w, place)
+        element: storage_shape = storage_element(w, t, place)
         return when not storage_scalar(element.kind) or v.extra <> 0 or v.payload == 0 or v.payload > u128(place.length)
         value: lowering.instruction = operand(t, r, v, 0)
         ok = v.kind == 1 and value.kind == element.kind
