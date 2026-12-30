@@ -36,7 +36,12 @@ end conversion_call
 call_contracts: (w: table) -> none ! syntax.no_room =
     for key in usize(1)..<w.count[nodes] + 1 do
         kind := w.store.items[key - 1].kind
-        if kind == syntax.k_defer_statement or kind == syntax.k_undo_statement then
+        if kind == syntax.k_try_expression and w.rows[key].typed <> 0 then
+            call := child(w, key, 1)
+            if w.store.items[call - 1].kind == syntax.k_call and modules.among(target_member(w, child(w, call, 1), "compiler"), "name summary") then
+                try report(w, 329, key, call, false, false)
+            end if
+        elsif kind == syntax.k_defer_statement or kind == syntax.k_undo_statement then
             call := child(w, key, 1)
             if w.rows[call].typed <> 0 and conversion_call(w, call) then
                 try report(w, 301, call, key, false, false)
@@ -64,6 +69,20 @@ call_contracts: (w: table) -> none ! syntax.no_room =
         routine := task.routine
         call := node(w, s.site)
         if routine == 0 or (call.kind <> syntax.k_call and call.kind <> syntax.k_labeled_application) then continue end if
+        --  The failure must be handled before the value of a final
+        --  call is compared to the enclosing routine's result type.
+        if s.caller <> 0 and task.errors <> 0 and s.propagate == 0 and call.recovery == 0 then
+            caller := w.work[s.caller].routine
+            body := child(w, caller, 3)
+            if body <> 0 and w.store.items[body - 1].kind == syntax.k_block and child(w, body, 1) == s.site then
+                for i in usize(0)..<w.count[0] do
+                    issue := w.issues[i]
+                    if issue.code == 301 and issue.source == w.rows[s.site].source and issue.first == call.first and issue.limit == call.limit and (w.contexts[i].job == 0 or w.contexts[i].job == s.caller) then
+                        w.issues[i].code = 0
+                    end if
+                end for
+            end if
+        end if
         if w.store.items[routine - 1].machine <> 0 then
             try report(w, 345, s.site, routine, false, false)
         end if

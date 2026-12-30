@@ -404,7 +404,7 @@ bind_destructuring: (w: table, key: usize, shape: usize, context: usize, outer: 
         name: usize = w.store.items[part - 1].name
         field: usize = field_named(w, shape, name)
         if not wildcard and field == 0 then
-            try report_values(w, 308, part, 0, true, false, u64(part), u64(shape))
+            try report_values(w, 308, part, 0, true, false, u64(i - 1), u64(shape))
         else
             mut j: usize = 2
             while j < i and w.store.items[child(w, key, j) - 1].name <> name do
@@ -560,7 +560,8 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     elsif k == syntax.k_undo_statement or k == syntax.k_defer_statement then
         _ = try expression(w, child(w, key, 1), 0, 0)
     elsif k == syntax.k_fail_statement then
-        id: usize = try expression(w, child(w, key, 1), 0, key)
+        --  The failure contract owns the refusal even for a valueless operand.
+        id: usize = try expression(w, child(w, key, 1), 0, 0)
         task: instance = w.work[w.count[active_view]]
         faults: usize = child(w, task.routine, 2)
         if w.rows[id].kind <> atoms then
