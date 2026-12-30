@@ -26,6 +26,13 @@ end start
 """
 
 
+# Exercise a7 as the sixth incoming argument, a checked shift, divergent
+# branch arms, bitwise operations, a multiply, division and remainder.
+WINDOW = SOURCE.replace("x: u32, y: u32", "x: u32, y: u32, a: u32, b: u32, c: u32, d: u32").replace(
+    "z = x + y", "z = if x < y then ((x | y) ^ (x & y)) + (a << b) + c * d else y % x + d / x end if"
+).replace("add(counted, 41)", "add(counted, 3, 5, 1, 5, 6)")
+
+
 def selector_input(source, path, work, objective, debug, device):
     # The description reader supplies the memory map and interrupts.
     # Retain those file identities and compile the actual naked stage.
@@ -56,11 +63,11 @@ def execute(directory, tools, chip):
 
 
 def compare(output, refine, selectors, writers, images, tools, chip, device, ram, objective,
-            debug, prepared=False):
+            debug, prepared=False, window=False):
     reference = "reference" if chip == "esp32" else "reference_lx7"
     path = ROOT / ("devices/descriptions" if device else "platform/xtensa") / (chip if device else reference)
     profile = description(path)
-    source = (f"import descriptions/{chip}\n" if device else "") + SOURCE
+    source = (f"import descriptions/{chip}\n" if device else "") + (WINDOW if window else SOURCE)
     if prepared:
         source += PREPARE
     layout = "ram" if ram else "boot"
@@ -73,6 +80,8 @@ def compare(output, refine, selectors, writers, images, tools, chip, device, ram
     gcc = gcc_tool(args, "gcc")
     work = output / "work"
     key = f"{path.name}-{layout}-{opt}-{level}" + ("-prepared" if prepared else "")
+    if window:
+        key += "-window"
     ada, landin = (output / side / key for side in ("ada", "landin"))
     build(work, refine, args, source, gcc, False, None, "")
     ada.parent.mkdir(exist_ok=True)
@@ -87,6 +96,7 @@ def compare(output, refine, selectors, writers, images, tools, chip, device, ram
         # window save/restore code and the prepared startup.
         stack, = extra
         (work / "stacks.s").write_bytes(stack)
+        (work / "outputs").write_bytes(b"\0".join((limits, startup, script, stage, padding)))
     else:
         data = selector_input(source, path, work, objective, debug, device)
         trace = emit(work, selectors, data, "selector")
@@ -126,6 +136,10 @@ def cases(output, refine, selectors, writers, images, tools):
                             ram, objective, debug=objective != 1)
             compare(output, refine, selectors, writers, images, tools, chip, device,
                     False, 0, True, prepared=True)
+            if not device:
+                for objective in range(3):
+                    compare(output, refine, selectors, writers, images, tools, chip, device,
+                            False, objective, True, window=True)
 
 
 def main():
