@@ -180,3 +180,12 @@ lexical_report: (out: []mut u8, at: usize, snap: sources.snapshot, issue: parser
         end if
     end if
 end lexical_report
+
+public control_warning: (out: []mut u8, at: usize, snap: sources.snapshot, f: scanner.fault) -> (n: usize) =
+    mut issue: parser.report = zeroed
+    issue.reason = 300 + f.kind
+    issue.first = f.first
+    issue.limit = f.limit
+    n = put(out, at, "warning[L0628]: ")
+    n = lexical_report(out, n, snap, issue, [])
+end control_warning
