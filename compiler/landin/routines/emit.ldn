@@ -149,6 +149,21 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
         try ins(c, ".seh_setframe %rbp, 0")
         try ins(c, ".seh_endprologue")
     end if
+    hooks := hosted.startup(h, item)
+    if hooks.level_check <> 0 and hooks.main_item == item then
+        try ins(c, "pushq %rdi")
+        try ins(c, "pushq %rsi")
+        try ins(c, "pushq %rdx")
+        try ins(c, "subq $8, %rsp")
+        try unary(c, "call", hosted.name(h, hooks.level_check))
+        try ins(c, "addq $8, %rsp")
+        try ins(c, "popq %rdx")
+        try ins(c, "popq %rsi")
+        try ins(c, "popq %rdi")
+    end if
+    if hooks.initializer <> 0 and hooks.main_item == item then
+        try unary(c, "call", hosted.name(h, hooks.initializer))
+    end if
     if not plan.reference then
         count_uses(c)
     end if

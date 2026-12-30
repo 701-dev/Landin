@@ -183,7 +183,7 @@ publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
         try build_reports.json(out, plan, f, w, c.t, e, "", work)
     end if
     clock: hosted.output = (bytes: stage[0..<lenof stage], used: used[4..<5])
-    watch: final_step = (r: r, w: w, units: units, items: c.t.used[0], out: clock)
+    watch: final_step = (channel: host.channel, r: r, w: w, units: units, items: c.t.used[0], out: clock)
     if r.dry then
         try preview(host, r, plan, path[0..<used[1]])
         status = 0

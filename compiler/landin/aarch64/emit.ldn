@@ -118,6 +118,17 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
     if debug.enabled(d) then
         try ins(c, ".cfi_def_cfa_register w29")
     end if
+    hooks := hosted.startup(h, item)
+    if hooks.level_check <> 0 and hooks.main_item == item then
+        try ins(c, "stp x0, x1, [sp, #-32]!")
+        try ins(c, "str x2, [sp, #16]")
+        try unary(c, "bl", try call_target(c, hooks.level_check))
+        try ins(c, "ldr x2, [sp, #16]")
+        try ins(c, "ldp x0, x1, [sp], #32")
+    end if
+    if hooks.initializer <> 0 and hooks.main_item == item then
+        try unary(c, "bl", try call_target(c, hooks.initializer))
+    end if
     try enter(c)
     mut exits: usize = 0
     mut i: usize = 0

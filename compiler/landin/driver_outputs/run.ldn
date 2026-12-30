@@ -73,6 +73,7 @@ execute: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
     status = try publish(fs, tools, h, plan, inputs, assembly, docs, watch, true, errors)
     return when status <> 0
     return when tools.cancellation() <> 0
+    watch.flush(errors)
     status = try launch(tools, plan.output, name, args, errors)
 end execute
 

@@ -51,6 +51,7 @@ end usage_tail
 context: type = struct
     fs: any files.filesystem
     meter: any processes.meter
+    channel: any processes.channel
     tools: any processes.runner
     adapter: any publication.adapter
     output: hosted.output
@@ -337,8 +338,8 @@ dispatch: (host: context, args: [][]u8) -> (status: i32) ! failure =
 end dispatch
 
 public invoke: (fs: any files.filesystem, tools: any processes.runner, adapter: any publication.adapter,
-                meter: any processes.meter, args: [][]u8, output: hosted.output, errors: hosted.output) -> (status: i32) =
-    host: context = (fs: fs, tools: tools, meter: meter, adapter: adapter, output: output, errors: errors)
+                meter: any processes.meter, channel: any processes.channel, args: [][]u8, output: hosted.output, errors: hosted.output) -> (status: i32) =
+    host: context = (fs: fs, tools: tools, meter: meter, channel: channel, adapter: adapter, output: output, errors: errors)
     status = 1
     return when not tools.begin_invocation()
     defer tools.end_invocation()

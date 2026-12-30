@@ -143,6 +143,7 @@ reports_only: (host: context, r: request, build: []u8, stage_bytes: []u8, failed
 end reports_only
 
 final_step: type = struct
+    channel: any processes.channel
     r: request
     w: checking.table
     units: []modules.unit
@@ -160,4 +161,11 @@ complete: (self: final_step) -> (bytes: []u8 from self) ! syntax.no_room =
     bytes = self.out.bytes[0..<self.out.used[0]]
 end complete
 
-final_step is driver_outputs.observer (writing: writing, complete: complete)
+flush: (self: final_step, errors: hosted.output) -> none =
+    n := errors.used[0]
+    return when n == 0 or errors.bytes[n - 1] <> 10
+    self.channel.log(errors.bytes[0..<n - 1]) else begin return end
+    errors.used[0] = 0
+end flush
+
+final_step is driver_outputs.observer (flush: flush, writing: writing, complete: complete)

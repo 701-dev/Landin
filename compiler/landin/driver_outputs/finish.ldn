@@ -12,6 +12,7 @@ import core/text
 --  The driver owns the samples and the rows. Close the last step after
 --  tool execution while publication can still roll back the generation.
 public observer: type = concept (provider: type)
+    flush: (self: provider, errors: hosted.output) -> none
     writing: (self: provider) -> none ! syntax.no_room
     complete: (self: provider) -> (bytes: []u8 from self) ! syntax.no_room
 end observer

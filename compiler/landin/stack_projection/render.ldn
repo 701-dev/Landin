@@ -7,35 +7,6 @@ import compiler/landin/stack_reports as stacks
 import compiler/landin/syntax
 import compiler/landin/toolchain
 
-roots: type = struct
-    main_item: usize
-    handler: usize
-    initializer: usize
-    level_check: usize
-end roots
-
-identify: (c: hosted.context, id: usize, r: lowering.item, inout found: roots) -> none =
-    return when r.foreign <> 0
-    link := hosted.word(c, r.link_name)
-    if modules.same(link, "_landin_host_initialize_arguments") then
-        found.initializer = id
-    elsif modules.same(link, "_landin_host_check_level") then
-        found.level_check = id
-    end if
-    return when r.declaration == 0 or c.names.symbols[id - 1].path <> 0
-    d := c.w.declarations[r.declaration - 1]
-    name := hosted.word(c, d.name)
-    if modules.same(name, "panic_handler") then
-        found.handler = id
-    elsif modules.same(name, "main") and d.exported <> 0 and r.c_abi == 0 and r.parameters == 0
-      and r.kind == 13 and r.faults == 0 and r.result <> 0 and (r.link_name == 0 or modules.same(link, "main")) then
-        result := c.t.slots[r.slot_base + r.result - 1].declaration
-        if result <> 0 and modules.same(hosted.word(c, c.w.declarations[result - 1].name), "code") then
-            found.main_item = id
-        end if
-    end if
-end identify
-
 --  A static concept call saves its function in an untyped capture.
 --  Recover the dispatch signature from the definition, keeping the load
 --  as the operand so the graph considers all compatible exposures.
@@ -126,7 +97,7 @@ public render: (c: hosted.context, units: []modules.unit, plan: toolchain.reques
     mut words: [8192][]u8 = [8192 of ""]
     text: hosted.output = (bytes: data[0..<1048576], used: used[0..<1])
     mut pool: names = (text: text, offsets: offsets[0..<8193], files: files[0..<257], count: 1)
-    mut found: roots = zeroed
+    mut found: hosted.roots = zeroed
     count := c.t.used[lowering.entries] + 1
     fail syntax.no_room when count > lenof items or count - 1 > lenof frames or count - 1 > lenof depths
     mut images: usize = 0
@@ -154,7 +125,7 @@ public render: (c: hosted.context, units: []modules.unit, plan: toolchain.reques
             end for
         else
             try describe(c, units, pool, r, items[id])
-            identify(c, id, r, found)
+            hosted.identify(c, id, r, found)
             decl := declaration(c, r)
             if decl <> 0 then
                 key := checking.declared(c.w, decl)

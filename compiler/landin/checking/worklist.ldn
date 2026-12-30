@@ -27,6 +27,13 @@ exchange: (w: table, job: usize) -> none ! syntax.no_room =
         while i <= task.routine do
             mut blank: row = zeroed
             blank.source = w.rows[i].source
+            --  The template walk marks its own nodes to defer their
+            --  checks. Once instantiated, follow each module reference
+            --  so referenced data get symbols alongside ordinary roots.
+            bound := w.meanings[i - 1].bound
+            if bound <> 0 and w.declarations[bound - 1].sort == 4 then
+                reach(w, declared(w, bound))
+            end if
             blank.reached = 1
             _ = try persist(w, blank)
             inc i
