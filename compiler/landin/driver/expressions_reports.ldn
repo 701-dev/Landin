@@ -1,0 +1,1144 @@
+import compiler/landin/checking
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Reports retain spans, including the operator anchor for short
+--  reports. Recover syntax only in the tree that owns each span.
+expression_site: (w: checking.table, source: usize, first: usize, stop: usize) -> (key: usize) =
+    key = 0
+    return when source == 0 or source > lenof w.slots
+    tree := w.store.trees[source - 1]
+    for i in tree.start..<tree.start + tree.nodes do
+        n := w.store.items[i]
+        if n.first == first and n.limit == stop then
+            key = i + 1
+            return
+        elsif n.anchor == first and n.after == stop then
+            key = i + 1
+        end if
+    end for
+end expression_site
+
+expression_parent: (w: checking.table, key: usize) -> (parent: usize) =
+    parent = 0
+    return when key == 0
+    tree := w.store.trees[w.rows[key].source - 1]
+    for i in key..<tree.start + tree.nodes do
+        n := w.store.items[i]
+        continue when n.first > w.store.items[key - 1].first or n.limit < w.store.items[key - 1].limit
+        for j in usize(0)..<n.slots do
+            if checking.child(w, i + 1, j + 1) == key then
+                parent = i + 1
+                return
+            end if
+        end for
+    end for
+end expression_parent
+
+expression_kind: (w: checking.table, key: usize) -> (kind: usize) =
+    kind = 0
+    if key <> 0 then kind = w.store.items[key - 1].kind end if
+end expression_kind
+
+expression_names: [22][]u8 = ["u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64", "i128", "usize", "isize", "f32", "f64", "bool", "pointer", "slice", "atom", "aggregate", "array", "any", "function"]
+
+expression_type: (kind: usize) -> (name: []u8) =
+    name = "value"
+    if kind >= 6 and kind <= 27 then name = expression_names[kind - 6] end if
+end expression_type
+
+expression_name: (errors: hosted.output, kind: usize) -> none ! failure =
+    if kind >= 6 and kind <= 20 then
+        try hosted.append(errors, "`")
+        try hosted.append(errors, expression_type(kind))
+        try hosted.append(errors, "`")
+    elsif kind == checking.nominal then
+        try hosted.append(errors, "a struct")
+    elsif kind == checking.erased_type then
+        try hosted.append(errors, "an erased `any` value")
+    else
+        try hosted.append(errors, if kind == checking.fixed_array or kind == checking.atoms then "an " else "a " end if)
+        try hosted.append(errors, expression_type(kind))
+    end if
+end expression_name
+
+payload_argument: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = false
+    return when expression_kind(w, key) <> syntax.k_call_argument
+    yes = case_application(w, expression_parent(w, key))
+end payload_argument
+
+expression_label: (w: checking.table, key: usize, other: usize, want: usize) -> (text: []u8) =
+    k := expression_kind(w, other)
+    parent := expression_parent(w, key)
+    use := expression_kind(w, parent)
+    ref := want == checking.pointer or want == checking.slice
+    text = "the place written here"
+    if k == syntax.k_parameter then
+        text = "this parameter"
+    elsif k == syntax.k_return_list then
+        text = "the returns this fills"
+    elsif use == syntax.k_array_literal or use == syntax.k_mixed_array_repetition or use == syntax.k_array_repetition then
+        text = "the array element type"
+        if k == syntax.k_binding and checking.child(w, other, 1) == 0 then text = "the first inferred array element" end if
+        if k == syntax.k_len_of then text = "the first literal element measured by `lenof`" end if
+    elsif k == syntax.k_call and w.rows[other].destination == 0 and expression_kind(w, checking.child(w, other, 1)) == syntax.k_member_selection then
+        text = "the memory scalar"
+    elsif k == syntax.k_binding then
+        text = "the type declared here"
+    elsif payload_argument(w, other) then
+        text = if want == checking.fixed_array then "the payload field named here" else "the variant payload field named here" end if
+    elsif k == syntax.k_field_value or k == syntax.k_call_argument then
+        text = if want == checking.fixed_array then "the array field named here" else "the struct field named here" end if
+    elsif k == syntax.k_if_statement and use == syntax.k_block then
+        text = "the first value-producing edge"
+    elsif k == syntax.k_if_arm or k == syntax.k_if_statement then
+        text = "the condition of this branch"
+    elsif k == syntax.k_while_statement or k == syntax.k_loop_statement then
+        text = "the condition of this loop"
+    elsif use == syntax.k_for_statement then
+        text = "the other endpoint of this range"
+    elsif use == syntax.k_inclusive_slice or use == syntax.k_half_open_slice then
+        text = "the sliced storage"
+    elsif k >= syntax.k_negation and k <= syntax.k_logical_or then
+        text = "required by this operator"
+    elsif k >= syntax.k_type_name and k <= syntax.k_function_type then
+        text = if ref then "the reference type written here" else "the type declared here" end if
+    elsif ref then
+        text = "the reference place written here"
+    elsif want == checking.atoms then
+        text = "the atom place written here"
+    elsif want == checking.callable then
+        text = "the function place written here"
+    elsif use == syntax.k_block then
+        text = "the first value-producing edge"
+    end if
+end expression_label
+
+expression_result: (errors: hosted.output, v: checking.value) -> none ! failure =
+    try hosted.append(errors, "converts to ")
+    if v.negative <> 0 then try hosted.append(errors, "-") end if
+    try hosted.decimal(errors, v.magnitude)
+end expression_result
+
+--  Keep the actual names and origin clauses of each written part.
+--  A changed arity or failure set needs both signatures in full.
+signature_text: (w: checking.table, part: usize, errors: hosted.output) -> none ! failure =
+    n := checking.node(w, part)
+    start := w.slots[w.rows[part].source - 1].text_at
+    try hosted.append(errors, w.bytes[start + n.first..<start + n.limit])
+end signature_text
+
+signature_list: (w: checking.table, key: usize, first: usize, errors: hosted.output) -> none ! failure =
+    try hosted.append(errors, "(")
+    mut i := first
+    while i <= w.store.items[key - 1].slots do
+        if i > first then try hosted.append(errors, ", ") end if
+        try signature_text(w, checking.child(w, key, i), errors)
+        inc i
+    end while
+    try hosted.append(errors, ")")
+end signature_list
+
+expression_signature: (w: checking.table, id: usize, errors: hosted.output) -> none ! failure =
+    key := checking.signature_node(w, id)
+    n := checking.node(w, key)
+    if n.c_abi <> 0 then try hosted.append(errors, "extern(c) ") end if
+    try signature_list(w, key, checking.first_parameter(n), errors)
+    try hosted.append(errors, " -> ")
+    results := checking.child(w, key, 1)
+    if results == 0 then
+        try hosted.append(errors, "none")
+    else
+        try signature_list(w, results, 1, errors)
+    end if
+    faults := checking.child(w, key, 2)
+    if faults <> 0 then
+        try hosted.append(errors, " ! ")
+        shape := checking.signature_part(w, id, faults)
+        if w.rows[shape].kind == checking.atoms and w.rows[shape].members > 0 then
+            for i in usize(0)..<w.rows[shape].members do
+                if i > 0 then try hosted.append(errors, " | ") end if
+                atom_key := checking.declared(w, checking.atom_at(w, shape, i + 1))
+                try hosted.append(errors, try scanning.spelling(w.names, w.store.items[atom_key - 1].name))
+            end for
+        else
+            try signature_text(w, faults, errors)
+        end if
+    end if
+end expression_signature
+
+signature_detail: (w: checking.table, a: usize, b: usize, errors: hosted.output) -> none ! failure =
+    left := checking.signature_node(w, a)
+    right := checking.signature_node(w, b)
+    mut x: usize = 0
+    mut y: usize = 0
+    for group in usize(0)..<2 do
+        mut p := left
+        mut q := right
+        mut i := checking.first_parameter(checking.node(w, p))
+        mut j := checking.first_parameter(checking.node(w, q))
+        if group == 1 then
+            p = checking.child(w, p, 1)
+            q = checking.child(w, q, 1)
+            if p == 0 or q == 0 then break end if
+            i = 1
+            j = 1
+        end if
+        if w.store.items[p - 1].slots + j <> w.store.items[q - 1].slots + i then break end if
+        while i <= w.store.items[p - 1].slots do
+            x = checking.child(w, p, i)
+            y = checking.child(w, q, j)
+            u := checking.node(w, x)
+            v := checking.node(w, y)
+            if u.site <> v.site or u.convention <> v.convention or u.escapes <> v.escapes or u.slots <> v.slots or
+               not checking.agrees(w, checking.signature_part(w, a, x), checking.signature_part(w, b, y)) then break end if
+            if u.slots > 1 then
+                first := checking.child(w, x, 2)
+                second := checking.child(w, y, 2)
+                if w.store.items[first - 1].held <> w.store.items[second - 1].held or
+                   w.meanings[first - 1].parameter <> w.meanings[second - 1].parameter then break end if
+            end if
+            x = 0
+            inc i
+            inc j
+        end while
+        if x <> 0 then break end if
+    end for
+    if x == 0 then
+        --  Convention and variadic flags alone do not change the
+        --  written parameters or results in the diagnostic.
+        return when w.store.items[left - 1].c_abi <> w.store.items[right - 1].c_abi or
+                    w.store.items[left - 1].variadic <> w.store.items[right - 1].variadic
+        try hosted.append(errors, "; one signature is `")
+        try expression_signature(w, a, errors)
+        try hosted.append(errors, "` and the other is `")
+        try expression_signature(w, b, errors)
+        try hosted.append(errors, "`")
+    else
+        try hosted.append(errors, "; the first difference is `")
+        try signature_text(w, x, errors)
+        try hosted.append(errors, "` on one side and `")
+        try signature_text(w, y, errors)
+        try hosted.append(errors, "` on the other")
+    end if
+end signature_detail
+
+expression_destination: (w: checking.table, other: usize) -> (id: usize) =
+    id = w.rows[other].identity
+    if id == 0 then id = w.rows[other].typed end if
+    role := expression_kind(w, other)
+    if id == 0 and other <> 0 and w.meanings[other - 1].bound <> 0 then
+        id = w.rows[checking.declared(w, w.meanings[other - 1].bound)].identity
+    end if
+    return when role <> syntax.k_field_value and role <> syntax.k_call_argument
+    parent := expression_parent(w, other)
+    mut shape := w.rows[parent].typed
+    mut body := w.rows[shape].element
+    if role == syntax.k_call_argument and expression_kind(w, parent) == syntax.k_labeled_application then
+        callee := checking.child(w, parent, 1)
+        d := w.meanings[callee - 1].bound
+        if d <> 0 and w.declarations[d - 1].sort == 5 then
+            body = checking.declared(w, d)
+            shape = 0
+        end if
+    end if
+    return when body == 0 or body > lenof w.store.items
+    for i in usize(0)..<w.store.items[body - 1].slots do
+        field := checking.child(w, body, i + 1)
+        if field <> 0 and w.store.items[field - 1].name == w.store.items[other - 1].name then
+            id = checking.field_type(w, shape, field)
+            return
+        end if
+    end for
+end expression_destination
+
+expression_declaration: (w: checking.table, index: usize, errors: hosted.output) -> none ! failure =
+    return when index == 0 or index > lenof w.declarations
+    node := checking.declared(w, index)
+    try hosted.append(errors, try scanning.spelling(w.names, w.store.items[node - 1].name))
+end expression_declaration
+
+expression_shape: (w: checking.table, id: usize, errors: hosted.output) -> none ! failure =
+    t := w.rows[id]
+    if t.kind == checking.pointer or t.kind == checking.slice then
+        if t.empty <> 0 then
+            try expression_declaration(w, t.empty, errors)
+            try hosted.append(errors, " | ")
+        end if
+        try hosted.append(errors, if t.kind == checking.pointer then "ptr " else "[]" end if)
+        if t.writable <> 0 then try hosted.append(errors, "mut ") end if
+        try expression_shape(w, t.element, errors)
+    elsif t.kind == checking.fixed_array then
+        try hosted.append(errors, "[")
+        try hosted.decimal(errors, u128(t.length))
+        try hosted.append(errors, "]")
+        try expression_shape(w, t.element, errors)
+    elsif t.kind == checking.nominal and t.owner <> 0 then
+        try expression_declaration(w, t.owner, errors)
+        if t.arity <> 0 then
+            try hosted.append(errors, "(")
+            for i in usize(0)..<t.arity do
+                if i > 0 then try hosted.append(errors, ", ") end if
+                c := w.cells[t.actuals + i]
+                if c.id == 0 then
+                    try hosted.decimal(errors, u128(c.amount))
+                else
+                    try expression_shape(w, c.id, errors)
+                end if
+            end for
+            try hosted.append(errors, ")")
+        end if
+    else
+        try hosted.append(errors, expression_type(t.kind))
+    end if
+end expression_shape
+
+expression_instance: (w: checking.table, job: usize, errors: hosted.output) -> none ! failure =
+    return when job == 0
+    task := w.work[job]
+    mut site: usize = 0
+    for i in usize(1)..w.count[checking.calls] do
+        if w.selections[i].target == job then
+            site = w.selections[i].site
+            break
+        end if
+    end for
+    return when site == 0
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, w.rows[site].source)
+    loc := try sources.position(snap, w.store.items[site - 1].first)
+    try hosted.append(errors, "\n  = note: in the instance `")
+    try hosted.append(errors, try scanning.spelling(w.names, w.store.items[task.routine - 1].name))
+    try hosted.append(errors, "(")
+    for i in usize(0)..<task.arity do
+        if i <> 0 then try hosted.append(errors, ", ") end if
+        c := w.cells[task.actuals + i]
+        try hosted.append(errors, try scanning.spelling(w.names, w.store.items[c.formal - 1].name))
+        try hosted.append(errors, ": ")
+        if c.id == 0 then
+            try hosted.decimal(errors, u128(c.amount))
+        else
+            try expression_shape(w, c.id, errors)
+        end if
+    end for
+    try hosted.append(errors, ")` the call at ")
+    try hosted.append(errors, snap.name)
+    try hosted.append(errors, ":")
+    try hosted.decimal(errors, u128(loc.line))
+    try hosted.append(errors, ":")
+    try hosted.decimal(errors, u128(loc.column))
+    try hosted.append(errors, " made")
+end expression_instance
+
+expression_parameter: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = key <> 0 and w.meanings[key - 1].bound <> 0 and w.declarations[w.meanings[key - 1].bound - 1].sort == 6
+end expression_parameter
+
+--  A line end before a postfix operator can make the next
+--  statement look like a call or an index on the preceding value.
+continuation: (w: checking.table, index: usize, text: []u8) -> (at: usize) =
+    at = 0
+    context := w.contexts[index]
+    base := context.primary
+    outer := context.secondary
+    return when base == 0 or outer == 0
+    kind := w.store.items[outer - 1].kind
+    return when kind <> syntax.k_element_index and kind <> syntax.k_labeled_application and kind <> syntax.k_call
+    return when checking.child(w, outer, 1) <> base
+    mut i := w.store.items[base - 1].limit
+    stop := w.store.items[outer - 1].limit
+    mut newline := false
+    while i < stop do
+        c := text[i]
+        if c == 10 then
+            newline = true
+        elsif c <> 32 and c <> 9 and c <> 13 then
+            if newline and (c == 91 or c == 40) then at = i end if
+            return
+        end if
+        inc i
+    end while
+end continuation
+
+--  Depending on which conversion check failed, the issue names
+--  the call, its argument or its callee. A written function type
+--  applied to an address has its own conversion diagnostics.
+refused_written_call: (w: checking.table, key: usize, other: usize, parent: usize) -> (call: usize) =
+    call = 0
+    role := expression_kind(w, other)
+    if role == syntax.k_call and expression_kind(w, key) == syntax.k_type_application then
+        call = other
+        return
+    end if
+    return when role <> syntax.k_array_type and role <> syntax.k_any_type and role <> syntax.k_function_type
+    mut site := parent
+    if expression_kind(w, key) == syntax.k_call and checking.child(w, key, 1) == other then site = key end if
+    return when expression_kind(w, site) <> syntax.k_call or checking.child(w, site, 1) <> other
+    if role == syntax.k_function_type then
+        return when w.store.items[site - 1].slots <> 2
+        arg := checking.child(w, site, 2)
+        kind := w.rows[w.rows[arg].typed].kind
+        return when (kind >= 6 and kind <= 17) or kind == checking.pointer or expression_kind(w, arg) == syntax.k_integer_literal
+    end if
+    call = site
+end refused_written_call
+
+expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
+    issue := w.issues[index]
+    code := issue.code
+    handled = false
+    return when code <> 300 and code <> 301 and code <> 304 and code <> 306 and code <> 334 and code <> 335 and code <> 336 and code <> 350
+    return when issue.source == 0 or issue.source > lenof w.slots
+    key := expression_site(w, issue.source, issue.first, issue.limit)
+    other := expression_site(w, issue.related, issue.start, issue.stop)
+    k := expression_kind(w, key)
+    role := expression_kind(w, other)
+    parent := expression_parent(w, key)
+    use := expression_kind(w, parent)
+    actual := usize(w.contexts[index].actual)
+    want := usize(w.contexts[index].expected)
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+    token := snap.text[issue.first..<issue.limit]
+    mut first := issue.first
+    mut limit := issue.limit
+    mut related_first := issue.start
+    mut related_stop := issue.stop
+    mut formal: usize = 0
+    mut signature := false
+    destination := expression_destination(w, other)
+    source := w.rows[key].typed
+    start := errors.used[0]
+    try hosted.append(errors, "error[L0")
+    try hosted.decimal(errors, u128(code))
+    try hosted.append(errors, "]: ")
+    mut message: []u8 = ""
+    mut note: []u8 = ""
+    mut label := expression_label(w, key, other, want)
+    if code == 350 and key <> 0 and want >= 6 and want <= 17 then
+        a := checking.rounded_integer(w, key, 18, want)
+        b := checking.rounded_integer(w, key, 19, want)
+        try hosted.append(errors, "this literal is an f32 here, which ")
+        if a.kind == 0 then
+            try hosted.append(errors, "no ")
+            try expression_name(errors, want)
+            try hosted.append(errors, " holds")
+        else
+            try expression_result(errors, a)
+        end if
+        try hosted.append(errors, ", while the number written ")
+        if b.kind == 0 then
+            try hosted.append(errors, "fits no ")
+            try expression_name(errors, want)
+        else
+            try expression_result(errors, b)
+        end if
+        note = "[0210]/D760: a float literal with no type is an f32; write `f64(...)` around it to convert the f64 value, or `f32(...)` to keep this rounding"
+    elsif code == 300 then
+        if actual == 2 and want == 20 then
+            message = "this known integer is not a bool value"
+            note = "[0310]/[1940]: only zero and one convert to bool"
+        elsif actual == 2 and want >= 6 and want <= 17 then
+            if use == syntax.k_pointer_conversion then
+                try hosted.append(errors, "this address")
+                note = "[1940]/[1975]: a pointer is made from an address the target's usize holds, and a module value has no moment in which to trap"
+            elsif use == syntax.k_array_literal or use == syntax.k_array_repetition or use == syntax.k_field_value then
+                try hosted.append(errors, "this image value")
+                note = "D24/D34/D66/D132: every module image value has to fit its contextual scalar type"
+            else
+                try hosted.append(errors, "this")
+                note = "[1940]: a module value has no moment in which to trap, so a fold no type holds is refused"
+            end if
+            try hosted.append(errors, " works out to ")
+            if w.rows[key].negative <> 0 then try hosted.append(errors, "-") end if
+            try hosted.decimal(errors, w.rows[key].magnitude)
+            try hosted.append(errors, ", and no ")
+            try expression_name(errors, want)
+            message = " holds it"
+        elsif actual == checking.pointer then
+            message = "this address's fold overflows the widest value the compiler holds"
+            note = "[1940]: a module value has no moment in which to trap, so a fold whose result walks past the compiler's widest kernel value is refused"
+        elsif actual == 18 or actual == 19 then
+            note = "[0310]: an impossible known conversion is a compile error"
+            if want == 20 then
+                message = "this known float is not a bool value"
+                note = "[0310]: only zero and one convert to bool"
+            elsif want == 18 then
+                message = "this known float does not fit the destination width"
+            elsif want > 20 then
+                message = if want == 0x40ef_fe00_0000_0000 then "this finite value rounds to infinity in f16" else "this finite value rounds to infinity in bf16" end if
+                note = "D7679: keep the wider value or reduce its magnitude before narrowing"
+            else
+                try hosted.append(errors, "this known float cannot be converted to ")
+                try expression_name(errors, want)
+            end if
+        elsif want >= 6 and want <= 19 and (k == syntax.k_integer_literal or k == syntax.k_float_literal or k == syntax.k_negation) then
+            try hosted.append(errors, "`")
+            try hosted.append(errors, token)
+            try hosted.append(errors, "` does not fit ")
+            try expression_name(errors, want)
+            if lenof token > 0 and token[0] == 45 and (want <= 10 or want == 16) then message = ", which holds no negative value" end if
+            note = "[1880]: a literal takes the type of its context and is checked there"
+        elsif use == syntax.k_field_value or use == syntax.k_array_literal or use == syntax.k_array_repetition or use == syntax.k_assignment then
+            message = "this value does not fit the packed field"
+            note = "[0730]: field insertion retains its width check even in an unchecked region"
+        end if
+    elsif code == 306 and (use == syntax.k_divide or use == syntax.k_remainder or use == syntax.k_assignment) then
+        message = "this divisor is zero, and there is no quotient for it to produce"
+        note = "[1950]: an operand the operation cannot take is refused where the compiler knows it"
+    elsif code == 335 then
+        if role == syntax.k_atom_declaration then
+            if actual == syntax.k_member_selection then
+                try hosted.append(errors, "`.val`")
+            elsif actual == syntax.k_any_construction then
+                try hosted.append(errors, "`any` construction")
+            elsif actual == syntax.k_call then
+                try hosted.append(errors, "an integer conversion")
+            else
+                try hosted.append(errors, "a comparison")
+            end if
+            message = " wants a pointer and this is a union of an atom and one"
+            label = "the empty case this union reserves zero for"
+            note = "[0480]: a pointer union is matched before it is read"
+        elsif k == syntax.k_pointer_conversion and want == checking.pointer then
+            message = "`ptr` converts an integer into a pointer, and this position wants a union of an atom and one"
+            label = "the reference place written here"
+            note = "[0480]: the empty case is written as the atom the union reserves zero for"
+        elsif k == syntax.k_pointer_conversion then
+            message = "a pointer cannot be constructed from a known zero address"
+            if role == syntax.k_pointer_type or role == syntax.k_type_reference then label = "the reference type written here" end if
+            note = "[0460]/[0480]: zero after conversion to target usize is reserved for the empty atom of a named pointer union, even inside unchecked"
+        elsif k == syntax.k_call then
+            message = "a function value cannot be made from a known zero address"
+            label = "the function type applied here"
+            note = "[1975]: no code is at address zero; a lookup that finds nothing is its failure, not a function"
+        end if
+    elsif code == 336 then
+        if role == syntax.k_parameter or role == syntax.k_address_of or role == syntax.k_inclusive_slice or role == syntax.k_half_open_slice then
+            label = "this slice operation"
+            if role == syntax.k_parameter then label = "this inout parameter" end if
+            if role == syntax.k_address_of then label = "this address operation" end if
+            if actual == 3 then
+                if role == syntax.k_parameter then
+                    message = "a part of a byte-packed record has no address for an inout parameter"
+                    note = "D410: a layout(c, packed) record's fields are read and written by copy; pass the whole record, or copy the part to a local"
+                else
+                    message = "a part of a byte-packed record has no address of its own"
+                    note = "D410: a layout(c, packed) record's fields are read and written by copy; take the address of the whole record, or copy the part to a local"
+                end if
+            elsif role == syntax.k_parameter then
+                message = "a packed field has no independent address for an inout parameter"
+                note = "[0730]: a packed field has no address of its own; pass the whole packed value that holds it"
+            elsif role == syntax.k_address_of then
+                message = "a packed field has no independent address"
+                note = "[0730]: a packed field has no address of its own; take the address of the whole packed value that holds it"
+            else
+                message = "packed elements have no slice stride"
+                note = "[0730]: copy values to an ordinary array before taking a slice"
+            end if
+        elsif role >= syntax.k_negation and role <= syntax.k_logical_or then
+            message = "a packed image is not a scalar operand"
+            label = "the expression it is written in"
+            note = "[0730]/D228: extract a validated field or explicitly inspect the complete raw carrier"
+        elsif k == syntax.k_atom_union_type then
+            message = "an encoded union requires distinct atoms and distinct fixed unsigned encodings"
+            label = "the declaration it is written in"
+            note = "[0730]: each member names one atom and a pattern within 64 bits; holes remain unnamed"
+        elsif k == syntax.k_type_name then
+            message = "this unsigned width is a packed field representation"
+            label = "the declaration it is written in"
+            if role == syntax.k_field then label = "the field it is written in" end if
+            if role == syntax.k_array_type then label = "the type it is written in" end if
+            note = "[0730]: ordinary values use u8, u16, u32 or u64"
+        elsif (k == syntax.k_field and (role == syntax.k_struct_body or role == syntax.k_field)) or
+              (k == syntax.k_type_application and role == syntax.k_field) then
+            instantiated := k == syntax.k_type_application
+            field := if instantiated then other else key end if
+            label = if instantiated then "the instantiated packed field" else "this layout declaration" end if
+            note = "[0730]: packed fields have explicit, disjoint bit positions within one unsigned image"
+            n := checking.node(w, field)
+            body := checking.node(w, other)
+            kind := if instantiated then actual else w.rows[w.rows[checking.child(w, field, 1)].identity].kind end if
+            if not instantiated and role == syntax.k_field then
+                message = "this packed field overlaps an earlier one"
+                label = "the field it overlaps"
+            elsif not instantiated and body.policy <> 2 then
+                message = "bit positions require layout(packed)"
+            elsif n.slots < 2 then
+                message = "a packed field requires `at`"
+            elsif not instantiated and body.bits > 0 and w.rows[key].past > body.bits then
+                try hosted.append(errors, "this packed field lies past the image's ")
+                try hosted.decimal(errors, u128(body.bits))
+                message = " bits"
+                label = "the image it is part of"
+            elsif kind == checking.fixed_array then
+                message = "the bit range must hold a whole number of packed array elements"
+            elsif kind <> 20 and kind <> checking.atoms and (kind < 6 or kind > 9) then
+                message = "this packed field requires a boolean or fixed-width unsigned integer"
+            else
+                low := checking.child(w, field, 2)
+                high := checking.child(w, field, n.slots)
+                a := checking.literal_bits(w, low, 16)
+                b := checking.literal_bits(w, high, 16)
+                if b > 63 or b < a or expression_kind(w, low) == syntax.k_negation then
+                    message = "bit positions must form an ascending range within 0..63"
+                else
+                    message = "this bit range does not fit the field's value type"
+                end if
+            end if
+            if role == syntax.k_struct_body then
+                related_first = body.anchor
+                related_stop = body.after
+            end if
+        end if
+    elsif code == 304 then
+        note = "the tour describes it at [0520]\n  = note: this is a recorded source-form boundary"
+        if want == syntax.k_offset_of then
+            if actual == checking.variant_kind then
+                message = "a variant part has no offset of its own"
+            elsif actual == 0 then
+                message = "`offsetof` selects fields only through a nested struct"
+            elsif actual == checking.nominal then
+                message = "a packed image's field has bit positions, not a byte offset"
+            else
+                message = "`offsetof` measures a field of a declared struct"
+            end if
+            note = "the tour describes it at [0670]\n  = note: this is a recorded source-form boundary"
+        elsif k == syntax.k_array_type then
+            message = "a record that ends in a flexible array member is not an array element"
+        elsif k == syntax.k_integer_literal and use == syntax.k_type_application then
+            message = "this positional argument must be a type"
+            note = "the tour describes it at [1350]\n  = note: this is a recorded source-form boundary"
+        elsif k == syntax.k_binding and expression_kind(w, checking.child(w, key, 2)) == syntax.k_element_index then
+            if w.rows[w.rows[key].identity].kind == checking.fixed_array then
+                message = "a module array takes a literal, a repetition, `zeroed`, a name or one field of one, not an element index [1940]"
+            else
+                message = "a module struct takes a construction, `zeroed` or a name, not an element index [1940]"
+                note = "the tour describes it at [0670]\n  = note: this is a recorded source-form boundary"
+            end if
+        elsif k == syntax.k_array_literal and (use == syntax.k_call or use == syntax.k_call_argument) then
+            message = "an array literal takes no shape from a slice parameter whose element type names a generic formal"
+            if expression_kind(w, checking.child(w, key, 1)) == syntax.k_any_construction then
+                note = "the tour describes it at [0520]\n  = note: this is a recorded source-form boundary\n  = note: instead, bind it with the element type it means, `values: [2]E = [...]`, and pass the name"
+            else
+                note = "the tour describes it at [0520]\n  = note: this is a recorded source-form boundary\n  = note: instead, bind it, `values := [...]`, and pass the name"
+            end if
+        elsif k == syntax.k_name_reference and w.meanings[key - 1].bound <> 0 and w.declarations[w.meanings[key - 1].bound - 1].sort == 5 then
+            message = "a variant case is written where its variant part is the destination"
+            note = "the tour describes it at [0680]\n  = note: this is a recorded source-form boundary"
+        elsif k == syntax.k_member_selection and w.meanings[key - 1].bound == 0 then
+            message = "a variant part is a struct member and has no value of its own"
+            note = "the tour describes it at [0680]\n  = note: this is a recorded source-form boundary"
+        elsif modules.same(token, "f16") then
+            message = "`f16` is not a builtin type"
+            note = "the tour describes it at [0170]\n  = note: this is a recorded source-form boundary\n  = note: import numeric/reduced and use `reduced.f16` for storage or `reduced.half(x)` to convert an f64"
+        elsif modules.same(token, "arena") then
+            message = "the builtin `arena` type is withdrawn"
+            note = "the tour describes it at [0820]\n  = note: this form is withdrawn; pass an ordinary allocator"
+        elsif k == syntax.k_uninit_literal then
+            message = "`uninit` requires an array field of a private compact struct"
+        elsif k == syntax.k_struct_literal and use == syntax.k_call and w.rows[parent].destination <> 0 then
+            routine := checking.declared(w, w.rows[parent].destination)
+            for i in usize(2)..w.store.items[parent - 1].slots do
+                continue when checking.child(w, parent, i) <> key
+                param := checking.runtime_part(w, routine, checking.argument_position(w, routine, key, i - 1, 1))
+                if param <> 0 then
+                    name := try scanning.spelling(w.names, w.store.items[param - 1].name)
+                    try hosted.append(errors, "a struct literal takes no type from parameter `")
+                    try hosted.append(errors, name)
+                    message = "`, whose type names a generic formal"
+                    note = "the tour describes it at [0670]\n  = note: this is a recorded source-form boundary\n  = note: instead, bind it with the struct type it means, `"
+                    formal = param
+                end if
+            end for
+        elsif k == syntax.k_struct_literal then
+            message = "a struct literal needs a named type from its destination"
+            note = "the tour describes it at [0670]\n  = note: this is a recorded source-form boundary"
+        elsif k == syntax.k_name_reference and w.meanings[key - 1].bound <> 0 and expression_kind(w, checking.declared(w, w.meanings[key - 1].bound)) == syntax.k_match_binding then
+            message = "a match alias of an array is not copied"
+            note = "the tour describes it at [0520]\n  = note: this is a recorded source-form boundary\n  = note: instead, copy the matched struct or index the alias"
+        elsif w.rows[w.rows[key].typed].kind == checking.erased_type then
+            message = "an erased `any` element needs an explicitly typed array"
+        else
+            note = ""
+        end if
+    elsif code == 334 and k == syntax.k_mixed_array_repetition then
+        message = "this mixed repetition leaves no array suffix to fill"
+        label = "the array context here"
+        note = "D36/D37: a repeated prefix writes at least one element and fewer than the array holds"
+    elsif code == 334 and want == checking.nominal then
+        message = "a variant case forms a variant part, not a whole struct"
+        note = "[0690]: write the case where its variant part is the destination, as in `(part: case(...))`"
+    elsif code == 334 and role == syntax.k_labeled_application then
+        label = "the constructed value"
+        if k == syntax.k_call_argument and w.store.items[checking.child(w, key, 1) - 1].kind >= syntax.k_error_type then
+            message = "a construction field or fill requires a value, not a type argument"
+            note = "[0720]: a stored field is initialized by a value; static type arguments fill type formals"
+        else
+            message = "a construction names the field each value is for, and this value has no label"
+            note = "[0700]: a struct or a variant case is built from labelled fields, in any order; write `field: value`"
+        end if
+    elsif code == 301 then
+        opener := continuation(w, index, snap.text)
+        written := if actual == 0 then refused_written_call(w, key, other, parent) else usize(0) end if
+        if opener <> 0 then
+            related_first = issue.first
+            related_stop = issue.limit
+            first = opener
+            limit = opener + 1
+            label = "the line above ends with this"
+            if snap.text[opener] == 91 then
+                message = "this line begins with `[`, which continues the line above as an index of a value that is no array"
+                note = "[1750]: a line end ends no statement; to begin a value with `[`, write the value that ends the line above in parentheses, as `(name)`, so nothing indexes it"
+            else
+                message = "this line begins with `(`, which continues the line above as a call of a value that is no function"
+                note = "[1750]: a line end ends no statement; to begin a value with a struct, name its type, `size(rows: 0, ...)`, or assign a parenthesised value to its place"
+            end if
+        elsif role == syntax.k_binding and actual == 0 and want == 0 and checking.child(w, other, 1) == 0 and checking.child(w, other, 2) == key and
+              (k == syntax.k_bare_block or (k >= syntax.k_negation and k < syntax.k_equal_to)) then
+            first = w.store.items[key - 1].first
+            limit = w.store.items[key - 1].limit
+            message = "this expression has no answer from which to infer a value type"
+            label = "the declaration it is written in"
+            note = "[1880]/D124: an answerless value needs a sibling or enclosing type context"
+        elsif actual == checking.fixed_array and want == 0 and (k == syntax.k_assignment or (k >= syntax.k_negation and k < syntax.k_equal_to)) then
+            if k == syntax.k_negation or k == syntax.k_complement then
+                message = "only plain numeric array negation is enabled"
+                label = "this array operand"
+                note = "[0590]: array bitwise operators remain refused"
+            else
+                message = "this array operator requires matching plain numeric elements and lengths"
+                label = "the array supplying the element type"
+                note = "[0590]: +, -, *, / lift numeric arithmetic; %, +%, -%, *% lift integer arithmetic only"
+            end if
+        elsif role >= syntax.k_multiply and role <= syntax.k_logical_or and w.contexts[index].primary == other and
+            (w.rows[w.rows[checking.child(w, other, 1)].typed].kind == 3 or w.rows[w.rows[checking.child(w, other, 2)].typed].kind == 3) then
+            message = "this operator has no compatible operand type"
+            label = "this operator"
+            note = "[1880]: an answerless operand needs a compatible sibling or enclosing context"
+        elsif k == syntax.k_call and expression_parameter(w, other) and actual == checking.nominal and want <> 0 then
+            try hosted.append(errors, "`")
+            try signature_text(w, other, errors)
+            try hosted.append(errors, "` is `")
+            try expression_declaration(w, want, errors)
+            message = "` in this instance, which has no conversion from the supplied value"
+            label = "the type parameter"
+            note = "D1100: a type parameter applied to a value is the conversion its actual type has, and every instance's actual needs one from this value"
+        elsif role == syntax.k_labeled_application and expression_parameter(w, key) then
+            try hosted.append(errors, "`")
+            try hosted.append(errors, token)
+            message = "` is a type parameter, which converts one value and constructs nothing"
+            label = "this application"
+            note = "D1100: `t(value)` converts to each instance's type; a struct is built where its type is known, by the caller or through a concept entry"
+        elsif written <> 0 then
+            callee := checking.child(w, written, 1)
+            first = w.store.items[written - 1].first
+            limit = w.store.items[written - 1].limit
+            related_first = w.store.items[callee - 1].first
+            related_stop = w.store.items[callee - 1].limit
+            message = "this written type has no conversion from the supplied value"
+            label = "the destination type"
+            note = "[0310]: writing a type admits only the conversions available through an alias"
+        elsif actual == 0 and (role == syntax.k_slice_type or role == syntax.k_pointer_type) and use == syntax.k_call and checking.distinct_part(w, source) <> 0 then
+            message = "this text conversion requires an exact byte or text view"
+            label = "the text type applied here"
+            note = "[0310]/[0600]: text conversion is explicit and preserves its source storage"
+        elsif use == syntax.k_call and checking.child(w, parent, 1) == other and checking.distinct_part(w, destination) == 0 and
+              ((actual == checking.nominal and want >= 6 and want <= 17) or
+               (actual == 0 and checking.distinct_part(w, source) <> 0 and w.rows[destination].kind >= 6 and w.rows[destination].kind <= 17)) then
+            message = "this integer conversion requires a numeric, bool or pointer value"
+            label = "the integer type applied here"
+            note = "[0310]/[0470]: conversion is explicit and preserves its source class"
+        elsif k == syntax.k_bitwise_or and role == syntax.k_size_of then
+            message = "a union of atoms is a type, and here it needs a name of its own"
+            label = "the union begins here"
+            note = "[0640]: declare it, `name: type = a | b`, and write the name; a union is written in place only as a binding's, a parameter's, a return's or a field's type"
+        elsif role == syntax.k_defer_statement or role == syntax.k_undo_statement then
+            message = if role == syntax.k_defer_statement then "`defer` registers a call, and this is a conversion" else "`undo` registers a call, and this is a conversion" end if
+            label = "this registration"
+            note = "[1100]/[1110]: the registered call runs when its block is left, and a conversion runs nothing"
+        elsif actual == checking.callable and want >= 6 and want <= 17 and use == syntax.k_call then
+            label = "the integer type applied here"
+            if want == 16 then
+                message = "only a C function value converts to its address"
+                note = "[1975]: an extern(c) function's address is the one C calls; Landin's own convention is no ABI, so its functions have none to give"
+            else
+                try hosted.append(errors, "a C function value converts to a `usize` address, not ")
+                try expression_name(errors, want)
+                note = "[1975]: convert the address after it, as `"
+            end if
+        elsif role == syntax.k_inclusive_slice or role == syntax.k_half_open_slice then
+            if w.rows[source].view == 3 then
+                message = "a cstring has no length, so it cannot be range sliced"
+                label = "the range selection that needs its length"
+                note = "[0600]: cstring carries only a pointer; utf8 and utf16 carry code-unit lengths"
+            end if
+        elsif use == syntax.k_pointer_conversion and source <> 0 then
+            try hosted.append(errors, "`ptr` converts an integer address, not ")
+            try expression_name(errors, w.rows[source].kind)
+            label = "the reference type written here"
+            note = "[0470]: pointer/integer directions are explicit ordinary conversions"
+        elsif role == syntax.k_member_selection and use == syntax.k_call and checking.child(w, parent, 1) == other and actual == 0 then
+            member := try scanning.spelling(w.names, w.store.items[other - 1].name)
+            label = "this builtin"
+            if modules.same(member, "square_root") then
+                message = "compiler.square_root takes an f32 or an f64"
+                note = "D3195: convert an integer first, as in compiler.square_root(f64(n))"
+            elsif modules.same(member, "utf8_unvalidated") then
+                message = "compiler.utf8_unvalidated makes text of a byte view, `[]u8`"
+                note = "D949: its operand is the `[]u8` D199's conversion to `utf8` takes"
+            end if
+        elsif role == syntax.k_parameter and k == syntax.k_integer_literal and want >= checking.pointer then
+            message = "this integer literal cannot take the type required here"
+            if want == checking.callable then label = "this function-valued parameter" end if
+            note = "[1880]: the supplied context must permit an integer literal"
+        elsif actual == checking.callable and want == checking.callable and role <> syntax.k_return_list and role <> syntax.k_array_type then
+            message = "this function has a different signature"
+            note = "[1000]: function values have the signature written by their type"
+            if role == syntax.k_parameter then
+                message = "this function argument has a different signature"
+                label = "this function-valued parameter"
+                note = "[1000]: a function value's complete signature is its type"
+            elsif role == syntax.k_field_value then
+                note = "[1000]: a function-valued field keeps its complete structural signature"
+            elsif role == syntax.k_call_argument then
+                label = "the variant payload field named here"
+                note = "[1000]: a function payload keeps its complete structural signature"
+            elsif role == syntax.k_type_reference or role == syntax.k_function_type then
+                label = "the function type written here"
+            end if
+            signature = true
+        elsif (k == syntax.k_call or use == syntax.k_call) and actual == 0 and
+              (role == syntax.k_function_type or w.rows[destination].kind == checking.callable) then
+            label = "the function type applied here"
+            if k == syntax.k_call then
+                message = "only a C function type makes a function value from an address"
+                note = "[1975]: write the type extern(c); code outside the program is reached only through C entry points"
+            else
+                try hosted.append(errors, "a C function value is made from a `usize` address, not ")
+                try expression_name(errors, w.rows[source].kind)
+                note = "[1975]: convert a pointer with `usize(p)` first; an address carries no origin [0810]"
+            end if
+        elsif actual == checking.erased_type and want == checking.erased_type and w.rows[source].owner <> 0 and w.rows[destination].owner <> 0 then
+            try hosted.append(errors, "this is `any ")
+            try expression_declaration(w, w.rows[source].owner, errors)
+            try hosted.append(errors, "`, which does not convert to `any ")
+            try expression_declaration(w, w.rows[destination].owner, errors)
+            message = "`"
+            label = if role == syntax.k_any_type then "the runtime-dispatch type written here" else "the runtime-dispatch place written here" end if
+            note = "[1370]: an `any C` converts only to an `any` of a concept C builds on; build this one from its pointer with `any(addr ...)` instead"
+        elsif role == syntax.k_parameter and actual == want and (want == checking.nominal or want == checking.fixed_array) and source <> 0 and destination <> 0 then
+            try hosted.append(errors, "this argument has type `")
+            try evidence_type(w, issue.source, source, errors)
+            try hosted.append(errors, "`, but this parameter requires `")
+            try evidence_type(w, issue.source, destination, errors)
+            message = "`"
+            note = if want == checking.nominal then "[0710]: ordinary structs are nominal" else "D17: a fixed array is its length and scalar element type" end if
+        elsif want == checking.nominal and actual == checking.nominal and use == syntax.k_labeled_application and checking.child(w, parent, 1) == key then
+            message = "this constructs a different struct type"
+            if role == syntax.k_field_value then label = "this ordinary-child field" end if
+            note = "[0710]: two structs are one type when one declaration wrote both, and never otherwise"
+        elsif want == checking.nominal and actual == checking.nominal and (role == syntax.k_field_value or role == syntax.k_call_argument) then
+            if role == syntax.k_field_value or w.rows[w.rows[expression_parent(w, other)].typed].kind == checking.nominal then
+                message = "this is not the nominal struct type named by the ordinary-child field"
+                label = "the child field named here"
+            else
+                message = "this is not the nominal struct type named by the payload field"
+                label = "the payload field named here"
+            end if
+            note = "[0710]: ordinary struct identity is nominal"
+        elsif actual == checking.atoms and want == checking.pointer and w.rows[destination].empty <> 0 then
+            try hosted.append(errors, "`")
+            try expression_shape(w, destination, errors)
+            try hosted.append(errors, "` holds a pointer or `")
+            try expression_declaration(w, w.rows[destination].empty, errors)
+            message = "`, and this atom is neither"
+            note = "[0480]: a pointer union holds one atom beside its pointer (D1659)"
+        elsif (role == syntax.k_pointer_type or role == syntax.k_slice_type or role == syntax.k_type_name or role == syntax.k_name_reference) and use == syntax.k_call and checking.child(w, parent, 1) == other and (want == checking.pointer or want == checking.slice) then
+            if want == checking.pointer and actual >= 6 and actual <= 17 then
+                message = "a pointer type does not convert an integer; write `ptr(...)` where the pointer type is wanted"
+                label = "the pointer type applied here"
+                note = "[0470]: `ptr(address)` makes a pointer from an integer address and takes its type from the context"
+            else
+                message = "these exact reference identities do not have a text conversion"
+                label = "the destination type applied here"
+                note = "[0310]/[0600]: only the explicit byte, utf8, code unit, utf16 and C-text boundaries are enabled"
+            end if
+        elsif k == syntax.k_text_literal or k == syntax.k_raw_literal then
+            if want >= 6 and want <= 20 then
+                try hosted.append(errors, "a text literal cannot take the ")
+                try expression_name(errors, want)
+                message = " context required here"
+                note = "[0260]: a text literal takes one of the text views, including `[]u8`"
+            elsif role == syntax.k_pointer_type then
+                message = "a text literal spells bytes, and this context wants a pointer to u8"
+                label = "the reference type written here"
+                note = "[0260]/D442: a text literal takes `[]u8` or `cstring` from its context, never a pointer; bind it, `name: []u8 = \"...\"`, and pass `addr name[0]`: the literal ends in NUL"
+            else
+                label = if role == syntax.k_parameter then "this generic parameter pattern" else "the reference type written here" end if
+                if actual == 117 or actual == 120 then
+                    cursor_start := w.slots[issue.source - 1].text_at
+                    mut cursor := checking.text_token(w, key)
+                    while cursor.fault == 0 and cursor.pos < cursor.stop do
+                        prior := cursor.pos
+                        cursor = checking.text_next(w.bytes, cursor)
+                        if cursor.escape == actual then
+                            first = prior - cursor_start
+                            limit = cursor.pos - cursor_start
+                            break
+                        end if
+                    end while
+                end if
+                if actual <> 117 and actual <> 120 then
+                    message = "a text literal lives in read-only storage, and this context wants `[]mut u8`"
+                    note = "[0260]: writable text is a copy into storage you asked for"
+                elsif actual == 117 then
+                    message = "`\\\\u{...}` spells a codepoint, and this `[]u8` context means bytes"
+                    note = "[0270]: `\\\\u{...}` is only valid where text is meant"
+                else
+                    message = "`\\\\xNN` spells a byte, and this text context requires Unicode scalar values"
+                    note = "[0270]: `\\\\xNN` is only valid where bytes are meant"
+                end if
+            end if
+        elsif (role == syntax.k_call or role == syntax.k_labeled_application) and checking.child(w, other, 1) == key then
+            message = "this value is not a function, so this is not a call"
+            label = "this call"
+            note = "[1920]: a callee has a function type"
+        elsif actual == checking.pointer and want == checking.pointer and (use == syntax.k_equal_to or use == syntax.k_not_equal_to) then
+            message = "these pointers point at different types"
+            label = "the pointer compared here"
+            note = "[1890]: a comparison wants one type on both sides, and a pointer's type includes what it points at; [0440]'s permission does not enter an address comparison"
+        elsif k == syntax.k_empty_slice_literal then
+            if want == 0 then
+                message = "`[]` needs a slice context"
+                label = "the declaration it is written in"
+            else
+                try hosted.append(errors, "`[]` is an empty slice, and ")
+                try expression_name(errors, want)
+                message = " belongs here"
+            end if
+            note = "[0570]: an empty slice retains its element type and reference permission"
+        elsif role == syntax.k_parameter and w.rows[key].lent <> 0 then
+            if w.rows[w.rows[key].lent].view <> 0 then
+                message = "an array lends an ordinary slice, and this parameter is a text view"
+                note = "[0600]: text is validated where it is made; convert the bytes to the view"
+            elsif k == syntax.k_array_literal then
+                message = "an array literal lends only a read-only slice, and this parameter writes through it"
+                note = "[0570]: bind the array `mut` and pass the binding, so what is written can be read"
+            else
+                message = "this array is not writable, and this parameter writes through the slice it lends"
+                note = "[0570]: a writable slice is lent only by a `mut` binding or another writable place"
+            end if
+        elsif k == syntax.k_array_literal and want == 0 then
+            n := w.store.items[key - 1].slots
+            try hosted.append(errors, "this literal has ")
+            try hosted.decimal(errors, u128(n))
+            try hosted.append(errors, if n == 1 then " element" else " elements" end if)
+            message = ", and its array context has a different length"
+            label = "the array context here"
+            note = "D23/D24/D26/D29: an array literal supplies exactly the number of elements its context names"
+        elsif use == syntax.k_array_repetition and checking.child(w, parent, 1) == key then
+            message = "this repetition count does not match the array context"
+            label = "the array context here"
+            note = "D32: a written repetition count is exactly the destination array's length"
+        elsif use == syntax.k_element_index and want == 16 and w.rows[destination].view == 1 then
+            try hosted.append(errors, "utf8 indexing takes usize or core/text.position, not ")
+            try expression_name(errors, actual)
+            label = "the utf8 value indexed here"
+            note = "[0610]: the argument type selects the linear ordinal or O(1) position operation"
+        elsif use == syntax.k_element_index and want == 16 then
+            try hosted.append(errors, "this indexes with ")
+            try expression_name(errors, actual)
+            message = ", and an index is a usize"
+            label = "the array indexed here"
+            note = "D18: indexing accepts exactly usize and performs no implicit conversion"
+        elsif role == syntax.k_element_index and checking.child(w, other, 1) == key then
+            label = "the indexing written here"
+            if w.rows[w.rows[key].typed].view <> 0 then
+                message = "only utf8 has an indexing operation"
+                note = "[0610]: integer and position indexing are operations on utf8"
+            else
+                message = "this is not an array, so it has no element to index"
+                note = "[1820]: the kernel indexes an array [0520] and nothing else"
+            end if
+        elsif use == syntax.k_len_of and want == 0 then
+            message = "this is not an array or slice, so it has no length"
+            label = if role == syntax.k_len_of then "measured here" else "what it names" end if
+            note = "[0370]: `lenof` measures a fixed array, array literal or slice"
+        elsif role == syntax.k_type_name and k == syntax.k_member_selection and actual == 0 then
+            try hosted.append(errors, "`")
+            try hosted.append(errors, try scanning.spelling(w.names, w.store.items[other - 1].name))
+            try hosted.append(errors, "` has no named value `")
+            try hosted.append(errors, token)
+            message = "`"
+            label = "the type selected here"
+            note = "[0240]: f32 and f64 name only `infinity` and `nan`"
+        elsif use == syntax.k_member_selection and actual <> 0 and want == 0 then
+            label = if role == syntax.k_member_selection then "the field selected from it" else "what it names" end if
+            if actual == checking.slice then
+                try hosted.append(errors, "this is a slice, which has no fields; its length is `lenof ")
+                try hosted.append(errors, token)
+                message = "`"
+                note = "[0370]: `lenof` measures an array or a slice; neither has a `.len` or any other field"
+            else
+                try hosted.append(errors, "this is ")
+                try expression_name(errors, actual)
+                message = ", not a struct, so it has no field to select"
+                note = "[1820]: the kernel selects a field of a struct [0670] and nothing else"
+            end if
+        elsif role >= syntax.k_equal_to and role <= syntax.k_greater_or_equal and want == 0 and actual >= checking.slice and key <> other then
+            try hosted.append(errors, "a comparison takes scalars, atoms, pointers and function values, not ")
+            if checking.distinct_part(w, source) <> 0 then
+                try hosted.append(errors, "a distinct type whose base has no equality")
+            else
+                try expression_name(errors, actual)
+            end if
+            label = "the comparison here"
+            note = "[1890]: `==` and its kin compare one register-sized value; a view or an aggregate has no equality of its own"
+        elsif (k == syntax.k_assignment or (k >= syntax.k_negation and k <= syntax.k_logical_or)) and actual <> 0 and want == 0 then
+            label = "here"
+            if actual == checking.nominal and k >= syntax.k_multiply and w.rows[checking.distinct_part(w, w.rows[checking.child(w, key, 1)].typed)].kind >= checking.pointer then
+                message = "a distinct type over an atom, a pointer or a function value has `==` and `<>`, and no other operator"
+                note = "[0650]: extract the base, `base(value)`, for anything else"
+            elsif actual == checking.nominal then
+                message = "a distinct type has `==`, `<>` and its base's order, and `&`, `^`, `|` and `~` when its base is an unsigned integer; extract the base for anything else"
+                note = "[0650]: arithmetic and shifts are the base's, written `base(value)`, and `&=`, `^=` and `|=` combine flags in place"
+            elsif role == syntax.k_float_literal then
+                message = "this operator admits integers only"
+                label = "the floating-point operand"
+                note = "[1890]: remainder, wrapping, shifts and bitwise operators do not admit floats"
+            else
+                try hosted.append(errors, "this operator wants numbers and was given ")
+                try expression_name(errors, actual)
+                note = "[1890]: ordinary arithmetic admits integers and floats; width and bit operators admit integers"
+            end if
+        elsif role == syntax.k_parameter and (want == checking.slice or want == checking.pointer) then
+            if want == checking.pointer and w.rows[destination].empty <> 0 then
+                message = "this does not have the required pointer type and shape"
+                label = "this reference parameter"
+                note = "The value must match the complete type, shape and reference permissions required by this context"
+            elsif w.store.items[other - 1].convention == 1 then
+                message = "this `inout` reference argument does not have exactly the parameter's type"
+                label = "this `inout` reference parameter"
+                note = "[0440]/[0900]: permission relaxes only on a value that flows in; an `inout` place also flows out"
+            else
+                message = "this reference argument has a different type or insufficient permission"
+                label = "this reference parameter"
+                note = "[0430]/[0440]/[0570]: reference permission relaxes only from `mut` to read-only"
+            end if
+        elsif want == checking.atoms then
+            message = "this is not an atom admitted by the set required here"
+            if role == syntax.k_parameter then label = "this atom-valued parameter" end if
+            note = "[0640]: an atom value may widen only into a union that contains its identity"
+            if role == syntax.k_field_value then label = "the atom-valued struct field named here" end if
+            if actual == checking.atoms and w.rows[source].members > 1 then
+                note = "[0640]: an atom value may widen only into a union that contains its identity; a comparison does not narrow a set (D434), so `match` the value, name the atoms the required set lacks, and pass on what `_ (rest):` binds"
+            end if
+        elsif (actual == checking.nominal or want == checking.nominal) and use >= syntax.k_multiply and use <= syntax.k_greater_or_equal then
+            message = "this operator takes two values of one distinct type, and this is another type"
+            label = if role == use then "this operator" else "the other operand" end if
+            note = "[0650]: a distinct value meets its base or another type only through a conversion"
+        elsif want == checking.fixed_array and (role == syntax.k_field_value or role == syntax.k_call_argument) and
+              (k == syntax.k_member_selection or k == syntax.k_name_reference) and checking.in_module_image(w, key) then
+            if payload_argument(w, other) then
+                message = if k == syntax.k_member_selection then "this is not an array field of the variant payload's type" else "this is not an array of the variant payload's type" end if
+            else
+                label = "the field named here"
+                message = if k == syntax.k_member_selection then "this is not an array field of the type named by this label" else "this is not a module array of the type named by the struct field" end if
+            end if
+            note = "D17: an array's length and element type are its identity"
+        elsif want >= checking.pointer and want <= checking.callable and not (role == syntax.k_parameter and want == checking.fixed_array and actual >= 6 and actual <= 20) then
+            try hosted.append(errors, "this does not have the required ")
+            try hosted.append(errors, if checking.distinct_part(w, destination) <> 0 then "distinct" else expression_type(want) end if)
+            message = " type and shape"
+            note = "The value must match the complete type, shape and reference permissions required by this context"
+            if want == checking.callable and role == syntax.k_array_type then
+                binding := expression_parent(w, other)
+                if expression_kind(w, binding) == syntax.k_binding then
+                    related_first = w.store.items[binding - 1].first
+                    related_stop = w.store.items[binding - 1].limit
+                end if
+            elsif want == checking.nominal and role == syntax.k_name_reference and checking.multiple_results(w, source) then
+                label = "the result aggregate written here"
+            elsif want == checking.nominal and actual == checking.nominal and not checking.multiple_results(w, w.rows[key].typed) then
+                note = "[0710]/D213: nominal identity remains distinct even when representation layouts agree"
+            end if
+        elsif k == syntax.k_integer_literal and (want >= 18 or (want == 0 and use <> syntax.k_binding)) then
+            if want == 0 and role <> syntax.k_while_statement and role <> syntax.k_if_arm then
+                message = "this integer literal cannot take the type required here"
+                note = "[1880]: the supplied context must permit an integer literal"
+            else
+                try hosted.append(errors, "this integer literal cannot take the ")
+                try expression_name(errors, if want == 0 then 20 else want end if)
+                message = " context required here"
+                note = if want == 20 or want == 0 then "[1890]: a bool has no arithmetic and no bitwise set" else "[0210]: integer and float literals never slide silently between classes" end if
+            end if
+        elsif actual <> 0 and (want <= 20 or (role == syntax.k_parameter and want == checking.fixed_array)) then
+            if use == syntax.k_call and (expression_parameter(w, other) or checking.distinct_part(w, destination) <> 0) then label = "the distinct representation" end if
+            if role == syntax.k_len_of and use == syntax.k_array_literal then
+                related_first = w.store.items[parent - 1].first
+                related_stop = w.store.items[parent - 1].limit
+            end if
+            note = "[1890]: these types must agree, with no implicit conversion; [0310]: write T(value) where an explicit conversion exists"
+            if k == syntax.k_float_literal then
+                try hosted.append(errors, "this is a floating-point number, and ")
+                note = "[0210]: integer and float literals never slide silently between classes"
+            else
+                try hosted.append(errors, "this is ")
+                try expression_name(errors, actual)
+                try hosted.append(errors, " and ")
+            end if
+            try expression_name(errors, if want == 0 then 20 else want end if)
+            message = " belongs here"
+        end if
+    end if
+    if lenof note == 0 then
+        errors.used[0] = start
+        return
+    end if
+    try hosted.append(errors, message)
+    try hosted.append(errors, "\n")
+    errors.used[0] = diagnostics.finish(errors.bytes, diagnostics.label(errors.bytes, errors.used[0], snap, first, limit, ""))
+    if issue.related <> 0 then
+        related := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.related)
+        errors.used[0] = diagnostics.finish(errors.bytes, diagnostics.label(errors.bytes, errors.used[0], related, related_first, related_stop, label))
+    end if
+    try hosted.append(errors, "  = note: ")
+    try hosted.append(errors, note)
+    if formal <> 0 then
+        try hosted.append(errors, try scanning.spelling(w.names, w.store.items[formal - 1].name))
+        try hosted.append(errors, ": T = (...)`, and pass the name")
+    elsif code == 304 and want == syntax.k_offset_of then
+        try hosted.append(errors, "\n  = note: instead, ")
+        if actual == checking.variant_kind then
+            try hosted.append(errors, "measure a struct field beside it, since a variant's cases share their place")
+        elsif actual == 0 then
+            try hosted.append(errors, "select only through struct fields: a variant's case, an array's element or a scalar has no field to measure")
+        elsif actual == checking.nominal then
+            try hosted.append(errors, "read a layout(packed) field's place from its `at` bits, since `offsetof` measures bytes")
+        else
+            try hosted.append(errors, "name a struct type: this one has no fields to measure")
+        end if
+    elsif signature and w.rows[source].kind == checking.callable and w.rows[destination].kind == checking.callable then
+        try signature_detail(w, source, destination, errors)
+    elsif code == 301 and role == syntax.k_parameter and actual == checking.slice and want == checking.slice and w.rows[source].view <> w.rows[destination].view then
+        if w.rows[source].view == 1 then
+            try hosted.append(errors, "; `utf8` and `[]u8` are different types: pass `[]u8(value)`, the text's own bytes and no copy")
+        elsif w.rows[destination].view == 1 then
+            try hosted.append(errors, "; `utf8` and `[]u8` are different types: pass `text.from_bytes(value)`, which reports `invalid_text` unless the bytes are UTF-8, or `utf8(value)`, which traps instead")
+        end if
+    elsif code == 335 and role == syntax.k_atom_declaration and actual >= syntax.k_equal_to and actual <= syntax.k_greater_or_equal then
+        try hosted.append(errors, "; compare it with one of its atoms, `== ")
+        try hosted.append(errors, try scanning.spelling(w.names, w.store.items[other - 1].name))
+        try hosted.append(errors, "`, or match it, as `ptr (p):`")
+    elsif code == 301 and actual == checking.callable and want >= 6 and want <= 17 and want <> 16 and use == syntax.k_call then
+        try hosted.append(errors, expression_type(want))
+        try hosted.append(errors, "(usize(f))`")
+    end if
+    try expression_instance(w, w.contexts[index].job, errors)
+    try hosted.append(errors, "\n")
+    handled = true
+end expressions_report

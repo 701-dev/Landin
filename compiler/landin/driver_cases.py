@@ -1,5 +1,6 @@
 """Build the independent driver and retain both sides of each native comparison."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import difflib
 import json
 import os
@@ -14,6 +15,9 @@ import stack_reports_cases as stack
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 import lane_refine  # noqa: E402
+
+sys.path.insert(0, str(ROOT / 'compiler/tests'))
+import fixture_meta  # noqa: E402
 
 FIXTURES = ROOT / 'compiler/tests/fixtures'
 CONSTANT = 'runtime/constant-return-exits-with-its-code'
@@ -247,17 +251,120 @@ def compare(refine, driver, out):
         raise SystemExit('mismatches: ' + ', '.join(failures))
 
 
+def negative_streams(refine, driver, out):
+    """Retain the complete report even where metadata pins only codes."""
+    # A library-shadow warning quotes the executable's library path. Give
+    # both drivers the same prefix and leave the fixture arguments alone.
+    exe = out / 'bin/refine'
+    exe.parent.mkdir()
+    (out / 'lib').mkdir()
+    (out / 'lib/landin').symlink_to(ROOT, target_is_directory=True)
+    cases = list(fixture_meta.discover(['negative']))
+    failures = []
+
+    def capture(meta):
+        base = '../tests/fixtures/' + meta.label
+        args = meta.verdict_arguments(base)
+        if not meta.get('expect') and not meta.get('root') and meta.args:
+            args += meta.module_arguments(base)
+        folder = out / meta.name
+        folder.mkdir(exist_ok=True)
+        (folder / 'arguments.json').write_text(json.dumps(args))
+        run = subprocess.run([exe, *args], cwd=ROOT / 'compiler/ada',
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+        (folder / label).write_bytes(run.stdout)
+        (folder / f'{label}.status').write_text(str(run.returncode))
+        codes = re.findall(rb'(?m)^(?:error|warning)\[(L[0-9]+)\]', run.stdout)
+        report = fixture_meta.recorded_report(run.stdout, base)
+        if run.returncode != meta.status or [code.decode() for code in codes] != meta.codes:
+            return f'{label} verdict'
+        if meta.get('expect') and report != (meta.directory / meta['expect']).read_bytes():
+            return f'{label} recording'
+        if label == 'landin' and report != fixture_meta.recorded_report((folder / 'ada').read_bytes(), base):
+            return 'different reports'
+
+    # Compile requests without -o share the working directory's default
+    # destination. Keep them serial even in a disposable checkout.
+    checks, compile_cases = [], []
+    for meta in cases:
+        args = meta.verdict_arguments('../tests/fixtures/' + meta.label)
+        (compile_cases if args[0] == 'compile' else checks).append(meta)
+    jobs = int(os.environ.get('LANDIN_TEST_JOBS', '1'))
+    for label, binary in [('ada', refine), ('landin', driver)]:
+        exe.unlink(missing_ok=True)
+        shutil.copy2(binary, exe)
+        with ThreadPoolExecutor(jobs) as pool:
+            for meta, error in zip(checks, pool.map(capture, checks)):
+                if error:
+                    failures.append(f'{meta.name}: {error}')
+        for meta in compile_cases:
+            if error := capture(meta):
+                failures.append(f'{meta.name}: {error}')
+    print(f'{len(cases)} paired negative fixtures, {len(failures)} differences')
+    if failures or not cases:
+        raise SystemExit('\n'.join(failures) or 'no negative fixtures')
+
+
+def negative_products(refine, driver, out):
+    """Check both an empty destination and a prior generation on refusal."""
+    failures = []
+    count = 0
+    for meta in fixture_meta.discover(['negative']):
+        args = meta.verdict_arguments('../tests/fixtures/' + meta.label)
+        if args[0] != 'compile' or meta.status != 1:
+            continue
+        folder = out / meta.name
+        folder.mkdir()
+        # Preserve the cwd-relative arguments in the recording, including
+        # a module root that climbs out of the fixture into the library.
+        (folder / 'tests').symlink_to(ROOT / 'compiler/tests', target_is_directory=True)
+        args.extend(['--library=' + str(ROOT), '-o', 'products/output'])
+        (folder / 'arguments.json').write_text(json.dumps(args))
+        for label, exe in [('ada', refine), ('landin', driver)]:
+            work = folder / label
+            products = work / 'products'
+            products.mkdir(parents=True)
+            for phase in ('absent', 'prior'):
+                if phase == 'prior':
+                    for name in ('output', 'output.sources.json'):
+                        (products / name).write_bytes(b'prior ' + name.encode())
+                before = {p.name: (p.stat().st_ino, p.read_bytes()) for p in products.iterdir()}
+                result = subprocess.run([exe, *args], cwd=work, capture_output=True, timeout=60)
+                for stream in ('stdout', 'stderr'):
+                    (work / f'{phase}.{stream}').write_bytes(getattr(result, stream))
+                (work / f'{phase}.status').write_text(str(result.returncode))
+                codes = re.findall(rb'(?m)^(?:error|warning)\[(L[0-9]+)\]', result.stderr)
+                after = {p.name: (p.stat().st_ino, p.read_bytes()) for p in products.iterdir()}
+                if (result.returncode != meta.status or [code.decode() for code in codes] != meta.codes
+                        or before != after or list(work.rglob('.refine-publication-*'))):
+                    failures.append((meta.name, label, phase, result.returncode, codes,
+                                     list(before), list(after)))
+        count += 1
+    if failures or not count:
+        raise SystemExit(f'failed compilation product checks: {failures}')
+    print(f'{count} paired compilation refusals left empty and prior destinations intact')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     lane_refine.argument(parser)
     parser.add_argument('out', type=Path)
     parser.add_argument('--driver', type=Path)
-    parser.add_argument('--build-only', action='store_true')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--build-only', action='store_true')
+    modes.add_argument('--negative-streams', action='store_true',
+                       help='retain and compare every negative report in a disposable checkout')
+    modes.add_argument('--negative-products', action='store_true',
+                       help='check publication on every shared negative compile refusal')
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir()
     driver = args.driver.resolve() if args.driver else build(args.refine, out)
-    if not args.build_only:
+    if args.negative_streams:
+        negative_streams(args.refine, driver, out)
+    elif args.negative_products:
+        negative_products(args.refine, driver, out)
+    elif not args.build_only:
         compare(args.refine, driver, out)
 
 

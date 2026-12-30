@@ -5,10 +5,12 @@ import compiler/landin/diagnostics
 import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/sources
+import compiler/landin/scanner
 import compiler/landin/syntax
 
 candidate: u8 = 1
 needed: u8 = 2
+checked: u8 = 3
 local_binding: usize = 10
 
 --  The checker puts a generic routine's rows away after checking it.
@@ -52,10 +54,14 @@ visit: (w: checking.table, task: checking.instance, key: usize, parent: usize, m
     return when key == 0 or (key <= lenof w.configuration and w.configuration[key - 1].inactive <> 0)
     k := w.store.items[key - 1].kind
     at := view(task, key)
+    if k == syntax.k_binding or k == syntax.k_recovery_clause then
+        index := w.meanings[key - 1].declared
+        if index <> 0 and marks[index - 1] == 0 then marks[index - 1] = checked end if
+    end if
     if k == syntax.k_binding and w.store.items[key - 1].writable <> 0 and w.store.items[key - 1].shares == 0 then
         index := w.meanings[key - 1].declared
         if index <> 0 and w.declarations[index - 1].sort == local_binding and
-           w.declarations[index - 1].traversal == 0 and marks[index - 1] == 0 then
+           w.declarations[index - 1].traversal == 0 and marks[index - 1] <> needed then
             marks[index - 1] = candidate
         end if
     elsif k == syntax.k_assignment or k == syntax.k_increment or k == syntax.k_decrement or
@@ -124,11 +130,14 @@ end emit
 --  Call only after successful checking. The marks belong to this pass,
 --  so the checked program stays available to lowering and reports.
 public warn: (w: checking.table, errors: hosted.output) -> none ! syntax.no_room =
-    mut marks: [262144]u8 = zeroed
+    mut marks: [32768]u8 = zeroed
+    mut replaced: [32768]replacement = zeroed
     fail syntax.no_room when lenof w.declarations > lenof marks
-    for task in w.work[1..<w.count[checking.jobs] + 1] do
+    for job in usize(1)..w.count[checking.jobs] do
+        task := w.work[job]
         routine := task.routine
         if routine <> 0 and w.store.items[routine - 1].kind == syntax.k_function_declaration then
+            replaced_results(w, job, replaced)
             visit(w, task, checking.child(w, routine, 3), routine, marks)
         end if
     end for
@@ -138,27 +147,29 @@ public warn: (w: checking.table, errors: hosted.output) -> none ! syntax.no_room
 
     --  Resolution visits the initializer before declaring its name.
     --  Restore source order when an initializer declares locals too.
-    mut order: [8192]usize = zeroed
+    mut used: [32768]u8 = zeroed
+    mut order: [8192]advice = zeroed
+    mut controls: [4096]scanner.fault = zeroed
     for source in usize(1)..lenof w.slots do
         t := w.store.trees[source - 1]
+        references(w, t, used)
         mut count: usize = 0
         for key in t.start + 1..t.start + t.nodes do
-            index := w.meanings[key - 1].declared
-            continue when index == 0 or marks[index - 1] <> candidate
-            fail syntax.no_room when count >= lenof order
-            mut at := count
-            while at > 0 and w.store.items[order[at - 1] - 1].first > w.store.items[key - 1].first do
-                order[at] = order[at - 1]
-                dec at
-            end while
-            order[at] = key
-            inc count
+            try collect(w, key, marks, used, replaced, order, count)
         end for
-        if count > 0 then
-            snap := (sources.get(w.slots, w.bytes, w.lines, lenof w.slots, source) else begin fail syntax.no_room end)
-            for key in order[0..<count] do
-                try emit(errors, snap, checking.node(w, key))
-            end for
-        end if
+        snap := (sources.get(w.slots, w.bytes, w.lines, lenof w.slots, source) else begin fail syntax.no_room end)
+        total := scanner.controls(snap.text, controls) else begin fail syntax.no_room end
+        for i in usize(0)..<total do
+            try add(order, count, 628, i, 0, controls[i].first)
+        end for
+        for a in order[0..<count] do
+            if a.code == 628 then
+                n := diagnostics.control_warning(errors.bytes, errors.used[0], snap, controls[a.key])
+                fail syntax.no_room when n > lenof errors.bytes
+                errors.used[0] = n
+            else
+                try write_advice(w, errors, snap, a, replaced)
+            end if
+        end for
     end for
 end warn

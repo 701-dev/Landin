@@ -80,6 +80,11 @@ start: (inout s: search, main: []u8) -> (id: usize) ! failure =
         end if
         return
     end if
+    if lenof s.roots > 0 and (lenof main <= 4 or not modules.same(main[lenof main - 4..<lenof main], ".ldn")) then
+        try hosted.append(s.errors, "error[L0007]: entry module is not a directory: ")
+        try hosted.append(s.errors, main)
+        try refuse(s.errors, "\n  = note: [1410]: a module is one directory", "")
+    end if
     cut := files.split(main)
     if cut == 0 then
         id = try scanning.intern(s.names, ".")
@@ -99,6 +104,9 @@ start: (inout s: search, main: []u8) -> (id: usize) ! failure =
         key = try joined(s.names, id, "entry.ldn")
     end if
     try read_source(s, key, try scanning.intern(s.names, main))
+    --  Mark the directory with the explicit entry snapshot. Loading
+    --  can then report a back edge at the import which selected it.
+    s.entries[s.named - 1].snapshot = s.sources.count
 end start
 
 walk: (inout s: search, work: modules.workspace, main: []u8, startup: []u8) -> (id: usize) ! failure =

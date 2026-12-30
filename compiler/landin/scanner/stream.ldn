@@ -208,3 +208,34 @@ public scan: (source: sources.snapshot, names: scanning.table, tokens: []mut tok
     tokens[nt] = make_token(end_of_input, i, i, plain_assignment)
     result = (source: source.id, tokens: nt + 1, spaces: ns, faults: nf)
 end scan
+
+--  Directional controls are advisory, even in a source that imports
+--  other modules. Keep the observations on the scanner's comparison wire.
+public has_errors: (faults: []fault) -> (yes: bool) =
+    yes = true
+    for f in faults do
+        return when f.kind <> bidirectional_control
+    end for
+    yes = false
+end has_errors
+
+--  On a successful load the scanner workspace has been reused. Recover
+--  advisory spans from the original snapshot, one per comment or quote.
+public controls: (data: []u8, faults: []mut fault) -> (n: usize) ! exhausted =
+    n = 0
+    return when try bidi(data, 0, lenof data, faults, 0) == 0
+    mut trivia: [1]space = zeroed
+    mut i: usize = 0
+    while i < lenof data do
+        if data[i] == 34 or data[i] == 39 then
+            q := quoted(data, i)
+            n = try bidi(data, i, q.limit, faults, n)
+            i = q.limit
+        elsif ahead(data, i, "--") then
+            n = try comment(data, i, trivia, 0, faults, n)
+            i = trivia[0].limit
+        else
+            inc i
+        end if
+    end while
+end controls

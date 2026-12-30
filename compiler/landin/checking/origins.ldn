@@ -1,5 +1,8 @@
 import compiler/landin/syntax
 
+public frame_origin: usize = frame_ref
+public thread_origin: usize = 18
+
 --  References are leaves for containment. A writable destination
 --  can also be reached through a read-only outer pointer.
 carries: (w: table, id: usize, writable: bool, depth: usize) -> (yes: bool) =
@@ -111,27 +114,39 @@ result_origins: (w: table, refs: usize, name: usize) -> (set: usize) ! syntax.no
     end while
 end result_origins
 
-held_origins: (w: table, refs: usize, state: usize) -> (set: usize) ! syntax.no_room =
+held_origins: (w: table, refs: usize, state: usize, aggregate: bool) -> (set: usize) ! syntax.no_room =
     set = 0
     mut i: usize = refs
     while i > 1 do
         f: fact = w.facts[i]
         if f.tag == formal_ref or f.tag == held_ref then
             set = try push_fact(w, set, held_ref, 0, f.source, 0)
-        elsif f.tag == external_ref or f.tag == readonly_external_ref then
+        elsif f.tag == external_ref or f.tag == readonly_external_ref or f.tag == invalid_ref then
             set = try push_fact(w, set, f.tag, 0, f.source, 0)
         elsif f.tag == frame_ref then
-            set = try merge_facts(w, set, try origins(w, state, f.source))
+            --  A record already holds the stored reference. Only a
+            --  reference to the record needs a further projection.
+            if aggregate then
+                set = try push_fact(w, set, frame_ref, 0, f.source, 0)
+            else
+                set = try merge_facts(w, set, try origins(w, state, f.source))
+            end if
         end if
         i = f.next
     end while
 end held_origins
 
-traversal_alias: (w: table, root: usize) -> (yes: bool) =
-    yes = false
-    loop_key: usize = traversal_owner(w, root)
+--  Only the element of a collection traversal has the collection's
+--  permissions. Neither the index nor a range variable is an element.
+public traversed_collection: (w: table, root: usize) -> (collection: usize) =
+    collection = 0
+    loop_key := traversal_owner(w, root)
     return when loop_key == 0 or root <> child(w, loop_key, 3) or child(w, loop_key, 2) <> 0
-    source: row = w.rows[w.rows[child(w, loop_key, 1)].typed]
+    collection = child(w, loop_key, 1)
+end traversed_collection
+
+traversal_alias: (w: table, root: usize) -> (yes: bool) =
+    source: row = w.rows[w.rows[traversed_collection(w, root)].typed]
     yes = source.kind == fixed_array or (source.kind == slice and source.view == 0)
 end traversal_alias
 
@@ -188,13 +203,18 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
         mut keep: bool = true
         if f.tag == assigned_path or f.tag == spent then
             keep = alias or not covers_path(w, part, f.place)
+        elsif whole and w.store.items[part - 1].kind == syntax.k_binding and f.tag == loan_ref and place_root(w, f.source) == root then
+            --  A loop-local declaration starts a fresh instance.
+            --  A view retained from an earlier iteration cannot have
+            --  been taken of this one.
+            keep = false
         elsif whole and f.place == root then
             keep = false
         end if
         if keep then
             --  A partial write loses the original split into results.
             mut field: usize = f.field
-            if root <> 0 and f.place == root and f.tag <> alias_storage then
+            if root <> 0 and f.place == root and f.tag <> alias_storage and f.tag <> invalidated and f.tag <> walked_invalid then
                 field = 0
             end if
             set = try push_field(w, set, f.tag, f.place, f.source, f.site, field)
@@ -250,7 +270,10 @@ retention: (w: table, e: edge, refs: usize, dest: usize, site: usize, formal: us
         end if
         if bad then
             cause: usize = escape_cause(w, f.source, formal, dest)
-            try report(w, 314, site, cause, false, false)
+            --  Distinguish a store, an escaping call and retention into
+            --  another parameter even when all point to the same source.
+            tag := if w.store.items[f.source - 1].thread <> 0 then thread_origin else f.tag end if
+            try flow_detail(w, 314, site, cause, false, tag, formal)
             return
         end if
         i = f.next
@@ -294,7 +317,7 @@ retain_into: (w: table, e: edge, arg: fact, holders: usize) -> (state: usize) ! 
                 source: fact = w.facts[j]
                 if source.tag == frame_ref and e.quiet == 0 and not frame_outlives(w, source.source, holder.source) then
                     cause: usize = escape_cause(w, source.source, arg.tag, holder.source)
-                    try flow_report(w, 314, arg.place, cause, false)
+                    try flow_detail(w, 314, arg.place, cause, false, 0, arg.tag)
                 end if
                 j = source.next
             end while
@@ -350,7 +373,7 @@ store_value: (w: table, e: edge, part: usize, site: usize, dest: usize) -> (stat
         f: fact = w.facts[i]
         if f.tag == frame_ref then
             state = try write_place(w, state, f.source, e.value, site, true)
-        elsif f.tag <> loan_ref and f.tag <> payload_ref and f.tag <> payload_read then
+        elsif f.tag <> loan_ref and f.tag <> payload_ref and f.tag <> payload_read and f.tag <> raw_ref then
             try retention(w, e, e.value, f.source, site, 0)
         end if
         i = f.next
@@ -401,9 +424,12 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
     mut i: usize = e.state
     mut independent: bool = false
     mut writable_independent: bool = false
+    mut exposed: bool = false
     mut known: bool = false
     mut absent: bool = false
     mut raw: bool = false
+    mut external_source: usize = 0
+    mut parameter_source: usize = 0
     mut frame_site: usize = 0
     mut frame_source: usize = 0
     while i > 1 do
@@ -423,9 +449,18 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
                 if frame_source == 0 or f.source < frame_source then
                     frame_source = f.source
                 end if
+            elsif f.tag == exposed_ref then
+                exposed = true
+            elsif f.tag == loan_ref then
+                --  Only a derived place identifies the storage. Reading
+                --  a module binding can also yield an unknown reference.
+                root := place_root(w, f.source)
+                if module_place(w, root) then external_source = root end if
             elsif f.tag == external_ref or f.tag == readonly_external_ref then
                 independent = true
                 writable_independent = writable_independent or f.tag == external_ref
+            elsif f.tag == formal_ref or f.tag == held_ref then
+                if parameter_source == 0 or f.source < parameter_source then parameter_source = f.source end if
             end if
         end if
         i = f.next
@@ -444,6 +479,7 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
     return when not known and (raw or (absent and w.rows[id].empty <> 0))
     mutable: bool = carries(w, id, true, 0)
     mut bad: bool = writable_independent and mutable and w.store.items[result - 1].slots > 1
+    mut held: usize = 0
     mut pos: usize = 1
     mut param: usize = runtime_part(w, routine, pos)
     while param <> 0 and not bad do
@@ -465,12 +501,26 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
             bad = (mutable or not independent) and (not template(w, routine) or carries(w, w.rows[param].identity, false, 0))
         else
             bad = direct_view and w.store.items[source - 1].held <> 0
+            if bad then held = param end if
         end if
         inc pos
         param = runtime_part(w, routine, pos)
     end while
     if bad then
-        try report(w, 316, site, result, false, false)
+        --  The flow workspace is reused at the next routine. Keep
+        --  the responsible declarations with this edge's report.
+        if held <> 0 then
+            try report_values(w, 316, site, result, false, false, u64(held), u64(held))
+        else
+            if mutable and (writable_independent or exposed) and w.store.items[result - 1].slots > 1 then
+                --  With no named backing place, identify the result
+                --  carrying the independent alternative instead.
+                if external_source == 0 then external_source = result end if
+            else
+                external_source = 0
+            end if
+            try report_values(w, 316, site, result, false, false, u64(parameter_source), u64(external_source))
+        end if
     end if
 end return_origins
 

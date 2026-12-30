@@ -1,0 +1,445 @@
+import compiler/landin/checking
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+routine_word: (w: checking.table, key: usize) -> (name: []u8 from w) =
+    name = scanning.spelling(w.names, w.store.items[key - 1].name) else []
+end routine_word
+
+routine_labels: (w: checking.table, issue: modules.issue, out: hosted.output, label: []u8) -> none ! failure =
+    try hosted.append(out, "\n")
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+    out.used[0] = diagnostics.finish(out.bytes,
+        diagnostics.label(out.bytes, out.used[0], snap, issue.first, issue.limit, ""))
+    if issue.related <> 0 then
+        other := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.related)
+        out.used[0] = diagnostics.finish(out.bytes,
+            diagnostics.label(out.bytes, out.used[0], other, issue.start, issue.stop, label))
+    end if
+    try hosted.append(out, "  = note: ")
+end routine_labels
+
+routine_message: (w: checking.table, issue: modules.issue, out: hosted.output, message: []u8, label: []u8, note: []u8) -> none ! failure =
+    try hosted.append(out, message)
+    try routine_labels(w, issue, out, label)
+    try hosted.append(out, note)
+    try hosted.append(out, "\n")
+end routine_message
+
+machine_report: (w: checking.table, issue: modules.issue, out: hosted.output, key: usize, other: usize) -> none ! failure =
+    item := checking.node(w, key)
+    if item.kind == syntax.k_call or item.kind == syntax.k_labeled_application then
+        try routine_message(w, issue, out, "a machine entry cannot be called as a routine", "this machine entry",
+            "[1570]: vectors enter handlers; naked transfers belong to explicit assembly")
+    elsif item.kind == syntax.k_block then
+        try routine_message(w, issue, out, "a naked body is one assembler.block", "this naked body",
+            "[1570]: the programmer owns its stack, registers, branches and return protocol")
+    else
+        if item.machine == 2 then
+            try hosted.append(out, "a naked routine requires a firmware target, x86-64, arm64 or RV64, and")
+        else
+            try hosted.append(out, "an interrupt routine requires a firmware target and")
+        end if
+        mut label: []u8 = "a routine this target has no such entry for"
+        if other <> 0 and w.store.items[other - 1].kind == syntax.k_parameter then
+            label = "a machine entry takes no parameter"
+        elsif other <> 0 and w.store.items[other - 1].kind == syntax.k_named_return then
+            label = "a machine entry returns no result"
+        elsif other <> 0 and checking.child(w, key, 2) == other then
+            label = "a machine entry has no error set"
+        elsif other <> 0 and other <> key then
+            label = "a machine entry has no generic formal"
+        elsif item.variadic <> 0 then
+            label = "a machine entry is not variadic"
+        end if
+        try routine_message(w, issue, out, " a nongeneric () -> none signature without errors", label,
+            "[1570]: interrupt and naked routines have distinct machine entry and return obligations")
+    end if
+end machine_report
+
+link_report: (w: checking.table, index: usize, out: hosted.output) -> none ! failure =
+    issue := w.issues[index]
+    key := usize(w.contexts[index].actual)
+    other := usize(w.contexts[index].expected)
+    item := checking.node(w, key)
+    name := routine_word(w, key)
+    if item.thread <> 0 then
+        mut message: []u8 = "thread storage takes no link symbol or section"
+        if item.kind == syntax.k_function_declaration then
+            message = "`link(thread)` places module storage, not a routine"
+        elsif item.writable == 0 then
+            message = "thread storage is a `mut` binding"
+        elsif checking.child(w, key, 2) <> 0 then
+            message = "thread storage takes no initial value"
+        end if
+        try routine_message(w, issue, out, message, "the declaration it places",
+            "D496: `link(thread) mut cell: T` gives every thread its own instance, zeroed when the thread begins, so it is a module `mut` binding with no value, link symbol or section")
+    elsif item.kind == syntax.k_binding and item.symbol_end <> 0 then
+        try routine_message(w, issue, out, "invalid, reserved or duplicate datum symbol", "this data linkage",
+            "[1975]: a datum's link symbol is a supported external name other than `main`, distinct from all explicit symbols")
+    elsif key <> other and try checking.hosted_entry(w, other) then
+        symbol := try checking.link_identity(w, key)
+        link := try scanning.spelling(w.names, symbol)
+        if modules.same(link, "main") then
+            try routine_message(w, issue, out, "link symbol `main` collides with the selected native hosted entry", "the selected hosted entry",
+                "[1610]/[1975]: only the entry module's public native main():code:i32 retaining main linkage selects hosted startup")
+        elsif modules.same(link, "_landin_host_check_level") then
+            try routine_message(w, issue, out, "the hosted entry calls `_landin_host_check_level` as `extern(c) () -> none`", "the selected hosted entry",
+                "D5155: the selected native main calls the program's level check before anything else, to hold the processor to the build's level")
+        else
+            try routine_message(w, issue, out, "the hosted entry calls `_landin_host_initialize_arguments` as `extern(c) (count: i32, values: ptr ptr u8, environment: ptr ptr u8) -> none`", "the selected hosted entry",
+                "[1650]/[1975]: the selected native main passes C's argc, argv and envp to the program's argument initializer before its body runs")
+        end if
+    elsif key <> other and item.machine <> 0 and item.symbol_end == 0 then
+        try hosted.append(out, if item.machine == 2 then "this public naked" else "this public interrupt" end if)
+        try hosted.append(out, " routine is the global symbol `")
+        try hosted.append(out, name)
+        try hosted.append(out, "`, which another declaration also names")
+        try routine_labels(w, issue, out, "the other declaration of the symbol")
+        try hosted.append(out, "D770/[1975]: a public routine in a machine convention is a global symbol under its own spelling, distinct from every other symbol; a C import is a naked routine's view when the routine names the symbol with link(symbol: \"")
+        try hosted.append(out, name)
+        try hosted.append(out, "\")\n")
+    elsif key <> other and (w.store.items[other - 1].kind == syntax.k_type_formal or w.store.items[other - 1].kind == syntax.k_fixed_formal) then
+        try hosted.append(out, "a generic routine takes no `")
+        try hosted.append(out, if item.keep <> 0 then "keep" elsif item.boot <> 0 then "boot" else "vector" end if)
+        try hosted.append(out, "`: `")
+        try hosted.append(out, routine_word(w, other))
+        try routine_message(w, issue, out, "` is a type parameter, so this declares one routine for each instance", "the generic parameter",
+            "D1322: every instance of a generic routine goes to its section, alignment or region; a slot, the boot stage and `keep` name one routine, so give them a nongeneric routine that calls this one")
+    elsif key <> other then
+        for i in usize(4)..<item.slots + 1 do
+            if i > w.store.items[other - 1].slots then break end if
+            part := checking.child(w, key, i)
+            earlier := checking.child(w, other, i)
+            here := w.store.items[part - 1].escapes
+            if here <> w.store.items[earlier - 1].escapes then
+                try hosted.append(out, "this C link symbol's declarations differ only in `escaping` on `")
+                try hosted.append(out, routine_word(w, part))
+                try hosted.append(out, if here <> 0 then "`, which this one writes and the other" else "`, which the other writes and this one" end if)
+                try routine_message(w, issue, out, " does not", "the declaration it must agree with",
+                    "[1610]/D441: `escaping` is the retention contract a Landin caller through either declaration is checked against; repeat it on both")
+                return
+            end if
+        end for
+        mut collision := issue
+        if item.symbol_end <> 0 then
+            collision.first = item.symbol
+            collision.limit = item.symbol_end
+            collision.related = collision.source
+            collision.start = item.first
+            collision.stop = item.limit
+        end if
+        try routine_message(w, collision, out, "this C link symbol collides with another declaration or definition", "this linked declaration",
+            "[1610]: a link symbol denotes one compatible function and at most one definition; linkage does not change the calling convention")
+    elsif w.target.hosted <> 0 and (item.section <> 0 or item.alignment <> 0 or item.region <> 0 or item.vector <> 0 or item.boot <> 0 or item.keep <> 0) then
+        try hosted.append(out, try scanning.spelling(w.names, w.target.system))
+        try hosted.append(out, "-")
+        arch := try scanning.spelling(w.names, w.target.arch)
+        try hosted.append(out, if modules.same(arch, "x86_64") then "x86-64" else arch end if)
+        try routine_message(w, issue, out, " places nothing: a section, alignment, region or vector is a firmware target's", "the declaration it places",
+            "[1640]: placement is read by a firmware image's linker script, and a hosted program has none; remove it, or select it under `fixed if` for a firmware target")
+    else
+        mut message: []u8 = "this C link symbol collides with another declaration or definition"
+        if try checking.link_identity(w, key) == 0 then
+            message = "this link symbol is not a supported external name"
+        end if
+        try routine_message(w, issue, out, message, "this linked declaration",
+            "[1610]: a link symbol denotes one compatible function and at most one definition; linkage does not change the calling convention")
+    end if
+end link_report
+
+--  A pattern carries the identity of its matched payload. Only fields
+--  of that record are candidates, even inside another destructuring.
+field_owner: (w: checking.table, key: usize) -> (shape: usize) =
+    item := checking.node(w, key)
+    shape = 0
+    if item.kind == syntax.k_member_selection then
+        shape = w.rows[checking.child(w, key, 1)].typed
+        return
+    end if
+    return when item.kind <> syntax.k_destructured_field and item.kind <> syntax.k_call_argument and item.kind <> syntax.k_field_value
+    parent := expression_parent(w, key)
+    kind := expression_kind(w, parent)
+    if kind == syntax.k_destructuring_binding then
+        shape = w.rows[parent].identity
+    elsif kind == syntax.k_labeled_application or kind == syntax.k_struct_literal then
+        shape = w.rows[parent].typed
+    end if
+end field_owner
+
+--  Only the labels declared by this record, result or callable compete.
+suggest_label: (w: checking.table, out: hosted.output, body: usize, name: []u8) -> none ! failure =
+    return when body == 0 or lenof name < 2
+    item := checking.node(w, body)
+    parameters := item.kind == syntax.k_function_declaration or item.kind == syntax.k_function_type
+    return when not parameters and item.kind <> syntax.k_struct_body and item.kind <> syntax.k_return_list
+    first := if parameters then checking.first_parameter(item) else usize(1) end if
+    mut bound := lenof name / 3
+    if bound == 0 then bound = 1 end if
+    mut rows: [3075]usize = zeroed
+    mut best := bound + 1
+    mut near: usize = 0
+    for i in first..item.slots do
+        field := checking.child(w, body, i)
+        continue when parameters and expression_kind(w, field) <> syntax.k_parameter
+        candidate := routine_word(w, field)
+        if lenof name > lenof candidate + bound or lenof candidate > lenof name + bound then continue end if
+        distance := scanning.alignment_distance(name, candidate, rows[0..<lenof rows]) else best + 1
+        if distance >= lenof candidate or distance >= lenof name then continue end if
+        if distance < best then
+            near = field
+            best = distance
+        elsif distance == best then
+            near = 0
+        end if
+    end for
+    if near <> 0 and best > 0 then
+        try hosted.append(out, "  = help (guess): did you mean `")
+        try hosted.append(out, routine_word(w, near))
+        try hosted.append(out, "`?\n")
+    end if
+end suggest_label
+
+field_report: (w: checking.table, index: usize, out: hosted.output, key: usize) -> none ! failure =
+    issue := w.issues[index]
+    mut shape := usize(w.contexts[index].expected)
+    result := shape <> 0 and checking.multiple_results(w, shape)
+    if shape == 0 then shape = field_owner(w, key) end if
+    item := checking.node(w, key)
+    erased := item.kind == syntax.k_member_selection and w.rows[w.rows[checking.child(w, key, 1)].typed].kind == checking.erased_type
+    name := routine_word(w, key)
+    if expression_kind(w, w.contexts[index].secondary) == syntax.k_variant_case then
+        try module_part(out, "this variant case has no payload field called `", name, "`")
+        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+        try module_label(out, snap, issue)
+        try module_note(out, "D76: a case construction has exactly its declared payload fields")
+        return
+    elsif item.kind == syntax.k_member_selection and try unresolved_entry_report(w, index, out, checking.child(w, key, 1)) then
+        return
+    elsif result then
+        try hosted.append(out, "this result has no field called `")
+    elsif erased then
+        try hosted.append(out, "this runtime concept has no entry called `")
+    else
+        try hosted.append(out, "this struct has no field called `")
+    end if
+    try hosted.append(out, name)
+    try hosted.append(out, "`")
+    try routine_labels(w, issue, out, "")
+    if result then
+        try hosted.append(out, "[0990]: result binding is by name, never by position")
+        body := w.rows[shape].element
+        if w.store.items[body - 1].kind == syntax.k_return_list then
+            try hosted.append(out, "; this result's fields are ")
+            mut position := usize(w.contexts[index].actual)
+            if position > w.store.items[body - 1].slots then position = w.store.items[body - 1].slots end if
+            for i in usize(1)..<w.store.items[body - 1].slots + 1 do
+                field := checking.child(w, body, i)
+                if i > 1 then try hosted.append(out, ", ") end if
+                try hosted.append(out, "`")
+                field_name := routine_word(w, field)
+                try hosted.append(out, field_name)
+                try hosted.append(out, "`")
+            end for
+            try hosted.append(out, ", and `")
+            try hosted.append(out, routine_word(w, checking.child(w, body, position)))
+            try hosted.append(out, ": ")
+            try hosted.append(out, name)
+            try hosted.append(out, "` binds one under another name")
+        end if
+    elsif erased then
+        try hosted.append(out, "[1390]: an `any` member names one concept entry")
+    else
+        try hosted.append(out, "[0750]: a struct has the fields it was declared with, and no others")
+    end if
+    try hosted.append(out, "\n")
+    if w.rows[shape].kind == checking.nominal then
+        try suggest_label(w, out, w.rows[shape].element, name)
+    end if
+end field_report
+
+--  A call propagates the settled instance's error set. A fail uses the
+--  operand's type in the checking view that found the failing exit.
+outside_report: (w: checking.table, index: usize, out: hosted.output, key: usize, other: usize) -> none ! failure =
+    issue := w.issues[index]
+    raised := w.contexts[index].actual <> 0
+    mut caller := usize(w.contexts[index].expected)
+    mut at: usize = 0
+    id := usize(w.contexts[index].actual)
+    if not raised then
+        for s in w.selections[1..<w.count[checking.calls] + 1] do
+            if s.propagate == other and (w.contexts[index].job == 0 or s.caller == w.contexts[index].job) then
+                at = w.work[s.target].errors
+                caller = s.caller
+                break
+            end if
+        end for
+    end if
+    mut buffer: [4096]u8 = zeroed
+    mut used: [1]usize = zeroed
+    text: hosted.output = (bytes: buffer[0..<lenof buffer], used: used[0..<1])
+    try hosted.append(text, if raised then "this `fail` raises " else "this call can fail with " end if)
+    start := used[0]
+    mut count: usize = 0
+    mut position: usize = 1
+    mut previous: usize = 0
+    while at <> 0 or (raised and position <= w.rows[id].members) do
+        mut atom_id: usize = 0
+        if raised then
+            atom_id = checking.atom_at(w, id, position)
+            inc position
+        else
+            atom_id = w.cells[at].id
+            at = w.cells[at].target
+        end if
+        mut allowed := w.work[caller].errors
+        while allowed <> 0 and w.cells[allowed].id <> atom_id do allowed = w.cells[allowed].target end while
+        if allowed <> 0 or atom_id == 0 then continue end if
+        if previous <> 0 then
+            if count > 1 then try hosted.append(text, ", ") end if
+            try write_atom_name(w, issue.source, previous, text)
+        end if
+        previous = atom_id
+        inc count
+    end while
+    if count > 1 then try hosted.append(text, " and ") end if
+    if previous <> 0 then try write_atom_name(w, issue.source, previous, text) end if
+    names := buffer[start..<used[0]]
+    main := try checking.hosted_entry(w, key)
+    try hosted.append(out, if main then "`main` can fail with " else "this body can fail with " end if)
+    try hosted.append(out, names)
+    try hosted.append(out, if main then ", and the hosted entry declares no error set" elsif count == 1 then ", which is outside its declared error set" else ", which are outside its declared error set" end if)
+    try routine_labels(w, issue, out, buffer[0..<used[0]])
+    if main then
+        try hosted.append(out, "[1970]: `main` takes no `!` set, so `try` has nowhere to pass ")
+        try hosted.append(out, names)
+        try hosted.append(out, "; handle it where it is raised with `else`, or move the work into a routine whose `!` set holds it and handle that call's failure with `else` in `main`\n")
+    else
+        try hosted.append(out, "[0940]: every failing path belongs to the function's `!` set; add ")
+        try hosted.append(out, names)
+        try hosted.append(out, " to it, or recover the failure where it is raised\n")
+    end if
+end outside_report
+
+write_atom_name: (w: checking.table, source: usize, index: usize, out: hosted.output) -> none ! failure =
+    owner := w.owners[w.declarations[index - 1].source - 1].owner
+    try hosted.append(out, "`")
+    for binding in w.imports do
+        if binding.source == source and binding.target == owner and binding.member == 0 then
+            try hosted.append(out, try scanning.spelling(w.names, binding.name))
+            try hosted.append(out, ".")
+            break
+        end if
+    end for
+    try hosted.append(out, routine_word(w, checking.declared(w, index)))
+    try hosted.append(out, "`")
+end write_atom_name
+
+effect_report: (w: checking.table, index: usize, out: hosted.output, key: usize, other: usize) -> none ! failure =
+    issue := w.issues[index]
+    item := checking.node(w, key)
+    if item.kind == syntax.k_function_declaration and other <> 0 then
+        try outside_report(w, index, out, key, other)
+    elsif other <> 0 and w.store.items[other - 1].kind == syntax.k_fail_statement then
+        try routine_message(w, issue, out, "`fail` carries one atom identity", "this failing exit", "[0940]: errors are payload-free atoms")
+    elsif item.kind == syntax.k_inferred_error_set then
+        try routine_message(w, issue, out, "`! ...` is private routine inference, not a concrete function type", "this signature needs a stable type",
+            "[0960]: public and first-class signatures write a concrete set")
+    elsif item.kind == syntax.k_try_expression or item.kind == syntax.k_recovery_clause then
+        mut label: []u8 = "this infallible signature"
+        if other <> 0 and w.store.items[other - 1].kind == syntax.k_call then label = "this call reads nothing it could refuse" end if
+        if item.kind == syntax.k_try_expression then
+            try routine_message(w, issue, out, "this call cannot fail, so `try` has no error to propagate", label,
+                "[0960]: `try` is for the declared error outcome of a call")
+        else
+            try routine_message(w, issue, out, "this call cannot fail, so it has no error for `else` to handle", label,
+                "[1030]: call-site `else` handles only the declared error channel")
+        end if
+        if w.contexts[index].job <> 0 then
+            dec out.used[0]
+            try expression_instance(w, w.contexts[index].job, out)
+            try hosted.append(out, "\n")
+        end if
+    elsif item.left_else <> 0 then
+        try routine_message(w, issue, out, "this failing call is not recovered: the `else` after it divides the `if` around it", "this `else` divides the `if`",
+            "[1820]: to recover from a failing call inside an `if` arm, wrap the call and its recovery in parentheses, `(call(...) else value)` or `(call(...) else begin return end)`, or bind the error with `else (problem) ... end`")
+    else
+        mut main := false
+        mut tail := false
+        for s in w.selections[1..<w.count[checking.calls] + 1] do
+            if s.site == key and s.caller <> 0 then
+                caller := w.work[s.caller].routine
+                main = try checking.hosted_entry(w, caller)
+                body := checking.child(w, caller, 3)
+                tail = checking.child(w, caller, 1) <> 0 and (body == key or (body <> 0 and w.store.items[body - 1].kind == syntax.k_block and checking.child(w, body, 1) == key))
+                break
+            end if
+        end for
+        try hosted.append(out, "this failing call is neither tried nor recovered with `else`")
+        if tail then try hosted.append(out, ", and ending the body it is read as the routine's value") end if
+        try routine_labels(w, issue, out, "this failing signature")
+        if main then
+            try hosted.append(out, "[1970]/[1030]: `main` declares no `!` set for `try` to pass the error to; handle it here with `else`, or call a routine whose `!` set holds it and handle that call's failure with `else`")
+        else
+            try hosted.append(out, "[0960]/[1030]: write `try` to propagate or `else` to handle the declared error")
+            if tail then try hosted.append(out, "; a call whose result is not the routine's value is discarded with `_ =`") end if
+        end if
+        try hosted.append(out, "\n")
+    end if
+end effect_report
+
+routines_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
+    issue := w.issues[index]
+    code := issue.code
+    if code == 334 then
+        handled = try construction_report(w, index, errors)
+        return
+    elsif code == 327 and w.contexts[index].expected == u64(checking.callable) then
+        try argument_label_report(w, index, errors)
+        handled = true
+        return
+    end if
+    handled = try instance_report(w, index, errors)
+    return when handled
+    handled = false
+    if code == 301 and w.contexts[index].actual == u64(checking.callable) and w.contexts[index].expected == u64(checking.callable) then
+        call := w.contexts[index].primary
+        return when call == 0 or w.store.items[call - 1].kind <> syntax.k_call or w.rows[call].distinct_cast == 0
+        handled = true
+        try routine_message(w, issue, errors, "error[L0301]: this written type has no conversion from the supplied value",
+            "the destination type", "[0310]: writing a type admits only the conversions available through an alias")
+        return
+    end if
+    return when code <> 308 and code <> 329 and code <> 343 and code <> 345 and code <> 347 and code <> 506
+    key := w.contexts[index].primary
+    other := w.contexts[index].secondary
+    return when key == 0
+    handled = true
+    try hosted.append(errors, "error[L0")
+    try hosted.decimal(errors, u128(code))
+    try hosted.append(errors, "]: ")
+    if code == 347 then
+        try link_report(w, index, errors)
+    elsif code == 343 then
+        try routine_message(w, issue, errors, "a noreturn body can return or fall through", "this return form", "[0890]: every reachable path must diverge or fail")
+    elsif code == 345 then
+        try machine_report(w, issue, errors, key, other)
+    elsif code == 329 then
+        try effect_report(w, index, errors, key, other)
+    elsif code == 308 then
+        try field_report(w, index, errors, key)
+    else
+        try hosted.append(errors, "panic_handler must be public, ordinary, non-generic and infallible: (core/panic.panic_kind, u32) -> noreturn; ")
+        reason := checking.panic_difference(w, key)
+        try hosted.append(errors, reason)
+        if modules.same(reason, "it takes ") then
+            try hosted.decimal(errors, u128(w.store.items[key - 1].slots - 3))
+            try hosted.append(errors, " parameters, not the kind and the site")
+        end if
+        try hosted.append(errors, "\n")
+    end if
+end routines_report

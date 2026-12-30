@@ -117,12 +117,23 @@ late_fault: (w: table, key: usize) -> (id: usize) =
 end late_fault
 
 check_callbacks: (w: table, files: usize) -> none ! syntax.no_room =
+    for i in usize(1)..lenof w.declarations do
+        if w.declarations[i - 1].sort == 2 then
+            key := declared(w, i)
+            if template(w, key) then try validate_template(w, key) end if
+        end if
+    end for
     mut source: usize = 1
     while source <= files do
         t: syntax.tree = w.store.trees[source - 1]
         mut key: usize = t.start + 1
         while key <= t.start + t.nodes do
-            if w.rows[key].identity == key and w.rows[key].kind == callable and w.store.items[key - 1].c_abi <> 0 then
+            kind := w.store.items[key - 1].kind
+            if kind == syntax.k_binding and w.meanings[key - 1].declared <> 0 and w.declarations[w.meanings[key - 1].declared - 1].sort == 4 then
+                mark_image_fields(w, child(w, key, 2))
+            elsif kind == syntax.k_call or kind == syntax.k_labeled_application then
+                try static_arguments(w, key)
+            elsif w.rows[key].identity == key and w.rows[key].kind == callable and w.store.items[key - 1].c_abi <> 0 then
                 fault: usize = late_fault(w, key)
                 if fault <> 0 then
                     try report(w, 346, key, fault, false, false)
@@ -139,6 +150,11 @@ end check_callbacks
 --  A function type alone does not allocate those values.
 routine_storage: (w: table, part: usize) -> none ! syntax.no_room | unsupported =
     mut key: usize = child(w, part, 1)
+    if key <> 0 and w.store.items[key - 1].kind == syntax.k_type_application then
+        id := w.rows[key].identity
+        if id <> 0 then try measure(w, id, key, 0) end if
+        return
+    end if
     while key <> 0 and w.store.items[key - 1].kind == syntax.k_array_type do
         id: usize = w.rows[key].identity
         if id <> 0 then
@@ -254,6 +270,7 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
             end while
             if item.kind == syntax.k_function_declaration then
                 try routine_storage(w, result)
+                if w.rows[w.rows[result].identity].progress == 3 then valid = false end if
             elsif not try unique_part(w, results, 1, i) then
                 valid = false
             end if
@@ -262,7 +279,11 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
     end if
     faults: usize = child(w, key, 2)
     if faults <> 0 then
-        if try describe(w, faults) == 0 then
+        failure_id := try describe(w, faults)
+        if failure_id == 0 then
+            valid = false
+        elsif w.rows[failure_id].kind == pointer then
+            try report(w, 338, faults, key, false, false)
             valid = false
         end if
     end if
@@ -291,7 +312,7 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
     if blame <> 0 then
         try report(w, 346, key, blame, false, false)
         valid = false
-    elsif valid and item.variadic <> 0 and (not modules.c_variadic_calls(w.names, w.target) or first > item.slots) then
+    elsif valid and item.variadic <> 0 and (not modules.c_variadic_calls(w.names, w.target) or first > item.slots or (item.kind == syntax.k_function_declaration and item.external == 0)) then
         try report(w, 346, key, key, false, true)
         valid = false
     end if
@@ -356,6 +377,12 @@ flatten_atoms: (w: table, key: usize, total: usize) -> (r: row) ! syntax.no_room
     end for
 end flatten_atoms
 
+invalid_encoding: (w: table, key: usize) -> none ! syntax.no_room =
+    tree := w.store.trees[w.rows[key].source - 1]
+    parent := (syntax.enclosing(w.store, tree, key - tree.start) else 0)
+    try report(w, 336, key, if parent == 0 then usize(0) else tree.start + parent end if, false, false)
+end invalid_encoding
+
 describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect: bool) -> (id: usize) ! syntax.no_room | unsupported =
     fail unsupported when key == 0
     mut r: row = w.rows[key]
@@ -381,7 +408,12 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
     w.rows[key] = r
     id = key
     if k == syntax.k_type_declaration then
-        fail unsupported when item.slots <> 1
+        if item.slots <> 1 then
+            --  The reference owns the missing-argument diagnostic.
+            id = 0
+            w.rows[key].progress = 0
+            return
+        end if
         body: usize = child(w, key, 1)
         shape: syntax.node = node(w, body)
         if shape.kind == syntax.k_struct_body or shape.kind == syntax.k_distinct_body then
@@ -410,6 +442,10 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
     elsif k == syntax.k_any_type then
         r.kind = erased_type
         r.owner = w.meanings[child(w, key, 1) - 1].bound
+        if r.owner <> 0 and w.declarations[r.owner - 1].sort <> 3 then
+            try report(w, 341, child(w, key, 1), declared(w, r.owner), false, false)
+            id = 0
+        end if
         r.alignment = u64(w.target.bits / 8)
         r.size = r.alignment * 2
     elsif k == syntax.k_inferred_error_set then
@@ -418,6 +454,10 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         id = try describe_part(w, child(w, key, 1), written, enclosing, true)
     elsif k == syntax.k_binding or k == syntax.k_field then
         id = try describe_part(w, child(w, key, 1), written, enclosing, indirect)
+        if k == syntax.k_binding and w.rows[id].bits <> 0 and w.rows[id].kind <> atoms then
+            try report(w, 336, child(w, key, 1), key, false, false)
+            id = 0
+        end if
     elsif k == syntax.k_type_reference or k == syntax.k_type_name or k == syntax.k_name_reference or k == syntax.k_member_selection then
         bound: usize = w.meanings[key - 1].bound
         if bound == 0 and k == syntax.k_member_selection then
@@ -427,14 +467,20 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         elsif bound == 0 then
             r = try builtin(w, key)
             if r.kind == 0 then
-                try report(w, 201, key, 0, true, false)
+                try report(w, if modules.among(word(w, key), "arena f16") then usize(304) else usize(201) end if, key, 0, true, false)
                 id = 0
             end if
-        elsif (k == syntax.k_type_reference or k == syntax.k_member_selection) and (w.declarations[bound - 1].sort == 4 or w.declarations[bound - 1].sort == 0) then
+        elsif (k == syntax.k_type_reference or k == syntax.k_member_selection) and (w.declarations[bound - 1].sort == 0 or (w.declarations[bound - 1].sort >= 3 and w.declarations[bound - 1].sort <> 6)) then
             try report(w, 338, key, declared(w, bound), false, false)
             id = 0
         else
-            id = try describe_part(w, declared(w, bound), written, enclosing, indirect)
+            target := declared(w, bound)
+            if w.declarations[bound - 1].sort == 2 and template(w, target) then
+                try report(w, 304, key, target, false, false)
+                id = 0
+            else
+                id = try describe_part(w, target, written, enclosing, indirect)
+            end if
         end if
     elsif k == syntax.k_pointer_type or k == syntax.k_slice_type then
         r.kind = pointer
@@ -453,6 +499,10 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         element_site: usize = child(w, key, 2)
         r.element = try describe_part(w, element_site, written, enclosing, indirect)
         e: row = w.rows[r.element]
+        if e.flexible <> 0 then
+            try report(w, 304, key, 0, false, false)
+            r.element = 0
+        end if
         if e.bits <> 0 and e.kind <> atoms and (enclosing == 0 or w.store.items[enclosing - 1].policy <> 2) then
             try report(w, 336, element_site, key, false, false)
             r.element = 0
@@ -504,6 +554,8 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         end if
         mut required: usize = 1
         mut expanded: usize = 0
+        mut pointer_site: usize = 0
+        mut optional_member := false
         mut nested := false
         mut i: usize = 1
         while i <= item.slots do
@@ -516,20 +568,47 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
             elsif member.kind == atoms and member.owner == 0 and item.encoded == 0 then
                 nested = true
             elsif member.kind == pointer then
-                fail unsupported when r.kind == pointer or item.slots <> 2
+                if pointer_site <> 0 then
+                    try report(w, 338, child(w, key, i), pointer_site, false, false)
+                    id = 0
+                    break
+                end if
+                pointer_site = child(w, key, i)
+                if member.empty <> 0 then
+                    optional_member = true
+                    r.empty = member.empty
+                end if
                 r.kind = pointer
                 r.writable = member.writable
                 r.view = member.view
                 r.element = member.element
             else
-                fail unsupported when member.kind <> atoms or member.owner == 0
+                if member.kind <> atoms or member.owner == 0 then
+                    if part <> 0 then try report(w, 338, child(w, key, i), key, false, false) end if
+                    id = 0
+                    break
+                end if
                 r.empty = member.owner
             end if
             if item.encoded <> 0 then
                 inc i
                 code: usize = child(w, key, i)
                 encoding: value = try fold(w, code)
-                fail unsupported when encoding.kind <> integer or encoding.negative <> 0 or encoding.magnitude >= (u128(1) << u128(r.bits))
+                if encoding.kind <> integer or encoding.negative <> 0 or encoding.magnitude >= (u128(1) << u128(r.bits)) then
+                    try invalid_encoding(w, key)
+                    id = 0
+                    break
+                end if
+                mut prior: usize = 2
+                while prior < i do
+                    earlier := child(w, key, prior)
+                    if w.rows[earlier].magnitude == encoding.magnitude or w.rows[child(w, key, prior - 1)].identity == part then
+                        try invalid_encoding(w, key)
+                        id = 0
+                        break
+                    end if
+                    prior += 2
+                end while
                 mut entry: row = w.rows[code]
                 entry.magnitude = encoding.magnitude
                 w.rows[code] = entry
@@ -539,8 +618,21 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
             end if
             inc i
         end while
-        if nested then
-            fail unsupported when r.kind == pointer
+        --  In an error set the pointer itself is the error, even
+        --  when that pointer already has an empty case.
+        mut extra_atom := id <> 0 and pointer_site <> 0 and (optional_member or nested or item.slots > 2)
+        if extra_atom then
+            tree := w.store.trees[w.rows[key].source - 1]
+            parent := (syntax.enclosing(w.store, tree, key - tree.start) else 0)
+            if parent <> 0 then
+                kind := w.store.items[tree.start + parent - 1].kind
+                if (kind == syntax.k_function_declaration or kind == syntax.k_function_type) and child(w, tree.start + parent, 2) == key then extra_atom = false end if
+            end if
+        end if
+        if extra_atom then
+            try report(w, 696, key, 0, false, false)
+            id = 0
+        elsif id <> 0 and nested and r.kind <> pointer then
             set := try flatten_atoms(w, key, expanded)
             r.fields = set.fields
             r.members = set.members

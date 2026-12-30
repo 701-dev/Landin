@@ -113,6 +113,7 @@ end add_error
 
 include_errors: (w: table, job: usize, id: usize) -> none ! syntax.no_room | unsupported =
     r: row = w.rows[id]
+    return when id == 0 or r.kind == pointer
     fail unsupported when r.kind <> atoms
     if r.owner <> 0 then
         try add_error(w, job, r.owner)
@@ -364,6 +365,7 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
                     try include_errors(w, next, try describe(w, faults))
                 end if
                 try routine_body(w, routine)
+                try storage_uses(w, child(w, routine, 3))
                 mut task: instance = w.work[next]
                 task.done = 1
                 w.work[next] = task
@@ -498,6 +500,8 @@ end check_effect
 
 schedule: (w: table, routine: usize) -> none ! syntax.no_room | unsupported =
     return when template(w, routine)
+    faults := child(w, routine, 2)
+    return when faults <> 0 and w.rows[w.rows[faults].identity].kind == pointer
     reach(w, routine)
     mut env: instance = zeroed
     env.routine = routine

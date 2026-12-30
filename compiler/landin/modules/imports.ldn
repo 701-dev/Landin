@@ -102,6 +102,11 @@ select_unit: (fs: host, names: scanning.table, g: graph, source: usize, item: sy
             try complain(g, 6, source, item)
         end if
     else
+        main := lookup(fs, fs.main)
+        if main.snapshot <> 0 and chosen.identity == main.identity and source <> 0 then
+            try complain(g, 616, source, item)
+            return
+        end if
         prior: usize = g.used[0].units
         id = try enqueue(g, path, chosen)
         if id > prior and shadow then
@@ -114,6 +119,7 @@ discover: (fs: host, names: scanning.table, facts: target, g: graph, store: synt
     fail syntax.no_room when t.start + t.nodes > lenof g.nodes
     mut i: usize = 0
     empty: state = zeroed
+    main := lookup(fs, fs.main)
     while i < t.nodes do
         g.nodes[t.start + i] = empty
         inc i
@@ -150,6 +156,10 @@ discover: (fs: host, names: scanning.table, facts: target, g: graph, store: synt
         builtin: bool = among(word, "landin/compiler landin/assembler landin/linker")
         if builtin then
             try complain(g, 203, t.source, item)
+        elsif main.snapshot <> 0 and among(word, "compiler assembler linker") then
+            --  Named files use the implicit toolchain bindings without a module edge.
+            inc i
+            continue
         elsif not permitted(facts, head, next, depth) then
             try complain(g, 15, t.source, item)
         else

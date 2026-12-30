@@ -25,6 +25,8 @@ request: type = struct
     build: []u8
     stage: []u8
     watch: timing
+    firmware_entry: []u8
+    reservation: []mut usize
     stack: []u8
     args: [][]u8
     cpu: usize
@@ -108,8 +110,9 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
     mut times: [257]stage_reports.times = zeroed
     mut observations: [1]stage_reports.observer = [stage_reports.start(false, rows, steps, times)]
     watch: timing = (meter: host.meter, data: observations[0..<1])
+    mut reservation: [1]usize = [4096]
     mut r: request = (plan: p, source: "", roots: [], library: "", settings: [], protected: protected,
-        mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", stack: "", build: "", stage: "", watch: watch,
+        mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", firmware_entry: "", reservation: reservation[0..<1], stack: "", build: "", stage: "", watch: watch,
         args: [], cpu: 0, dry: false, panic: false, color: forced_color(args))
     mut command: []u8 = ""
     mut literal := false
@@ -135,7 +138,7 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             stem := word[0..<split]
             key: []u8 = if modules.same(stem, "-o") then "--output" else stem end if
             flag := modules.among(key, "--quiet -q --dry-run --panic-map")
-            if not flag and not modules.among(key, "--root --library --option --build-mode --optimize --specialize --target --level --link --toolchain --linker --emit --output --stack-report --build-report --stage-report --debug --color --diagnostics -L") then
+            if not flag and not modules.among(key, "--root --library --option --build-mode --optimize --specialize --target --level --firmware-entry --link --toolchain --linker --emit --output --stack-report --build-report --stage-report --debug --color --diagnostics -L") then
                 try usage(errors, "unknown option: ", word)
             end if
             if not modules.among(key, "--root --option -L --quiet -q") then
@@ -214,6 +217,7 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             elsif modules.same(key, "--optimize") then r.optimize = value
             elsif modules.same(key, "--specialize") then r.specialize = value
             elsif modules.same(key, "--target") then p.target = value
+            elsif modules.same(key, "--firmware-entry") then r.firmware_entry = value
             elsif modules.same(key, "--level") then p.level = value
             elsif modules.same(key, "--link") then
                 p.static_link = modules.same(value, "static")
@@ -261,7 +265,8 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
         p.output = if modules.same(r.mode, "asm") then "a.s" else "a.out" end if
     end if
     arm := modules.among(p.target, "linux-arm64 darwin-arm64 windows-arm64 freebsd-arm64")
-    if not arm and not modules.among(p.target, "linux-x86-64 windows-x86-64 freebsd-x86-64") then
+    extra := modules.among(p.target, "cortex-m0 rv32 xtensa synthetic-32 linux-rv64")
+    if not arm and not extra and not modules.among(p.target, "linux-x86-64 windows-x86-64 freebsd-x86-64") then
         try usage(errors, "unsupported target: ", p.target)
     end if
     p.native = modules.same(p.target, native)
@@ -272,15 +277,39 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
         try hosted.append(errors, p.target)
         try usage_tail(errors, " with refine compile --target=", p.target)
     end if
-    if lenof p.level == 0 then p.level = if arm then "armv8-a" else "x86-64-v3" end if end if
+    if lenof p.level == 0 then
+        if modules.same(p.target, "cortex-m0") then p.level = "armv6-m"
+        elsif modules.same(p.target, "rv32") then p.level = "rv32imc"
+        elsif modules.same(p.target, "xtensa") then p.level = "xtensa-esp32"
+        elsif modules.same(p.target, "linux-rv64") then p.level = "rv64gc"
+        elsif not extra then p.level = if arm then "armv8-a" else "x86-64-v3" end if
+        end if
+    end if
     x86: [5][]u8 = ["x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4", "x86-64-v3-crypto"]
     a64: [4][]u8 = ["armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"]
-    if arm then
+    if extra then
+        if (modules.same(p.target, "cortex-m0") and modules.among(p.level, "armv6-m armv7-m armv7e-m armv8-m.main"))
+          or (modules.same(p.target, "rv32") and modules.among(p.level, "rv32imc rv32imac rv32imac_zbb_zbkb"))
+          or (modules.same(p.target, "xtensa") and modules.among(p.level, "xtensa-esp32 xtensa-esp32s3"))
+          or (modules.same(p.target, "linux-rv64") and modules.among(p.level, "rv64gc rv64gc_zba rv64gc_xtheadba rv64gc_zba_xtheadba rv64gc_zkn rv64gcv_zvkn"))
+          or (modules.same(p.target, "synthetic-32") and lenof p.level == 0) then
+            r.cpu = 1
+        end if
+    elsif arm then
         for j in usize(0)..<lenof a64 do if modules.same(a64[j], p.level) then r.cpu = j + 1 end if end for
     else
         for j in usize(0)..<lenof x86 do if modules.same(x86[j], p.level) then r.cpu = j + 1 end if end for
     end if
     if r.cpu == 0 then try usage(errors, "unknown CPU level: ", p.level) end if
+    if paths > 0 and (lenof r.source < 4 or not modules.same(r.source[lenof r.source - 4..<lenof r.source], ".ldn")) then
+        file := files.ask(host.fs, files.regular, r.source)
+        if file.flag then
+            try hosted.append(errors, "error[L0007]: entry module is not a directory: ")
+            try hosted.append(errors, r.source)
+            try hosted.append(errors, "\n  = note: [1410]: a module is one directory\n")
+            fail refused
+        end if
+    end if
     r.roots = roots[0..<paths]
     r.settings = settings[0..<options]
     r.plan = p

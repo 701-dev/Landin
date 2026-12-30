@@ -77,6 +77,13 @@ provider_mismatch: (w: table, required: instance, supplied: instance) -> (blame:
             x: usize = child(w, child(w, a, i), 1)
             y: usize = child(w, child(w, b, i), 1)
             return when not agrees(w, try substitute(w, required, x), try substitute(w, supplied, y))
+            --  Source names belong to their own signature. Compare the
+            --  parameter positions they denote, allowing label changes.
+            mut j: usize = 1
+            while runtime_part(w, required.routine, j) <> 0 do
+                return when (source_clause(w, child(w, a, i), j) == 0) <> (source_clause(w, child(w, b, i), j) == 0)
+                inc j
+            end while
             inc i
         end while
     elsif a <> b then
@@ -85,7 +92,8 @@ provider_mismatch: (w: table, required: instance, supplied: instance) -> (blame:
     a = child(w, required.routine, 2)
     b = child(w, supplied.routine, 2)
     if a <> 0 and b <> 0 then
-        return when not agrees(w, try describe(w, a), try describe(w, b))
+        --  The error set can be a concept input or a provider formal.
+        return when not agrees(w, try substitute(w, required, a), try substitute(w, supplied, b))
     elsif a <> b then
         return
     end if
@@ -103,6 +111,10 @@ register: (w: table, site: usize, index: usize, represented: usize, family: inst
     c.represented = try stable(w, represented)
     if origin == 0 then
         before: usize = w.count[0]
+        if w.rows[represented].kind == erased_type and inherits(w, w.rows[represented].owner, index, 0) then
+            try report_values(w, 319, site, 0, false, false, u64(w.rows[represented].owner), u64(index))
+            return
+        end if
         try check_labels(w, site, index)
         return when w.count[0] <> before
     end if
@@ -186,9 +198,9 @@ register: (w: table, site: usize, index: usize, represented: usize, family: inst
                 --  signature, but not against this refused provider.
                 provider.id = 0
                 if family.arity > 0 then
-                    try report(w, 341, site, entry, false, false)
+                    try report_values(w, 341, site, entry, false, false, u64(number), 0)
                 else
-                    try report(w, 341, site, mismatch, false, false)
+                    try report_values(w, 341, site, mismatch, false, false, u64(number), u64(entry))
                 end if
             end if
             w.cells[c.providers + j - 1] = provider
@@ -197,9 +209,86 @@ register: (w: table, site: usize, index: usize, represented: usize, family: inst
     end while
 end register
 
+--  A qualified parent is a selection whose base is a concept reference.
+parent_reference: (w: table, part: usize) -> (yes: bool) =
+    yes = part <> 0 and (w.store.items[part - 1].kind == syntax.k_concept_reference or w.store.items[part - 1].kind == syntax.k_member_selection)
+end parent_reference
+
+--  Concept bodies have no value layout. Use their progress state for
+--  the requirement graph, including unused declarations and diamonds.
+visit_concept: (w: table, decl: usize) -> none ! syntax.no_room =
+    body := child(w, decl, 1)
+    return when w.rows[body].progress <> 0
+    w.rows[body].progress = 1
+    if modules.same(word(w, decl), "zeroable") then
+        try report_values(w, 319, decl, 0, true, false, 0, u64(decl))
+    end if
+    for pass in usize(1)..2 do
+        for j in usize(1)..w.store.items[body - 1].slots do
+            mut part := child(w, body, j)
+            formal := w.store.items[part - 1].kind == syntax.k_type_formal
+            if formal <> (pass == 2) then continue end if
+            if formal then part = child(w, part, 1) end if
+            if not parent_reference(w, part) then continue end if
+            index := w.meanings[part - 1].bound
+            if index == 0 or w.declarations[index - 1].sort <> 3 then continue end if
+            parent := declared(w, index)
+            target := child(w, parent, 1)
+            if w.rows[target].progress == 1 then
+                try report(w, 341, part, parent, false, false)
+                w.rows[body].invalid = 1
+            else
+                try visit_concept(w, parent)
+                if w.rows[target].invalid <> 0 then w.rows[body].invalid = 1 end if
+            end if
+        end for
+    end for
+    w.rows[body].progress = 2
+end visit_concept
+
+--  A field that is a binder must provide the forwarded concept in
+--  every instance. Other fields are checked at instantiation.
+family_field: (w: table, site: usize, decl: usize, n: usize) -> none ! syntax.no_room =
+    via := child(w, site, w.store.items[site - 1].slots)
+    return when w.store.items[via - 1].kind <> syntax.k_conformance_field
+    body := child(w, decl, 1)
+    for i in usize(1)..w.store.items[body - 1].slots do
+        field := child(w, body, i)
+        if w.store.items[field - 1].name <> w.store.items[via - 1].name then continue end if
+        written := child(w, field, 1)
+        return when written == 0 or w.meanings[written - 1].bound == 0
+        for j in usize(1)..n do
+            if w.meanings[written - 1].bound == w.meanings[child(w, decl, j + 1) - 1].declared then
+                binder := child(w, site, j + 2)
+                constraint := child(w, binder, 1)
+                required := w.meanings[child(w, site, 2) - 1].bound
+                if constraint == 0 or not inherits(w, w.meanings[constraint - 1].bound, required, 0) then
+                    try report_values(w, 341, via, binder, true, false, 0, u64(required))
+                end if
+                return
+            end if
+        end for
+        return
+    end for
+    try report(w, 341, via, decl, true, false)
+end family_field
+
 --  Overlap is a comparison of nominal heads only after every
 --  quantified target has been checked against its complete binder.
 validate_families: (w: table) -> none ! syntax.no_room =
+    for index in usize(1)..lenof w.declarations do
+        sort := w.declarations[index - 1].sort
+        decl := declared(w, index)
+        if sort == 3 then
+            try visit_concept(w, decl)
+        elsif sort == 4 then
+            try check_template_initializer(w, decl)
+            if child(w, decl, 2) == 0 and w.rows[w.rows[decl].identity].kind == erased_type then
+                try report(w, 342, decl, child(w, decl, 1), false, false)
+                w.rows[decl].invalid = 1
+            end if
+        end if
+    end for
     mut i: usize = 1
     while i <= w.count[nodes] do
         if w.meanings[i - 1].opened <> 0 and w.store.items[i - 1].kind == syntax.k_conformance_declaration then
@@ -228,6 +317,7 @@ validate_families: (w: table) -> none ! syntax.no_room =
                         end if
                         inc j
                     end while
+                    if w.count[0] == before then try family_field(w, i, decl, n) end if
                 end if
             end if
             if w.count[0] <> before then
@@ -276,8 +366,12 @@ collect: (w: table, actual: usize, requested: usize) -> none ! syntax.no_room | 
             target: usize = child(w, i, 1)
             index: usize = w.meanings[child(w, i, 2) - 1].bound
             if index == 0 then
-                try report(w, 319, i, 0, false, false)
-                return
+                if actual == 0 then try report(w, 319, i, 0, false, false) end if
+                inc i
+                continue
+            elsif w.declarations[index - 1].sort <> 3 or w.rows[concept_body(w, index)].invalid <> 0 then
+                inc i
+                continue
             end if
             n: usize = formals(w, i, 3)
             if actual == 0 and w.store.items[target - 1].kind == syntax.k_type_application and formals(w, concept_body(w, index), 1) == 1 then
@@ -289,7 +383,7 @@ collect: (w: table, actual: usize, requested: usize) -> none ! syntax.no_room | 
                     if w.meanings[j - 1].opened <> 0 and w.store.items[j - 1].kind == syntax.k_conformance_declaration and w.rows[j].invalid == 0 and w.meanings[child(w, j, 2) - 1].bound == index and (n <> 0 or formals(w, j, 3) <> 0) then
                         prior: usize = child(w, j, 1)
                         if w.store.items[prior - 1].kind == syntax.k_type_application and w.meanings[child(w, prior, 1) - 1].bound == head then
-                            try report(w, 317, i, j, false, false)
+                            try report_values(w, 317, i, j, false, false, u64(head), 0)
                             mut r: row = w.rows[i]
                             r.invalid = 1
                             w.rows[i] = r
@@ -352,7 +446,12 @@ require_table: (w: table, id: usize, constraint: usize, site: usize, job: usize,
         end if
     end if
     if found == 0 then
-        try report(w, 318, site, constraint, false, false)
+        reason := cell_refusal(w, id, index)
+        if reason <> 0 then
+            try report_values(w, 344, site, constraint, false, false, reason, 0)
+        else
+            try report_values(w, 318, site, constraint, false, false, u64(id), u64(index))
+        end if
         return
     end if
     return when job == 0
@@ -393,7 +492,7 @@ require_table: (w: table, id: usize, constraint: usize, site: usize, job: usize,
     i = 1
     while i <= w.store.items[body - 1].slots do
         part: usize = child(w, body, i)
-        if w.store.items[part - 1].kind == syntax.k_concept_reference then
+        if parent_reference(w, part) then
             try require_table(w, id, part, site, job, formal, depth + 1)
         end if
         inc i
@@ -417,7 +516,7 @@ validate_parents: (w: table) -> none ! syntax.no_room | unsupported =
             mut j: usize = 1
             while j <= w.store.items[body - 1].slots do
                 part: usize = child(w, body, j)
-                if w.store.items[part - 1].kind == syntax.k_concept_reference then
+                if parent_reference(w, part) then
                     try require_table(w, c.represented, part, c.site, 0, 0, 0)
                 end if
                 inc j
@@ -428,11 +527,13 @@ validate_parents: (w: table) -> none ! syntax.no_room | unsupported =
 end validate_parents
 
 type_constraints: (w: table, r: row, site: usize) -> none ! syntax.no_room | unsupported =
+    before := w.count[0]
     mut i: usize = 0
     while i < r.arity do
         try require_constraint(w, w.cells[r.actuals + i], site, 0, i + 1)
         inc i
     end while
+    if w.count[0] > before then refuse_expression(w, site) end if
 end type_constraints
 
 zeroable: (w: table, id: usize) -> (yes: bool) =
@@ -490,7 +591,7 @@ check_labels: (w: table, site: usize, index: usize) -> none ! syntax.no_room =
                     k: usize = w.store.items[item - 1].kind
                     if k == syntax.k_type_formal and w.store.items[item - 1].name == name then
                         known = true
-                    elsif k == syntax.k_concept_reference then
+                    elsif parent_reference(w, item) then
                         parent: usize = w.meanings[item - 1].bound
                         if entry_named(w, parent, name) <> 0 then
                             related = parent
@@ -499,7 +600,7 @@ check_labels: (w: table, site: usize, index: usize) -> none ! syntax.no_room =
                     inc j
                 end while
                 if not known then
-                    try report(w, 341, part, declared(w, related), true, false)
+                    try report_values(w, 341, part, declared(w, related), true, false, if index == related then 0 else u64(related) end if, 0)
                 end if
             end if
         end if
@@ -530,7 +631,7 @@ complete_fields: (w: table) -> none ! syntax.no_room | unsupported =
                     elsif w.rows[c.represented].kind == nominal and w.rows[c.represented].owner <> 0 then
                         blame = declared(w, w.rows[c.represented].owner)
                     end if
-                    try report(w, 341, p.site, blame, true, false)
+                    try report_values(w, 341, p.site, blame, true, false, u64(c.represented), u64(field))
                     return
                 end if
                 operation: usize = entry_at(w, c.concept_id, j + 1)
@@ -540,14 +641,14 @@ complete_fields: (w: table) -> none ! syntax.no_room | unsupported =
                     if child(w, operation, 1) <> 0 then
                         blame = child(w, child(w, operation, 1), 1)
                     end if
-                    try report(w, 341, p.site, blame, true, false)
+                    try report_values(w, 341, p.site, blame, true, false, u64(operation), 0)
                     return
                 end if
                 if accessor <> 0 then
                     routine: usize = declared(w, accessor)
                     refusal: usize = try accessor_refusal(w, entry_env(w, c, operation), routine)
                     if refusal <> 0 then
-                        try report(w, 341, p.site, refusal, true, false)
+                        try report_values(w, 341, p.site, refusal, true, false, u64(operation), u64(accessor))
                         return
                     end if
                     returns: usize = child(w, routine, 1)
@@ -576,7 +677,7 @@ complete_fields: (w: table) -> none ! syntax.no_room | unsupported =
                     if accessor <> 0 then
                         blame = declared(w, accessor)
                     end if
-                    try report(w, 318, p.site, blame, true, false)
+                    try report_values(w, 318, p.site, blame, true, false, u64(shape), u64(c.concept_id))
                 end if
                 w.cells[c.providers + j] = p
             end if

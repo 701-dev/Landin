@@ -1,0 +1,80 @@
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Only the library concept supplies traversal. Retain a same-named
+--  local conformance to explain why it was not a candidate.
+traversal_item: (w: table, key: usize, low: usize, sequence: usize) -> (id: usize) ! syntax.no_room =
+    id = 0
+    source := w.rows[sequence]
+    mut local: usize = 0
+    mut count: usize = 0
+    if source.kind == nominal or source.kind == erased_type then
+        for i in usize(1)..w.count[tables] do
+            c := w.evidence[i]
+            continue when c.concept_id == 0 or not same_actual_type(w, sequence, c.represented)
+            decl := declared(w, c.concept_id)
+            continue when not modules.same(word(w, decl), "iterable")
+            owner := w.owners[w.rows[decl].source - 1].owner
+            continue when owner == 0
+            path := (scanning.spelling(w.names, w.units[owner - 1].logical) else [])
+            if not modules.same(path, "core/iter") then
+                local = c.concept_id
+            elsif c.arity == 2 then
+                inc count
+                id = w.cells[c.inputs + 2].id
+            end if
+        end for
+        return when count == 1
+        if count > 1 then
+            try report_values(w, 348, low, key, false, false, 0, u64(count))
+        else
+            try report_values(w, 348, low, key, false, false, u64(sequence), u64(local))
+        end if
+        id = 0
+    else
+        try report_values(w, 348, low, key, false, false, u64(sequence), 0)
+    end if
+end traversal_item
+
+--  D2129 permits replacing a private copy of the old traversal
+--  contract only when the library declaration can take its place.
+public replaceable_iterable: (w: table, index: usize) -> (yes: bool) =
+    yes = false
+    return when index == 0 or w.declarations[index - 1].exported <> 0
+    body := concept_body(w, index)
+    return when w.store.items[body - 1].slots <> 7
+    names: [3][]u8 = ["t", "cur", "item_type"]
+    for i in usize(1)..3 do
+        formal := child(w, body, i)
+        return when w.store.items[formal - 1].kind <> syntax.k_type_formal or child(w, formal, 1) <> 0
+        return when not modules.same(word(w, formal), names[i - 1])
+    end for
+    entries: [4][]u8 = ["first", "at_end", "item", "next"]
+    results: [4][]u8 = ["c", "yes", "v", "c2"]
+    types: [4][]u8 = ["cur", "bool", "item_type", "cur"]
+    for i in usize(0)..<4 do
+        entry := child(w, body, i + 4)
+        return when w.store.items[entry - 1].kind <> syntax.k_concept_entry or not modules.same(word(w, entry), entries[i])
+        return when child(w, entry, 2) <> 0 or w.store.items[entry - 1].slots <> (if i == 0 then 3 else 4 end if)
+        input := child(w, entry, 3)
+        return when not iterable_part(w, input, "s", "t", true)
+        return when i <> 0 and not iterable_part(w, child(w, entry, 4), "c", "cur", false)
+        returns := child(w, entry, 1)
+        return when returns == 0 or w.store.items[returns - 1].slots <> 1
+        return when not iterable_part(w, child(w, returns, 1), results[i], types[i], false)
+    end for
+    yes = true
+end replaceable_iterable
+
+iterable_part: (w: table, key: usize, name: []u8, expected: []u8, indirect: bool) -> (yes: bool) =
+    yes = false
+    item := node(w, key)
+    return when item.convention <> 0 or item.escapes <> 0 or item.slots <> 1 or not modules.same(word(w, key), name)
+    mut t := child(w, key, 1)
+    if indirect then
+        return when w.store.items[t - 1].kind <> syntax.k_pointer_type or w.store.items[t - 1].writable <> 0
+        t = child(w, t, 1)
+    end if
+    yes = w.store.items[t - 1].kind == syntax.k_type_reference and modules.same(word(w, t), expected)
+end iterable_part

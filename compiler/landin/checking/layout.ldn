@@ -18,7 +18,8 @@ c_field: (w: table, id: usize) -> (ok: bool) =
     elsif r.kind == fixed_array then
         ok = r.length > 0 and c_field(w, r.element)
     elsif r.kind == callable then
-        ok = w.store.items[id - 1].c_abi <> 0 and w.store.items[id - 1].variadic == 0 and child(w, id, 2) == 0
+        signature := signature_node(w, id)
+        ok = w.store.items[signature - 1].c_abi <> 0 and w.store.items[signature - 1].variadic == 0 and child(w, signature, 2) == 0
     else
         ok = r.kind >= 6 and r.kind <= pointer and r.kind <> 10 and r.kind <> 15
     end if
@@ -194,6 +195,9 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
     r = shape
     body: usize = r.element
     item: syntax.node = node(w, body)
+    if r.fields == 0 and item.kind <> syntax.k_distinct_body then
+        try unique_fields(w, body)
+    end if
     limit: u64 = ceiling(w)
     mut payload_overflow: bool = false
     r.alignment = 1
@@ -231,6 +235,11 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
             r.progress = 3
         else
             oversized: usize = w.rows[id].oversized
+            --  A substituted formal closes the cycle at the use of
+            --  the template, not at the formal in its declaration.
+            if r.fields <> 0 and w.rows[id].progress == 1 and site <> 0 and w.store.items[site - 1].kind == syntax.k_type_application then
+                written = site
+            end if
             try measure(w, id, written, enclosing)
             checked: row = w.rows[id]
             if checked.progress <> 2 then
@@ -285,7 +294,11 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
                 valid = false
             end if
             if not valid then
-                try report(w, 346, field, body, false, false)
+                if r.fields <> 0 and r.destination <> 0 then
+                    try report_values(w, 346, r.destination, field, false, false, u64(id), u64(body))
+                else
+                    try report(w, 346, field, body, false, false)
+                end if
                 r.c_layout_fault = field
                 r.progress = 3
                 return
@@ -297,7 +310,11 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
         if r.policy == 2 then
             past: usize = try pack(w, field, id)
             if past == 0 then
-                try report(w, 336, field, body, false, false)
+                if r.fields <> 0 and r.destination <> 0 then
+                    try report_types(w, 336, r.destination, field, false, false, id, 0)
+                else
+                    try report(w, 336, field, body, false, false)
+                end if
                 r.progress = 3
             elsif past > r.past then
                 r.past = past
@@ -378,8 +395,17 @@ measure: (w: table, id: usize, written: usize, body: usize) -> none ! syntax.no_
         e: row = w.rows[r.element]
         if e.progress <> 2 then
             r.progress = 3
+        elsif e.flexible <> 0 then
+            try report(w, 304, if id <= w.count[nodes] then id else written end if, 0, false, false)
+            r.progress = 3
         elsif e.size > 0 and r.length > ceiling(w) / e.size then
-            try report(w, 300, child(w, id, 1), 0, false, false)
+            mut count_site := written
+            if id <= w.count[nodes] then
+                count_site = child(w, id, 1)
+            elsif r.destination <> 0 then
+                count_site = child(w, r.destination, 1)
+            end if
+            try report(w, 300, count_site, 0, false, false)
             r.progress = 3
         else
             r.alignment = e.alignment

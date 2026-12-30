@@ -1,0 +1,83 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+--  A refusal in the signature can precede enqueueing the instance.
+--  The substitution that produced the error is still on the paired
+--  signature diagnostic, keyed by the call that asked for it.
+error_argument: (w: checking.table, index: usize, out: hosted.output) -> (handled: bool) ! failure =
+    handled = false
+    site := w.contexts[index].primary
+    for i in usize(0)..<w.count[0] do
+        context := w.contexts[i]
+        if w.issues[i].code <> 340 or context.actual <> u64(site) or context.expected == 0 then continue end if
+        if context.primary == 0 or w.store.items[context.primary - 1].kind <> syntax.k_atom_union_type then continue end if
+        mut task: checking.instance = zeroed
+        task.routine = context.secondary
+        task.actuals = usize(context.expected)
+        for j in usize(4)..<w.store.items[task.routine - 1].slots + 1 do
+            part := checking.child(w, task.routine, j)
+            if w.store.items[part - 1].kind <> syntax.k_parameter then inc task.arity end if
+        end for
+        handled = try types_report(w, index, out)
+        if handled then
+            dec out.used[0]
+            try evidence_instance(w, task, site, out)
+            try hosted.append(out, "\n")
+        end if
+        return
+    end for
+end error_argument
+
+instance_report: (w: checking.table, index: usize, out: hosted.output) -> (handled: bool) ! failure =
+    handled = false
+    issue := w.issues[index]
+    if issue.code == 338 then
+        handled = try error_argument(w, index, out)
+        return
+    end if
+    return when issue.code <> 301 and issue.code <> 315 and issue.code <> 327
+    context := w.contexts[index]
+    key := context.primary
+    other := context.secondary
+    return when key == 0
+    if issue.code == 301 and other <> 0 and context.expected == 20 and w.store.items[other - 1].kind == syntax.k_if_arm then
+        binding := checking.child(w, other, 1)
+        if w.store.items[binding - 1].kind == syntax.k_binding then
+            try hosted.append(out, "error[L0301]: this is ")
+            try evidence_shown(usize(context.actual), out)
+            try routine_message(w, issue, out, " and `bool` belongs here", "the condition of this branch",
+                "[1890]: these types must agree, with no implicit conversion; [0310]: write T(value) where an explicit conversion exists")
+            handled = true
+            return
+        end if
+    end if
+    job := context.job
+    return when job == 0
+    --  Expression diagnostics already name their instantiating call.
+    --  Other stages render the body of the diagnostic here first.
+    if issue.code == 301 then
+        return when context.more == 0
+        handled = try expressions_report(w, index, out)
+    elsif issue.code == 315 then
+        handled = try flow_report(w, index, out)
+    else
+        handled = try types_report(w, index, out)
+    end if
+    return when not handled
+    dec out.used[0]
+    if issue.code <> 301 then
+        for s in w.selections[1..<w.count[checking.calls] + 1] do
+            if s.target == job then
+                try evidence_instance(w, w.work[job], s.site, out)
+                break
+            end if
+        end for
+    end if
+    if context.more <> 0 then
+        try hosted.append(out, ", and ")
+        try hosted.decimal(out, u128(context.more))
+        try hosted.append(out, if context.more == 1 then " more instance" else " more instances" end if)
+    end if
+    try hosted.append(out, "\n")
+end instance_report

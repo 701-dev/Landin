@@ -1,0 +1,95 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/text/scanning
+
+check_boot: (c: directive_context, r: request, d: device, core: []u8) -> none ! failure =
+    o := c.errors
+    boot := try field_text(c, d.boot, 1)
+    if d.stage.id <> 0 then
+        stage := directive_node(c, d.stage)
+        if stage.machine <> 2 then
+            try hosted.append(o, "error[L0533]: link(boot_stage) marks a naked routine, and this is an ordinary routine")
+            try end_problem(c, d.stage, false, "D587: a boot stage is `link(boot_stage) extern(naked) NAME: () -> none`, whose body is the one assembler.block the boot ROM enters")
+        elsif d.named.id == 0 or c.cfg.g.files[d.stage.source - 1].owner <> c.cfg.g.files[d.named.source - 1].owner then
+            try hosted.append(o, "error[L0534]: a boot stage belongs in a device description, and this program imports none")
+            try end_problem(c, d.stage, false, "D587: the second stage is the device's, so it is declared in the description's module beside compiler.boot; move it there")
+        elsif d.second.id <> 0 then
+            try hosted.append(o, "error[L0536]: this description holds a second boot stage; the first is at ")
+            try earlier_site(c, d.stage)
+            try end_problem(c, d.second, false, "D587: the boot kind's slot holds one stage; remove one of them")
+        elsif modules.same(boot, "rp2350-image-block") then
+            try hosted.append(o, "error[L0535]: boot kind rp2350-image-block runs no stage, and this description holds one; the boot kind is at ")
+            try earlier_site(c, d.boot)
+            try end_problem(c, d.stage, false, "D587, D653: an rp2040-boot2 image begins with a second stage, and a vector-table one may run one before reset; remove this routine, or select a boot kind that runs it")
+        elsif modules.among(boot, "vector-table esp-app-image") then
+            try reset_stage(c, r, d.stage)
+        end if
+    elsif modules.same(boot, "rp2040-boot2") then
+        try hosted.append(o, "error[L0537]: an rp2040-boot2 image begins with a second stage, and this description holds none")
+        try end_problem(c, d.boot, false, "D587: add the stage to the description as a link(boot_stage) extern(naked) routine, at most 252 bytes once assembled, which the boot ROM enters at its first instruction")
+    end if
+    if modules.same(boot, "esp-app-image") then
+        if d.core.id <> 0 and modules.same(r.plan.target, "cortex-m0") then
+            try hosted.append(o, "error[L0576]: boot kind esp-app-image is read by a RISC-V or Xtensa core's boot ROM, and this description's core is a ")
+            try hosted.append(o, core)
+            try hosted.append(o, "; the core is at ")
+            try earlier_site(c, d.core)
+            try end_problem(c, d.boot, false, "D681: esp-app-image is an ESP32's; write compiler.boot(\"vector-table\"), or the kind the core's boot ROM reads")
+        elsif d.esp.id == 0 then
+            try hosted.append(o, "error[L0575]: an esp-app-image names its chip and the revisions it runs on, and this description says neither")
+            try end_problem(c, d.boot, false, "D683: write compiler.esp_image(chip, min_revision, max_revision, flash_offset) beside compiler.boot, as the chip's technical reference manual gives them")
+        end if
+    end if
+end check_boot
+
+letter: (ch: u8) -> (yes: bool) =
+    yes = ch == 95 or (ch >= 65 and ch <= 90) or (ch >= 97 and ch <= 122)
+end letter
+
+--  A naked stage consists of a single assembler.block call. Classify
+--  whole assembly words, leaving malformed bodies to routine checking.
+reset_stage: (c: directive_context, r: request, stage: directive_site) -> none ! failure =
+    declaration := directive_node(c, stage)
+    rv := modules.same(r.plan.target, "rv32")
+    xt := modules.same(r.plan.target, "xtensa")
+    for j in usize(1)..<stage.id do
+        s: directive_site = (source: stage.source, id: j)
+        n := directive_node(c, s)
+        continue when n.first < declaration.first or n.kind <> syntax.k_call or n.slots <> 2
+        id := try literal_id(c, try part_at(c, s, 2))
+        return when id == 0
+        data := try scanning.spelling(c.cfg.names, id)
+        mut reset := false
+        mut i: usize = 0
+        while i < lenof data do
+            if (data[i] == 64 and not rv and not xt) or (data[i] == 35 and (rv or xt))
+              or (data[i] == 47 and i + 1 < lenof data and data[i + 1] == 47) then
+                while i < lenof data and data[i] <> 10 do inc i end while
+            elsif letter(data[i]) then
+                start := i
+                mut buffer: [32]u8 = zeroed
+                while i < lenof data and (letter(data[i]) or (data[i] >= 48 and data[i] <= 57)) do
+                    ch := data[i]
+                    if i - start < lenof buffer then
+                        buffer[i - start] = if ch >= 65 and ch <= 90 then ch + 32 else ch end if
+                    end if
+                    inc i
+                end while
+                continue when i - start > lenof buffer
+                word := buffer[0..<i - start]
+                if modules.same(data[start..<i], "_landin_firmware_reset") then reset = true
+                elsif not xt and modules.among(word, if rv then "sp x2 lwsp swsp addi16sp addi4spn" else "push pop sp r13 msp psp" end if) then
+                    try hosted.append(c.errors, "error[L0561]: this stage runs before reset and uses the stack, through ")
+                    try hosted.append(c.errors, word)
+                    try end_problem(c, stage, false, if rv then "D653, D684: the entry word enters the stage before any memory may be written, before reset has set the stack pointer; keep what it needs in registers" else "D653: a vector-table image's stage runs before any memory may be written, on the stack pointer the core loaded from the table; keep what it needs in registers" end if)
+                end if
+            else
+                inc i
+            end if
+        end while
+        return when reset
+        try hosted.append(c.errors, "error[L0560]: this stage runs before reset and does not branch to _landin_firmware_reset")
+        try end_problem(c, stage, false, if xt then "the ESP image's stage ends in compiler-owned reset; finish it with j _landin_firmware_reset" elsif rv then "D653, D684: the entry word enters the stage, and the stage ends in compiler-owned reset; finish it with j _landin_firmware_reset" else "D653: the reset vector enters the stage, and the stage ends in compiler-owned reset; finish it with ldr r0, =_landin_firmware_reset and bx r0" end if)
+    end for
+end reset_stage

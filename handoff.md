@@ -270,7 +270,7 @@ The register is one file a row under `roadmap/register/`, and roadmap
 identities are cited in `ROADMAP.md` and the files under `roadmap/` and
 nowhere else.
 
-**Next roadmap item: R37.365 — Independent negative checks and diagnostics (planned).**
+**Next roadmap item: R37.366 — Independent positive emission and recorded commands (planned).**
 
 ## Versions
 

@@ -1,0 +1,42 @@
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Device dimensions are fixed expressions, with the same options and
+--  checked arithmetic as the other configuration directives.
+public dimension: (r: request, t: syntax.tree, id: usize) -> (n: usize) ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
+    v := try expression(r, t, id, true, false)
+    n = 0
+    if v.kind == integer and v.negative == 0 then n = v.magnitude end if
+end dimension
+
+--  Replay the loader's search against its immutable directory entries
+--  to explain a shadowed import without consulting the filesystem again.
+public shadowed: (r: request, fs: host, t: syntax.tree, id: usize)
+                 -> (logical: usize, first: usize, empty: usize, later: usize, full: usize)
+                 ! syntax.no_room | syntax.invalid_tree | scanning.absent | scanning.full =
+    mut space: [65536]u8 = zeroed
+    mut used: usize = 0
+    item := try syntax.element(r.store, t, id)
+    for i in usize(1)..item.slots do
+        part := try syntax.element(r.store, t, try syntax.slot(r.store, t, id, i))
+        break when part.kind <> syntax.k_import_segment
+        used = try append(space, used, try scanning.spelling(r.names, part.name))
+    end for
+    logical = try scanning.intern(r.names, space[0..<used])
+    first = 0
+    empty = 0
+    later = 0
+    full = 0
+    for root in fs.roots do
+        found := try candidate(fs, r.names, root, try scanning.spelling(r.names, logical), space)
+        continue when found.kind <> directory
+        if first == 0 then
+            first = root
+            empty = found.path
+        elsif try holds_source(fs, r.names, found.path) then
+            later = root
+            full = found.path
+            return
+        end if
+    end for
+end shadowed

@@ -224,6 +224,7 @@ substitute: (w: table, env: instance, key: usize) -> (id: usize) ! syntax.no_roo
     elsif k == syntax.k_array_type or k == syntax.k_pointer_type or k == syntax.k_slice_type then
         mut r: row = zeroed
         r.source = w.rows[key].source
+        r.destination = key
         r.element = try substitute(w, env, child(w, key, w.store.items[key - 1].slots))
         r.kind = pointer
         r.writable = w.store.items[key - 1].writable
@@ -268,7 +269,13 @@ fixed_input: (w: table, env: instance, key: usize) -> (amount: u64) ! syntax.no_
             end if
             inc i
         end while
-        v: value = try fixed_bound(w, key, 0, 0, 0)
+        bad := fixed_boolean_site(w, key)
+        mut v: value = zeroed
+        if bad <> 0 then
+            try report(w, 338, bad, key, false, false)
+        else
+            v = try fixed_bound(w, key, 0, 0, 0)
+        end if
         i = 0
         while i < env.arity do
             c: cell = w.cells[env.actuals + i]
@@ -279,7 +286,11 @@ fixed_input: (w: table, env: instance, key: usize) -> (amount: u64) ! syntax.no_
             end if
             inc i
         end while
-        fail unsupported when v.kind <> integer or v.magnitude > narrow
+        if v.kind <> integer or v.magnitude > narrow or v.negative <> 0 then
+            if v.kind == integer then try report(w, 300, key, 0, false, false) end if
+            amount = 0
+            return
+        end if
         amount = u64(v.magnitude)
     end if
 end fixed_input
@@ -287,12 +298,17 @@ end fixed_input
 applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     head: usize = child(w, key, 1)
     index: usize = w.meanings[head - 1].bound
-    fail unsupported when index == 0
-    decl: usize = declared(w, index)
-    env: instance = try parameters(w, decl, 2)
     id = 0
+    if index == 0 or w.declarations[index - 1].sort <> 2 then
+        try report(w, 304, head, 0, false, false)
+        return
+    end if
+    decl: usize = declared(w, index)
+    try validate_template(w, decl)
+    return when w.rows[decl].invalid <> 0
+    env: instance = try parameters(w, decl, 2)
     if env.arity + 1 <> w.store.items[key - 1].slots then
-        try report(w, 340, key, decl, false, false)
+        try report(w, 338, key, decl, false, false)
         return
     end if
     mut i: usize = 0
@@ -300,16 +316,64 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
         mut c: cell = w.cells[env.actuals + i]
         c.site = child(w, key, i + 2)
         if w.store.items[c.formal - 1].kind == syntax.k_type_formal then
+            if w.store.items[c.site - 1].kind == syntax.k_integer_literal then
+                try report(w, 304, c.site, 0, false, false)
+                return
+            end if
             c.id = try stable(w, try substitute(w, outer, c.site))
+            return when c.id == 0
         else
+            actual := w.meanings[c.site - 1].bound
+            if w.store.items[c.site - 1].kind == syntax.k_type_reference and (actual == 0 or (w.declarations[actual - 1].sort <> 7 and w.declarations[actual - 1].sort <> 4)) then
+                try report(w, 304, c.site, c.formal, false, false)
+                return
+            end if
+            before := w.count[0]
             c.amount = try fixed_input(w, outer, c.site)
+            return when w.count[0] > before
         end if
         w.cells[env.actuals + i] = c
         inc i
     end while
+    --  A fixed formal can take its carrier from a later type formal.
+    --  Fit each count only after all type identities have been installed.
+    for j in usize(0)..<env.arity do
+        c := w.cells[env.actuals + j]
+        if w.store.items[c.formal - 1].kind == syntax.k_fixed_formal then
+            carrier_id := try substitute(w, env, child(w, c.formal, 1))
+            t := w.rows[carrier_id]
+            if t.kind < 6 or t.kind > 17 or not fits(positive(integer, u128(c.amount)), t.kind, usize(t.size) * 8) then
+                try report(w, 304, c.site, c.formal, false, false)
+                return
+            end if
+        end if
+    end for
     body: usize = child(w, decl, 1)
     shape: usize = w.store.items[body - 1].kind
+    --  Substitution erases the alias. Keep its own constrained
+    --  arguments until conformance collection has finished, even
+    --  when the underlying type has no constraints of its own.
     if shape <> syntax.k_struct_body and shape <> syntax.k_distinct_body then
+        for j in usize(0)..<env.arity do
+            formal := w.cells[env.actuals + j].formal
+            continue when w.store.items[formal - 1].kind <> syntax.k_type_formal or child(w, formal, 1) == 0
+            mut pending: row = zeroed
+            pending.arity = env.arity
+            pending.actuals = env.actuals
+            pending.destination = key
+            if w.count[registered] == 0 then
+                _ = try persist(w, pending)
+            else
+                try type_constraints(w, pending, key)
+                return when w.rows[key].invalid <> 0
+            end if
+            break
+        end for
+    end if
+    if shape == syntax.k_atom_union_type then
+        id = try applied_union(w, env, body, key)
+        return
+    elsif shape <> syntax.k_struct_body and shape <> syntax.k_distinct_body then
         id = try substitute(w, env, body)
         kind: usize = w.rows[id].kind
         if kind == callable or kind == slice or kind == erased_type then
@@ -321,7 +385,7 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
     i = w.count[nodes] + 1
     while i <= w.count[high] do
         prior: row = w.rows[i]
-        if prior.kind == nominal and prior.owner == index and same_tuple(w, prior.actuals, env.actuals, env.arity) then
+        if prior.kind == nominal and prior.progress <> 3 and prior.owner == index and same_tuple(w, prior.actuals, env.actuals, env.arity) then
             id = i
             return
         end if
@@ -556,3 +620,72 @@ same_signature: (w: table, left: usize, right: usize) -> (ok: bool) =
     q = child(w, b, 2)
     ok = (p == 0 and q == 0) or (p <> 0 and q <> 0 and agrees(w, signature_part(w, left, p), signature_part(w, right, q)))
 end same_signature
+
+--  Build a closed union without writing actual identities into the
+--  shared template. Its atom list has the same links as an inferred set.
+applied_union: (w: table, env: instance, body: usize, site: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    id = 0
+    mut r: row = zeroed
+    r.source = w.rows[site].source
+    r.destination = site
+    r.kind = atoms
+    r.size = 4
+    r.alignment = 4
+    mut tail: usize = 0
+    for i in usize(1)..w.store.items[body - 1].slots do
+        part := child(w, body, i)
+        actual := try substitute(w, env, part)
+        return when actual == 0
+        member := w.rows[actual]
+        if member.kind == pointer then
+            if r.kind == pointer then
+                try report(w, 338, site, part, false, false)
+                return
+            end if
+            r.kind = pointer
+            r.writable = member.writable
+            r.element = member.element
+            r.view = member.view
+            r.size = member.size
+            r.alignment = member.alignment
+            r.empty = member.empty
+        elsif member.kind == atoms then
+            for j in usize(1)..member.members do
+                name := atom_at(w, actual, j)
+                mut at := r.fields
+                while at <> 0 and w.cells[at].id <> name do at = w.cells[at].target end while
+                continue when at <> 0
+                at = try reserve(w, 1)
+                w.cells[at].id = name
+                if tail == 0 then r.fields = at else w.cells[tail].target = at end if
+                tail = at
+                inc r.members
+            end for
+        else
+            try report(w, 338, site, part, false, false)
+            return
+        end if
+    end for
+    if r.kind == pointer then
+        if r.members > 1 or (r.members > 0 and r.empty <> 0 and r.empty <> w.cells[r.fields].id) then
+            try report(w, 696, site, body, false, false)
+            return
+        end if
+        if r.fields <> 0 then r.empty = w.cells[r.fields].id end if
+        r.fields = 0
+    end if
+    id = try persist(w, r)
+end applied_union
+
+fixed_boolean_site: (w: table, key: usize) -> (site: usize) =
+    site = 0
+    k := w.store.items[key - 1].kind
+    if k == syntax.k_true_literal or k == syntax.k_false_literal or k == syntax.k_logical_not or (k >= syntax.k_equal_to and k <= syntax.k_logical_or) then
+        site = key
+    elsif (k >= syntax.k_multiply and k <= syntax.k_remainder) or k == syntax.k_add or k == syntax.k_subtract or k == syntax.k_negation then
+        for i in usize(1)..w.store.items[key - 1].slots do
+            site = fixed_boolean_site(w, child(w, key, i))
+            return when site <> 0
+        end for
+    end if
+end fixed_boolean_site

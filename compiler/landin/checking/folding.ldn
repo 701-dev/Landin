@@ -10,7 +10,7 @@ skipped: usize = 9
 --  stops the fold at its first failing conversion.
 conversion_overflow: usize = 5
 bad_literal: usize = 6
-arithmetic_overflow: usize = 7
+public arithmetic_overflow: usize = 7
 
 --  A distinct constructor checks its argument against the underlying
 --  type. Keep the nominal identity for signatures and the dump.
@@ -68,7 +68,7 @@ constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsuppor
             if w.rows[id].kind == nominal and w.store.items[init - 1].kind == syntax.k_call then
                 site = child(w, init, 2)
             end if
-            try report(w, 300, site, 0, false, false)
+            try folded_range(w, site, v, kind)
         end if
         v = zeroed
     elsif v.kind == conversion_overflow then
@@ -81,7 +81,7 @@ constant_value: (w: table, key: usize) -> (v: value) ! syntax.no_room | unsuppor
     elsif v.kind == integer then
         fail unsupported when kind < 6 or kind > 17
         if w.rows[id].kind <> nominal and not fits(v, kind, usize(w.rows[id].size) * 8) then
-            try report(w, 300, range_site(w, init), 0, false, false)
+            try folded_range(w, range_site(w, init), v, kind)
         end if
     end if
     r.folded = failed
@@ -116,7 +116,13 @@ path: (w: table, key: usize, selection: usize) -> (r: row) ! syntax.no_room | un
     r.progress = base.progress
     return when base.kind == 0 or base.progress == 3
     if base.kind <> nominal or base.policy == 2 or w.store.items[base.element - 1].kind <> syntax.k_struct_body then
-        try report(w, 304, selection, 0, false, false)
+        root := child(w, key, 1)
+        if w.meanings[root - 1].bound <> 0 then
+            site := if base.policy == 2 then selection else root end if
+            try report_values(w, 304, site, 0, false, false, if base.policy == 2 then u64(nominal) else u64(1) end if, u64(syntax.k_offset_of))
+        else
+            try report_values(w, 304, selection, 0, false, false, 0, u64(syntax.k_offset_of))
+        end if
         return
     end if
     body: syntax.node = node(w, base.element)
@@ -124,6 +130,10 @@ path: (w: table, key: usize, selection: usize) -> (r: row) ! syntax.no_room | un
     while i <= body.slots do
         field: usize = child(w, base.element, i)
         if w.store.items[field - 1].name == item.name then
+            if w.store.items[field - 1].kind == syntax.k_variant_part then
+                try report_values(w, 304, selection, 0, false, false, u64(variant_kind), u64(syntax.k_offset_of))
+                return
+            end if
             mut id: usize = w.rows[field].identity
             if base.fields <> 0 then
                 id = w.cells[base.fields + i - 1].id
@@ -196,6 +206,58 @@ check_literal: (w: table, key: usize, v: value, kind: usize, bits: usize) -> non
     end if
 end check_literal
 
+--  Retain the mathematical value at its use site. Diagnostics run
+--  after folding, when evaluating again could mutate the issue table.
+folded_range: (w: table, key: usize, v: value, kind: usize) -> none ! syntax.no_room =
+    if v.kind == integer then
+        mut r := w.rows[key]
+        r.magnitude = v.magnitude
+        r.negative = v.negative
+        w.rows[key] = r
+    end if
+    try report_values(w, 300, key, 0, false, false, u64(v.kind), u64(kind))
+end folded_range
+
+public repetition_count_fits: (w: table, key: usize) -> (yes: bool) =
+    count := read_digits(w, key, narrow)
+    yes = count.kind == integer
+end repetition_count_fits
+
+--  A negative count and an unrepresentable intermediate have the same
+--  operator anchor. Inspect already resolved values without entering a
+--  second layout walk or issuing another diagnostic.
+reported_count: (w: table, key: usize) -> (v: value) =
+    k := w.store.items[key - 1].kind
+    v = zeroed
+    if configured_kind(w, key) == integer then
+        v = positive(integer, u128(w.configuration[key - 1].value))
+    elsif k == syntax.k_integer_literal then
+        v = read_digits(w, key, narrow)
+    elsif k == syntax.k_name_reference or k == syntax.k_member_selection then
+        index := w.meanings[key - 1].bound
+        return when index == 0
+        r := w.rows[declared(w, index)]
+        v = positive(integer, r.magnitude)
+        v.negative = r.negative
+    elsif k == syntax.k_size_of or k == syntax.k_align_of then
+        r := w.rows[w.rows[child(w, key, 1)].identity]
+        v = positive(integer, u128(if k == syntax.k_size_of then r.size else r.alignment end if))
+    elsif k == syntax.k_negation then
+        v = reported_count(w, child(w, key, 1))
+        if v.magnitude <> 0 then v.negative = 1 - v.negative end if
+    elsif (k >= syntax.k_multiply and k <= syntax.k_remainder) or k == syntax.k_add or k == syntax.k_subtract then
+        a := reported_count(w, child(w, key, 1))
+        b := reported_count(w, child(w, key, 2))
+        return when a.kind == 0 or b.kind == 0 or ((k == syntax.k_divide or k == syntax.k_remainder) and b.magnitude == 0)
+        v = arithmetic(k, a, b, narrow)
+    end if
+end reported_count
+
+public negative_count: (w: table, key: usize) -> (yes: bool) =
+    count := reported_count(w, key)
+    yes = count.kind == integer and count.negative <> 0
+end negative_count
+
 --  Width-dependent operations require representable inputs. Stop
 --  at the first computed overflow. A literal already has its own site.
 operand_range: (w: table, key: usize, input: value, kind: usize, bits: usize) -> (v: value) ! syntax.no_room =
@@ -204,7 +266,8 @@ operand_range: (w: table, key: usize, input: value, kind: usize, bits: usize) ->
     if try literal_errors(w, key, false) then
         v = positive(conversion_overflow, 0)
     else
-        v = positive(conversion_overflow, u128(key))
+        try folded_range(w, key, v, kind)
+        v = positive(conversion_overflow, 0)
     end if
 end operand_range
 
@@ -386,7 +449,8 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> 
         end if
         if target == 20 and v.kind == integer then
             if v.negative <> 0 or v.magnitude > 1 then
-                v = positive(conversion_overflow, u128(key))
+                try folded_range(w, key, v, target)
+                v = positive(conversion_overflow, 0)
             else
                 v = boolean(v.magnitude <> 0)
             end if
@@ -438,7 +502,8 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> 
                     v = positive(conversion_overflow, 0)
                 end if
             else
-                v = positive(conversion_overflow, u128(key))
+                try folded_range(w, key, v, target)
+                v = positive(conversion_overflow, 0)
             end if
         end if
         return
@@ -558,4 +623,12 @@ end evaluate_part
 public image_value: (w: table, key: usize, kind: usize) -> (v: value) =
     empty_value: value = zeroed
     v = evaluate(w, key, kind) else empty_value
+    k := w.store.items[key - 1].kind
+    if kind >= 6 and kind <= 17 and k >= syntax.k_negation and k <= syntax.k_logical_or then
+        if v.kind == arithmetic_overflow or (v.kind == integer and not fits(v, kind, usize(scalar_bytes(kind, w.target.bits)) * 8)) then
+            w.rows[key].folded = v.kind + 1
+            w.rows[key].magnitude = v.magnitude
+            w.rows[key].negative = v.negative
+        end if
+    end if
 end image_value

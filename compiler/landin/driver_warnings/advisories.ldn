@@ -1,0 +1,199 @@
+import compiler/landin/checking
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Keep warning positions independent of the order in which the checker
+--  visits specializations. Each site belongs to a single source tree.
+advice: type = struct
+    code: usize
+    key: usize
+    other: usize
+    first: usize
+end advice
+
+add: (items: []mut advice, inout count: usize, code: usize, key: usize, other: usize, first: usize) -> none ! syntax.no_room =
+    fail syntax.no_room when count >= lenof items
+    mut i := count
+    while i > 0 and items[i - 1].first > first do
+        items[i] = items[i - 1]
+        dec i
+    end while
+    items[i] = (code: code, key: key, other: other, first: first)
+    inc count
+end add
+
+inert: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = false
+    return when key == 0
+    k := w.store.items[key - 1].kind
+    if k == syntax.k_negation then
+        operand := checking.child(w, key, 1)
+        kind := w.store.items[operand - 1].kind
+        yes = kind == syntax.k_integer_literal or kind == syntax.k_float_literal
+    else
+        yes = k == syntax.k_integer_literal or k == syntax.k_float_literal or
+              k == syntax.k_character_literal or k == syntax.k_true_literal or k == syntax.k_false_literal
+    end if
+end inert
+
+--  A condition binding is read by the test even if its body never names it.
+references: (w: checking.table, t: syntax.tree, used: []mut u8) -> none =
+    for key in t.start + 1..t.start + t.nodes do
+        k := w.store.items[key - 1].kind
+        mut index: usize = 0
+        if k == syntax.k_name_reference then
+            index = w.meanings[key - 1].bound
+        elsif k == syntax.k_if_arm or k == syntax.k_while_statement then
+            test := checking.child(w, key, 1)
+            if test <> 0 and w.store.items[test - 1].kind == syntax.k_binding then
+                index = w.meanings[test - 1].declared
+            end if
+        end if
+        if index <> 0 then used[index - 1] = 1 end if
+    end for
+end references
+
+collect: (w: checking.table, key: usize, marks: []u8, used: []u8, replaced: []replacement,
+          items: []mut advice, inout count: usize) -> none ! syntax.no_room =
+    item := checking.node(w, key)
+    if item.kind == syntax.k_atom_union_type then
+        for i in usize(2)..item.slots do
+            later := checking.child(w, key, i)
+            bound := w.meanings[later - 1].bound
+            continue when bound == 0
+            for j in usize(1)..<i do
+                earlier := checking.child(w, key, j)
+                if w.meanings[earlier - 1].bound == bound then
+                    try add(items, count, 697, later, earlier, w.store.items[later - 1].first)
+                    break
+                end if
+            end for
+        end for
+    end if
+    index := w.meanings[key - 1].declared
+    return when index == 0 or w.configuration[key - 1].inactive <> 0
+    name := scanning.spelling(w.names, item.name) else []
+    if modules.among(name, "u8 u16 u32 u64 u128 i8 i16 i32 i64 i128 usize isize bool f32 f64 utf8 utf16 cstring") then
+        try add(items, count, 692, key, 0, item.anchor)
+    end if
+    tail := replaced[index - 1].tail
+    if tail <> 0 then
+        try add(items, count, 693, tail, key, w.store.items[tail - 1].first)
+    end if
+    if marks[index - 1] == candidate then
+        try add(items, count, 326, key, 0, item.first)
+    elsif marks[index - 1] == checked and used[index - 1] == 0 then
+        if item.kind == syntax.k_recovery_clause and item.keeps_recovery == 0 then
+            try add(items, count, 684, key, 0, item.anchor)
+        elsif item.kind == syntax.k_binding and item.writable == 0 and item.shares == 0 and
+              w.declarations[index - 1].sort == local_binding and w.declarations[index - 1].traversal == 0 and
+              inert(w, checking.child(w, key, 2)) then
+            if index < lenof w.declarations and w.declarations[index].source == w.declarations[index - 1].source then
+                next := checking.node(w, checking.declared(w, index + 1))
+                return when next.kind == syntax.k_binding and next.shares <> 0
+            end if
+            try add(items, count, 349, key, 0, item.anchor)
+        end if
+    end if
+end collect
+
+skip_blanks: (text: []u8, first: usize) -> (i: usize) =
+    i = first
+    while i < lenof text and (text[i] == 32 or text[i] == 9) do inc i end while
+end skip_blanks
+
+--  Replacing the binding must preserve comments and line breaks.
+replaceable: (text: []u8, name: []u8) -> (yes: bool) =
+    yes = false
+    open := skip_blanks(text, 0)
+    return when open == lenof text or text[open] <> 40
+    start := skip_blanks(text, open + 1)
+    stop := start + lenof name
+    return when stop > lenof text or not modules.same(text[start..<stop], name)
+    close := skip_blanks(text, stop)
+    yes = close < lenof text and text[close] == 41
+end replaceable
+
+removable: (snap: sources.snapshot, item: syntax.node) -> (yes: bool) =
+    yes = false
+    line := sources.position(snap, item.first) else begin return end
+    return when item.limit > line.limit or not blanks(snap.text[line.first..<item.first]) or
+                not blanks(snap.text[item.limit..<line.limit])
+    if line.line > 1 then
+        previous := (sources.line_span(snap, line.line - 1) else begin return end)
+        start := skip_blanks(snap.text, previous.first)
+        return when start + 3 <= line.first and modules.same(snap.text[start..<start + 3], "---")
+    end if
+    yes = true
+end removable
+
+write_advice: (w: checking.table, errors: hosted.output, snap: sources.snapshot, a: advice, replaced: []replacement) -> none ! syntax.no_room =
+    item := checking.node(w, a.key)
+    if a.code == 326 then
+        try emit(errors, snap, item)
+        return
+    end if
+    out := errors.bytes
+    mut n := errors.used[0]
+    name := scanning.spelling(w.names, item.name) else []
+    if a.code == 692 then
+        n = diagnostics.put(out, n, "warning[L0692]: this declaration takes the name of the predeclared type `")
+        n = diagnostics.put(out, n, name)
+        n = diagnostics.put(out, n, "`\n")
+        n = diagnostics.label(out, n, snap, item.anchor, item.after, "")
+        n = diagnostics.put(out, n, "  = note: [1790]: the nearest declaration of a spelling is what a type position names, so no type position this one reaches names the predeclared `")
+        n = diagnostics.put(out, n, name)
+        n = diagnostics.put(out, n, "`; give the declaration another name\n")
+    elsif a.code == 684 then
+        n = diagnostics.put(out, n, "warning[L0684]: this `else` binds the error as `")
+        n = diagnostics.put(out, n, name)
+        n = diagnostics.put(out, n, "`, and its block never reads it\n")
+        n = diagnostics.label(out, n, snap, item.anchor, item.after, "")
+        n = diagnostics.put(out, n, "  = note: [1030]: a recovery that does not read the error leaves the name out: `else begin ... end` runs a block, and `else value` stands in for the result\n")
+        if replaceable(snap.text[item.after..<item.limit], name) then
+            n = diagnostics.put(out, n, "  = help: write `else begin`, which binds no name, for `else (")
+            n = diagnostics.put(out, n, name)
+            n = diagnostics.put(out, n, ")`\n")
+        end if
+    elsif a.code == 349 then
+        n = diagnostics.put(out, n, "warning[L0349]: `")
+        n = diagnostics.put(out, n, name)
+        n = diagnostics.put(out, n, "` is unused and its initializer has no effects\n")
+        n = diagnostics.label(out, n, snap, item.anchor, item.after, "")
+        n = diagnostics.put(out, n, "  = note: D251: removing this declaration leaves the program's meaning unchanged\n")
+        if removable(snap, item) then
+            n = diagnostics.put(out, n, "  = help: remove unused `")
+            n = diagnostics.put(out, n, name)
+            n = diagnostics.put(out, n, "`\n")
+        end if
+    elsif a.code == 697 then
+        first := checking.node(w, a.other)
+        spelling := snap.text[item.first..<item.limit]
+        n = diagnostics.put(out, n, "warning[L0697]: `")
+        n = diagnostics.escaped(out, n, spelling)
+        n = diagnostics.put(out, n, "` is named twice in this set\n")
+        n = diagnostics.label(out, n, snap, item.first, item.limit, "")
+        n = diagnostics.label(out, n, snap, first.first, first.limit, "named first here")
+        n = diagnostics.put(out, n, "  = note: D2175: a set holds each atom once, so the second name adds nothing\n  = help: remove `")
+        n = diagnostics.escaped(out, n, spelling)
+        n = diagnostics.put(out, n, "`\n")
+    elsif a.code == 693 then
+        result := checking.node(w, a.other)
+        n = diagnostics.put(out, n, "warning[L0693]: the body ends with a value, which replaces what `")
+        n = diagnostics.put(out, n, snap.text[result.anchor..<result.after])
+        n = diagnostics.put(out, n, "` was given\n")
+        n = diagnostics.label(out, n, snap, item.first, item.limit, "")
+        n = diagnostics.label(out, n, snap, result.first, result.limit, "the result it replaces")
+        n = diagnostics.put(out, n, "  = note: D1367: a body's trailing value is its result [0880]; keep the assignment or the value, not both\n")
+    end if
+    fail syntax.no_room when n > lenof out
+    errors.used[0] = n
+    if a.code == 693 then
+        info := replaced[w.meanings[a.other - 1].declared - 1]
+        try result_instance(w, info, errors)
+    end if
+end write_advice

@@ -1,0 +1,102 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/optimization
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Lower bounds available before trying to materialize the call vector.
+--  A single local must fit intact. Xtensa also reserves 256 bytes for
+--  the window and runtime, plus the largest outgoing stack argument area.
+--  The reference layout gives each parameter a home.
+xtensa_parameters: (w: checking.table, key: usize) -> (homes: usize, outgoing: usize) =
+    homes = 0
+    outgoing = 0
+    routine := checking.node(w, key)
+    return when routine.kind <> syntax.k_function_declaration or routine.c_abi <> 0
+    mut registers: usize = 0
+    mut spilled := false
+    for i in usize(4)..routine.slots do
+        part := checking.child(w, key, i)
+        continue when part == 0 or w.store.items[part - 1].kind <> syntax.k_parameter
+        id := checking.signature_part(w, key, part)
+        shape := w.rows[id]
+        wide := shape.size == 8 and shape.kind < checking.pointer and w.store.items[part - 1].convention == 0
+        width: usize = if wide then 8 else 4 end if
+        if wide then registers = (registers + 7) / 8 * 8 end if
+        if not spilled and registers + width <= 24 then
+            registers = registers + width
+        else
+            spilled = true
+            if wide then outgoing = (outgoing + 7) / 8 * 8 end if
+            outgoing = outgoing + width
+        end if
+        if wide then homes = homes + width end if
+    end for
+    outgoing = (outgoing + 15) / 16 * 16
+end xtensa_parameters
+
+frame_requirements: (w: checking.table, key: usize, xtensa: bool, inout local: u64, inout outgoing: usize) -> none ! failure =
+    return when key == 0 or w.configuration[key - 1].inactive <> 0
+    n := checking.node(w, key)
+    if n.kind == syntax.k_binding then
+        shape := w.rows[key].identity
+        if shape <> 0 and w.rows[shape].kind == checking.fixed_array then
+            extent := try optimization.extent(w, shape)
+            if local < extent.size then local = extent.size end if
+        end if
+    elsif xtensa and (n.kind == syntax.k_call or n.kind == syntax.k_labeled_application) then
+        head := checking.child(w, key, 1)
+        binding := w.meanings[head - 1].bound
+        if binding <> 0 then
+            (homes, outgoing: area) := xtensa_parameters(w, checking.declared(w, binding))
+            _ = homes
+            if outgoing < area then outgoing = area end if
+        end if
+    end if
+    for i in usize(1)..n.slots do
+        try frame_requirements(w, checking.child(w, key, i), xtensa, local, outgoing)
+    end for
+end frame_requirements
+
+firmware_frames: (r: request, w: checking.table, errors: hosted.output) -> none ! failure =
+    return when lenof r.firmware_entry == 0 or modules.same(r.mode, "check")
+    xtensa := modules.same(r.plan.target, "xtensa")
+    return when not xtensa and not modules.same(r.plan.target, "cortex-m0")
+    stack := r.reservation[0]
+    mut rejected := false
+    for pass in usize(0)..1 do
+        for d in w.declarations do
+            continue when d.sort <> 0
+            key := w.store.trees[d.source - 1].start + d.node
+            n := checking.node(w, key)
+            continue when n.kind <> syntax.k_function_declaration or n.external <> 0 or n.machine == 2 or w.rows[key].reached == 0
+            name := try scanning.spelling(w.names, d.name)
+            entry := w.owners[d.source - 1].owner == 1 and modules.same(name, r.firmware_entry)
+            continue when entry <> (pass == 0)
+            mut local: u64 = 0
+            mut outgoing: usize = 0
+            try frame_requirements(w, key, xtensa, local, outgoing)
+            mut overhead: usize = 24
+            if xtensa then
+                (homes, outgoing: area) := xtensa_parameters(w, key)
+                _ = area
+                overhead = 256 + outgoing + homes
+            end if
+            continue when u128(local) + u128(overhead) <= u128(stack)
+            try hosted.append(errors, "error[L0507]: `")
+            try hosted.append(errors, name)
+            try hosted.append(errors, "` has a frame larger than the selected ")
+            if stack % 1024 == 0 then
+                try hosted.decimal(errors, u128(stack / 1024))
+                try hosted.append(errors, " KiB")
+            else
+                try hosted.decimal(errors, u128(stack))
+                try hosted.append(errors, "-byte")
+            end if
+            try hosted.append(errors, " firmware stack reservation\n")
+            rejected = true
+        end for
+    end for
+    fail refused when rejected
+end firmware_frames

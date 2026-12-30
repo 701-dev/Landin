@@ -14,6 +14,36 @@ unwind: (w: table, from_edge: edge, limit: usize, failure: bool) -> (e: edge) ! 
     e.value = from_edge.value
 end unwind
 
+--  A rejected value cannot establish a loan or a new origin. Restrict
+--  recovery to type and index errors in this expression and instance.
+rejected_value: (w: table, key: usize) -> (yes: bool) =
+    yes = false
+    return when key == 0
+    item := node(w, key)
+    for i in usize(0)..<w.count[0] do
+        issue := w.issues[i]
+        continue when issue.code <> 301 and issue.code <> 306
+        continue when w.contexts[i].job <> 0 and w.contexts[i].job <> w.count[active_view]
+        if issue.source == w.rows[key].source and issue.first >= item.first and issue.limit <= item.limit then
+            yes = true
+            return
+        end if
+    end for
+end rejected_value
+
+--  A bad trailing statement can consume a would-be result expression.
+--  Preserve errors on earlier statements and explicit return edges.
+rejected_end: (w: table, body: usize) -> (yes: bool) =
+    yes = false
+    block := node(w, body)
+    return when block.kind <> syntax.k_block or block.slots < 2 or child(w, body, 1) <> 0
+    last := child(w, body, block.slots)
+    k := w.store.items[last - 1].kind
+    if k == syntax.k_discard or k == syntax.k_binding then
+        yes = rejected_value(w, last)
+    end if
+end rejected_end
+
 exit_edge: (w: table, before: edge, site: usize, failure: bool) -> none ! syntax.no_room =
     return when before.state == 0 or before.quiet <> 0
     e: edge = try unwind(w, before, 0, failure)
@@ -22,7 +52,7 @@ exit_edge: (w: table, before: edge, site: usize, failure: bool) -> none ! syntax
     while i <= w.store.items[routine - 1].slots do
         p: usize = child(w, routine, i)
         if w.store.items[p - 1].convention == 1 and consumed(w, e.state, p) <> 0 then
-            try report(w, 302, site, p, true, false)
+            try report_values(w, 302, site, p, true, false, u64(p), u64(site))
         end if
         inc i
     end while
@@ -37,12 +67,16 @@ exit_edge: (w: table, before: edge, site: usize, failure: bool) -> none ! syntax
         result: usize = child(w, results, i)
         id: usize = w.rows[result].identity
         if id <> 0 and not failed_distinct(w, w.rows[id]) then
-            if not initialized(w, e.state, result, id) or consumed(w, e.state, result) <> 0 then
+            dead := consumed(w, e.state, result) <> 0
+            if dead or not initialized(w, e.state, result, id) then
                 shadow: usize = shadowing_local(w, routine, result)
                 if shadow <> 0 then
-                    try report(w, 302, shadow, result, true, false)
-                else
-                    try report(w, 302, site, result, true, consumed(w, e.state, result) == 0)
+                    try report_values(w, 302, shadow, result, true, false, u64(result), u64(shadow))
+                elsif site <> routine or not rejected_end(w, child(w, routine, 3)) then
+                    mut field: usize = 0
+                    if not dead then field = unassigned_field(w, e.state, result, id) end if
+                    detail := if field == 0 then site else field end if
+                    try report_values(w, 302, site, result, true, not dead, u64(result), u64(detail))
                 end if
             end if
             try return_origins(w, e, routine, result, site)
@@ -91,6 +125,7 @@ end flow_block
 --  an answer. This is decided after checking all the arm types.
 check_arm_value: (w: table, key: usize, body: usize) -> none ! syntax.no_room =
     tail: usize = child(w, body, 1)
+    return when rejected_end(w, body)
     if tail == 0 and w.store.items[body - 1].slots == 1 then
         --  The gap between delimiters has no token to stand on.
         try report(w, 332, key, body, false, false)
@@ -258,7 +293,6 @@ flow_loop: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
                 storage = entry.value
             end if
             loan: usize = try push_fact(w, 0, loan_ref, 0, sequence, 0)
-            entry.held = try hold(w, entry.held, loan, sequence)
             if carries(w, w.rows[binder].identity, false, 0) then
                 refs = try merge_facts(w, entry.value, loan)
             end if
@@ -270,6 +304,19 @@ flow_loop: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             end if
         end if
         entry.state = try bind_alias(w, entry.state, binder, refs, storage)
+        if traversal_alias(w, binder) then
+            --  The walk borrows the storage behind the evaluated
+            --  source. Keep that loan on the binder so a call followed
+            --  by an immediate exit can end it without a conflict.
+            mut walked := storage
+            while walked > 1 do
+                f := w.facts[walked]
+                if f.tag == loan_ref then
+                    entry.state = try push_fact(w, entry.state, walked_loan, binder, f.source, sequence)
+                end if
+                walked = f.next
+            end while
+        end if
         index: usize = child(w, key, 4)
         if index <> 0 then
             entry.state = try write_place(w, entry.state, index, 0, index, false)
@@ -292,6 +339,11 @@ flow_loop: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         body: edge = try flow_block(w, e, child(w, key, item.slots))
         target = w.facts[loop_id]
         if final_round then
+            if item.kind == syntax.k_for_statement and before.quiet == 0 then
+                binder := child(w, key, 3)
+                try check_walk(w, body.state, binder)
+                try check_walk(w, target.source, binder)
+            end if
             if item.kind == syntax.k_loop_statement then
                 e.state = target.site
             else
@@ -361,10 +413,24 @@ flow_read: (w: table, located: edge, key: usize) -> (e: edge) ! syntax.no_room =
                 end while
                 e.value = try result_origins(w, e.value, w.store.items[field - 1].name)
             end if
-            e.value = try push_fact(w, e.value, loan_ref, 0, root, 0)
+            --  Reading an element held in place projects the stored
+            --  references. Taking its address still uses backing.
+            mut step := key
+            while path_parent(w, step) <> 0 do
+                if w.store.items[step - 1].kind == syntax.k_element_index then
+                    e.value = try held_origins(w, e.value, e.state, true)
+                    return
+                end if
+                step = path_parent(w, step)
+            end while
+            --  Copying an erased descriptor out of a field keeps
+            --  its backing origins but does not borrow its container.
+            if w.rows[w.rows[key].typed].kind <> erased_type then
+                e.value = try push_fact(w, e.value, loan_ref, 0, root, 0)
+            end if
         end if
     else
-        e.value = try merge_facts(w, e.value, try held_origins(w, e.value, e.state))
+        e.value = try merge_facts(w, e.value, try held_origins(w, e.value, e.state, false))
         e.value = try projected(w, e.value)
         e.value = try push_fact(w, e.value, loan_ref, 0, loan_path(w, key), 0)
     end if
@@ -404,6 +470,19 @@ flow_node: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     e = try flow_operation(w, before, key)
     return when e.value <= 1
     mut id: usize = w.rows[key].typed
+    --  A public alias does not expose a private record's fields.
+    --  Access checking owns the refusal. No well-formed record
+    --  value carries those field origins beyond the literal.
+    if w.store.items[key - 1].kind == syntax.k_struct_literal and w.rows[id].kind == nominal then
+        owner := w.rows[id].owner
+        if owner <> 0 and lenof w.owners <> 0 then
+            decl := w.declarations[owner - 1]
+            if decl.exported == 0 and w.owners[decl.source - 1].owner <> w.owners[w.rows[key].source - 1].owner then
+                e.value = try push_fact(w, 0, invalid_ref, 0, 0, 0)
+                return
+            end if
+        end if
+    end if
     if w.rows[key].readonly_view <> 0 then
         id = w.rows[key].readonly_view
     end if
@@ -445,10 +524,16 @@ flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_ro
         part: usize = child(w, key, 1)
         rhs: usize = child(w, key, 2)
         e = try locate(w, e, part)
-        if w.rows[key].refused_write <> 0 then
+        if w.rows[key].refused_write <> 0 or (item.assignment == 0 and rejected_value(w, rhs)) then
             --  Suppress follow-on unassigned reads without reviving a
             --  consumed place or replacing its loans.
             e.state = try note_assignment(w, e.state, part)
+            root := place_root(w, part)
+            if root <> 0 and e.state <> 0 then
+                --  An ill-typed write supplies no evidence for or
+                --  against the sources declared by a named result.
+                e.state = try push_fact(w, e.state, invalid_ref, root, 0, rhs)
+            end if
             return
         end if
         dest: usize = e.value
@@ -527,6 +612,14 @@ flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_ro
             e.state = 0
         end if
     elsif k == syntax.k_name_reference or k == syntax.k_member_selection or k == syntax.k_element_index then
+        --  Reading a whole fixed-array alias would make a copy.
+        --  Indexing and lending locate its storage directly.
+        if k == syntax.k_name_reference and not w.rows[key].discarded and w.rows[w.rows[key].typed].kind == fixed_array and e.quiet == 0 then
+            binding := place_root(w, key)
+            if binding <> 0 and w.store.items[binding - 1].kind == syntax.k_match_binding then
+                try flow_report(w, 304, key, binding, false)
+            end if
+        end if
         e = try locate(w, e, key)
         e = try flow_read(w, e, key)
     elsif k == syntax.k_address_of or k == syntax.k_half_open_slice or k == syntax.k_inclusive_slice then
@@ -598,6 +691,7 @@ end flow_operation
 --  Do not let one concrete instantiation's locals reach another.
 check_flows: (w: table) -> none ! syntax.no_room =
     fail syntax.no_room when lenof w.facts < 2
+    try check_payload_names(w)
     mut job: usize = 1
     while job <= w.count[jobs] do
         routine: usize = w.work[job].routine
@@ -618,6 +712,16 @@ check_flows: (w: table) -> none ! syntax.no_room =
                 inc i
             end while
             body: usize = child(w, routine, 3)
+            --  Coverage applies to unreachable matches too.
+            for part in first_node(w, body)..body do
+                if w.store.items[part - 1].kind == syntax.k_match_statement then
+                    subject := child(w, part, 1)
+                    selector := w.rows[subject].typed
+                    if w.rows[selector].kind == atoms then
+                        try atom_arms(w, part, subject, selector)
+                    end if
+                end if
+            end for
             if w.store.items[body - 1].kind == syntax.k_block then
                 e = try flow_block(w, e, body)
                 try exit_edge(w, e, routine, false)

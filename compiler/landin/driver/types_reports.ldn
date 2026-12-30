@@ -1,0 +1,612 @@
+import compiler/landin/checking
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/resolution
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Issues retain source coordinates across the generic view exchange.
+--  Recover the written node, preferring a complete span to an anchor.
+type_site: (w: checking.table, source: usize, first: usize, limit: usize) -> (key: usize) =
+    key = 0
+    return when source == 0 or source > lenof w.slots
+    tree := w.store.trees[source - 1]
+    for i in tree.start + 1..tree.start + tree.nodes do
+        n := w.store.items[i - 1]
+        if n.first == first and n.limit == limit then
+            key = i
+            return
+        elsif n.anchor == first and n.after == limit then
+            key = i
+        end if
+    end for
+end type_site
+
+type_word: (w: checking.table, key: usize) -> (text: []u8 from w) =
+    text = ""
+    if key <> 0 then text = (scanning.spelling(w.names, w.store.items[key - 1].name) else []) end if
+end type_word
+
+type_labels: (w: checking.table, issue: modules.issue, out: hosted.output, label: []u8) -> none ! failure =
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+    out.used[0] = diagnostics.finish(out.bytes,
+        diagnostics.label(out.bytes, out.used[0], snap, issue.first, issue.limit, ""))
+    if issue.related <> 0 and lenof label <> 0 then
+        other := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.related)
+        out.used[0] = diagnostics.finish(out.bytes,
+            diagnostics.label(out.bytes, out.used[0], other, issue.start, issue.stop, label))
+    end if
+end type_labels
+
+type_note: (w: checking.table, issue: modules.issue, out: hosted.output, label: []u8, note: []u8) -> none ! failure =
+    try hosted.append(out, "\n")
+    try type_labels(w, issue, out, label)
+    try hosted.append(out, "  = note: ")
+    try hosted.append(out, note)
+    try hosted.append(out, "\n")
+end type_note
+
+argument_count: (out: hosted.output, count: usize) -> none ! failure =
+    try hosted.decimal(out, u128(count))
+    try hosted.append(out, if count == 1 then " argument" else " arguments" end if)
+end argument_count
+
+fixed_note: []u8 = "D136/D438/D1321/D1340: an array bound folds integer literals, fixed formals, compiler facts, `sizeof` and `alignof` of a scalar type, immutable module integers and target-independent integer arithmetic; no user routine runs"
+
+image_report: (w: checking.table, issue: modules.issue, context: checking.issue_context, out: hosted.output) -> none ! failure =
+    --  The first declaration can share its anchor with the program.
+    key := context.primary
+    shape := usize(context.actual)
+    n := checking.node(w, key)
+    k := n.kind
+    if k == syntax.k_binding and checking.child(w, key, 2) == 0 then
+        try hosted.append(out, "a module function value needs an initial function address")
+        try type_note(w, issue, out, "", "[1940]: a function address has no implicit all-zero module image")
+    elsif k == syntax.k_binding then
+        if shape == checking.callable then
+            try hosted.append(out, "the function address of `")
+        elsif shape <> 0 then
+            try hosted.append(out, "the initial image of `")
+        else
+            try hosted.append(out, "the value of `")
+        end if
+        try hosted.append(out, type_word(w, key))
+        try hosted.append(out, "` is worked out from itself")
+        if shape == checking.callable then
+            try type_note(w, issue, out, "", "[1940]: a static value chain has to reach a value rather than return to itself")
+        else
+            try type_note(w, issue, out, "", "[1940]: a chain that comes back to where it began names nothing at all")
+        end if
+    elsif k == syntax.k_address_of then
+        try hosted.append(out, "a module value cannot hold the address of storage in this compiler")
+        try type_note(w, issue, out, "", "[1940]: a module value is a number the compiler knows, and a static address is a data relocation no backend emits")
+    elsif k == syntax.k_member_selection and checking.packed_selection(w, key) <> 0 then
+        try hosted.append(out, "packed field extraction needs runtime validation")
+        try type_note(w, issue, out, "", "[0730]/D228: a static module image cannot perform checked extraction; copy the raw image instead")
+    elsif k == syntax.k_element_index or (k == syntax.k_member_selection and w.meanings[key - 1].bound == 0) then
+        try hosted.append(out, if k == syntax.k_element_index then "an array index" else "a field selection" end if)
+        try hosted.append(out, " reads storage, which a module value cannot: nothing runs before the entry point to read it")
+        try type_note(w, issue, out, "", "[1940]: a module value folds literals, known names, another module's values named through it and [1820]'s operators on them, never a field or an element")
+    elsif (k == syntax.k_call or k == syntax.k_labeled_application) and w.rows[key].destination <> 0 then
+        array := usize(context.expected)
+        if shape == checking.variant_kind or shape == checking.nominal then
+            if shape == checking.variant_kind then
+                try hosted.append(out, if array == 0 then "this variant payload value" else "this variant payload image value" end if)
+            else
+                try hosted.append(out, if array == 0 then "this struct field value" else "this array-field image value" end if)
+            end if
+            try hosted.append(out, " has to be known when the module image is formed")
+            try type_note(w, issue, out, "", "[1940]: nothing runs before the entry point [1460]")
+        else
+            mut site := issue
+            try hosted.append(out, "a module value has to be one the compiler knows when it reads it, and ")
+            if array <> 0 then
+                literal := checking.node(w, array)
+                site.first = literal.first
+                site.limit = literal.limit
+                try hosted.append(out, "this is not one it knows")
+            else
+                try hosted.append(out, "a call runs a routine to find it")
+            end if
+            try type_note(w, site, out, "", "[1940]: nothing runs before the entry point [1460], and there is no compile-time execution")
+        end if
+    else
+        if k == syntax.k_size_of then
+            try hosted.append(out, "`sizeof` folds in a fixed expression for a scalar type only, and this type's size is its checked layout's")
+        elsif k == syntax.k_align_of then
+            try hosted.append(out, "`alignof` folds in a fixed expression for a scalar type only, and this type's alignment is its checked layout's")
+        elsif k == syntax.k_call or k == syntax.k_labeled_application then
+            try hosted.append(out, "a user call is not a fixed expression and its body is not executed")
+        elsif k == syntax.k_name_reference or k == syntax.k_member_selection then
+            index := w.meanings[key - 1].bound
+            if index <> 0 and w.declarations[index - 1].sort == 6 then
+                try hosted.append(out, "this name is a type formal, not a fixed value")
+            elsif index <> 0 and w.store.items[checking.declared(w, index) - 1].writable <> 0 then
+                try hosted.append(out, "a `mut` module value can change while the program runs, so it is not a fixed count")
+            else
+                try hosted.append(out, "this module value is not a fixed count: its image is not an integer folded from literals, compiler facts, `sizeof` of a scalar type and other immutable module integers")
+            end if
+        else
+            try hosted.append(out, "this operator needs an operand width and is not available in a target-independent fixed expression")
+        end if
+        try type_note(w, issue, out, "", fixed_note)
+    end if
+end image_report
+
+zero_report: (w: checking.table, issue: modules.issue, key: usize, other: usize, out: hosted.output) -> none ! failure =
+    k := w.store.items[key - 1].kind
+    if k == syntax.k_binding then
+        kind := w.rows[w.rows[key].identity].kind
+        if kind == checking.fixed_array then
+            try hosted.append(out, "this module array needs an explicit initial value")
+            try type_note(w, issue, out, "the array type written here", "[0540]: its complete element type has no zero image; fill it from one valid element with `[n of value]`")
+        elsif kind == checking.pointer or kind == checking.slice then
+            if w.store.items[key - 1].thread <> 0 then
+                try hosted.append(out, "thread storage cannot hold a pointer or a slice")
+                try type_note(w, issue, out, "this reference binding", "D496: each thread's instance begins zeroed and takes no value, so its type needs a zero image; [0540]: pointers and slices have none")
+            else
+                try hosted.append(out, "a module reference binding needs an explicit initial value")
+                try type_note(w, issue, out, "this reference binding", "[0540]: pointers and slices have no all-zero value; an empty slice has a non-null base")
+            end if
+        else
+            try hosted.append(out, "this module value needs an explicit initial value")
+            try type_note(w, issue, out, "the type written here", "[0540]/[0630]/D213: zeroed is available only when the complete type permits a zero image")
+        end if
+        return
+    end if
+    role := expression_kind(w, other)
+    mut id := w.rows[other].identity
+    mut label: []u8 = "the type written here"
+    if role == syntax.k_field then
+        try hosted.append(out, "`of zeroed` cannot fill field `")
+        try hosted.append(out, type_word(w, other))
+        try hosted.append(out, "`, which has no zero image")
+        mut site := issue
+        tree := w.store.trees[issue.source - 1]
+        for i in key + 1..tree.start + tree.nodes do
+            n := checking.node(w, i)
+            if (n.kind == syntax.k_struct_literal or n.kind == syntax.k_labeled_application) and n.first <= issue.first and n.limit >= issue.limit then
+                site.related = issue.source
+                site.start = n.first
+                site.stop = n.limit
+                break
+            end if
+        end for
+        try type_note(w, site, out, "the struct literal", "[0540]: a function address has no all-bits-zero value")
+        return
+    elsif role == syntax.k_assignment or role == syntax.k_binding or (role >= syntax.k_negation and role <= syntax.k_logical_or) or w.rows[w.rows[other].typed].kind == checking.pointer then
+        mut site := issue
+        label = "the expression it is written in"
+        if role == syntax.k_binding then
+            label = "the declaration it is written in"
+        elsif role == syntax.k_assignment then
+            label = "the statement it is written in"
+        else
+            --  A pointer union has no contextual zero. The place is
+            --  the checker's related node, but the statement owns it.
+            parent := expression_parent(w, key)
+            if expression_kind(w, parent) == syntax.k_assignment then
+                statement := checking.node(w, parent)
+                site.start = statement.first
+                site.stop = statement.limit
+                label = "the statement it is written in"
+            end if
+        end if
+        try hosted.append(out, "`zeroed` is not valid in this value context")
+        try type_note(w, site, out, label, "[0540]: zeroed needs a complete contextual type that permits zero initialization")
+        return
+    elsif w.rows[other].typed <> 0 then
+        id = w.rows[other].typed
+        label = "the place written here"
+    end if
+    if checking.distinct_part(w, id) <> 0 then
+        try hosted.append(out, "a distinct type does not accept `zeroed`")
+        try type_note(w, issue, out, label, "[0540]/[0650]: construct it from its base, `name(0)`; a record or array holding it may be zeroed when its base has a zero image")
+    elsif w.rows[id].kind == checking.fixed_array then
+        try hosted.append(out, "this array has no all-bits-zero value")
+        if w.rows[id].length == 0 then
+            try type_note(w, issue, out, label, "[0540]/[0570]: the element type has no zero image, and an array of none has no element to fill it from; declare a slice of the element type and give it `[]`, which holds none")
+        else
+            try type_note(w, issue, out, label, "[0540]: the complete element type must have a zero image; fill the array from one valid element with `[n of value]`")
+        end if
+    else
+        try hosted.append(out, "this type does not permit a zeroed initializer")
+        try type_note(w, issue, out, label, "[0540]/[0630]: zeroed needs a zero image for every field, and a pointer, slice, pointer union, function or atom set has none, nor does a distinct type over one; write the value with its fields, or, for a service's state, keep its references in the handle and only scalars in the zeroed state (D288)")
+    end if
+end zero_report
+
+call_report: (w: checking.table, issue: modules.issue, key: usize, other: usize, out: hosted.output) -> none ! failure =
+    n := checking.node(w, key)
+    formal := checking.node(w, other)
+    name := type_word(w, other)
+    if formal.kind == syntax.k_parameter then
+        if formal.site <> 0 then
+            try hosted.append(out, "a caller site can only be forwarded by name from another `caller` parameter")
+            try type_note(w, issue, out, "this `caller` parameter", "D186: otherwise the compiler fills this parameter from the present call site")
+        else
+            try hosted.append(out, "this call does not fill parameter `")
+            try hosted.append(out, name)
+            try hosted.append(out, "`")
+            try type_note(w, issue, out, "the missing formal parameter", "[1920]: every runtime parameter is filled exactly once")
+        end if
+    elsif formal.kind == syntax.k_call_argument then
+        try hosted.append(out, "this argument fills `")
+        try hosted.append(out, name)
+        try hosted.append(out, "` more than once")
+        try type_note(w, issue, out, "the first argument for this formal", "[1920]: every runtime parameter is filled exactly once")
+    elsif formal.kind == syntax.k_type_formal then
+        if n.slots <> 0 and w.store.items[checking.child(w, key, 1) - 1].kind == syntax.k_bitwise_or then
+            try hosted.append(out, "a union as a static type argument needs a name of its own: declare it, `name: type = a | b`, and pass the name")
+        else
+            try hosted.append(out, "this static type argument is not a type")
+        end if
+        try type_note(w, issue, out, "the static formal", "D138: an explicit static call supplies one named compile-time formal")
+    elsif formal.kind == syntax.k_function_declaration or formal.kind == syntax.k_function_type then
+        if n.kind == syntax.k_call_argument then
+            try hosted.append(out, "this function has no parameter named `")
+            try hosted.append(out, type_word(w, key))
+            try hosted.append(out, "`")
+        else
+            mut count: usize = 0
+            for i in checking.first_parameter(formal)..formal.slots do
+                part := checking.node(w, checking.child(w, other, i))
+                if part.kind == syntax.k_parameter and part.site == 0 then inc count end if
+            end for
+            try hosted.append(out, "this call gives ")
+            try argument_count(out, n.slots - 1)
+            try hosted.append(out, " and the function takes ")
+            try argument_count(out, count)
+        end if
+        try type_note(w, issue, out, "the signature written here", "[1920]: a call names every parameter exactly once")
+    elsif formal.kind == syntax.k_member_selection and modules.among(name, "unreachable name summary square_root") then
+        try hosted.append(out, "this call gives ")
+        try argument_count(out, n.slots - 1)
+        try hosted.append(out, " and compiler.")
+        try hosted.append(out, name)
+        if modules.same(name, "unreachable") then
+            try hosted.append(out, " takes none, or one `caller` parameter of this routine")
+            try type_note(w, issue, out, "this builtin trap", "[1560]: compiler.unreachable() traps at its own site, and compiler.unreachable(where) at the call that filled the `caller` parameter `where`")
+        elsif modules.same(name, "square_root") then
+            try hosted.append(out, " takes one")
+            try type_note(w, issue, out, "this builtin", "D3195: compiler.square_root takes one argument, the float whose root it gives")
+        else
+            try hosted.append(out, " takes one operand\n")
+            try type_labels(w, issue, out, "this builtin")
+            try hosted.append(out, "  = note: D4218: compiler.")
+            try hosted.append(out, name)
+            try hosted.append(out, "(x) answers for the declaration x names, or the atom x holds\n")
+        end if
+    else
+        try hosted.append(out, "a conversion requires exactly one value")
+        try type_note(w, issue, out, "the conversion type", "[0700]: a conversion applies its target type to one source value")
+    end if
+end call_report
+
+--  A field selection on a type can be a concept entry only when
+--  the type supplies that entry and the selection is not called.
+uncalled_entry: (w: checking.table, key: usize, decl: usize) -> (selection: usize) =
+    selection = 0
+    member := expression_parent(w, key)
+    return when member == 0 or w.store.items[member - 1].kind <> syntax.k_member_selection
+    parent := expression_parent(w, member)
+    if parent <> 0 then
+        k := w.store.items[parent - 1].kind
+        return when (k == syntax.k_call or k == syntax.k_labeled_application) and checking.child(w, parent, 1) == member
+    end if
+    name := w.store.items[member - 1].name
+    if w.store.items[decl - 1].kind == syntax.k_type_formal then
+        constraint := checking.child(w, decl, 1)
+        return when constraint == 0
+        index := w.meanings[constraint - 1].bound
+        if index <> 0 and (checking.dispatch_slot(w, index, name) else 0) <> 0 then selection = member end if
+        return
+    end if
+    id := w.rows[decl].identity
+    return when w.rows[id].kind <> checking.nominal
+    for i in usize(1)..w.count[checking.tables] do
+        c := w.evidence[i]
+        continue when c.origin <> 0 or not checking.agrees(w, id, c.represented)
+        if (checking.dispatch_slot(w, c.concept_id, name) else 0) <> 0 then
+            selection = member
+            return
+        end if
+    end for
+end uncalled_entry
+
+type_reference_report: (w: checking.table, issue: modules.issue, key: usize, other: usize, out: hosted.output) -> none ! failure =
+    name := type_word(w, key)
+    n := checking.node(w, other)
+    if n.kind == syntax.k_type_declaration or n.kind == syntax.k_type_formal then
+        id := w.rows[other].identity
+        try hosted.append(out, "a type name does not denote a runtime value")
+        selection := uncalled_entry(w, key, other)
+        if selection <> 0 then
+            member := checking.node(w, selection)
+            snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+            try hosted.append(out, "\n")
+            try type_labels(w, issue, out, "this type declaration")
+            try hosted.append(out, "  = note: D1364: a concept's entry selected through a type is called where it is selected, as `")
+            try hosted.append(out, snap.text[member.first..<member.limit])
+            try hosted.append(out, "(...)`; it is not a function value\n")
+        elsif w.rows[id].kind == checking.fixed_array then
+            try type_note(w, issue, out, "this type declaration", "[0530]: an array value is written as a literal or a repetition")
+        elsif w.rows[id].kind == checking.nominal and checking.distinct_part(w, id) == 0 then
+            try type_note(w, issue, out, "this type declaration", "[0700]: a struct value is constructed from its type, as in `name(field: value)`")
+        else
+            try type_note(w, issue, out, "this type declaration", "[1795]/D213: a distinct value requires an explicit construction from its representation")
+        end if
+        return
+    end if
+    mut hidden := false
+    if n.kind == syntax.k_parameter or n.kind == syntax.k_binding then
+        for d in w.declarations do
+            if d.sort == 2 and d.name == n.name and w.owners[d.source - 1].owner == w.owners[issue.source - 1].owner then
+                hidden = true
+                break
+            end if
+        end for
+    end if
+    try hosted.append(out, "`")
+    try hosted.append(out, name)
+    if hidden then
+        try hosted.append(out, if n.kind == syntax.k_parameter then "` here is the parameter `" else "` here is the local `" end if)
+        try hosted.append(out, name)
+        try hosted.append(out, "`, which hides the type `")
+        try hosted.append(out, name)
+        try hosted.append(out, "`, and a parameter or local is not a type\n")
+        try type_labels(w, issue, out, "this hides the type")
+        dec out.used[0]
+        try hosted.append(out, " `")
+        try hosted.append(out, name)
+        try hosted.append(out, "`\n  = note: [1450]: a parameter or local may shadow a module's declaration; rename it to reach the type\n")
+    else
+        try hosted.append(out, "` names something that is not a type\n")
+        try type_labels(w, issue, out, "what it names")
+        if not resolution.scalar(name) and not modules.among(name, "utf8 utf16 cstring") then
+            try hosted.append(out, "  = note: [1795]: a type position names one of the scalar types or a `type` declaration\n")
+            return
+        end if
+        try hosted.append(out, "  = note: [1790]: the nearest declaration of `")
+        try hosted.append(out, name)
+        try hosted.append(out, "` is what a type position names, and the predeclared type only where nothing declares the spelling; give this declaration another name\n")
+    end if
+end type_reference_report
+
+shape_report: (w: checking.table, issue: modules.issue, key: usize, other: usize, out: hosted.output) -> none ! failure =
+    n := checking.node(w, key)
+    related := checking.node(w, other)
+    application := n.kind == syntax.k_type_application or n.kind == syntax.k_call
+    if application and related.kind == syntax.k_type_declaration then
+        try hosted.append(out, "this alias application has ")
+        try argument_count(out, n.slots - 1)
+        try hosted.append(out, ", but `")
+        try hosted.append(out, type_word(w, other))
+        try hosted.append(out, "` needs ")
+        try argument_count(out, related.slots - 1)
+        try type_note(w, issue, out, "the alias declares this positional run", "[1350]: type alias arguments are positional")
+    elsif n.kind == syntax.k_atom_union_type and (related.kind == syntax.k_function_type or related.kind == syntax.k_function_declaration) then
+        if w.rows[w.rows[key].identity].empty == 0 then
+            try hosted.append(out, "this set of atoms names a pointer type and no atom")
+            try type_note(w, issue, out, "the declaration it is written in", "[0940]/[0640]: an error set and an atom union name atoms, and [0480] admits one pointer type beside at least one")
+        else
+            try hosted.append(out, "an error set holds atoms only, and this one holds a pointer type")
+            try type_note(w, issue, out, "the signature it is written in", "[0940]: a routine fails with an atom of its declared set; [0480]'s pointer beside atoms is the type of a value")
+        end if
+    elsif n.kind == syntax.k_pointer_type or (application and related.kind == syntax.k_pointer_type) then
+        try hosted.append(out, "a union holds at most one pointer type")
+        try type_note(w, issue, out, if application then "the template pointer member" else "the pointer member already given" end if, "[0480]: `maybe a pointer` is an atom beside one pointer type")
+    elsif related.kind == syntax.k_atom_union_type or application then
+        try hosted.append(out, "this union member is not an atom type")
+        try type_note(w, issue, out, if application then "the template union member" else "the union declared here" end if, "[0640]: an atom union contains only atom identities, and D189 admits one pointer type beside them")
+    elsif related.kind == syntax.k_array_type or (n.kind >= syntax.k_equal_to and n.kind <= syntax.k_logical_or) then
+        try hosted.append(out, "this fixed-array bound produces a bool, not an integer element count")
+        try type_note(w, issue, out, if related.kind == syntax.k_array_type then "the type it is written in" else "the expression it is written in" end if, "D136: a fixed-array bound must produce an integer element count")
+    else
+        try type_reference_report(w, issue, key, other, out)
+    end if
+end shape_report
+
+abi_signature: (w: checking.table, issue: modules.issue, out: hosted.output, label: []u8) -> none ! failure =
+    try hosted.append(out, "this signature is not representable by the selected target's native C ABI")
+    try type_note(w, issue, out, label, "[1580]: C signatures are infallible and nongeneric; only implicit/in parameters, no caller or constraints; scalars, pointers (including named optional unions), fixed C callbacks or layout(c) structs, and at most one result; no slices, any, atoms or by-value arrays; variadic definitions require a generated adapter")
+end abi_signature
+
+abi_report: (w: checking.table, issue: modules.issue, context: checking.issue_context, out: hosted.output) -> none ! failure =
+    key := context.primary
+    other := context.secondary
+    n := checking.node(w, key)
+    --  An instantiated layout points at the application and retains
+    --  the field and the substituted type that failed validation.
+    substituted := context.expected <> 0
+    body := if substituted then usize(context.expected) else other end if
+    parent := checking.node(w, body)
+    field := parent.kind == syntax.k_struct_body
+    result := parent.kind == syntax.k_named_return
+    mut part := other
+    mut site := issue
+    mut label: []u8 = if result then "C cannot return this result" else "C cannot take this parameter" end if
+    if substituted then
+        label = "the substituted C field"
+    elsif field then
+        label = "this C layout"
+        part = key
+        site.start = parent.anchor
+        site.stop = parent.after
+    end if
+    id := if substituted then usize(context.actual) else w.rows[part].identity end if
+    t := w.rows[id]
+    mut element := id
+    while field and w.rows[element].kind == checking.fixed_array do
+        element = w.rows[element].element
+    end while
+    leaf := w.rows[element].kind
+    if n.variadic <> 0 and not modules.c_variadic_calls(w.names, w.target) then
+        arch: []u8 = (scanning.spelling(w.names, w.target.arch) else [])
+        try hosted.append(out, if modules.same(arch, "cortex_m0") then "cortex-m0" else arch end if)
+        try hosted.append(out, " calls no variadic C function: its C ABI's variadic calls are not enabled")
+        try type_note(w, site, out, "this variadic C signature", "D922: write a C function of fixed arity that calls this one with the arguments the program passes, link it with the program, and declare that function extern(c) instead")
+    elsif other <> key and parent.variadic <> 0 then
+        if n.kind == syntax.k_call_argument then
+            try hosted.append(out, "a C variadic call takes only positional runtime arguments")
+            try type_note(w, site, out, "this variadic signature", "[1580]: labels and static arguments are not supported in variadic calls")
+        else
+            try hosted.append(out, "this C variadic tail argument is not an enabled scalar carrier")
+            try type_note(w, site, out, "this variadic signature", "[1580]: tails support scalars, pointers and fixed C callbacks, not structs, arrays, slices, atoms or any values")
+        end if
+    elsif n.variadic <> 0 and key == other then
+        try abi_signature(w, site, out, "a variadic definition")
+    elsif parent.kind == syntax.k_type_declaration then
+        try abi_signature(w, site, out, "the record C cannot take by value")
+    elsif (n.kind == syntax.k_function_type or n.kind == syntax.k_function_declaration) and checking.child(w, key, 2) == other then
+        try abi_signature(w, site, out, "C has no error set")
+    elsif result and w.store.items[checking.child(w, key, 1) - 1].slots > 1 then
+        try abi_signature(w, site, out, "C returns at most one result")
+    elsif field and t.kind == checking.fixed_array and t.length == 0 and parent.slots == 1 then
+        try hosted.append(out, "a C record's flexible array member follows another field")
+        try type_note(w, site, out, label, "D413: as in C, a record with a flexible array member has at least one field before it")
+    elsif field and t.kind == checking.fixed_array and t.length == 0 and checking.child(w, body, parent.slots) <> part then
+        try hosted.append(out, "only a C record's last field may be a zero-length array")
+        try type_note(w, site, out, label, "D413: `[0]T` is C's flexible array member, whose elements follow the record; move it last or give the array a length")
+    elsif leaf == 10 or leaf == 15 then
+        if field then
+            try hosted.append(out, "this field of a layout(c) struct holds a 128-bit integer")
+        elsif result then
+            try hosted.append(out, "this C signature returns a 128-bit integer by value")
+        else
+            try hosted.append(out, "this C signature takes a 128-bit integer by value")
+        end if
+        try type_note(w, site, out, label, "[1580]: `u128` and `i128` have no C representation here. Use two `u64` words in an order agreed with the C code")
+    elsif field and parent.policy == 3 and (t.kind == checking.nominal or t.kind == checking.fixed_array) then
+        try hosted.append(out, "a byte-packed record holds an array or record by value only when its alignment is one")
+        try type_note(w, site, out, label, "D410: a field of a layout(c, packed) record may sit at any address, so an array's element or a nested record is u8, i8, bool or layout(c, packed)")
+    elsif field and t.flexible <> 0 then
+        try hosted.append(out, "a record ending in a flexible array member is not a field of a C record")
+        try type_note(w, site, out, label, "D413: its trailing elements would overlap the field after it; hold a pointer to the record instead")
+    elsif t.kind == checking.nominal and t.policy == 0 and checking.distinct_part(w, id) == 0 then
+        name := type_word(w, checking.declared(w, t.owner))
+        if field then
+            try hosted.append(out, "a C record cannot hold `")
+        elsif result then
+            try hosted.append(out, "C cannot return `")
+        else
+            try hosted.append(out, "C cannot take `")
+        end if
+        try hosted.append(out, type_word(w, part))
+        try hosted.append(out, "`: `")
+        try hosted.append(out, name)
+        try hosted.append(out, "` is not `layout(c)`\n")
+        if field then
+            try type_labels(w, site, out, label)
+            try hosted.append(out, "  = note: [0750]: a layout(c) record holds a record by value only when that one is `layout(c)` too; declare `")
+        else
+            try type_labels(w, site, out, label)
+            try hosted.append(out, "  = note: [0750]: only `layout(c)` lays a record out by the target's C rules, and C takes no other by value; declare `")
+        end if
+        try hosted.append(out, name)
+        try hosted.append(out, ": type = layout(c) struct`")
+        if not result then
+            try hosted.append(out, if field then ", or hold `ptr " else ", or pass `ptr " end if)
+            try hosted.append(out, name)
+            try hosted.append(out, "`")
+        end if
+        try hosted.append(out, " [1580]\n")
+    elsif field then
+        try hosted.append(out, "this field of a layout(c) struct has no C representation")
+        try type_note(w, site, out, label, "[1580]: C fields are scalars, pointers, fixed C callbacks, nonempty fixed arrays or recursively layout(c) structs, and the last may be a `[0]T` flexible array member; tagged variants are not C unions")
+    elsif t.kind == checking.nominal and (t.policy == 1 or t.policy == 3) then
+        try hosted.append(out, "this signature takes by value a C record that C reaches only through a pointer")
+        try type_note(w, site, out, "this record crosses to C by pointer", "D410/D413: a layout(c, packed) record, and one that ends in a flexible array member or holds such a record, crosses to C by pointer; pass `ptr` to the record instead")
+    else
+        try abi_signature(w, site, out, label)
+    end if
+end abi_report
+
+types_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
+    handled = false
+    issue := w.issues[index]
+    code := issue.code
+    return when code <> 305 and code <> 307 and code <> 309 and code <> 327 and code <> 328 and code <> 338 and code <> 346 and code <> 696
+    context := w.contexts[index]
+    mut key := context.primary
+    mut other := context.secondary
+    if code == 305 or code == 327 or code == 328 or code == 696 then
+        key = type_site(w, issue.source, issue.first, issue.limit)
+        other = type_site(w, issue.related, issue.start, issue.stop)
+    end if
+    return when key == 0 or (other == 0 and code <> 305 and code <> 307 and code <> 328 and code <> 696)
+    handled = true
+    try hosted.append(errors, "error[L0")
+    try hosted.decimal(errors, u128(code))
+    try hosted.append(errors, "]: ")
+    n := checking.node(w, key)
+    if code == 696 then
+        try hosted.append(errors, "a pointer union holds one atom")
+        try type_note(w, issue, errors, "the template's union", "D1659: a pointer with several states is a one-atom union with an error set, or a struct of a state and a pointer")
+    elsif code == 305 then
+        try image_report(w, issue, w.contexts[index], errors)
+    elsif code == 307 then
+        if n.kind == syntax.k_type_application then
+            try hosted.append(errors, "this parameterized type alias eventually applies itself")
+            try type_note(w, issue, errors, "", "[1350]: a type alias expansion must reach a concrete type")
+        else
+            try hosted.append(errors, "the type alias `")
+            try hosted.append(errors, type_word(w, key))
+            try hosted.append(errors, "` eventually names itself")
+            try type_note(w, issue, errors, "", "[1795]: an alias chain has to reach a scalar or a struct body")
+        end if
+    elsif code == 309 then
+        mut site := issue
+        site.start = w.store.items[other - 1].first
+        site.stop = w.store.items[other - 1].limit
+        if n.kind == syntax.k_field then
+            tree := w.store.trees[issue.source - 1]
+            mut payload := false
+            mut generic := false
+            for i in key + 1..tree.start + tree.nodes do
+                part := checking.node(w, i)
+                continue when part.first > issue.first or part.limit < issue.limit
+                if part.kind == syntax.k_variant_case then payload = true end if
+                if part.kind == syntax.k_type_declaration then
+                    generic = part.slots > 1
+                    break
+                end if
+            end for
+            try hosted.append(errors, if generic then "this template" else "this type" end if)
+            if payload then
+                try hosted.append(errors, " declares the same payload field twice")
+                try type_note(w, site, errors, "the first payload field with that name", "[0750]: one payload field name selects one declared position")
+            else
+                try hosted.append(errors, " declares the same struct field twice")
+                try type_note(w, site, errors, "the first field with that name", "[0750]: one struct field name selects one declared position")
+            end if
+        elsif payload_argument(w, key) then
+            try hosted.append(errors, "this payload field is named twice")
+            try type_note(w, site, errors, "first named here", "D76: each case payload field is written once")
+        else
+            try hosted.append(errors, "the field `")
+            try hosted.append(errors, type_word(w, key))
+            try hosted.append(errors, "` is named twice in this struct literal")
+            try type_note(w, site, errors, "first named here", "[0670]/D72: each labelled field is written once")
+        end if
+    elsif code == 327 then
+        try call_report(w, issue, key, other, errors)
+    elsif code == 328 then
+        try zero_report(w, issue, key, other, errors)
+    elsif code == 338 then
+        try shape_report(w, issue, key, other, errors)
+        if context.job <> 0 then
+            for edge in w.selections[1..<w.count[checking.calls] + 1] do
+                if edge.target == context.job then
+                    dec errors.used[0]
+                    try evidence_instance(w, w.work[context.job], edge.site, errors)
+                    try hosted.append(errors, "\n")
+                    break
+                end if
+            end for
+        end if
+    else
+        try abi_report(w, issue, context, errors)
+    end if
+end types_report

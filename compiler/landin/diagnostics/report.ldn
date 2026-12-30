@@ -51,7 +51,8 @@ is_word: (d: detail, word: []u8) -> (yes: bool) =
 end is_word
 
 --  %p names the primary token, %o its opener, %n and %a the
---  following two tokens. Escape source bytes separately from prose.
+--  following two tokens, %t the type in a range declaration. Escape
+--  source bytes separately from prose.
 expand: (d: detail, at: usize, pattern: []u8) -> (n: usize) =
     mut i: usize = 0
     n = at
@@ -61,7 +62,16 @@ expand: (d: detail, at: usize, pattern: []u8) -> (n: usize) =
             n = put(d.out, n, pattern[start..<i])
             inc i
             mut tok: scanner.token = d.primary
-            if pattern[i] == 111 then
+            if pattern[i] == 116 then
+                --  D1661 quotes the complete aliased type before range.
+                stop := parser.token_from(d.seq, d.issue.first)
+                mut equals := parser.token_from(d.seq, d.issue.opener)
+                while equals < stop and d.seq[equals].kind <> scanner.equal do inc equals end while
+                if equals + 1 < stop then
+                    tok.first = d.seq[equals + 1].first
+                    tok.limit = d.seq[stop - 1].limit
+                end if
+            elsif pattern[i] == 111 then
                 tok = d.owner
             elsif pattern[i] == 110 then
                 tok = d.following

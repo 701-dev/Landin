@@ -205,6 +205,11 @@ condition: (w: table, key: usize, owner: usize) -> none ! syntax.no_room | unsup
     return when key == 0
     if w.store.items[key - 1].kind == syntax.k_binding then
         try check_binding(w, key)
+        id := w.rows[key].identity
+        init := child(w, key, 2)
+        if id <> 0 and init <> 0 and w.rows[key].invalid == 0 and w.rows[id].kind <> 20 then
+            try report_values(w, 301, init, owner, false, false, u64(w.rows[id].kind), 20)
+        end if
     else
         mut want: usize = 0
         k: usize = w.store.items[key - 1].kind
@@ -278,7 +283,7 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
         elsif w.rows[selector].kind == pointer and w.rows[selector].empty <> 0 then
             try pointer_arms(w, key, subject, selector)
         else
-            fail unsupported when w.rows[selector].kind <> atoms
+            try atom_arms(w, key, subject, selector)
         end if
     else
         inc last
@@ -404,7 +409,7 @@ bind_destructuring: (w: table, key: usize, shape: usize, context: usize, outer: 
         name: usize = w.store.items[part - 1].name
         field: usize = field_named(w, shape, name)
         if not wildcard and field == 0 then
-            try report(w, 308, part, 0, true, false)
+            try report_values(w, 308, part, 0, true, false, u64(i - 1), u64(shape))
         else
             mut j: usize = 2
             while j < i and w.store.items[child(w, key, j) - 1].name <> name do
@@ -467,17 +472,20 @@ traversal_header: (w: table, key: usize) -> none ! syntax.no_room | unsupported 
                     permission = writable_place(w, low)
                 elsif source.kind == slice and source.view == 0 then
                     permission = source.writable
-                else
-                    fail unsupported
                 end if
-                id = source.element
-                fail unsupported when id == 0 or id >= lenof w.rows
+                if source.kind == fixed_array or (source.kind == slice and source.view == 0) then
+                    id = source.element
+                    fail unsupported when id == 0 or id >= lenof w.rows
+                else
+                    id = try traversal_item(w, key, low, sequence)
+                end if
             end if
         end if
     else
         mut context: usize = try hint(w, low)
         if context == 0 then
             context = try hint(w, high)
+            if w.rows[context].kind == 3 then context = 0 end if
         end if
         id = try expression(w, low, context, key)
         _ = try expression(w, high, id, low)
@@ -538,6 +546,8 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
                 _ = try expression(w, child(w, key, 2), id, left)
             elsif item.assignment <> 0 and (w.rows[id].kind >= 20 or (item.assignment >= 5 and w.rows[id].kind >= 18)) then
                 try report_types(w, 301, key, key, true, false, id, 0)
+                --  The invalid operator says nothing about a nested divisor.
+                try literal_operand(w, child(w, key, 2))
             else
                 rhs: usize = child(w, key, 2)
                 mut context: usize = left
@@ -558,7 +568,8 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     elsif k == syntax.k_undo_statement or k == syntax.k_defer_statement then
         _ = try expression(w, child(w, key, 1), 0, 0)
     elsif k == syntax.k_fail_statement then
-        id: usize = try expression(w, child(w, key, 1), 0, key)
+        --  The failure contract owns the refusal even for a valueless operand.
+        id: usize = try expression(w, child(w, key, 1), 0, 0)
         task: instance = w.work[w.count[active_view]]
         faults: usize = child(w, task.routine, 2)
         if w.rows[id].kind <> atoms then
@@ -566,7 +577,7 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         elsif task.inferred <> 0 then
             try include_errors(w, w.count[active_view], id)
         elsif faults == 0 or not subset(w, id, try describe(w, faults)) then
-            try report(w, 329, task.routine, key, false, false)
+            try report_values(w, 329, task.routine, key, false, false, u64(id), u64(w.count[active_view]))
         end if
         try condition(w, child(w, key, 2), key)
     elsif k == syntax.k_try_expression then
@@ -772,37 +783,14 @@ end data_name
 public program: (w: table, files: usize, owners: []modules.file, layout_assertions: bool) -> none ! syntax.no_room | unsupported =
     try declarations(w, files)
     roots(w, owners)
-    if w.target.hosted <> 0 or w.target.riscv <> 0 then
-        mut index: usize = 1
-        while index <= lenof w.declarations do
-            sort: usize = w.declarations[index - 1].sort
-            if sort == 0 or sort == 4 then
-                key: usize = declared(w, index)
-                n: syntax.node = node(w, key)
-                hosted: bool = w.target.hosted <> 0
-                if sort == 4 and n.symbol_end <> 0 then
-                    base: usize = w.slots[w.rows[key].source - 1].text_at
-                    first: usize = base + n.symbol + 1
-                    last: usize = base + n.symbol_end - 1
-                    name: []u8 = w.bytes[first..<last]
-                    if not data_name(name, hosted) then
-                        try report(w, 347, key, key, false, false)
-                    end if
-                end if
-                if hosted and (n.alignment <> 0 or n.section <> 0 or n.region <> 0 or n.vector <> 0 or n.boot <> 0 or n.keep <> 0) then
-                    try report(w, 347, key, key, true, false)
-                end if
-            end if
-            inc index
-        end while
-    end if
+    try routine_contracts(w)
     try validate_families(w)
     try collect(w, 0, 0)
     w.count[registered] = 1
     mut cursor: usize = w.count[nodes] + 1
     while cursor <= w.count[high] do
         t: row = w.rows[cursor]
-        if t.kind == nominal and t.arity <> 0 then
+        if (t.kind == nominal or (t.kind == 0 and t.destination <> 0)) and t.arity <> 0 then
             try type_constraints(w, t, t.destination)
         end if
         inc cursor
@@ -870,6 +858,7 @@ public program: (w: table, files: usize, owners: []modules.file, layout_assertio
         inc i
     end while
     try close(w)
+    try call_contracts(w)
     try check_flows(w)
     try module_images(w)
     if layout_assertions then
@@ -883,6 +872,7 @@ public program: (w: table, files: usize, owners: []modules.file, layout_assertio
             inc key
         end while
     end if
+    specialize_routine_reports(w)
     coalesce(w)
     order_ties(w)
 end program

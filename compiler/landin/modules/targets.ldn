@@ -3,6 +3,7 @@ import core/text/scanning
 --  The comparison targets. Host word size plays no part in selection.
 public target: type = struct
     bits: usize
+    x86_level: usize
     arm: bool
     thumb2: bool
     vfp: bool
@@ -21,12 +22,13 @@ public linux_x86_64: (names: scanning.table) -> (facts: target) ! scanning.full 
     system: usize = try scanning.intern(names, "linux")
     abi: usize = try scanning.intern(names, "c_sysv_lp64")
     mode: usize = try scanning.intern(names, "debug")
-    facts = (bits: 64, arm: false, thumb2: false, vfp: false, riscv: 0, hosted: 1, arch: arch, system: system, abi: abi, mode: mode)
+    facts = (bits: 64, x86_level: 3, arm: false, thumb2: false, vfp: false, riscv: 0, hosted: 1, arch: arch, system: system, abi: abi, mode: mode)
 end linux_x86_64
 
 public linux_arm64: (names: scanning.table) -> (facts: target) ! scanning.full =
     facts = try linux_x86_64(names)
     facts.arm = true
+    facts.x86_level = 0
     facts.arch = try scanning.intern(names, "arm64")
     facts.abi = try scanning.intern(names, "c_aapcs64_lp64")
 end linux_arm64
@@ -36,11 +38,12 @@ public rv32: (names: scanning.table) -> (facts: target) ! scanning.full =
     system: usize = try scanning.intern(names, "freestanding")
     abi: usize = try scanning.intern(names, "c_riscv_ilp32")
     mode: usize = try scanning.intern(names, "debug")
-    facts = (bits: 32, arm: false, thumb2: false, vfp: false, riscv: 7, hosted: 0, arch: arch, system: system, abi: abi, mode: mode)
+    facts = (bits: 32, x86_level: 0, arm: false, thumb2: false, vfp: false, riscv: 7, hosted: 0, arch: arch, system: system, abi: abi, mode: mode)
 end rv32
 
 public linux_rv64: (names: scanning.table) -> (facts: target) ! scanning.full =
     facts = try linux_x86_64(names)
+    facts.x86_level = 0
     facts.riscv = 1
     facts.arch = try scanning.intern(names, "rv64")
     facts.abi = try scanning.intern(names, "c_riscv_lp64d")
@@ -66,6 +69,7 @@ public cortex_m: (names: scanning.table) -> (facts: target) ! scanning.full =
     facts = try rv32(names)
     facts.riscv = 0
     facts.arm = true
+    facts.x86_level = 0
     facts.arch = try scanning.intern(names, "cortex_m0")
     facts.abi = try scanning.intern(names, "c_aapcs32")
 end cortex_m
@@ -107,7 +111,11 @@ permitted: (facts: target, root: []u8, second: []u8, depth: usize) -> (yes: bool
         elsif among(second, "cortex_m riscv xtensa x86_64") then
             yes = depth == 2
             if same(second, "riscv") then
-                yes = yes or facts.riscv <> 0
+                yes = yes or (facts.bits == 32 and facts.riscv <> 0)
+            elsif same(second, "cortex_m") then
+                yes = yes or (facts.bits == 32 and facts.arm)
+            elsif same(second, "xtensa") then
+                yes = yes or (facts.bits == 32 and not facts.arm and facts.riscv == 0)
             end if
         elsif same(second, "c") then
             yes = facts.abi <> 0
@@ -122,8 +130,10 @@ end permitted
 --  remains untyped for the configuration diagnostic.
 feature: (facts: target, word: []u8) -> (v: value) =
     v = zeroed
-    if among(word, "cmpxchg16b lahf popcnt sse3 ssse3 sse4_1 sse4_2 avx avx2 bmi1 bmi2 f16c fma lzcnt movbe xsave") then
-        v = boolean(facts.riscv == 0 and not facts.arm)
+    if among(word, "cmpxchg16b lahf popcnt sse3 ssse3 sse4_1 sse4_2") then
+        v = boolean(facts.x86_level >= 2)
+    elsif among(word, "avx avx2 bmi1 bmi2 f16c fma lzcnt movbe xsave") then
+        v = boolean(facts.x86_level >= 3)
     elsif among(word, "i m c zicsr zifencei") then
         v = boolean(facts.riscv <> 0)
     elsif same(word, "a") then

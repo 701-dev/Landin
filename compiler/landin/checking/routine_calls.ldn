@@ -1,0 +1,128 @@
+import compiler/landin/syntax
+import compiler/landin/modules
+import core/text/scanning
+
+call_contracts: (w: table) -> none ! syntax.no_room =
+    for key in usize(1)..<w.count[nodes] + 1 do
+        kind := w.store.items[key - 1].kind
+        if kind == syntax.k_binding and w.rows[key].inferring == 2 and child(w, key, 1) == 0 then
+            value := child(w, key, 2)
+            if value <> 0 and no_carrier(w, value) then
+                try report(w, 301, value, key, true, false)
+            end if
+        elsif kind == syntax.k_try_expression and w.rows[key].typed <> 0 then
+            call := child(w, key, 1)
+            if w.store.items[call - 1].kind == syntax.k_call and modules.among(target_member(w, child(w, call, 1), "compiler"), "name summary") then
+                try report(w, 329, key, call, false, false)
+            end if
+        elsif kind == syntax.k_call and w.rows[key].distinct_cast <> 0 then
+            --  Extracting a distinct function value must retain its
+            --  entry convention, even when both signatures are () -> none.
+            base := distinct_part(w, w.rows[key].distinct_cast)
+            destination := w.rows[key].typed
+            if w.rows[base].kind == callable and w.rows[destination].kind == callable then
+                from_entry := signature_node(w, base)
+                to_entry := signature_node(w, destination)
+                if w.store.items[from_entry - 1].machine <> w.store.items[to_entry - 1].machine then
+                    try report_values(w, 301, key, child(w, key, 1), false, false, u64(callable), u64(callable))
+                end if
+            end if
+        end if
+    end for
+    for s in w.selections[1..<w.count[calls] + 1] do
+        if s.target == 0 then continue end if
+        task := w.work[s.target]
+        routine := task.routine
+        call := node(w, s.site)
+        if routine == 0 or (call.kind <> syntax.k_call and call.kind <> syntax.k_labeled_application) then continue end if
+        --  The failure must be handled before the value of a final
+        --  call is compared to the enclosing routine's result type.
+        if s.caller <> 0 and task.errors <> 0 and s.propagate == 0 and call.recovery == 0 then
+            caller := w.work[s.caller].routine
+            body := child(w, caller, 3)
+            if body == s.site or (body <> 0 and w.store.items[body - 1].kind == syntax.k_block and child(w, body, 1) == s.site) then
+                for i in usize(0)..<w.count[0] do
+                    issue := w.issues[i]
+                    if issue.code == 301 and issue.source == w.rows[s.site].source and issue.first == call.first and issue.limit == call.limit and (w.contexts[i].job == 0 or w.contexts[i].job == s.caller) then
+                        w.issues[i].code = 0
+                    end if
+                end for
+            end if
+        end if
+        if w.store.items[routine - 1].machine <> 0 then
+            try report(w, 345, s.site, routine, false, false)
+        end if
+    end for
+end call_contracts
+
+--  The hook's atom domain is identified by its declarations, not the
+--  integer carrier or the spelling of an alias in the entry module.
+panic_domain: (w: table, id: usize) -> (yes: bool) =
+    yes = false
+    return when w.rows[id].kind <> atoms or w.rows[id].members <> 5
+    for i in usize(1)..<6 do
+        index := atom_at(w, id, i)
+        return when index == 0
+        d := w.declarations[index - 1]
+        return when d.source > lenof w.owners or d.exported == 0
+        owner := w.owners[d.source - 1].owner
+        return when owner == 0 or owner > lenof w.units
+        path := scanning.spelling(w.names, w.units[owner - 1].logical) else []
+        return when not modules.same(path, "core/panic") or not modules.among(word(w, declared(w, index)), "out_of_range overflow bad_conversion unreachable stack_exhausted")
+        for j in usize(1)..<i do
+            return when atom_at(w, id, j) == index
+        end for
+    end for
+    yes = true
+end panic_domain
+
+public panic_difference: (w: table, key: usize) -> (reason: []u8) =
+    item := node(w, key)
+    reason = "it is not a routine"
+    return when item.kind <> syntax.k_function_declaration
+    reason = "it is not public"
+    return when item.exported == 0
+    reason = "it is an external declaration with no body"
+    return when item.external <> 0
+    reason = "it is generic"
+    return when template(w, key)
+    reason = "it carries a link symbol"
+    return when item.symbol_end <> 0 or item.c_abi <> 0
+    reason = "its convention is a machine entry's, interrupt or naked"
+    return when item.machine <> 0
+    results := child(w, key, 1)
+    reason = "it does not return `noreturn`"
+    return when results == 0 or w.store.items[results - 1].slots <> 0
+    reason = "it has an error set"
+    return when child(w, key, 2) <> 0
+    reason = "it takes "
+    return when item.slots <> 5
+    for i in usize(4)..<6 do
+        part := child(w, key, i)
+        p := node(w, part)
+        id := w.rows[part].identity
+        if i == 4 then
+            reason = "its first parameter, the kind, is not passed by value, as a plain `in` parameter is"
+            return when p.convention <> 0
+            reason = "its first parameter, the kind, is `escaping`"
+            return when p.escapes <> 0
+            reason = "its first parameter, the kind, is not core/panic.panic_kind"
+            return when w.rows[id].kind <> atoms
+            reason = "its kind is not core/panic.panic_kind, whose atoms are out_of_range, overflow, bad_conversion, unreachable and stack_exhausted (D451)"
+            return when not panic_domain(w, id)
+            reason = "its first parameter, the kind, is a `caller` parameter"
+        else
+            reason = "its second parameter, the site, is not passed by value, as a plain `in` parameter is"
+            return when p.convention <> 0
+            reason = "its second parameter, the site, is `escaping`"
+            return when p.escapes <> 0
+            reason = "its second parameter, the site, is an atom set, not a u32"
+            return when w.rows[id].kind == atoms
+            reason = "its second parameter, the site, is not a u32"
+            return when w.rows[id].kind <> 8
+            reason = "its second parameter, the site, is a `caller` parameter"
+        end if
+        return when p.site <> 0
+    end for
+    reason = ""
+end panic_difference

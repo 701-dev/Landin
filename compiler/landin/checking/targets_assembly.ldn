@@ -1,232 +1,10 @@
 import compiler/landin/syntax
 import compiler/landin/modules
 
-asm_space: (c: u8) -> (yes: bool) =
-    yes = c == 32 or c == 9
-end asm_space
-
-asm_digit: (c: u8) -> (yes: bool) =
-    yes = c >= 48 and c <= 57
-end asm_digit
-
-public asm_word: (c: u8) -> (yes: bool) =
-    yes = asm_digit(c) or c == 95 or (c >= 97 and c <= 122) or (c >= 65 and c <= 90)
-end asm_word
-
-asm_hex: (c: u8) -> (v: usize) =
-    v = 16
-    if asm_digit(c) then
-        v = usize(c) - 48
-    elsif c >= 65 and c <= 70 then
-        v = usize(c) - 55
-    elsif c >= 97 and c <= 102 then
-        v = usize(c) - 87
-    end if
-end asm_hex
-
---  Decode the scanner-validated token. Only printable ASCII, HT and
---  LF can survive Text_Error, even in comments. Zero also rejects "".
-asm_decode: (w: table, key: usize, data: []mut u8) -> (count: usize) =
-    n: syntax.node = node(w, key)
-    count = 0
-    raw: bool = n.kind == syntax.k_raw_literal
-    return when not raw and n.kind <> syntax.k_text_literal
-    start: usize = w.slots[w.rows[key].source - 1].text_at
-    first: usize = start + n.anchor
-    mut limit: usize = start + n.after
-    mut i: usize = first + 1
-    mut indent: usize = 0
-    mut trim: bool = false
-    if raw then
-        while i < limit and w.bytes[i] == 34 do
-            inc i
-        end while
-        return when limit - i < i - first
-        limit = limit - (i - first)
-        mut line: usize = limit
-        while line > i and asm_space(w.bytes[line - 1]) do
-            dec line
-        end while
-        if line > i and w.bytes[line - 1] == 10 then
-            trim = true
-            indent = limit - line
-        end if
-    else
-        dec limit
-    end if
-    mut used: usize = 0
-    mut leading: bool = false
-    while i < limit do
-        if trim and leading then
-            mut j: usize = i
-            while j < limit and asm_space(w.bytes[j]) do
-                inc j
-            end while
-            if j == limit then
-                break
-            elsif w.bytes[j] == 10 then
-                i = j
-            else
-                return when j - i < indent
-                i = i + indent
-            end if
-        end if
-        mut c: u8 = w.bytes[i]
-        inc i
-        if not raw and c == 92 then
-            return when i >= limit
-            c = w.bytes[i]
-            inc i
-            if c == 110 then
-                c = 10
-            elsif c == 116 then
-                c = 9
-            elsif c == 120 then
-                return when limit - i < 2
-                v: usize = asm_hex(w.bytes[i]) * 16 + asm_hex(w.bytes[i + 1])
-                return when v > 126
-                c = u8(v)
-                i = i + 2
-            elsif c == 117 then
-                return when i >= limit or w.bytes[i] <> 123
-                inc i
-                mut scalar: usize = 0
-                while i < limit and w.bytes[i] <> 125 do
-                    scalar = scalar * 16 + asm_hex(w.bytes[i])
-                    return when scalar > 126
-                    inc i
-                end while
-                return when i == limit
-                inc i
-                c = u8(scalar)
-            else
-                return when c <> 92 and c <> 34 and c <> 39
-            end if
-        end if
-        return when (c < 32 and c <> 9 and c <> 10) or c > 126 or used == lenof data
-        data[used] = c
-        inc used
-        leading = c == 10
-    end while
-    count = used
-end asm_decode
-
-asm_begins: (name: []u8, choices: []u8) -> (yes: bool) =
-    yes = true
-    mut i: usize = 0
-    while i < lenof choices do
-        first: usize = i
-        while i < lenof choices and choices[i] <> 32 do
-            inc i
-        end while
-        n: usize = i - first
-        return when n <= lenof name and modules.same(name[0..<n], choices[first..<i])
-        inc i
-    end while
-    yes = false
-end asm_begins
-
-asm_transfer: (line: []u8, rv: bool, arm: bool) -> (yes: bool) =
-    yes = false
-    mut i: usize = 0
-    while i < lenof line do
-        while i < lenof line and asm_space(line[i]) do
-            inc i
-        end while
-        return when i == lenof line
-        start: usize = i
-        while i < lenof line and not asm_space(line[i]) do
-            inc i
-        end while
-        name: []u8 = line[start..<i]
-        if arm then
-            yes = modules.among(name, "b bl blr br ret cbz cbnz tbz tbnz eret braa brab braaz brabz blraa blrab blraaz blrabz retaa retab eretaa eretab")
-            if not yes then
-                yes = asm_begins(name, "b.")
-            end if
-            return
-        elsif rv then
-            yes = asm_begins(name, "b j c.b c.j")
-            return when yes
-            yes = modules.among(name, "call tail ret ebreak sret mret uret dret c.ebreak ecall")
-            return
-        end if
-        prefix: bool = modules.among(name, "rep repe repz repne repnz lock data16 data32 addr16 addr32 notrack bnd xacquire xrelease cs ds es fs gs ss wait fwait")
-        rex: bool = asm_begins(name, "rex")
-        if not prefix and not rex and name[0] <> 123 then
-            yes = asm_begins(name, "j call ret iret loop sysret sysexit lret ljmp lcall xbegin xabort")
-            return
-        end if
-    end while
-end asm_transfer
-
---  Preserve case in the original for matching template names.
-asm_comment: (data: []u8, i: usize, arm: bool) -> (yes: bool) =
-    yes = (not arm and data[i] == 35) or (arm and data[i] == 47 and i + 1 < lenof data and data[i + 1] == 47)
-end asm_comment
-
-asm_lines: (data: []u8, naked: bool, rv: bool, arm: bool) -> (ok: bool) =
-    ok = false
-    mut clean: [4096]u8 = zeroed
-    mut seen: bool = false
-    mut i: usize = 0
-    while i < lenof data do
-        mut n: usize = 0
-        mut number: bool = false
-        mut inside: bool = false
-        while i < lenof data and data[i] <> 10 and not asm_comment(data, i, arm) do
-            mut c: u8 = data[i]
-            inc i
-            return when arm and c == 37 and i < lenof data and data[i] == 37
-            return when c == 59 or (c == 47 and i < lenof data and (data[i] == 47 or data[i] == 42))
-            if c >= 65 and c <= 90 then
-                c = c + 32
-            end if
-            if not inside then
-                number = asm_digit(c)
-            end if
-            inside = asm_word(c)
-            return when number and c == 95
-            return when n == lenof clean
-            clean[n] = c
-            inc n
-        end while
-        while i < lenof data and data[i] <> 10 do
-            inc i
-        end while
-        inc i
-        mut start: usize = 0
-        while start < n do
-            while start < n and asm_space(clean[start]) do
-                inc start
-            end while
-            if start == n then
-                break
-            end if
-            seen = true
-            return when clean[start] == 46 or (arm and clean[start] == 35)
-            mut stop: usize = start
-            mut label: bool = true
-            while stop < n and not asm_space(clean[stop]) and clean[stop] <> 58 do
-                return when not naked and clean[stop] == 61
-                label = label and asm_word(clean[stop])
-                inc stop
-            end while
-            mut colon: usize = stop
-            while colon < n and asm_space(clean[colon]) do
-                inc colon
-            end while
-            if colon < n and clean[colon] == 58 then
-                return when not naked or not label or stop == start
-                start = colon + 1
-            else
-                return when not naked and ((colon < n and clean[colon] == 61) or asm_transfer(clean[start..<n], rv, arm))
-                break
-            end if
-        end while
-    end while
-    ok = seen
-end asm_lines
+asm_rv_integer: []u8 = "x5,t0 x6,t1 x7,t2 x10,a0 x11,a1 x12,a2 x13,a3 x14,a4 x15,a5 x16,a6 x17,a7 x28,t3 x29,t4 x30,t5 x31,t6 x9,s1 x18,s2 x19,s3 x20,s4 x21,s5 x22,s6 x23,s7 x24,s8 x25,s9 x26,s10 x27,s11"
+asm_rv_float: []u8 = "f0,ft0 f1,ft1 f2,ft2 f3,ft3 f4,ft4 f5,ft5 f6,ft6 f7,ft7 f8,fs0 f9,fs1 f10,fa0 f11,fa1 f12,fa2 f13,fa3 f14,fa4 f15,fa5 f16,fa6 f17,fa7 f18,fs2 f19,fs3 f20,fs4 f21,fs5 f22,fs6 f23,fs7 f24,fs8 f25,fs9 f26,fs10 f27,fs11 f28,ft8 f29,ft9 f30,ft10 f31,ft11"
+asm_x86_integer: []u8 = "rax,eax,ax,al,ah rcx,ecx,cx,cl,ch rdx,edx,dx,dl,dh rsi,esi,si,sil rdi,edi,di,dil r8,r8d,r8w,r8b r9,r9d,r9w,r9b r10,r10d,r10w,r10b r11,r11d,r11w,r11b rbx,ebx,bx,bl,bh r12,r12d,r12w,r12b r13,r13d,r13w,r13b r14,r14d,r14w,r14b r15,r15d,r15w,r15b"
+asm_cortex_float: []u8 = "d0,s0,s1 d1,s2,s3 d2,s4,s5 d3,s6,s7 d4,s8,s9 d5,s10,s11 d6,s12,s13 d7,s14,s15 d8,s16,s17 d9,s18,s19 d10,s20,s21 d11,s22,s23 d12,s24,s25 d13,s26,s27 d14,s28,s29 d15,s30,s31"
 
 --  A bank's allocatable registers precede its preserved registers.
 --  Reserve 32..47 for xmm0..xmm15. Operand spelling is the first
@@ -278,17 +56,14 @@ public asm_register: (name: []u8, rv: bool, arm: bool, aliases: bool) -> (id: us
     if arm then
         id = arm_register(name, aliases)
     elsif rv then
-        groups: []u8 = "x5,t0 x6,t1 x7,t2 x10,a0 x11,a1 x12,a2 x13,a3 x14,a4 x15,a5 x16,a6 x17,a7 x28,t3 x29,t4 x30,t5 x31,t6 x9,s1 x18,s2 x19,s3 x20,s4 x21,s5 x22,s6 x23,s7 x24,s8 x25,s9 x26,s10 x27,s11"
-        id = asm_number(name, groups, aliases)
+        id = asm_number(name, asm_rv_integer, aliases)
         return when id <> 0
-        vectors: []u8 = "f0,ft0 f1,ft1 f2,ft2 f3,ft3 f4,ft4 f5,ft5 f6,ft6 f7,ft7 f8,fs0 f9,fs1 f10,fa0 f11,fa1 f12,fa2 f13,fa3 f14,fa4 f15,fa5 f16,fa6 f17,fa7 f18,fs2 f19,fs3 f20,fs4 f21,fs5 f22,fs6 f23,fs7 f24,fs8 f25,fs9 f26,fs10 f27,fs11 f28,ft8 f29,ft9 f30,ft10 f31,ft11"
-        id = asm_number(name, vectors, aliases)
+        id = asm_number(name, asm_rv_float, aliases)
         if id <> 0 then
             id = id + 31
         end if
     else
-        groups: []u8 = "rax,eax,ax,al,ah rcx,ecx,cx,cl,ch rdx,edx,dx,dl,dh rsi,esi,si,sil rdi,edi,di,dil r8,r8d,r8w,r8b r9,r9d,r9w,r9b r10,r10d,r10w,r10b r11,r11d,r11w,r11b rbx,ebx,bx,bl,bh r12,r12d,r12w,r12b r13,r13d,r13w,r13b r14,r14d,r14w,r14b r15,r15d,r15w,r15b"
-        id = asm_number(name, groups, aliases)
+        id = asm_number(name, asm_x86_integer, aliases)
         return when id <> 0
         vectors: []u8 = "xmm0,ymm0,zmm0 xmm1,ymm1,zmm1 xmm2,ymm2,zmm2 xmm3,ymm3,zmm3 xmm4,ymm4,zmm4 xmm5,ymm5,zmm5 xmm6,ymm6,zmm6 xmm7,ymm7,zmm7 xmm8,ymm8,zmm8 xmm9,ymm9,zmm9 xmm10,ymm10,zmm10 xmm11,ymm11,zmm11 xmm12,ymm12,zmm12 xmm13,ymm13,zmm13 xmm14,ymm14,zmm14 xmm15,ymm15,zmm15"
         id = asm_number(name, vectors, aliases)
@@ -304,7 +79,7 @@ asm_target_register: (facts: modules.target, name: []u8, aliases: bool) -> (id: 
     if facts.arm and facts.bits == 32 then
         id = asm_number(name, "r0 r1 r2 r3 r4 r5 r6 r7", false)
         return when id <> 0 or not facts.vfp
-        d: usize = asm_number(name, "d0,s0,s1 d1,s2,s3 d2,s4,s5 d3,s6,s7 d4,s8,s9 d5,s10,s11 d6,s12,s13 d7,s14,s15 d8,s16,s17 d9,s18,s19 d10,s20,s21 d11,s22,s23 d12,s24,s25 d13,s26,s27 d14,s28,s29 d15,s30,s31", aliases)
+        d: usize = asm_number(name, asm_cortex_float, aliases)
         if d <> 0 then
             id = 64 + d
         end if
@@ -326,10 +101,57 @@ asm_reserved: (name: []u8, rv: bool, arm: bool) -> (yes: bool) =
     end if
 end asm_reserved
 
---  Return the blame site. A fixed operand reserves its register
---  even if the template never refers to it by name.
-asm_template: (w: table, key: usize, data: []u8, taken: []mut usize, general: usize, floats: usize) -> (bad: usize) =
-    bad = child(w, key, 2)
+asm_forbidden: (facts: modules.target, name: []u8) -> (yes: bool) =
+    if facts.riscv <> 0 then
+        yes = asm_reserved(name, true, false) or modules.among(name, "x0 zero")
+    elsif facts.arm and facts.bits == 32 then
+        yes = cortex_reserved(name)
+    elsif facts.arm then
+        yes = modules.among(name, "sp fp lr x18 x29 x30")
+    else
+        yes = modules.among(name, "rsp rbp rip")
+    end if
+end asm_forbidden
+
+--  The first spelling of a group is the one a clobber must declare.
+asm_full: (groups: []u8, index: usize) -> (full: []u8 from groups) =
+    mut first: usize = 0
+    mut i: usize = 1
+    while i < index and first < lenof groups do
+        while first < lenof groups and groups[first] <> 32 do inc first end while
+        if first < lenof groups then inc first end if
+        inc i
+    end while
+    mut limit := first
+    while limit < lenof groups and groups[limit] <> 32 and groups[limit] <> 44 do inc limit end while
+    full = groups[first..<limit]
+end asm_full
+
+public asm_saved_name: (facts: modules.target, name: []u8) -> (full: []u8) =
+    reg := asm_target_register(facts, name, true)
+    full = ""
+    if facts.arm and facts.bits == 32 then
+        return when reg < 73
+        full = asm_full(asm_cortex_float, reg - 64)
+    elsif facts.arm and reg >= 73 then
+        full = asm_full("v8 v9 v10 v11 v12 v13 v14 v15", reg - 72)
+    elsif facts.arm then
+        return when reg < 20 or reg > 29
+        full = asm_full("x19 x20 x21 x22 x23 x24 x25 x26 x27 x28", reg - 19)
+    elsif facts.riscv <> 0 and reg >= 32 then
+        full = asm_full(asm_rv_float, reg - 31)
+    elsif facts.riscv <> 0 then
+        full = asm_full(asm_rv_integer, reg)
+    else
+        full = asm_full(asm_x86_integer, reg)
+    end if
+end asm_saved_name
+
+--  A fixed operand reserves its register even if the template never
+--  refers to it by name.
+asm_template: (w: table, key: usize, data: []u8, taken: []mut usize, general: usize, floats: usize) -> (ok: bool) ! syntax.no_room =
+    ok = false
+    text := child(w, key, 2)
     rv: bool = w.target.riscv <> 0
     mut available: usize = 9
     cortex: bool = w.target.arm and w.target.bits == 32
@@ -346,22 +168,25 @@ asm_template: (w: table, key: usize, data: []u8, taken: []mut usize, general: us
     mut i: usize = 0
     while i < lenof data do
         c: u8 = data[i]
-        if asm_comment(data, i, w.target.arm) then
+        if asm_comment(data, i, w.target) then
             while i < lenof data and data[i] <> 10 do
                 inc i
             end while
         elsif (c == 123 or c == 125) and i + 1 < lenof data and data[i + 1] == c then
             i = i + 2
         elsif c == 125 then
+            try asm_issue(w, text, key, asm_braces, 0)
             return
         elsif c == 123 then
             inc i
             first: usize = i
-            while i < lenof data and asm_word(data[i]) do
-                return when data[i] >= 65 and data[i] <= 90
+            while i < lenof data and asm_word(data[i]) and (data[i] < 65 or data[i] > 90) do
                 inc i
             end while
-            return when first == i or i == lenof data or data[i] <> 125
+            if first == i or i == lenof data or data[i] <> 125 then
+                try asm_issue(w, text, key, asm_braces, 0)
+                return
+            end if
             mut j: usize = 3
             while j <= slots do
                 arg: usize = child(w, key, j)
@@ -371,7 +196,10 @@ asm_template: (w: table, key: usize, data: []u8, taken: []mut usize, general: us
                 end if
                 inc j
             end while
-            return when j > slots
+            if j > slots then
+                try asm_issue(w, text, key, asm_unknown_slot, first)
+                return
+            end if
             inc i
         elsif asm_word(c) then
             start: usize = i
@@ -385,14 +213,17 @@ asm_template: (w: table, key: usize, data: []u8, taken: []mut usize, general: us
             end while
             if not asm_digit(c) then
                 name: []u8 = lower[start..<i]
-                if cortex then
-                    return when modules.among(name, "r8 r9 r10 r11 r12 r13 r14 r15 v1 v2 v3 v4 v5 v6 v7 v8 sp lr pc fp ip sl sb msp psp control")
-                else
-                    return when asm_reserved(name, rv, w.target.arm)
+                if (cortex and cortex_reserved(name)) or (not cortex and asm_reserved(name, rv, w.target.arm)) then
+                    try asm_issue(w, text, key, asm_reserved_word, start)
+                    return
                 end if
                 reg: usize = asm_target_register(w.target, name, true)
-                return when taken[reg] == 0 and ((reg > available and reg < 32) or (w.target.arm and reg >= 73 and reg <= 80))
-                return when rv and taken[reg] == 0 and ((reg >= 40 and reg <= 41) or (reg >= 50 and reg <= 59))
+                preserved := (reg > available and reg < 32) or (w.target.arm and reg >= 73 and reg <= 80)
+                saved_float := rv and ((reg >= 40 and reg <= 41) or (reg >= 50 and reg <= 59))
+                if taken[reg] == 0 and (preserved or saved_float) then
+                    try asm_issue(w, text, key, asm_preserved_word, start)
+                    return
+                end if
                 taken[reg] = 1
             end if
         else
@@ -404,7 +235,7 @@ asm_template: (w: table, key: usize, data: []u8, taken: []mut usize, general: us
         arg: usize = child(w, key, i)
         classed: bool = modules.among(word(w, child(w, arg, 2)), "general float")
         if classed and used[i - 3] == 0 then
-            bad = arg
+            try asm_issue(w, arg, key, asm_unused_slot, 0)
             return
         end if
         inc i
@@ -430,9 +261,12 @@ asm_template: (w: table, key: usize, data: []u8, taken: []mut usize, general: us
         end if
         inc i
     end while
-    bad = 0
-    if general > free or floats > vectors then
-        bad = child(w, key, 1)
+    if general > free then
+        try asm_issue(w, child(w, key, 1), key, asm_general_limit, free)
+    elsif floats > vectors then
+        try asm_issue(w, child(w, key, 1), key, asm_float_limit, vectors)
+    else
+        ok = true
     end if
 end asm_template
 
@@ -442,21 +276,22 @@ asm_type: (w: table, key: usize, arg: usize, floating: bool, unknown: bool) -> (
     return when written == 0
     index: usize = w.meanings[written - 1].bound
     if w.store.items[written - 1].kind == syntax.k_type_reference and index <> 0 and w.declarations[index - 1].sort == 6 then
-        try report(w, 330, written, key, false, false)
+        try asm_issue(w, written, key, asm_formal, 0)
         return
     end if
     held: usize = try describe(w, written)
     return when held == 0
     kind: usize = w.rows[held].kind
     real: bool = kind == 18 or kind == 19
-    if real and w.target.riscv <> 0 and w.target.bits == 32 then
-        try report(w, 304, written, 0, false, false)
+    if real and w.target.bits == 32 and not w.target.vfp then
+        try report_values(w, 304, written, 0, false, false, u64(asm_no_float), u64(kind))
     elsif kind < 6 or kind > 19 then
-        try report(w, 330, written, key, false, false)
+        reason := if distinct_part(w, held) <> 0 then asm_distinct else asm_non_scalar end if
+        try asm_issue(w, written, key, reason, kind)
     elsif not unknown and floating <> real then
-        try report(w, 330, child(w, arg, 2), key, false, false)
+        try asm_issue(w, child(w, arg, 2), key, asm_bank, kind)
     elsif not (real and w.target.vfp) and scalar_bytes(kind, w.target.bits) > u64(w.target.bits / 8) then
-        try report(w, 330, written, key, false, false)
+        try asm_issue(w, written, key, asm_width, kind)
     else
         id = held
     end if
@@ -500,31 +335,47 @@ target_assembly: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupp
     n: syntax.node = node(w, key)
     head: usize = child(w, key, 1)
     naked: bool = target_region(w, key, true)
-    rv: bool = w.target.riscv <> 0
-    if n.slots < 2 or (n.slots > 2 and w.store.items[child(w, key, 3) - 1].kind <> syntax.k_assembly_operand) then
-        try report(w, 330, head, key, false, false)
+    if w.target.abi == 0 then
+        try asm_issue(w, head, key, asm_no_registers, 0)
+        return
+    elsif n.recovery <> 0 then
+        try asm_issue(w, head, key, asm_recovery, 0)
+        return
+    elsif n.slots < 2 or (n.slots > 2 and w.store.items[child(w, key, 3) - 1].kind <> syntax.k_assembly_operand) then
+        try asm_issue(w, head, key, asm_arguments, 0)
         return
     end if
     fail syntax.no_room when n.slots - 2 > 256
-    --  A naked reset stage can include the device ROM checks in one block.
-    mut data: [65536]u8 = zeroed
+    text := child(w, key, 2)
+    kind := w.store.items[text - 1].kind
+    --  A naked Xtensa reset stage can include the device ROM checks.
+    mut data: [32769]u8 = zeroed
     mut capacity: usize = 4096
-    if naked then
-        capacity = lenof data
+    if naked and w.target.bits == 32 and not w.target.arm and w.target.riscv == 0 then
+        capacity = 32768
     end if
-    count: usize = asm_decode(w, child(w, key, 2), data[0..<capacity])
-    if n.recovery <> 0 or count == 0 or not asm_lines(data[0..<count], naked, rv, w.target.arm) then
-        mut prefer_float: bool = false
-        if rv and w.target.bits == 32 then
-            prefer_float = try asm_has_float(w, key)
-        end if
-        if not prefer_float then
-            try report(w, 330, head, key, false, false)
+    count := asm_decode(w, text, data[0..<capacity + 1])
+    mut problem: asm_fault = zeroed
+    if kind <> syntax.k_text_literal and kind <> syntax.k_raw_literal then
+        problem.reason = asm_literal
+    elsif count > capacity + 1 then
+        problem.reason = asm_ascii
+    elsif count > capacity then
+        problem.reason = asm_length
+        problem.offset = capacity
+    else
+        problem = asm_lines(data[0..<count], naked, w.target)
+    end if
+    if problem.reason <> 0 then
+        --  A missing float bank explains the failure even if the
+        --  instruction using that bank is itself unavailable.
+        if w.target.bits <> 32 or w.target.vfp or not try asm_has_float(w, key) then
+            try asm_issue(w, head, key, problem.reason, problem.offset)
             return
         end if
     end if
     if naked and n.slots > 2 then
-        try report(w, 330, child(w, key, 3), key, false, false)
+        try asm_issue(w, child(w, key, 3), key, asm_naked_operands, 0)
         return
     end if
     mut taken: [97]usize = zeroed
@@ -539,7 +390,7 @@ target_assembly: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupp
         arg: usize = child(w, key, i)
         a: syntax.node = node(w, arg)
         if a.kind <> syntax.k_assembly_operand then
-            try report(w, 330, head, key, false, false)
+            try asm_issue(w, head, key, asm_arguments, 0)
             return
         end if
         reg: usize = child(w, arg, 2)
@@ -550,14 +401,15 @@ target_assembly: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupp
         mut j: usize = 3
         while j < i and a.name <> 0 do
             if w.store.items[child(w, key, j) - 1].name == a.name then
-                try report(w, 330, arg, key, false, false)
+                try asm_issue(w, arg, key, asm_duplicate_name, 0)
                 fault = true
+                break
             end if
             inc j
         end while
         if scalar or vector then
             if a.name == 0 then
-                try report(w, 330, reg, key, false, false)
+                try asm_issue(w, reg, key, asm_discard, 0)
                 fault = true
             end if
             if scalar then
@@ -566,7 +418,11 @@ target_assembly: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupp
                 inc floats
             end if
         elsif number == 0 or taken[number] <> 0 then
-            try report(w, 330, reg, key, false, false)
+            mut reason := asm_duplicate_register
+            if number == 0 then
+                reason = if asm_forbidden(w.target, name) then asm_reserved_register else asm_unknown_register end if
+            end if
+            try asm_issue(w, reg, key, reason, 0)
             fault = true
         else
             taken[number] = 1
@@ -592,11 +448,7 @@ target_assembly: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupp
     end while
     return when fault
     if not naked then
-        bad: usize = asm_template(w, key, data[0..<count], taken, general, floats)
-        if bad <> 0 then
-            try report(w, 330, bad, key, false, false)
-            return
-        end if
+        return when not try asm_template(w, key, data[0..<count], taken, general, floats)
     end if
     i = 3
     while i <= n.slots do

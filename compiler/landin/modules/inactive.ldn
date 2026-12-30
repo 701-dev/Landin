@@ -1,0 +1,46 @@
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Only OS and architecture comparisons can decide a whole file
+--  before its imports. Leave options and other expressions to configure.
+target_guard: (names: scanning.table, facts: target, store: syntax.forest, t: syntax.tree, id: usize) -> (v: value) ! syntax.invalid_tree | scanning.absent | scanning.full =
+    v = zeroed
+    return when id == 0
+    item := try syntax.element(store, t, id)
+    if item.kind == syntax.k_logical_not then
+        a := try target_guard(names, facts, store, t, try syntax.slot(store, t, id, 1))
+        if a.kind == truth then v = boolean(a.magnitude == 0) end if
+    elsif item.kind == syntax.k_logical_and or item.kind == syntax.k_logical_or then
+        a := try target_guard(names, facts, store, t, try syntax.slot(store, t, id, 1))
+        b := try target_guard(names, facts, store, t, try syntax.slot(store, t, id, 2))
+        return when a.kind <> truth or b.kind <> truth
+        if item.kind == syntax.k_logical_and then
+            v = boolean(a.magnitude <> 0 and b.magnitude <> 0)
+        else
+            v = boolean(a.magnitude <> 0 or b.magnitude <> 0)
+        end if
+    elsif item.kind == syntax.k_equal_to or item.kind == syntax.k_not_equal_to then
+        lhs := try syntax.slot(store, t, id, 1)
+        member := try syntax.element(store, t, lhs)
+        rhs := try syntax.element(store, t, try syntax.slot(store, t, id, 2))
+        return when member.kind <> syntax.k_member_selection or rhs.kind <> syntax.k_name_reference
+        base := try syntax.element(store, t, try syntax.slot(store, t, lhs, 1))
+        return when base.kind <> syntax.k_name_reference or not same(try scanning.spelling(names, base.name), "compiler")
+        fact := try fact_value(names, facts, member.name)
+        return when fact.kind <> machine and fact.kind <> system_kind
+        return when atom_kind(try scanning.spelling(names, rhs.name)) <> fact.kind
+        v = boolean((fact.magnitude == rhs.name) == (item.kind == syntax.k_equal_to))
+    end if
+end target_guard
+
+inactive_file: (names: scanning.table, facts: target, store: syntax.forest, t: syntax.tree) -> (skip: bool) ! syntax.invalid_tree | scanning.absent | scanning.full =
+    skip = false
+    root := try syntax.element(store, t, t.nodes)
+    return when root.slots <> t.imports + 1
+    id := try syntax.slot(store, t, t.nodes, root.slots)
+    item := try syntax.element(store, t, id)
+    return when item.kind <> syntax.k_fixed_conditional or item.slots <> 1
+    arm := try syntax.slot(store, t, id, 1)
+    guard := try target_guard(names, facts, store, t, try syntax.slot(store, t, arm, 1))
+    skip = guard.kind == truth and guard.magnitude == 0
+end inactive_file

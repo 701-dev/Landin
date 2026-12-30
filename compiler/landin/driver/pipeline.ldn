@@ -12,7 +12,7 @@ mut values: [131072]lowering.instruction = zeroed
 mut inl_values: [131072]lowering.instruction = zeroed
 mut images: [131072]checking.value = zeroed
 
-lower: (host: context, r: request, cfg: modules.request, fs: modules.host,
+lower: (host: context, r: request, cfg: modules.request,
         w: checking.table, data: resolution.table) -> (status: i32) ! failure =
     mut slots: [32768]lowering.slot = zeroed
     mut operands: [131072]usize = zeroed
@@ -37,16 +37,24 @@ lower: (host: context, r: request, cfg: modules.request, fs: modules.host,
     t: lowering.table = (sites: sites[0..<4096], bindings: bindings[0..<4096], carriers: used[0..<0], text_work: text_work[0..<65536], images: images[0..<lenof images], descriptors: descriptors[0..<4096], items: items[0..<2048], slots: slots[0..<lenof slots], blocks: blocks[0..<32768], values: values[0..<lenof values], operands: operands[0..<lenof operands], symbols: symbols[0..<32768], variant_aliases: variants[0..<32768], aliases: aliases[0..<32768], locals: locals[0..<32768], rests: rests[0..<lenof w.store.items], paths: paths[0..<16384], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<lenof live_jobs], assembly_parts: assembly[0..<1024], providers: providers[0..<lenof providers], used: used[0..<32])
     mut seen: [32768]usize = zeroed
     mut queue: [32768]usize = zeroed
+    try firmware_frames(r, w, host.errors)
     lowering.build(w, t) else (problem)
-        try diagnose(cfg, fs, w.count[0], host.errors)
+        try diagnose_checks(w, r, host.errors)
         fail problem
     end
-    try diagnose(cfg, fs, w.count[0], host.errors)
+    try diagnose_checks(w, r, host.errors)
     fail invalid when not try verifier.check(w, t, seen, queue)
     try next_stage(r, "lowering")
-    if modules.same(r.mode, "check") then
+    handler := try check_handler(w, t, data.scopes, host.errors)
+    if modules.same(r.mode, "check") and (not handler or not prepares_stack(t)) then
         status = try check_report(host, r, w, cfg.g.units, t)
         return
+    end if
+    if not modules.same(r.mode, "check") then
+        try image_budget(r, w, t, host.errors)
+    end if
+    if modules.among(r.plan.target, "cortex-m0 rv32 xtensa linux-rv64 synthetic-32") then
+        try usage(host.errors, "unsupported emission target: ", r.plan.target)
     end if
     try step(r, "optimization")
     status = try optimize(host, r, w, t, cfg.g.units, data.scopes, seen, queue)

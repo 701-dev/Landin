@@ -1,0 +1,229 @@
+import compiler/landin/syntax
+import compiler/landin/modules
+import core/text/scanning
+
+--  Use the decoded symbol for both reserved names and collisions. The
+--  ordinary spelling of a private definition has no external identity.
+public link_identity: (w: table, key: usize) -> (name: usize) ! syntax.no_room =
+    item := node(w, key)
+    name = 0
+    if item.symbol_end == 0 then
+        if item.external <> 0 or (item.exported <> 0 and (item.machine <> 0 or item.c_abi <> 0)) then
+            name = item.name
+        end if
+        return
+    end if
+    base := w.slots[w.rows[key].source - 1].text_at
+    mut p := text_open(w.bytes, base + item.symbol, base + item.symbol_end, false)
+    mut data: [4096]u8 = zeroed
+    mut n: usize = 0
+    while p.pos < p.stop do
+        p = text_next(w.bytes, p)
+        return when p.fault <> 0 or p.scalar > 127 or p.escape == 117
+        c := u8(p.scalar)
+        return when (n == 0 and asm_digit(c)) or (not asm_word(c) and c <> 46 and c <> 36)
+        fail syntax.no_room when n == lenof data
+        data[n] = c
+        inc n
+    end while
+    return when n == 0
+    name = scanning.intern(w.names, data[0..<n]) else 0
+    fail syntax.no_room when name == 0
+end link_identity
+
+public hosted_entry: (w: table, key: usize) -> (yes: bool) ! syntax.no_room =
+    item := node(w, key)
+    yes = false
+    return when w.target.hosted == 0 or item.kind <> syntax.k_function_declaration or item.exported == 0 or item.c_abi <> 0 or item.machine <> 0 or item.slots <> 3
+    return when not modules.same(word(w, key), "main") or child(w, key, 2) <> 0
+    return when lenof w.owners == 0 or w.owners[w.rows[key].source - 1].owner <> 1
+    results := child(w, key, 1)
+    return when results == 0 or w.store.items[results - 1].slots <> 1
+    result := child(w, results, 1)
+    yes = w.rows[w.rows[result].identity].kind == 13 and modules.same(word(w, result), "code") and (item.symbol_end == 0 or try link_identity(w, key) == item.name)
+end hosted_entry
+
+argument_table: (w: table, id: usize, plain: bool) -> (yes: bool) =
+    outer := w.rows[id]
+    inner := w.rows[outer.element]
+    yes = outer.kind == pointer and inner.kind == pointer and outer.writable == 0 and inner.writable == 0 and w.rows[inner.element].kind == 6
+    if plain then
+        yes = yes and outer.empty == 0 and inner.empty == 0 and outer.view == 0 and inner.view == 0
+    end if
+end argument_table
+
+--  The C view of main takes the same arguments as the initializer.
+startup_signature: (w: table, key: usize, main: bool, level: bool) -> (yes: bool) =
+    item := node(w, key)
+    yes = false
+    return when item.kind <> syntax.k_function_declaration or item.c_abi == 0 or item.variadic <> 0 or child(w, key, 2) <> 0
+    results := child(w, key, 1)
+    if main then
+        return when item.external == 0 or results == 0 or w.store.items[results - 1].slots <> 1 or w.rows[w.rows[child(w, results, 1)].identity].kind <> 13
+    else
+        return when results <> 0
+    end if
+    if level then
+        yes = item.slots == 3
+    else
+        yes = item.slots == 6 and w.rows[w.rows[child(w, key, 4)].identity].kind == 13 and argument_table(w, w.rows[child(w, key, 5)].identity, not main) and argument_table(w, w.rows[child(w, key, 6)].identity, not main)
+    end if
+end startup_signature
+
+--  Keep the declaration keys with linkage reports. The primary span
+--  may be just a quoted symbol, an anchor or an entire declaration.
+link_fault: (w: table, key: usize, other: usize, anchor: bool) -> none ! syntax.no_room =
+    try report_values(w, 347, key, other, anchor or w.store.items[key - 1].symbol_end == 0, false, u64(key), u64(other))
+end link_fault
+
+owns_machine_name: (item: syntax.node) -> (yes: bool) =
+    yes = item.machine <> 0 and item.exported <> 0 and item.symbol_end == 0
+end owns_machine_name
+
+naked_view: (view: syntax.node, body: syntax.node) -> (yes: bool) =
+    yes = view.external <> 0 and view.c_abi <> 0 and view.variadic == 0 and view.symbol_end <> 0 and body.external == 0 and body.machine == 2
+end naked_view
+
+link_pair: (w: table, key: usize, prior: usize) -> none ! syntax.no_room =
+    a := node(w, key)
+    b := node(w, prior)
+    if owns_machine_name(a) then
+        try link_fault(w, key, prior, true)
+    elsif owns_machine_name(b) then
+        try link_fault(w, prior, key, true)
+    elsif a.kind == syntax.k_binding or b.kind == syntax.k_binding then
+        try link_fault(w, key, key, false)
+    elsif naked_view(a, b) or naked_view(b, a) then
+        --  A bodyless C declaration is the view of a named naked body.
+        return
+    elsif a.external == 0 and b.external == 0 then
+        try link_fault(w, key, key, false)
+    elsif not same_signature(w, key, prior) then
+        try link_fault(w, key, prior, true)
+    end if
+end link_pair
+
+machine_contract: (w: table, key: usize) -> none ! syntax.no_room =
+    item := node(w, key)
+    results := child(w, key, 1)
+    mut part := runtime_part(w, key, 1)
+    if results <> 0 and w.store.items[results - 1].slots == 0 then
+        try report(w, 343, key, key, false, true)
+        return
+    end if
+    if part == 0 and results <> 0 then part = child(w, results, 1) end if
+    if part == 0 then part = child(w, key, 2) end if
+    if part == 0 and item.slots >= first_parameter(item) then part = child(w, key, first_parameter(item)) end if
+    if part <> 0 or item.variadic <> 0 or (w.target.hosted <> 0 and (item.machine == 1 or w.target.bits <> 64)) then
+        if part == 0 then part = key end if
+        try report(w, 345, key, part, false, key == part)
+    elsif item.machine == 2 and item.kind == syntax.k_function_declaration then
+        body := child(w, key, 3)
+        block := node(w, body)
+        mut call := body
+        if block.kind == syntax.k_block then
+            call = child(w, body, 1)
+            if block.slots == 2 and call == 0 then
+                call = child(w, body, 2)
+            elsif block.slots <> 1 then
+                call = 0
+            end if
+        end if
+        if call == 0 or w.store.items[call - 1].kind <> syntax.k_call or not modules.same(target_member(w, child(w, call, 1), "assembler"), "block") then
+            try report(w, 345, body, key, false, false)
+        end if
+    end if
+end machine_contract
+
+signature_contract: (w: table, key: usize) -> none ! syntax.no_room =
+    item := node(w, key)
+    faults := child(w, key, 2)
+    if faults <> 0 and w.store.items[faults - 1].kind == syntax.k_inferred_error_set and (item.kind <> syntax.k_function_declaration or item.exported <> 0) then
+        try report(w, 329, faults, key, false, false)
+    end if
+    if item.machine <> 0 then
+        try machine_contract(w, key)
+    end if
+end signature_contract
+
+routine_contracts: (w: table) -> none ! syntax.no_room =
+    mut main: usize = 0
+    for i in usize(1)..<lenof w.declarations + 1 do
+        if w.declarations[i - 1].sort == 0 then
+            key := declared(w, i)
+            try signature_contract(w, key)
+            if try hosted_entry(w, key) then main = key end if
+        end if
+    end for
+    for key in usize(1)..<w.count[nodes] + 1 do
+        if w.store.items[key - 1].kind == syntax.k_function_type and w.rows[key].kind == callable then
+            try signature_contract(w, key)
+        end if
+    end for
+    --  Only linked declarations need a slot. Release this temporary
+    --  run before the generic instance and evidence passes begin.
+    saved := w.count[cells_used]
+    for i in usize(1)..<lenof w.declarations + 1 do
+        sort := w.declarations[i - 1].sort
+        if sort <= 4 and lenof w.owners <> 0 and w.owners[w.declarations[i - 1].source - 1].owner == 1 then
+            hook := declared(w, i)
+            if modules.same(word(w, hook), "panic_handler") and lenof panic_difference(w, hook) <> 0 then
+                try report_values(w, 506, hook, 0, true, false, u64(hook), 0)
+            end if
+        end if
+        if sort <> 0 and sort <> 4 then continue end if
+        key := declared(w, i)
+        item := node(w, key)
+        if item.thread <> 0 and (sort == 0 or item.writable == 0 or child(w, key, 2) <> 0 or item.symbol_end <> 0 or item.section <> 0) then
+            try link_fault(w, key, key, true)
+            continue
+        end if
+        if w.target.hosted <> 0 and (item.alignment <> 0 or item.section <> 0 or item.region <> 0 or item.vector <> 0 or item.boot <> 0 or item.keep <> 0) then
+            try link_fault(w, key, key, true)
+        elsif sort == 0 and (item.keep <> 0 or item.boot <> 0 or item.vector <> 0) and template(w, key) then
+            for j in usize(4)..<item.slots + 1 do
+                part := child(w, key, j)
+                if static_part(w.store.items[part - 1].kind) then
+                    try link_fault(w, key, part, true)
+                    break
+                end if
+            end for
+        end if
+        if key == main then continue end if
+        if sort == 0 and (item.symbol_end <> 0 or item.c_abi <> 0) and template(w, key) then
+            try link_fault(w, key, key, false)
+            continue
+        end if
+        name := try link_identity(w, key)
+        if name == 0 then
+            if item.symbol_end <> 0 then try link_fault(w, key, key, false) end if
+            continue
+        end if
+        symbol := scanning.spelling(w.names, name) else []
+        if sort == 4 and (w.target.hosted <> 0 or w.target.riscv <> 0) and not data_name(symbol, w.target.hosted <> 0) then
+            try link_fault(w, key, key, false)
+            continue
+        end if
+        if main <> 0 and modules.among(symbol, "main _landin_host_initialize_arguments _landin_host_check_level") then
+            entry := modules.same(symbol, "main")
+            level := modules.same(symbol, "_landin_host_check_level")
+            if not startup_signature(w, key, entry, level) then
+                try link_fault(w, key, main, false)
+                continue
+            end if
+        end if
+        --  An earlier import cannot hide a second definition.
+        before := w.count[0]
+        for j in saved + 1..<w.count[cells_used] + 1 do
+            if w.cells[j].id == name then
+                try link_pair(w, key, w.cells[j].site)
+                if w.count[0] <> before then break end if
+            end if
+        end for
+        if w.count[0] <> before then continue end if
+        at := try reserve(w, 1)
+        w.cells[at].site = key
+        w.cells[at].id = name
+    end for
+    w.count[cells_used] = saved
+end routine_contracts

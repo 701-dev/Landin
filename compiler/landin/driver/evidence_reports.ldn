@@ -1,0 +1,752 @@
+import compiler/landin/checking
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Issue spans can cover a whole declaration or just its name. The
+--  enclosing node distinguishes a label from a reference at that name.
+evidence_node: (w: checking.table, source: usize, first: usize, limit: usize) -> (key: usize) =
+    key = 0
+    return when source == 0
+    tree := w.store.trees[source - 1]
+    for i in tree.start + 1..tree.start + tree.nodes do
+        part := checking.node(w, i)
+        if part.first == first and part.limit == limit then
+            key = i
+            return
+        elsif part.anchor == first and part.after == limit then
+            key = i
+        end if
+    end for
+end evidence_node
+
+evidence_name: (w: checking.table, key: usize) -> (name: []u8 from w) =
+    name = scanning.spelling(w.names, w.store.items[key - 1].name) else []
+end evidence_name
+
+evidence_module: (w: checking.table, source: usize) -> (path: []u8 from w) =
+    owner := w.owners[source - 1].owner
+    path = scanning.spelling(w.names, w.units[owner - 1].logical) else []
+end evidence_module
+
+evidence_decl: (w: checking.table, source: usize, index: usize, out: hosted.output) -> none ! failure =
+    if index == 0 then
+        try hosted.append(out, "zeroable")
+        return
+    end if
+    home := w.declarations[index - 1].source
+    if w.owners[home - 1].owner <> w.owners[source - 1].owner then
+        module := evidence_module(w, home)
+        mut i := lenof module
+        while i > 0 and module[i - 1] <> 47 do dec i end while
+        if i < lenof module then
+            try hosted.append(out, module[i..<lenof module])
+            try hosted.append(out, ".")
+        end if
+    end if
+    --  Outside the declaring module a private representation is
+    --  known by its public alias.
+    if w.declarations[index - 1].sort == 2 and w.declarations[index - 1].exported == 0 and w.owners[home - 1].owner <> w.owners[source - 1].owner then
+        for i in usize(1)..lenof w.declarations do
+            d := w.declarations[i - 1]
+            continue when d.sort <> 2 or d.exported == 0 or w.owners[d.source - 1].owner <> w.owners[home - 1].owner
+            decl := checking.declared(w, i)
+            written := checking.child(w, decl, 1)
+            if written <> 0 and w.meanings[written - 1].bound == index then
+                try hosted.append(out, evidence_name(w, decl))
+                return
+            end if
+        end for
+    end if
+    try hosted.append(out, evidence_name(w, checking.declared(w, index)))
+end evidence_decl
+
+evidence_scalar: (kind: usize) -> (name: []u8) =
+    words: []u8 = "u8 u16 u32 u64 u128 i8 i16 i32 i64 i128 usize isize f32 f64 bool"
+    mut id: usize = 6
+    mut start: usize = 0
+    for i in usize(0)..lenof words do
+        if i == lenof words or words[i] == 32 then
+            if id == kind then
+                name = words[start..<i]
+                return
+            end if
+            inc id
+            start = i + 1
+        end if
+    end for
+    name = ""
+end evidence_scalar
+
+evidence_type: (w: checking.table, source: usize, id: usize, out: hosted.output) -> none ! failure =
+    r := w.rows[id]
+    if r.kind >= 6 and r.kind <= 20 then
+        try hosted.append(out, evidence_scalar(r.kind))
+    elsif r.kind == checking.fixed_array then
+        try hosted.append(out, "[")
+        try hosted.decimal(out, u128(r.length))
+        try hosted.append(out, "]")
+        try evidence_type(w, source, r.element, out)
+    elsif r.kind == checking.pointer or r.kind == checking.slice then
+        if r.view <> 0 then
+            try hosted.append(out, if r.view == 1 then "utf8" elsif r.view == 2 then "utf16" else "cstring" end if)
+            return
+        end if
+        try hosted.append(out, if r.kind == checking.pointer then "ptr " else "[]" end if)
+        if r.writable <> 0 then try hosted.append(out, "mut ") end if
+        try evidence_type(w, source, r.element, out)
+    elsif r.kind == checking.erased_type then
+        try hosted.append(out, "any ")
+        try evidence_decl(w, source, r.owner, out)
+    elsif r.owner <> 0 and r.owner <= lenof w.declarations then
+        try evidence_decl(w, source, r.owner, out)
+        if r.arity > 0 then
+            try hosted.append(out, "(")
+            for i in usize(0)..<r.arity do
+                if i > 0 then try hosted.append(out, ", ") end if
+                input := w.cells[r.actuals + i]
+                if input.id == 0 then
+                    try hosted.decimal(out, u128(input.amount))
+                else
+                    try evidence_type(w, source, input.id, out)
+                end if
+            end for
+            try hosted.append(out, ")")
+        end if
+    else
+        try hosted.append(out, if r.kind == checking.atoms then "atom" else "value" end if)
+    end if
+end evidence_type
+
+evidence_shown: (kind: usize, out: hosted.output) -> none ! failure =
+    if kind >= 6 and kind <= 20 then
+        try hosted.append(out, "`")
+        try hosted.append(out, evidence_scalar(kind))
+        try hosted.append(out, "`")
+    elsif kind == checking.atoms then
+        try hosted.append(out, "an atom")
+    elsif kind == checking.slice then
+        try hosted.append(out, "a slice")
+    elsif kind == checking.pointer then
+        try hosted.append(out, "a pointer")
+    elsif kind == checking.fixed_array then
+        try hosted.append(out, "an array")
+    elsif kind == checking.callable then
+        try hosted.append(out, "a function")
+    else
+        try hosted.append(out, "a record")
+    end if
+end evidence_shown
+
+evidence_labels: (w: checking.table, issue: modules.issue, out: hosted.output, label: []u8) -> none ! failure =
+    try hosted.append(out, "\n")
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+    mut n := diagnostics.label(out.bytes, out.used[0], snap, issue.first, issue.limit, "")
+    if issue.related <> 0 then
+        related := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.related)
+        n = diagnostics.label(out.bytes, n, related, issue.start, issue.stop, label)
+    end if
+    fail syntax.no_room when n > lenof out.bytes
+    out.used[0] = n
+    try hosted.append(out, "  = note: ")
+end evidence_labels
+
+evidence_simple: (w: checking.table, issue: modules.issue, out: hosted.output,
+                  message: []u8, label: []u8, note: []u8) -> none ! failure =
+    try hosted.append(out, message)
+    try evidence_labels(w, issue, out, label)
+    try hosted.append(out, note)
+end evidence_simple
+
+evidence_conflict: (w: checking.table, index: usize, key: usize, out: hosted.output) -> none ! failure =
+    issue := w.issues[index]
+    context := w.contexts[index]
+    first := w.cells[usize(context.expected)]
+    name := evidence_name(w, first.formal)
+    try hosted.append(out, "this makes `")
+    try hosted.append(out, name)
+    try hosted.append(out, "` ")
+    if first.id == 0 then
+        try hosted.append(out, "`")
+        try hosted.decimal(out, u128(context.actual))
+        try hosted.append(out, "`, but it is already `")
+        try hosted.decimal(out, u128(first.amount))
+        try hosted.append(out, "`")
+    elsif context.actual == u64(w.rows[first.id].kind) then
+        try hosted.append(out, "a different type from the one an earlier argument made it")
+    else
+        try evidence_shown(usize(context.actual), out)
+        try hosted.append(out, ", but it is already ")
+        try evidence_shown(w.rows[first.id].kind, out)
+    end if
+    try evidence_labels(w, issue, out, if key == first.site then "it is declared here" else "this decided it first" end if)
+    try hosted.append(out, "D138: every argument that decides `")
+    try hosted.append(out, name)
+    try hosted.append(out, "` must decide the same")
+    if context.actual == 13 and first.id <> 0 then
+        try hosted.append(out, "; a literal that nothing else decides is `i32`, so convert it to the type meant")
+    elsif key <> 0 and w.store.items[key - 1].kind == syntax.k_text_literal and w.rows[first.id].kind == checking.slice and w.rows[first.id].view == 0 and w.rows[w.rows[first.id].element].kind == 6 then
+        try hosted.append(out, "; a text literal is `utf8` here, so bind it with the type meant, `name: []u8 = \"...\"`, and pass the name")
+    end if
+end evidence_conflict
+
+evidence_instance: (w: checking.table, task: checking.instance, site: usize, out: hosted.output) -> none ! failure =
+    return when site == 0
+    source := w.rows[site].source
+    try hosted.append(out, "\n  = note: in the instance `")
+    try hosted.append(out, evidence_name(w, task.routine))
+    try hosted.append(out, "(")
+    for i in usize(0)..<task.arity do
+        if i > 0 then try hosted.append(out, ", ") end if
+        c := w.cells[task.actuals + i]
+        try hosted.append(out, evidence_name(w, c.formal))
+        try hosted.append(out, ": ")
+        if c.id == 0 then
+            try hosted.decimal(out, u128(c.amount))
+        else
+            try evidence_type(w, source, c.id, out)
+        end if
+    end for
+    try hosted.append(out, ")` the call at ")
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, source)
+    loc := try sources.position(snap, w.store.items[site - 1].first)
+    try hosted.append(out, snap.name)
+    try hosted.append(out, ":")
+    try hosted.decimal(out, u128(loc.line))
+    try hosted.append(out, ":")
+    try hosted.decimal(out, u128(loc.column))
+    try hosted.append(out, " made")
+end evidence_instance
+
+evidence_deduction: (w: checking.table, index: usize, key: usize, other: usize, out: hosted.output) -> none ! failure =
+    issue := w.issues[index]
+    context := w.contexts[index]
+    k := w.store.items[key - 1].kind
+    related := w.store.items[other - 1].kind
+    if k == syntax.k_atom_union_type and related == syntax.k_function_declaration then
+        try evidence_simple(w, issue, out, "this generic error set does not substitute to an enabled atom set",
+            "the generic routine signature", "D138 carries a concrete declared set through the instance signature")
+        mut task: checking.instance = zeroed
+        task.routine = other
+        task.actuals = usize(context.expected)
+        for i in usize(4)..w.store.items[other - 1].slots do
+            formal := checking.child(w, other, i)
+            if w.store.items[formal - 1].kind <> syntax.k_parameter then inc task.arity end if
+        end for
+        if task.actuals <> 0 then try evidence_instance(w, task, usize(context.actual), out) end if
+    elsif context.expected <> 0 then
+        try evidence_conflict(w, index, key, out)
+    elsif related == syntax.k_type_formal and context.actual == u64(checking.callable) then
+        try evidence_simple(w, issue, out, "this call cannot deduce a function type whose error set is still inferred",
+            "the direct function type formal", "D138 routine keys use finalized function descriptors; a generic template is not a standalone function value")
+    elsif related == syntax.k_type_formal or related == syntax.k_fixed_formal then
+        fixed_input := related == syntax.k_fixed_formal
+        try hosted.append(out, if fixed_input then "this call cannot deduce fixed formal `" else "this call cannot deduce type formal `" end if)
+        try hosted.append(out, evidence_name(w, other))
+        try hosted.append(out, "`")
+        if fixed_input then
+            try evidence_labels(w, issue, out, "the undeduced fixed formal")
+            try hosted.append(out, "D138: a direct structural fixed occurrence binds; a computed occurrence is checked only after another occurrence binds it")
+        else
+            try evidence_labels(w, issue, out, "the undeduced type formal")
+            try hosted.append(out, "D138: structural deduction uses runtime parameter patterns, never return context, conversions or constraints")
+        end if
+    elsif related == syntax.k_function_declaration then
+        if k == syntax.k_name_reference or k == syntax.k_member_selection then
+            try evidence_simple(w, issue, out, "a generic routine template has no standalone function value",
+                "this generic template", "D138: a direct call selects a concrete routine instance and signature")
+        elsif context.job <> 0 then
+            try evidence_simple(w, issue, out, "this recursive generic call expands the same template at a different actual tuple",
+                "the active generic template", "D138: recursive same-key calls are finite; a different active tuple is not")
+        else
+            try evidence_simple(w, issue, out, "this generic key needs an error set in a circular deduction dependency",
+                "the generic routine awaiting deduction", "D215: deduction needs a complete recovered atom set; a circular key/effect dependency cannot supply one")
+        end if
+    else
+        mut message: []u8 = "this argument does not match the exact fixed value in its parameter pattern"
+        actual := w.rows[usize(context.actual)]
+        if checking.multiple_results(w, usize(context.actual)) then
+            message = "an anonymous result aggregate cannot supply a generic type argument"
+        elsif actual.kind == checking.slice and actual.view == 0 and modules.same(evidence_name(w, other), "utf8") then
+            message = "this is `[]u8` and `utf8` belongs here"
+        elsif related == syntax.k_type_application then
+            message = "this argument is not an instance of the same nominal source template as its pattern"
+        elsif related == syntax.k_pointer_type or related == syntax.k_slice_type then
+            message = "this argument has a different reference permission or view from its parameter pattern"
+        elsif related == syntax.k_type_reference then
+            message = "this atom set is not the one written here, nor inside it"
+        end if
+        try evidence_simple(w, issue, out, message, "the parameter's type, as written",
+            "D138: an argument to a generic routine is typed on its own, before the parameter is known, and must match the type written for it; only `mut` may relax to read-only")
+        if actual.kind == checking.slice and actual.view == 1 and related == syntax.k_slice_type then
+            try hosted.append(out, "; `utf8` and `[]u8` are different types: pass `[]u8(value)`, the text's own bytes and no copy")
+        elsif actual.kind == checking.slice and actual.view == 0 and modules.same(evidence_name(w, other), "utf8") then
+            try hosted.append(out, "; `utf8` and `[]u8` are different types: pass `text.from_bytes(value)`, which reports `invalid_text` unless the bytes are UTF-8, or `utf8(value)`, which traps instead")
+        end if
+    end if
+end evidence_deduction
+
+--  Spell the entry with its actual inputs, retaining its own parameter
+--  names and source clauses even when the provider uses other labels.
+evidence_written: (w: checking.table, source: usize, c: checking.conformance, key: usize, out: hosted.output) -> none ! failure =
+    n := checking.node(w, key)
+    if n.kind == syntax.k_pointer_type or n.kind == syntax.k_slice_type then
+        try hosted.append(out, if n.kind == syntax.k_pointer_type then "ptr " else "[]" end if)
+        if n.writable <> 0 then try hosted.append(out, "mut ") end if
+        try evidence_written(w, source, c, checking.child(w, key, 1), out)
+        return
+    end if
+    bound := w.meanings[key - 1].bound
+    if bound <> 0 then
+        for i in usize(0)..c.arity do
+            input := w.cells[c.inputs + i]
+            if input.formal == checking.declared(w, bound) then
+                try evidence_type(w, source, input.id, out)
+                return
+            end if
+        end for
+    end if
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, w.rows[key].source)
+    try hosted.append(out, snap.text[n.first..<n.limit])
+end evidence_written
+
+evidence_signature: (w: checking.table, source: usize, c: checking.conformance, routine: usize, out: hosted.output) -> none ! failure =
+    for pass in usize(1)..2 do
+        mut group := routine
+        mut first := checking.first_parameter(checking.node(w, routine))
+        if pass == 2 then
+            try hosted.append(out, " -> ")
+            group = checking.child(w, routine, 1)
+            if group == 0 then
+                try hosted.append(out, "none")
+                break
+            end if
+            first = 1
+        end if
+        try hosted.append(out, "(")
+        for i in first..w.store.items[group - 1].slots do
+            if i > first then try hosted.append(out, ", ") end if
+            p := checking.child(w, group, i)
+            part := checking.node(w, p)
+            if part.convention == 1 then try hosted.append(out, "inout ") end if
+            if part.convention == 2 then try hosted.append(out, "sink ") end if
+            if part.site <> 0 then try hosted.append(out, "caller ") end if
+            try hosted.append(out, evidence_name(w, p))
+            try hosted.append(out, ": ")
+            try evidence_written(w, source, c, checking.child(w, p, 1), out)
+            for j in usize(2)..part.slots do
+                try hosted.append(out, if j == 2 then " from " else ", " end if)
+                try hosted.append(out, evidence_name(w, checking.child(w, p, j)))
+            end for
+        end for
+        try hosted.append(out, ")")
+    end for
+    faults := checking.child(w, routine, 2)
+    if faults <> 0 then
+        try hosted.append(out, " ")
+        try evidence_written(w, source, c, faults, out)
+    end if
+end evidence_signature
+
+evidence_suggest: (w: checking.table, decl: usize, written: []u8, out: hosted.output) -> none ! failure =
+    body := checking.child(w, decl, 1)
+    mut rows: [3072]usize = zeroed
+    mut bound := lenof written / 3
+    if bound == 0 then bound = 1 end if
+    mut guess: usize = 0
+    for j in usize(2)..w.store.items[body - 1].slots do
+        part := checking.child(w, body, j)
+        kind := w.store.items[part - 1].kind
+        continue when kind <> syntax.k_concept_entry and kind <> syntax.k_type_formal
+        candidate := evidence_name(w, part)
+        distance := scanning.alignment_distance(written, candidate, rows) else begin continue end
+        continue when distance > bound or distance >= lenof written or distance >= lenof candidate
+        if guess <> 0 and distance == bound then return end if
+        bound = distance
+        guess = part
+    end for
+    if guess <> 0 then
+        try hosted.append(out, "\n  = help (guess): did you mean `")
+        try hosted.append(out, evidence_name(w, guess))
+        try hosted.append(out, "`?")
+    end if
+end evidence_suggest
+
+evidence_through: (w: checking.table, index: usize, key: usize, other: usize, out: hosted.output) -> none ! failure =
+    issue := w.issues[index]
+    context := w.contexts[index]
+    related := w.store.items[other - 1].kind
+    name := evidence_name(w, key)
+    if related == syntax.k_type_formal then
+        binder := evidence_name(w, other)
+        try hosted.append(out, "the field holds `")
+        try hosted.append(out, binder)
+        try hosted.append(out, "`, whose constraint does not supply `")
+        try evidence_decl(w, issue.source, usize(context.expected), out)
+        try hosted.append(out, "`")
+        try evidence_labels(w, issue, out, "the binder")
+        try hosted.append(out, "D1363: constrain `")
+        try hosted.append(out, binder)
+        try hosted.append(out, "` by `")
+        try evidence_decl(w, issue.source, usize(context.expected), out)
+        try hosted.append(out, "` or a concept that refines it")
+    elsif related == syntax.k_parameter or related == syntax.k_named_return or related == syntax.k_concept_entry then
+        operation := evidence_name(w, usize(context.actual))
+        accessor := context.expected <> 0
+        hides := accessor and related == syntax.k_named_return
+        try hosted.append(out, if accessor then "the routine's result cannot supply `" else "the field cannot supply `" end if)
+        try hosted.append(out, operation)
+        if hides then
+            try evidence_simple(w, issue, out, "`, whose writable result is `from` the conforming type", "the conforming type here",
+                "D1363/D222: a result the routine makes is not `from` the holder, so a writable result `from self` would hide where it points; name a routine for `")
+        elsif accessor then
+            try evidence_simple(w, issue, out, "`, which takes the conforming type other than by value", "the conforming type here",
+                "D1363: a routine's result is a copy, which stands in for its holder only as a parameter `t`; name a routine for `")
+        else
+            try evidence_simple(w, issue, out, "`, which takes or gives the conforming type other than as a parameter of it or a pointer to it", "the conforming type here",
+                "D1363: a field stands in for its holder only as a parameter `t`, `ptr t` or `ptr mut t`; name a routine for `")
+        end if
+        try hosted.append(out, operation)
+        try hosted.append(out, "` in the conformance's list")
+    else
+        routine := related == syntax.k_function_declaration
+        struct_type := related == syntax.k_type_declaration
+        try hosted.append(out, "`")
+        if routine then
+            try hosted.append(out, name)
+            try hosted.append(out, if context.expected == 0 then "` does not take `" else "` is both a field of `" end if)
+        end if
+        if context.actual == 0 then
+            try hosted.append(out, evidence_name(w, other))
+        else
+            try evidence_type(w, issue.source, usize(context.actual), out)
+        end if
+        if routine and context.expected <> 0 then
+            try evidence_simple(w, issue, out, "` and a routine taking it", "the routine declared here",
+                "D1363: `through` names a field of the conforming type or a routine taking it, and one name cannot be both; rename one")
+            return
+        elsif routine then
+            try hosted.append(out, "` alone and give one result")
+            try evidence_labels(w, issue, out, "the routine declared here")
+        else
+            try hosted.append(out, if struct_type then "` has no field `" else "` is not a struct, so it has no field `" end if)
+            try hosted.append(out, name)
+            if context.actual == 0 then
+                try evidence_simple(w, issue, out, "`", "the type declared here", "D1363: a family's `through` names a field of its struct; a routine supplies a concrete type only")
+                return
+            end if
+            try hosted.append(out, "`, and no routine of that name takes it")
+            try evidence_labels(w, issue, out, if struct_type then "the type declared here" else "the conforming type" end if)
+        end if
+        try hosted.append(out, "D1363: `through` names a field of the conforming type, or a routine `(self: T) -> (r: F)` that takes it by value and cannot fail")
+    end if
+end evidence_through
+
+evidence_conformance: (w: checking.table, index: usize, key: usize, other: usize, out: hosted.output) -> none ! failure =
+    issue := w.issues[index]
+    context := w.contexts[index]
+    related := w.store.items[other - 1].kind
+    k := w.store.items[key - 1].kind
+    if k == syntax.k_conformance_field then
+        try evidence_through(w, index, key, other, out)
+    elsif related == syntax.k_function_declaration and context.actual <> 0 then
+        c := w.evidence[usize(context.actual)]
+        mut bytes: [4096]u8 = zeroed
+        mut size: [1]usize = zeroed
+        label: hosted.output = (bytes: bytes[0..<lenof bytes], used: size[0..<1])
+        try hosted.append(label, "supplied `")
+        try evidence_signature(w, issue.source, c, other, label)
+        try hosted.append(label, "`")
+        try hosted.append(out, "this conformance function does not have the concept entry's signature")
+        try evidence_labels(w, issue, out, bytes[0..<size[0]])
+        try hosted.append(out, "[1240]: required `")
+        try evidence_signature(w, issue.source, c, usize(context.expected), out)
+        try hosted.append(out, "`")
+    elsif related == syntax.k_concept_declaration and (k == syntax.k_concept_reference or k == syntax.k_member_selection) then
+        try evidence_simple(w, issue, out, "this concept composition returns to a concept already being composed",
+            "the active parent concept", "[1340]: composition is a finite named requirement graph")
+    elsif related == syntax.k_concept_declaration then
+        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+        written := snap.text[issue.first..<issue.limit]
+        if context.actual <> 0 then
+            parent := evidence_name(w, other)
+            try hosted.append(out, "`")
+            try hosted.append(out, written)
+            try hosted.append(out, "` is an entry of the parent concept `")
+            try hosted.append(out, parent)
+            try hosted.append(out, "`, which takes a conformance of its own")
+            try evidence_labels(w, issue, out, "the parent concept declared here")
+            try hosted.append(out, "[1240]: a conformance supplies the named concept's own inputs and entries; conform the type to `")
+            try hosted.append(out, parent)
+            try hosted.append(out, "` as well and supply this entry there")
+        else
+            try evidence_simple(w, issue, out, "this label is not an input or entry of the named concept",
+                "the concept declared here", "[1240]: conformance labels match the concept declaration")
+            try evidence_suggest(w, other, written, out)
+        end if
+    elsif related == syntax.k_conformance_entry then
+        try evidence_simple(w, issue, out, "this conformance label is supplied twice",
+            "first supplied here", "[1240]: every concept input and entry is supplied once")
+    elsif k == syntax.k_concept_reference and related == syntax.k_parameter then
+        name := evidence_name(w, other)
+        try hosted.append(out, "`")
+        try hosted.append(out, name)
+        try hosted.append(out, "` here is the parameter `")
+        try hosted.append(out, name)
+        try hosted.append(out, "`, which hides the concept `")
+        try hosted.append(out, name)
+        try hosted.append(out, "`")
+        mut bytes: [4096]u8 = zeroed
+        mut size: [1]usize = zeroed
+        label: hosted.output = (bytes: bytes[0..<lenof bytes], used: size[0..<1])
+        try hosted.append(label, "this hides the concept `")
+        try hosted.append(label, name)
+        try hosted.append(label, "`")
+        try evidence_labels(w, issue, out, bytes[0..<size[0]])
+        try hosted.append(out, "[0140]: an inner name hides an outer one; rename the parameter `")
+        try hosted.append(out, name)
+        try hosted.append(out, "` to reach the concept `")
+        try hosted.append(out, name)
+        try hosted.append(out, "`")
+    elsif related == syntax.k_concept_entry and context.actual <> 0 then
+        try evidence_simple(w, issue, out, "this selected generic conformance function does not have the concept entry's signature",
+            "the required entry", "D144 validates a generic provider after substituting its retained binder tuple")
+    elsif k == syntax.k_conformance_declaration and (related == syntax.k_concept_entry or related == syntax.k_type_formal) then
+        try hosted.append(out, "this conformance does not supply `")
+        try hosted.append(out, evidence_name(w, other))
+        try hosted.append(out, "`")
+        try evidence_labels(w, issue, out, "required here")
+        try hosted.append(out, "[1240]: every concept input and entry is supplied once")
+    elsif k == syntax.k_member_selection and related == syntax.k_conformance_declaration then
+        try hosted.append(out, "more than one conformance of `")
+        try hosted.append(out, evidence_name(w, checking.child(w, key, 1)))
+        try hosted.append(out, "` supplies an entry called `")
+        try hosted.append(out, evidence_name(w, key))
+        try evidence_simple(w, issue, out, "`", "another conformance supplying it",
+            "D1364: the entry's name must pick one conformance; call it through a type parameter constrained by the one concept meant")
+    elsif related == syntax.k_conformance_declaration and k == syntax.k_type_application then
+        try evidence_simple(w, issue, out, "this parameterized conformance target must name a declared type family",
+            "the conformance declared here", "[1250]: name a declared parameterized struct and apply the complete binder")
+    elsif k == syntax.k_member_selection and related == syntax.k_name_reference then
+        try evidence_simple(w, issue, out, "this static entry name is declared more than once in its concept closure",
+            "the constrained type formal", "D221: a selected entry name is unique across the distinct concept closure")
+    else
+        try evidence_simple(w, issue, out, "this conformance does not supply the required entry",
+            "required here", "[1240]: every concept input and entry is supplied once")
+    end if
+end evidence_conformance
+
+evidence_erasure: (w: checking.table, index: usize, key: usize, other: usize, out: hosted.output) -> none ! failure =
+    issue := w.issues[index]
+    kind := w.store.items[key - 1].kind
+    actual := usize(w.contexts[index].actual)
+    if kind == syntax.k_binding then
+        try evidence_simple(w, issue, out, "a module `any` binding has no implicit null pair",
+            "this erased binding", "D145/D147: runtime construction supplies a non-null data pointer and compatible table")
+    elsif kind == syntax.k_any_construction and actual <> 0 then
+        try hosted.append(out, "`any(pointer)` has more than one exact runtime concept: `")
+        try evidence_type(w, issue.source, actual, out)
+        try hosted.append(out, "` conforms to ")
+        mut total: usize = 0
+        for pass in usize(1)..2 do
+            mut n: usize = 0
+            for i in usize(1)..w.count[checking.tables] do
+                c := w.evidence[i]
+                continue when c.origin <> 0 or not checking.agrees(w, actual, c.represented)
+                inc n
+                continue when pass == 1
+                if n > 1 then try hosted.append(out, if n == total then " and " else ", " end if) end if
+                try hosted.append(out, "`")
+                try evidence_decl(w, issue.source, c.concept_id, out)
+                try hosted.append(out, "`")
+            end for
+            total = n
+        end for
+        try evidence_labels(w, issue, out, "the erased pointer")
+        try hosted.append(out, "[1380]: write the `any C` context that names one of them: a binding `name: any C = any(...)`, a list `name: [N]any C = [...]`, or a parameter of either type")
+    elsif kind == syntax.k_any_construction and other == checking.child(w, key, 1) then
+        try evidence_simple(w, issue, out, "`any(pointer)` has no exact runtime concept",
+            "the erased pointer", "[1380]: write an `any C` context when the concrete pointer does not select exactly one conformance")
+    elsif kind == syntax.k_any_construction then
+        try evidence_simple(w, issue, out, "this conformance is not usable behind `any`: every entry needs a compatible first `self`, a pointer or a record by value",
+            "the runtime-dispatch type written here", "[1370]/[1390]: dispatch inserts the erased data pointer as the first argument")
+    elsif other <> 0 and w.store.items[other - 1].kind == syntax.k_parameter then
+        try evidence_simple(w, issue, out, "this is a read-only address, and `any` needs a mutable one for an entry that takes `self: ptr mut`",
+            "the receiver that writes", "[0440]/[1380]: a read-only pointer cannot stand where `ptr mut` is wanted")
+        if kind == syntax.k_address_of then
+            try hosted.append(out, "; declare `")
+            try hosted.append(out, evidence_name(w, checking.child(w, key, 1)))
+            try hosted.append(out, "` with `mut`, so its address is mutable")
+        end if
+    elsif kind == syntax.k_member_selection then
+        try evidence_simple(w, issue, out, "an erased entry is called immediately; it is not a bound function value",
+            "the erased receiver", "D146/D147: the two-word pair has no third receiver word for a stored method")
+    else
+        try evidence_simple(w, issue, out, "`any` erases a pointer to the represented value",
+            "the runtime-dispatch type written here", "[1380]: for a conforming value whose storage outlives the erased view, write `any(addr ")
+        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+        try hosted.append(out, snap.text[issue.first..<issue.limit])
+        try hosted.append(out, ")`")
+    end if
+end evidence_erasure
+
+evidence_constraint: (w: checking.table, index: usize, key: usize, out: hosted.output) -> none ! failure =
+    issue := w.issues[index]
+    c := w.contexts[index]
+    id := usize(c.actual)
+    wanted := usize(c.expected)
+    kind := w.store.items[key - 1].kind
+    if w.rows[id].kind == checking.erased_type and kind == syntax.k_address_of then
+        try evidence_simple(w, issue, out, "this addresses an `any` value, which is not erased again",
+            "the runtime-dispatch type written here", "D492: an `any` is already a provider of its concept; pass the value itself where an `any` of that concept is wanted")
+        return
+    end if
+    try hosted.append(out, "`")
+    try evidence_type(w, issue.source, id, out)
+    if w.rows[id].kind == checking.erased_type then
+        try hosted.append(out, "` provides `")
+        try evidence_decl(w, issue.source, w.rows[id].owner, out)
+        try hosted.append(out, "` and the concepts it refines, not `")
+        try evidence_decl(w, issue.source, wanted, out)
+        try hosted.append(out, "`")
+        try evidence_labels(w, issue, out, "the constraint declared here")
+        try hosted.append(out, "D492: an erased value provides its own concept's closure; erase the provider as `any ")
+        try evidence_decl(w, issue.source, wanted, out)
+        try hosted.append(out, "` where it is made")
+        return
+    end if
+    try hosted.append(out, "` has no conformance to `")
+    try evidence_decl(w, issue.source, wanted, out)
+    try hosted.append(out, "`")
+    if kind == syntax.k_conformance_field then
+        try evidence_labels(w, issue, out, "the field declared here")
+        try hosted.append(out, "D1363: the field named after `through` supplies every entry no label names, so its type conforms to the concept itself")
+    else
+        try evidence_labels(w, issue, out, if kind == syntax.k_any_construction then "the required type" else "the constraint declared here" end if)
+        if wanted <> 0 and modules.same(evidence_module(w, w.declarations[wanted - 1].source), "core/atomic") and modules.same(evidence_name(w, checking.declared(w, wanted)), "scalar") then
+            try hosted.append(out, "D500: an atomic cell holds a u8, u16, u32 or u64")
+            return
+        end if
+        try hosted.append(out, "[1290]: every constrained type actual must have one whole-program conformance")
+    end if
+    return when wanted == 0
+    body := checking.child(w, checking.declared(w, wanted), 1)
+    mut listed := false
+    for i in usize(1)..w.store.items[body - 1].slots do
+        part := checking.child(w, body, i)
+        k := w.store.items[part - 1].kind
+        continue when k <> syntax.k_concept_reference and k <> syntax.k_member_selection
+        parent := w.meanings[part - 1].bound
+        if parent <> 0 and checking.find_table(w, parent, id) <> 0 then
+            if listed then
+                try hosted.append(out, ", `")
+            else
+                try hosted.append(out, "; `")
+                try evidence_type(w, issue.source, id, out)
+                try hosted.append(out, "` conforms to `")
+                listed = true
+            end if
+            try evidence_decl(w, issue.source, parent, out)
+            try hosted.append(out, "`")
+        end if
+    end for
+    if listed then
+        try hosted.append(out, ", which `")
+        try evidence_decl(w, issue.source, wanted, out)
+        try hosted.append(out, "` refines, and not to `")
+        try evidence_decl(w, issue.source, wanted, out)
+        try hosted.append(out, "` itself")
+    end if
+end evidence_constraint
+
+evidence_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
+    issue := w.issues[index]
+    code := issue.code
+    handled = false
+    return when (code < 317 or code > 319) and (code < 339 or code > 342)
+    key := evidence_node(w, issue.source, issue.first, issue.limit)
+    other := evidence_node(w, issue.related, issue.start, issue.stop)
+    return when key == 0 or (other == 0 and code >= 339 and code <= 341)
+    context := w.contexts[index]
+    return when code == 318 and context.actual == 0
+    handled = true
+    try hosted.append(errors, "error[L0")
+    try hosted.decimal(errors, u128(code))
+    try hosted.append(errors, "]: ")
+    if code == 317 and context.actual <> 0 then
+        try evidence_simple(w, issue, errors, "these parameterized conformances have the same whole-program pattern",
+            "the earlier overlapping conformance", "[1280]: conformances have no precedence or override")
+    elsif code == 317 then
+        try evidence_simple(w, issue, errors, "this conformance has the same whole-program key as another",
+            "the conformance that keeps the key", "[1280]: conformances have no precedence or override")
+    elsif code == 318 then
+        try evidence_constraint(w, index, key, errors)
+    elsif code == 319 then
+        if context.actual <> 0 then
+            try hosted.append(errors, "`any ")
+            try evidence_decl(w, issue.source, usize(context.actual), errors)
+            try hosted.append(errors, "` already provides `")
+            try evidence_decl(w, issue.source, usize(context.expected), errors)
+            try evidence_simple(w, issue, errors, "` through its own table", "",
+                "D492: the compiler supplies the conformance by which an erased value provides its concept and the concepts it refines")
+        elsif context.expected <> 0 then
+            try evidence_simple(w, issue, errors, "`zeroable` is the compiler-owned concept", "",
+                "[0550]: its closed conformance family is supplied only by the compiler")
+        else
+            try evidence_simple(w, issue, errors, "a program cannot declare a `zeroable` conformance", "",
+                "[0550]: only the compiler knows which bit patterns have an all-zero value")
+        end if
+    elsif code == 339 then
+        related := w.store.items[other - 1].kind
+        if related == syntax.k_parameter and w.store.items[key - 1].kind == syntax.k_return_source then
+            mut label: []u8 = "the parameter kept there"
+            mut message: []u8 = "this `into` target's type holds no reference, so nothing can be kept in its storage"
+            if w.meanings[key - 1].parameter == 0 then
+                message = "this `into` target is not a runtime parameter of the signature"
+            elsif w.store.items[key - 1].name == w.store.items[other - 1].name then
+                message = "a parameter cannot be kept in its own storage"
+                label = "the parameter that names itself"
+            end if
+            try evidence_simple(w, issue, errors, message, label, "D445: `escaping into p` names another parameter whose storage may keep this one")
+        elsif related == syntax.k_parameter then
+            try evidence_simple(w, issue, errors, "this function type gives two parameters the same call label",
+                "the first parameter with that label", "[0980]: a named argument must identify one formal parameter")
+        elsif related == syntax.k_return_source then
+            try evidence_simple(w, issue, errors, "this `from` source is named twice", "first named here",
+                "[0790]: the clause is a set of borrowed parameters")
+        elsif related == syntax.k_named_return and w.store.items[key - 1].kind == syntax.k_return_source then
+            if w.meanings[key - 1].parameter == 0 then
+                try evidence_simple(w, issue, errors, "this `from` source is not a runtime parameter of the signature",
+                    "the named return", "[0790]: a returned reference names the parameters it derives from")
+            else
+                try evidence_simple(w, issue, errors, "a `from` clause belongs only to a result whose value contains references",
+                    "this result type contains no reference", "[0790]: `from` states what a returned reference was derived from")
+            end if
+        elsif related == syntax.k_named_return then
+            try evidence_simple(w, issue, errors, "this function type gives two results the same field name",
+                "the first result with that name", "[0990]: a multiple result is selected by its unique return names")
+        else
+            try evidence_simple(w, issue, errors, "a `caller` parameter needs a struct of exactly file_id, line and column, each u32, in order",
+                "this written type", "D192: source filenames live in a separate table")
+        end if
+    elsif code == 340 then
+        try evidence_deduction(w, index, key, other, errors)
+    elsif code == 341 then
+        try evidence_conformance(w, index, key, other, errors)
+    else
+        try evidence_erasure(w, index, key, other, errors)
+    end if
+    if context.job <> 0 then
+        for i in usize(1)..w.count[checking.calls] do
+            edge := w.selections[i]
+            if edge.target == context.job then
+                try evidence_instance(w, w.work[context.job], edge.site, errors)
+                break
+            end if
+        end for
+    end if
+    try hosted.append(errors, "\n")
+end evidence_report

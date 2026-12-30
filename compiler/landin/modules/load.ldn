@@ -20,7 +20,8 @@ end workspace
 --  This stage accepts complete syntax trees. A scanner or parser refusal
 --  stops the load before any of the module's imports can be followed.
 public parse_source: (item: sources.snapshot, names: scanning.table, store: syntax.forest, count: usize, work: workspace) -> none ! syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | invalid_source =
-    try read_source(item, names, store, count, work, [])
+    facts: target = zeroed
+    try read_source(item, names, store, count, work, [], facts, false)
 end parse_source
 
 public scan: atom
@@ -31,18 +32,24 @@ public listener: type = concept (provider: type)
     sample: (self: provider, id: usize, point: event) -> none ! syntax.no_room
 end listener
 
-read_source: (item: sources.snapshot, names: scanning.table, store: syntax.forest, count: usize, work: workspace, observers: []any listener) -> none ! syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | invalid_source =
+read_source: (item: sources.snapshot, names: scanning.table, store: syntax.forest, count: usize, work: workspace, observers: []any listener, facts: target, imported: bool) -> none ! syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | invalid_source =
     for watch in observers do try watch.sample(item.id, scan) end for
     stream: scanner.stream = try scanner.scan(item, names, work.tokens, work.spaces, work.faults)
     for watch in observers do try watch.sample(item.id, parse) end for
-    fail invalid_source when stream.faults <> 0
+    fail invalid_source when scanner.has_errors(work.faults[0..<stream.faults])
     seq: []scanner.token = work.tokens[0..<stream.tokens]
     try parser.layout(seq, work.spaces[0..<stream.spaces], work.layout)
     fresh: syntax.tree = try syntax.start_tree(store, count, stream.source, lenof item.text)
     imports: parser.parsed = try parser.prelude(seq, work.layout, names, store, fresh, work.declarations, work.issues)
     parsed: parser.parsed = try parser.headers(seq, work.layout, names, [], store, imports, work.declarations, work.issues)
     fail invalid_source when parsed.position.reports <> 0
-    _ = try syntax.publish(store, count, parsed.built)
+    if imported and try inactive_file(names, facts, store, parsed.built) then
+        mut root: syntax.node = zeroed
+        root.kind = syntax.k_program
+        _ = try syntax.publish(store, count, try syntax.append_node(store, fresh, root, []))
+    else
+        _ = try syntax.publish(store, count, parsed.built)
+    end if
     for watch in observers do try watch.sample(item.id, finished) end for
 end read_source
 
@@ -79,7 +86,7 @@ public load_with_startup: (fs: host, r: request, work: workspace, startup: []u8,
             f.limit = record_at.text_end
             g.files[i] = f
             snap: sources.snapshot = (id: i + 1, name: original.name, text: original.text, starts: original.starts)
-            try read_source(snap, r.names, r.store, i, work, observers)
+            try read_source(snap, r.names, r.store, i, work, observers, r.facts, owner <> 1)
             inc i
         end while
         return when g.used[0].errors <> 0

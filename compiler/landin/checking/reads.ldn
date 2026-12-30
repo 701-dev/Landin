@@ -49,6 +49,42 @@ initialized: (w: table, state: usize, part: usize, id: usize) -> (yes: bool) =
     end if
 end initialized
 
+--  A failed whole-struct read names the first missing direct field in
+--  declaration order. A fully written array has already been promoted
+--  to a fact about the field itself by note_assignment.
+unassigned_field: (w: table, state: usize, part: usize, id: usize) -> (missing: usize) =
+    missing = 0
+    return when path_parent(w, part) <> 0 or w.rows[id].kind <> nominal
+    body := w.rows[id].element
+    return when w.store.items[body - 1].kind <> syntax.k_struct_body
+    for i in usize(0)..<w.store.items[body - 1].slots do
+        field := child(w, body, i + 1)
+        mut j := state
+        while j > 1 do
+            f := w.facts[j]
+            if f.tag == assigned_path and w.store.items[f.place - 1].name == w.store.items[field - 1].name and same_path(w, path_parent(w, f.place), part) then
+                break
+            end if
+            j = f.next
+        end while
+        if j <= 1 then
+            missing = field
+            return
+        end if
+    end for
+end unassigned_field
+
+--  D19 names a literal position in decimal, including a written -0.
+--  A computed position has no such value even if it can be folded.
+public assignment_index: (w: table, index: usize) -> (v: value) =
+    v = zeroed
+    mut key := index
+    if w.store.items[key - 1].kind == syntax.k_negation then key = child(w, key, 1) end if
+    return when w.store.items[key - 1].kind <> syntax.k_integer_literal
+    v = read_digits(w, key, widest)
+    if key <> index and v.magnitude <> 0 then v = zeroed end if
+end assignment_index
+
 consumed: (w: table, state: usize, part: usize) -> (site: usize) =
     mut i: usize = state
     site = 0
@@ -72,15 +108,51 @@ end consumed
 --  A deferred read may occur on more than one edge. Report the
 --  read and its cause only once per instance.
 flow_report: (w: table, code: usize, part: usize, other: usize, brief: bool) -> none ! syntax.no_room =
+    try flow_detail(w, code, part, other, brief, 0, 0)
+end flow_report
+
+flow_detail: (w: table, code: usize, part: usize, other: usize, brief: bool, actual: usize, expected: usize) -> none ! syntax.no_room =
     mut i: usize = w.count[0]
     while i > 0 do
         dec i
         if w.issues[i].code == code and w.issues[i].source == w.rows[part].source and w.issues[i].first == w.store.items[part - 1].first and w.issues[i].limit == w.store.items[part - 1].limit and (w.contexts[i].job == 0 or w.contexts[i].job == w.count[active_view]) then
+            --  The same conflict may first be seen on an unnamed
+            --  receiver, then at a later read of its named binding.
+            --  Prefer the declaration when that read proves liveness.
+            prior := w.contexts[i].secondary
+            if code == 315 and actual <> 0 and prior <> 0 and other <> 0
+              and w.rows[w.rows[prior].typed].kind == erased_type
+              and w.store.items[other - 1].kind == syntax.k_binding
+              and place_root(w, prior) == other and prior <> other then
+                binding := node(w, other)
+                w.issues[i].related = w.rows[other].source
+                w.issues[i].start = binding.first
+                w.issues[i].stop = binding.limit
+                w.contexts[i].secondary = other
+                w.contexts[i].actual = u64(actual)
+                w.contexts[i].expected = u64(expected)
+            end if
             return
         end if
     end while
-    try report(w, code, part, other, false, brief)
-end flow_report
+    try report_values(w, code, part, other, false, brief, u64(actual), u64(expected))
+end flow_detail
+
+--  A conflict on the source of a traversal is live on a back
+--  edge or at a later read of its element. Exits carry neither.
+walked_loan: usize = 19
+walked_invalid: usize = 20
+
+check_walk: (w: table, state: usize, binder: usize) -> none ! syntax.no_room =
+    mut i := state
+    while i > 1 do
+        f := w.facts[i]
+        if f.tag == walked_invalid and f.place == binder then
+            try flow_detail(w, 315, f.site, f.source, false, f.field, traversal_owner(w, binder))
+        end if
+        i = f.next
+    end while
+end check_walk
 
 read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
     root: usize = place_root(w, part)
@@ -100,22 +172,26 @@ read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
     site: usize = consumed(w, e.state, part)
     if site <> 0 then
         try flow_report(w, 302, part, site, false)
-    elsif not initialized(w, e.state, subject, w.rows[subject].typed) then
-        try flow_report(w, 302, subject, root, true)
+    elsif not initialized(w, e.state, subject, w.rows[subject].typed) and not rejected_value(w, part) then
+        field := unassigned_field(w, e.state, subject, w.rows[subject].typed)
+        if field <> 0 then
+            try flow_detail(w, 302, subject, root, true, root, field)
+        else
+            try flow_report(w, 302, subject, root, true)
+        end if
     end if
-    try read_payload(w, e, root)
     mut i: usize = e.state
     while i > 1 do
         f: fact = w.facts[i]
         if f.tag == invalidated then
             if f.place == root then
-                try flow_report(w, 315, f.site, root, false)
+                try flow_detail(w, 315, f.site, root, false, f.field, f.source)
             else
                 mut j: usize = e.state
                 while j > 1 do
                     g: fact = w.facts[j]
                     if g.tag == frame_ref and g.place == root and g.source == f.place then
-                        try flow_report(w, 315, f.site, root, false)
+                        try flow_detail(w, 315, f.site, root, false, f.field, f.source)
                     end if
                     j = g.next
                 end while
@@ -123,18 +199,35 @@ read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
         end if
         i = f.next
     end while
+    try read_payload(w, e, root)
+    if traversal_alias(w, root) then try check_walk(w, e.state, root) end if
 end read_place
 
 --  Delay a conflict with a named loan until the next reachable
 --  read. A replacement removes the marker along with the old loan.
-lock_place: (w: table, e: edge, part: usize, call: usize, sink_mode: bool) -> (state: usize) ! syntax.no_room =
+lock_place: (w: table, e: edge, part: usize, call: usize, formal: usize, sink_mode: bool) -> (state: usize) ! syntax.no_room =
     state = e.state
     return when state == 0
     mut i: usize = state
     while i > 1 do
         f: fact = w.facts[i]
-        if f.tag == loan_ref and overlaps(w, loan_path(w, f.source), loan_path(w, part)) and f.place <> place_root(w, part) then
-            state = try push_fact(w, state, invalidated, f.place, 0, part)
+        if (f.tag == loan_ref or f.tag == payload_read) and overlaps(w, loan_path(w, f.source), loan_path(w, part)) and f.place <> place_root(w, part) then
+            state = try push_field(w, state, invalidated, f.place, loan_path(w, f.source), part, formal)
+        elsif f.tag == loan_ref and f.place <> place_root(w, part) and path_parent(w, f.source) <> 0 and place_root(w, f.source) == place_root(w, part) and place_root(w, part) <> 0 then
+            --  A sibling field can itself hold a reference into the
+            --  field being locked. Require a recorded self-reference.
+            root := place_root(w, part)
+            mut j := e.state
+            while j > 1 do
+                g := w.facts[j]
+                if g.tag == loan_ref and g.place == root and overlaps(w, g.source, part) then
+                    state = try push_field(w, state, invalidated, f.place, root, part, formal)
+                    break
+                end if
+                j = g.next
+            end while
+        elsif f.tag == walked_loan and overlaps(w, loan_path(w, f.source), loan_path(w, part)) then
+            state = try push_field(w, state, walked_invalid, f.place, f.site, part, formal)
         end if
         i = f.next
     end while
@@ -142,7 +235,7 @@ lock_place: (w: table, e: edge, part: usize, call: usize, sink_mode: bool) -> (s
     while i > 1 do
         f: fact = w.facts[i]
         if f.tag == loan_ref and overlaps(w, loan_path(w, f.source), loan_path(w, part)) and f.site <> part and e.quiet == 0 then
-            try flow_report(w, 315, part, f.site, false)
+            try flow_detail(w, 315, part, f.site, false, formal, call)
         end if
         i = f.next
     end while

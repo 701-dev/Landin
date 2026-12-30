@@ -46,7 +46,14 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     end
     mut work: [2048]hosted.datum = zeroed
     c.o.used[0] = 0
-    try static_imports(c, r, host.errors)
+    mut roots: hosted.roots = zeroed
+    for i in usize(0)..<t.used[0] do
+        hosted.identify(c, i + 1, t.items[i], roots)
+    end for
+    if modules.among(r.mode, "exe run") and roots.main_item == 0 then
+        try missing_entry(w, t, host.errors)
+    end if
+    if not modules.same(r.mode, "check") then try static_imports(c, r, host.errors) end if
     mut stack: bool = false
     mut homes: [32768]frames.location = zeroed
     mut layouts: [2048]frames.frame = zeroed
@@ -83,6 +90,21 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     mut recorded: [1]usize = zeroed
     limit: usize = if lenof r.build == 0 then 0 else lenof rows end if
     try allocate(w, t, nodes, objective, symbols_on, d, cpu, pooled, sizes, depths, rows[0..<limit], recorded, reports)
+    if roots.handler <> 0 and routines.prepares(c) then
+        temp.used[0] = 0
+        fit := try stack_projection.fit_handler(c, units, r.plan, r.optimize, r.specialize, sizes, depths, temp)
+        if fit.refused then
+            try hosted.append(host.errors, "error[L0508]: ")
+            try hosted.append(host.errors, temp.bytes[0..<temp.used[0]])
+            try hosted.append(host.errors, "\n")
+            try driver_label(w, host.errors, fit.origin.source, fit.origin.first, fit.origin.limit)
+            fail refused
+        end if
+    end if
+    if modules.same(r.mode, "check") then
+        status = try check_report(host, r, w, units, t)
+        return
+    end if
     if not c.arm then
         stack = try routines.support_reporting(c, symbols_on, objective, pooled[0..<lenof pooled], reports)
     end if
