@@ -179,7 +179,7 @@ describe: (host: context, name: []u8, path: []u8, shipped: bool, prefix: []u8,
                 try hosted.append(reason, if d.object then "a member needs a string name"
                     elsif ran.size == 0 then "a value is missing" else "not a JSON value" end if)
             end if
-            try hosted.append(reason, " at byte")
+            try hosted.append(reason, " at byte ")
             try hosted.decimal(reason, u128(d.offset))
             return
         end

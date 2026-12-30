@@ -509,5 +509,8 @@ public invoke: (fs: any files.filesystem, tools: any processes.runner, adapter: 
     signal := tools.cancellation()
     if signal > 0 then
         status = 128 + signal
+        hosted.append(errors, "refine: cancelled by signal ") else none
+        hosted.decimal(errors, u128(signal)) else none
+        hosted.append(errors, "\n") else none
     end if
 end invoke

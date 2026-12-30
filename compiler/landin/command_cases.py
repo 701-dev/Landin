@@ -30,6 +30,9 @@ if sys.argv[1:] == ['--describe']:
     print({json.dumps(description)!r})
     sys.exit(0)
 assert os.environ['LANDIN_REFINE'] == {str(path.parents[1] / 'bin/refine')!r}
+if sys.argv[1:] == ['cancel']:
+    os.kill(os.getppid(), signal.SIGTERM)
+    sys.exit(7)
 if sys.argv[1:] == ['signal']:
     os.kill(os.getpid(), signal.SIGTERM)
 print(json.dumps(sys.argv[1:]), sys.stdin.read())
@@ -92,6 +95,7 @@ def compare(refine, driver, out):
     pair('literal', ['demo', '', '--help', 'two words', '@missing', '--', 'x'], 17, calls=2)
     pair('completion', ['demo', '--complete', '--', 'part', ''], 17, calls=2)
     pair('signal', ['demo', 'signal'], 143, calls=2)
+    pair('cancel', ['demo', 'cancel'], 143, calls=2)
     pair('help-tool', ['help', 'demo'], 17, calls=2)
     pair('unclaimed', ['explain', 'OTHER9'], 2)
     pair('forward', ['explain', 'EXT42'], 17)
@@ -112,18 +116,23 @@ def compare(refine, driver, out):
     pair('listing', ['help'], 0)
     for name, body in [('bad-json', 'echo bogus'), ('not-object', 'echo "[]"'),
                        ('duplicate', """echo '{"name":"demo","name":"wrong"}'"""),
-                       ('failed', 'exit 9'), ('killed', 'kill -TERM $$')]:
+                       ('failed', 'exit 9'), ('killed', 'kill -TERM $$'),
+                       ('timeout', f'exec {sys.executable} -c "import time; time.sleep(60)"')]:
         executable(tool, '#!/bin/sh\n' + body + '\n')
         pair(name, ['demo'], 1)
     tool.unlink()
     # Check installed roots one at a time, without an explicit --library.
     for root in ('core', 'hosted', 'platform', 'strings', 'numeric'):
-        module = library / root / 'example'
+        leaf = 'linux' if root == 'platform' else 'example'
+        module = library / root / leaf
         module.mkdir(parents=True)
         (module / 'value.ldn').write_text('public value: i32 = 42\n')
-        (work / 'main.ldn').write_text(f'import {root}/example\n'
-                                      'public main: () -> (code: i32) = code = example.value end main\n')
+        (work / 'main.ldn').write_text(f'import {root}/{leaf}\n'
+                                      f'public main: () -> (code: i32) = code = {leaf}.value end main\n')
         pair('library-' + root, ['check', 'main.ldn'], 0, calls=0)
+        if root == 'platform':
+            (work / 'main.ldn').write_text('import platform/example\n')
+            pair('unscoped', ['check', 'main.ldn'], 1, calls=0)
         shutil.rmtree(module.parent)
     (work / 'main.ldn').write_text('import core/text\npublic main: () -> (code: i32) = code = 42 end main\n')
     (library / 'core').symlink_to(ROOT / 'core')
@@ -139,7 +148,8 @@ def compare(refine, driver, out):
     identities = {}
     for name, _, _ in build_identity.split_commands(ROOT):
         binary = refine.parents[1] / 'libexec/landin' / ('refine-' + name)
-        identities[name] = hashlib.file_digest(binary.open('rb'), 'sha256').hexdigest()
+        with binary.open('rb') as stream:
+            identities[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
         shutil.copy2(binary, splits)
         pair('split-' + name, [name, '--help'], 0, calls=0)
         pair('describe-' + name, [name, '--describe'], 0, calls=0)
