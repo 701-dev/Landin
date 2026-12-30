@@ -500,6 +500,8 @@ end check_effect
 
 schedule: (w: table, routine: usize) -> none ! syntax.no_room | unsupported =
     return when template(w, routine)
+    faults := child(w, routine, 2)
+    return when faults <> 0 and w.rows[w.rows[faults].identity].kind == pointer
     reach(w, routine)
     mut env: instance = zeroed
     env.routine = routine

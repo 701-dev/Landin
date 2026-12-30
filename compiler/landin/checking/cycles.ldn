@@ -91,9 +91,15 @@ image_dependencies: (w: table, key: usize, operand: bool) -> none ! syntax.no_ro
     index := w.meanings[key - 1].bound
     t := w.rows[w.rows[key].typed]
     if n.kind == syntax.k_element_index or (storage_field(w, key) and t.kind <> fixed_array and t.kind <> nominal) then
-        if n.kind == syntax.k_element_index or w.meanings[child(w, key, 1) - 1].bound == 0 or w.declarations[w.meanings[child(w, key, 1) - 1].bound - 1].sort <> 2 then
-            try report(w, 304, key, 0, false, false)
-        end if
+        --  A selected array may be copied as a whole. A failed
+        --  shape comparison owns its own report, as does a selection
+        --  rooted in a type rather than a value.
+        return when t.kind == 0
+        for j in usize(0)..<w.count[0] do
+            prior := w.issues[j]
+            return when prior.source == w.rows[key].source and prior.first == n.first and prior.limit == n.limit
+        end for
+        try report(w, 304, key, 0, false, false)
         return
     end if
     if index <> 0 and (n.kind == syntax.k_name_reference or n.kind == syntax.k_member_selection) then
@@ -230,3 +236,23 @@ check_cycles: (w: table) -> none ! syntax.no_room =
         inc walk
     end while
 end check_cycles
+
+--  The same restrictions on giving an array an initial image apply
+--  to an array field inside a construction. Mark the indexed source
+--  before contextual checking tries to compare it to the whole array.
+mark_image_fields: (w: table, key: usize) -> none =
+    return when key == 0
+    n := node(w, key)
+    if n.kind == syntax.k_field_value or n.kind == syntax.k_call_argument then
+        part := child(w, key, 1)
+        if part <> 0 and w.store.items[part - 1].kind == syntax.k_element_index then
+            w.rows[part].initializer = 1
+        else
+            mark_image_fields(w, part)
+        end if
+    elsif n.kind == syntax.k_struct_literal or (n.kind == syntax.k_labeled_application and w.meanings[key - 1].application == 2) then
+        for i in usize(1)..n.slots do
+            mark_image_fields(w, child(w, key, i))
+        end for
+    end if
+end mark_image_fields
