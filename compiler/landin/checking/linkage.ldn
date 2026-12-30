@@ -80,6 +80,10 @@ owns_machine_name: (item: syntax.node) -> (yes: bool) =
     yes = item.machine <> 0 and item.exported <> 0 and item.symbol_end == 0
 end owns_machine_name
 
+naked_view: (view: syntax.node, body: syntax.node) -> (yes: bool) =
+    yes = view.external <> 0 and view.c_abi <> 0 and view.variadic == 0 and view.symbol_end <> 0 and body.external == 0 and body.machine == 2
+end naked_view
+
 link_pair: (w: table, key: usize, prior: usize) -> none ! syntax.no_room =
     a := node(w, key)
     b := node(w, prior)
@@ -89,7 +93,7 @@ link_pair: (w: table, key: usize, prior: usize) -> none ! syntax.no_room =
         try link_fault(w, prior, key, true)
     elsif a.kind == syntax.k_binding or b.kind == syntax.k_binding then
         try link_fault(w, key, key, false)
-    elsif (a.external <> 0 and b.machine == 2) or (b.external <> 0 and a.machine == 2) then
+    elsif naked_view(a, b) or naked_view(b, a) then
         --  A bodyless C declaration is the view of a named naked body.
         return
     elsif a.external == 0 and b.external == 0 then
@@ -210,12 +214,15 @@ routine_contracts: (w: table) -> none ! syntax.no_room =
                 continue
             end if
         end if
+        --  An earlier import cannot hide a second definition.
+        before := w.count[0]
         for j in saved + 1..<w.count[cells_used] + 1 do
             if w.cells[j].id == name then
                 try link_pair(w, key, w.cells[j].site)
-                break
+                if w.count[0] <> before then break end if
             end if
         end for
+        if w.count[0] <> before then continue end if
         at := try reserve(w, 1)
         w.cells[at].site = key
         w.cells[at].id = name

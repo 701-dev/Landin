@@ -19,7 +19,9 @@ routine_node: (w: checking.table, source: usize, first: usize, limit: usize, anc
     for i in t.start + 1..<t.start + t.nodes + 1 do
         item := w.store.items[i - 1]
         if (item.first == first and item.limit == limit) or (anchor and item.anchor == first and item.after == limit) then
-            key = i
+            --  A single-statement block can share the entire span of
+            --  the operation whose failure we need to explain.
+            if key == 0 or item.kind <> syntax.k_block then key = i end if
         end if
     end for
 end routine_node
@@ -205,7 +207,7 @@ end field_report
 --  operand's type in the checking view that found the failing exit.
 outside_report: (w: checking.table, index: usize, out: hosted.output, key: usize, other: usize) -> none ! failure =
     issue := w.issues[index]
-    raised := w.store.items[other - 1].kind == syntax.k_fail_statement
+    raised := w.contexts[index].actual <> 0
     mut caller := usize(w.contexts[index].expected)
     mut at: usize = 0
     id := usize(w.contexts[index].actual)
@@ -226,7 +228,7 @@ outside_report: (w: checking.table, index: usize, out: hosted.output, key: usize
     mut count: usize = 0
     mut position: usize = 1
     mut previous: usize = 0
-    while at <> 0 or position <= w.rows[id].members do
+    while at <> 0 or (raised and position <= w.rows[id].members) do
         mut atom_id: usize = 0
         if raised then
             atom_id = checking.atom_at(w, id, position)
@@ -309,7 +311,7 @@ effect_report: (w: checking.table, index: usize, out: hosted.output, key: usize,
                 caller := w.work[s.caller].routine
                 main = try checking.hosted_entry(w, caller)
                 body := checking.child(w, caller, 3)
-                tail = body <> 0 and w.store.items[body - 1].kind == syntax.k_block and checking.child(w, body, 1) == key and checking.child(w, caller, 1) <> 0
+                tail = checking.child(w, caller, 1) <> 0 and (body == key or (body <> 0 and w.store.items[body - 1].kind == syntax.k_block and checking.child(w, body, 1) == key))
                 break
             end if
         end for

@@ -74,7 +74,7 @@ call_contracts: (w: table) -> none ! syntax.no_room =
         if s.caller <> 0 and task.errors <> 0 and s.propagate == 0 and call.recovery == 0 then
             caller := w.work[s.caller].routine
             body := child(w, caller, 3)
-            if body <> 0 and w.store.items[body - 1].kind == syntax.k_block and child(w, body, 1) == s.site then
+            if body == s.site or (body <> 0 and w.store.items[body - 1].kind == syntax.k_block and child(w, body, 1) == s.site) then
                 for i in usize(0)..<w.count[0] do
                     issue := w.issues[i]
                     if issue.code == 301 and issue.source == w.rows[s.site].source and issue.first == call.first and issue.limit == call.limit and (w.contexts[i].job == 0 or w.contexts[i].job == s.caller) then
