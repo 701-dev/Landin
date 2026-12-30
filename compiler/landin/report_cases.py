@@ -59,7 +59,7 @@ def compiler(refine, work, target, files, profile='size', map_kind='panic'):
         flags.append('--debug=full')
     opt = profile.split('-')[0]
     mode = {'none': 'off', 'speed-off': 'off', 'speed-all': 'all'}.get(profile, 'auto')
-    command = [refine, 'compile', '--library=' + str(ROOT), '--target=' + target,
+    command = [*lane_refine.command(refine, 'compile'), '--library=' + str(ROOT), '--target=' + target,
                '--optimize=' + opt, '--specialize=' + mode, '--build-report=build.json',
                *flags, *files, '-o', 'product']
     subprocess.run(command, cwd=work, timeout=90, check=True)
@@ -168,14 +168,14 @@ def main():
     parser.add_argument('out', type=Path)
     parser.add_argument('--probe', type=Path)
     args = parser.parse_args()
-    refine = args.refine.resolve()
+    refine = args.refine
     out = args.out.resolve()
     out.mkdir()
     program = args.probe
     if not program:
         program = out / 'observer'
         sources = sorted(p for p in (HERE / 'compare').glob('*.ldn') if p.name != 'observer.ldn')
-        subprocess.run([refine, 'compile', '--root=.', '--library=.', '--link=libc',
+        subprocess.run([*lane_refine.command(refine, 'compile'), '--root=.', '--library=.', '--link=libc',
                         *sources, HERE / 'report_probe/main.ldn', '-o', program],
                        cwd=ROOT, timeout=600, check=True)
     compare(refine, program.resolve(), out)
