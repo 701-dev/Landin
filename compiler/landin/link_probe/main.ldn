@@ -22,6 +22,7 @@ mut script: [65536]u8 = zeroed
 mut paths: [1048576]u8 = zeroed
 mut starts: [4096]usize = zeroed
 mut ids: [16384]u64 = zeroed
+mut keys: [4096]usize = zeroed
 mut seen: [4096]files.identity = zeroed
 mut kinds: [4096]bool = zeroed
 mut entries: [8]publication.entry = zeroed
@@ -52,7 +53,7 @@ exercise: (fs: any files.filesystem, tools: any processes.runner, h: any publica
             identities: ids[0..<16384], pairs: 0),
         outputs: (entries: entries[0..<8], count: 0, committed: false, state: 0,
             why: why[0..<16384], size: 0, cleanup: cleanup[0..<16384], retained: 0),
-        scanned: (seen: seen[0..<4096], assembly: kinds[0..<4096], count: 0, total: 0),
+        scanned: (names: keys[0..<4096], seen: seen[0..<4096], assembly: kinds[0..<4096], count: 0, total: 0),
         data: content[0..<lenof content], diag: (output: output[0..<lenof output], child: zeroed,
             blocks: [], messages: messages[0..<8192], reports: reports[0..<16], count: 0, missing: 0, phase: ""))
     mut size: usize = 0

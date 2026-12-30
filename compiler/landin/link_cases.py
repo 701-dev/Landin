@@ -65,7 +65,7 @@ def build(refine, out):
 def invoke(program, r, work, extra=b'', env=None, status=0):
     result = subprocess.run([program], cwd=work, input=r.encode() + extra, capture_output=True,
                             timeout=90, env=env)
-    require(result.returncode == status and not result.stderr,
+    require(result.returncode == status and result.stderr == (b'refine: cancelled by signal 15\n' if status == 143 else b''),
             (r, program.name, result.returncode, result.stdout[:1000], result.stderr))
     require(not list(work.glob('.refine-publication-*')), ('stage leaked', r))
     return result.stdout
@@ -142,7 +142,25 @@ def firmware(refine, programs, out, target, level, module, hard=False):
     print(level, 'matched', products, flush=True)
 
 
+def debug_windows(refine, programs, out):
+    work = out / 'windows-debug'
+    work.mkdir()
+    r = Request('windows-x86-64', 'x86-64-v3', assembly=str(work / 'program.s'),
+                directory=str(ROOT), debug=True, libraries=('synchronization', 'bcrypt', 'kernel32'))
+    subprocess.run([refine, 'compile', '--library=.', '--target=' + r.target, '--debug=full',
+                    '--keep-asm', FIXTURE, '-o', work / r.output], cwd=ROOT, check=True, timeout=90)
+    for name in ('program', 'program.pdb'):
+        (work / name).rename(work / ('ada-' + name))
+    for exe in programs:
+        invoke(exe, r, work)
+        for name in ('program', 'program.pdb'):
+            require((work / name).read_bytes() == (work / ('ada-' + name)).read_bytes(), (exe, name))
+        require(not (work / 'program.exe').exists() and not (work / 'program.o').exists(), exe)
+    print('MinGW executable and PDB matched the Ada driver', flush=True)
+
+
 def links(refine, programs, oracle, out):
+    debug_windows(refine, programs, out)
     for arch in ('x86-64', 'arm64', 'rv64'):
         for policy in ('static', 'libc'):
             hosted(refine, programs, oracle, out, arch, policy)
@@ -156,6 +174,140 @@ def links(refine, programs, oracle, out):
         firmware(refine, programs, out, 'xtensa', 'xtensa-' + chip, 'descriptions/' + chip)
 
 
+def publication(programs, reference, out):
+    """Drive the same four native handles through both transaction policies."""
+    names = ['program', 'program.o', 'program.ld', 'program.map']
+    with tempfile.TemporaryDirectory(dir=out) as name:
+        work = Path(name)
+        (work / 'program.s').write_bytes(b'nop\n')
+        (work / 'derived.ld').write_bytes(b'script')
+        driver = work / 'driver'
+        driver.write_text(f'#!{sys.executable}\n' + """
+from pathlib import Path
+import os, signal, sys
+args = sys.argv[1:]
+dest = Path(args[args.index('-o') + 1])
+phase = 'assembly' if '-c' in args else 'link'
+mode = os.getenv('TOOL_FAULT', '')
+if mode != phase + '-absent':
+    dest.write_bytes(b'new')
+if mode == phase + '-fail':
+    print('tool rejected the request', file=sys.stderr)
+    sys.exit(17)
+if mode == phase + '-cancel':
+    os.kill(os.getppid(), signal.SIGTERM)
+if phase == 'link' and mode != 'map-absent':
+    Path(str(dest) + '.map').write_bytes(b'new')
+""")
+        driver.chmod(0o700)
+        r = Request('cortex-m0', 'armv6-m', driver=str(driver), assembly=str(work / 'program.s'))
+        faults = [''] + [f'{kind}{phase}.{i}' for kind in ('f', 'c')
+                         for phase in (5, 0, 1, 2) for i in range(1, 5)]
+        for fault in faults:
+            # Before the first reservation neither caller holds a resource.
+            status = 143 if fault == 'c5.1' else int(bool(fault))
+            for exe in [reference, *programs]:
+                for n in names:
+                    (work / n).write_bytes(b'old')
+                    (work / n).chmod(0o640)
+                before = {n: (work / n).stat() for n in names}
+                env = os.environ | {'PROBE_FAULT': fault}
+                if exe == reference:
+                    result = subprocess.run([exe, *names], cwd=work, env=env, capture_output=True,
+                                            timeout=15)
+                    require(result.returncode == status, (fault, result))
+                    transcript = result.stdout
+                else:
+                    transcript = invoke(exe, r, work, env=env, status=status)
+                (out / f'{exe.name}.{fault}.log').write_bytes(transcript)
+                if fault.startswith('f'):
+                    require(b'injected refusal ' + fault[1:].encode() in transcript, (fault, transcript))
+                for n in names:
+                    path = work / n
+                    value = b'old' if fault else (b'script' if n == 'program.ld' else b'new')
+                    require(path.read_bytes() == value, (exe, fault, path))
+                    if fault:
+                        st = path.stat()
+                        require((st.st_ino, st.st_mode) == (before[n].st_ino, before[n].st_mode),
+                                (exe, fault, n, 'prior identity or mode changed'))
+                require(sorted(os.listdir(work)) == sorted([*names, 'program.s', 'derived.ld', 'driver']),
+                        (exe, fault, 'leak', os.listdir(work)))
+        for fault in ('assembly-fail', 'link-fail', 'assembly-cancel', 'link-cancel',
+                      'assembly-absent', 'link-absent', 'map-absent'):
+            for exe in programs:
+                for n in names:
+                    (work / n).unlink(missing_ok=True)
+                (work / 'program.o').write_bytes(b'old')
+                transcript = invoke(exe, r, work, env=os.environ | {'TOOL_FAULT': fault}, status=1)
+                if fault.endswith('fail'):
+                    require(b'tool rejected the request' in transcript and b'\x11' in transcript,
+                            (exe, fault, transcript))
+                require((work / 'program.o').read_bytes() == b'old' and
+                        not any((work / n).exists() for n in names if n != 'program.o'), fault)
+        # MinGW may have written the .exe even on a failed link.
+        windows = replace(r, target='windows-x86-64', level='x86-64-v3')
+        for exe in programs:
+            (work / 'program').write_bytes(b'old')
+            transcript = invoke(exe, windows, work, env=os.environ | {'TOOL_FAULT': 'link-fail'}, status=1)
+            require(b'tool rejected the request' in transcript and
+                    (work / 'program').read_bytes() == b'old' and not (work / 'program.exe').exists(), exe)
+        print('four outputs: 33 paired transactions and eight tool faults passed', flush=True)
+
+
+def inputs(programs, out):
+    with tempfile.TemporaryDirectory(dir=out) as name:
+        root = Path(name)
+        source = root / 'program.s'
+        source.write_bytes(b'nop\n')
+        tool = root / 'driver'
+        tool.write_text(f'#!{sys.executable}\n' + """
+import sys
+from pathlib import Path
+if sys.argv[1].startswith('-print-file-name='):
+    print(Path(__file__).parent / 'resolved')
+else:
+    Path(sys.argv[sys.argv.index('-o') + 1]).write_bytes(b'ok')
+""")
+        tool.chmod(0o700)
+        r = Request('linux-x86-64', 'x86-64-v3', assembly=str(source), driver=str(tool))
+        resolved = root / 'resolved'
+        archive = root / 'libpeer.a'
+        binary = root / 'bytes'
+        nested = root / 'nested'
+        nested.write_text(f'.incbin "{binary}"\n')
+        binary.write_bytes(b'protected')
+        resolved.write_bytes(b'!<arch>\n')
+        archive.write_text(f'GROUP ( AS_NEEDED ( "{resolved}" ) )')
+        source.write_text(f'label: nop; .include "{nested}"\n')
+        explicit = replace(r, libraries=('peer',), directories=(name,))
+        for exe in programs:
+            for plan, path in [(r, source), (r, tool), (r, binary), (r, nested),
+                               (explicit, archive), (explicit, resolved),
+                               (replace(r, libraries=('peer',)), resolved)]:
+                (root / 'program').hardlink_to(path)
+                transcript = invoke(exe, plan, root, status=1)
+                require(b'protected input' in transcript, (plan, path, transcript))
+                (root / 'program').unlink()
+            for bad in (replace(r, obj=True), replace(r, directories=('',)),
+                        replace(r, libraries=('',)), replace(r, target='windows-x86-64', static=True),
+                        replace(r, target='cortex-m0', level='armv6-m', static=True)):
+                (root / 'derived.ld').write_bytes(b'script')
+                require(invoke(exe, bad, root, status=1).startswith(b'plan\0'), bad)
+            missing = invoke(exe, replace(r, driver='no-such-driver'), root, status=1)
+            require(b'install no-such-driver' in missing, missing)
+            for bad in (b'.include "relative"', b'.macro name', b'.incbin argument'):
+                source.write_bytes(bad)
+                require(invoke(exe, r, root, status=1).startswith(b'inputs\0'), bad)
+            source.write_text(f'label: nop; .include "{nested}"\n')
+            require(not (root / 'program').exists(), 'unexpected output')
+            source.write_text(f'.include "{nested}"\n' * 8200)
+            invoke(exe, explicit, root)
+            source.write_text(f'label: nop; .include "{nested}"\n')
+            require((root / 'program').read_bytes() == b'ok', 'library search')
+            (root / 'program').unlink()
+        print('input aliases, planner boundaries and missing tools passed', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('refine', type=Path)
@@ -165,6 +317,8 @@ def main():
     out.mkdir(parents=True)
     refine = args.refine.resolve()
     programs, reference, oracle = build(refine, out)
+    inputs(programs, out)
+    publication(programs, reference, out)
     links(refine, programs, oracle, out)
 
 

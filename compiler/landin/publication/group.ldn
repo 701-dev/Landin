@@ -22,18 +22,33 @@ public path_at: (p: inputs, i: usize) -> (path: []u8 from p) =
     path = p.bytes[begin_at..<begin_at + mem.find(p.bytes[begin_at..<p.used], 0)]
 end path_at
 
+public index_of: (p: inputs, path: []u8) -> (index: usize) =
+    index = 0
+    while index < p.count do
+        return when text.equal_bytes(path_at(p, index), path)
+        inc index
+    end while
+end index_of
+
 public protect: (inout p: inputs, path: []u8, id: files.identity) -> none ! problem =
     fail refused when mem.find(path, 0) < lenof path
+    mut known := false
     if id.valid then
+        for i in usize(0)..<p.pairs do
+            if p.identities[2 * i] == id.device and p.identities[2 * i + 1] == id.inode then
+                known = true
+                break
+            end if
+        end for
+    end if
+    if id.valid and not known then
         fail space when p.pairs >= lenof p.identities / 2
         p.identities[p.pairs * 2] = id.device
         p.identities[p.pairs * 2 + 1] = id.inode
         inc p.pairs
     end if
     return when lenof path == 0
-    for i in usize(0)..<p.count do
-        return when text.equal_bytes(path_at(p, i), path)
-    end for
+    return when index_of(p, path) < p.count
     fail space when p.count == lenof p.starts or lenof path >= lenof p.bytes - p.used
     p.starts[p.count] = p.used
     inc p.count

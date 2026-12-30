@@ -140,7 +140,14 @@ run: (fs: any files.filesystem, tools: any processes.runner, h: any publication.
     image_path: toolchain.vector = (bytes: image[0..<8192], used: used[0..<1])
     try toolchain.linked_image(image_path, plan)
     plan.output = image[0..<used[0] - 1]
-    try invoke(fs, tools, w, plan, driver, link)
+    invoke(fs, tools, w, plan, driver, link) else (e)
+        --  Even a failed MinGW link can leave an image with an added
+        --  extension. Put it under the reservation before rolling back.
+        if not modules.same(plan.output, staged) then
+            _ = fs.request(files.move, plan.output, staged, 0, w.outputs.why)
+        end if
+        fail e
+    end
     w.diag.phase = "missing executable"
     if not modules.same(plan.output, staged) then
         moved := fs.request(files.move, plan.output, staged, 0, w.outputs.why)

@@ -7,6 +7,7 @@ import core/text
 --  Recurse through disjoint suffixes of the caller's file buffer. The
 --  parent remains live while a child's scanner uses its file name.
 public scan: type = struct
+    names: []mut usize
     seen: []mut files.identity
     assembly: []mut bool
     count: usize
@@ -144,18 +145,24 @@ end assembly_inputs
 inspect: (fs: any files.filesystem, inout p: publication.inputs, inout state: scan,
           path: []u8, assembly: bool, depth: usize, buffer: []mut u8) -> none ! publication.problem =
     fail publication.refused when depth > 16
+    key := publication.index_of(p, path)
+    for i in usize(0)..<state.count do
+        return when state.assembly[i] == assembly and state.names[i] == key
+    end for
     read := fs.request(files.snapshot, path, "", 0, buffer)
     fail publication.space when read.status == files.exhausted
     fail publication.refused when read.status <> files.ok
     try publication.protect(p, path, read.object)
-    for i in usize(0)..<state.count do
+    n := state.count
+    fail publication.space when n >= 4096 or n >= lenof state.seen
+        or n >= lenof state.assembly or n >= lenof state.names
+    state.names[n] = key
+    state.seen[n] = read.object
+    state.assembly[n] = assembly
+    inc state.count
+    for i in usize(0)..<n do
         return when state.assembly[i] == assembly and files.same(read.object, state.seen[i])
     end for
-    fail publication.space when state.count >= 4096 or state.count >= lenof state.seen
-        or state.count >= lenof state.assembly
-    state.seen[state.count] = read.object
-    state.assembly[state.count] = assembly
-    inc state.count
     s := buffer[0..<read.size]
     if not assembly then
         return when mem.find(s, 0) < lenof s or (lenof s >= 4 and text.equal_bytes(s[0..<4], "\x7fELF"))
