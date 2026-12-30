@@ -121,15 +121,6 @@ check_callbacks: (w: table, files: usize) -> none ! syntax.no_room =
         if w.declarations[i - 1].sort == 2 then
             key := declared(w, i)
             if template(w, key) then try validate_template(w, key) end if
-        elsif w.declarations[i - 1].sort == 0 then
-            key := declared(w, i)
-            if template(w, key) then
-                before := w.count[0]
-                for j in usize(1)..w.store.items[key - 1].slots do
-                    if j <> 3 then try signature_bounds(w, child(w, key, j), false) end if
-                end for
-                if before <> w.count[0] then w.rows[key].invalid = 1 end if
-            end if
         end if
     end for
     mut source: usize = 1

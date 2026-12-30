@@ -203,27 +203,8 @@ union_shape: (w: table, key: usize, depth: usize) -> (shape: union_parts) ! synt
     end if
 end union_shape
 
---  A fixed count can depend on an as yet unknown magnitude. The
---  operators permitted in the count do not depend on its value.
-signature_bounds: (w: table, key: usize, count: bool) -> none ! syntax.no_room =
-    return when key == 0
-    n := node(w, key)
-    if count then
-        if n.kind == syntax.k_call or n.kind == syntax.k_labeled_application or n.kind == syntax.k_complement or n.kind == syntax.k_wrapping_multiply or (n.kind >= syntax.k_wrapping_add and n.kind <= syntax.k_bitwise_or) then
-            try report(w, 305, key, 0, false, false)
-            return
-        end if
-        return when n.kind == syntax.k_size_of or n.kind == syntax.k_align_of
-    end if
-    for i in usize(1)..n.slots do
-        try signature_bounds(w, child(w, key, i), count or (n.kind == syntax.k_array_type and i == 1))
-    end for
-end signature_bounds
-
---  A rejected signature cannot supply a deduction pattern. A named
---  static actual has to denote a type before any runtime argument can
---  depend on it. Record the rejection on the call, as for a failed
---  contextual check, so a later lookup does not attempt substitution.
+--  Check named static actuals before deduction. A failed
+--  contextual check must not attempt substitution at a later lookup.
 static_arguments: (w: table, key: usize) -> none ! syntax.no_room =
     head := child(w, key, 1)
     return when head == 0
@@ -231,7 +212,7 @@ static_arguments: (w: table, key: usize) -> none ! syntax.no_room =
     return when index == 0 or w.declarations[index - 1].sort <> 0
     routine := declared(w, index)
     return when not template(w, routine)
-    mut rejected := w.rows[routine].invalid <> 0
+    mut rejected := false
     for i in usize(2)..w.store.items[key - 1].slots do
         arg := child(w, key, i)
         continue when w.meanings[arg - 1].role <> 2
