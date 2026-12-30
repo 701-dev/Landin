@@ -214,16 +214,14 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         end if
     end if
     if dynamic == 0 then
-        mut provider: cell = w.cells[c.providers + entry - 1]
-        mut depth: usize = 0
-        while provider.site <> 0 do
-            fail unsupported when depth >= w.count[tables] or provider.formal == 0
-            provider = w.cells[w.evidence[provider.formal].providers + entry - 1]
-            inc depth
-        end while
-        if provider.id <> 0 and provider.target == 0 then
-            try schedule(w, declared(w, provider.id))
-        end if
+        try schedule_provider(w, c, entry)
+    elsif selected <> 0 then
+        --  In the absence of an explicit construction, lowering uses
+        --  this concrete witness as the receiver's full dispatch table.
+        fallback := w.evidence[selected]
+        for j in usize(1)..fallback.entries do
+            try schedule_provider(w, fallback, j)
+        end for
     end if
     try record_call(w, head, 0, selected, slot, position, forward)
     mut dispatch: selection = w.selections[w.count[calls]]
@@ -346,18 +344,7 @@ erasable: (w: table, c: conformance, key: usize, want: usize, p: usize, depth: u
     fail unsupported when depth > lenof w.declarations
     mut i: usize = 1
     while i <= c.entries do
-        --  Erasing a value makes all its dispatch entries reachable,
-        --  including providers declared after the last root was visited.
-        mut provider := w.cells[c.providers + i - 1]
-        mut hops: usize = 0
-        while provider.site <> 0 and provider.formal <> 0 do
-            fail unsupported when hops >= w.count[tables]
-            provider = w.cells[w.evidence[provider.formal].providers + i - 1]
-            inc hops
-        end while
-        if provider.id <> 0 and provider.target == 0 then
-            try schedule(w, declared(w, provider.id))
-        end if
+        try schedule_provider(w, c, i)
         operation: usize = entry_at(w, c.concept_id, i)
         self: usize = runtime_part(w, operation, 1)
         env: instance = entry_env(w, c, operation)
@@ -429,3 +416,19 @@ public dispatch_slot: (w: table, index: usize, name: usize) -> (slot: usize) ! s
     fail unsupported when found.matches <> 1
     slot = found.slot
 end dispatch_slot
+
+
+--  A through cell names the same entry in its field's witness.
+--  Generic providers already have an instance in the worklist.
+schedule_provider: (w: table, c: conformance, entry: usize) -> none ! syntax.no_room | unsupported =
+    mut provider := w.cells[c.providers + entry - 1]
+    mut depth: usize = 0
+    while provider.site <> 0 do
+        fail unsupported when depth >= w.count[tables] or provider.formal == 0
+        provider = w.cells[w.evidence[provider.formal].providers + entry - 1]
+        inc depth
+    end while
+    if provider.id <> 0 and provider.target == 0 then
+        try schedule(w, declared(w, provider.id))
+    end if
+end schedule_provider
