@@ -83,7 +83,7 @@ int landin_tool_capture_close(int fd, char *reason, size_t size)
 {
     int result = real_landin_tool_capture_close(fd, reason, size);
     static int calls;
-    if ((fault("close") || fault("both")) && ++calls == 1) {
+    if (fault("twoclose") || ((fault("close") || fault("both")) && ++calls == 1)) {
         snprintf(reason, size, "injected close failure");
         return -1;
     }

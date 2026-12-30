@@ -223,6 +223,11 @@ note: (inout r: processes.result, inout out: text.builder, message: []u8,
     try text.append(out, detail)
 end note
 
+append_reason: (inout out: text.builder, reason: []u8) -> none ! mem.out_of_memory =
+    try text.append(out, "; ")
+    try text.append(out, reason)
+end append_reason
+
 cleanup: (held: resources, program: []u8, inout r: processes.result, inout out: text.builder) -> none =
     mut status: i32 = 0
     if held.child > 0 and landin_tool_stop(held.child, addr status) <> held.child then
@@ -233,20 +238,30 @@ cleanup: (held: resources, program: []u8, inout r: processes.result, inout out: 
     end if
     captures: [2]i32 = [held.output, held.errors]
     mut why: [16384]u8 = zeroed
+    mut reported := false
     mut i: usize = 0
     while i < 2 do
         if captures[i] >= 0 and landin_tool_capture_close(captures[i], addr why[0], lenof why) <> 0 then
-            note(r, out, "could not release temporary tool output: ", string(usize(addr why[0]))) else (e)
-                _ = e
-                r.status = processes.exhausted
-            end
+            reason := string(usize(addr why[0]))
+            if reported then
+                append_reason(out, reason) else (e)
+                    _ = e
+                    r.status = processes.exhausted
+                end
+            else
+                note(r, out, "could not release temporary tool output: ", reason) else (e)
+                    _ = e
+                    r.status = processes.exhausted
+                end
+                reported = true
+            end if
         end if
         inc i
     end while
     mut failed := false
     if held.input >= 0 then failed = libc.close(held.input) <> 0 end if
     if held.directory >= 0 and libc.close(held.directory) <> 0 then failed = true end if
-    if failed then
+    if failed and not reported then
         note(r, out, "could not release temporary tool output: ", "") else (e)
             _ = e
             r.status = processes.exhausted

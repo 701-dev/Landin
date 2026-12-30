@@ -4,6 +4,7 @@ import fcntl
 import os
 from pathlib import Path
 import subprocess
+import time
 import tempfile
 
 from files_cases import PLATFORM, ROOT, require
@@ -59,7 +60,11 @@ def run(program, root, env, mode, fault, out):
     if mode in ("timeout", "cancel"):
         with (root / "held").open() as handle:
             # Even a descendant still holding the descriptor keeps this locked.
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # A killed descendant may not yet have been scheduled to exit.
+            # The child's own five-second alarm bounds a missed group kill.
+            start = time.monotonic()
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            require(time.monotonic() - start < 2, (name, "descendant survived"))
         (root / "held").unlink()
     require(sorted(os.listdir(root)) == ["absent", "bin", "input", "other"], name)
     return result.stdout, result.stderr
@@ -121,7 +126,7 @@ def compare(programs, out):
                      for mode in ("counts", "meter", "allocated"))
         for fault in ("poll", "input", "write", "log"):
             tests.append(("channel", fault, (b"in\0!" if fault == "log" else b"") + b"unavailable"))
-        for fault in ("second", "wait", "reaped", "read", "close", "both"):
+        for fault in ("second", "wait", "reaped", "read", "close", "both", "twoclose"):
             tests.append(("fault", fault, None))
         for mode, fault, expected in tests:
             reference = None
@@ -135,6 +140,8 @@ def compare(programs, out):
                         require(answer == (expected, stderr), (mode, fault, answer[0][:300], answer[1]))
                     else:
                         require(answer[0].startswith(b"\2" + bytes(4)) and not answer[1], answer)
+                        if fault == "twoclose":
+                            require(answer[0].count(b"injected close") == 2, answer)
                         if fault == "both":
                             require(b"read retained" in answer[0] and b"cleanup:" in answer[0]
                                     and b"injected close" in answer[0], answer)
