@@ -1,3 +1,4 @@
+import compiler/landin/checking
 import compiler/landin/debug
 import compiler/landin/hosted
 import compiler/landin/lowering
@@ -51,13 +52,19 @@ end sum
 
 registers: [6][]u8 = ["x10", "x11", "x12", "x13", "x14", "x15"]
 
+word_kind: (kind: usize) -> (yes: bool) =
+    yes = kind == 8 or kind == 13 or kind == 16 or kind == 17
+end word_kind
+
 instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
     h: hosted.context = d.h
     r: lowering.item = h.t.items[item - 1]
     o: hosted.output = h.o
     op: usize = v.op
+    fail syntax.no_room when v.kind <> 1 and not word_kind(v.kind)
+    signed: bool = v.kind == 13 or v.kind == 17
     args: []usize = h.t.operands[v.start..<v.start + v.count]
-    if op == lowering.number or op == lowering.truth then
+    if op == lowering.number then
         try hosted.append(o, "li x5, ")
         if v.extra <> 0 and v.payload <> 0 then
             try hosted.append(o, "-")
@@ -71,6 +78,7 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction)
         try word(o, "mv v", r.values + usize(v.payload), ", x5")
         return
     elsif op == lowering.read_datum or op == lowering.write_datum then
+        fail syntax.no_room when not word_kind(h.t.items[usize(v.payload) - 1].kind)
         try line(o, "la x6, ", hosted.name(h, usize(v.payload)), "")
         if op == lowering.write_datum then
             try word(o, "mv x5, v", args[0], "")
@@ -88,17 +96,19 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction)
             try line(o, names[op - 48], " x5, x5, x6", "")
         elsif op == 38 or op == 41 then
             if op == 38 and v.loose == 0 then
+                fail syntax.no_room when signed
                 try hosted.append(o, "mulhu x7, x5, x6\nmul x5, x5, x6\n")
                 try trap(h, item, "bnez x7, ")
             else
                 try hosted.append(o, "mul x5, x5, x6\n")
             end if
         elsif op == 39 or op == 40 then
+            fail syntax.no_room when signed
             try trap(h, item, "beqz x6, ")
             if op == 39 then
-                try hosted.append(o, "divu x5, x5, x6\n")
+                try hosted.append(o, "divu x7, x5, x6\nmv x5, x7\n")
             else
-                try hosted.append(o, "remu x5, x5, x6\n")
+                try hosted.append(o, "divu x7, x5, x6\nmul x18, x7, x6\nsub x5, x5, x18\n")
             end if
         else
             fail syntax.no_room
@@ -154,15 +164,55 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction)
     try word(o, "mv v", id, ", x5")
 end instruction
 
+--  Naked routines have no window, frame or compiler return. The
+--  description writer supplies the boot-stage section at its marker.
+naked_body: (d: debug.context, item: usize) -> none ! syntax.no_room =
+    h: hosted.context = d.h
+    r: lowering.item = h.t.items[item - 1]
+    o: hosted.output = h.o
+    mut i: usize = 0
+    while i < r.values do
+        v: lowering.instruction = h.t.values[r.value_base + i]
+        inc i
+        try debug.mark(d, o, "value", item, i)
+        try debug.row(d, o, item, i)
+        if v.op == 68 and v.assembly_count == 0 then
+            text: []u8 = hosted.word(h, usize(v.payload))
+            mut start: usize = 0
+            while start < lenof text do
+                mut limit: usize = start
+                while limit < lenof text and text[limit] <> 10 do
+                    inc limit
+                end while
+                if limit > start then
+                    try line(o, "\t", text[start..<limit], "")
+                end if
+                start = limit + 1
+            end while
+        else
+            fail syntax.no_room when v.op <> 78
+        end if
+        try debug.mark(d, o, "after", item, i)
+    end while
+    try hosted.append(o, "\till\n")
+    try debug.mark(d, o, "end", item, 0)
+    try function_size(o, "", hosted.name(h, item))
+end naked_body
+
 public routine: (d: debug.context, item: usize, serial: []mut usize) -> (frame: usize) ! syntax.no_room =
     h: hosted.context = d.h
     o: hosted.output = h.o
     r: lowering.item = h.t.items[item - 1]
     name: []u8 = hosted.name(h, item)
-    try hosted.append(o, "\t.section .text.landin_routine_")
-    try hosted.decimal(o, u128(item))
-    try hosted.append(o, ",\"ax\",@progbits\n")
-    if r.exposed <> 0 or modules.same(name, "start") then
+    node: syntax.node = checking.node(h.w, checking.declared(h.w, r.declaration))
+    if node.boot <> 0 then
+        try hosted.append(o, "\x00")
+    else
+        try hosted.append(o, "\t.section .text.landin_routine_")
+        try hosted.decimal(o, u128(item))
+        try hosted.append(o, ",\"ax\",@progbits\n")
+    end if
+    if r.exposed <> 0 or node.machine <> 0 or modules.same(name, "start") then
         try line(o, "\t.globl ", name, "")
     end if
     try hosted.append(o, "\t.p2align 2\n")
@@ -170,10 +220,20 @@ public routine: (d: debug.context, item: usize, serial: []mut usize) -> (frame: 
     try line(o, name, ":", "")
     try debug.mark(d, o, "begin", item, 0)
     try debug.row(d, o, item, 0)
+    if node.machine == 2 then
+        frame = 0
+        try naked_body(d, item)
+        return
+    end if
     mark: usize = o.used[0]
     try hosted.append(o, "landin.entry\n")
     fail syntax.no_room when r.parameters > lenof registers
     mut i: usize = 0
+    while i < r.slots do
+        fail syntax.no_room when not word_kind(h.t.slots[r.slot_base + i].kind)
+        inc i
+    end while
+    i = 0
     while i < r.parameters do
         try line(o, "mv x6, ", registers[i], "")
         inc i

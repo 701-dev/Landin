@@ -43,12 +43,16 @@ show_xtensa: (w: checking.table, t: lowering.table, units: []modules.unit, heade
         inc i
         if r.blocks > 0 and r.datum == 0 then
             frame: usize = try xtensa.routine(d, i, serial[0..<1])
+            mut stack: usize = 0
+            if frame <> 0 then
+                stack = frame + 16
+            end if
             number(84)
             number(i)
             number(frame / 65536)
             number(frame % 65536)
-            number((frame + 16) / 65536)
-            number((frame + 16) % 65536)
+            number(stack / 65536)
+            number(stack % 65536)
             number(1024)
             _ = putchar(10)
         end if
