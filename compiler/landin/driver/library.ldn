@@ -14,7 +14,8 @@ holds: (fs: any files.filesystem, path: hosted.output, prefix: usize) -> (found:
     for root in roots do
         path.used[0] = prefix
         try hosted.append(path, root)
-        if files.ask(fs, files.directory, path.bytes[0..<path.used[0]]).flag then
+        info := files.ask(fs, files.directory, path.bytes[0..<path.used[0]])
+        if info.flag then
             found = true
             return
         end if
@@ -44,5 +45,6 @@ locate: (fs: any files.filesystem, bytes: []mut u8) -> (size: usize) ! syntax.no
     return when not try holds(fs, path, top)
     path.used[0] = top
     try hosted.append(path, "/compiler/ada")
-    if files.ask(fs, files.directory, bytes[0..<used[0]]).flag then size = top end if
+    info := files.ask(fs, files.directory, bytes[0..<used[0]])
+    if info.flag then size = top end if
 end locate
