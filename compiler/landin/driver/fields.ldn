@@ -3,6 +3,15 @@ import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/syntax
 
+field_instance: (w: checking.table, context: checking.issue_context, out: hosted.output) -> none ! failure =
+    try expression_instance(w, context.job, out)
+    if context.more <> 0 then
+        try hosted.append(out, ", and ")
+        try hosted.decimal(out, u128(context.more))
+        try hosted.append(out, if context.more == 1 then " more instance" else " more instances" end if)
+    end if
+end field_instance
+
 --  A type name selects from declared conformances. A type parameter
 --  selects only from its constraint, even in a concrete instance.
 unresolved_entry_report: (w: checking.table, index: usize, out: hosted.output, base: usize) -> (handled: bool) ! failure =
@@ -28,7 +37,7 @@ unresolved_entry_report: (w: checking.table, index: usize, out: hosted.output, b
         try module_part(out, "", name, "`")
         try routine_labels(w, issue, out, "")
         try hosted.append(out, "[1290]: a type parameter's entries are its constraint's and the concepts it refines")
-        try expression_instance(w, context.job, out)
+        try field_instance(w, context, out)
     elsif kind == syntax.k_type_declaration then
         actual := w.rows[decl].identity
         try hosted.append(out, "no conformance of `")
@@ -87,9 +96,9 @@ end fill_report
 argument_label_report: (w: checking.table, index: usize, out: hosted.output) -> none ! failure =
     issue := w.issues[index]
     context := w.contexts[index]
-    signature := usize(context.expected)
+    duplicate := expression_kind(w, context.secondary) == syntax.k_call_argument
     try module_prefix(out, issue.code)
-    if context.secondary == signature then
+    if not duplicate then
         name := routine_word(w, context.primary)
         try module_part(out, "`", name, "` is not a runtime parameter of this callable")
         try routine_labels(w, issue, out, "the callable signature")
@@ -99,10 +108,10 @@ argument_label_report: (w: checking.table, index: usize, out: hosted.output) -> 
         try routine_labels(w, issue, out, "the first argument for this parameter")
         try hosted.append(out, "[1920]: every runtime parameter is filled exactly once")
     end if
-    try expression_instance(w, context.job, out)
+    try field_instance(w, context, out)
     try hosted.append(out, "\n")
-    if context.secondary == signature then
-        try suggest_label(w, out, signature, routine_word(w, context.primary))
+    if not duplicate then
+        try suggest_label(w, out, context.secondary, routine_word(w, context.primary))
     end if
 end argument_label_report
 
