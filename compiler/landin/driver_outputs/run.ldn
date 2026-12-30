@@ -1,0 +1,115 @@
+import compiler/landin/files
+import compiler/landin/processes
+import compiler/landin/publication
+import compiler/landin/toolchain
+import compiler/landin/hosted
+import compiler/landin/syntax
+import compiler/landin/modules
+import core/text
+import core/mem
+
+program_name: (inputs: [][]u8) -> (name: []u8 from inputs) =
+    name = "program"
+    return when lenof inputs == 0
+    path := inputs[0]
+    mut n := lenof path
+    while n > 0 and path[n - 1] == 47 do dec n end while
+    base := path[files.split(path[0..<n])..<n]
+    n = lenof base
+    if n > 4 and modules.same(base[n - 4..<n], ".ldn") then n -= 4 end if
+    if n > 0 and not modules.among(base[0..<n], ". ..") then name = base[0..<n] end if
+end program_name
+
+launch: (tools: any processes.runner, program: []u8, name: []u8,
+         args: [][]u8, errors: hosted.output) -> (status: i32) ! syntax.no_room =
+    mut q := processes.tool(program, args)
+    q.action = processes.attached
+    q.limit_ns = 0
+    mut message: [16384]u8 = zeroed
+    mut empty: [1]u8 = zeroed
+    child := tools.run(q, message, empty[0..<0])
+    said := message[0..<child.size]
+    if child.status <> processes.ok then
+        status = 1
+        try hosted.append(errors, "refine: ")
+        if lenof said > 0 then try hosted.append(errors, said)
+        else try hosted.append(errors, "cannot start program") end if
+        try hosted.append(errors, "\n")
+    elsif child.ended == processes.signaled then
+        status = 128 + child.signal
+        return when modules.same(said, "SIGPIPE")
+        try hosted.append(errors, "refine: ")
+        try hosted.append(errors, name)
+        try hosted.append(errors, " was ended by ")
+        try hosted.append(errors, said)
+        try hosted.append(errors, " (signal ")
+        try hosted.decimal(errors, u128(child.signal))
+        try hosted.append(errors, ")\n")
+    elsif child.ended == processes.exited then
+        status = child.code
+    else
+        status = 1
+        try hosted.append(errors, "refine: program timed out\n")
+    end if
+end launch
+
+execute: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
+          request: toolchain.request, inputs: [][]u8, assembly: []u8, document: []u8, sidecar: []u8,
+          directory: []u8, args: [][]u8, errors: hosted.output)
+         -> (status: i32) ! syntax.no_room | mem.out_of_memory =
+    mut plan := request
+    name := program_name(inputs)
+    mut path: [8192]u8 = zeroed
+    mut b := text.over(path)
+    try text.append(b, directory)
+    try text.append(b, "/")
+    try text.append(b, name)
+    size := text.length(b)
+    mut map_path := document
+    if source_map(plan, document) or (lenof document == 0 and lenof sidecar > 0) then
+        try text.append(b, ".sources.json")
+        map_path = text.used(b)
+    end if
+    plan.output = path[0..<size]
+    status = try publish(fs, tools, h, plan, inputs, assembly, map_path, sidecar, true, errors)
+    return when status <> 0
+    return when tools.cancellation() <> 0
+    status = try launch(tools, plan.output, name, args, errors)
+end execute
+
+run: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
+      plan: toolchain.request, inputs: [][]u8, assembly: []u8, map_path: []u8,
+      sidecar: []u8, args: [][]u8, errors: hosted.output) -> (status: i32) ! syntax.no_room =
+    status = 1
+    if not plan.native then
+        status = 2
+        try hosted.append(errors, "error[L0002]: run runs a program on this compiler's own host, and not on ")
+        try hosted.append(errors, plan.target)
+        try hosted.append(errors, "; build one for ")
+        try hosted.append(errors, plan.target)
+        try hosted.append(errors, " with refine compile --target=")
+        try hosted.append(errors, plan.target)
+        try hosted.append(errors, "\n")
+        return
+    end if
+    mut path: [4096]u8 = zeroed
+    made := fs.request(files.private_directory, "refine-run-", "", 0, path)
+    if made.status <> files.ok or made.size == 0 then
+        try hosted.append(errors, "error[L0005]: cannot make a private directory for the program under TMPDIR or /tmp\n")
+        return
+    end if
+    directory := path[0..<made.size]
+    --  Even a full diagnostic buffer must not bypass removal.
+    status = execute(fs, tools, h, plan, inputs, assembly, map_path,
+                     sidecar, directory, args, errors) else 71
+    removed := files.ask(fs, files.remove_tree, directory)
+    if removed.status <> files.ok and removed.status <> files.missing then
+        mut why: [16384]u8 = zeroed
+        reason := fs.request(files.removal_reason, "", "", 0, why)
+        try hosted.append(errors, "refine: cannot remove ")
+        try hosted.append(errors, directory)
+        try hosted.append(errors, ": ")
+        try hosted.append(errors, why[0..<reason.size])
+        try hosted.append(errors, "\n")
+    end if
+end run

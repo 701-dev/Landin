@@ -1,0 +1,46 @@
+import compiler/landin/files
+import compiler/landin/publication
+
+--  linking.build owns its image group. Advance the assembly and source
+--  map once per phase, immediately before the image, with the full set
+--  of inputs discovered by the linker. The caller finishes these two
+--  reservations according to the image group's final commit decision.
+companions: type = struct
+    host: any publication.adapter
+    fs: any files.filesystem
+    image: []publication.entry
+    extra: []publication.entry
+end companions
+
+prepare: (self: companions, path: []u8, flags: i32, root: []u8,
+          stage: []mut u8, why: []mut u8) -> (r: files.reply) =
+    r = self.host.prepare(path, flags, root, stage, why)
+end prepare
+
+advance: (self: companions, token: i32, action: i32, p: publication.inputs,
+          why: []mut u8) -> (r: files.reply) =
+    if action <= publication.install and token == self.image[0].token then
+        for i in usize(0)..<lenof self.extra do
+            r = self.host.advance(self.extra[i].token, action, p, why)
+            return when r.status <> files.ok
+            cancelled := files.ask(self.fs, files.cancelled, "")
+            if cancelled.flag then
+                r.status = files.refused
+                r.size = 0
+                return
+            end if
+        end for
+    end if
+    r = self.host.advance(token, action, p, why)
+end advance
+
+companions is publication.adapter (prepare: prepare, advance: advance)
+
+write: (fs: any files.filesystem, inout g: publication.group, n: usize, data: []u8)
+       -> none ! publication.refused =
+    r := fs.request(files.write, publication.stage(g, n), data, 0, g.why)
+    if r.status <> files.ok then
+        g.size = r.size
+        fail publication.refused
+    end if
+end write

@@ -1,0 +1,122 @@
+import compiler/landin/files
+import compiler/landin/processes
+import compiler/landin/publication
+import compiler/landin/linking
+import compiler/landin/toolchain
+import compiler/landin/hosted
+import compiler/landin/syntax
+import compiler/landin/modules
+import compiler/landin/diagnostics
+import core/mem
+
+escaped: (errors: hosted.output, s: []u8) -> none ! syntax.no_room =
+    n := diagnostics.escaped(errors.bytes, errors.used[0], s)
+    fail syntax.no_room when n > lenof errors.bytes
+    errors.used[0] = n
+end escaped
+
+unsupported: (errors: hosted.output, mode: []u8) -> (status: i32) ! syntax.no_room =
+    status = 2
+    try hosted.append(errors, "error[L0002]: --emit does not take `")
+    try escaped(errors, mode)
+    try hosted.append(errors, "`; it takes asm, exe, ir, ir-annotated or linker-script\n")
+end unsupported
+
+path_error: (errors: hosted.output) -> none ! syntax.no_room =
+    try hosted.append(errors, "error[L0005]: output path is too long; choose a shorter path\n")
+end path_error
+
+check_paths: (fs: any files.filesystem, inputs: [][]u8, names: [][]u8, errors: hosted.output)
+             -> (ok: bool) ! syntax.no_room =
+    ok = false
+    for i in usize(0)..<lenof names do
+        path := names[i]
+        if lenof path > 0 then
+            seen := files.ask(fs, files.observe, path)
+            if seen.status == files.missing and not seen.flag then
+                try hosted.append(errors, "error[L0005]: artifact output parent is missing: ")
+                try escaped(errors, path)
+                try hosted.append(errors, "; create the parent directory or choose an output path under an existing directory, then retry\n")
+                return
+            end if
+            if files.overlaps_any(fs, path, inputs) then
+                try hosted.append(errors, "error[L0002]: artifact collides with source: ")
+                try escaped(errors, path)
+                try hosted.append(errors, "; choose another output path and retry\n")
+                return
+            end if
+            for j in usize(0)..<i do
+                if lenof names[j] > 0 and files.overlaps_any(fs, path, names[j..<j + 1]) then
+                    try hosted.append(errors, "error[L0002]: artifact collides with another output: ")
+                    try escaped(errors, path)
+                    try hosted.append(errors, "; choose another output path and retry\n")
+                    return
+                end if
+            end for
+        end if
+    end for
+    ok = true
+end check_paths
+
+retained: (errors: hosted.output, g: publication.group) -> none ! syntax.no_room =
+    return when g.state == publication.clean
+    try hosted.append(errors, "error[L0005]: ")
+    if g.state == publication.published_prior_retained then
+        try hosted.append(errors, "artifact generation is published, but cleaning up after it failed: ")
+    elsif g.state == publication.restored_stage_retained then
+        try hosted.append(errors, "artifact generation was not published; cleaning up its private files failed: ")
+    else
+        try hosted.append(errors, "rollback of artifact generation is incomplete: ")
+    end if
+    try escaped(errors, g.cleanup[0..<g.retained])
+    try hosted.append(errors, "\n")
+end retained
+
+failure: (errors: hosted.output, plan: toolchain.request, w: linking.work, g: publication.group)
+         -> none ! syntax.no_room =
+    child := w.diag.child
+    said := w.diag.output[0..<child.size]
+    phase := w.diag.phase
+    if child.status == processes.missing then
+        try hosted.append(errors, "error[L0500]: ")
+        if lenof plan.driver > 0 then
+            try hosted.append(errors, "cannot run ")
+            try escaped(errors, plan.driver)
+            try hosted.append(errors, " for target ")
+        else
+            try hosted.append(errors, "no compiler driver to link ")
+        end if
+        try escaped(errors, plan.target)
+        try hosted.append(errors, "\n  = note: ")
+        try escaped(errors, said)
+    elsif lenof phase == 0 or modules.among(phase, "prepare publish") then
+        try hosted.append(errors, "error[L0005]: cannot publish artifact generation: ")
+        if g.size > 0 then try escaped(errors, g.why[0..<g.size])
+        elsif w.outputs.size > 0 then try escaped(errors, w.outputs.why[0..<w.outputs.size])
+        else try escaped(errors, plan.output) end if
+    else
+        try hosted.append(errors, "error[L0501]: ")
+        if lenof plan.driver > 0 then try escaped(errors, plan.driver)
+        else try hosted.append(errors, "compiler driver") end if
+        if modules.same(phase, "missing executable") then
+            try hosted.append(errors, " reported success but produced no executable at ")
+            try escaped(errors, plan.output)
+        elsif child.status <> processes.ok or child.ended <> processes.exited then
+            try hosted.append(errors, " was stopped before it could finish")
+        elsif child.code > 0 then
+            try hosted.append(errors, " failed with status ")
+            try hosted.decimal(errors, u128(child.code))
+        else
+            try hosted.append(errors, " failed during ")
+            try escaped(errors, phase)
+        end if
+        mut at: usize = 0
+        while at < lenof said do
+            last := at + mem.find(said[at..<lenof said], 10)
+            try hosted.append(errors, "\n  | ")
+            try escaped(errors, said[at..<last])
+            at = last + 1
+        end while
+    end if
+    try hosted.append(errors, "\n")
+end failure
