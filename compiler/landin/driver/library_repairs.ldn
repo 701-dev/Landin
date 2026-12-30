@@ -1,0 +1,249 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Compare logical module identities. The spelling at a call may be
+--  an alias and a project routine can have the same name.
+library_decl: (w: checking.table, index: usize, path: []u8, name: []u8) -> (yes: bool) ! failure =
+    yes = false
+    return when index == 0
+    d := w.declarations[index - 1]
+    owner := w.owners[d.source - 1].owner
+    return when owner <= 1 or w.units[owner - 1].logical == 0
+    yes = modules.same(try scanning.spelling(w.names, w.units[owner - 1].logical), path)
+      and modules.same(try scanning.spelling(w.names, d.name), name)
+end library_decl
+
+receiver_shape: (w: checking.table, key: usize) -> (shape: usize) =
+    shape = w.rows[key].typed
+    if shape == 0 then
+        index := w.meanings[key - 1].bound
+        if index <> 0 then shape = w.rows[checking.declared(w, index)].identity end if
+    end if
+end receiver_shape
+
+--  Only diagnose the old order when the moved positions all match
+--  its argument kinds. Unchanged leading positions impose no test.
+argument_shape: (w: checking.table, key: usize) -> (kind: usize) =
+    item := checking.node(w, key)
+    if item.kind == syntax.k_any_construction or item.kind == syntax.k_any_type then
+        kind = checking.erased_type
+    elsif item.kind == syntax.k_integer_literal then
+        kind = 1
+    else
+        kind = w.rows[receiver_shape(w, key)].kind
+        if kind == checking.fixed_array then kind = checking.slice end if
+    end if
+end argument_shape
+
+old_order: (w: checking.table, key: usize) -> (rule: usize) ! failure =
+    rule = 0
+    call := checking.node(w, key)
+    return when call.slots < 3 or call.slots > 4
+    callee := checking.child(w, key, 1)
+    item := checking.node(w, callee)
+    return when item.kind <> syntax.k_member_selection
+    index := w.meanings[callee - 1].bound
+    mut shapes: [3]usize = zeroed
+    for i in usize(2)..call.slots do
+        arg := checking.child(w, key, i)
+        continue when arg == 0
+        if w.store.items[arg - 1].kind == syntax.k_call_argument then
+            return when w.store.items[arg - 1].name <> 0
+            shapes[i - 2] = argument_shape(w, checking.child(w, arg, 1))
+        else
+            shapes[i - 2] = argument_shape(w, arg)
+        end if
+    end for
+    if call.slots == 3 then
+        if shapes[0] == checking.nominal and shapes[1] == checking.slice and try library_decl(w, index, "core/random", "shuffle") then rule = 1 end if
+    elsif shapes[0] == checking.nominal and shapes[1] > 0 and shapes[1] <= 12 and shapes[2] == checking.nominal then
+        if try library_decl(w, index, "core/mem", "transfer") then rule = 2 end if
+    elsif shapes[1] == checking.slice and shapes[2] == checking.erased_type then
+        if try library_decl(w, index, "core/fibre/stacks", "round_over") then rule = 3
+        elsif try library_decl(w, index, "core/io/fake", "network_over_turns") then rule = 4 end if
+    elsif shapes[0] == checking.nominal and shapes[1] == checking.erased_type and shapes[2] == checking.slice then
+        base := receiver_shape(w, checking.child(w, callee, 1))
+        if try library_decl(w, w.rows[base].owner, "core/io", "file_system") and modules.same(try scanning.spelling(w.names, item.name), "make_temporary") then rule = 5 end if
+    end if
+end old_order
+
+--  A wrong order can refuse more than one argument. Retain one report
+--  at the call and leave diagnostics outside the moved positions alone.
+order_reports: (w: checking.table, source: usize, key: usize) -> none ! failure =
+    call := checking.node(w, key)
+    mut found := false
+    mut count: usize = 0
+    for i in usize(0)..<w.count[0] do
+        mut issue := w.issues[i]
+        if issue.source == source and issue.first >= call.first and issue.limit <= call.limit
+          and (issue.code == 301 or issue.code == 318 or issue.code == 334 or issue.code == 340) then
+            continue when found
+            return when try old_order(w, key) == 0
+            found = true
+            issue.code = 696
+            issue.first = call.first
+            issue.limit = call.limit
+        end if
+        w.issues[count] = issue
+        w.contexts[count] = w.contexts[i]
+        inc count
+    end for
+    w.count[0] = count
+end order_reports
+
+old_entry: (w: checking.table, key: usize, issue: modules.issue) -> (yes: bool) ! failure =
+    yes = false
+    node := checking.node(w, key)
+    return when node.kind <> syntax.k_conformance_declaration or issue.related == 0
+    concept_id := checking.child(w, key, 2)
+    return when concept_id == 0 or not try library_decl(w, w.meanings[concept_id - 1].bound, "core/io", "file_system")
+    for i in usize(3)..node.slots do
+        entry := checking.child(w, key, i)
+        part := checking.node(w, entry)
+        continue when part.kind <> syntax.k_conformance_entry or not modules.same(try scanning.spelling(w.names, part.name), "make_temporary")
+        bound := w.meanings[checking.child(w, entry, 1) - 1].bound
+        return when bound == 0 or w.declarations[bound - 1].source <> issue.related
+        fn := checking.declared(w, bound)
+        return when w.store.items[fn - 1].slots <> 7
+        first := checking.child(w, fn, 5)
+        return when w.store.items[first - 1].first <> issue.start
+        yes = w.rows[w.rows[first].identity].kind == checking.nominal
+          and w.rows[w.rows[checking.child(w, fn, 6)].identity].kind == checking.erased_type
+          and w.rows[w.rows[checking.child(w, fn, 7)].identity].kind == checking.slice
+        return
+    end for
+end old_entry
+
+order_advice: (rule: usize) -> (text: []u8) =
+    if rule == 1 then
+        text = "D1954: `random.shuffle` takes the values first and the generator second"
+    elsif rule == 2 then
+        text = "D1954: `mem.transfer` takes the target first, then the source and the index, as `mem.copy` takes `into` first"
+    elsif rule == 3 then
+        text = "D1954: `stacks.round_over` takes the state, then `when_idle`, then the fibres; a capability comes before the inputs"
+    elsif rule == 4 then
+        text = "D1954: `fake.network_over_turns` takes the state, then `runs`, then the sockets; a capability comes before the inputs"
+    else
+        text = "D1954: `make_temporary` of `io.file_system` takes `names` before `directory`, then `into`; a capability comes before the inputs"
+    end if
+end order_advice
+
+order_help: (w: checking.table, o: hosted.output, snap: sources.snapshot, issue: modules.issue, key: usize, rule: usize) -> none ! failure =
+    call := checking.node(w, key)
+    callee := checking.node(w, checking.child(w, key, 1))
+    name := snap.text[callee.first..<callee.limit]
+    try module_part(o, "`", name, "` takes these arguments in another order")
+    try module_label(o, snap, issue)
+    try module_note(o, order_advice(rule))
+    try module_part(o, "  = help: write `", name, "(")
+    for i in usize(2)..call.slots do
+        mut at := i
+        if rule == 2 then
+            at = if i == 2 then 4 else i - 1 end if
+        elsif rule == 3 or rule == 4 then
+            if i > 2 then at = 7 - i end if
+        elsif i < 4 then
+            at = 5 - i
+        end if
+        arg := checking.node(w, checking.child(w, key, at))
+        if i > 2 then try hosted.append(o, ", ") end if
+        try hosted.append(o, snap.text[arg.first..<arg.limit])
+    end for
+    try hosted.append(o, ")`\n")
+end order_help
+
+--  Resolve removed field and label spellings against the actual type
+--  of the receiver or the actual declaration of the called routine.
+removed_name: (w: checking.table, key: usize, code: usize, word: []u8) -> (where: []u8, successor: []u8, decision: usize) ! failure =
+    where = ""
+    successor = ""
+    decision = 2034
+    site := checking.node(w, key)
+    tree := w.store.trees[w.rows[key].source - 1]
+    if code == 327 then
+        return when site.kind <> syntax.k_call_argument or not modules.same(word, "entries")
+        parent := try syntax.enclosing(w.store, tree, key - tree.start)
+        return when parent == 0
+        index := w.meanings[checking.child(w, tree.start + parent, 1) - 1].bound
+        if try library_decl(w, index, "core/fibre/stacks", "round_over") then where = "stacks.round_over"
+        elsif try library_decl(w, index, "hosted/events", "over") then where = "events.over"
+        else return end if
+        successor = "fibres"
+        return
+    end if
+    mut shape: usize = 0
+    if site.kind == syntax.k_member_selection then
+        shape = receiver_shape(w, checking.child(w, key, 1))
+    elsif site.kind == syntax.k_field_value then
+        parent := try syntax.enclosing(w.store, tree, key - tree.start)
+        return when parent == 0
+        shape = w.rows[tree.start + parent].typed
+    end if
+    owner := w.rows[shape].owner
+    if try library_decl(w, owner, "core/io", "line") then where = "io.line"
+    elsif try library_decl(w, owner, "core/io", "directory") then where = "io.directory"
+    else return end if
+    if modules.same(word, "finished") then
+        decision = 2030
+        successor = "at_end"
+    elsif modules.same(word, "cursor") and modules.same(where, "io.directory") then
+        successor = "consumed"
+    end if
+end removed_name
+
+library_report: (w: checking.table, issue: modules.issue, o: hosted.output) -> (handled: bool) ! failure =
+    handled = false
+    return when issue.code <> 308 and issue.code <> 327 and issue.code <> 338 and issue.code <> 696
+    tree := w.store.trees[issue.source - 1]
+    id := module_site(w.store, tree, issue)
+    return when id == 0
+    key := tree.start + id
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+    word := snap.text[issue.first..<issue.limit]
+    if issue.code == 696 then
+        if w.store.items[key - 1].kind == syntax.k_call then
+            rule := try old_order(w, key)
+            return when rule == 0
+            try module_prefix(o, 696)
+            try order_help(w, o, snap, issue, key, rule)
+        elsif try old_entry(w, key, issue) then
+            try module_prefix(o, 696)
+            try hosted.append(o, "this function takes the parameters of `make_temporary` in another order")
+            try module_label(o, snap, issue)
+            related := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.related)
+            module_related(o, related, issue, "the first parameter out of place")
+            try module_note(o, order_advice(5))
+        else
+            return
+        end if
+    elsif issue.code == 338 then
+        return when issue.related == 0 or not try library_decl(w, w.meanings[key - 1].bound, "core/io", "variable")
+        try module_prefix(o, 696)
+        try module_part(o, "`", word, "` is no longer a type")
+        try module_label(o, snap, issue)
+        related := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.related)
+        module_related(o, related, issue, "the routine it names")
+        try module_note(o, "D2033: the record of an environment variable is `text.os_variable`; `io.variable` lends the variable at an index")
+        try hosted.append(o, "  = help: write `text.os_variable`\n")
+    else
+        (owner, successor, decision) := try removed_name(w, key, issue.code, word)
+        return when lenof successor == 0
+        try module_prefix(o, 696)
+        if issue.code == 327 then
+            try module_part(o, "`", word, "` is no longer a parameter of this callable")
+        else
+            try module_part(o, "the library no longer declares `", word, "` here")
+        end if
+        try module_label(o, snap, issue)
+        try hosted.append(o, "  = note: D")
+        try hosted.decimal(o, u128(decision))
+        try module_part(o, ": ", owner, "'s `")
+        try module_part(o, word, "` is `", successor)
+        try module_part(o, "`\n  = help: write `", successor, "`\n")
+    end if
+    handled = true
+end library_report
