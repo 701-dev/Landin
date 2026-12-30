@@ -350,6 +350,10 @@ reject_destructuring: (w: table, key: usize) -> none =
 end reject_destructuring
 
 check_destructuring: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
+    mut pattern: row = w.rows[key]
+    return when pattern.inferring == 2
+    pattern.inferring = 2
+    w.rows[key] = pattern
     reject_destructuring(w, key)
     source: usize = child(w, key, 1)
     if w.store.items[source - 1].kind == syntax.k_labeled_application then

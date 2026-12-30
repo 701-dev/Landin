@@ -91,7 +91,9 @@ decode_float: (w: table, key: usize, kind: usize) -> (result: rounded) =
     else
         point = point + exponent
     end if
-    if point > leading + 1024 then
+    --  The first nonzero hex digit can still have three leading zero
+    --  bits. Test the exact exponent after normalization and rounding.
+    if radix == 16 and point > leading + 1024 + 3 then
         result.overflow = 1
         return
     end if

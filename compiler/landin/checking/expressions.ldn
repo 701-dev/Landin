@@ -71,7 +71,24 @@ binding_type: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         return
     end if
     k: usize = w.store.items[key - 1].kind
-    return when k == syntax.k_match_binding or k == syntax.k_destructured_name
+    return when k == syntax.k_match_binding
+    if k == syntax.k_destructured_name then
+        --  The enclosing pattern follows its leaves in postorder.
+        --  Only the outer binding has a source. Its span starts before
+        --  the leaf, unlike patterns inside the source expression.
+        tree: syntax.tree = w.store.trees[r.source - 1]
+        mut parent: usize = key + 1
+        while parent <= tree.start + tree.nodes do
+            item: syntax.node = node(w, parent)
+            if item.kind == syntax.k_destructuring_binding and item.first <= w.store.items[key - 1].first and child(w, parent, 1) <> 0 then
+                try check_destructuring(w, parent)
+                id = w.rows[key].identity
+                return
+            end if
+            inc parent
+        end while
+        fail unsupported
+    end if
     fail unsupported when k <> syntax.k_binding
     if child(w, key, 1) <> 0 then
         id = try describe(w, key)
