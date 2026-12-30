@@ -65,7 +65,8 @@ def adapter(out, export, writer):
 
 def samples(out):
     tests = ROOT / "compiler/tests"
-    for case in ("declared-errors-indirect-abi/main", "evidence-projected-entries-kept/main",
+    for case in ("infallible-function-values/main", "declared-errors-direct-and-inferred/main",
+                 "declared-errors-indirect-abi/main", "evidence-projected-entries-kept/main",
                  "module-variant-images/main", "r640-packed-static/program",
                  "r640-packed-index-bound/program"):
         yield "wasm32", tests / "fixtures/runtime" / (case + ".ldn")

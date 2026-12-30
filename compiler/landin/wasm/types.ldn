@@ -28,8 +28,14 @@ void_type: (c: context, words: usize) -> (index: usize) ! invalid =
     index = try type_index(c)
 end void_type
 
+--  A function value follows the aggregate kinds in Type_Kind but its
+--  result is a single table index. Multiple results use the struct kind.
+scalar_result: (s: signature) -> (single: bool) =
+    single = s.result <> 0 and s.result <> 24 and s.result <> 25
+end scalar_result
+
 intern: (c: context, s: signature) -> (index: usize) ! invalid =
-    hidden: bool = s.result <> 0 and (s.result >= 24 or s.faults <> 0)
+    hidden: bool = s.result <> 0 and (not scalar_result(s) or s.faults <> 0)
     mut total: usize = s.count
     if hidden then
         inc total
@@ -49,7 +55,7 @@ intern: (c: context, s: signature) -> (index: usize) ! invalid =
     if s.faults <> 0 then
         try put(c.key, 1)
         try put(c.key, 127)
-    elsif s.result <> 0 and s.result < 24 then
+    elsif scalar_result(s) then
         try put(c.key, 1)
         try put(c.key, carrier(s.result))
     else

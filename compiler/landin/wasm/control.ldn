@@ -133,7 +133,7 @@ status: (c: context, s: signature, incoming: bool) -> none ! invalid =
 end status
 
 extra: (s: signature) -> (needed: bool) =
-    needed = s.faults <> 0 and s.result <> 0 and s.result < 24
+    needed = s.faults <> 0 and scalar_result(s)
 end extra
 
 invoke: (c: context, v: instruction) -> none ! invalid =
