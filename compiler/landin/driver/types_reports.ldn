@@ -365,16 +365,19 @@ types_report: (w: checking.table, index: usize, errors: hosted.output) -> (handl
     handled = false
     issue := w.issues[index]
     code := issue.code
-    return when code <> 305 and code <> 307 and code <> 309 and code <> 327 and code <> 328 and code <> 338 and code <> 346
+    return when code <> 305 and code <> 307 and code <> 309 and code <> 327 and code <> 328 and code <> 338 and code <> 346 and code <> 696
     key := type_site(w, issue.source, issue.first, issue.limit)
     other := type_site(w, issue.related, issue.start, issue.stop)
-    return when key == 0 or (other == 0 and code <> 305 and code <> 307 and code <> 328)
+    return when key == 0 or (other == 0 and code <> 305 and code <> 307 and code <> 328 and code <> 696)
     handled = true
     try hosted.append(errors, "error[L0")
     try hosted.decimal(errors, u128(code))
     try hosted.append(errors, "]: ")
     n := checking.node(w, key)
-    if code == 305 then
+    if code == 696 then
+        try hosted.append(errors, "a pointer union holds one atom")
+        try type_note(w, issue, errors, "the template's union", "D1659: a pointer with several states is a one-atom union with an error set, or a struct of a state and a pointer")
+    elsif code == 305 then
         try image_report(w, issue, key, errors)
     elsif code == 307 then
         if n.slots > 1 then

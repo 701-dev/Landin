@@ -555,6 +555,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         mut required: usize = 1
         mut expanded: usize = 0
         mut pointer_site: usize = 0
+        mut optional_member := false
         mut nested := false
         mut i: usize = 1
         while i <= item.slots do
@@ -573,7 +574,10 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
                     break
                 end if
                 pointer_site = child(w, key, i)
-                if member.empty <> 0 then r.empty = member.empty end if
+                if member.empty <> 0 then
+                    optional_member = true
+                    r.empty = member.empty
+                end if
                 r.kind = pointer
                 r.writable = member.writable
                 r.view = member.view
@@ -614,7 +618,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
             end if
             inc i
         end while
-        if id <> 0 and pointer_site <> 0 and item.slots > 2 then
+        if id <> 0 and pointer_site <> 0 and (optional_member or nested or item.slots > 2) then
             try report(w, 696, key, 0, false, false)
             id = 0
         elsif id <> 0 and nested and r.kind <> pointer then

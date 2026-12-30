@@ -72,7 +72,10 @@ flow_report: (w: checking.table, index: usize, errors: hosted.output) -> (handle
     elsif code == 331 or code == 332 then
         try control_report(w, issue, errors, key, other)
     elsif code == 313 then
-        if key <> 0 and w.store.items[key - 1].kind == syntax.k_struct_body then
+        if key <> 0 and w.store.items[key - 1].kind == syntax.k_type_application then
+            try hosted.append(errors, "this nominal instance would contain itself by value")
+            try flow_labels(w, issue, errors, "the template that holds it by value", "D137: a finite nominal value layout cannot include itself by value")
+        elsif key <> 0 and w.store.items[key - 1].kind == syntax.k_struct_body then
             try hosted.append(errors, "this nominal instance would contain itself by value")
             try flow_labels(w, issue, errors, "the by-value use", "D137: a finite nominal value layout cannot include itself by value")
         else

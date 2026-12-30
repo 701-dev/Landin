@@ -317,7 +317,7 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
         c.site = child(w, key, i + 2)
         if w.store.items[c.formal - 1].kind == syntax.k_type_formal then
             if w.store.items[c.site - 1].kind == syntax.k_integer_literal then
-                try report(w, 304, c.site, c.formal, false, false)
+                try report(w, 304, c.site, 0, false, false)
                 return
             end if
             c.id = try stable(w, try substitute(w, outer, c.site))

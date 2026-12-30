@@ -708,6 +708,19 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
     end if
     if site == parser.at_loop_value then
         n = try describe(d, "a loop is a statement and gives no value", "a value given here", "D1651: write the result to a mutable local or the named result and leave with a plain `break`, or return it from a function of its own", "", "", 0)
+        --  A direct assignment or typed binding names the place
+        --  each value-carrying break would need to write.
+        i := parser.token_from(d.seq, issue.first)
+        if i >= 2 and d.seq[i - 1].kind == scanner.equal then
+            mut name := i - 2
+            if name >= 2 and d.seq[name - 1].kind == scanner.colon then name -= 2 end if
+            token := d.seq[name]
+            if token.kind == scanner.identifier then
+                n = put(d.out, n, "  = help: write the loop as a statement that assigns `")
+                n = escaped(d.out, n, d.snap.text[token.first..<token.limit])
+                n = put(d.out, n, "` before each plain `break`\n")
+            end if
+        end if
         return
     end if
     if site == parser.at_keyword then

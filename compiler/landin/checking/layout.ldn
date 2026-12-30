@@ -235,6 +235,11 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
             r.progress = 3
         else
             oversized: usize = w.rows[id].oversized
+            --  A substituted formal closes the cycle at the use of
+            --  the template, not at the formal in its declaration.
+            if r.fields <> 0 and w.rows[id].progress == 1 and site <> 0 and w.store.items[site - 1].kind == syntax.k_type_application then
+                written = site
+            end if
             try measure(w, id, written, enclosing)
             checked: row = w.rows[id]
             if checked.progress <> 2 then

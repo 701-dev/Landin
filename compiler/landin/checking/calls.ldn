@@ -40,6 +40,7 @@ construction: (w: table, key: usize, target: usize, first: usize, parameter: boo
         try report(w, 304, key, 0, false, false)
         return
     end if
+    return when w.rows[target].progress == 3
     return when first == 2 and try bad_construction_arguments(w, key)
     body: usize = w.rows[target].element
     mut i: usize = first
