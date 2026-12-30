@@ -6741,7 +6741,7 @@ lost diagnostics, duplicate inputs through aliases, misidentified
 entry points and missing inherited providers. A write failure restores
 the file and cancellation stops the group. A late read failure preserves
 earlier repairs. Labelled loops keep their own closing names. Both
-examples in SR-4960 now match. Ada remains in production.
+examples in SR-4960 now match. Ada remains in production. Gate 52828740759 passed.
 
 ### R37.372 — Projects and package resolution
 
