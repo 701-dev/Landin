@@ -21,8 +21,11 @@ end packed_selection
 packed_fit: (w: table, key: usize, id: usize, bits: usize, depth: usize) -> none ! syntax.no_room | unsupported =
     return when key == 0 or bits == 0 or w.rows[key].typed == 0
     n: syntax.node = node(w, key)
-    return when n.kind == syntax.k_zeroed_literal
     r: row = w.rows[id]
+    if n.kind == syntax.k_zeroed_literal then
+        if r.kind == atoms then try report(w, 328, key, id, false, false) end if
+        return
+    end if
     if r.kind == fixed_array then
         mut first: usize = 1
         if n.kind == syntax.k_array_repetition then
