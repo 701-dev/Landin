@@ -3,6 +3,7 @@
 --  exponent biased so that host address arithmetic stays unsigned.
 import compiler/landin/syntax
 import compiler/landin/modules
+import core/text/scanning
 
 float_bias: usize = 4096
 
@@ -349,9 +350,16 @@ float_value: (w: table, key: usize, static: bool) -> (f: rounded) =
         index: usize = w.meanings[key - 1].bound
         if w.declarations[index - 1].sort == 4 then
             binding: usize = declared(w, index)
-            if child(w, binding, 2) == 0 then
+            init := child(w, binding, 2)
+            if init == 0 then
                 f.precision = precision
             else
+                --  A conversion can precede the module declaration it
+                --  reads. Type the initializer before caching its bits.
+                if w.rows[init].visited == 0 then
+                    _ = (expression(w, init, w.rows[binding].identity, binding) else 0)
+                end if
+                return when w.rows[init].typed == 0
                 empty: value = zeroed
                 v: value = constant_value(w, binding) else empty
                 if v.kind == kind then
@@ -491,6 +499,44 @@ truncated: (f: rounded, negative: bool) -> (v: value) =
     end if
 end truncated
 
+--  The two reduced formats overflow at the midpoint between their
+--  greatest finite number and the next power of two. Identify a direct
+--  conversion by its defining module, even through an import alias.
+reduced_range: (w: table, key: usize, index: usize) -> none ! syntax.no_room =
+    d := w.declarations[index - 1]
+    return when d.sort <> 0 or d.source > lenof w.owners
+    routine := declared(w, index)
+    return when not modules.among(word(w, routine), "half bfloat")
+    owner := w.owners[d.source - 1].owner
+    return when owner == 0 or owner > lenof w.units
+    path := scanning.spelling(w.names, w.units[owner - 1].logical) else []
+    return when not modules.same(path, "numeric/reduced")
+    mut arg := child(w, key, 2)
+    if w.store.items[arg - 1].kind == syntax.k_call_argument then arg = child(w, arg, 1) end if
+    return when w.rows[w.rows[arg].typed].kind <> 19
+    f := float_value(w, arg, true)
+    return when f.precision == 0 or f.overflow <> 0
+    mut limit: u128 = 0x47ef_f000_0000_0000
+    if modules.same(word(w, routine), "half") then limit = 0x40ef_fe00_0000_0000 end if
+    if (float_bits(f, 19) & 0x7fff_ffff_ffff_ffff) >= limit then
+        try report_values(w, 300, arg, 0, false, false, 19, u64(limit))
+    end if
+end reduced_range
+
+--  Both the diagnostic and the check use the same truncation and
+--  range test. A zero kind represents an unrepresentable result.
+public rounded_integer: (w: table, arg: usize, kind: usize, target: usize) -> (v: value) =
+    mut key := arg
+    mut negative := false
+    while w.store.items[key - 1].kind == syntax.k_negation do
+        negative = not negative
+        key = child(w, key, 1)
+    end while
+    f := decode_float(w, key, kind)
+    v = truncated(f, negative)
+    if f.overflow <> 0 or not fits(v, target, usize(scalar_bytes(target, w.target.bits)) * 8) then v.kind = 0 end if
+end rounded_integer
+
 --  An integer conversion of an untyped float starts at f32. If f64
 --  would have produced a different representable integer, diagnose
 --  the precision loss at the operand before reporting a range error.
@@ -507,30 +553,41 @@ convert_literal: (w: table, call: usize, arg: usize, target: usize) -> none ! sy
             try report(w, 300, call, 0, false, false)
         end if
     end if
-    return when target == 18 or target == 19
-    f: rounded = float_value(w, arg, false)
+    from_kind := w.rows[w.rows[arg].typed].kind
+    return when from_kind <> 18 and from_kind <> 19
+    f: rounded = float_value(w, arg, true)
     return when f.precision == 0 or f.overflow == 1
+    if target == 18 or target == 19 then
+        if target == 18 and f.precision == 53 and f.overflow == 0 and f.fraction <> 0 then
+            narrow_value := round_result(shift_sticky(u128(f.fraction), 26), f.power, 24, f.negative <> 0)
+            if narrow_value.overflow <> 0 then
+                try report_values(w, 300, call, 0, false, false, u64(from_kind), u64(target))
+            end if
+        end if
+        return
+    end if
     if f.overflow == 2 then
-        try report(w, 300, call, 0, false, false)
+        try report_values(w, 300, call, 0, false, false, u64(from_kind), u64(target))
         return
     end if
     if target == 20 then
         one: u64 = u64(1) << u64(f.precision - 1)
         if f.fraction <> 0 and (f.negative <> 0 or f.power <> float_bias or f.fraction <> one) then
-            try report(w, 300, call, 0, false, false)
+            try report_values(w, 300, call, 0, false, false, u64(from_kind), u64(target))
         end if
         return
     end if
     a: value = truncated(f, f.negative <> 0)
-    mut b: value = zeroed
+    valid := a.kind == integer and fits(a, target, usize(scalar_bytes(target, w.target.bits)) * 8)
     if w.store.items[key - 1].kind == syntax.k_float_literal then
-        b = truncated(decode_float(w, key, 19), negative)
+        b := rounded_integer(w, arg, 19, target)
+        if valid <> (b.kind == integer) or (valid and a.magnitude <> b.magnitude) then
+            try report_values(w, 350, arg, 0, false, false, u64(from_kind), u64(target))
+            return
+        end if
     end if
-    bits: usize = usize(scalar_bytes(target, w.target.bits)) * 8
-    if b.kind == integer and fits(b, target, bits) and (a.kind == 0 or a.magnitude <> b.magnitude) then
-        try report(w, 350, arg, 0, false, false)
-    elsif a.kind == 0 or not fits(a, target, bits) then
-        try report(w, 300, call, 0, false, false)
+    if not valid then
+        try report_values(w, 300, call, 0, false, false, u64(from_kind), u64(target))
     end if
 end convert_literal
 

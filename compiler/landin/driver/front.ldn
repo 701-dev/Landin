@@ -246,7 +246,11 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     try next_stage(r, "syntax")
     try modules.configure(cfg)
     try next_stage(r, "configuration")
-    if progress[0].errors > 0 then try diagnose(cfg, fs, progress[0].reports, host.errors) end if
+    try configuration_reports(host, cfg, fs)
+    fail refused when progress[0].errors > 0
+    --  Loading warnings are already printed. They must neither refuse
+    --  the project nor occupy checking's shared diagnostic storage.
+    progress[0].reports = 0
     fail refused when progress[0].files == 0
     status = try resolve(host, r, fs, cfg)
 end compile
@@ -261,7 +265,10 @@ resolve: (host: context, r: request, fs: modules.host, cfg: modules.request) -> 
     n := try resolution.project_names(cfg.store, cfg.names, data, cfg.g, cfg.options, cfg.bytes)
     try next_stage(r, "resolution")
     if n.reports > 0 then try failed_stage(host, r, cfg, fs, n.declarations) end if
-    try diagnose(cfg, fs, n.reports, host.errors)
+    if n.reports > 0 then
+        try resolution_reports(host, cfg, fs, data, n)
+        fail refused
+    end if
     files := cfg.g.used[0].files
     mut ordered: [257]sources.record = zeroed
     for i in usize(0)..<files do

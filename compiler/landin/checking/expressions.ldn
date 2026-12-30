@@ -223,7 +223,7 @@ aggregate: (w: table, id: usize) -> (yes: bool) =
 end aggregate
 
 aggregate_or_slice: (w: table, id: usize) -> (yes: bool) =
-    yes = w.rows[id].kind == slice or aggregate(w, id)
+    yes = w.rows[id].kind == slice or w.rows[id].kind == erased_type or aggregate(w, id)
 end aggregate_or_slice
 
 lifted: (w: table, key: usize, k: usize, a: usize, b: usize) -> (id: usize) ! syntax.no_room | unsupported =
@@ -412,6 +412,34 @@ refuse_expression: (w: table, key: usize) -> none =
     w.rows[key] = r
 end refuse_expression
 
+--  The empty atom is a declaration index. Keep it as the related
+--  location for all uses that would read the reserved zero as a pointer.
+union_read: (w: table, key: usize, id: usize, operation: usize) -> (bad: bool) ! syntax.no_room =
+    bad = w.rows[id].kind == pointer and w.rows[id].empty <> 0
+    if bad then
+        try report_values(w, 335, key, declared(w, w.rows[id].empty), false, false, u64(operation), 0)
+    end if
+end union_read
+
+--  A byte-packed member has no address even when reached by a longer
+--  path. A pointer dereference starts a new storage object.
+address_error: (w: table, part: usize, key: usize) -> (bad: bool) ! syntax.no_room =
+    bad = try packed_address_error(w, part, key)
+    return when bad
+    mut path := part
+    while w.store.items[path - 1].kind == syntax.k_member_selection or w.store.items[path - 1].kind == syntax.k_element_index do
+        return when w.meanings[path - 1].bound <> 0
+        path = child(w, path, 1)
+        shape := w.rows[w.rows[path].typed]
+        return when shape.kind == pointer or shape.kind == slice
+        if shape.policy == 3 then
+            try report_values(w, 336, part, key, false, false, 3, 0)
+            bad = true
+            return
+        end if
+    end while
+end address_error
+
 binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
     left: usize = child(w, key, 1)
     right: usize = child(w, key, 2)
@@ -506,6 +534,22 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
         end if
         if (k == syntax.k_equal_to or k == syntax.k_not_equal_to) and w.rows[first].kind == atoms and w.rows[second].kind == atoms then
             id = scalar_type(w, key, 20)
+            return
+        end if
+        if comparison then
+            return when try union_read(w, left, first, k) or try union_read(w, right, second, k)
+            if w.rows[first].kind == pointer and w.rows[second].kind == pointer and (k == syntax.k_equal_to or k == syntax.k_not_equal_to) then
+                if not agrees(w, w.rows[first].element, w.rows[second].element) or w.rows[first].view <> w.rows[second].view then
+                    try report_types(w, 301, right, left, false, false, second, first)
+                else
+                    id = scalar_type(w, key, 20)
+                end if
+                return
+            end if
+        end if
+        if w.rows[first].policy == 2 or w.rows[second].policy == 2 then
+            if w.rows[first].policy == 2 then try report(w, 336, left, key, false, false) end if
+            if w.rows[second].policy == 2 then try report(w, 336, right, key, false, false) end if
             return
         end if
         if comparison and (multiple_results(w, first) or multiple_results(w, second)) then
@@ -604,7 +648,13 @@ end binary
 
 literal_operand: (w: table, key: usize) -> none ! syntax.no_room =
     k: usize = w.store.items[key - 1].kind
-    return when k <> syntax.k_divide and k <> syntax.k_remainder and k <> syntax.k_shift_left and k <> syntax.k_shift_right
+    mut op := k
+    if k == syntax.k_assignment then
+        action := w.store.items[key - 1].assignment
+        if action == 4 or action == 5 then op = syntax.k_divide end if
+        if action == 9 or action == 10 then op = syntax.k_shift_left end if
+    end if
+    return when op <> syntax.k_divide and op <> syntax.k_remainder and op <> syntax.k_shift_left and op <> syntax.k_shift_right
     right: usize = child(w, key, 2)
     return when not literal(w, right)
     mut part: usize = right
@@ -613,7 +663,7 @@ literal_operand: (w: table, key: usize) -> none ! syntax.no_room =
     end if
     amount: value = read_digits(w, part, widest)
     return when amount.kind <> integer
-    if k == syntax.k_divide or k == syntax.k_remainder then
+    if op == syntax.k_divide or op == syntax.k_remainder then
         if amount.magnitude == 0 then
             try report(w, 306, right, 0, false, false)
         end if
@@ -658,6 +708,21 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         w.rows[key] = r
     end if
     return when r.invalid <> 0 and id == 0
+    if owner <> 0 and w.store.items[owner - 1].kind == syntax.k_assignment and w.rows[want].kind >= 6 and w.rows[want].kind <= 17 then
+        try literal_operand(w, owner)
+    end if
+    if parameter and w.store.items[owner - 1].convention == 1 and try address_error(w, key, owner) then
+        id = 0
+        return
+    end if
+    if w.rows[id].kind == fixed_array and k == syntax.k_name_reference and owner <> 0 then
+        binding := declared(w, w.meanings[key - 1].bound)
+        use := w.store.items[owner - 1].kind
+        if w.store.items[binding - 1].kind == syntax.k_match_binding and (use == syntax.k_binding or w.rows[want].kind == fixed_array) then
+            try report(w, 304, key, 0, false, false)
+            return
+        end if
+    end if
     if id == 0 and owner <> 0 and owner <> key and (k == syntax.k_if_statement or k == syntax.k_match_statement) and w.store.items[owner - 1].kind == syntax.k_negation then
         try report(w, 331, key, owner, false, false)
         return
@@ -675,7 +740,7 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         --  Retain the closed parameter's shape for the later flow pass.
         r.lent = want
         w.rows[key] = r
-        if not agrees(w, w.rows[id].element, w.rows[want].element) or (w.rows[want].writable <> 0 and writable_place(w, key) == 0) then
+        if w.rows[want].view <> 0 or not agrees(w, w.rows[id].element, w.rows[want].element) or (w.rows[want].writable <> 0 and writable_place(w, key) == 0) then
             try report(w, 301, key, owner, false, false)
             id = 0
         end if
@@ -771,6 +836,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     end if
     id = 0
     if kind == variant_kind then
+        if k == syntax.k_labeled_application and try bad_construction_arguments(w, key) then return end if
         id = try variant_value(w, key, want)
         return
     end if
@@ -893,7 +959,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     elsif k == syntax.k_inclusive_slice or k == syntax.k_half_open_slice then
         part: usize = child(w, key, 1)
         base: usize = try expression(w, part, 0, key)
-        if try packed_address_error(w, part, key) then
+        if try address_error(w, part, key) then
             return
         end if
         return when w.rows[part].invalid <> 0 and base == 0
@@ -937,6 +1003,9 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         end if
         address: usize = try expression(w, part, context, 0)
         return when address == 0 or w.rows[part].failed_operand <> 0
+        if w.rows[key].initializer <> 0 then
+            _ = try scalar_image(w, part)
+        end if
         held: usize = w.rows[address].kind
         if held == 10 or held == 15 then
             try report(w, 301, key, part, false, false)
@@ -958,7 +1027,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         mut r: row = w.rows[key]
         r.kind = pointer
         r.element = try expression(w, part, 0, key)
-        if try packed_address_error(w, part, key) then
+        if try address_error(w, part, key) then
             return
         end if
         if w.store.items[part - 1].kind == syntax.k_element_index and w.rows[w.rows[child(w, part, 1)].typed].view <> 0 then
@@ -969,6 +1038,9 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         w.rows[key] = r
         id = key
     elsif k == syntax.k_any_construction then
+        part := child(w, key, 1)
+        source := try expression(w, part, 0, key)
+        return when source == 0 or try union_read(w, part, source, k)
         id = try erase(w, key, want)
     elsif k == syntax.k_if_statement or k == syntax.k_bare_block or k == syntax.k_match_statement then
         id = try control(w, key, want, owner, false)
@@ -1003,10 +1075,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             if w.rows[base].kind <> nominal and w.rows[base].kind <> erased_type then
                 if w.rows[base].kind == pointer then
                     if modules.same(word(w, key), "val") then
-                        if w.rows[base].empty <> 0 then
-                            try report(w, 301, key, child(w, key, 1), false, false)
-                            return
-                        end if
+                        return when try union_read(w, container, base, k)
                         referred: usize = w.rows[base].element
                         fault: usize = w.rows[referred].c_layout_fault
                         if fault <> 0 then

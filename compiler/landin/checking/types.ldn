@@ -117,6 +117,12 @@ late_fault: (w: table, key: usize) -> (id: usize) =
 end late_fault
 
 check_callbacks: (w: table, files: usize) -> none ! syntax.no_room =
+    for i in usize(1)..lenof w.declarations do
+        if w.declarations[i - 1].sort == 2 then
+            key := declared(w, i)
+            if template(w, key) then try validate_template(w, key) end if
+        end if
+    end for
     mut source: usize = 1
     while source <= files do
         t: syntax.tree = w.store.trees[source - 1]
@@ -291,7 +297,7 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
     if blame <> 0 then
         try report(w, 346, key, blame, false, false)
         valid = false
-    elsif valid and item.variadic <> 0 and (not modules.c_variadic_calls(w.names, w.target) or first > item.slots) then
+    elsif valid and item.variadic <> 0 and (not modules.c_variadic_calls(w.names, w.target) or first > item.slots or (item.kind == syntax.k_function_declaration and child(w, key, 3) <> 0)) then
         try report(w, 346, key, key, false, true)
         valid = false
     end if
@@ -381,7 +387,12 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
     w.rows[key] = r
     id = key
     if k == syntax.k_type_declaration then
-        fail unsupported when item.slots <> 1
+        if item.slots <> 1 then
+            try report(w, 304, key, 0, true, false)
+            w.rows[key].progress = 3
+            id = 0
+            return
+        end if
         body: usize = child(w, key, 1)
         shape: syntax.node = node(w, body)
         if shape.kind == syntax.k_struct_body or shape.kind == syntax.k_distinct_body then
@@ -410,6 +421,10 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
     elsif k == syntax.k_any_type then
         r.kind = erased_type
         r.owner = w.meanings[child(w, key, 1) - 1].bound
+        if r.owner <> 0 and w.declarations[r.owner - 1].sort <> 3 then
+            try report(w, 341, child(w, key, 1), declared(w, r.owner), false, false)
+            id = 0
+        end if
         r.alignment = u64(w.target.bits / 8)
         r.size = r.alignment * 2
     elsif k == syntax.k_inferred_error_set then
@@ -418,6 +433,10 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         id = try describe_part(w, child(w, key, 1), written, enclosing, true)
     elsif k == syntax.k_binding or k == syntax.k_field then
         id = try describe_part(w, child(w, key, 1), written, enclosing, indirect)
+        if k == syntax.k_binding and w.rows[id].bits <> 0 and w.rows[id].kind <> atoms then
+            try report(w, 336, child(w, key, 1), key, false, false)
+            id = 0
+        end if
     elsif k == syntax.k_type_reference or k == syntax.k_type_name or k == syntax.k_name_reference or k == syntax.k_member_selection then
         bound: usize = w.meanings[key - 1].bound
         if bound == 0 and k == syntax.k_member_selection then
@@ -430,11 +449,17 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
                 try report(w, 201, key, 0, true, false)
                 id = 0
             end if
-        elsif (k == syntax.k_type_reference or k == syntax.k_member_selection) and (w.declarations[bound - 1].sort == 4 or w.declarations[bound - 1].sort == 0) then
+        elsif (k == syntax.k_type_reference or k == syntax.k_member_selection) and (w.declarations[bound - 1].sort == 0 or (w.declarations[bound - 1].sort >= 3 and w.declarations[bound - 1].sort <> 6)) then
             try report(w, 338, key, declared(w, bound), false, false)
             id = 0
         else
-            id = try describe_part(w, declared(w, bound), written, enclosing, indirect)
+            target := declared(w, bound)
+            if w.declarations[bound - 1].sort == 2 and template(w, target) then
+                try report(w, 304, key, target, false, false)
+                id = 0
+            else
+                id = try describe_part(w, target, written, enclosing, indirect)
+            end if
         end if
     elsif k == syntax.k_pointer_type or k == syntax.k_slice_type then
         r.kind = pointer
@@ -529,7 +554,25 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
                 inc i
                 code: usize = child(w, key, i)
                 encoding: value = try fold(w, code)
-                fail unsupported when encoding.kind <> integer or encoding.negative <> 0 or encoding.magnitude >= (u128(1) << u128(r.bits))
+                if encoding.kind <> integer or encoding.negative <> 0 or encoding.magnitude >= (u128(1) << u128(r.bits)) then
+                    try report(w, 336, code, key, false, false)
+                    id = 0
+                    break
+                end if
+                mut prior: usize = 2
+                while prior < i do
+                    earlier := child(w, key, prior)
+                    if w.rows[earlier].magnitude == encoding.magnitude then
+                        try report(w, 336, code, earlier, false, false)
+                        id = 0
+                        break
+                    elsif w.rows[child(w, key, prior - 1)].identity == part then
+                        try report(w, 336, child(w, key, i - 1), child(w, key, prior - 1), false, false)
+                        id = 0
+                        break
+                    end if
+                    prior += 2
+                end while
                 mut entry: row = w.rows[code]
                 entry.magnitude = encoding.magnitude
                 w.rows[code] = entry

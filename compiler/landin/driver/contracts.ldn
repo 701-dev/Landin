@@ -1,0 +1,201 @@
+import compiler/landin/checking
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/optimization
+import compiler/landin/resolution
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+driver_label: (w: checking.table, errors: hosted.output, source: usize, first: usize, limit: usize) -> none ! failure =
+    return when source == 0
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, source)
+    errors.used[0] = diagnostics.finish(errors.bytes,
+        diagnostics.label(errors.bytes, errors.used[0], snap, first, limit, ""))
+end driver_label
+
+missing_entry: (w: checking.table, t: lowering.table, errors: hosted.output) -> none ! failure =
+    try hosted.append(errors, "error[L0502]: a hosted program needs public main: () -> (code: i32)\n")
+    for item in t.items[0..<t.used[0]] do
+        continue when item.declaration == 0
+        d := w.declarations[item.declaration - 1]
+        if w.owners[d.source - 1].owner == 1 and modules.same(try scanning.spelling(w.names, d.name), "main") then
+            n := checking.node(w, checking.declared(w, item.declaration))
+            try driver_label(w, errors, d.source, n.anchor, n.after)
+            break
+        end if
+    end for
+    fail refused
+end missing_entry
+
+--  Compare declaration identities in the canonical module. An alias
+--  or a different ordering of the same union denotes the same domain.
+panic_domain: (w: checking.table, id: usize) -> (ok: bool) ! failure =
+    ok = false
+    return when w.rows[id].members <> 5
+    for i in usize(1)..5 do
+        d := w.declarations[checking.atom_at(w, id, i) - 1]
+        owner := w.units[w.owners[d.source - 1].owner - 1]
+        return when owner.logical == 0 or not modules.same(try scanning.spelling(w.names, owner.logical), "core/panic")
+        return when not modules.among(try scanning.spelling(w.names, d.name), "out_of_range overflow bad_conversion unreachable stack_exhausted")
+    end for
+    ok = true
+end panic_domain
+
+check_handler: (w: checking.table, t: lowering.table, scopes: []resolution.scope, errors: hosted.output)
+               -> (present: bool) ! failure =
+    present = false
+    for i in usize(0)..<lenof w.declarations do
+        d := w.declarations[i]
+        continue when d.inside == 0 or scopes[d.inside - 1].kind > 1 or w.owners[d.source - 1].owner <> 1
+        continue when d.name == 0 or not modules.same(try scanning.spelling(w.names, d.name), "panic_handler")
+        key := checking.declared(w, i + 1)
+        n := checking.node(w, key)
+        id := t.symbols[i]
+        mut reason: []u8 = ""
+        mut count: usize = 0
+        if id == 0 or n.kind <> syntax.k_function_declaration then reason = "it is not a routine"
+        elsif d.exported == 0 then reason = "it is not public"
+        elsif n.external <> 0 then reason = "it is an external declaration with no body"
+        elsif n.symbol_end <> 0 then reason = "it carries a link symbol"
+        elsif n.machine <> 0 then reason = "its convention is a machine entry's, interrupt or naked"
+        elsif n.c_abi <> 0 then reason = "its convention is extern(c)"
+        elsif t.items[id - 1].diverges == 0 then reason = "it does not return `noreturn`"
+        elsif t.items[id - 1].faults <> 0 then reason = "it has an error set"
+        else
+            count = t.items[id - 1].parameters
+            if count == 2 then
+                first := checking.runtime_part(w, key, 1)
+                second := checking.runtime_part(w, key, 2)
+                kind := checking.signature_part(w, key, first)
+                site := checking.signature_part(w, key, second)
+                if w.store.items[first - 1].convention <> 0 then
+                    reason = "its first parameter, the kind, is not passed by value, as a plain `in` parameter is"
+                elsif w.rows[kind].kind <> checking.atoms then
+                    reason = "its first parameter, the kind, is not core/panic.panic_kind"
+                elsif not try panic_domain(w, kind) then
+                    reason = "its kind is not core/panic.panic_kind, whose atoms are out_of_range, overflow, bad_conversion, unreachable and stack_exhausted (D451)"
+                elsif w.store.items[second - 1].convention <> 0 then
+                    reason = "its second parameter, the site, is not passed by value, as a plain `in` parameter is"
+                elsif w.rows[site].kind == checking.atoms then
+                    reason = "its second parameter, the site, is an atom set, not a u32"
+                elsif w.rows[site].kind <> 8 then
+                    reason = "its second parameter, the site, is not a u32"
+                else
+                    present = true
+                    return
+                end if
+            end if
+        end if
+        try hosted.append(errors, "error[L0506]: panic_handler must be public, ordinary, non-generic and infallible: (core/panic.panic_kind, u32) -> noreturn; ")
+        if lenof reason == 0 then
+            try hosted.append(errors, "it takes ")
+            try hosted.decimal(errors, u128(count))
+            try hosted.append(errors, if count == 1 then " parameter" else " parameters" end if)
+            reason = ", not the kind and the site"
+        end if
+        try hosted.append(errors, reason)
+        try hosted.append(errors, "\n")
+        fail refused
+    end for
+end check_handler
+
+prepares_stack: (t: lowering.table) -> (yes: bool) =
+    yes = true
+    for item in t.items[0..<t.used[0]] do
+        continue when item.datum <> 0
+        for v in t.values[item.value_base..<item.value_base + item.values] do
+            return when v.op == 13 and v.payload == 12
+        end for
+    end for
+    yes = false
+end prepares_stack
+
+--  At the baseline x86 levels neither scalar nor packed FMA exists.
+check_level: (r: request, w: checking.table, errors: hosted.output) -> none ! failure =
+    return when not modules.among(r.plan.level, "x86-64-v1 x86-64-v2")
+    for t in w.store.trees[0..<lenof w.slots] do
+        for key in t.start + 1..t.start + t.nodes do
+            n := checking.node(w, key)
+            continue when n.kind <> syntax.k_call or w.rows[key].identity == 0
+            callee := checking.child(w, key, 1)
+            part := checking.node(w, callee)
+            continue when part.kind <> syntax.k_member_selection or not modules.same(try scanning.spelling(w.names, part.name), "fused_multiply_add")
+            base := checking.node(w, checking.child(w, callee, 1))
+            continue when base.name == 0 or not modules.same(try scanning.spelling(w.names, base.name), "compiler")
+            shape := w.rows[w.rows[key].identity]
+            lanes := shape.kind == checking.fixed_array
+            kind := if lanes then w.rows[shape.element].kind else shape.kind end if
+            try hosted.append(errors, "error[L0700]: ")
+            try hosted.append(errors, r.plan.target)
+            try hosted.append(errors, " has no fused multiply-add instruction for an ")
+            try hosted.append(errors, if kind == 18 then "f32" else "f64" end if)
+            try hosted.append(errors, " at this level, so it has no compiler.fused_multiply_add for one\n")
+            try driver_label(w, errors, t.source, n.first, n.limit)
+            if lanes then
+                try hosted.append(errors, "  = note: D5174: call math.fma_each from core/math, which gives each element's x * y + z rounded once on every target and computes it where the float unit cannot\n")
+            else
+                try hosted.append(errors, "  = note: D5140: call math.fma from core/math, which gives x * y + z rounded once on every target and computes it where the float unit cannot\n")
+            end if
+            fail refused
+        end for
+    end for
+end check_level
+
+--  Count the full extent of repeated images, before optimization or
+--  section collection. Only mutable, uninitialized aggregates reserve.
+image_budget: (r: request, w: checking.table, t: lowering.table, errors: hosted.output) -> none ! failure =
+    mut written: u128 = 0
+    mut reserved: u128 = 0
+    for item in t.items[0..<t.used[0]] do
+        continue when item.datum == 0
+        if item.text_width <> 0 then
+            written = written + u128(item.text_width) * u128(item.image_count)
+        else
+            extent := try optimization.extent(w, item.shape)
+            if (item.kind == checking.nominal or item.kind == checking.fixed_array)
+              and item.image_count == 0 and item.descriptor_count == 0 and item.text_target == 0
+              and item.view_present == 0 and w.store.items[checking.declared(w, item.declaration) - 1].writable <> 0 then
+                reserved = reserved + u128(extent.size)
+            else
+                written = written + u128(extent.size)
+            end if
+        end if
+    end for
+    target_name := r.plan.target
+    mut limit: u128 = 2147483648
+    mut holder: []u8 = "x86-64's small code model reaches on "
+    if modules.among(target_name, "linux-arm64 freebsd-arm64") then
+        limit = 4294967296
+        holder = "arm64's ADRP reaches on "
+    elsif modules.same(target_name, "darwin-arm64") then holder = "a Darwin static image holds on "
+    elsif modules.same(target_name, "linux-rv64") then holder = "RV64's AUIPC reaches on "
+    elsif modules.same(target_name, "windows-arm64") then holder = "a Windows image holds on "
+    elsif modules.same(target_name, "cortex-m0") then
+        limit = 32768
+        holder = "the flash of "
+    elsif modules.among(target_name, "xtensa rv32 synthetic-32") then
+        return
+    end if
+    whole := written <= limit and modules.among(target_name, "windows-x86-64 windows-arm64") and written + reserved > limit
+    return when written <= limit and not whole
+    try hosted.append(errors, "error[L0505]: static images write ")
+    try hosted.decimal(errors, written)
+    if whole then
+        try hosted.append(errors, " and reserve ")
+        try hosted.decimal(errors, reserved)
+        try hosted.append(errors, " bytes before section GC, together past the ")
+        holder = "a Windows image holds on "
+    else
+        try hosted.append(errors, " bytes before section GC, past the ")
+    end if
+    try hosted.decimal(errors, limit)
+    try hosted.append(errors, " bytes that ")
+    try hosted.append(errors, holder)
+    try hosted.append(errors, target_name)
+    if modules.same(target_name, "cortex-m0") then try hosted.append(errors, "'s constrained reference profile holds") end if
+    try hosted.append(errors, "\n  = note: every image the program lowers counts before section GC; make the static data smaller, or allocate it when the program runs (D537)\n")
+    fail refused
+end image_budget

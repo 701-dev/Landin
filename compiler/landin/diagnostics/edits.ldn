@@ -196,3 +196,39 @@ public revised: (out: []mut u8, at: usize, snap: sources.snapshot, issue: parser
         inc i
     end while
 end revised
+
+--  D1654. A name lifted before its holder must be fresh in the file.
+named_function: (d: detail, at: usize) -> (n: usize) =
+    n = at
+    return when d.issue.inside == 0 or d.issue.stopped == 0 or d.seq[d.issue.stopped - 1].kind <> scanner.kw_end
+    holder := d.seq[d.issue.inside - 1]
+    return when holder.kind <> scanner.identifier
+    mut buffer: [4096]u8 = zeroed
+    prefix := put(buffer, 0, d.snap.text[holder.first..<holder.limit])
+    stem := put(buffer, prefix, "_function")
+    mut number: usize = 1
+    loop do
+        mut size := stem
+        if number > 1 then
+            size = render_number(buffer, put(buffer, stem, "_"), number)
+        end if
+        return when size > lenof buffer
+        mut taken := false
+        for word in d.seq do
+            continue when word.kind <> scanner.identifier or word.limit - word.first <> size
+            mut i: usize = 0
+            while i < size and d.snap.text[word.first + i] == buffer[i] do inc i end while
+            if i == size then
+                taken = true
+                break
+            end if
+        end for
+        if not taken then
+            n = put(d.out, n, "  = help: declare the function as `")
+            n = put(d.out, n, buffer[0..<size])
+            n = put(d.out, n, "` and pass it by name\n")
+            return
+        end if
+        inc number
+    end loop
+end named_function

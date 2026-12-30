@@ -4,6 +4,7 @@ import compiler/landin/syntax
 --  so the same coverage check handles either order and shared arms.
 pointer_arms: (w: table, key: usize, subject: usize, selector: usize) -> none ! syntax.no_room | unsupported =
     mut seen: usize = 0
+    mut first: [3]usize = zeroed
     total: usize = w.store.items[key - 1].slots
     mut i: usize = 2
     while i <= total do
@@ -21,9 +22,16 @@ pointer_arms: (w: table, key: usize, subject: usize, selector: usize) -> none ! 
                 seen = 3
                 break
             else
-                fail unsupported when w.meanings[label - 1].bound <> w.rows[selector].empty
+                if w.meanings[label - 1].bound <> w.rows[selector].empty then
+                    try report(w, 333, label, subject, false, false)
+                    mask = 0
+                end if
             end if
-            fail unsupported when (seen & mask) <> 0
+            if (seen & mask) <> 0 then
+                try report(w, 311, label, first[mask], false, false)
+            else
+                first[mask] = label
+            end if
             seen = seen | mask
             if j == 1 then
                 j = 3
@@ -34,7 +42,10 @@ pointer_arms: (w: table, key: usize, subject: usize, selector: usize) -> none ! 
                 binder: usize = child(w, arm, j)
                 b: syntax.node = node(w, binder)
                 if b.kind == syntax.k_match_binding then
-                    fail unsupported when j <> 3 or last <> 3 or mask <> 2 or b.convention == 1
+                    fail unsupported when j <> 3 or last <> 3 or mask <> 2
+                    if b.convention == 1 then
+                        try report(w, 333, binder, subject, false, false)
+                    end if
                     mut narrowed: row = w.rows[binder]
                     narrowed.kind = pointer
                     narrowed.element = w.rows[selector].element
@@ -58,5 +69,65 @@ pointer_arms: (w: table, key: usize, subject: usize, selector: usize) -> none ! 
         end while
         inc i
     end while
-    fail unsupported when seen <> 3
+    if seen <> 3 then
+        try report(w, 312, subject, 0, false, false)
+    end if
 end pointer_arms
+
+--  Atom identities are declaration indices, including for qualified
+--  names and unions flattened through an alias. An invalid label
+--  already accounts for a gap in coverage.
+atom_arms: (w: table, key: usize, subject: usize, selector: usize) -> none ! syntax.no_room =
+    cursor := w.facts[0]
+    mut seen: usize = 0
+    mut count: usize = 0
+    mut complete: bool = false
+    for i in usize(2)..w.store.items[key - 1].slots do
+        arm := child(w, key, i)
+        binds := has_pattern(w, arm)
+        last := w.store.items[arm - 1].slots
+        for j in usize(1)..last do
+            continue when j == 2 or (binds and j > 1)
+            label := child(w, arm, j)
+            n := node(w, label)
+            d := w.meanings[label - 1].bound
+            if n.kind == syntax.k_pointer_case then
+                try report(w, 333, label, subject, false, false)
+                complete = true
+            elsif n.kind == syntax.k_name_reference and n.name == 0 then
+                complete = true
+                if binds then
+                    binder := child(w, arm, 3)
+                    if last <> 3 or w.store.items[binder - 1].kind <> syntax.k_match_binding or w.store.items[binder - 1].convention <> 0 then
+                        try report_values(w, 333, label, subject, false, false, 1, 0)
+                    elsif count == w.rows[selector].members then
+                        try report_values(w, 333, label, subject, false, false, 2, 0)
+                    end if
+                end if
+            else
+                mut pos: usize = 1
+                while pos <= w.rows[selector].members and atom_at(w, selector, pos) <> d do inc pos end while
+                if pos > w.rows[selector].members then
+                    try report_values(w, 333, label, subject, false, false, 3, 0)
+                    complete = true
+                    continue
+                end if
+                if binds then
+                    try report_values(w, 333, label, subject, false, false, 4, 0)
+                end if
+                mut prior := seen
+                while prior > 1 and w.facts[prior].tag <> d do prior = w.facts[prior].next end while
+                if prior > 1 then
+                    try report(w, 311, label, w.facts[prior].site, false, false)
+                else
+                    seen = try push_fact(w, seen, d, 0, 0, label)
+                    inc count
+                end if
+            end if
+        end for
+    end for
+    if not complete and count < w.rows[selector].members then
+        try report(w, 312, subject, 0, false, false)
+    end if
+    w.facts[0] = cursor
+end atom_arms

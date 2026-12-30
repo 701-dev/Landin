@@ -81,7 +81,7 @@ end project
 
 --  Match the hosted pipeline's item and value capacities. Value zero
 --  remains available for an absent operand, even in the first routine.
-public render: (c: hosted.context, units: []modules.unit, plan: toolchain.request, optimize: []u8, specialize: []u8, frames: []usize, depths: []usize, o: hosted.output) -> none ! syntax.no_room =
+measure: (c: hosted.context, units: []modules.unit, plan: toolchain.request, optimize: []u8, specialize: []u8, frames: []usize, depths: []usize, o: hosted.output, report: bool) -> (fit: stacks.handler_fit) ! syntax.no_room =
     mut items: [2049]stacks.item = zeroed
     mut values: [131073]stacks.instruction = zeroed
     mut order: [131073]usize = zeroed
@@ -199,5 +199,18 @@ public render: (c: hosted.context, units: []modules.unit, plan: toolchain.reques
     mut openings: [32768]stacks.opening = zeroed
     w: stacks.workspace = (nodes: nodes[0..<count], path: path[0..<count], pending: pending[0..<count],
         order: sorted[0..<count], edges: edges[0..<32768], openings: openings[0..<32768])
-    try stacks.json(p, w, o)
+    if report then
+        try stacks.json(p, w, o)
+        fit = zeroed
+    else
+        fit = try stacks.fit_handler(p, w, o)
+    end if
+end measure
+
+public render: (c: hosted.context, units: []modules.unit, plan: toolchain.request, optimize: []u8, specialize: []u8, frames: []usize, depths: []usize, o: hosted.output) -> none ! syntax.no_room =
+    _ = try measure(c, units, plan, optimize, specialize, frames, depths, o, true)
 end render
+
+public fit_handler: (c: hosted.context, units: []modules.unit, plan: toolchain.request, optimize: []u8, specialize: []u8, frames: []usize, depths: []usize, o: hosted.output) -> (fit: stacks.handler_fit) ! syntax.no_room =
+    fit = try measure(c, units, plan, optimize, specialize, frames, depths, o, false)
+end fit_handler

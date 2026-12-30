@@ -61,7 +61,16 @@ expand: (d: detail, at: usize, pattern: []u8) -> (n: usize) =
             n = put(d.out, n, pattern[start..<i])
             inc i
             mut tok: scanner.token = d.primary
-            if pattern[i] == 111 then
+            if pattern[i] == 116 then
+                --  D1661 quotes the complete aliased type before range.
+                stop := parser.token_from(d.seq, d.issue.first)
+                mut start := parser.token_from(d.seq, d.issue.opener)
+                while start < stop and d.seq[start].kind <> scanner.equal do inc start end while
+                if start + 1 < stop then
+                    tok.first = d.seq[start + 1].first
+                    tok.limit = d.seq[stop - 1].limit
+                end if
+            elsif pattern[i] == 111 then
                 tok = d.owner
             elsif pattern[i] == 110 then
                 tok = d.following

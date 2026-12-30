@@ -1,0 +1,256 @@
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/resolution
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/mem
+import core/text/scanning
+
+resolution_reports: (host: context, cfg: modules.request, fs: modules.host,
+                     data: resolution.table, n: resolution.counts) -> none ! failure =
+    o := host.errors
+    for issue in data.reports[0..<n.reports] do
+        try module_prefix(o, issue.code)
+        snap := try module_snapshot(cfg, fs, issue.source)
+        t := cfg.store.trees[issue.source - 1]
+        id := module_site(cfg.store, t, issue)
+        item := try syntax.element(cfg.store, t, id)
+        word := snap.text[issue.first..<issue.limit]
+        if issue.code == 200 then
+            related := try module_snapshot(cfg, fs, issue.related)
+            if item.kind == syntax.k_option_declaration then
+                try module_part(o, "option `", try scanning.spelling(cfg.names, item.name), "` conflicts with an import binding")
+                try module_label(o, snap, issue)
+                module_related(o, related, issue, "the conflicting import binding")
+                try module_note(o, "[1530]: an option and an active module/import binding in its declaring module cannot share a name; rename the option or the conflicting binding and retry")
+            else
+                try module_part(o, "`", word, "` is declared twice in one scope")
+                try module_label(o, snap, issue)
+                module_related(o, related, issue, "the declaration that keeps the name")
+                try module_note(o, "[1850]: only an inner scope may shadow an outer name, and these are one scope")
+            end if
+        elsif issue.code == 202 then
+            try module_part(o, "`", word, "` is module-internal")
+            try module_label(o, snap, issue)
+            module_related(o, try module_snapshot(cfg, fs, issue.related), issue, "declared without `public` here")
+            try module_note(o, "[1410]: only a public declaration is visible across a module boundary")
+        elsif issue.code == 203 then
+            if item.kind == syntax.k_member_selection then
+                try tool_report(o, snap, issue, item)
+            else
+                try module_part(o, "`", word, "` is reserved for the toolchain namespace")
+                try module_label(o, snap, issue)
+                try module_note(o, "[1480] [1560]: bare tool namespaces cannot be rebound")
+            end if
+        elsif item.kind == syntax.k_member_selection then
+            base := try syntax.element(cfg.store, t, try syntax.slot(cfg.store, t, id, 1))
+            b := resolution.imported(data, n, t.source, base.name)
+            try member_report(o, snap, issue, snap.text[base.first..<base.limit],
+                              try scanning.spelling(cfg.names, cfg.g.units[b.target - 1].logical))
+        elsif issue.code == 696 then
+            try module_message(o, snap, issue, "a module is imported whole", "D1658: import the module and qualify the names it supplies")
+        elsif modules.find_option(cfg.options, cfg.g.used[0].options, item.name) <> 0 then
+            try module_part(o, "option `", word, "` is configuration-only")
+            try module_label(o, snap, issue)
+            try module_part(o, "  = note: D202 [1530]: an option is available only in fixed conditions, option defaults and compiler assertions; to choose a value by `", word, "`, declare it in each arm of a module-level `fixed if` whose condition reads `")
+            try hosted.append(o, word)
+            try hosted.append(o, "`\n")
+        elsif resolution.scalar(word) then
+            try module_part(o, "`", word, "` is a type, and a type is not a value")
+            try module_label(o, snap, issue)
+            if not try named_example(cfg, t, data, id, snap, o) then
+                try module_part(o, "  = note: [0700]: a value is converted to `", word, "` by calling it, as in `")
+                try hosted.append(o, word)
+                try hosted.append(o, "(value)`\n")
+            end if
+        else
+            try unknown_name(host, cfg, fs, data, n, snap, issue, t, id)
+        end if
+    end for
+end resolution_reports
+
+tool_report: (o: hosted.output, snap: sources.snapshot, issue: modules.issue, item: syntax.node) -> none ! failure =
+    name := snap.text[item.first..<item.limit]
+    try hosted.append(o, "unavailable tool reference: ")
+    try hosted.append(o, name)
+    try module_label(o, snap, issue)
+    if modules.same(name, "compiler.os") then
+        try module_note(o, "D437: compiler.os is compared in a fixed condition or a module value, such as `on_linux: bool = compiler.os == linux`, which a routine body then reads")
+    elsif modules.same(name, "compiler.feature") then
+        try module_note(o, "D437: compiler.feature.NAME is read in fixed configuration expressions and module values; a routine body reads a module value that holds it, such as `fast: bool = compiler.feature.NAME`")
+    elsif modules.same(name, "compiler.assert") then
+        try module_note(o, "D202: compiler.assert is a module-only fixed directive")
+    elsif modules.same(name, "compiler.atomic_sub") then
+        try module_note(o, "[1620]/D227: compiler.atomic_sub is not one of the memory operations")
+    elsif lenof name > 16 and modules.same(name[0..<16], "compiler.vector_") then
+        try module_part(o, "  = note: [0590]/D240: ", name, " is withdrawn; fixed arrays take element-wise operators\n")
+    else
+        try module_part(o, "  = note: [1560]: unknown builtin member ", name, "\n")
+    end if
+end tool_report
+
+member_report: (o: hosted.output, snap: sources.snapshot, issue: modules.issue, base: []u8, path: []u8) -> none ! failure =
+    word := snap.text[issue.first..<issue.limit]
+    if issue.code == 696 then
+        try retired_report(o, snap, issue, base, resolution.retired_member(path, word))
+    elsif modules.same(path, "core/io") and modules.among(word, "printf println") then
+        try module_part(o, "module `", base, "` has no member `")
+        try hosted.append(o, word)
+        try hosted.append(o, "`")
+        try module_label(o, snap, issue)
+        try module_part(o, "  = note: D527: one call prints values, each `{}` taking the next: `", base, ".write_format(host, ")
+        try hosted.append(o, base)
+        try hosted.append(o, ".out(host), \"{}\\n\", [any(addr x)]) else none`, `host` being `blocking.new()` of `hosted/blocking` on a hosted system\n")
+    else
+        try module_part(o, "module `", base, "` declares `")
+        try hosted.append(o, word)
+        if modules.same(path, "platform/cortex_m/l1") and modules.same(word, "new") then
+            try hosted.append(o, "` only for a cached profile")
+            try module_label(o, snap, issue)
+            try module_note(o, "D972: it is declared where compiler.feature.cache holds, which only a description with compiler.cache makes true; import a cached description, or maintain through core/cache's cacheless provider, which every target has")
+        else
+            try hosted.append(o, "` only for another target")
+            try module_label(o, snap, issue)
+            try module_note(o, "[1480]: the module's `fixed if` does not select that declaration on this target; it is a call this system does not have, not a misspelling")
+        end if
+    end if
+end member_report
+
+named_example: (cfg: modules.request, t: syntax.tree, data: resolution.table, id: usize,
+                snap: sources.snapshot, o: hosted.output) -> (shown: bool) ! failure =
+    shown = false
+    call := try syntax.enclosing(cfg.store, t, id)
+    return when call == 0
+    application := try syntax.element(cfg.store, t, call)
+    return when application.kind <> syntax.k_call
+    callee := try syntax.slot(cfg.store, t, call, 1)
+    bound := data.nodes[t.start + callee - 1].bound
+    return when bound == 0
+    decl := data.declarations[bound - 1]
+    return when decl.sort <> 0
+    tree := cfg.store.trees[decl.source - 1]
+    routine := try syntax.element(cfg.store, tree, decl.node)
+    return when routine.slots <> application.slots + 2
+    mut formal: usize = 0
+    for i in usize(4)..routine.slots do
+        part := try syntax.element(cfg.store, tree, try syntax.slot(cfg.store, tree, decl.node, i))
+        if part.kind == syntax.k_type_formal then
+            return when formal <> 0
+            formal = part.name
+        elsif part.kind <> syntax.k_parameter or part.site <> 0 then
+            return
+        end if
+    end for
+    return when formal == 0
+    target := try syntax.element(cfg.store, t, callee)
+    try module_part(o, "  = note: [1300]: a generic routine is given a type by its formal's name, and then every argument by name, as in `", snap.text[target.first..<target.limit], "(")
+    mut next: usize = 4
+    for i in usize(2)..application.slots do
+        arg := try syntax.slot(cfg.store, t, call, i)
+        value := try syntax.element(cfg.store, t, arg)
+        mut name := formal
+        if id <> arg then
+            while next <= routine.slots do
+                part := try syntax.element(cfg.store, tree, try syntax.slot(cfg.store, tree, decl.node, next))
+                inc next
+                name = part.name
+                break when part.kind == syntax.k_parameter
+            end while
+        end if
+        if i > 2 then try hosted.append(o, ", ") end if
+        try module_part(o, try scanning.spelling(cfg.names, name), ": ", snap.text[value.first..<value.limit])
+    end for
+    try hosted.append(o, ")`\n")
+    shown = true
+end named_example
+
+unknown_name: (host: context, cfg: modules.request, fs: modules.host, data: resolution.table,
+               n: resolution.counts, snap: sources.snapshot, issue: modules.issue, t: syntax.tree, id: usize) -> none ! failure =
+    o := host.errors
+    word := snap.text[issue.first..<issue.limit]
+    for node in cfg.store.items[t.start..<t.start + t.nodes] do
+        if node.continued_end <> 0 and node.continued <= issue.first and node.limit >= issue.limit then
+            try module_part(o, "`", word, "` is not declared here, because the `(` that begins this line continues the line above as a call")
+            try module_label(o, snap, issue)
+            try module_note(o, "[1750]: a line end ends no statement; assign a value that begins with a parenthesis to its place, or begin a struct value with its type's name")
+            return
+        end if
+    end for
+    try module_part(o, "`", word, "` is not declared in any scope this reaches")
+    try module_label(o, snap, issue)
+    parent_id := try syntax.enclosing(cfg.store, t, id)
+    if parent_id <> 0 and cfg.store.items[t.start + parent_id - 1].kind == syntax.k_member_selection then
+        item := try syntax.element(cfg.store, t, id)
+        if try missing_import(host, cfg, fs, data, n, issue, item.name, word) then return end if
+    end if
+    mut suggested_case := false
+    if issue.edits > 0 then
+        change := data.edits[issue.edits_at]
+        value := data.replacements[change.start..<change.stop]
+        if change.kind == 0 and mem.find(value, 46) < lenof value then
+            try module_part(o, "  = note: [1440]: `", word, "` is a case of a type in an imported module, and is written with the module's name, `")
+            try hosted.append(o, value)
+            try hosted.append(o, "`\n")
+            suggested_case = true
+        end if
+    end if
+    if not suggested_case then try module_note(o, "[1860]: a name used here needs a declaration in scope; check its spelling") end if
+    for change in data.edits[issue.edits_at..<issue.edits_at + issue.edits] do
+        if change.kind == 0 then try module_part(o, "  = help (guess): did you mean `", data.replacements[change.start..<change.stop], "`?\n") end if
+    end for
+end unknown_name
+
+missing_import: (host: context, cfg: modules.request, fs: modules.host, data: resolution.table, n: resolution.counts,
+                 issue: modules.issue, name: usize, word: []u8) -> (shown: bool) ! failure =
+    shown = false
+    o := host.errors
+    for b in data.imports[0..<n.imports] do
+        continue when b.source == issue.source or b.target == 0 or b.name <> name
+        continue when cfg.g.files[b.source - 1].owner <> cfg.g.files[issue.source - 1].owner
+        other := try module_snapshot(cfg, fs, b.source)
+        path := try scanning.spelling(cfg.names, cfg.g.units[b.target - 1].logical)
+        try module_part(o, "  = note: [1450]: each file of a module has its own imports, and `", other.name[files.split(other.name)..<lenof other.name], "` imports `")
+        try module_part(o, word, "` where this file does not; add `import ", path)
+        try hosted.append(o, "` here\n")
+        if issue.edits > 0 then try module_part(o, "  = help: import `", path, "`\n") end if
+        shown = true
+        return
+    end for
+    return when fs.library == 0
+    mut buf: [8192]u8 = zeroed
+    mut used: [1]usize = zeroed
+    path: hosted.output = (bytes: buf[0..<8192], used: used[0..<1])
+    roots: [5][]u8 = ["core", "hosted", "platform", "numeric", "strings"]
+    mut chosen: []u8 = ""
+    for root in roots do
+        used[0] = 0
+        try module_path(path, try scanning.spelling(cfg.names, fs.library), root)
+        try hosted.append(path, "/")
+        try hosted.append(path, word)
+        answer := files.ask(host.fs, files.directory, buf[0..<used[0]])
+        if answer.flag then
+            return when lenof chosen > 0
+            chosen = root
+        end if
+    end for
+    return when lenof chosen == 0
+    used[0] = 0
+    try module_path(path, chosen, word)
+    logical := buf[0..<used[0]]
+    for b in data.imports[0..<n.imports] do
+        continue when b.source <> issue.source or b.target == 0
+        return when modules.same(try scanning.spelling(cfg.names, cfg.g.units[b.target - 1].logical), logical)
+    end for
+    try module_part(o, "  = note: [1420]: `", word, "` is the library module `")
+    try module_part(o, logical, "`, which this file does not import; add `import ", logical)
+    try hosted.append(o, "`\n")
+    shown = true
+    for earlier in data.reports[0..<n.reports] do
+        break when earlier.first == issue.first and earlier.source == issue.source
+        continue when earlier.source <> issue.source or earlier.code <> 201
+        offset := cfg.g.files[issue.source - 1].first
+        return when modules.same(cfg.bytes[offset + earlier.first..<offset + earlier.limit], word)
+    end for
+    try module_part(o, "  = help: import `", logical, "`\n")
+end missing_import

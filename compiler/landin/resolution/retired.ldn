@@ -1,6 +1,15 @@
 import compiler/landin/modules
 import compiler/landin/syntax
 
+public retired_member: (path: []u8, name: []u8) -> (row: usize) =
+    row = retired(path, name)
+end retired_member
+
+public successor: (row: usize) -> (prefix: []u8, name: []u8) =
+    prefix = replacement_short(row)
+    name = replacement_name(row)
+end successor
+
 --  A file adds each successor import once. Node order is postorder,
 --  so compare source offsets and keep the first node on a tie.
 first_needing: (w: walk, t: syntax.tree, wanted: []u8) -> (best: usize) ! syntax.invalid_tree =

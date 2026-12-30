@@ -20,12 +20,27 @@ field_named: (w: table, id: usize, name: usize) -> (field: usize) =
     end while
 end field_named
 
+--  A labelled application can carry positional values or static
+--  types in a call. Neither supplies a named construction field.
+bad_construction_arguments: (w: table, key: usize) -> (bad: bool) ! syntax.no_room =
+    bad = false
+    for i in usize(1)..<w.store.items[key - 1].slots do
+        arg := child(w, key, i + 1)
+        n := node(w, arg)
+        if (n.name == 0 and n.fill == 0) or w.store.items[child(w, arg, 1) - 1].kind >= syntax.k_error_type then
+            try report(w, 334, arg, key, false, false)
+            bad = true
+        end if
+    end for
+end bad_construction_arguments
+
 construction: (w: table, key: usize, target: usize, first: usize, parameter: bool) -> (id: usize) ! syntax.no_room | unsupported =
     id = 0
     if w.rows[target].kind <> nominal then
         try report(w, 304, key, 0, false, false)
         return
     end if
+    return when first == 2 and try bad_construction_arguments(w, key)
     body: usize = w.rows[target].element
     mut i: usize = first
     mut valid: bool = true
@@ -69,7 +84,9 @@ construction: (w: table, key: usize, target: usize, first: usize, parameter: boo
         inc i
     end while
     if fill <> 0 then
-        --  The fill must fit every field not already supplied.
+        --  One evaluation supplies every omission, with one exact
+        --  type. Only zeroed supplies independent defaults.
+        mut shared: usize = 0
         mut j: usize = 1
         while j <= w.store.items[body - 1].slots do
             field: usize = child(w, body, j)
@@ -83,8 +100,12 @@ construction: (w: table, key: usize, target: usize, first: usize, parameter: boo
                     --  This one node supplies independently typed defaults.
                     --  Lowering uses the type of each destination field.
                     _ = try synthesise(w, fill, expected, field, false)
-                else
+                elsif shared == 0 then
+                    shared = expected
                     _ = try expression(w, fill, expected, field)
+                elsif not agrees(w, shared, expected) then
+                    try report(w, 334, fill, field, false, false)
+                    break
                 end if
                 if w.rows[target].policy == 2 then
                     try packed_fit(w, fill, expected, w.rows[field].bits, lenof w.declarations)
@@ -92,6 +113,9 @@ construction: (w: table, key: usize, target: usize, first: usize, parameter: boo
             end if
             inc j
         end while
+        if valid and shared == 0 and w.store.items[fill - 1].kind <> syntax.k_zeroed_literal then
+            try report(w, 334, fill, key, false, false)
+        end if
     elsif valid and i - first <> w.store.items[body - 1].slots then
         try report(w, 310, key, 0, false, false)
     end if
@@ -165,7 +189,7 @@ array_value: (w: table, key: usize, want: usize, owner: usize, parameter: bool) 
         actual: usize = try expression(w, child(w, key, i), element, owner)
         if i == first and element == 0 then
             --  A list of named results cannot supply an array element type.
-            if multiple_results(w, actual) then
+            if multiple_results(w, actual) or w.rows[actual].kind == erased_type then
                 try report(w, 304, child(w, key, i), 0, false, false)
                 return
             end if
@@ -484,7 +508,16 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     type_head: bool = index <> 0 and (w.declarations[index - 1].sort == 2 or w.declarations[index - 1].sort == 6)
     form: usize = w.store.items[callee - 1].kind
     written: bool = type_head or (index == 0 and form >= syntax.k_type_name and form <= syntax.k_function_type)
-    if kind <> callable and index <> 0 and not type_head then
+    --  A registration owns one expression, immediately before it
+    --  in postorder. A type application does not register a call.
+    if written and key < w.count[nodes] then
+        parent := w.store.items[key].kind
+        if (parent == syntax.k_defer_statement or parent == syntax.k_undo_statement) and child(w, key + 1, 1) == key then
+            try report(w, 301, key, key + 1, false, false)
+            return
+        end if
+    end if
+    if (kind == atoms and w.rows[target].bits <> 0) or (kind <> callable and index <> 0 and not type_head) then
         try report(w, 301, callee, key, false, false)
         return
     end if
@@ -549,6 +582,9 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
             id = scalar_type(w, key, 3)
         elsif w.store.items[results - 1].slots == 1 then
             id = signature_part(w, target, child(w, results, 1))
+            if index <> 0 and w.store.items[key - 1].slots == 2 and distinct_part(w, id) <> 0 then
+                try reduced_range(w, key, index)
+            end if
         else
             --  Return lists describe structural aggregates. Keep
             --  the list for field lookup and shape comparison.
@@ -646,6 +682,13 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         return
     end if
     from_kind: usize = w.rows[actual].kind
+    if kind >= 6 and kind <= 17 then
+        return when try union_read(w, arg, actual, syntax.k_call)
+        if from_kind == callable and (w.store.items[signature_node(w, actual) - 1].c_abi == 0 or kind <> 16) then
+            try report_types(w, 301, arg, callee, false, false, actual, target)
+            return
+        end if
+    end if
     if ((kind == 10 or kind == 15) and (from_kind == 18 or from_kind == 19 or from_kind == pointer)) or ((from_kind == 10 or from_kind == 15) and (kind == 18 or kind == 19)) then
         try report(w, 301, key, arg, false, false)
         return

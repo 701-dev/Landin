@@ -12,9 +12,9 @@ bind_actual: (w: table, at: usize, site: usize, id: usize, amount: u64) -> none 
                 related = c.formal
             end if
             if id == 0 then
-                try report_values(w, 340, site, related, false, false, amount, c.amount)
+                try report_values(w, 340, site, related, false, false, amount, u64(at))
             else
-                try report_types(w, 340, site, related, false, false, id, c.id)
+                try report_values(w, 340, site, related, false, false, u64(w.rows[id].kind), u64(at))
             end if
         end if
         return
@@ -143,6 +143,13 @@ enqueue: (w: table, env: instance, site: usize) -> (job: usize) ! syntax.no_room
         if c.site == 0 then
             try report(w, 340, site, c.formal, false, false)
             return
+        elsif w.rows[c.id].kind == callable then
+            signature := signature_node(w, c.id)
+            errors := child(w, signature, 2)
+            if errors <> 0 and w.store.items[errors - 1].kind == syntax.k_inferred_error_set then
+                try report_values(w, 340, site, c.formal, false, false, u64(callable), 0)
+                return
+            end if
         end if
         inc i
     end while
