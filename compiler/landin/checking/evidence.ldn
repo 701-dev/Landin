@@ -284,6 +284,7 @@ validate_families: (w: table) -> none ! syntax.no_room =
             try check_template_initializer(w, decl)
             if child(w, decl, 2) == 0 and w.rows[w.rows[decl].identity].kind == erased_type then
                 try report(w, 342, decl, child(w, decl, 1), false, false)
+                w.rows[decl].invalid = 1
             end if
         end if
     end for
