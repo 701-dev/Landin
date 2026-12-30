@@ -19,33 +19,38 @@ built at `rv32imc`. `rv32imac` adds the A extension's atomic
 read-modify-write, which `rv32imc` refuses. [CPU feature
 levels](targets.md#cpu-feature-levels) gives the tool arguments of each.
 
-- **The program** has no hosted `main` convention and no exit status.
-  The examples here use an entry `start: () -> none`, named with
-  `--firmware-entry`, and the compiler supplies the vector table, the
-  trap entry and the reset code that calls it. The entry is a defined,
-  nongeneric routine of the entry module, not a C one, and need not be
-  public: an ordinary `() -> none` or `() -> noreturn` routine or a naked
-  `() -> none` one, declaring no failures, as [firmware images and
-  reset](../spec-targets.md#firmware-images-and-reset) states in full.
-- **The library:** `core`, `numeric` and `strings`, and `platform/riscv`
-  for interrupts, waiting and barriers. The `hosted` modules need an
-  operating system and are refused.
-- **The memory map** is the device description's that the program
-  imports. With none, the image has the reference profile: QEMU
-  `sifive_e`'s map, 32 KiB of flash at `0x2040_0000` and 16 KiB of RAM at
-  `0x8000_0000`. The repository's `devices/descriptions` describes the
-  ESP32-C3, the ESP32-C5 and the RP2350's Hazard3 cores.
-- **C** follows the soft-float `ilp32` convention at both levels:
-  `layout(c)` records, C function types, `extern(c)` imports and `public
-  extern(c)` definitions, and C archives linked with `linker.library`. A
-  variadic C call is refused. f32 and f64 arithmetic is in software.
-- **Debugging:** `--debug=lines` gives a debugger line tables and
-  functions; `--debug=none` is the default. An exception, or an
-  interrupt no handler takes, is recorded in five memory cells that any
-  probe can read, [below](#reading-a-trap).
-- **The link** needs a RISC-V GCC for bare metal: unless `--toolchain`
-  names one, `refine` tries `riscv64-elf-gcc`, then
-  `riscv64-unknown-elf-gcc`. Checking and `--emit=asm` need no GCC.
+A firmware program has no hosted `main` convention and no exit status.
+The examples here use an entry `start: () -> none`, named with
+`--firmware-entry`, and the compiler supplies the vector table, the trap
+entry and the reset code that calls it. The entry is a defined,
+nongeneric routine of the entry module, not a C one, and need not be
+public: an ordinary `() -> none` or `() -> noreturn` routine or a naked
+`() -> none` one, declaring no failures, as [firmware images and
+reset](../spec-targets.md#firmware-images-and-reset) states in full.
+
+The library available is `core`, `numeric` and `strings`, and
+`platform/riscv` for interrupts, waiting and barriers. The `hosted`
+modules need an operating system and are refused.
+
+The memory map is the device description's that the program imports.
+With none, the image has the reference profile: QEMU `sifive_e`'s map,
+32 KiB of flash at `0x2040_0000` and 16 KiB of RAM at `0x8000_0000`. The
+repository's `devices/descriptions` describes the ESP32-C3, the ESP32-C5
+and the RP2350's Hazard3 cores.
+
+C follows the soft-float `ilp32` convention at both levels: `layout(c)`
+records, C function types, `extern(c)` imports and `public extern(c)`
+definitions, and C archives linked with `linker.library`. A variadic C
+call is refused. f32 and f64 arithmetic is in software.
+
+For debugging, `--debug=lines` gives a debugger line tables and
+functions; `--debug=none` is the default. An exception, or an interrupt
+no handler takes, is recorded in five memory cells that any probe can
+read, [below](#reading-a-trap).
+
+The link needs a RISC-V GCC for bare metal: unless `--toolchain` names
+one, `refine` tries `riscv64-elf-gcc`, then `riscv64-unknown-elf-gcc`.
+Checking and `--emit=asm` need no GCC.
 
 ## Running a firmware image under QEMU
 
@@ -201,8 +206,9 @@ no `--toolchain`, a link tries `riscv64-elf-gcc` and then
 `riscv64-unknown-elf-gcc`. `layout(c)` structs, C function types, `extern(c)`
 imports, `public extern(c)` definitions, `platform/c` aliases and archive
 linking via `linker.library` are enabled under soft-float `ilp32` (D677, D923,
-D6320); variadic C calls stay refused (D922). The [RV32 emulator recipe](../environments/cortex-m/README.md)
-locates its controls and corpus in the shared embedded-tool environment;
+D6320); variadic C calls stay refused (D922). The
+[RV32 emulator recipe](../environments/cortex-m/README.md) locates its
+controls and corpus in the shared embedded-tool environment;
 [Xtensa has its own runner recipe](../environments/xtensa/README.md).
 [Loading an image onto your own board](targets.md#loading-an-image-onto-your-own-board)
 says what an RV32 board is given.
@@ -291,8 +297,9 @@ the ESP32-C3 and ESP32-C5 descriptions select it for RV32, as the ESP32
 and ESP32-S3 ones do for Xtensa (D681). On RV32 its description's `compiler.esp_image(chip,
 min_revision, max_revision, flash_offset)` gives the chip's facts (D683),
 an entry-word stage runs before reset (D684), and after the link of a
-boot layout, the default, the driver writes `OUT.bin`, the ROM's image of the executable's loaded
-segments, and reads it back, `Landin.Driver.ESP_Image` (D685).
+boot layout, the default, the driver writes `OUT.bin`, the ROM's image
+of the executable's loaded segments, and reads it back,
+`Landin.Driver.ESP_Image` (D685).
 `platform/riscv` holds the critical section over mstatus.MIE, mie's lines,
 `wfi` and the barriers, and `platform/riscv/hazard3` Xh3irq's meiea and
 meifa (D687).
@@ -312,8 +319,9 @@ language's guards. f32 and f64 are libgcc's soft float, called with the
 `ilp32` convention, and a conversion to an integer is decoded in words, as
 on Cortex-M (D672); a subtraction, a product and an `i64` or `u64` made an
 f32 call the program's own routines, as at Cortex-M's `armv6-m`, whose
-product's fast path is `mul` and `mulhu` (D5900). An eight-byte language argument takes two registers
-(D673). Frames keep x8 as the CFA, the return address at CFA−4 and the
+product's fast path is `mul` and `mulhu` (D5900). An eight-byte language
+argument takes two registers (D673). Frames keep x8 as the CFA, the
+return address at CFA−4 and the
 caller's frame at CFA−8; a routine saves only the callee-saved registers
 its text names, each with one sp-relative store, and inside a profile's
 1 MiB regions jumps and branches are the short forms (D678). Without A the

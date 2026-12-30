@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import item  # noqa: E402
+import local_selection  # noqa: E402
 import register_next  # noqa: E402
 from temporary_git import environment  # noqa: E402
 
@@ -72,6 +73,10 @@ class Clone(unittest.TestCase):
             os.environ["LANDIN_HEAVY_JOBS_DIR"] = self.saved_slots
 
     def setUp(self):
+        # Never reach the user's daemon from a disposable clone.
+        cleanup = mock.patch.object(item, "archive_item_agents")
+        self.archive = cleanup.start()
+        self.addCleanup(cleanup.stop)
         self.scratch = tempfile.TemporaryDirectory()
         self.top = Path(self.scratch.name)
         self.origin = self.top / "origin.git"
@@ -156,6 +161,186 @@ def _environment():
         os.environ.update(saved)
 
 
+class Archive(unittest.TestCase):
+    def test_scoped_cleanup(self):
+        def row(agent, workspace, status="idle", name=FIRST):
+            return dict(id=agent, workspaceId=workspace, status=status, labels={"landin-item": name})
+
+        rows = [row("me", "a"), dict(row("waiting", "w"), waitingOn=1), row("busy", "b", "running"), row("peer", "b"),
+                row("other", "c", name=SECOND), row("review", "c"), row("failed", "d"),
+                row("done", "e", "error"), row("also", "e", "closed")]
+        manager = item.manager
+        out = io.StringIO()
+        with mock.patch.object(manager, "Manager") as session, \
+                mock.patch.object(manager, "active_agents", return_value=rows), \
+                mock.patch.object(manager, "archive", side_effect=[True, True, False, True, True]) as archive, \
+                mock.patch.object(subprocess, "run") as run, mock.patch.dict(os.environ, PASEO_AGENT_ID="me"), \
+                contextlib.redirect_stdout(out):
+            session.return_value.settings = {"workspace_archive": "custom {id}"}
+            session.return_value.main_checkout = Path.cwd()
+            item.archive_item_agents(FIRST, Path.cwd())
+        self.assertEqual([call.args[1:] for call in archive.call_args_list],
+                         [(name, "") for name in ("peer", "review", "failed", "done", "also")])
+        run.assert_called_once_with("custom e", shell=True, cwd=Path.cwd())
+        for name in ("me", "busy", "failed", "waiting"):
+            self.assertIn(f"skipped agent {name}", out.getvalue())
+
+    def test_missing_paseo(self):
+        out = io.StringIO()
+        with mock.patch.object(item.manager, "Manager", side_effect=FileNotFoundError("paseo")), \
+                contextlib.redirect_stdout(out):
+            item.archive_item_agents(FIRST, Path.cwd())
+        self.assertIn("note: Paseo", out.getvalue())
+
+
+class BuildHost(Clone):
+    def setUp(self):
+        super().setUp()
+        (self.clone / "process.local.toml").write_text('[build]\nssh = "loop"\n')
+        # Substitute just the client, leaving item.py, git and run_logged real.
+        self.client = self.top / "build_host.py"
+        self.calls = self.top / "calls"
+        self.client.write_text(f"""
+import json, sys
+from pathlib import Path
+with Path({str(self.calls)!r}).open('a') as log:
+    print(json.dumps(sys.argv[1:]), file=log)
+if sys.argv[1] == "open":
+    sys.exit("unreachable")
+if sys.argv[1] == "full":
+    result = Path(sys.argv[sys.argv.index("--result")+1])
+    mode = sys.argv[-1]
+    if mode != "missing":
+        result.write_text(json.dumps(dict(id="ticket", outcome=mode, exit_status=125)))
+    sys.exit(125)
+""")
+        patch = mock.patch.object(item, "build_client", side_effect=lambda op, name:
+                                  [sys.executable, str(self.client), op, item.slug(name)])
+        patch.start()
+        self.addCleanup(patch.stop)
+        status, self.started = self.item("start", FIRST)
+        self.assertEqual(status, 0, self.started)
+        self.worktree = Path(item.load(FIRST)["worktree"])
+
+    def commands(self):
+        return [json.loads(line) for line in self.calls.read_text().splitlines()]
+
+    def test_open_is_optional_and_close_precedes_archive(self):
+        self.assertIn("unreachable", self.started)
+        self.assertEqual(self.commands(), [["open", item.slug(FIRST)]])
+        self.archive.side_effect = lambda *args: self.assertEqual(
+            self.commands()[-1], ["close", item.slug(FIRST)])
+        status, out = self.item("finish", FIRST, "--unpromoted")
+        self.assertEqual(status, 0, out)
+        self.archive.assert_called_once()
+
+    def test_run_limits_and_local_escape(self):
+        real = subprocess.run
+        launches = []
+
+        def intercept(cmd, **kwargs):
+            if len(cmd) > 1 and cmd[1].endswith("run_logged.py"):
+                launches.append(cmd)
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            return real(cmd, **kwargs)
+
+        with mock.patch.object(subprocess, "run", intercept):
+            for name, options in [("remote", []), ("here", ["--here"]), ("watch", ["--light"])]:
+                status, out = self.item("run", FIRST, name, "--limit", "42", *options, "--", "true")
+                self.assertEqual(status, 0, out)
+        remote, here, watch = launches
+        self.assertIn("--light", remote)
+        self.assertEqual(remote[remote.index("--limit") + 1], "4842")
+        self.assertEqual(remote[-2:], ["--", "true"])
+        for local in (here, watch):
+            self.assertEqual(local[local.index("--limit") + 1], "42")
+            self.assertEqual(local[local.index("--") + 1:], ["true"])
+        self.assertNotIn("--light", here)
+        self.assertIn("--light", watch)
+
+    def test_resume_distinguishes_wrapper_from_worker(self):
+        status, out = self.item("run", FIRST, "check", "--limit", "60", "--", "no-result")
+        self.assertEqual(status, 0, out)
+        directory = item.item_directory(FIRST) / "runs/check"
+        subprocess.run([sys.executable, str(item.ROOT / "scripts/run_logged.py"),
+                        "--wait", str(directory), "--timeout", "60"], capture_output=True, timeout=90)
+        status, out = self.item("resume", FIRST)
+        self.assertIn("check: no result", out)
+        next_step = out.partition("next: ")[2]
+        self.assertIn("run check: no result:", next_step)
+        self.assertIn("build_host.py attach ticket", next_step)
+        self.assertNotIn("start it anew", next_step)
+        (directory / "remote.json").unlink()
+        next_step = item.phase_step(item.load(FIRST))
+        self.assertIn("no result:", next_step)
+        self.assertIn(str(directory / "command.log"), next_step)
+        (directory / "result.json").unlink()
+        (directory / "remote.json").write_text(json.dumps(dict(outcome="running", id="ticket")))
+        with mock.patch("run_logged.wrapper_alive", return_value=False):
+            self.assertIn("attach ticket", item.run_state(directory))
+        with mock.patch("run_logged.wrapper_alive", return_value=True):
+            self.assertEqual(item.run_state(directory), "running")
+        (directory / "remote.json").write_text(json.dumps(
+            dict(outcome="no-result", id="ticket", reason="cancelled in queue")))
+        with mock.patch("run_logged.wrapper_alive", return_value=False):
+            self.assertEqual(item.run_state(directory), "no result: cancelled in queue")
+
+        (directory / "remote.json").write_text(json.dumps(
+            dict(outcome="no-result", id="ticket", reason="scope refused", final=True)))
+        self.assertEqual(item.remote_result(directory / "remote.json"), (None, "scope refused"))
+
+    def test_remote_refusals_do_not_confuse_status_with_outcome(self):
+        for command in ([item.DEV_TEST_COMMAND], [sys.executable, item.FIRMWARE_LIMITS],
+                        [sys.executable, "scripts/script_tests.py"]):
+            for mode in ("finished", "no-result", "missing", "running"):
+                with self.assertRaises(item.Refused) as refused, contextlib.redirect_stdout(io.StringIO()):
+                    item.run_prepush(FIRST, self.worktree, [("check", [*command, mode])])
+                said = str(refused.exception)
+                if mode == "finished":
+                    self.assertIn("failed (exit 125)", said)
+                else:
+                    self.assertIn("no result, nothing was pushed", said)
+                    self.assertNotIn("failed", said)
+                call = self.commands()[-1]
+                self.assertEqual(call[:5], ["full", item.slug(FIRST), "--wait", "0", "--reuse"])
+                sent = call[call.index("--") + 1:]
+                self.assertEqual(sent, [*("python3" if word == sys.executable else word
+                                          for word in command), mode])
+
+    def test_arm64_selects_documents_without_a_merge_or_roadmap_change(self):
+        base = git(self.worktree, "rev-parse", "HEAD")
+        (self.worktree / "check.py").write_text("pass\n")
+        dev = self.worktree / item.DEV_TEST
+        dev.parent.mkdir()
+        dev.write_text('#!/bin/sh\ntest "$2" = --uncovered && touch uncovered\n')
+        dev.chmod(0o755)
+        git(self.worktree, "add", "-A")
+        git(self.worktree, "commit", "-qm", "ordinary change")
+        documents = [sys.executable, "check.py"]
+        uncovered = [item.DEV_TEST_COMMAND, "--base=" + base, "--uncovered"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            for machine in ("arm64", "aarch64", "x86_64"):
+                with mock.patch.object(item.platform, "machine", return_value=machine):
+                    checks = item.prepush_checks(self.worktree, base)
+                    expected = [uncovered] if machine == "x86_64" else [documents, uncovered]
+                    self.assertEqual([check[1] for check in checks], expected)
+                    already = item.prepush_checks(self.worktree, base, roadmap_checked=True)
+                    self.assertEqual([check[1] for check in already], [uncovered])
+                    if machine == "aarch64":
+                        item.run_prepush(FIRST, self.worktree, checks)
+        self.assertTrue((self.worktree / "uncovered").exists())
+        self.assertEqual(len(self.commands()), 1)
+        record, = local_selection.run_records(self.worktree)
+        self.assertEqual(record["exit_status"], 0)
+        record["machine"] = "aarch64"
+        chosen = local_selection.Selection()
+        chosen.lanes.append(("documents", "check.py", []))
+        covered = local_selection.coverage(
+            {"lanes": {"documents": {"inputs": ["check.py"]}}}, chosen, [record],
+            local_selection.working_tree(self.worktree), self.worktree)
+        self.assertEqual(covered[0][:2], ("documents", "covered"))
+
+
 class Start(Clone):
     def test_start_makes_the_worktree_state_brief_and_active_status(self):
         status, out = self.item("start", FIRST)
@@ -195,10 +380,15 @@ class Start(Clone):
         self.assertIn("%s has no checked-in session hooks" % worktree, out)
         self.assertIn("env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run"
                       " --cwd %s" % worktree, out)
+        self.assertLess(out.index("create_agent"), out.index("paseo run"))
+        self.assertIn(f'workspaceId for {worktree}, detached: true, subscribe: true', out)
+        self.assertIn(f'"landin-item": "{FIRST}", "landin-role": "coder"', out)
+        self.assertIn(f"--label landin-item={FIRST} --label landin-role=coder", out)
+        self.assertIn("then `subscribe_agent ID`", out)
         (worktree / ".claude").mkdir()
         (worktree / ".claude" / "settings.json").write_text(
             '{"command": "scripts/session_hook.py"}')
-        self.assertEqual(len(item.launch_notes(worktree)), 1)
+        self.assertEqual(len(item.launch_notes(worktree, FIRST)), 1)
 
     def test_start_from_another_worktree_places_it_beside_the_main_one(self):
         elsewhere = self.top / "elsewhere" / "checkout"
@@ -246,6 +436,15 @@ class Start(Clone):
         status, out = self.item("start", FIRST, "--adopt", str(worktree))
         self.assertEqual(status, 0, out)
         self.assertEqual(item.load(FIRST)["branch"], "mine")
+
+    def test_adopt_pins_a_named_base(self):
+        worktree = self.top / "elsewhere"
+        git(self.clone, "worktree", "add", "-q", "-b", "mine", str(worktree),
+            "origin/main")
+        status, out = self.item("start", FIRST, "--adopt", str(worktree),
+                                "--base", "origin/main")
+        self.assertEqual(status, 0, out)
+        self.assertEqual(item.load(FIRST)["base"], git(self.clone, "rev-parse", "origin/main"))
 
     def test_a_reservation_is_saved_under_the_identity_lock(self):
         """V6-09: `start` reserves and saves under the lock
@@ -854,7 +1053,9 @@ class Promote(Clone):
         status, out = self.item("finish", FIRST)
         self.assertEqual(status, 2)
         self.assertIn("not promoted", out)
+        self.archive.assert_not_called()
         status, out = self.item("finish", FIRST, "--unpromoted")
+        self.archive.assert_called_once_with(FIRST, self.clone)
         self.assertEqual(status, 0, out)
         self.assertFalse(self.worktree.exists())
         self.assertEqual(git(self.clone, "branch", "--list",
@@ -1138,6 +1339,9 @@ class MergeMain(Clone):
         self.assertEqual(status, 2, out)
         self.assertIn("`python3 check.py` refuses this tree", out)
         self.assertIn("the whole check refused", out)
+        record, = local_selection.run_records(self.worktree)
+        self.assertEqual(record["lanes"], ["documents"])
+        self.assertEqual(record["exit_status"], 1)
         self.assertIn("nothing was pushed", out)
         self.assertIsNone(git_or_none(self.worktree, "rev-parse",
                                       "origin/" + self.state["branch"]))
@@ -2949,6 +3153,105 @@ class Review(Clone):
         git(self.clone, "add", "process.toml")
         git(self.clone, "commit", "-q", "-m", "Add process.toml")
         git(self.clone, "push", "-q", "origin", "main")
+
+    def test_member_cannot_carry_an_unreviewed_base_into_a_batch(self):
+        status, out = self.item("start", "prior", "--work", "first")
+        self.assertEqual(status, 0, out)
+        prior = Path(item.load("prior")["worktree"])
+        (prior / "spec.md").write_text("predecessor")
+        git(prior, "add", "spec.md")
+        git(prior, "commit", "-qm", "Predecessor")
+        base = git(prior, "rev-parse", "HEAD")
+        status, out = self.item("start", "later", "--work", "second", "--base", base)
+        self.assertEqual(status, 0, out)
+        wt = Path(item.load("later")["worktree"])
+        (wt / "notes.txt").write_text("notes")
+        git(wt, "add", "notes.txt")
+        git(wt, "commit", "-qm", "Member")
+        status, out = self.item("batch", "form", "chain", "--integrator", "tester")
+        self.assertEqual(status, 0, out)
+        status, out = self.item("batch", "add", "chain", "later")
+        self.assertEqual(status, 1, out)
+        self.assertIn("add its predecessor", out)
+        self.assertFalse(item.load("chain")["batch"]["members"])
+        status, out = self.item("review", "prior", "--commit", base,
+                                "--by", "second-model", "--pass")
+        self.assertEqual(status, 0, out)
+        status, out = self.item("batch", "add", "chain", "prior", "later")
+        self.assertEqual(status, 0, out)
+        status, out = self.item("batch", "drop", "chain", "prior")
+        self.assertEqual(status, 2, out)
+        self.assertIn("add its predecessor", out)
+
+    def test_promotion_accepts_member_started_on_integrator_commit(self):
+        status, out = self.item("batch", "form", "chain", "--integrator", "tester")
+        self.assertEqual(status, 0, out)
+        wt = Path(item.load("chain")["worktree"])
+        for name in ("first-member", "second-member"):
+            base = git(wt, "rev-parse", "HEAD")
+            status, out = self.item("start", name, "--work", name, "--base", base)
+            self.assertEqual(status, 0, out)
+            member = Path(item.load(name)["worktree"])
+            (member / name).write_text(name)
+            git(member, "add", name)
+            git(member, "commit", "-qm", name)
+            status, out = self.item("batch", "add", "chain", name)
+            self.assertEqual(status, 0, out)
+            if name == "first-member":
+                git(wt, "commit", "--allow-empty", "-qm", "Integrator commit")
+        git(wt, "push", "-q", "origin", "HEAD:refs/heads/chain")
+        with mock.patch.object(item, "gh", return_value=[]), \
+                mock.patch.object(item, "record_gates"):
+            status, out = self.item("promote", "chain", "--dry-run")
+        # No gate in this fixture, but the review check has run.
+        self.assertEqual(status, 2, out)
+        self.assertIn("gate", out)
+        self.assertNotIn("review excludes", out)
+
+    def test_chained_review_survives_base_landing_and_main_merge(self):
+        # The predecessor touches review.always, but has yet to land.
+        (self.clone / "spec.md").write_text("predecessor")
+        git(self.clone, "add", "spec.md")
+        git(self.clone, "commit", "-qm", "Predecessor")
+        base = git(self.clone, "rev-parse", "HEAD")
+        status, out = self.item("start", "chained", "--work", "tools",
+                                "--base", base, "--no-fetch")
+        self.assertEqual(status, 0, out)
+        state = item.load("chained")
+        wt = Path(state["worktree"])
+        self.assertFalse(item.review_reason(state, base))
+        (wt / "scripts").mkdir(exist_ok=True)
+        helper = wt / "scripts/helper.py"
+        helper.write_text("before")
+        git(wt, "add", "scripts/helper.py")
+        git(wt, "commit", "-qm", "Member")
+        head = git(wt, "rev-parse", "HEAD")
+        self.assertTrue(item.review_reason(state, head))
+        brief = item.review_brief(state, head)
+        self.assertIn("git diff %s...%s" % (base, head), brief)
+        self.assertNotIn("spec.md |", brief)
+        status, out = self.item("review", "chained", "--commit", head,
+                                "--by", "second-model", "--pass")
+        self.assertEqual(status, 0, out)
+        state = item.load("chained")
+        self.assertEqual(item.passing_review(state, head)["change"],
+                         item.review_change_id(wt, base, head))
+        git(self.clone, "push", "-q", "origin", "main")
+        self.assertIsNotNone(item.passing_review(state, head))
+        status, out = self.item("batch", "form", "batch-chain", "--integrator", "tester")
+        self.assertEqual(status, 0, out)
+        status, out = self.item("batch", "add", "batch-chain", "chained")
+        self.assertEqual(status, 0, out)
+
+        (self.clone / "other").write_text("unrelated")
+        git(self.clone, "add", "other")
+        git(self.clone, "commit", "-qm", "Unrelated")
+        git(self.clone, "push", "-q", "origin", "main")
+        git(wt, "merge", "-q", "--no-edit", "origin/main")
+        self.assertIsNotNone(item.passing_review(state, "HEAD"))
+        helper.write_text("after")
+        git(wt, "commit", "-qam", "Changed member")
+        self.assertIsNone(item.passing_review(state, "HEAD"))
 
     def test_review_brief_verdict_and_patch_id_stability(self):
         self.assertEqual(self.item("start", FIRST, "--no-fetch")[0], 0)

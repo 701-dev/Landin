@@ -8,8 +8,8 @@ handoff without one.
 
 ```
 RUNNING:
-  Each agent and what it is doing now: item, agent id and host, what it
-  waits for, what you expect from it next.
+  manager.py agents lists live agents. Give the item and agent id,
+  what each waits for and what you expect from it next.
 
 NEXT:
   The next steps in order, each one a command or a decision, the first
