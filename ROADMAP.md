@@ -6275,7 +6275,7 @@ Ada remains in production.
 
 ### R37.360 — Host files, identities and snapshots
 
-Status: planned
+Status: active
 Depends on: R37.36
 
 Port the filesystem, overlay and environment interfaces. Keep host
