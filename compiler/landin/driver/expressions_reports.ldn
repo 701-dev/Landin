@@ -218,7 +218,7 @@ expression_destination: (w: checking.table, other: usize) -> (id: usize) =
     role := expression_kind(w, other)
     return when role <> syntax.k_field_value and role <> syntax.k_call_argument
     parent := expression_parent(w, other)
-    shape := w.rows[parent].typed
+    mut shape := w.rows[parent].typed
     mut body := w.rows[shape].element
     if role == syntax.k_call_argument and expression_kind(w, parent) == syntax.k_labeled_application then
         callee := checking.child(w, parent, 1)
