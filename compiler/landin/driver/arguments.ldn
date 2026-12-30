@@ -124,6 +124,7 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
         mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", firmware_entry: "", reservation: reservation[0..<1], stack: "", build: "", stage: "", watch: watch,
         args: [], cpu: 0, dry: false, panic: false, color: forced_color(args))
     mut command: []u8 = ""
+    mut misplaced: []u8 = ""
     mut literal := false
     mut paths: usize = 0
     mut options: usize = 0
@@ -140,6 +141,7 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             end if
             literal = true
         elsif not literal and modules.among(word, "--identify --version") then
+            break when lenof misplaced > 0
             if lenof command > 0 then try usage(errors, "version query conflicts with another command", "") end if
             command = "version"
             identity = modules.same(word, "--identify")
@@ -206,8 +208,16 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             elsif not flag and lenof value == 0 then
                 try usage(errors, if modules.same(key, "--output") then "-o" else stem end if, " needs a value")
             end if
+            if (lenof command == 0 or identity) and modules.among(key, "--warnings --warn --allow --deny") then
+                try usage(errors, stem, " requires explicit check or compile")
+            end if
             if not identity and not accepts(command, key) then
-                if lenof command == 0 then try usage(errors, stem, " follows its command") end if
+                --  Placement is decided at the command or at end of input.
+                --  Check intervening options without applying their effects.
+                if lenof command == 0 then
+                    if lenof misplaced == 0 then misplaced = stem end if
+                    continue
+                end if
                 try hosted.append(errors, "error[L0002]: ")
                 try hosted.append(errors, stem)
                 try usage_tail(errors, " is not an option of ", command)
@@ -267,6 +277,7 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
                 p.debug = modules.same(value, "full")
             end if
         elsif lenof command == 0 then
+            break when lenof misplaced > 0
             command = word
         else
             mut repeated := false
@@ -283,6 +294,7 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             if files_given == 1 then r.source = word end if
         end if
     end while
+    if lenof misplaced > 0 then try usage(errors, misplaced, " follows its command") end if
     if help then try usage(errors, "unsupported option: --help", "") end if
     if verbose then try usage(errors, "unsupported option: --verbose", "") end if
     if identity then

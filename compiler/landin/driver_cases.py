@@ -73,6 +73,11 @@ def cases():
         yield 'fmt-' + name, ['fmt', *args], simple, 2
     yield 'compile-check', ['compile', '--check', 'main.ldn'], simple, 2
     yield 'check-stdout', ['check', '--stdout', 'main.ldn'], simple, 2
+    yield 'before-unknown', ['--target=synthetic-32', '--wat'], simple, 2
+    yield 'before-value', ['--root', 'missing', '--emit=invalid'], simple, 2
+    yield 'before-repeat', ['--optimize=none', '--optimize=speed'], simple, 2
+    yield 'before-directory', ['-Lmissing', '--wat', 'compile'], simple, 2
+    yield 'before-warning', ['--warnings=none', '--wat'], simple, 2
     yield 'identify-operand', ['--identify', 'x'], simple, 2
     yield 'identify-command', ['compile', '--identify'], simple, 2
     yield 'identify-repeat', ['--identify', '--identify'], simple, 2
