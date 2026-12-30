@@ -545,6 +545,8 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
                 _ = try expression(w, child(w, key, 2), id, left)
             elsif item.assignment <> 0 and (w.rows[id].kind >= 20 or (item.assignment >= 5 and w.rows[id].kind >= 18)) then
                 try report_types(w, 301, key, key, true, false, id, 0)
+                --  The invalid operator says nothing about a nested divisor.
+                try literal_operand(w, child(w, key, 2))
             else
                 rhs: usize = child(w, key, 2)
                 mut context: usize = left
