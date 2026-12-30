@@ -121,6 +121,15 @@ check_callbacks: (w: table, files: usize) -> none ! syntax.no_room =
         if w.declarations[i - 1].sort == 2 then
             key := declared(w, i)
             if template(w, key) then try validate_template(w, key) end if
+        elsif w.declarations[i - 1].sort == 0 then
+            key := declared(w, i)
+            if template(w, key) then
+                before := w.count[0]
+                for j in usize(1)..w.store.items[key - 1].slots do
+                    if j <> 3 then try signature_bounds(w, child(w, key, j), false) end if
+                end for
+                if before <> w.count[0] then w.rows[key].invalid = 1 end if
+            end if
         end if
     end for
     mut source: usize = 1
@@ -128,7 +137,10 @@ check_callbacks: (w: table, files: usize) -> none ! syntax.no_room =
         t: syntax.tree = w.store.trees[source - 1]
         mut key: usize = t.start + 1
         while key <= t.start + t.nodes do
-            if w.rows[key].identity == key and w.rows[key].kind == callable and w.store.items[key - 1].c_abi <> 0 then
+            kind := w.store.items[key - 1].kind
+            if kind == syntax.k_call or kind == syntax.k_labeled_application then
+                try static_arguments(w, key)
+            elsif w.rows[key].identity == key and w.rows[key].kind == callable and w.store.items[key - 1].c_abi <> 0 then
                 fault: usize = late_fault(w, key)
                 if fault <> 0 then
                     try report(w, 346, key, fault, false, false)

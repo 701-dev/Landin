@@ -158,13 +158,14 @@ check_cycles: (w: table) -> none ! syntax.no_room =
                 key: usize = declared(w, index)
                 if walk == 0 and w.rows[key].invalid == 0 then
                     init: usize = child(w, key, 2)
+                    try storage_uses(w, init)
                     at: usize = distinct_image_address(w, init, false)
                     if at <> 0 then
                         try report(w, 305, at, 0, false, false)
                     else
                         id: usize = w.rows[key].identity
                         if init == 0 and w.rows[id].kind == callable then
-                            try report(w, 305, key, 0, true, false)
+                            try report(w, 305, key, 0, false, false)
                         elsif init == 0 and w.rows[id].progress == 2 and w.rows[id].kind <> pointer and not zeroable(w, id) then
                             try report(w, 328, key, child(w, key, 1), false, false)
                         elsif init <> 0 and packed_selection(w, init) <> 0 then

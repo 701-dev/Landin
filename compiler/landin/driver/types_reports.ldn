@@ -57,7 +57,10 @@ fixed_note: []u8 = "D136/D438/D1321/D1340: an array bound folds integer literals
 image_report: (w: checking.table, issue: modules.issue, key: usize, out: hosted.output) -> none ! failure =
     n := checking.node(w, key)
     k := n.kind
-    if k == syntax.k_binding then
+    if k == syntax.k_binding and checking.child(w, key, 2) == 0 then
+        try hosted.append(out, "a module function value needs an initial function address")
+        try type_note(w, issue, out, "", "[1940]: a function address has no implicit all-zero module image")
+    elsif k == syntax.k_binding then
         try hosted.append(out, "the value of `")
         try hosted.append(out, type_word(w, key))
         try hosted.append(out, "` is worked out from itself")
@@ -215,6 +218,18 @@ end call_report
 type_reference_report: (w: checking.table, issue: modules.issue, key: usize, other: usize, out: hosted.output) -> none ! failure =
     name := type_word(w, key)
     n := checking.node(w, other)
+    if n.kind == syntax.k_type_declaration or n.kind == syntax.k_type_formal then
+        id := w.rows[other].identity
+        try hosted.append(out, "a type name does not denote a runtime value")
+        if w.rows[id].kind == checking.fixed_array then
+            try type_note(w, issue, out, "this type declaration", "[0530]: an array value is written as a literal or a repetition")
+        elsif w.rows[id].kind == checking.nominal and checking.distinct_part(w, id) == 0 then
+            try type_note(w, issue, out, "this type declaration", "[0700]: a struct value is constructed from its type, as in `name(field: value)`")
+        else
+            try type_note(w, issue, out, "this type declaration", "[1795]/D213: a distinct value requires an explicit construction from its representation")
+        end if
+        return
+    end if
     mut hidden := false
     if n.kind == syntax.k_parameter or n.kind == syntax.k_binding then
         for d in w.declarations do
@@ -292,7 +307,12 @@ abi_report: (w: checking.table, issue: modules.issue, key: usize, other: usize, 
         site.stop = parent.after
     end if
     t := w.rows[w.rows[part].identity]
-    if field and parent.policy == 3 and (t.kind == checking.nominal or t.kind == checking.fixed_array) then
+    if parent.variadic <> 0 and not modules.c_variadic_calls(w.names, w.target) then
+        arch := scanning.spelling(w.names, w.target.arch) else []
+        try hosted.append(out, if modules.same(arch, "cortex_m0") then "cortex-m0" else arch end if)
+        try hosted.append(out, " calls no variadic C function: its C ABI's variadic calls are not enabled")
+        try type_note(w, site, out, "this variadic C signature", "D922: write a C function of fixed arity that calls this one with the arguments the program passes, link it with the program, and declare that function extern(c) instead")
+    elsif field and parent.policy == 3 and (t.kind == checking.nominal or t.kind == checking.fixed_array) then
         try hosted.append(out, "a byte-packed record holds an array or record by value only when its alignment is one")
         try type_note(w, site, out, "this C layout", "D410: a field of a layout(c, packed) record may sit at any address, so an array's element or a nested record is u8, i8, bool or layout(c, packed)")
     elsif field and t.kind == checking.fixed_array and t.length == 0 then
@@ -368,8 +388,26 @@ types_report: (w: checking.table, index: usize, errors: hosted.output) -> (handl
         end if
     elsif code == 309 then
         if n.kind == syntax.k_field then
-            try hosted.append(errors, "this template declares the same struct field twice")
-            try type_note(w, issue, errors, "the first field with that name", "[0750]: one struct field name selects one declared position")
+            tree := w.store.trees[issue.source - 1]
+            mut payload := false
+            mut generic := false
+            for i in key + 1..tree.start + tree.nodes do
+                part := checking.node(w, i)
+                continue when part.first > issue.first or part.limit < issue.limit
+                if part.kind == syntax.k_variant_case then payload = true end if
+                if part.kind == syntax.k_type_declaration then
+                    generic = part.slots > 1
+                    break
+                end if
+            end for
+            try hosted.append(errors, if generic then "this template" else "this type" end if)
+            if payload then
+                try hosted.append(errors, " declares the same payload field twice")
+                try type_note(w, issue, errors, "the first payload field with that name", "[0750]: one payload field name selects one declared position")
+            else
+                try hosted.append(errors, " declares the same struct field twice")
+                try type_note(w, issue, errors, "the first field with that name", "[0750]: one struct field name selects one declared position")
+            end if
         else
             try hosted.append(errors, "the field `")
             try hosted.append(errors, type_word(w, key))

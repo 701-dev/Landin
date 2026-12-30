@@ -331,16 +331,23 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
             before := w.count[0]
             c.amount = try fixed_input(w, outer, c.site)
             return when w.count[0] > before
-            carrier_id := try describe(w, child(w, c.formal, 1))
+        end if
+        w.cells[env.actuals + i] = c
+        inc i
+    end while
+    --  A fixed formal can take its carrier from a later type formal.
+    --  Fit each count only after all type identities have been installed.
+    for j in usize(0)..<env.arity do
+        c := w.cells[env.actuals + j]
+        if w.store.items[c.formal - 1].kind == syntax.k_fixed_formal then
+            carrier_id := try substitute(w, env, child(w, c.formal, 1))
             t := w.rows[carrier_id]
             if t.kind < 6 or t.kind > 17 or not fits(positive(integer, u128(c.amount)), t.kind, usize(t.size) * 8) then
                 try report(w, 304, c.site, c.formal, false, false)
                 return
             end if
         end if
-        w.cells[env.actuals + i] = c
-        inc i
-    end while
+    end for
     body: usize = child(w, decl, 1)
     shape: usize = w.store.items[body - 1].kind
     if shape == syntax.k_atom_union_type then
@@ -640,7 +647,7 @@ applied_union: (w: table, env: instance, body: usize, site: usize) -> (id: usize
         end if
     end for
     if r.kind == pointer then
-        if r.members > 1 or (r.members > 0 and r.empty <> 0) then
+        if r.members > 1 or (r.members > 0 and r.empty <> 0 and r.empty <> w.cells[r.fields].id) then
             try report(w, 696, site, body, false, false)
             return
         end if
