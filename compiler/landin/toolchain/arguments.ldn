@@ -1,0 +1,108 @@
+--  Caller-owned argument storage. Each completed argument ends in NUL.
+--  Discard an unfinished vector on failure. Paths cannot contain NUL.
+public space: atom
+public invalid: atom
+
+public vector: type = struct
+    bytes: []mut u8
+    used: []mut usize
+end vector
+
+public span: type = struct
+    first: usize
+    limit: usize
+end span
+
+public paths: type = struct
+    bytes: []u8
+    items: []span
+end paths
+
+public request: type = struct
+    target: []u8
+    level: []u8
+    driver: []u8
+    linker: []u8
+    assembly: []u8
+    output: []u8
+    directory: []u8
+    script: []u8
+    identity: []u8
+    directories: paths
+    libraries: paths
+    native: bool
+    debug: bool
+    static_link: bool
+    threads: bool
+    hard_float: bool
+    object: bool
+end request
+
+part: (v: vector, s: []u8) -> none ! space | invalid =
+    fail space when lenof s > lenof v.bytes - v.used[0]
+    mut i: usize = 0
+    while i < lenof s do
+        fail invalid when s[i] == 0
+        v.bytes[v.used[0]] = s[i]
+        inc v.used[0]
+        inc i
+    end while
+end part
+
+end_arg: (v: vector) -> none ! space =
+    fail space when v.used[0] == lenof v.bytes
+    v.bytes[v.used[0]] = 0
+    inc v.used[0]
+end end_arg
+
+arg: (v: vector, s: []u8) -> none ! space | invalid =
+    try part(v, s)
+    try end_arg(v)
+end arg
+
+pair: (v: vector, prefix: []u8, s: []u8) -> none ! space | invalid =
+    try part(v, prefix)
+    try arg(v, s)
+end pair
+
+operand: (v: vector, path: []u8) -> none ! space | invalid =
+    if lenof path <> 0 and (path[0] == 45 or path[0] == 64) then
+        try part(v, "./")
+    end if
+    try part(v, path)
+end operand
+
+file: (v: vector, path: []u8) -> none ! space | invalid =
+    try operand(v, path)
+    try end_arg(v)
+end file
+
+--  Keep commas intact across the driver's -Wl, parsing.
+forward: (v: vector, word: []u8) -> none ! space | invalid =
+    try arg(v, "-Xlinker")
+    try arg(v, word)
+end forward
+
+listed: (v: vector, paths_in: paths, prefix: []u8, rpath: bool) -> none ! space | invalid =
+    mut i: usize = 0
+    while i < lenof paths_in.items do
+        p: span = paths_in.items[i]
+        fail invalid when p.first >= p.limit or p.limit > lenof paths_in.bytes
+        path: []u8 = paths_in.bytes[p.first..<p.limit]
+        if rpath and contains(path, ",", false) then
+            try forward(v, "-rpath")
+            try forward(v, path)
+        else
+            try pair(v, prefix, path)
+        end if
+        inc i
+    end while
+end listed
+
+finish: (v: vector, r: request, fallback: []u8) -> none ! space | invalid =
+    if lenof r.linker <> 0 then
+        try pair(v, "-fuse-ld=", r.linker)
+    elsif lenof fallback <> 0 then
+        try pair(v, "-fuse-ld=", fallback)
+    end if
+end finish
