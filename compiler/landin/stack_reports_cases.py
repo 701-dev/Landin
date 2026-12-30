@@ -107,6 +107,26 @@ public main: () -> (code: i32) =
 end main
 """
 
+ERASED = """counter: type = concept (provider: type)
+    total: (self: provider) -> (sum: u32)
+end counter
+tally: type = struct
+    sum: u32
+end tally
+tally_total: (self: tally) -> (sum: u32) =
+    sum = self.sum
+end tally_total
+tally is counter (total: tally_total)
+erased: (item: any counter) -> (sum: u32) =
+    sum = item.total()
+end erased
+mut held: tally = (sum: 3)
+public main: () -> (code: i32) =
+    _ = erased(any(addr held))
+    code = 0
+end main
+"""
+
 HANDLER = """import core/panic
 mut memory: [2048]u8 = zeroed
 mut saved: usize = 0
@@ -209,13 +229,25 @@ def parity(refine, out, program):
     ratio.update(helpers=1)
     routine(args, "main").update(code=[dict(op="direct", callee=ratio["item"])])
     compare(program, args, expected)
+    args, expected = driver(refine, out, ERASED, "linux-x86-64")
+    provider, erased, main = (routine(args, s) for s in ("tally_total", "erased", "main"))
+    args["tables"] = [(1, True, [(provider["item"], 1)])]
+    erased.update(code=[dict(op="other"), dict(op="project", operand=1, table=1, which=1),
+                        dict(op="indirect", operand=2)])
+    main.update(code=[dict(op="direct", callee=erased["item"])])
+    compare(program, args, expected)
+
     for target in ("windows-x86-64", "windows-arm64"):
         # Windows always imports platform/windows. Compare its machine
         # and trap facts without projecting that separate runtime here.
         args, expected = driver(refine, out, VALUE, target)
         args["items"] = []
         require(probe(program, **args).splitlines()[:2] == expected.splitlines()[:2], target)
-    print(f"Stack reports: {len(targets) + 2} byte comparisons on {len(targets)} targets")
+    for target in ("wasm32", "wasm32-wasi", "wasm32-browser"):
+        args, expected = driver(refine, out, VALUE, target)
+        compare(program, args, expected)
+    print(f"Stack reports: {len(targets) + 6} byte comparisons on {len(targets) + 3} targets"
+          " and 2 Windows machine and trap comparisons")
 
 
 def fit_cases(refine, out, program):
