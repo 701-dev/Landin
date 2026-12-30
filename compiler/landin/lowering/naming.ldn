@@ -146,6 +146,7 @@ named_into: (b: builder, key: usize, scope: usize, into: sh_place) -> none ! syn
         end if
     end if
     mut join: usize = 0
+    if count > 1 then join = try fresh(b, key, scope) end if
     for i in usize(1)..count do
         mut next: usize = 0
         if i < count then

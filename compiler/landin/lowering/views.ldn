@@ -14,37 +14,104 @@ program_roots: (w: checking.table) -> (rooted: bool) =
     rooted = false
 end program_roots
 
---  D516: a naked definition with a C view is reached through the
---  view. Checking still visits the body even if no call reaches it.
---  Borrow the unused local map until definition numbering begins.
-unused_imports: (w: checking.table, omit: []mut usize, rooted: bool) -> none ! syntax.no_room =
+--  Borrow the local map as a pending declaration set until symbols
+--  are numbered. Type checking can visit extra bodies, for example
+--  every provider of a conformance even when only one entry is used.
+retain: (t: table, decl: usize) -> none =
+    if decl <> 0 and t.locals[decl - 1] == 0 then t.locals[decl - 1] = 1 end if
+end retain
+
+visit: (w: checking.table, t: table, key: usize) -> none =
+    return when key == 0 or t.rests[key - 1] <> 0
+    t.rests[key - 1] = 1
+    retain(t, w.meanings[key - 1].bound)
+    n := w.store.items[key - 1]
+    if n.recovery <> 0 then
+        visit(w, t, w.store.trees[w.rows[key].source - 1].start + n.recovery)
+    end if
+    for i in usize(1)..n.slots do
+        visit(w, t, checking.child(w, key, i))
+    end for
+end visit
+
+--  Assembly can name a linked declaration without a source reference.
+assembly_roots: (w: checking.table, t: table) -> none ! syntax.no_room | unsupported =
+    for k in usize(1)..checking.text_nodes(w) do
+        continue when w.rows[k].reached == 0 or w.store.items[k - 1].kind <> syntax.k_call or ops_builtin(w, k) <> 68
+        literal := checking.child(w, k, 2)
+        stop := try text_decode(w, t, checking.text_token(w, literal), 0)
+        text := scanning.spelling(w.names, try ops_assembly_text(w, t.text_work[0..<stop])) else ""
+        mut i: usize = 0
+        while i < lenof text do
+            first := i
+            while i < lenof text and (checking.asm_word(text[i]) or text[i] == 46 or text[i] == 36) do inc i end while
+            if first == i then
+                inc i
+                continue
+            end if
+            word := text[first..<i]
+            for j in usize(0)..<lenof w.declarations do
+                continue when t.locals[j] <> 0
+                name := scanning.spelling(w.names, w.declarations[j].name) else ""
+                linked := scanning.spelling(w.names, t.aliases[j]) else ""
+                if modules.same(word, name) or modules.same(word, linked) or
+                    (word[0] == 95 and (modules.same(word[1..<lenof word], name) or
+                                       (lenof linked > 0 and modules.same(word[1..<lenof word], linked)))) then
+                    retain(t, j + 1)
+                end if
+            end for
+        end while
+    end for
+end assembly_roots
+
+root_declarations: (w: checking.table, t: table, rooted: bool) -> none ! syntax.no_room | unsupported =
+    for i in usize(0)..<checking.text_nodes(w) do t.rests[i] = 0 end for
     for i in usize(0)..<lenof w.declarations do
-        omit[i] = 0
-        continue when not rooted or w.declarations[i].sort <> 0
+        d := w.declarations[i]
+        t.locals[i] = 2
+        t.aliases[i] = 0
+        t.symbols[i] = 0
+        continue when not rooted or (d.sort <> 0 and d.sort <> 4)
         key := checking.declared(w, i + 1)
         n := w.store.items[key - 1]
-        if n.external <> 0 and n.c_abi <> 0 then omit[i] = 1 end if
+        continue when w.rows[key].reached == 0 or (d.sort == 0 and inst_template(w, key))
+        t.aliases[i] = try checking.link_identity(w, key)
+        t.locals[i] = 0
+        if n.section <> 0 or n.alignment <> 0 or n.vector <> 0 or n.region <> 0 or n.boot <> 0 or n.keep <> 0
+            or (n.external == 0 and (t.aliases[i] <> 0 or (d.sort == 0 and (w.owners[d.source - 1].owner == 1 or n.machine <> 0)))) then
+            retain(t, i + 1)
+        end if
     end for
     return when not rooted
-    for k in usize(0)..<checking.text_nodes(w) do
-        id := w.meanings[k].bound
-        if id <> 0 and w.rows[k + 1].reached <> 0 then omit[id - 1] = 0 end if
-    end for
+    --  D516: reach a paired naked definition through its C import.
     for i in usize(0)..<lenof w.declarations do
-        continue when w.declarations[i].sort <> 0
+        continue when t.aliases[i] == 0 or w.declarations[i].sort <> 0
         key := checking.declared(w, i + 1)
-        n := w.store.items[key - 1]
-        continue when n.machine <> 2 or n.external <> 0 or n.symbol_end == 0
-        symbol := try checking.link_identity(w, key)
-        continue when symbol == 0
+        continue when w.store.items[key - 1].machine <> 2
         for j in usize(0)..<lenof w.declarations do
-            continue when w.declarations[j].sort <> 0
-            view := checking.declared(w, j + 1)
-            v := w.store.items[view - 1]
-            continue when v.external == 0 or v.c_abi == 0
-            continue when try checking.link_identity(w, view) <> symbol
-            omit[i] = omit[j]
-            break when omit[i] == 0
+            continue when t.aliases[j] <> t.aliases[i] or w.declarations[j].sort <> 0
+            v := w.store.items[checking.declared(w, j + 1) - 1]
+            if v.external <> 0 and v.c_abi <> 0 then
+                t.locals[i] = 0
+                t.symbols[j] = i + 1
+            end if
         end for
     end for
-end unused_imports
+    try assembly_roots(w, t)
+end root_declarations
+
+drain: (w: checking.table, t: table) -> (changed: bool) =
+    changed = false
+    for i in usize(0)..<lenof w.declarations do
+        continue when t.locals[i] <> 1
+        t.locals[i] = 2
+        changed = true
+        retain(t, t.symbols[i])
+        key := checking.declared(w, i + 1)
+        visit(w, t, key)
+        if w.declarations[i].sort == 0 then
+            job := inst_job(w, key)
+            if job <> 0 and t.live_jobs[job] == 0 then t.live_jobs[job] = 1 end if
+        end if
+    end for
+end drain
