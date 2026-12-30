@@ -1,5 +1,6 @@
 import compiler/landin/syntax
 
+public frame_origin: usize = frame_ref
 --  References are leaves for containment. A writable destination
 --  can also be reached through a read-only outer pointer.
 carries: (w: table, id: usize, writable: bool, depth: usize) -> (yes: bool) =
@@ -250,7 +251,9 @@ retention: (w: table, e: edge, refs: usize, dest: usize, site: usize, formal: us
         end if
         if bad then
             cause: usize = escape_cause(w, f.source, formal, dest)
-            try report(w, 314, site, cause, false, false)
+            --  Distinguish a store, an escaping call and retention into
+            --  another parameter even when all point to the same source.
+            try report_values(w, 314, site, cause, false, false, u64(f.tag), u64(formal))
             return
         end if
         i = f.next
@@ -294,7 +297,7 @@ retain_into: (w: table, e: edge, arg: fact, holders: usize) -> (state: usize) ! 
                 source: fact = w.facts[j]
                 if source.tag == frame_ref and e.quiet == 0 and not frame_outlives(w, source.source, holder.source) then
                     cause: usize = escape_cause(w, source.source, arg.tag, holder.source)
-                    try flow_report(w, 314, arg.place, cause, false)
+                    try flow_detail(w, 314, arg.place, cause, false, 0, arg.tag)
                 end if
                 j = source.next
             end while
@@ -404,6 +407,8 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
     mut known: bool = false
     mut absent: bool = false
     mut raw: bool = false
+    mut external_source: usize = 0
+    mut parameter_source: usize = 0
     mut frame_site: usize = 0
     mut frame_source: usize = 0
     while i > 1 do
@@ -424,8 +429,11 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
                     frame_source = f.source
                 end if
             elsif f.tag == external_ref or f.tag == readonly_external_ref then
+                if f.tag == external_ref then external_source = f.source end if
                 independent = true
                 writable_independent = writable_independent or f.tag == external_ref
+            elsif f.tag == formal_ref or f.tag == held_ref then
+                if parameter_source == 0 or f.source < parameter_source then parameter_source = f.source end if
             end if
         end if
         i = f.next
@@ -444,6 +452,7 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
     return when not known and (raw or (absent and w.rows[id].empty <> 0))
     mutable: bool = carries(w, id, true, 0)
     mut bad: bool = writable_independent and mutable and w.store.items[result - 1].slots > 1
+    mut held: usize = 0
     mut pos: usize = 1
     mut param: usize = runtime_part(w, routine, pos)
     while param <> 0 and not bad do
@@ -465,12 +474,20 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
             bad = (mutable or not independent) and (not template(w, routine) or carries(w, w.rows[param].identity, false, 0))
         else
             bad = direct_view and w.store.items[source - 1].held <> 0
+            if bad then held = param end if
         end if
         inc pos
         param = runtime_part(w, routine, pos)
     end while
     if bad then
-        try report(w, 316, site, result, false, false)
+        --  The flow workspace is reused at the next routine. Keep
+        --  the responsible declarations with this edge's report.
+        if held <> 0 then
+            try report_values(w, 316, site, result, false, false, u64(held), u64(held))
+        else
+            if not writable_independent or not mutable then external_source = 0 end if
+            try report_values(w, 316, site, result, false, false, u64(parameter_source), u64(external_source))
+        end if
     end if
 end return_origins
 

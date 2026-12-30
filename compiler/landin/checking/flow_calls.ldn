@@ -161,10 +161,10 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
                 end if
             elsif subject <> 0 then
                 e.state = try invalidate_payloads(w, e, subject, 0, true)
-                e.state = try lock_place(w, e, subject, key, true)
+                e.state = try lock_place(w, e, subject, key, f.tag, true)
             else
                 e.state = try invalidate_payloads(w, e, f.place, 0, true)
-                e.state = try lock_place(w, e, f.place, key, true)
+                e.state = try lock_place(w, e, f.place, key, f.tag, true)
             end if
         end if
         i = f.next
@@ -176,7 +176,7 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         if p.convention == 1 then
             try read_place(w, e, f.place)
             e.state = try invalidate_payloads(w, e, f.place, f.field, true)
-            e.state = try lock_place(w, e, f.place, key, false)
+            e.state = try lock_place(w, e, f.place, key, f.tag, false)
             root: usize = place_root(w, f.place)
             if root <> 0 and w.rows[w.rows[f.place].typed].empty <> 0 then
                 e.state = try push_fact(w, e.state, exposed_ref, root, 0, f.place)
