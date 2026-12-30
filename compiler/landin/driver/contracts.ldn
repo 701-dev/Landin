@@ -71,13 +71,13 @@ check_handler: (w: checking.table, t: lowering.table, scopes: []resolution.scope
                 second := checking.runtime_part(w, key, 2)
                 kind := checking.signature_part(w, key, first)
                 site := checking.signature_part(w, key, second)
-                if checking.node(w, first).convention <> 0 then
+                if w.store.items[first - 1].convention <> 0 then
                     reason = "its first parameter, the kind, is not passed by value, as a plain `in` parameter is"
                 elsif w.rows[kind].kind <> checking.atoms then
                     reason = "its first parameter, the kind, is not core/panic.panic_kind"
                 elsif not try panic_domain(w, kind) then
                     reason = "its kind is not core/panic.panic_kind, whose atoms are out_of_range, overflow, bad_conversion, unreachable and stack_exhausted (D451)"
-                elsif checking.node(w, second).convention <> 0 then
+                elsif w.store.items[second - 1].convention <> 0 then
                     reason = "its second parameter, the site, is not passed by value, as a plain `in` parameter is"
                 elsif w.rows[site].kind == checking.atoms then
                     reason = "its second parameter, the site, is an atom set, not a u32"
@@ -157,7 +157,7 @@ image_budget: (r: request, w: checking.table, t: lowering.table, errors: hosted.
             extent := try optimization.extent(w, item.shape)
             if (item.kind == checking.nominal or item.kind == checking.fixed_array)
               and item.image_count == 0 and item.descriptor_count == 0 and item.text_target == 0
-              and item.view_present == 0 and checking.node(w, checking.declared(w, item.declaration)).writable <> 0 then
+              and item.view_present == 0 and w.store.items[checking.declared(w, item.declaration) - 1].writable <> 0 then
                 reserved = reserved + u128(extent.size)
             else
                 written = written + u128(extent.size)
