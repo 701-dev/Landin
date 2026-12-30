@@ -1,0 +1,172 @@
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/processes
+import compiler/landin/syntax
+import core/mem
+
+heading: (o: hosted.output, name: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "  ")
+    try hosted.append(o, name)
+    mut width := lenof name
+    loop do
+        try hosted.append(o, " ")
+        inc width
+        break when width >= 12
+    end loop
+end heading
+
+listing: (host: context, name: []u8, path: []u8, shipped: bool, found: bool, prefix: []u8)
+         -> (claim: bool) ! failure =
+    mut bytes: [1048576]u8 = zeroed
+    mut detail: [1048576]u8 = zeroed
+    mut used: [2]usize = zeroed
+    reason: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    summary: hosted.output = (bytes: detail[0..<lenof detail], used: used[1..<2])
+    claim = false
+    if found then claim = try describe(host, name, path, shipped, prefix, reason, summary) end if
+    return when lenof prefix > 0
+    o := host.output
+    try heading(o, name)
+    if not found then
+        try hosted.append(o, "missing: ")
+        if lenof path == 0 then
+            try hosted.append(o, "refine-")
+            try hosted.append(o, name)
+        else try hosted.append(o, path)
+        end if
+    elsif used[0] > 0 then
+        try hosted.append(o, "incompatible: ")
+        try hosted.append(o, path)
+        try hosted.append(o, ": ")
+        try hosted.append(o, bytes[0..<used[0]])
+    else
+        try hosted.append(o, detail[0..<used[1]])
+        if not shipped then
+            try hosted.append(o, " (")
+            try hosted.append(o, path)
+            try hosted.append(o, ")")
+        end if
+    end if
+    try hosted.append(o, "\n")
+end listing
+
+list_splits: (host: context) -> none ! failure =
+    mut bytes: [8192]u8 = zeroed
+    mut used: [1]usize = zeroed
+    path: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    names := host.shipped
+    mut at: usize = 0
+    while at < lenof names do
+        stop := at + mem.find(names[at..<lenof names], 32)
+        name := names[at..<stop]
+        found := try shipped_path(host, name, path)
+        _ = try listing(host, name, bytes[0..<used[0]], true, found, "")
+        at = stop + 1
+    end while
+end list_splits
+
+--  The runner supplies the first executable for each basename, in
+--  lexical order. Ignore invalid names and reserved commands before
+--  asking any executable for its description.
+contributions: (host: context, prefix: []u8, code: []u8) -> (status: i32) ! failure =
+    mut paths: [1048576]u8 = zeroed
+    mut claims: [1048576]u8 = zeroed
+    mut used: [1]usize = zeroed
+    list: hosted.output = (bytes: claims[0..<lenof claims], used: used[0..<1])
+    found := host.tools.programs("refine-", paths)
+    fail syntax.no_room when found.status <> processes.ok
+    mut count: usize = 0
+    mut selected: []u8 = ""
+    mut tool: []u8 = ""
+    mut at: usize = 0
+    while at < found.size do
+        stop := at + mem.find(paths[at..<found.size], 0)
+        file := paths[at..<stop]
+        at = stop + 1
+        base := file[files.split(file)..<lenof file]
+        continue when lenof base <= 7 or not modules.same(base[0..<7], "refine-")
+        name := base[7..<lenof base]
+        continue when not external_name(name) or modules.among(name, host.shipped)
+        claimed := try listing(host, name, file, false, true, prefix)
+        continue when not claimed
+        selected = file
+        tool = name
+        if count > 0 then try hosted.append(list, ", ") end if
+        try hosted.append(list, base)
+        try hosted.append(list, " at ")
+        try hosted.append(list, file)
+        inc count
+    end while
+    status = 0
+    return when lenof prefix == 0
+    o := host.errors
+    if count == 0 then
+        try hosted.append(o, "error[L0002]: no catalogue row holds the code: ")
+        try hosted.append(o, code)
+        try hosted.append(o, "; ")
+        try usage_tail(o, prefix, " is not Landin's prefix, and no refine-NAME command on PATH claims it")
+    elsif count > 1 then
+        try hosted.append(o, "error[L0002]: more than one command on PATH claims the prefix ")
+        try hosted.append(o, prefix)
+        try hosted.append(o, " of ")
+        try hosted.append(o, code)
+        try hosted.append(o, ": ")
+        try hosted.append(o, claims[0..<used[0]])
+        try usage_tail(o, "; run the one you mean directly, as refine-NAME explain ", code)
+    end if
+    args: [2][]u8 = ["explain", code]
+    status = try run_external(host, tool, selected, false, args[0..<2], code)
+end contributions
+
+forward: (host: context, code: []u8) -> (status: i32) ! failure =
+    n := prefix_length(code)
+    status = -1
+    return when n < 2 or n > 8 or n == lenof code
+    for c in code[n..<lenof code] do return when c < 48 or c > 57 end for
+    status = try contributions(host, code[0..<n], code)
+end forward
+
+overview: (host: context, scan: bool) -> none ! failure =
+    o := host.output
+    summaries: [18][]u8 = [
+        "Check a whole program without producing artifacts",
+        "Compile a whole program to an executable or assembly",
+        "Compile a whole program to a temporary executable and run it",
+        "Compile a module with its *_test.ldn files and run its tests",
+        "Build a project's programs as its landin.package says",
+        "Fetch, lock and vendor the remote packages a project needs",
+        "Start a package: its landin.package, a program, a module, a test",
+        "Add a package to landin.package's needs and update the lock",
+        "Show the packages a project needs, and what each needs",
+        "Write a project's documentation as HTML into .landin/doc",
+        "Format source files, or a directory's, in the one Landin layout",
+        "Apply the exact fixes a check reports to a program's sources",
+        "Explain diagnostic codes, and the rules and decisions notes cite",
+        "Serve the language server protocol over stdio",
+        "Identify this compiler build",
+        "List described targets and their CPU feature levels",
+        "Print shell completion definitions",
+        "Show help for a command or the complete CLI reference"]
+    try hosted.append(o, "usage: refine COMMAND [options] [operands]\n\nCommands:\n")
+    for i in usize(0)..<lenof commands do
+        try heading(o, commands[i])
+        try hosted.append(o, summaries[i])
+        try hosted.append(o, "\n")
+    end for
+    if scan then
+        try hosted.append(o, "\nExternal commands:\n")
+        try list_splits(host)
+        _ = try contributions(host, "", "")
+    end if
+    try hosted.append(o, "\nOptions:\n")
+    try hosted.append(o, "  -h, --help                Print this command's help and exit\n")
+    try hosted.append(o, "  -v, --verbose             Describe the request and name the sources read; repeat to trace tool commands\n")
+    try hosted.append(o, "  -q, --quiet               Suppress progress, retaining warnings and errors\n")
+    try hosted.append(o, "  --color VALUE             Diagnostic color: auto (default), always, never\n")
+    try hosted.append(o, "  --diagnostics VALUE       Diagnostic format on standard error: human (default), short, json\n")
+    try hosted.append(o, "\nShared options work before or after the command. Values may use\na space or '='. Use '--' before literal operands; @FILE reads\n")
+    try hosted.append(o, "a response file. Single-valued options may be given once.\nOf the shared options, lsp takes only --help.\n")
+    try hosted.append(o, "\nUse 'refine COMMAND --help' or 'refine help COMMAND'.\n--version is an alias for 'refine version'.\n")
+    try hosted.append(o, "A source follows its command:\n  refine check SOURCE.ldn\n--identify is a compatibility spelling; use 'version'\nand 'targets'.\n")
+end overview

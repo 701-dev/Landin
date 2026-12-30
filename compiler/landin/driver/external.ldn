@@ -83,7 +83,7 @@ run_external: (host: context, name: []u8, path: []u8, shipped: bool, args: [][]u
         try hosted.append(host.output, " at ")
         try hosted.append(host.output, path)
         try hosted.append(host.output, ", not by Landin\n")
-        host.channel.write(host.output.bytes[0..<host.output.used[0]]) else begin fail refused end
+        host.channel.write(host.output.bytes[0..<host.output.used[0]]) else (e) _ = e fail refused end
         host.output.used[0] = 0
     end if
     try hosted.append(why, "LANDIN_REFINE=")

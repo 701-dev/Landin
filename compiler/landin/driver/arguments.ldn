@@ -311,6 +311,22 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     end while
     if lenof unknown_name > 0 then try unknown(errors, unknown_name, original, suggested) end if
     if lenof misplaced > 0 and not identity then try placement(errors, "", misplaced, misplaced_value) end if
+    if lenof command == 0 or (modules.same(command, "help") and files_given == 0 and not help) then
+        try overview(host, not help)
+        status = 0
+        return
+    end if
+    if modules.same(command, "help") and not help then
+        if files_given > 1 then try usage(errors, "help takes one operand", "") end if
+        tail: [1][]u8 = ["--help"]
+        status = try external(host, r.source, tail[0..<1])
+        return when status >= 0
+        try usage(errors, "unknown command: ", r.source)
+    end if
+    if modules.same(command, "explain") and files_given == 1 and not help then
+        status = try forward(host, r.source)
+        return when status >= 0
+    end if
     if help then try usage(errors, "unsupported option: --help", "") end if
     if verbose then try usage(errors, "unsupported option: --verbose", "") end if
     if identity then
