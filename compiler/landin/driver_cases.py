@@ -80,6 +80,18 @@ end main
     for module in ('core/text', 'core/io', 'core/math', 'hosted/blocking'):
         program = b'import ' + module.encode() + b'\n' + simple
         yield 'import-' + module.replace('/', '-'), ['check', library, 'main.ldn'], program, 0
+    # Exercise run with only the source and library, independently
+    # of the launcher's metadata (extra roots, C linkage or run args).
+    for name, status in (
+            ('core-text-search-everyday', 42), ('fractional-conversions', 42),
+            ('complex-signs', 42), ('filter-fractional-q15', 42),
+            ('encoding-utf-3', 42), ('any-aggregate-storage', 42),
+            ('checked-negation-traps', 132), ('hosted-system-alone', 2),
+            ('benchmark-game-binary-trees', 1), ('cstring-first-nul-validation', 1),
+            ('dense-lapack-symmetric-drivers-f64', 1)):
+        yield name, ['run', library, 'main.ldn'], source('runtime/' + name), status
+    yield 'always-error', ['check', *base, '--color=always', 'main.ldn'], simple.replace(b'42', b'absent'), 1
+    yield 'run-output', ['run', *base, '-o', 'out', 'main.ldn'], simple, 2
     yield 'always', ['check', *base, '--color=always', 'main.ldn'], simple, 0
     yield 'check-emit', ['check', *base, '--emit=asm', 'main.ldn'], simple, 2
     yield 'unwritten', ['run', *base, 'main.ldn'], b"""public main: () -> (code: i32) =
