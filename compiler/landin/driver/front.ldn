@@ -3,6 +3,7 @@ import compiler/landin/publication
 import compiler/landin/checking
 import compiler/landin/diagnostics
 import compiler/landin/driver_inputs
+import compiler/landin/driver_warnings
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
@@ -258,6 +259,7 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     try next_stage(r, "checking")
     if count[0] > 0 then try failed_stage(host, r, configuration, fs, stop) end if
     try diagnose(configuration, fs, count[0], host.errors)
+    try driver_warnings.warn(w, host.errors)
     fail refused when host.tools.cancellation() <> 0
     status = try lower(host, r, configuration, fs, w, data)
 end check_types
