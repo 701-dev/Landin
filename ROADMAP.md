@@ -6514,7 +6514,7 @@ Native Windows links matched with MinGW and Microsoft tools. Darwin
 debug bundles passed verification and rollback. Repeated includes now
 reuse the first scan, and cleanup covers a failed MinGW link's extra
 `.exe`. The shared plan reader works in both trial translations.
-Ada remains in production.
+Gate 52727436335 passed. Ada remains in production.
 
 ### R37.363 — Build reports and source maps
 
@@ -6534,7 +6534,7 @@ timings, stack depths and firmware measurements. A short identity
 write leaves the original assembly length intact for retry. Boot
 measurements check each symbol field they read. Failed builds can
 publish stage reports while input aliases and failed installations
-preserve prior outputs. Ada remains in production.
+preserve prior outputs. Gate 52727436335 passed. Ada remains in production.
 
 ### R37.364 — Independent compiler driver
 
@@ -6560,7 +6560,7 @@ and register use. The full launcher passed
 all four groups with Ada and failed all four with Landin, which
 accepted 116 negative fixtures. Under [Q-1908](roadmap/questions/Q-1908.md),
 R37.365 through R37.368 must close every difference before R37.37.
-Ada remains in production.
+Gate 52727436335 passed. Ada remains in production.
 
 ### R37.365 — Independent negative checks and diagnostics
 
