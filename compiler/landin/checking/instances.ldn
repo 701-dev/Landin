@@ -225,7 +225,10 @@ substitute: (w: table, env: instance, key: usize) -> (id: usize) ! syntax.no_roo
         mut r: row = zeroed
         r.source = w.rows[key].source
         r.destination = key
-        r.element = try substitute(w, env, child(w, key, w.store.items[key - 1].slots))
+        --  The descriptor survives the caller's view. Its element must
+        --  survive too, even when it names a scalar in the caller's body.
+        element := child(w, key, w.store.items[key - 1].slots)
+        r.element = try stable(w, try substitute(w, env, element))
         r.kind = pointer
         r.writable = w.store.items[key - 1].writable
         r.alignment = u64(w.target.bits / 8)
