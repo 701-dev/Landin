@@ -302,6 +302,23 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
     id = try result_type(w, key, env)
 end select_entry
 
+--  An erased parameter may be the element of a slice supplied by
+--  an array literal. Point to the entire parameter introducing it.
+erased_requirement: (w: table, want: usize) -> (site: usize) =
+    site = want
+    return when want == 0 or want > w.count[nodes]
+    tree := w.store.trees[w.rows[want].source - 1]
+    for i in want + 1..tree.start + tree.nodes do
+        part := node(w, i)
+        if part.kind == syntax.k_parameter and child(w, i, 1) == site then
+            site = i
+            return
+        elsif (part.kind == syntax.k_slice_type or part.kind == syntax.k_array_type) and child(w, i, part.slots) == site then
+            site = i
+        end if
+    end for
+end erased_requirement
+
 erase: (w: table, key: usize, want: usize) -> (id: usize) ! syntax.no_room | unsupported =
     p: usize = try expression(w, child(w, key, 1), 0, key)
     id = 0
@@ -334,7 +351,7 @@ erase: (w: table, key: usize, want: usize) -> (id: usize) ! syntax.no_room | uns
         if w.rows[represented].kind == erased_type then
             try report_values(w, 318, child(w, key, 1), want, false, false, u64(represented), u64(w.rows[want].owner))
         else
-            try report_values(w, 318, key, want, false, false, u64(represented), u64(w.rows[want].owner))
+            try report_values(w, 318, key, erased_requirement(w, want), false, false, u64(represented), u64(w.rows[want].owner))
         end if
         return
     end if

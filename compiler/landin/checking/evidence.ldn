@@ -197,7 +197,7 @@ register: (w: table, site: usize, index: usize, represented: usize, family: inst
                 --  signature, but not against this refused provider.
                 provider.id = 0
                 if family.arity > 0 then
-                    try report(w, 341, site, entry, false, false)
+                    try report_values(w, 341, site, entry, false, false, u64(number), 0)
                 else
                     try report_values(w, 341, site, mismatch, false, false, u64(number), u64(entry))
                 end if
@@ -593,7 +593,7 @@ check_labels: (w: table, site: usize, index: usize) -> none ! syntax.no_room =
                     inc j
                 end while
                 if not known then
-                    try report(w, 341, part, declared(w, related), true, false)
+                    try report_values(w, 341, part, declared(w, related), true, false, if index == related then 0 else u64(related) end if, 0)
                 end if
             end if
         end if
