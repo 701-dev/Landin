@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Clipped polygon and group replay with fractional mask and image PNG goldens
+summary: Check clipped box and stroke parity, polygon and group replay with PNG goldens
 program: main.ldn
 root: ../../../../..
 status: 42

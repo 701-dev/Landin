@@ -57,7 +57,6 @@ run: (host: blocking.host) -> none ! ... =
     mut bad_level := false
     _ = log.parse_level("verbose") else (problem)
         bad_level = problem == log.invalid_level
-        log.info
     end
     if bad_level then
         try write_line(host, "bad_level=ok")

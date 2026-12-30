@@ -762,8 +762,9 @@ deletion seeds 104–105. Seed 102 exposed the bare `end` problem.
 After the fix, 7,499 of the 7,500 buffers produced both outputs.
 They differed 215 times, always with errors on both sides. On the
 remaining input, a late import after a damaged prelude, the Ada
-reference failed a postcondition before rendering. The same defect
-also stops `refine check` ([SR-4961](../register/SR-4961.md)).
+reference failed a postcondition before rendering. The comparison now includes a quoted path
+before a late import, both alone and between valid imports. It also
+checks that a declaration sharing the damaged path’s line prevents a move.
 
 A separate check varied nine call and assignment forms, three separators
 and sixteen continuations before a following statement and routine. Of

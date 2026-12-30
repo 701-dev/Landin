@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import platform
 import signal
 import subprocess
 import sys
@@ -75,6 +76,8 @@ class LoggedCommands(unittest.TestCase):
             cwd=repo, capture_output=True, text=True, timeout=HANG)
         self.assertEqual(result.returncode, 0, result.stderr)
         record = self.result()
+        self.assertEqual(record["machine"], platform.machine())
+        self.assertEqual(record["system"], platform.system())
         self.assertEqual(record["lanes"], ["darwin-host"])
         tree = subprocess.run(["git", "ls-tree", record["tree"]], cwd=repo,
                               capture_output=True, text=True, check=True).stdout

@@ -88,7 +88,7 @@ lossy: () -> (ok: bool) ! data.refused | data.full =
     try json.write_text_lossy(addr w, bad)
     try json.write_end_list(addr w)
     ok = data.named(out[0..<json.written(addr w)],
-        "[\"\\b\\f\\n\\r\\t\\u0000\\u001f\\\"\\\\\",\"é水😀\",\"\\ufffd\\ufffd\\ufffd\\ufffdA\\ufffd\\ufffd\"]")
+                    "[\"\\b\\f\\n\\r\\t\\u0000\\u001f\\\"\\\\\",\"é水😀\",\"\\ufffd\\ufffd\\ufffd\\ufffdA\\ufffd\\ufffd\"]")
     return when not ok
     mut exact := json.write(out[0..<8])
     try json.write_text_lossy(addr exact, bad[0..<1])

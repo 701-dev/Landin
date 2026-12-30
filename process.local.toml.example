@@ -1,6 +1,7 @@
 # Copy to process.local.toml, which Git ignores: what depends on this
 # host's subscriptions, orchestrator and SSH peers stays out of the repository.
-# Only these may be set here: [tiers], [launch], [hosts] and [manager] launch.
+# Only these may be set here: [tiers], [launch], [hosts], [build]
+# and [manager] launch, archive, agents, publish, workspace_archive.
 # Every other setting is the project's and goes in process.toml; the
 # tools refuse it here.
 
@@ -14,23 +15,47 @@ small = ""
 second = ""            # another provider's model, for reviews
 
 [launch]
-# With Paseo's own CLI (unset the three PASEO_* variables when called from inside
-# another Paseo agent, or they override --cwd; to keep subagent linking and
-# notifications instead, launch with Paseo MCP create_agent):
-# item = "env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --no-wait --cwd {cwd} --title {name} --provider {model} --thinking {effort} \"$(cat {prompt})\""
-# With Antigravity (agy) directly (item.py runs the command in {cwd}):
+# With Paseo's own CLI, unset the three PASEO_* variables when called from inside
+# another Paseo agent, or they override --cwd. Follow with subscribe_agent ID.
+# The item lines are manual examples using the state identity for {name}.
+# item = "env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --no-wait --cwd {cwd} --title {name} --label landin-item={name} --label landin-role=coder --provider {model} --thinking {effort} \"$(cat {prompt})\""
+# With Antigravity (agy) directly:
 # item = "agy -p --mode auto --model {model} --effort {effort} \"$(cat {prompt})\""
 # With Paseo driving Antigravity:
-# item = "env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --no-wait --cwd {cwd} --title {name} --provider antigravity/{model} --thinking {effort} --mode auto \"$(cat {prompt})\""
+# item = "env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --no-wait --cwd {cwd} --title {name} --label landin-item={name} --label landin-role=coder --provider antigravity/{model} --thinking {effort} --mode auto \"$(cat {prompt})\""
 # With Codex:
 # item = "codex exec -C {cwd} -m {model} \"$(cat {prompt})\" < /dev/null"
+# A Paseo reviewer in the same worktree:
+# review = "env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --no-wait --cwd {cwd} --title {name} --label landin-item={name} --label landin-role=review --provider {model} --thinking {effort} \"$(cat {prompt})\""
 # A reviewer of another provider than the items' agents:
 # review = "codex exec -C {cwd} -m {model} \"$(cat {prompt})\" < /dev/null"
 
-[manager]
-# launch = "env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --no-wait --cwd {cwd} --env ROADMAP_MANAGER=1 --provider {model} --thinking {effort} --title 'Roadmap manager, generation {generation}' \"$(cat {prompt})\""
+# scripts/build_host.py reads this in the main checkout. On the build
+# host put the same table in ~/landin-worker/process.local.toml.
+# [build]
+# ssh = "builder"                  # SSH alias for Git and file transfers
+# checkout = "~/src/project"       # receiving Git checkout on the build host
+# address = "100.64.0.2"           # worker's tailnet address
+# peer = "100.64.0.1"              # only this agent host may connect
+# port = 8431
+# token = "~/.config/landin/build-token"  # same random token, mode 0600 on both
+# git_bin = "~/landin-worker/git/bin"  # directory containing Nix Git on the worker
+# try_dir = "~/.local/state/landin/heavy-jobs-try"
+# full_dir = "~/.local/state/landin/heavy-jobs"
+# try_jobs = 32
+# full_jobs = 16
+# cpu_count = 16
 
-# Remote machines reached over plain SSH from this host via `scripts/remote.py`.
+[manager]
+# publish = false  # true shares the ledger and handoffs with the project remote
+# Both finish and manager handover use these daemon-wide commands.
+# Keep {force} as a placeholder. Item cleanup always passes an empty string.
+# agents = "paseo ls -g --background --json"
+# archive = "paseo archive {id} {force}"
+# workspace_archive = "paseo workspace archive {id}"
+# launch = "env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --no-wait --cwd {cwd} --env ROADMAP_MANAGER=1 --label landin-role=manager --label landin-manager-generation={generation} --provider antigravity/gemini-4-neon --thinking medium --mode full-access --title 'Roadmap manager, generation {generation}' 'Read and follow the manager brief in '{prompt}"
+
+# Remote machines reached over plain SSH from this host via `scripts/build_host.py`.
 # Agents stay on this host and run target-specific checks or hardware tools on
 # peers without cross-host agent orchestration.
 #

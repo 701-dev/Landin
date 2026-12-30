@@ -12,11 +12,12 @@ register under the toolchain, and the data is under
 A **configuration** is a target, one of its CPU feature levels, a firmware
 profile where the target has them, an optimization profile (`--optimize`
 `none`, `size` or `speed`) and a specialization policy (`--specialize`
-`off`, `auto` or `all`). Every native machine target is measured at every level
-`refine targets --json` gives it, with the features each level assumes, and
-at all nine profiles. Nothing in the data lists the levels: a level the
-compiler adds is measured from the commit that adds it, and fails the
-comparison as unrecorded until its baselines and its runner-table row exist.
+`off`, `auto` or `all`). Every native machine target is measured at every
+level `refine targets --json` gives it, with the features each level
+assumes, and at all nine profiles. Nothing in the data lists the levels: a
+level the compiler adds is measured from the commit that adds it, and fails
+the comparison as unrecorded until its baselines and its runner-table row
+exist.
 
 A **workload** is a program with an oracle. A run whose oracle fails is a
 failed measurement, never a figure.
@@ -37,9 +38,8 @@ with the entry `compiler/tests/measure/entry.ldn` that runs the fixture's
 `main` and keeps its status: at the target's reference profile, the one a
 program importing no description gets, except on Xtensa, whose workloads
 link against the ESP32's and the ESP32-S3's own descriptions, the boards'
-whose cycles the timing runs count. Its
-time is measured on the image the timing lane runs: an emulator lane's own
-profile, or a board's RAM layout.
+whose cycles the timing runs count. Its time is measured on the image the
+timing lane runs: an emulator lane's own profile, or a board's RAM layout.
 
 A hosted workload's **timing run** uses arguments large enough to be timed,
 named in the same file. Its output is not the fixture's, so the output's
@@ -53,14 +53,14 @@ checksum in a named word that the emulator and the probe read after the run.
 
 Size is the byte count of each allocated section of the linked image, read
 from the image by `scripts/measure.py`'s own ELF, Mach-O and PE readers.
-`measure.py size` removes each measured image and build report once measured
-unless `--keep-images` is given, and defaults `--jobs` to at most one worker
-per 2 GiB of available physical or cgroup memory (up to the processor count).
-Debug
-sections, symbol and string tables, `.comment` and notes are not allocated
-and not counted; a PE section counts its size in memory, and the DWARF
-sections a MinGW link keeps under long names are left out. For a firmware image the build report's `flash_used`, the
-load segments' extent, is kept beside the sections. The report's routine
+`measure.py size` removes each measured image and build report once
+measured unless `--keep-images` is given, and defaults `--jobs` to at most
+one worker per 2 GiB of available physical or cgroup memory (up to the
+processor count). Debug sections, symbol and string tables, `.comment` and
+notes are not allocated and not counted; a PE section counts its size in
+memory, and the DWARF sections a MinGW link keeps under long names are
+left out. For a firmware image the build report's `flash_used`, the load
+segments' extent, is kept beside the sections. The report's routine
 counters count emission sites, not bytes, and are not compared.
 
 The linker is part of the image. Each size baseline records its
@@ -123,11 +123,12 @@ The Cortex-M and RV32 corpus lanes hold
 [`library-shared-x509`](../compiler/tests/fixtures/runtime/library-shared-x509/main.ldn)
 to a 32 KiB flash ceiling at `size` and `speed`, except that the RV32
 lanes hold it at `speed` alone. RISC-V's register placement at `size`
-keeps copies its `speed` placement avoids, and with the 32-bit
-Curve25519 field (D7943) the RV32 image at `size` exceeds 32 KiB. The program verifies a
-client certificate against its issuer and rejects a changed signature.
-These are loaded bytes for the whole program, including both certificates
-and the lane startup code. The ceiling applies even on the M7's larger map.
+keeps copies its `speed` placement avoids, and with the 32-bit Curve25519
+field (D7943) the RV32 image at `size` exceeds 32 KiB. The program
+verifies a client certificate against its issuer and rejects a changed
+signature. These are loaded bytes for the whole program, including both
+certificates and the lane startup code. The ceiling applies even on the
+M7's larger map.
 
 | Map | size/auto | speed/auto |
 |---|---:|---:|
@@ -152,10 +153,11 @@ The [TLS client](../compiler/tests/measure/firmware/tls-client/main.ldn)
 links `tls.connect` with a test anchor, `h2` as its sole ALPN name, an empty
 memory transport and a static stream. The shared handshake routine also
 brings in `ed_sign`, even though the program calls only the client API.
-Its Cortex-M33 map reserves 128 KiB each for flash and RAM, including 64 KiB
-of stack. At `size/auto` the build report gives **67,844 bytes of flash and 49,864 bytes of static RAM**.
-This link measurement exercises no connection. To reproduce it from the
-repository root with the locked Arm compiler on the path, run
+Its Cortex-M33 map reserves 128 KiB each for flash and RAM, including 64
+KiB of stack. At `size/auto` the build report
+gives **67,844 bytes of flash and 49,864 bytes of static RAM**. This link
+measurement exercises no connection. To reproduce it from the repository
+root with the locked Arm compiler on the path, run
 
 ```sh
 client=compiler/tests/measure/firmware/tls-client
@@ -213,7 +215,7 @@ its own against a program's 4,600 to 19,000. The study in
 ESP32-C3 and Hazard3 exact, the M33 within 0.05%, the C5 within 0.31% and
 the RP2040 within one count; the M7's first run after a load is up to 10%
 high, the second up to 26 cycles and the runs after it equal, which the
-lower median of three and the port's floor of 40 cycles take.
+lower median of three and the port's floor of 40 cycles absorb.
 
 Every board but one is timed where `--firmware-layout=ram` places its
 image. The STM32H753's RAM layout puts text, data and stack in the AXI
@@ -236,9 +238,8 @@ program alone: QEMU's user mode for RV64, given an environment of
 `QEMU_CPU` alone since the runtime's start walks every variable, and an
 address space QEMU reserves itself (`-R`), since a heap the host's kernel
 placed differently once in about fifty runs took another 7,200
-instructions of 159 million, and the
-Cortex-M lanes' machines. The study in
-`compiler/tests/measure/noise/instructions.json` counted every hosted
+instructions of 159 million, and the Cortex-M lanes' machines. The study
+in `compiler/tests/measure/noise/instructions.json` counted every hosted
 workload on RV64, the thread program among them, and every firmware
 workload on each Cortex-M machine five times or more, with no spread, and
 the Cortex-M counts are the same with `-icount` and without. A count is
@@ -266,12 +267,10 @@ and judged on that, since the second A/A run of x86-64 drew one pair at
 1.085 with no change to the emitted code, and one already past twice its
 tolerance after a single sample of each side is judged on that sample, so
 a grossly slower candidate is a verdict rather than a job that runs out
-its time; the tolerances, in
-`compiler/tests/measure/noise/wall.json`, are 10% on `ubuntu-24.04`, 6% on
-`ubuntu-24.04-arm` and 40% on `macos-26`, whose virtual M1 spread to
-1.198. The
-`instructions` class's study found no spread, so it is held exactly, as
-size is.
+its time; the tolerances, in `compiler/tests/measure/noise/wall.json`,
+are 10% on `ubuntu-24.04`, 6% on `ubuntu-24.04-arm` and 40% on `macos-26`,
+whose virtual M1 spread to 1.198. The `instructions` class's study found
+no spread, so it is held exactly, as size is.
 
 Each target's configurations are timed in shards, `measure.py time
 --shard K/N`, one gate job each: six on x86-64, four on arm64 and macOS.
@@ -286,30 +285,31 @@ images; a new workload's `pair_seconds` is its time on the job's log,
 whose pairs print as they finish.
 
 That timing and re-timing are a pair's first attempt. Once every pair is
-timed, a pair still past its tolerance is handled in three steps:
+timed, a pair still past its tolerance is handled in three steps. The
+first retries the pair where the gate allows a retry (`scripts/noise.py`,
+off `main` and the schedule): timed again on a fresh interleave of three
+times the samples, at most twice, and judged on its last attempt. No
+retry starts that would end past `--deadline`, which the job sets 100
+minutes after its start in `LANDIN_MEASURE_DEADLINE`. `time.json` keeps
+the first attempt and each retry, and the job's summary names the pair
+with each ratio.
 
-- **Retried** where the gate allows a retry (`scripts/noise.py`, off
-  `main` and the schedule): timed again on a fresh interleave of three
-  times the samples, at most twice, and judged on its last attempt. No
-  retry starts that would end past `--deadline`, which the job sets 100
-  minutes after its start in `LANDIN_MEASURE_DEADLINE`. `time.json` keeps
-  the first attempt and each retry, and the job's summary names the pair
-  with each ratio.
-- **Its base held to itself**: a base whose median moved against its own
-  earlier timing in the run, or whose own runs spread, by more than the
-  tolerance, is the runner moving, since the base's image is the same
-  bytes wherever it runs. The pair is reported as `NOISE`, naming how the
-  base moved, apart from a `SLOWER` candidate, and still fails.
-- **Counted**: both images' instructions at the timing run's own
-  arguments and input, under QEMU's user emulation as `measure.py count`
-  counts them. The same count on both sides is `PLACEMENT`, the time moved
-  by where the code lies, and fails nothing; differing counts are named
-  beside the failure. At most four pairs a run are counted, shared
-  among its shards and rounded up: one a shard of four or six. Only the
-  `linux-x86-64` job installs the pinned `qemu-user`: the nix-packages
-  cache has none for `aarch64-linux`, so `linux-arm64` reports such a pair
-  uncounted, and macOS has no user emulation of its own programs, nor
-  processor counters a hosted runner's program may read.
+The second holds the base to itself. A base whose median moved against its
+own earlier timing in the run, or whose own runs spread, by more than the
+tolerance, is the runner moving, since the base's image is the same bytes
+wherever it runs. The pair is reported as `NOISE`, naming how the base
+moved, apart from a `SLOWER` candidate, and still fails.
+
+The third counts both images' instructions at the timing run's own
+arguments and input, under QEMU's user emulation as `measure.py count`
+counts them. The same count on both sides is `PLACEMENT`, the time moved
+by where the code lies, and fails nothing; differing counts are named
+beside the failure. At most four pairs a run are counted, shared among its
+shards and rounded up: one a shard of four or six. Only the `linux-x86-64`
+job installs the pinned `qemu-user`: the nix-packages cache has none for
+`aarch64-linux`, so `linux-arm64` reports such a pair uncounted, and macOS
+has no user emulation of its own programs, nor processor counters a hosted
+runner's program may read.
 
 The same counter answers a contributor's question about one routine.
 `scripts/measure.py count` (or `scripts/measure_count.py count`) runs a
@@ -397,14 +397,13 @@ The exit evidence is three runs of each class's comparison: one of an
 unchanged tree, which passes, and one each of two demonstration branches,
 which fail. Each branch is cut from `main` once the measurement and its
 baselines are there, so a difference fails as undeclared rather than
-unrecorded; it is never promoted, and has
-one commit in the target-neutral lowering: one adds to every routine a
-block reached only when a volatile load reads a value it never holds,
-making every image larger; the other adds at each routine's entry a loop
-whose count is a volatile load, longer than any class's tolerance, making
-every workload slower. Neither can be removed by the optimizer, and the
-comparison itself shows each present in every profile's image. The runs are named in the item's `Done:`
-paragraph.
+unrecorded; it is never promoted, and has one commit in the target-neutral
+lowering: one adds to every routine a block reached only when a volatile
+load reads a value it never holds, making every image larger; the other
+adds at each routine's entry a loop whose count is a volatile load, longer
+than any class's tolerance, making every workload slower. Neither can be
+removed by the optimizer, and the comparison itself shows each present in
+every profile's image. The runs are named in the item's `Done:` paragraph.
 
 ## Cost
 
@@ -419,8 +418,8 @@ boards, unless a passed dispatch on the branch already timed the same key
 over the same base (D1649). The pilot over the whole matrix, recorded in
 `compiler/tests/measure/pilot.json`, gives each job's minutes, the jobs it
 adds against the limit it ran under, 20 concurrent jobs and 5 macOS (60
-and 15 since 2026-11-20), and
-each class's noise, before any tolerance is enforced.
+and 15 since 2026-11-20), and each class's noise, before any tolerance is
+enforced.
 
 ## Reports
 
@@ -430,45 +429,133 @@ optimization passes, their verification, the backend, the check of the
 assembly text and the toolchain (D4481). Which compiler build made a
 report matters: the debug compiler verifies after every pass and the
 release compiler once (D4480), and `compiler/ada/README.md`'s profiling
-recipe says which to measure. The stack report's format becomes `landin-stack-report-2`, in
-which each frame quantity has the build report's name: `frame_bytes` is
-what a routine's prologue reserves and `stack_bytes` its whole stack.
-Version 1's `frame_bytes` was the whole stack, so a consumer that reads it
-by name must ask for the version.
+recipe says which to measure. The stack report's format becomes
+`landin-stack-report-2`, in which each frame quantity has the build
+report's name: `frame_bytes` is what a routine's prologue reserves and
+`stack_bytes` its whole stack. Version 1's `frame_bytes` was the whole
+stack, so a consumer that reads it by name must ask for the version.
 
 ## Measuring refine itself
 
 A change to `refine`'s own speed is measured in the build a user runs,
 the release compiler, built by
 `LANDIN_BUILD_MODE=release ./scripts/dev-build.sh --compiler-only`, and
-in refine's own instructions, which `perf stat -e instructions:u`
-counts around `refine compile` and which repeat to a tenth of a percent on a loaded host
-where processor time does not; a timing is a quiet host's. The debug
-compiler is the one the test lanes and the build-modes comparison pay
-for, eight to ten times the release compiler's instructions, and it
-verifies the IR after every pass where the release compiler verifies it
-once (D4480), so a figure names its build. A change meant to alter no
-output proves it with the emitted bytes of both compilers before and
-after, as `docs/process.md` shows under "Proving a change emits the same
-bytes". The stage report says which stage, and inside emission which
-step, to profile first; `compiler/ada/README.md`'s profiling recipe
-takes it to the routine.
+in refine's own instructions, which `perf stat -e instructions:u` counts
+around `refine compile` and which repeat to a tenth of a percent on a
+loaded host where processor time does not. Without hardware counters,
+screen generated programs with `scripts/measure.py count` under QEMU as
+described above. That count measures the program, not the compiler.
+For compiler timings alternate the two release builds on one dedicated
+machine. Even two machines of the same type can clock differently.
+The debug compiler is the one the test lanes and the build-modes
+comparison pay for. Its instruction count is eight to ten times the
+release compiler's, and it verifies the IR after every pass where the
+release compiler verifies it once (D4480), so a figure names its build. A
+change meant to alter no output proves it with the emitted bytes of both
+compilers before and after, as `docs/process.md` shows under "Proving a
+change emits the same bytes". The stage report says which stage, and
+inside emission which step, to profile first; `compiler/ada/README.md`'s
+profiling recipe takes it to the routine.
+
+### On-demand timing with measurebox
+
+An item may rent one Hetzner CCX33 without asking. The project shares
+one server at a time. Use the configured rental host, with
+`PASEO_AGENT_ID` set. From the checkout, give the command to run after
+`--`. For example, to compare a commit with itself before measuring a
+change, choose a fresh log directory and run:
+
+```sh
+python3 scripts/run_logged.py --detach --light --require-scope --limit 8400 \
+  --output "$HOME/timing-control" -- python3 scripts/measurebox.py run control \
+  --base HEAD --candidate HEAD -- python3 scripts/library_costs.py run \
+  --refine '{refine}' --core 3 --part data --only cmp-hash-word --only sort-u64 \
+  --output '{out}/library'
+python3 scripts/run_logged.py --wait "$HOME/timing-control"
+```
+
+Use committed revisions. The driver installs Nix with the project cache and
+sends each commit and its tree without parent history. It checks out the
+original revisions on the server, builds both release compilers and
+runs three base/candidate pairs on CPU 3. Each command runs in its own
+revision's tree. It receives the compiler path for `{refine}` and a fresh
+directory for `{out}`. The driver log gives the path to the fetched
+results directory. Look there for `base.commit`, `candidate.commit` and
+the CPU report. Each run has its own directory, from `0-base` to
+`5-candidate`, with `load`, `seconds` and `stdout`. Compare the difference with the
+spread across runs. Keep the driver log for setup errors and stderr.
+
+Report `hours` from the rental host's `deleted` row in
+`~/.local/state/landin/measurebox/rentals.jsonl`. When the primary finds
+the server already gone, it records the time it confirmed the absence
+and marks the duration with `"upper_bound": true`. If the backup deleted
+the server, use its `deleted` row for the same `lease` on the backup host
+instead. Otherwise report the upper bound as such.
+
+For interactive tuning use `python3 scripts/measurebox.py hold ITEM`,
+then `ssh ITEM` and `drop ITEM` with the same script. A hold prepares Nix
+and leaves the machine ready for your files. `list` shows project servers
+and SSH keys. Both `run` and `hold` default to two hours from provider
+creation, setup included. Set `--hours` up to 3.75 at creation. There is
+no renewal. By default an existing CCX33 or unavailable capacity stops
+the request. Add `--wait SECONDS` to retry before creation and allow for
+that wait in the wrapper limit. A fixed server name prevents two
+simultaneous requests from both succeeding. Retire older rental scripts
+that use other names before enabling this tool.
+
+#### Operating the reapers
+
+Each host needs its own protected `~/.config/landin/hetzner-cloud.env`
+with `HCLOUD_TOKEN=...` for the same project. Only the local API client
+reads it. On **both the rental host and the backup host**, install an
+executable `~/.config/landin/measurebox-notify`
+that forwards one alarm on stdin to the manager and exits zero on
+delivery. Failed alarms stay under `~/.local/state/landin/measurebox/`.
+A refused request, such as a mistyped item or an inactive timer, prints
+the reason to the caller. Reaper and cleanup failures raise alarms.
+Schedule these commands from a stable checkout with Python 3.12 or later:
+
+- On the rental host, run `python3 scripts/measurebox.py reap --timer`
+  at boot and every five minutes with the user timer
+  `measurebox-reap.timer` and linger enabled. The driver cleans up on exit
+  and SIGTERM. The timer deletes a run when its driver scope is
+  inactive. During hold setup it checks the driver's lock and deletes
+  the server if the driver dies. Once setup succeeds it deletes the hold
+  when its agent is archived. When Paseo is unreachable the time
+  limit still applies. Rentals require an active timer and a successful
+  scheduled pass within 15 minutes. A plain `reap` cannot refresh it.
+- On an independent host, run `python3 scripts/measurebox.py reap --backup`
+  on the same schedule. It uses only provider time of creation and the
+  labelled duration, plus five minutes. The primary caps expiry at 3 h
+  45 min and the backup at 3 h 50 min, leaving time for retries before
+  four hours. Provider outages can delay deletion. Check alarms and
+  verify disappearance with `list`.
+- Run `python3 scripts/measurebox.py reap --daily` daily on the primary
+  to report unmanaged resources. Only keys and servers with the tool's
+  ownership and rental labels qualify for deletion.
+
+Before relying on the timers, check a second request is refused during
+the control run. Kill a driver and verify the primary removes its rental.
+With a short hold, stop the primary timer, check new requests fail and
+verify the backup deletes by time. Restart the timer and check `list`
+for leftover servers and keys.
 
 ## The library
 
 The library's own code is measured the same way, so that a later change
-to it is held as the compiler's emission is. Each of the seven self-contained parts has
-one hosted workload, `library-PART`, whose program
-`runtime/measure-library-PART` runs each of the part's operations: the
-numbers (`core/math`, `numeric/complex`, `numeric/special`, `core/big`,
-`numeric/polynomial`), linear algebra (`numeric/dense`, `numeric/sparse`,
-`numeric/geometry`), the numerical methods (`numeric/fourier` to `numeric/learn`),
-text (`core/text`, `strings/unicode`, `strings/encoding`, `strings/regex`,
-`strings/locale`), data (the containers, `core/sort`, `core/cmp`'s
-SipHash, `core/bits`, `core/random`, the allocators and `hosted/heap`),
-wire (`core/json`, `core/cbor`, `core/msgpack`, `core/csv`, `core/toml`,
-`core/data/xml`, `strings/base64`, `strings/hex`, `strings/url` and
-`core/date`'s text, and `core/compress`) and crypto (`core/sha2`, `core/sha3`, `core/blake3`,
+to it is held as the compiler's emission is. Each of the seven
+self-contained parts has one hosted workload, `library-PART`, whose
+program `runtime/measure-library-PART` runs each of the part's
+operations: the numbers (`core/math`, `numeric/complex`,
+`numeric/special`, `core/big`, `numeric/polynomial`), linear algebra
+(`numeric/dense`, `numeric/sparse`, `numeric/geometry`), the numerical
+methods (`numeric/fourier` to `numeric/learn`), text (`core/text`,
+`strings/unicode`, `strings/encoding`, `strings/regex`, `strings/locale`),
+data (the containers, `core/sort`, `core/cmp`'s SipHash, `core/bits`,
+`core/random`, the allocators and `hosted/heap`), wire (`core/json`,
+`core/cbor`, `core/msgpack`, `core/csv`, `core/toml`, `core/data/xml`,
+`strings/base64`, `strings/hex`, `strings/url` and `core/date`'s text, and
+`core/compress`) and crypto (`core/sha2`, `core/sha3`, `core/blake3`,
 `core/hmac`, `core/chacha`, `core/gcm`, `core/curve25519`, `core/x509`,
 `hosted/trust` and `core/tls`).
 Every firmware workload must fit every firmware target and level so that
@@ -608,9 +695,9 @@ The wire run records the log's compressed length for Landin, zlib at
 level 1 with fixed codes and zlib's default. Separate native programs
 round-trip the same message through Landin and static miniz. The text
 run builds the same ASCII pattern with lean and default regex options.
-The hosted size lane also measures both script variants at every
-level and profile. The sizes include the whole linked programs. Their differences include
-any code and tables the options bring in.
+The hosted size lane also measures both script variants at every level
+and profile. The sizes include the whole linked programs. Their
+differences include any code and tables the options bring in.
 
 The images part, `--part images`, times `core/qoi`, `core/png` and
 `core/jpeg` within what they accept: QOI whole, 8-bit non-interlaced
@@ -736,20 +823,21 @@ the last rep's every byte. The four engines must agree exactly at the
 small size and at the stated one; a run checks each reference program's
 small-size lines against Landin's oracle before it times anything. The
 part's Landin program lives beside the SQL driver's, outside the gate's
-fixtures, so no size baseline moves with it. Its run also records the bytes of `regex_size.rs`, the Rust
-counterpart of the script size program, built at opt-level `s` with
+fixtures, so no size baseline moves with it. Its run also records the
+bytes of `regex_size.rs`, the Rust counterpart of the script size
+program, built at opt-level `s` with
 link-time optimization and `panic = "abort"`, with the crate's default
 features and with `default-features = false` and `std` alone. The Rust
 figure leaves out the C library, which the Rust program links
 dynamically.
 
 [`compiler/tests/measure/library-costs.md`](../compiler/tests/measure/library-costs.md)
-is the ranked list: each part's operations by their multiple of the
+is the ranked list: each part's operations by their ratio to the
 reference's time, from a recorded run on a dedicated machine and one on
 an idle arm64 workstation, kept under
-`compiler/tests/measure/library-runs/`, each cost attributed to the library's
-algorithm, data layout or blocking, R22's lane, or to the code the
-compiler emits, R16's (D4060).
+`compiler/tests/measure/library-runs/`, each cost attributed to the
+library's algorithm, data layout or blocking, R22's lane, or to the code
+the compiler emits, R16's (D4060).
 
 ## Firmware against C
 
@@ -909,10 +997,11 @@ both descriptor orders. A write through the shorter mount succeeds, but
 an ambiguous write must leave both files intact when the longer name
 exceeds the provider's buffer.
 
-Each runtime fixture gets a fresh instance with one temporary directory preopened
-as `.` and copies of its `run_files` there. The runner supplies the recorded
-arguments and standard input and compares the selected stream byte for
-byte with `run_expect`. With `stream: output`, standard error must be empty.
+Each runtime fixture gets a fresh instance with one temporary directory
+preopened as `.` and copies of its `run_files` there. The runner supplies
+the recorded arguments and standard input and compares the selected
+stream byte for byte with `run_expect`. With `stream: output`, standard
+error must be empty.
 
 The runner calls `_start` and checks the status at `proc_exit`. Wasmtime
 51 rejects exit codes outside 0 through 125. For fixtures expecting such
