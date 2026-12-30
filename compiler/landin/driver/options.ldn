@@ -1,5 +1,4 @@
 import compiler/landin/diagnostics
-import compiler/landin/files
 import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/syntax
@@ -41,34 +40,6 @@ selector: (errors: hosted.output, key: []u8, value: []u8) -> none ! syntax.no_ro
     try validate(errors, key, value, "", if fix then "CODE" else "CODE or all" end if)
 end selector
 
---  Validate the explicit source list, then stop before opening any
---  source for rewriting. The independent compiler has no formatter.
-format_request: (host: context, operands: [][]u8, checking_only: bool, printing: bool)
-                -> none ! syntax.no_room | bad_use =
-    errors := host.errors
-    if lenof operands == 0 then try usage(errors, "fmt needs a source to format", "") end if
-    mut directory := false
-    for i in usize(0)..<lenof operands do
-        path := operands[i]
-        info := files.ask(host.fs, files.directory, path)
-        if info.flag then
-            directory = true
-        else
-            for earlier in operands[0..<i] do
-                if modules.same(path, earlier) then try usage(errors, "fmt is given one source twice: ", path) end if
-            end for
-        end if
-    end for
-    if checking_only and printing then
-        try usage(errors, "fmt --check reports and fmt --stdout prints; give one", "")
-    end if
-    if printing and not directory and lenof operands > 1 then
-        try hosted.append(errors, "error[L0002]: fmt --stdout prints one source; it was given ")
-        try hosted.decimal(errors, u128(lenof operands))
-        try usage_tail(errors, "", "")
-    end if
-    try usage(errors, "the independent driver does not implement source formatting", "")
-end format_request
 
 --  Compatibility requests still pass through the old driver's deferred
 --  checks. Accumulate misuse before target errors, which alone return 1.

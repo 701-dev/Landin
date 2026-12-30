@@ -172,7 +172,7 @@ field_owner: (w: checking.table, key: usize) -> (shape: usize) =
 end field_owner
 
 --  Only the labels declared by this record, result or callable compete.
-suggest_label: (w: checking.table, out: hosted.output, body: usize, name: []u8) -> none ! failure =
+suggest_label: (w: checking.table, issue: modules.issue, out: hosted.output, body: usize, name: []u8) -> none ! failure =
     return when body == 0 or lenof name < 2
     item := checking.node(w, body)
     parameters := item.kind == syntax.k_function_declaration or item.kind == syntax.k_function_type
@@ -198,6 +198,7 @@ suggest_label: (w: checking.table, out: hosted.output, body: usize, name: []u8) 
         end if
     end for
     if near <> 0 and best > 0 then
+        diagnostics.suggest(issue.first, issue.limit, routine_word(w, near))
         try hosted.append(out, "  = help (guess): did you mean `")
         try hosted.append(out, routine_word(w, near))
         try hosted.append(out, "`?\n")
@@ -258,7 +259,7 @@ field_report: (w: checking.table, index: usize, out: hosted.output, key: usize) 
     end if
     try hosted.append(out, "\n")
     if w.rows[shape].kind == checking.nominal then
-        try suggest_label(w, out, w.rows[shape].element, name)
+        try suggest_label(w, issue, out, w.rows[shape].element, name)
     end if
 end field_report
 

@@ -1,0 +1,343 @@
+--  Repairs are byte ranges recorded by the diagnostic producer. The
+--  presentation contributes the code and the text of the listing only.
+import compiler/landin/diagnostics
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/publication
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/cmp
+import core/mem
+
+chosen: type = struct
+    file: usize
+    edit: diagnostics.change
+end chosen
+
+held_source: type = struct
+    path: sources.span
+    original: sources.span
+    pinned: bool
+    current: sources.span
+end held_source
+
+repairs: type = struct
+    slots: []mut held_source
+    count: usize
+    originals: hosted.output
+    current: []u8
+    ordered: []mut chosen
+    used: usize
+end repairs
+
+held_name: (batch: repairs, index: usize) -> (name: []u8 from batch) =
+    where := batch.slots[index].path
+    name = batch.originals.bytes[where.first..<where.limit]
+end held_name
+
+reserve: (inout batch: repairs, name: []u8) -> (index: usize) ! failure =
+    index = 0
+    while index < batch.count do
+        return when modules.same(name, held_name(batch, index))
+        inc index
+    end while
+    fail syntax.no_room when index == lenof batch.slots
+    out := batch.originals
+    start := out.used[0]
+    try hosted.append(out, name)
+    batch.slots[index] = (path: (first: start, limit: out.used[0]), original: zeroed, current: zeroed, pinned: false)
+    inc batch.count
+end reserve
+
+file_order: (batch: repairs, order: []mut usize) -> none =
+    for i in usize(0)..<batch.count do
+        mut j := i
+        while j > 0 and cmp.compare(held_name(batch, i), held_name(batch, order[j - 1])) == cmp.less do
+            order[j] = order[j - 1]
+            dec j
+        end while
+        order[j] = i
+    end for
+end file_order
+
+--  Only read names from accepted edit groups. A failed read abandons
+--  this pass, leaving earlier completed passes available for write-back.
+pin: (host: context, batch: repairs) -> (unreadable: usize) ! failure =
+    unreadable = batch.count
+    mut order: [257]usize = zeroed
+    file_order(batch, order)
+    out := batch.originals
+    for i in order[0..<batch.count] do
+        continue when batch.slots[i].pinned
+        first := out.used[0]
+        read := host.fs.request(files.snapshot, held_name(batch, i), "", 0, out.bytes[first..<lenof out.bytes])
+        fail syntax.no_room when read.status == files.exhausted
+        if read.status <> files.ok then unreadable = i return end if
+        out.used[0] += read.size
+        batch.slots[i].original = (first: first, limit: out.used[0])
+    end for
+end pin
+
+clash: (a: diagnostics.change, b: diagnostics.change) -> (yes: bool) =
+    yes = (a.first == a.limit and b.first == b.limit and a.first == b.first) or (a.first < b.limit and b.first < a.limit)
+end clash
+
+choose: (inout batch: repairs, path: []u8, edits: []diagnostics.change) -> (accepted: bool) ! failure =
+    accepted = false
+    mut files: [32768]usize = zeroed
+    fail syntax.no_room when lenof edits > lenof files
+    for i in usize(0)..<lenof edits do
+        name := diagnostics.spelling(edits[i].path)
+        files[i] = try reserve(batch, if lenof name == 0 then path else name end if)
+        for other in batch.ordered[0..<batch.used] do
+            return when other.file == files[i] and clash(edits[i], other.edit)
+        end for
+        for j in usize(0)..<i do return when files[j] == files[i] and clash(edits[i], edits[j]) end for
+    end for
+    for j in usize(0)..<lenof edits do
+        file := files[j]
+        edit := edits[j]
+        fail syntax.no_room when batch.used == lenof batch.ordered
+        mut i := batch.used
+        while i > 0 do
+            prev := batch.ordered[i - 1]
+            break when prev.file < file or (prev.file == file and (prev.edit.first < edit.first
+                                                                   or (prev.edit.first == edit.first and prev.edit.limit <= edit.limit)))
+            batch.ordered[i] = prev
+            dec i
+        end while
+        batch.ordered[i] = (file: file, edit: edit)
+        inc batch.used
+    end for
+    accepted = true
+end choose
+
+--  A new pin invalidates this entire pass. The next check reads the
+--  held bytes, including when a file changed between check and pin.
+select_fixes: (host: context, inout batch: repairs, filter: []u8) -> none ! failure =
+    data := host.errors.bytes[0..<host.errors.used[0]]
+    sites := diagnostics.recorded()
+    o := host.output
+    mut index: usize = 0
+    mut at: usize = 0
+    while at < lenof data do
+        stop := line_end(data, at)
+        line := data[at..<stop]
+        at = stop + 1
+        warning := begins(line, "warning[")
+        skip: usize = if warning then 8 else 6 end if
+        continue when (not warning and not begins(line, "error[")) or lenof line < skip + 8
+        code := line[skip..<skip + 5]
+        mut help: []u8 = ""
+        while at < lenof data do
+            rest := data[at..<lenof data]
+            break when begins(rest, "warning[") or begins(rest, "error[")
+            last := line_end(data, at)
+            if begins(rest, "  = help: ") and lenof help == 0 then help = data[at + 10..<last] end if
+            at = last + 1
+        end while
+        first := index
+        while index < lenof sites and sites[index].offset < at do inc index end while
+        continue when lenof help == 0 or first == index or (warning and action_for(host.rules, code) == allow)
+          or (filter[0] <> 0 and filter[code_number(code)] == 0)
+        primary := sites[first]
+        path := diagnostics.spelling(primary.path)
+        continue when lenof path == 0
+        for site in sites[first..<index] do
+            edits := diagnostics.edits_of(site)
+            mut first_edit: usize = 0
+            while first_edit < lenof edits and edits[first_edit].likely do inc first_edit end while
+            continue when first_edit == lenof edits
+            mut limit := first_edit
+            while limit < lenof edits and not edits[limit].likely do inc limit end while
+            saved := batch.count
+            used := batch.originals.used[0]
+            if not try choose(batch, path, edits[first_edit..<limit]) then
+                batch.count = saved
+                batch.originals.used[0] = used
+                break
+            end if
+            o.used[0] = diagnostics.escaped(o.bytes, o.used[0], path)
+            try hosted.append(o, ":")
+            try hosted.decimal(o, u128(primary.line))
+            try hosted.append(o, ":")
+            try hosted.decimal(o, u128(primary.column))
+            try module_part(o, ": ", code, ": ")
+            try hosted.append(o, help)
+            try hosted.append(o, "\n")
+            break
+        end for
+    end while
+end select_fixes
+
+rebuild: (batch: repairs, out: hosted.output, pinning: bool) -> none ! failure =
+    out.used[0] = 0
+    mut next: usize = 0
+    for i in usize(0)..<batch.count do
+        slot := batch.slots[i]
+        mut bytes := batch.current
+        mut span := slot.current
+        if not slot.pinned then
+            batch.slots[i].pinned = true
+            bytes = batch.originals.bytes[0..<batch.originals.used[0]]
+            span = slot.original
+        end if
+        text := bytes[span.first..<span.limit]
+        start := out.used[0]
+        mut prev: usize = 0
+        while not pinning and next < batch.used and batch.ordered[next].file == i do
+            edit := batch.ordered[next].edit
+            fail invalid when edit.first < prev or edit.limit < edit.first or edit.limit > lenof text
+            try hosted.append(out, text[prev..<edit.first])
+            try hosted.append(out, diagnostics.spelling(edit.replacement))
+            prev = edit.limit
+            inc next
+        end while
+        try hosted.append(out, text[prev..<lenof text])
+        batch.slots[i].current = (first: start, limit: out.used[0])
+    end for
+end rebuild
+
+write_fixed: (host: context, protected: publication.inputs, path: []u8, old: []u8, text: []u8) -> (ok: bool) ! failure =
+    fs := host.fs
+    errors := host.errors
+    ok = false
+    if publication.index_of(protected, path) == protected.count then
+        lease := fs.request(files.open_update, path, "", 0, source_bytes)
+        data := source_bytes[0..<lease.size]
+        if lease.status <> files.ok then
+            try path_problem(errors, "error[L0005]: cannot rewrite ", path, ": ")
+            try hosted.append(errors, if lease.size == 0 then "it cannot be read again" else data end if)
+            try hosted.append(errors, "\n")
+            return
+        end if
+        defer release_source(fs, lease.handle, true)
+        if not modules.same(data, old) then
+            try path_problem(errors, "error[L0005]: cannot rewrite ", path, ": it changed while refine fix read it, and is left as it is now\n")
+            try module_note(errors, "run refine fix again to fix it as it is now")
+            return
+        elsif not consumed(protected, lease.object) then
+            saved := fs.request(files.replace_update, "", text, lease.handle, source_bytes)
+            ok = saved.status == files.ok
+            if not ok then
+                try path_problem(errors, "error[L0005]: cannot rewrite ", path, ": ")
+                try hosted.append(errors, source_bytes[0..<saved.size])
+                try hosted.append(errors, "\n")
+            end if
+            return
+        end if
+    end if
+    try path_problem(errors, "error[L0005]: cannot rewrite consumed response input ", path, "; choose another source\n")
+end write_fixed
+
+publish_fixes: (host: context, batch: repairs, protected: publication.inputs, check: bool) -> (failed: bool) ! failure =
+    failed = false
+    mut order: [257]usize = zeroed
+    file_order(batch, order)
+    for i in order[0..<batch.count] do
+        slot := batch.slots[i]
+        old := batch.originals.bytes[slot.original.first..<slot.original.limit]
+        text := batch.current[slot.current.first..<slot.current.limit]
+        continue when modules.same(old, text)
+        if check or not try write_fixed(host, protected, held_name(batch, i), old, text) then failed = true end if
+    end for
+end publish_fixes
+
+check_held: (host: context, r: request, batch: repairs) -> (status: i32) ! failure =
+    mut buffers: [257]files.buffer = [of (path: "", content: "")]
+    for i in usize(0)..<batch.count do
+        span := batch.slots[i].current
+        buffers[i] = (path: held_name(batch, i), content: batch.current[span.first..<span.limit])
+    end for
+    overlay: files.overlay = (under: host.fs, held: buffers[0..<batch.count], writes_through: false)
+    mut checking := host
+    checking.fs = any(addr overlay)
+    status = compile(checking, r) else (e)
+        fail e when e <> refused and e <> modules.invalid_source
+        1
+    end
+end check_held
+
+fix_sources: (host: context, r: request, filter: []u8, check: bool) -> (status: i32) ! failure =
+    mut slots: [257]held_source = zeroed
+    mut ordered: [32768]chosen = zeroed
+    mut bytes: [8388608]u8 = zeroed
+    mut used: [2]usize = zeroed
+    store: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    mut batch: repairs = (slots: slots[0..<lenof slots], count: 0, originals: store, current: [],
+                          ordered: ordered[0..<lenof ordered], used: 0)
+    mut changes: [16777216]u8 = zeroed
+    mut half: usize = 0
+    mut report: [4194304]u8 = zeroed
+    mut first: diagnostics.mark = zeroed
+    mut original: i32 = 0
+    mut size: usize = 0
+    mut passes: usize = 0
+    mut unreadable := lenof slots
+    trace := host.trace.used[0]
+    mut original_trace: [2097152]u8 = zeroed
+    mut trace_size: usize = 0
+    diagnostics.collect(true)
+    loop do
+        host.errors.used[0] = 0
+        host.trace.used[0] = trace
+        diagnostics.rewind(first, false)
+        status = try check_held(host, r, batch)
+        fail syntax.no_room when not diagnostics.complete()
+        if check and batch.count == 0 then
+            original = status
+            trace_size = host.trace.used[0]
+            mem.copy(original_trace, host.trace.bytes[0..<trace_size]) else (e) _ = e fail syntax.no_room end
+            first = diagnostics.checkpoint()
+            size = host.errors.used[0]
+            mem.copy(report, host.errors.bytes[0..<size]) else (e) _ = e fail syntax.no_room end
+        end if
+        fail refused when host.tools.cancellation() <> 0
+        before := batch.count
+        listed := host.output.used[0]
+        batch.used = 0
+        try select_fixes(host, batch, filter)
+        break when batch.used == 0
+        pinning := before <> batch.count
+        if pinning then
+            host.output.used[0] = listed
+            unreadable = try pin(host, batch)
+            if unreadable < batch.count then
+                batch.count = before
+                break
+            end if
+            unreadable = lenof slots
+        end if
+        out: hosted.output = (bytes: changes[half..<half + 8388608], used: used[1..<2])
+        try rebuild(batch, out, pinning)
+        batch.current = changes[half..<half + used[1]]
+        half = 8388608 - half
+        if not pinning then
+            inc passes
+            break when passes == 64
+        end if
+    end loop
+    if check then
+        status = original
+        host.trace.used[0] = 0
+        try hosted.append(host.trace, original_trace[0..<trace_size])
+        diagnostics.rewind(first, true)
+        host.errors.used[0] = 0
+        try hosted.append(host.errors, report[0..<size])
+    end if
+    if unreadable < lenof slots then
+        try path_problem(host.errors, "error[L0005]: cannot fix ", held_name(batch, unreadable), ": it could not be read again after it was checked\n")
+        status = 1
+    end if
+    if passes == 64 then
+        try hosted.append(host.errors, "error[L0005]: refine fix stopped after 64 passes, each of which applied a fix: two fixes undo each other, and nothing was written\n")
+        try module_note(host.errors, "this is a compiler defect; the fixes applied are listed, and refine check shows the ones left")
+        if not check and try publish_fixes(host, batch, r.protected, true) then
+            try hosted.append(host.errors, "error[L0005]: a check of the fixed sources failed, so refine fix wrote nothing\n")
+        end if
+        status = 1
+        return
+    end if
+    if try publish_fixes(host, batch, r.protected, check) then status = 1 end if
+end fix_sources

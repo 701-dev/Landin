@@ -1,3 +1,4 @@
+import compiler/landin/parser
 import compiler/landin/syntax
 import compiler/landin/scanner
 
@@ -24,7 +25,7 @@ foreign_report: (d: detail) -> (n: usize) ! syntax.no_room =
         return
     end if
     if k == scanner.bang and d.following.kind == scanner.equal and d.following.first == d.primary.limit then
-        n = try describe(d, "Landin writes `<>` for inequality, not `!=`", "this branch", "[0350]: the comparisons are `==`, `<>`, `<`, `<=`, `>` and `>=`", "", "write `<>`", 1)
+        n = try describe(d, "Landin writes `<>` for inequality, not `!=`", if d.issue.site == parser.at_type_invalid or d.issue.site == parser.at_type_gap then "declared here" else "this branch" end if, "[0350]: the comparisons are `==`, `<>`, `<`, `<=`, `>` and `>=`", "", "write `<>`", 1)
         return
     end if
     if k == scanner.bang then
@@ -65,3 +66,53 @@ foreign_report: (d: detail) -> (n: usize) ! syntax.no_room =
     end if
     n = try describe(d, "Landin writes `inc name` to add one, not `name++`", "", "[0400]: `inc` and `dec` are statements of their own, and there is no `++` or `--`", "", "write `inc %p`", 1)
 end foreign_report
+
+--  Suggestions are visible in a structured report but never automatic.
+syntax_suggestion: (d: detail) -> none ! syntax.no_room =
+    return when not recording
+    text := d.snap.text
+    first := d.issue.first
+    last := d.issue.limit
+    site := d.issue.site
+    k := d.primary.kind
+    mut buf: [131072]u8 = zeroed
+    if d.issue.reason == parser.foreign_spelling then
+        if k == scanner.star then suggest(first, last, "ptr ")
+        elsif k == scanner.dot_dot then suggest(first, last, "..")
+        elsif k == scanner.ampersand then suggest(first, last, "and")
+        elsif k == scanner.bar then suggest(first, last, "or")
+        elsif k == scanner.bang and d.following.kind == scanner.equal then suggest(first, last, "<>")
+        elsif k == scanner.bang then suggest(first, last, "not ")
+        elsif is_word(d, "elif") or is_word(d, "elseif") then suggest(first, last, "elsif")
+        elsif last > first then
+            n := put(buf, put(buf, 0, if text[last - 1] == 45 then "dec " else "inc " end if), text[d.primary.first..<d.primary.limit])
+            fail syntax.no_room when n > lenof buf
+            suggest(first, last, buf[0..<n])
+        end if
+    elsif site == parser.at_mut_equal then suggest(first, last, ":=")
+    elsif site == parser.at_assignment then suggest(first, last, "==")
+    elsif site == parser.at_concept_type then suggest(first, first, "type = ")
+    elsif site == parser.at_case_colon then suggest(d.owner.limit, d.owner.limit, if first == d.owner.limit then ": " else ":" end if)
+    elsif site == parser.at_recovery_begin then suggest(last, last, " begin")
+    elsif site == parser.at_recovery_exit and d.issue.stopped > 0 then
+        stop := d.seq[d.issue.stopped - 1].limit
+        suggest(first, first, "begin ")
+        record_edit("", stop, stop, " end", true, true)
+    elsif site == parser.at_error_discard then
+        mut stop := last
+        if stop < lenof text and text[stop] == 32 then inc stop end if
+        suggest(first, stop, "")
+    elsif site == parser.at_late_mode then
+        mut n := put(buf, put(buf, 0, text[first..<last]), " ")
+        n = put(buf, put(buf, n, text[d.owner.first..<d.owner.limit]), ":")
+        fail syntax.no_room when n > lenof buf
+        suggest(d.owner.first, last, buf[0..<n])
+    elsif site == parser.at_early_else then
+        start := if first > 0 and text[first - 1] == 32 then first - 1 else first end if
+        suggest(start, last, "")
+    elsif site == parser.at_wrapped_measure then
+        n := put(buf, put(buf, 0, " "), text[d.following.first..<d.following.limit])
+        fail syntax.no_room when n > lenof buf
+        suggest(first, d.after_next.limit, buf[0..<n])
+    end if
+end syntax_suggestion

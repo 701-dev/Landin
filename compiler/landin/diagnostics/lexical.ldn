@@ -155,6 +155,12 @@ lexical_report: (out: []mut u8, at: usize, snap: sources.snapshot, issue: parser
     elsif k == scanner.malformed_float_literal_run then
         if lexical_missing_point(faults, first, limit) then
             n = report_note(out, n, "[0210] [0220]: a float literal needs a point with digits on both sides even when it has an exponent, as in `1.0e10` and `0x1.0p-20`")
+            for f in faults do
+                if f.kind == k and f.first == first and f.limit == limit and f.secondary > 0 then
+                    exact_edit(f.secondary, f.secondary, ".0")
+                    break
+                end if
+            end for
             guess: bool = false
             n = help(out, n, "write `.0` before `the exponent`", guess)
         else

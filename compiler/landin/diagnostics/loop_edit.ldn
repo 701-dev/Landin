@@ -1,0 +1,118 @@
+--  D1651. Validate all exits before publishing any part of the edit.
+--  A nested loop's unlabelled breaks belong to that loop.
+import compiler/landin/parser
+import compiler/landin/scanner
+import compiler/landin/syntax
+import core/cmp
+
+line_head: (text: []u8, at: usize) -> (yes: bool) =
+    yes = parser.physical_start(text, at) + indent_width(text, at) == at
+end line_head
+
+loop_edit: (d: detail, store: syntax.forest, tree: syntax.tree, at: usize) -> (n: usize) ! syntax.no_room | syntax.invalid_tree =
+    n = at
+    text := d.snap.text
+    seq := d.seq
+    i := parser.token_from(seq, d.issue.first)
+    stop := d.issue.stopped
+    return when i < 2 or seq[i - 1].kind <> scanner.equal or stop < i + 4 or seq[stop - 2].kind <> scanner.kw_end
+    close := stop - 2
+    mut head := i - 2
+    while head > 0 and not line_head(text, seq[head].first) do dec head end while
+    mutable := seq[head].kind == scanner.kw_mut
+    name := if mutable then head + 1 else head end if
+    assigns := name == i - 2
+    return when seq[name].kind <> scanner.identifier or (assigns and mutable) or (not assigns and seq[name + 1].kind <> scanner.colon)
+    named := seq[name].name
+    word := text[seq[name].first..<seq[name].limit]
+    labelled := seq[i].kind == scanner.identifier
+    open := if labelled then i + 2 else i end if
+    mut complete := close
+    for j in open..<close do
+        token := seq[j]
+        return when token.kind == scanner.identifier and token.name == named
+        if token.kind == scanner.identifier and cmp.compare(text[token.first..<token.limit], "complete") == cmp.equal then
+            return when complete <> close
+            complete = j
+        end if
+    end for
+    hoist := complete <> close
+    return when hoist == (seq[open].kind == scanner.kw_loop)
+    if hoist then
+        return when not line_head(text, seq[complete].first) or not line_head(text, seq[close].first) or complete + 4 > close
+        return when seq[complete + 1].kind <> scanner.kw_break or cmp.compare(text[seq[complete + 2].first..<seq[complete + 2].limit], "with") <> cmp.equal
+        literal := seq[close - 1].kind
+        if seq[complete + 3].kind == scanner.minus then
+            return when complete + 5 <> close or literal < scanner.integer_literal or literal > scanner.hex_float_literal
+        else
+            return when complete + 4 <> close or ((literal < scanner.integer_literal or literal > scanner.text_literal) and literal <> scanner.kw_true and literal <> scanner.kw_false)
+        end if
+    end if
+    nodes := store.items[tree.start..<tree.start + tree.nodes]
+    mut buf: [131072]u8 = zeroed
+    mut exits: usize = 0
+    for pass in usize(0)..1 do
+        if pass == 1 then
+            mut size: usize = 0
+            if not assigns or hoist then
+                if not assigns and not mutable then size = put(buf, size, "mut ") end if
+                size = put(buf, size, text[seq[head].first..<seq[i - 2].limit])
+                if hoist then size = put(buf, put(buf, size, " = "), text[seq[complete + 3].first..<seq[close - 1].limit]) end if
+                size = render_repeat(buf, put(buf, size, "\n"), 32, indent_width(text, seq[head].first))
+            end if
+            fail syntax.no_room when size > lenof buf
+            exact_edit(seq[head].first, seq[i].first, buf[0..<size])
+        end if
+        for id in usize(1)..lenof nodes do
+            item := nodes[id - 1]
+            continue when item.kind <> syntax.k_break_statement or item.first <= seq[open].first or item.first >= seq[complete].first
+            if item.name <> 0 then
+                continue when not labelled or seq[i].name <> item.name
+            else
+                mut inner := false
+                for other in nodes do
+                    if other.kind >= syntax.k_loop_statement and other.kind <= syntax.k_for_statement and other.first > seq[i].first and other.first < item.first and other.limit >= item.limit then inner = true break end if
+                end for
+                continue when inner
+            end if
+            j := parser.token_from(seq, item.first)
+            value := if item.name == 0 then j + 2 else j + 3 end if
+            past := parser.token_from(seq, item.limit)
+            return when not line_head(text, item.first) or value >= past or cmp.compare(text[seq[value - 1].first..<seq[value - 1].limit], "with") <> cmp.equal
+            inc exits
+            continue when pass == 0
+            guard := try syntax.slot(store, tree, id, 1)
+            mut last := past
+            width := indent_width(text, item.first)
+            mut size: usize = 0
+            if guard <> 0 then
+                last = parser.token_from(seq, nodes[guard - 1].first) - 1
+                size = put(buf, put(buf, 0, "if "), text[seq[last + 1].first..<item.limit])
+                size = render_repeat(buf, put(buf, size, " then\n"), 32, width + 4)
+            end if
+            size = put(buf, put(buf, size, word), " = ")
+            fail syntax.no_room when size > lenof buf
+            exact_edit(item.first, seq[value].first, buf[0..<size])
+            if guard <> 0 then
+                for k in value + 1..<last do
+                    if line_head(text, seq[k].first) then
+                        start := parser.physical_start(text, seq[k].first)
+                        exact_edit(start, start, "    ")
+                    end if
+                end for
+            end if
+            size = render_repeat(buf, put(buf, 0, "\n"), 32, width)
+            if guard <> 0 then size = put(buf, size, "    ") end if
+            size = put(buf, size, "break")
+            if item.name <> 0 then size = put(buf, put(buf, size, " "), text[seq[i].first..<seq[i].limit]) end if
+            if guard <> 0 then size = put(buf, render_repeat(buf, put(buf, size, "\n"), 32, width), "end if") end if
+            fail syntax.no_room when size > lenof buf
+            exact_edit(seq[last - 1].limit, item.limit, buf[0..<size])
+        end for
+        return when exits == 0 and not hoist
+    end for
+    if hoist then exact_edit(parser.physical_start(text, seq[complete].first), parser.physical_start(text, seq[close].first), "") end if
+    n = put(d.out, n, "  = help: write the loop as a statement that assigns `")
+    n = escaped(d.out, n, word)
+    n = put(d.out, n, "` before each plain `break`\n")
+end loop_edit

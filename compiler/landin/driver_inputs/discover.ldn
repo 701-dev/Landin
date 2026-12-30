@@ -1,6 +1,7 @@
 --  Build the immutable host consumed by modules.load. The growing source
 --  prefix doubles as a FIFO. Each selected directory appends its sorted
 --  direct sources, so a cycle never needs recursion or a second snapshot.
+import compiler/landin/diagnostics
 import compiler/landin/files
 import compiler/landin/hosted
 import compiler/landin/modules
@@ -36,9 +37,14 @@ search: type = struct
     errors: hosted.output
 end search
 
+path_text: (out: hosted.output, path: []u8) -> none ! syntax.no_room =
+    out.used[0] = diagnostics.path_text(out.bytes, out.used[0], path)
+    fail syntax.no_room when out.used[0] > lenof out.bytes
+end path_text
+
 refuse: (errors: hosted.output, message: []u8, path: []u8) -> none ! syntax.no_room =
     try hosted.append(errors, message)
-    try hosted.append(errors, path)
+    try path_text(errors, path)
     try hosted.append(errors, "\n")
     fail syntax.no_room
 end refuse
@@ -61,7 +67,7 @@ beside: (s: search, name: []u8) -> none ! syntax.no_room =
             return
         end if
         try hosted.append(s.errors, if count == 0 then "; the directory holds " else ", " end if)
-        try hosted.append(s.errors, file)
+        try path_text(s.errors, file)
         inc count
     end while
 end beside
@@ -74,14 +80,14 @@ read_source: (inout s: search, path: usize) -> none ! failure =
     fail syntax.no_room when answer.status == files.exhausted
     if answer.status == files.missing then
         try hosted.append(s.errors, "error[L0003]: source not found: ")
-        try hosted.append(s.errors, name)
+        try path_text(s.errors, name)
         try beside(s, name)
         try refuse(s.errors, "", "")
     elsif answer.status <> files.ok then
         dir := files.ask(s.fs, files.directory, name)
         if dir.flag then
             try hosted.append(s.errors, "error[L0003]: ")
-            try hosted.append(s.errors, name)
+            try path_text(s.errors, name)
             try refuse(s.errors, " is a directory: name its source files, or compile it as a module with --root=DIR ", name)
         end if
         try refuse(s.errors, "error[L0003]: source not readable: ", name)
@@ -113,6 +119,23 @@ start: (inout s: search, operands: [][]u8) -> (id: usize) ! failure =
     end if
     id = 0
     for path in operands do
+        --  Preserve the first successful spelling, including when a
+        --  repair overlay holds its bytes and supplies no physical key.
+        mut duplicate := false
+        object := files.ask(s.fs, files.existing_identity, path)
+        for i in usize(0)..<s.sources.count do
+            prior := s.sources.objects[i]
+            if prior.valid and object.object.valid then
+                duplicate = files.same(prior, object.object)
+            else
+                slot := s.sources.slots[i]
+                other := s.sources.data[slot.name_at..<slot.text_at]
+                same := s.fs.request(files.same_file, path, other, 0, s.scratch)
+                duplicate = same.flag
+            end if
+            break when duplicate
+        end for
+        continue when duplicate
         cut := files.split(path)
         mut folder_id: usize = 0
         if cut == 0 then

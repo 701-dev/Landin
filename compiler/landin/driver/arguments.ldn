@@ -122,6 +122,7 @@ end valid_setting
 parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expansion, protected: publication.inputs) -> (status: i32) ! failure =
     errors := host.errors
     mut identity := false
+    mut filter: [10000]u8 = zeroed
     mut format_check := false
     mut format_stdout := false
     mut help := false
@@ -138,6 +139,9 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     mut lines := false
     mut operands: [257][]u8 = [257 of ""]
     mut files_given: usize = 0
+    mut escaped: [2097152]u8 = zeroed
+    mut cursor: [1]usize = zeroed
+    literal_paths: hosted.output = (bytes: escaped[0..<lenof escaped], used: cursor[0..<1])
     mut roots: [256][]u8 = [256 of ""]
     mut dirs: [256]toolchain.span = zeroed
     mut directories: usize = 0
@@ -285,6 +289,12 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
                 select_warning(host.rules, key, value)
                 continue
             end if
+            if modules.same(key, "--code") then
+                filter[0] = 1
+                filter[code_number(value)] = 1
+                continue
+            end if
+            if modules.same(command, "fix") and modules.same(key, "--check") then format_check = true continue end if
             if not modules.among(key, shared_flags) and not modules.among(key, "--color --diagnostics --dry-run --depfile --json") then
                 forwarded[saved] = if modules.same(key, "--output") then "-o" else key end if
                 values[saved] = value
@@ -346,18 +356,27 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
             if lenof misplaced > 0 then try placement(errors, word, misplaced, misplaced_value) end if
             command = word
         else
+            --  The legacy command parser receives literal options and
+            --  command words as explicitly relative source names.
+            mut operand := word
+            if modules.among(command, "fmt fix") and ((lenof word > 0 and word[0] == 45) or modules.among(word, "fmt explain lsp")) then
+                first := cursor[0]
+                try hosted.append(literal_paths, "./")
+                try hosted.append(literal_paths, word)
+                operand = escaped[first..<cursor[0]]
+            end if
             mut repeated := false
             for j in usize(0)..<files_given do
-                if modules.same(word, operands[j]) then
+                if modules.same(operand, operands[j]) then
                     repeated = true
                     break
                 end if
             end for
-            continue when repeated and modules.among(command, "check compile run")
+            continue when repeated and modules.among(command, "check compile run fix")
             fail syntax.no_room when files_given == lenof operands
-            operands[files_given] = word
+            operands[files_given] = operand
             inc files_given
-            if files_given == 1 then r.source = word end if
+            if files_given == 1 then r.source = operand end if
         end if
     end while
     if lenof unknown_name > 0 then try unknown(errors, unknown_name, original, suggested) end if
@@ -421,10 +440,14 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
         end if
     end for
     if modules.same(command, "fmt") then
-        try format_request(host, operands[0..<files_given], format_check, format_stdout)
+        if verbose then try transcript(host, command, r, p, forwarded[0..<saved], values[0..<saved]) end if
+        status = try format_request(host, operands[0..<files_given], format_check, format_stdout, protected)
+        if status > 0 and modules.same(usage_style(args), "human") then try sort_answers(errors) end if
+        return
     end if
-    if not modules.among(command, "check compile run") then try usage(errors, "unknown command: ", command) end if
+    if not modules.among(command, "check compile run fix") then try usage(errors, "unknown command: ", command) end if
     if lenof r.source == 0 then
+        if modules.same(command, "fix") then try overview(host, false) status = 2 return end if
         if modules.same(command, "compile") then
             try usage(errors, "--emit and -o need a source to compile", "")
         elsif modules.same(command, "run") then
@@ -542,7 +565,10 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
         status = try assembly_operand(host, r)
         return
     end if
-    status = try compile(host, r)
+    if modules.same(command, "fix") then
+        r.mode = "check"
+        status = try fix_sources(host, r, filter, format_check)
+    else status = try compile(host, r) end if
 end parse
 
 dispatch: (host: context, args: [][]u8) -> (status: i32) ! failure =

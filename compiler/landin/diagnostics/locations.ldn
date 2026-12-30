@@ -12,11 +12,22 @@ public site: type = struct
     limit: usize
     path: sources.span
     message: sources.span
-    edit: sources.span
-    replacement: sources.span
-    exact: bool
+    start: usize
+    edits: usize
 end site
 
+public change: type = struct
+    path: sources.span
+    first: usize
+    limit: usize
+    replacement: sources.span
+    likely: bool
+    additional: bool
+end change
+
+mut changes: [32768]change = zeroed
+mut written: usize = 0
+mut start: usize = 0
 mut recording: bool = false
 mut locations: [16384]site = zeroed
 mut strings: [4194304]u8 = zeroed
@@ -25,6 +36,8 @@ mut used: usize = 0
 
 public collect: (enabled: bool) -> none =
     recording = enabled
+    start = 0
+    written = 0
     count = 0
     used = 0
 end collect
@@ -35,11 +48,11 @@ end complete
 
 --  Link refusals without a span precede warnings already rendered.
 public prepended: (length: usize) -> none =
-    for i in usize(0)..<count do locations[i].offset += length end for
+    for i in start..<count do locations[i].offset += length end for
 end prepended
 
 public recorded: () -> (rows: []site) =
-    rows = locations[0..<count]
+    rows = locations[start..<count]
 end recorded
 
 public spelling: (s: sources.span) -> (part: []u8) =
@@ -72,11 +85,72 @@ remember: (offset: usize, snap: sources.snapshot, line: usize, column: usize,
     inc count
 end remember
 
+--  Keep the original locations and edits for fix --check while later
+--  checks reuse the tail. Each exact repair is one indivisible edit run.
+public mark: type = struct
+    labels: usize
+    bytes: usize
+    edits: usize
+end mark
+
+public checkpoint: () -> (m: mark) =
+    m = (labels: count, bytes: used, edits: written)
+end checkpoint
+
+public rewind: (m: mark, original: bool) -> none =
+    start = if original then 0 else m.labels end if
+    count = m.labels
+    written = m.edits
+    used = m.bytes
+end rewind
+
+public edits_of: (entry: site) -> (items: []change) =
+    items = changes[entry.start..<entry.start + entry.edits]
+end edits_of
+
 public exact_edit: (first: usize, limit: usize, replacement: []u8) -> none =
-    return when not recording or count == 0
+    file_edit("", first, limit, replacement)
+end exact_edit
+
+public file_edit: (path: []u8, first: usize, limit: usize, replacement: []u8) -> none =
+    record_edit(path, first, limit, replacement, false, false)
+end file_edit
+
+--  Each suggestion is a separate alternative. Only exact edits can
+--  enter a repair pass, even when both share one report.
+public suggest: (first: usize, limit: usize, replacement: []u8) -> none =
+    record_edit("", first, limit, replacement, true, false)
+end suggest
+
+public record_edit: (path: []u8, first: usize, limit: usize, replacement: []u8, likely: bool, additional: bool) -> none =
+    return when not recording or count == start
+    if written == lenof changes then
+        used = lenof strings + 1
+        return
+    end if
+    name := save(path)
     text := save(replacement)
     return when used > lenof strings
-    locations[count - 1].exact = true
-    locations[count - 1].edit = (first: first, limit: limit)
-    locations[count - 1].replacement = text
-end exact_edit
+    if locations[count - 1].edits == 0 then locations[count - 1].start = written end if
+    changes[written] = (path: name, first: first, limit: limit, replacement: text, likely: likely, additional: additional)
+    inc locations[count - 1].edits
+    inc written
+end record_edit
+
+--  A file name inside a message has no source span. Retain the raw
+--  bytes for JSON when its single-line rendering expanded a control.
+public path_text: (out: []mut u8, at: usize, path: []u8) -> (n: usize) =
+    n = escaped(out, at, path)
+    return when not recording or n > lenof out or n - at == lenof path
+    if count == lenof locations then
+        used = lenof strings + 1
+        return
+    end if
+    mut entry: site = zeroed
+    entry.offset = at
+    entry.limit = n - at
+    entry.message = save(path)
+    return when used > lenof strings
+    locations[count] = entry
+    inc count
+end path_text

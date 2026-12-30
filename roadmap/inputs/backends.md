@@ -2878,9 +2878,9 @@ At `f927d975c` the independent driver matched one recording,
 revised parser checks values before command applicability. Thus
 `fmt -L` needs a value, while `fmt -L dir` rejects the option before
 looking up the directory. This recording tests option handling only.
-The independent driver cannot format source. Three separate cases
-verify that plain `fmt`, `fmt --check` and `fmt --stdout` refuse valid
-requests without changing the source. They do not count as pairs.
+At that point three separate cases checked that the independent driver
+refused valid formatting requests without writing. The [formatting
+comparison](#source-formatting-and-exact-fixes) now pairs those requests with Ada.
 The `--identify` recording checks the fixed bootstrap identity. Its
 target list includes backends the independent driver cannot emit for.
 
@@ -3197,3 +3197,42 @@ A denied warning leaves a prior assembly file intact and stops a run.
 When the Linux startup library is missing, the driver reports L0500
 and keeps the location of a following warning. These samples do not
 establish agreement on every repair or external tool trace.
+
+### Source formatting and exact fixes
+
+At `969a8de40`, the independent driver and Ada matched on 161 driver
+pairs, including plain `fmt`, `fmt --check` and `fmt --stdout`. The
+[editing comparison](../../compiler/landin/format_cases.py) ran another
+737 command pairs on Linux x86-64. After the [driver build](#installed-and-contributed-commands)
+above, run this from the checkout root with `strace` on the path.
+
+```sh
+python3 compiler/landin/format_cases.py --refine "$refine" \
+    --driver "$out/pairs/independent" "$out/editing"
+```
+
+The comparison copies the 5,360 tracked Landin sources into groups
+of up to 64 and checks each directory, rewrites it and repeats the
+rewrite. It also runs the 12 examples from the [layout guide](../../docs/format.md)
+through standard output and in place. For 87 negative fixtures with
+pinned repairs and eight more with exact edits, it compares both human
+and JSON check reports before applying the repairs twice. It compares
+exit status, both streams, paths, modes, link targets and file bytes.
+It checks inode preservation within each tree. The second rewrite and
+each report-only operation must leave the tree unchanged.
+
+The remaining cases include overlapping directories, symbolic and
+hard links, response inputs, read-only files, invalid bytes and literal
+operands after `--`. The drivers update one inode at a time. An injected
+I/O error while syncing the first file restores its bytes and allows
+the second update. An interrupt at the same point leaves the second
+file alone and returns 130. When the reread of a second source fails,
+`fix` still writes the repairs from the first pass. With `--check` it keeps
+the original report and adds the read failure.
+
+The trial holds at most 257 files for repair. Names and originals
+share 8 MiB. Each edited generation has another 8 MiB. A pass records
+up to 32,768 edits and shares the diagnostic string and label limits
+above. The comparison covers recorded repairs and selected damaged
+inputs. [Other damaged inputs](../register/SR-4960.md) can still produce
+different reports, recovered trees and edits to closing names.

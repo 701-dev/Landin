@@ -1,0 +1,322 @@
+import compiler/landin/diagnostics
+import compiler/landin/files
+import compiler/landin/formatting
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/parser
+import compiler/landin/publication
+import compiler/landin/scanner
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/mem
+import core/text/locations
+import core/text/scanning
+
+--  A control byte in a filename must not start another report line.
+path_problem: (errors: hosted.output, prefix: []u8, path: []u8, suffix: []u8) -> none ! syntax.no_room =
+    try hosted.append(errors, prefix)
+    errors.used[0] = diagnostics.path_text(errors.bytes, errors.used[0], path)
+    fail syntax.no_room when errors.used[0] > lenof errors.bytes
+    try hosted.append(errors, suffix)
+end path_problem
+
+--  Only blank lines can disappear. Pair the surviving ones at the
+--  beginning of each run, even when the old line held tabs or CR LF.
+blank_line: (bytes: []u8) -> (yes: bool) =
+    yes = false
+    for b in bytes do return when b <> 32 and b <> 9 end for
+    yes = true
+end blank_line
+
+differences: (o: hosted.output, snap: sources.snapshot, text: []u8) -> none ! failure =
+    mut first_note := true
+    mut offset: usize = 0
+    mut after: usize = 0
+    while offset < lenof snap.text do
+        place := try sources.position(snap, offset)
+        span := try sources.line_span(snap, place.line)
+        was := snap.text[offset..<place.limit]
+        offset = span.limit
+        mut stop := after
+        while stop < lenof text and text[stop] <> 10 and text[stop] <> 13 do inc stop end while
+        wanted := text[after..<stop]
+        removed := after == lenof text or (blank_line(was) and not blank_line(wanted))
+        same := modules.same(was, wanted)
+        if not removed then
+            after = stop
+            if after < lenof text then
+                inc after
+                if text[stop] == 13 and after < lenof text and text[after] == 10 then inc after end if
+            end if
+            continue when same and modules.same(snap.text[place.limit..<offset], text[stop..<after])
+        end if
+        mut lo: usize = 0
+        mut hi := lenof was
+        if not removed and not same and hi > 0 then
+            while lo < hi and lo < lenof wanted and was[lo] == wanted[lo] do inc lo end while
+            mut back := lenof wanted
+            while hi > lo and back > lo and was[hi - 1] == wanted[back - 1] do dec back dec hi end while
+            if lo == hi then
+                if lo == lenof was then dec lo else inc hi end if
+            end if
+        end if
+        try hosted.append(o, if removed then "error[L0008]: this blank line is not in the layout\n" else "error[L0008]: this line is not in the layout\n" end if)
+        o.used[0] = diagnostics.label(o.bytes, o.used[0], snap, place.first + lo, place.first + hi, "")
+        try hosted.append(o, "  = note: the layout ")
+        if removed then
+            try hosted.append(o, "removes it: a run of blank lines is one, and none begins or ends a file")
+        elsif same then
+            try hosted.append(o, if place.limit == offset then "ends the file's last line with a line end" else "ends this line with LF alone" end if)
+        elsif lenof wanted == 0 then
+            try hosted.append(o, "writes it empty")
+        else
+            try hosted.append(o, "writes it `")
+            o.used[0] = diagnostics.escaped(o.bytes, o.used[0], wanted)
+            try hosted.append(o, "`")
+            if lenof was > lenof wanted and begins(was, wanted) and blank_line(was[lenof wanted..<lenof was]) then
+                try hosted.append(o, ", without the space at its end")
+            end if
+            try hosted.append(o, ", which differs from column ")
+            try hosted.decimal(o, u128(lo + 1))
+        end if
+        try hosted.append(o, "\n")
+        if first_note then
+            try hosted.append(o, "  = note: D252: `refine fmt` writes the whole file in the layout, and `refine fmt --stdout` prints it\n")
+            first_note = false
+        end if
+    end while
+end differences
+
+--  Parsing uses the same pools as check. The layout retains only offsets
+--  into the original snapshot across the second scan and parse.
+format_parse: (snap: sources.snapshot, original: []u8, verify: bool, out: hosted.output, errors: hosted.output)
+              -> (ok: bool) ! failure =
+    mut names_data: [1048576]u8 = zeroed
+    mut heads: [8193]usize = zeroed
+    mut words: [32768]scanning.entry = zeroed
+    names: scanning.table = (slots: words[0..<32768], data: names_data[0..<lenof names_data], index: heads[0..<8193])
+    mut trees: [1]syntax.tree = zeroed
+    store: syntax.forest = (trees: trees[0..<1], items: syntax_nodes[0..<lenof syntax_nodes], edges: syntax_edges[0..<lenof syntax_edges])
+    mut faults: [4096]scanner.fault = zeroed
+    mut declarations: [32768]usize = zeroed
+    mut issues: [4096]parser.report = zeroed
+    stream := try scanner.scan(snap, names, tokens, spaces, faults)
+    seq := tokens[0..<stream.tokens]
+    bad := faults[0..<stream.faults]
+    trivia := spaces[0..<stream.spaces]
+    try parser.layout(seq, trivia, layout)
+    fresh := try syntax.start_tree(store, 0, 1, lenof snap.text)
+    pre := try parser.prelude(seq, layout, names, store, fresh, declarations, issues)
+    parsed := try parser.headers(seq, layout, names, bad, store, pre, declarations, issues)
+    ok = true
+    if parsed.position.reports > 0 or stream.faults > 0 then
+        fixes: [12288]parser.line_edit = zeroed
+        mut order: [4096]usize = zeroed
+        total := try parser.with_faults(bad, issues, parsed.position.reports)
+        for issue in issues[0..<total] do
+            if issue.code <> 628 then ok = false end if
+        end for
+        if not verify then
+            errors.used[0] = try diagnostics.append_report(snap, seq, bad, store, parsed.built, issues[0..<total], fixes, order, errors.bytes, errors.used[0], true)
+        end if
+        return when not ok
+    end if
+    src: formatting.input = (bytes: snap.text, seq: seq, trivia: trivia, nodes: syntax_nodes[0..<parsed.built.nodes], edges: syntax_edges[0..<parsed.built.links])
+    if verify then try formatting.verify_layout(original, src)
+    else try formatting.write(src, out) end if
+end format_parse
+
+consumed: (protected: publication.inputs, id: files.identity) -> (yes: bool) =
+    yes = false
+    return when not id.valid
+    for i in usize(0)..<protected.pairs do
+        yes = protected.identities[2 * i] == id.device and protected.identities[2 * i + 1] == id.inode
+        return when yes
+    end for
+end consumed
+
+release_source: (fs: any files.filesystem, handle: i32, updating: bool) -> none =
+    if updating then
+        mut empty: [1]u8 = zeroed
+        _ = fs.request(files.close_update, "", "", handle, empty)
+    end if
+end release_source
+
+--  Reuse the two byte buffers for every source in a directory.
+mut source_bytes: [8388608]u8 = zeroed
+mut laid_out: [8388608]u8 = zeroed
+mut format_lines: [262144]usize = zeroed
+
+format_one: (host: context, path: []u8, check: bool, printing: bool, protected: publication.inputs) -> (status: i32) ! failure =
+    fs := host.fs
+    errors := host.errors
+    updating := not check and not printing
+    status = 1
+    mut blocked := false
+    if updating and protected.count > 0 then
+        for i in usize(0)..<protected.count do
+            one: [1][]u8 = [publication.path_at(protected, i)]
+            if files.overlaps_any(fs, path, one) then blocked = true break end if
+        end for
+        id := files.ask(fs, files.identity_of, path)
+        blocked = blocked or consumed(protected, id.object)
+    end if
+    mut read: files.reply = zeroed
+    if blocked then
+        read.status = files.refused
+        files.put(read, source_bytes, "consumed response input cannot be rewritten; choose another source, or use fmt --stdout")
+    else
+        read = fs.request(if updating then files.open_update else files.snapshot end if, path, "", 0, source_bytes)
+    end if
+    data := source_bytes[0..<read.size]
+    fail syntax.no_room when read.status == files.exhausted
+    if read.status <> files.ok then
+        try hosted.append(errors, if read.status == files.missing then "error[L0003]: source not found: " else "error[L0003]: source not readable: " end if)
+        try path_problem(errors, "", path, "")
+        if updating and read.size > 0 then
+            try hosted.append(errors, ": ")
+            try hosted.append(errors, data)
+            try hosted.append(errors, "; use fmt --stdout to format without rewriting")
+        end if
+        try hosted.append(errors, "\n")
+        return
+    end if
+    defer release_source(fs, read.handle, updating)
+    n := locations.index_lines(data, format_lines) else begin fail syntax.no_room end
+    snap: sources.snapshot = (id: 1, name: path, text: data, starts: format_lines[0..<n])
+    mut used: [1]usize = zeroed
+    out: hosted.output = (bytes: laid_out[0..<lenof laid_out], used: used[0..<1])
+    return when not try format_parse(snap, "", false, out, errors)
+    text := laid_out[0..<used[0]]
+    changed := not modules.same(data, text)
+    if changed then
+        second: sources.snapshot = (id: 1, name: path, text: text, starts: [])
+        fail syntax.invalid_tree when not try format_parse(second, data, true, out, errors)
+    end if
+    if printing then try hosted.append(host.output, text)
+    elsif changed then
+        if check then
+            try differences(errors, snap, text)
+            return
+        elsif consumed(protected, read.object) then
+            try path_problem(errors, "error[L0005]: cannot rewrite consumed response input ", path, "; choose another source, or use fmt --stdout\n")
+            return
+        end if
+        mut why: [8192]u8 = zeroed
+        saved := fs.request(files.replace_update, "", text, read.handle, why)
+        if saved.status <> files.ok then
+            try path_problem(errors, "error[L0005]: cannot rewrite ", path, ": ")
+            try hosted.append(errors, why[0..<saved.size])
+            try path_problem(errors, "\n  = note: `refine fmt --stdout ", path, "` prints it in the layout without writing it\n")
+            return
+        end if
+    end if
+    status = 0
+end format_one
+
+selection: type = struct
+    named: publication.inputs
+    visited: []mut files.identity
+    count: usize
+    misuse: bool
+end selection
+
+--  Walk once per physical directory. When an operand adds no spelling,
+--  a fresh walk distinguishes an empty directory from an overlap.
+walk_sources: (host: context, path: []u8, inout group: selection, scratch: []mut u8, probe: bool)
+              -> (found: bool) ! failure =
+    found = false
+    dir := files.ask(host.fs, files.existing_identity, path)
+    for seen in group.visited[0..<group.count] do return when files.same(seen, dir.object) end for
+    fail syntax.no_room when group.count == lenof group.visited
+    group.visited[group.count] = dir.object
+    inc group.count
+    listed := host.fs.request(files.list, path, "", 0, scratch)
+    fail syntax.no_room when listed.status == files.exhausted
+    if listed.status <> files.ok then
+        if not probe then
+            group.misuse = true
+            try path_problem(host.errors, "error[L0003]: fmt cannot list ", path, "\n")
+        end if
+        return
+    end if
+    mut used: [1]usize = zeroed
+    mut child: [8192]u8 = zeroed
+    buf: hosted.output = (bytes: child[0..<lenof child], used: used[0..<1])
+    try hosted.append(buf, path)
+    if lenof path > 0 and path[lenof path - 1] <> 47 then try hosted.append(buf, "/") end if
+    prefix := used[0]
+    mut i: usize = 0
+    while i < listed.size do
+        stop := i + mem.find(scratch[i..<listed.size], 0)
+        fail invalid when stop == listed.size
+        name := scratch[i..<stop]
+        i = stop + 1
+        continue when lenof name == 0 or name[0] == 46
+        used[0] = prefix
+        try hosted.append(buf, name)
+        inner := child[0..<used[0]]
+        folder := files.ask(host.fs, files.directory, inner)
+        if folder.flag then
+            if try walk_sources(host, inner, group, scratch[listed.size..<lenof scratch], probe) then found = true end if
+        elsif lenof name > 4 and modules.same(name[lenof name - 4..<lenof name], ".ldn") then
+            found = true
+            if not probe then publication.protect(group.named, inner, zeroed) else (e) _ = e fail syntax.no_room end end if
+        end if
+        return when probe and found
+    end while
+end walk_sources
+
+format_request: (host: context, operands: [][]u8, checking_only: bool, printing: bool, protected: publication.inputs)
+                -> (status: i32) ! failure =
+    errors := host.errors
+    mut names: [4194304]u8 = zeroed
+    mut starts: [65536]usize = zeroed
+    mut ids: [1]u64 = zeroed
+    mut dirs: [16384]files.identity = zeroed
+    mut scratch: [4194304]u8 = zeroed
+    named: publication.inputs = (bytes: names[0..<lenof names], starts: starts[0..<lenof starts], count: 0, used: 0, identities: ids[0..<1], pairs: 0)
+    mut group: selection = (named: named, visited: dirs[0..<lenof dirs], count: 0, misuse: false)
+    for i in usize(0)..<lenof operands do
+        path := operands[i]
+        info := files.ask(host.fs, files.directory, path)
+        if info.flag then
+            before := group.named.count
+            _ = try walk_sources(host, path, group, scratch, false)
+            if group.named.count == before and not group.misuse then
+                mut fresh: selection = (named: named, visited: dirs[group.count..<lenof dirs], count: 0, misuse: false)
+                if not try walk_sources(host, path, fresh, scratch, true) then
+                    group.misuse = true
+                    try path_problem(errors, "error[L0002]: fmt found no .ldn source under ", path, "\n")
+                end if
+            end if
+        elsif lenof path > 0 and path[0] == 45 then
+            group.misuse = true
+            try path_problem(errors, "error[L0002]: fmt takes no option but --check or --stdout, once: ", path, "\n")
+        else
+            for earlier in operands[0..<i] do
+                if modules.same(path, earlier) then
+                    group.misuse = true
+                    try path_problem(errors, "error[L0002]: fmt is given one source twice: ", path, "\n")
+                    break
+                end if
+            end for
+            publication.protect(group.named, path, zeroed) else begin fail syntax.no_room end
+        end if
+    end for
+    status = 2
+    return when group.misuse
+    if group.named.count == 0 then try usage(errors, "fmt needs a source to format", "") end if
+    if checking_only and printing then try usage(errors, "fmt --check reports and fmt --stdout prints; give one", "") end if
+    if printing and group.named.count > 1 then
+        try hosted.append(errors, "error[L0002]: fmt --stdout prints one source; it was given ")
+        try hosted.decimal(errors, u128(group.named.count))
+        try usage_tail(errors, "", "")
+    end if
+    status = 0
+    for i in usize(0)..<group.named.count do
+        cancel := files.ask(host.fs, files.cancelled, "")
+        return when cancel.flag
+        if try format_one(host, publication.path_at(group.named, i), checking_only, printing, protected) <> 0 then status = 1 end if
+    end for
+end format_request

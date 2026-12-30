@@ -16,7 +16,7 @@ public called: usize = 6
 
 --  Capitalised words have already been deferred to the end of the
 --  parser list. A digit at the head of an import belongs to that list too.
-with_faults: (faults: []scanner.fault, issues: []mut report, count: usize) -> (total: usize) ! syntax.no_room =
+public with_faults: (faults: []scanner.fault, issues: []mut report, count: usize) -> (total: usize) ! syntax.no_room =
     total = count
     mut i: usize = 0
     while i < lenof faults do

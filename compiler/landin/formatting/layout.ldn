@@ -1,0 +1,378 @@
+--  Tokens and nodes are numbered from one. Zero denotes a comment
+--  or a missing relation. A logical line breaks only in a gap, never
+--  inside a literal or a comment.
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/parser
+import compiler/landin/scanner
+import compiler/landin/syntax
+
+public input: type = struct
+    bytes: []u8
+    seq: []scanner.token
+    trivia: []scanner.space
+    nodes: []syntax.node
+    edges: []usize
+end input
+
+token_info: type = struct
+    owner: usize
+    starts: usize
+    opening: usize
+    matching: usize
+    column: usize
+    line: usize
+    outer: usize
+end token_info
+
+relation: type = struct
+    parent: usize
+    container: usize
+    first: usize
+    next: usize
+end relation
+
+piece: type = struct
+    token: usize
+    first: usize
+    limit: usize
+    breaks: usize
+end piece
+
+--  As with the parser pools, only the populated prefixes are live.
+mut info: [262145]token_info = zeroed
+mut related: [524289]relation = zeroed
+mut pieces: [524288]piece = zeroed
+mut margins: [524288]usize = zeroed
+mut heads: [524288]usize = zeroed
+mut count: usize = 0
+
+gather: (src: input, verify: bool, before: []u8) -> (total: usize) ! syntax.no_room | syntax.invalid_tree =
+    mut space: usize = 0
+    mut breaks: usize = 0
+    mut line: usize = 0
+    total = 0
+    heads[0] = 0
+    for i in usize(0)..<lenof src.seq do
+        token := src.seq[i]
+        loop do
+            mut part: piece = (token: i + 1, first: token.first, limit: token.limit, breaks: breaks)
+            if space < lenof src.trivia and src.trivia[space].first < token.first then
+                item := src.trivia[space]
+                inc space
+                continue when item.kind == scanner.blanks
+                if item.kind == scanner.line_end then
+                    inc breaks
+                    continue
+                end if
+                part.token = 0
+                part.first = item.first
+                part.limit = item.limit
+            elsif token.kind == scanner.end_of_input then
+                break
+            end if
+            fail syntax.no_room when total >= lenof pieces
+            if verify then
+                fail syntax.invalid_tree when total >= count
+                old := pieces[total]
+                fail syntax.invalid_tree when old.token <> part.token or old.limit - old.first <> part.limit - part.first
+                fail syntax.invalid_tree when not modules.same(before[old.first..<old.limit], src.bytes[part.first..<part.limit])
+            else
+                if total > 0 and breaks > 0 then
+                    inc line
+                    heads[line] = 0
+                end if
+                pieces[total] = part
+                if part.token <> 0 then
+                    info[part.token] = zeroed
+                    info[part.token].line = line
+                    if heads[line] == 0 then heads[line] = part.token end if
+                end if
+            end if
+            inc total
+            breaks = 0
+            break when part.token <> 0
+        end loop
+    end for
+end gather
+
+public verify_layout: (before: []u8, src: input) -> none ! syntax.no_room | syntax.invalid_tree =
+    n := try gather(src, true, before)
+    fail syntax.invalid_tree when n <> count
+end verify_layout
+
+kind: (s: input, t: usize) -> (k: usize) =
+    k = s.seq[t - 1].kind
+end kind
+
+node_kind: (s: input, id: usize) -> (k: usize) =
+    k = s.nodes[id - 1].kind
+end node_kind
+
+owns: (s: input, t: usize) -> (k: usize) =
+    k = node_kind(s, info[t].owner)
+end owns
+
+--  Bucket nonempty spans by first token, outermost first. On equal
+--  extents the later postorder node encloses the earlier one.
+relate: (s: input) -> none =
+    for id in usize(1)..lenof s.nodes do
+        node := s.nodes[id - 1]
+        related[id] = zeroed
+        first := parser.token_from(s.seq, node.first) + 1
+        related[id].first = first
+        if node.limit > node.first and first < lenof s.seq and s.seq[first - 1].first < node.limit then
+            mut next := info[first].outer
+            mut prev: usize = 0
+            while next > 0 and s.nodes[next - 1].limit > node.limit do
+                prev = next
+                next = related[next].next
+            end while
+            related[id].next = next
+            if prev == 0 then info[first].outer = id
+            else related[prev].next = id end if
+        end if
+        for child in s.edges[node.link..<node.link + node.slots] do
+            if child <> 0 then related[child].parent = id end if
+        end for
+        if node.recovery > 0 then related[node.recovery].parent = id end if
+    end for
+    mut id := lenof s.nodes
+    while id > 0 do
+        node := s.nodes[id - 1]
+        k := node.kind
+        if k == syntax.k_program or k == syntax.k_block or k == syntax.k_variant_part or k == syntax.k_concept_body
+          or k == syntax.k_match_statement or k == syntax.k_fixed_arm
+          or (k == syntax.k_struct_body and kind(s, parser.token_from(s.seq, node.limit)) <> scanner.right_paren) then
+            for j in usize(0)..<node.slots do
+                child := s.edges[node.link + j]
+                continue when child == 0 or (k == syntax.k_fixed_arm and j == 0)
+                c := s.nodes[child - 1]
+                continue when c.first == c.limit or (k == syntax.k_concept_body and c.kind <> syntax.k_concept_entry)
+                  or (k == syntax.k_match_statement and c.kind <> syntax.k_match_arm)
+                related[child].container = id
+                start := related[child].first
+                if info[start].starts == 0 then info[start].starts = child end if
+            end for
+        end if
+        dec id
+    end while
+    mut open: usize = 0
+    mut top: usize = 0
+    for t in usize(1)..<lenof s.seq do
+        while top <> 0 and s.nodes[top - 1].limit <= s.seq[t - 1].first do top = related[top].next end while
+        mut n := info[t].outer
+        while n <> 0 do
+            following := related[n].next
+            related[n].next = top
+            top = n
+            n = following
+        end while
+        info[t].owner = if top == 0 then lenof s.nodes else top end if
+        info[t].opening = open
+        k := kind(s, t)
+        if k == scanner.left_paren or k == scanner.left_bracket then open = t
+        elsif open <> 0 and (k == scanner.right_paren or k == scanner.right_bracket) then
+            info[t].matching = open
+            info[open].matching = t
+            open = info[open].opening
+        end if
+    end for
+end relate
+
+attribute: (s: input, t: usize) -> (yes: bool) =
+    k := owns(s, t)
+    tok := s.seq[t - 1]
+    yes = k <> syntax.k_name_reference and k <> syntax.k_type_reference and modules.among(s.bytes[tok.first..<tok.limit], "link layout")
+end attribute
+
+blanks: (s: input, left: usize, right: usize) -> (n: usize) =
+    n = 1
+    return when left == 0 or right == 0
+    l := kind(s, left)
+    r := kind(s, right)
+    n = 0
+    return when r == scanner.right_paren or r == scanner.right_bracket or r == scanner.comma or r == scanner.colon
+      or r == scanner.dot or l == scanner.left_paren or l == scanner.left_bracket or l == scanner.dot
+      or l == scanner.dot_dot or l == scanner.dot_dot_less or r == scanner.dot_dot or r == scanner.dot_dot_less
+    a := s.nodes[info[left].owner - 1]
+    b := s.nodes[info[right].owner - 1]
+    if (l == scanner.minus or l == scanner.tilde) and (a.kind == syntax.k_negation or a.kind == syntax.k_complement)
+      and a.anchor == s.seq[left - 1].first then
+        return when s.bytes[s.seq[right - 1].first] <> 45
+    elsif l == scanner.slash or r == scanner.slash then
+        return when owns(s, if l == scanner.slash then left else right end if) == syntax.k_import_declaration
+    elsif l == scanner.right_bracket and (a.kind == syntax.k_array_type or a.kind == syntax.k_slice_type) then
+        return
+    elsif r == scanner.left_paren then
+        mut k := b.kind
+        parent := related[info[right].owner].parent
+        if k == syntax.k_block and parent > 0 and node_kind(s, parent) == syntax.k_match_arm then k = syntax.k_match_arm end if
+        return when (l == scanner.identifier or l == scanner.right_paren or l == scanner.right_bracket or l == scanner.kw_none)
+          and (k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_type_application or k == syntax.k_tool_directive
+               or k == syntax.k_match_arm or k == syntax.k_function_declaration or k == syntax.k_binding or k == syntax.k_struct_body)
+        return when (l == scanner.identifier and attribute(s, left)) or (l == scanner.kw_ptr and k == syntax.k_pointer_conversion)
+          or (l == scanner.kw_any and k == syntax.k_any_construction) or l == scanner.kw_extern
+    elsif r == scanner.left_bracket then
+        return when b.kind >= syntax.k_element_index and b.kind <= syntax.k_half_open_slice and b.anchor == s.seq[right - 1].first
+    end if
+    n = 1
+end blanks
+
+indent: (t: usize) -> (n: usize) =
+    n = margins[info[t].line]
+end indent
+
+base: (s: input, id: usize) -> (n: usize) =
+    n = 0
+    return when id == 0
+    k := node_kind(s, id)
+    first := related[id].first
+    parent := related[id].parent
+    if k == syntax.k_if_arm or k == syntax.k_fixed_arm then
+        n = base(s, parent)
+    elsif k == syntax.k_recovery_clause then
+        if parent <> 0 then n = indent(related[parent].first) end if
+    elsif k == syntax.k_if_statement and heads[info[first].line] <> first then
+        n = info[first].column
+    else n = indent(first) end if
+end base
+
+construct: (k: usize) -> (yes: bool) =
+    yes = k == syntax.k_function_declaration or k == syntax.k_if_arm or k == syntax.k_fixed_conditional
+          or k == syntax.k_fixed_arm or (k >= syntax.k_loop_statement and k <= syntax.k_bare_block)
+          or k == syntax.k_recovery_clause or k == syntax.k_struct_body or k == syntax.k_variant_part or k == syntax.k_concept_body
+end construct
+
+prefix_run: (s: input, first: usize, stop: usize) -> (yes: bool) =
+    mut i := first
+    yes = false
+    while i < stop do
+        if kind(s, i) == scanner.kw_public then inc i
+        elsif (kind(s, i) == scanner.kw_extern or (kind(s, i) == scanner.identifier and attribute(s, i)))
+          and i + 1 < stop and kind(s, i + 1) == scanner.left_paren and info[i + 1].matching > 0 then
+            i = info[i + 1].matching + 1
+        else return end if
+    end while
+    yes = i == stop
+end prefix_run
+
+rule: (s: input, h: usize) -> (n: usize, closing: bool) =
+    closing = false
+    n = 0
+    start := info[h].starts
+    if start <> 0 then
+        holder := related[start].container
+        k := node_kind(s, holder)
+        return when k == syntax.k_program
+        n = base(s, if k == syntax.k_block then related[holder].parent else holder end if) + 4
+        return
+    end if
+    held := info[h].owner
+    owner := node_kind(s, held)
+    k := kind(s, h)
+    if (k == scanner.kw_end or k == scanner.kw_else or k == scanner.kw_elsif or k == scanner.kw_then or k == scanner.kw_do)
+      and construct(owner) and not (owner == syntax.k_recovery_clause and related[held].first == h) then
+        closing = k <> scanner.kw_then and k <> scanner.kw_do
+        n = base(s, held)
+        return
+    end if
+    mut arrow := h
+    if k == scanner.bang and h > 2 then
+        arrow = if kind(s, h - 1) == scanner.right_paren and info[h - 1].matching > 1 then info[h - 1].matching - 1 else h - 2 end if
+    end if
+    if arrow > 1 and kind(s, arrow) == scanner.minus_greater and kind(s, arrow - 1) == scanner.right_paren and info[arrow - 1].matching > 0 then
+        n = info[info[arrow - 1].matching].column
+        return
+    end if
+    if k == scanner.bar and owner == syntax.k_atom_union_type and kind(s, related[held].first) == scanner.bang then
+        n = info[related[held].first].column
+        return
+    end if
+    mut walk := held
+    while walk <> 0 and related[walk].first >= h do walk = related[walk].parent end while
+    if walk <> 0 then
+        op := s.nodes[walk - 1]
+        if op.kind >= syntax.k_multiply and op.kind <= syntax.k_logical_or
+          and (op.anchor == s.seq[h - 1].first or related[s.edges[op.link + 1]].first == h) then
+            mut left := related[walk].first
+            while left > 1 and kind(s, left - 1) == scanner.left_paren and info[left - 1].matching > 0 and info[left - 1].matching < h do dec left end while
+            n = info[left].column
+            if left > 1 then
+                prev := kind(s, left - 1)
+                if prev == scanner.kw_if or prev == scanner.kw_elsif or prev == scanner.kw_while or prev == scanner.kw_when then n = indent(left) + 2 end if
+            end if
+            return
+        end if
+    end if
+    opening := info[h].opening
+    if opening > 0 then
+        before := if opening > 1 then kind(s, opening - 1) else scanner.comma end if
+        groups := kind(s, opening) == scanner.left_paren and s.nodes[info[opening].owner - 1].first <> s.seq[opening - 1].first
+                  and before <> scanner.identifier and before <> scanner.right_paren and before <> scanner.right_bracket
+                  and before <> scanner.colon and before <> scanner.kw_ptr and before <> scanner.kw_any
+                  and before <> scanner.kw_extern and before <> scanner.kw_type and before <> scanner.kw_else
+        n = indent(opening)
+        return when k == scanner.right_paren or k == scanner.right_bracket
+        if not groups then
+            n = if info[opening + 1].line == info[opening].line then info[opening].column + 1 else n + 4 end if
+            return
+        end if
+    end if
+    walk = held
+    while walk > 0 and related[walk].container == 0 do walk = related[walk].parent end while
+    n = 4
+    return when walk == 0
+    first := related[walk].first
+    n = indent(first)
+    if not prefix_run(s, first, h) then n += 4 end if
+end rule
+
+public write: (s: input, out: hosted.output) -> none ! syntax.no_room | syntax.invalid_tree =
+    fail syntax.no_room when lenof s.seq >= lenof info or lenof s.nodes >= lenof related
+    count = try gather(s, false, "")
+    return when count == 0
+    relate(s)
+    mut cursor: usize = 0
+    mut line: usize = 0
+    mut pending: usize = 0
+    while cursor < count do
+        start := cursor
+        inc cursor
+        while cursor < count and pieces[cursor].breaks == 0 do inc cursor end while
+        margins[line] = 0
+        if heads[line] <> 0 then
+            (n: margin, closing) := rule(s, heads[line])
+            margins[line] = margin
+            for i in pending..<line do margins[i] = margin + (if closing then 4 else 0 end if) end for
+            pending = line + 1
+            mut col := margin
+            for i in start..<cursor do
+                p := pieces[i]
+                if i > start then col += blanks(s, pieces[i - 1].token, p.token) end if
+                if p.token <> 0 then info[p.token].column = col end if
+                for c in s.bytes[p.first..<p.limit] do
+                    if c == 10 or c == 13 then col = 0 else inc col end if
+                end for
+            end for
+        end if
+        inc line
+    end while
+    line = 0
+    for i in usize(0)..<count do
+        p := pieces[i]
+        mut gap := margins[line]
+        if i > 0 then
+            if p.breaks > 0 then
+                inc line
+                gap = margins[line]
+                try hosted.append(out, if p.breaks > 1 then "\n\n" else "\n" end if)
+            else gap = blanks(s, pieces[i - 1].token, p.token) end if
+        end if
+        fail syntax.no_room when gap > lenof out.bytes - out.used[0]
+        for j in usize(0)..<gap do out.bytes[out.used[0] + j] = 32 end for
+        out.used[0] += gap
+        try hosted.append(out, s.bytes[p.first..<p.limit])
+    end for
+    try hosted.append(out, "\n")
+end write

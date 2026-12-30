@@ -137,6 +137,18 @@ mut states: [node_capacity]modules.state = zeroed
 mut meanings: [node_capacity]resolution.meaning = zeroed
 mut type_rows: [row_capacity]checking.row = zeroed
 
+--  Discovery may have already read the implicit startup library
+--  when the entry source fails to parse. Trace only the loaded prefix.
+trace_sources: (host: context, r: request, slots: []sources.record, bytes: []u8) -> none ! failure =
+    if r.verbose then
+        for slot in slots do
+            try hosted.append(host.trace, "  source: ")
+            try json_text(host.trace, bytes[slot.name_at..<slot.text_at])
+            try hosted.append(host.trace, "\n")
+        end for
+    end if
+end trace_sources
+
 compile: (host: context, initial: request) -> (status: i32) ! failure =
     mut r := initial
     mut library_path: [8192]u8 = zeroed
@@ -179,13 +191,6 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
         original := try sources.get(fs.slots, bytes, fs.lines, lenof fs.slots, i + 1)
         publication.protect(r.protected, original.name, objects[i]) else begin fail syntax.no_room end
     end for
-    if r.verbose then
-        for slot in fs.slots do
-            try hosted.append(host.trace, "  source: ")
-            try json_text(host.trace, bytes[slot.name_at..<slot.text_at])
-            try hosted.append(host.trace, "\n")
-        end for
-    end if
     mut trees: [257]syntax.tree = zeroed
     store: syntax.forest = (trees: trees[0..<257], items: syntax_nodes[0..<lenof syntax_nodes], edges: syntax_edges[0..<lenof syntax_edges])
     mut overrides: [256]modules.setting = zeroed
@@ -208,6 +213,7 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     observers: [1]any modules.listener = [any(addr r.watch)]
     modules.load_with_startup(fs, cfg, work, startup, observers) else (problem)
         if problem == modules.invalid_source then
+            try trace_sources(host, r, fs.slots[0..<progress[0].files], bytes)
             try syntax_failure(cfg, fs, work, host.errors)
             try sample(r.watch, progress[0].files, modules.finished)
             try next_stage(r, "loading")
@@ -216,6 +222,7 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
         end if
         fail problem
     end
+    try trace_sources(host, r, fs.slots, bytes)
     for i in usize(0)..<progress[0].files do
         original := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, owners[i].snapshot)
         owners[i].path = try scanning.intern(names, original.name)

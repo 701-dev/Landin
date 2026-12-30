@@ -1,3 +1,4 @@
+import compiler/landin/diagnostics
 import compiler/landin/files
 import compiler/landin/hosted
 import compiler/landin/modules
@@ -86,6 +87,11 @@ resolution_reports: (host: context, cfg: modules.request, fs: modules.host,
         else
             try unknown_name(host, cfg, fs, data, n, snap, issue, t)
         end if
+        for change in data.edits[issue.edits_at..<issue.edits_at + issue.edits] do
+            if change.applicability == 0 then
+                diagnostics.exact_edit(change.first, change.limit, data.replacements[change.start..<change.stop])
+            end if
+        end for
     end for
 end resolution_reports
 
@@ -241,7 +247,9 @@ end unknown_name
 
 spelling_help: (o: hosted.output, data: resolution.table, issue: modules.issue) -> none ! failure =
     for change in data.edits[issue.edits_at..<issue.edits_at + issue.edits] do
-        if change.kind == 0 then try module_part(o, "  = help (guess): did you mean `", data.replacements[change.start..<change.stop], "`?\n") end if
+        if change.kind == 0 then
+            diagnostics.suggest(issue.first, issue.limit, data.replacements[change.start..<change.stop])
+            try module_part(o, "  = help (guess): did you mean `", data.replacements[change.start..<change.stop], "`?\n") end if
     end for
 end spelling_help
 
@@ -296,6 +304,10 @@ missing_import: (host: context, cfg: modules.request, fs: modules.host, data: re
         offset := cfg.g.files[issue.source - 1].first
         return when modules.same(cfg.bytes[offset + earlier.first..<offset + earlier.limit], word)
     end for
+    if issue.edits == 0 then
+        tree := cfg.store.trees[issue.source - 1]
+        try add_import(cfg.store, tree, logical)
+    end if
     try module_part(o, "  = help: import `", logical, "`\n")
 end missing_import
 

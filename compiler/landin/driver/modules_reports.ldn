@@ -1,4 +1,5 @@
 import compiler/landin/checking
+import compiler/landin/diagnostics
 import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/resolution
@@ -45,6 +46,7 @@ unknown_type: (o: hosted.output, names: scanning.table, declarations: []resoluti
     mut answers: [3]usize = zeroed
     n := try resolution.near_types(names, declarations, owners, issue.source, scope, word, answers)
     for key in answers[0..<n] do
+        diagnostics.suggest(issue.first, issue.limit, try scanning.spelling(names, key))
         try module_part(o, "  = help (guess): did you mean `", try scanning.spelling(names, key), "`?\n")
     end for
 end unknown_type

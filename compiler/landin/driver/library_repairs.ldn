@@ -1,3 +1,4 @@
+import compiler/landin/diagnostics
 import compiler/landin/checking
 import compiler/landin/hosted
 import compiler/landin/modules
@@ -154,6 +155,10 @@ order_help: (w: checking.table, o: hosted.output, snap: sources.snapshot, issue:
             at = 5 - i
         end if
         arg := checking.node(w, checking.child(w, key, at))
+        if i <> at then
+            prior := checking.node(w, checking.child(w, key, i))
+            diagnostics.exact_edit(prior.first, prior.limit, snap.text[arg.first..<arg.limit])
+        end if
         if i > 2 then try hosted.append(o, ", ") end if
         try hosted.append(o, snap.text[arg.first..<arg.limit])
     end for
@@ -242,7 +247,30 @@ library_report: (w: checking.table, issue: modules.issue, o: hosted.output) -> (
         related := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.related)
         module_related(o, related, issue, "the routine it names")
         try module_note(o, "D2033: the record of an environment variable is `text.os_variable`; `io.variable` lends the variable at an index")
-        try hosted.append(o, "  = help: write `text.os_variable`\n")
+        mut alias: []u8 = "text"
+        mut insert := true
+        for binding in w.imports do
+            continue when binding.source <> issue.source or binding.target == 0 or binding.member <> 0
+            name := try scanning.spelling(w.names, binding.name)
+            if modules.same(try scanning.spelling(w.names, w.units[binding.target - 1].logical), "core/text") then
+                alias = name
+                insert = false
+            elsif modules.same(name, "text") then
+                handled = true
+                return
+            end if
+        end for
+        for other in w.issues[0..<w.count[0]] do
+            if other.code == 338 and other.source == issue.source and other.first < issue.first and modules.same(snap.text[other.first..<other.limit], word) then
+                insert = false
+            end if
+        end for
+        if insert then try add_import(w.store, tree, "core/text") end if
+        mut buf: [8192]u8 = zeroed
+        n := diagnostics.put(buf, diagnostics.put(buf, 0, alias), ".os_variable")
+        fail syntax.no_room when n > lenof buf
+        diagnostics.exact_edit(issue.first, issue.limit, buf[0..<n])
+        try module_part(o, "  = help: write `", buf[0..<n], "`\n")
     else
         (where: owner, successor, decision) := try removed_name(w, key, issue.code, word)
         return when lenof successor == 0
@@ -257,7 +285,88 @@ library_report: (w: checking.table, issue: modules.issue, o: hosted.output) -> (
         try hosted.decimal(o, u128(decision))
         try module_part(o, ": ", owner, "'s `")
         try module_part(o, word, "` is `", successor)
+        diagnostics.exact_edit(issue.first, issue.limit, successor)
         try module_part(o, "`\n  = help: write `", successor, "`\n")
     end if
     handled = true
 end library_report
+
+add_import: (store: syntax.forest, tree: syntax.tree, path: []u8) -> none ! failure =
+    mut at: usize = 0
+    if tree.imports > 0 then
+        last := try syntax.slot(store, tree, tree.nodes, tree.imports)
+        at = store.items[tree.start + last - 1].limit
+    end if
+    mut buf: [8192]u8 = zeroed
+    mut n := diagnostics.put(buf, 0, if at == 0 then "import " else "\nimport " end if)
+    n = diagnostics.put(buf, n, path)
+    if at == 0 then n = diagnostics.put(buf, n, "\n") end if
+    fail syntax.no_room when n > lenof buf
+    diagnostics.exact_edit(at, at, buf[0..<n])
+end add_import
+
+--  A private, structurally identical iterable may have conformances
+--  in several files. Remove it only when every use can be qualified.
+iterable_edits: (w: checking.table, index: usize) -> none ! failure =
+    home := w.declarations[index - 1].source
+    declaration := checking.node(w, checking.declared(w, index))
+    for phase in usize(0)..1 do
+        for source in usize(1)..lenof w.slots do
+            tree := w.store.trees[source - 1]
+            snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, source)
+            mut bound: []u8 = "iter"
+            mut taken := false
+            mut imported := false
+            for b in w.imports do
+                continue when b.source <> source or b.target == 0 or b.member <> 0
+                alias := try scanning.spelling(w.names, b.name)
+                if modules.same(try scanning.spelling(w.names, w.units[b.target - 1].logical), "core/iter") then
+                    bound = alias
+                    imported = true
+                elsif modules.same(alias, "iter") then taken = true end if
+            end for
+            mut used := false
+            mut remove := source == home
+            mut first := declaration.first
+            mut last := declaration.limit
+            if remove then
+                while first > 0 and snap.text[first - 1] <> 10 do dec first end while
+                while first > 0 do
+                    mut start := first - 1
+                    while start > 0 and snap.text[start - 1] <> 10 do dec start end while
+                    mut lead := start
+                    while lead < first and snap.text[lead] == 32 do inc lead end while
+                    break when not begins(snap.text[lead..<first], "---")
+                    first = start
+                end while
+                while last < lenof snap.text and snap.text[last] <> 10 do inc last end while
+                if last < lenof snap.text then inc last end if
+            end if
+            for key in tree.start..<tree.start + tree.nodes do
+                site := w.store.items[key]
+                continue when site.kind <> syntax.k_concept_reference or w.meanings[key].bound <> index
+                continue when source == home and site.first >= first and site.limit <= last
+                return when taken
+                continue when phase == 0
+                if not used and not imported then
+                    if tree.imports == 0 then diagnostics.file_edit(snap.name, 0, 0, "import core/iter\n\n")
+                    else
+                        id := try syntax.slot(w.store, tree, tree.nodes, tree.imports)
+                        at := w.store.items[tree.start + id - 1].limit
+                        diagnostics.file_edit(snap.name, at, at, "\nimport core/iter")
+                    end if
+                end if
+                used = true
+                if remove and site.first >= last then
+                    diagnostics.file_edit(snap.name, first, last, "")
+                    remove = false
+                end if
+                mut buf: [8192]u8 = zeroed
+                n := diagnostics.put(buf, diagnostics.put(buf, 0, bound), ".iterable")
+                fail syntax.no_room when n > lenof buf
+                diagnostics.file_edit(snap.name, site.first, site.limit, buf[0..<n])
+            end for
+            if phase == 1 and remove then diagnostics.file_edit(snap.name, first, last, "") end if
+        end for
+    end for
+end iterable_edits
