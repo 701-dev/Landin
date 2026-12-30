@@ -2,11 +2,15 @@ import compiler/landin/syntax
 
 call_signature: (w: table, call: usize) -> (routine: usize) =
     routine = 0
+    head := child(w, call, 1)
     mut i: usize = 1
     while i <= w.count[calls] do
         s: selection = w.selections[i]
         if s.caller == w.count[active_view] and s.site == call and s.target <> 0 then
             routine = w.work[s.target].routine
+            return
+        elsif s.caller == w.count[active_view] and s.site == head and s.entry <> 0 then
+            routine = s.related
             return
         end if
         inc i
