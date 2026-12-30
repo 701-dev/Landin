@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.364 — Independent compiler driver.**
+**Next roadmap item: R37.365 — Independent negative checks and diagnostics (planned).**
 
 ## Questions, bugs and ideas
 

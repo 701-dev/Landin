@@ -76,7 +76,6 @@ Open:
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
 | [Q-1878 — Where should the driver port reach its first batch?](questions/Q-1878.md) | Prepare a separate first batch and retain every remaining comparison as a prerequisite of R37.37. | Nothing in the toolchain comparison. The choice affects when a batch can take it. |
-| [Q-1908 — Where should the independent fixture differences be closed?](questions/Q-1908.md) | Keep R37.364 active and do not batch it. | The item boundary and batch eligibility. |
 
 Answered:
 
@@ -247,3 +246,4 @@ Answered:
 - [Q-1688 — Where should the backend port reach its first batch?](questions/Q-1688.md)
 - [Q-1753 — Where should the hosted emitter port reach its first batch?](questions/Q-1753.md)
 - [Q-1798 — Where should the RISC-V and Cortex-M port reach its first batch?](questions/Q-1798.md)
+- [Q-1908 — Where should the independent fixture differences be closed?](questions/Q-1908.md)
