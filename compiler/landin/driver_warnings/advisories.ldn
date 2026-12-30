@@ -123,7 +123,7 @@ removable: (snap: sources.snapshot, item: syntax.node) -> (yes: bool) =
     return when item.limit > line.limit or not blanks(snap.text[line.first..<item.first]) or
                 not blanks(snap.text[item.limit..<line.limit])
     if line.line > 1 then
-        previous := sources.line_span(snap, line.line - 1) else begin return end
+        previous := (sources.line_span(snap, line.line - 1) else begin return end)
         start := skip_blanks(snap.text, previous.first)
         return when start + 3 <= line.first and modules.same(snap.text[start..<start + 3], "---")
     end if

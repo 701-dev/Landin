@@ -472,7 +472,9 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
     end if
     if site == parser.at_short_struct then
         n = try describe(d, "a struct type is declared with `struct` and `end`", "", "D1657: the parenthesised field list is a parameter, result or payload list; a struct type is `struct`, a field a line, and `end`", "", "", 0)
-        n = help(d.out, n, "declare the struct with `struct` and `end`", false)
+        if can_expand_struct(d) then
+            n = help(d.out, n, "declare the struct with `struct` and `end`", false)
+        end if
         return
     end if
     if site == parser.at_struct_end then
