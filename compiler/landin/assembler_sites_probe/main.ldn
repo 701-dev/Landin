@@ -1,0 +1,61 @@
+--  One request. The emitted file, tool output and each block's expanded
+--  text have a big-endian u16 byte count. One byte counts the blocks.
+import compiler/landin/assembler_sites
+
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+invalid: atom
+
+byte: () -> (value: usize) ! invalid =
+    b := getchar()
+    fail invalid when b < 0
+    value = usize(b)
+end byte
+
+receive: (buffer: []mut u8) -> (n: usize) ! invalid =
+    hi := try byte()
+    n = hi * 256 + (try byte())
+    fail invalid when n > lenof buffer
+    for i in usize(0)..<n do
+        buffer[i] = u8(try byte())
+    end for
+end receive
+
+run: () -> (code: i32) ! invalid | assembler_sites.no_room =
+    mut emitted: [65535]u8 = zeroed
+    mut output: [65535]u8 = zeroed
+    mut data: [65535]u8 = zeroed
+    empty: assembler_sites.block = (text: "", source: 0, first: 0, limit: 0)
+    mut blocks: [16]assembler_sites.block = [16 of empty]
+    mut reports: [16]assembler_sites.report = zeroed
+    mut messages: [65535]u8 = zeroed
+    size := try receive(emitted)
+    length := try receive(output)
+    count := try byte()
+    fail invalid when count > lenof blocks
+    mut at: usize = 0
+    for i in usize(0)..<count do
+        n := try receive(data[at..<lenof data])
+        blocks[i] = (text: data[at..<at + n], source: i + 1, first: 3 * i, limit: 3 * i + 2)
+        at = at + n
+    end for
+    fail invalid when getchar() >= 0
+    total := try assembler_sites.place(output[0..<length], emitted[0..<size],
+                                       blocks[0..<count], reports, messages)
+    for i in usize(0)..<total do
+        r := reports[i]
+        fail invalid when r.code <> 501 or r.source == 0 or r.source > count
+        fail invalid when r.first <> 3 * (r.source - 1) or r.limit <> r.first + 2
+        fail invalid when putchar(i32(r.source)) < 0
+        for b in messages[r.start..<r.stop] do
+            fail invalid when putchar(i32(b)) < 0
+        end for
+        fail invalid when putchar(10) < 0
+    end for
+    code = 0
+end run
+
+public main: () -> (code: i32) =
+    code = run() else 2
+end main

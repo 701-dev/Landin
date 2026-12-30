@@ -1,0 +1,147 @@
+import compiler/landin/firmware
+import compiler/landin/hosted
+import compiler/landin/syntax
+import core/mem
+
+--  Decode JAL x0, offset with its signed 21-bit displacement.
+jump_target: (w: u64, pc: u64) -> (target: u64) =
+    target = 0
+    return when (w & 0xfff) <> 0x6f
+    sign := w >> 31
+    offset := (sign << 20) | (w & 0xff000) | (((w >> 20) & 1) << 11) | (((w >> 21) & 1023) << 1)
+    target = (pc + offset + 0x100000000 - (sign << 21)) & 0xffffffff
+end jump_target
+
+block_fault: (o: hosted.output, data: []u8, rv: bool) -> none ! problem =
+    first := try word(data, 0)
+    item := try word(data, 4)
+    last := try word(data, 8)
+    link := try word(data, 12)
+    marker := try word(data, 16)
+    try hosted.append(o, "the image block")
+    if first <> 0xffffded3 then
+        try hosted.append(o, " begins with ")
+        try hex(o, first, 8)
+        try deny(o, ", not the start marker 0xffffded3")
+    elsif (item & 65535) <> 0x142 then
+        try hosted.append(o, "'s first item is type ")
+        try hex(o, u64(data[4]), 2)
+        try hosted.append(o, " of ")
+        try hosted.decimal(o, u128(data[5]))
+        try deny(o, " words, not IMAGE_TYPE, 0x42, of one word")
+    elsif (rv and item <> 0x11010142) or (not rv and item <> 0x10210142) then
+        try hosted.append(o, "'s image type is ")
+        try hex(o, item >> 16, 4)
+        if rv then
+            try deny(o, ", not 0x1101: an executable for RISC-V, for RP2350")
+        end if
+        try deny(o, ", not 0x1021: an executable that runs in Secure state, for Arm, for RP2350")
+    elsif data[8] <> 255 then
+        try hosted.append(o, "'s last item is type ")
+        try hex(o, u64(data[8]), 2)
+        try deny(o, ", not LAST, 0xff")
+    elsif last <> 0x1ff then
+        try hosted.append(o, "'s LAST item gives its items ")
+        try hosted.decimal(o, u128((last >> 8) & 65535))
+        try hosted.append(o, " words and a pad of ")
+        try hex(o, last >> 24, 2)
+        try deny(o, ", and its one item is one word, with a zero pad")
+    elsif link <> 0 then
+        try hosted.append(o, " links to offset ")
+        try hex(o, link, 8)
+        try deny(o, ", and a block loop of one block links to itself, at 0")
+    else
+        try hosted.append(o, " ends with ")
+        try hex(o, marker, 8)
+        try deny(o, ", not the end marker 0xab123579")
+    end if
+end block_fault
+
+boot_block: (c: image, r: firmware.region) -> none ! problem =
+    o := c.out
+    address := c.v[block_id]
+    slot := try loaded(c, address, 20, false)
+    if slot == absent then
+        try deny(o, "clause 1, the vector table: the image does not hold the image block's 20 bytes at its address")
+    end if
+    data := c.elf[usize(slot)..<usize(slot + 20)]
+    return when address + 20 <= r.origin + 4096 and firmware.rom_section(c.p.boot, c.p.cpu, 0, data)
+    try hosted.append(o, "clause 1, the vector table: the image block at ")
+    try hex(o, address, 0)
+    if address + 20 > r.origin + 4096 then
+        try hosted.append(o, " ends past the first 4 KiB of ")
+        try hosted.append(o, r.name)
+        try deny(o, ", where the boot ROM searches for it")
+    end if
+    try hosted.append(o, " is not the one refine assembled: ")
+    try block_fault(o, data, firmware.is_rv32(c.p.cpu))
+end boot_block
+
+vectors: (c: image) -> none ! problem =
+    o := c.out
+    p := c.p
+    r := p.regions[p.vectors]
+    address := firmware.vector_address(p)
+    size := firmware.vector_bytes(p)
+    at := try loaded(c, address, size, false)
+    mut reset := reset_id
+    if before_reset(p) then
+        reset = stage_id
+    end if
+    if c.v[vectors_id] <> address then
+        try hosted.append(o, "clause 1, the vector table: it is at ")
+        try hex(o, c.v[vectors_id], 0)
+        try hosted.append(o, " and ")
+        try hosted.append(o, c.device)
+        try hosted.append(o, "'s boot address is ")
+        try hex(o, address, 0)
+        fail refused
+    elsif at == absent then
+        try hosted.append(o, "clause 1, the vector table: the image does not hold its ")
+        try hosted.decimal(o, u128(size))
+        try deny(o, " bytes at its address")
+    elsif firmware.is_rv32(p.cpu) then
+        origin := r.origin
+        entry := try loaded(c, origin, 4, false)
+        if c.v[entry_id] <> origin or entry == absent then
+            try hosted.append(o, "clause 1, the vector table: the entry word is not at ")
+            try hex(o, origin, 0)
+            try deny(o, ", where the image begins")
+        elsif jump_target(try word(c.elf, entry), origin) <> c.v[reset] then
+            try hosted.append(o, "clause 1, the vector table: the entry word is not a jump to _landin_firmware_")
+            try deny(o, startup_names[reset])
+        end if
+    elsif not firmware.is_xtensa(p.cpu) and
+      (try word(c.elf, at) <> c.v[top_id] or try word(c.elf, at + 4) <> (c.v[reset] | 1)) then
+        try deny(o, "clause 1, the vector table: its first words are not the initial stack pointer and reset")
+    elsif p.boot == firmware.boot2 then
+        if c.v[boot_id] <> r.origin then
+            try hosted.append(o, "clause 1, the vector table: the second stage is not at the start of ")
+            try deny(o, r.name)
+        end if
+        slot := try loaded(c, r.origin, 256, false)
+        if slot == absent then
+            try deny(o, "clause 1, the vector table: the image does not hold the second stage's 256 bytes at its address")
+        elsif not firmware.rom_section(p.boot, p.cpu, 0, c.elf[usize(slot)..<usize(slot + 256)]) then
+            try deny(o, "clause 1, the vector table: the second stage's checksum is not the CRC-32 of its first 252 bytes")
+        end if
+    end if
+    if p.boot == firmware.image_block then
+        try boot_block(c, r)
+    end if
+    return when p.ram or p.boot == firmware.esp or firmware.is_xtensa(p.cpu)
+    --  Reset and its helpers run before the first copy to RAM.
+    routines: [4]usize = [reset_id, stage_id, copy_id, unhandled_id]
+    for id in routines do
+        if c.v[id] <> absent and (id <> stage_id or before_reset(p)) then
+            pc := c.v[id] / 2 * 2
+            if try loaded(c, pc, 1, true) == absent then
+                try hosted.append(o, "clause 1, the vector table: _landin_firmware_")
+                try hosted.append(o, startup_names[id])
+                try hosted.append(o, " at ")
+                try hex(o, pc, 0)
+                try deny(o, " is not loaded where it runs; reset, its copies and the unhandled entry stay where reset finds them")
+            end if
+        end if
+    end for
+end vectors

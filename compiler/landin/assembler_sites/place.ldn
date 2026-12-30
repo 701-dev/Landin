@@ -1,0 +1,125 @@
+import core/mem
+import core/text
+
+--  One entry per assembly instruction in the IR. The backend supplies
+--  the block text after substituting its operands, without marking the .s.
+public block: type = struct
+    text: []u8
+    source: usize
+    first: usize
+    limit: usize
+end block
+
+public report: type = struct
+    code: usize
+    source: usize
+    first: usize
+    limit: usize
+    start: usize
+    stop: usize
+end report
+
+public no_room: atom
+
+trimmed: (data: []u8) -> (part: []u8 from data) =
+    mut first: usize = 0
+    mut last: usize = lenof data
+    while first < last and (data[first] == 32 or data[first] == 9) do
+        inc first
+    end while
+    while last > first and (data[last - 1] == 32 or data[last - 1] == 9) do
+        dec last
+    end while
+    part = data[first..<last]
+end trimmed
+
+line_end: (data: []u8, at: usize) -> (stop: usize) =
+    stop = at + mem.find(data[at..<lenof data], 10)
+end line_end
+
+line_of: (data: []u8, number: usize) -> (part: []u8 from data) =
+    mut first: usize = 0
+    mut seen: usize = 1
+    while seen < number and first < lenof data do
+        first = line_end(data, first)
+        if first < lenof data then inc first end if
+        inc seen
+    end while
+    part = trimmed(data[first..<line_end(data, first)])
+end line_of
+
+--  Zero skips banners and continuation lines. A column after the line
+--  number remains part of the assembler's message.
+location: type = struct
+    number: usize
+    rest: usize
+end location
+
+read_message: (message: []u8) -> (loc: location) =
+    loc = zeroed
+    marker := text.find_bytes(message, ".s:") else begin return end
+    first := text.offset(marker) + 3
+    last := first + mem.find(message[first..<lenof message], 58)
+    return when last == lenof message
+    loc.number = text.parse_usize(message[first..<last]) else 0
+    loc.rest = last + 1
+end read_message
+
+--  Count matching lines, including repetitions inside a single block.
+--  The sentinel is one past the last index.
+writer: (instruction: []u8, blocks: []block) -> (found: usize) =
+    found = lenof blocks
+    for i in usize(0)..<lenof blocks do
+        data := blocks[i].text
+        mut first: usize = 0
+        while first <= lenof data do
+            last := line_end(data, first)
+            if text.equal_bytes(trimmed(data[first..<last]), instruction) then
+                if found < lenof blocks then
+                    found = lenof blocks
+                    return
+                end if
+                found = i
+            end if
+            first = last + 1
+        end while
+    end for
+end writer
+
+append: (messages: []mut u8, at: usize, part: []u8) -> (stop: usize) ! no_room =
+    mem.copy(messages[at..<lenof messages], part) else begin fail no_room end
+    stop = at + lenof part
+end append
+
+--  Both output buffers are scratch. Publish only reports[0..<count],
+--  with each message in messages[start..<stop]. With no reports, or if
+--  any numbered line has no unique origin, keep the whole tool output.
+public place: (output: []u8, emitted: []u8, blocks: []block,
+               reports: []mut report, messages: []mut u8) -> (count: usize) ! no_room =
+    count = 0
+    mut pending: usize = 0
+    mut used: usize = 0
+    mut at: usize = 0
+    while at < lenof output do
+        last := line_end(output, at)
+        message := output[at..<last]
+        loc := read_message(message)
+        if loc.number > 0 then
+            instruction := line_of(emitted, loc.number)
+            index := writer(instruction, blocks)
+            return when index == lenof blocks or blocks[index].source == 0
+            origin := blocks[index]
+            fail no_room when pending == lenof reports
+            start := used
+            used = try append(messages, used, "the assembler refused this block's `")
+            used = try append(messages, used, instruction)
+            used = try append(messages, used, "`: ")
+            used = try append(messages, used, trimmed(message[loc.rest..<lenof message]))
+            reports[pending] = (code: 501, source: origin.source, first: origin.first,
+                                limit: origin.limit, start: start, stop: used)
+            inc pending
+        end if
+        at = last + 1
+    end while
+    count = pending
+end place

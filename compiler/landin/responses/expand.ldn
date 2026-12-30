@@ -1,0 +1,168 @@
+import compiler/landin/files
+import compiler/landin/sources
+import core/mem
+import core/text
+
+public space: atom
+
+public input: type = struct
+    path: sources.span
+    object: files.identity
+end input
+
+--  Supply disjoint storage for argv bytes plus 1 MiB, up to 8192
+--  arguments and one input per snapshot (including repeated reads).
+--  Spans index bytes. A nonempty problem followed by the subject is
+--  the diagnostic. Discard partial results on failure.
+public expansion: type = struct
+    bytes: []mut u8
+    arguments: []mut sources.span
+    inputs: []mut input
+    count: usize
+    consumed: usize
+    problem: []u8
+    subject: sources.span
+end expansion
+
+cursor: type = struct
+    active: [8]sources.span
+    used: usize
+    total: usize
+    literal: bool
+end cursor
+
+add: (host: any files.filesystem, inout r: expansion, inout c: cursor,
+      word: sources.span, depth: usize) -> none ! space =
+    if r.count == 8192 then
+        r.problem = "response expansion exceeds 8192 arguments"
+        return
+    end if
+    arg := r.bytes[word.first..<word.limit]
+    if text.equal_bytes(arg, "--") then c.literal = true end if
+    if c.literal or lenof arg == 0 or arg[0] <> 64 then
+        fail space when r.count == lenof r.arguments
+        r.arguments[r.count] = word
+        inc r.count
+        return
+    end if
+    if lenof arg == 1 or depth == 8 then
+        r.problem = "response files need a path and at most eight nesting levels"
+        return
+    end if
+    name: sources.span = (first: word.first + 1, limit: word.limit)
+    path := r.bytes[name.first..<name.limit]
+    mut i: usize = 0
+    while i < depth do
+        previous := c.active[i]
+        earlier := r.bytes[previous.first..<previous.limit]
+        mut cycle := text.equal_bytes(path, earlier)
+        if not cycle then
+            alias := host.request(files.same_file, path, earlier, 0, r.bytes[0..<0])
+            cycle = alias.flag
+        end if
+        if cycle then
+            r.problem = "response file cycle: "
+            r.subject = name
+            return
+        end if
+        inc i
+    end while
+    start := c.used
+    read := host.request(files.snapshot, path, "", 0, r.bytes[start..<lenof r.bytes])
+    if read.status == files.exhausted then
+        fail space when lenof r.bytes - start < 1048576 - c.total
+        r.problem = "response expansion exceeds 1 MiB"
+        return
+    elsif read.status <> files.ok then
+        r.problem = "cannot read response file: "
+        r.subject = name
+        return
+    end if
+    fail space when r.consumed == lenof r.inputs
+    r.inputs[r.consumed] = (path: name, object: read.object)
+    inc r.consumed
+    if read.size > 1048576 - c.total then
+        r.problem = "response expansion exceeds 1 MiB"
+        return
+    end if
+    c.total = c.total + read.size
+    c.used = start + read.size
+    c.active[depth] = name
+    stop := c.used
+    try tokenize(host, r, c, name, start, stop, depth + 1)
+end add
+
+--  Compact tokens in place. Nested snapshots append after the complete
+--  parent, so no recursive read can overwrite its unscanned suffix.
+tokenize: (host: any files.filesystem, inout r: expansion, inout c: cursor,
+           name: sources.span, start: usize, stop: usize, depth: usize) -> none ! space =
+    mut word: sources.span = (first: start, limit: start)
+    mut quote: u8 = 0
+    mut escaped := false
+    mut comment := false
+    mut started := false
+    mut at := start
+    while at < stop do
+        b := r.bytes[at]
+        inc at
+        if comment then
+            comment = b <> 10 and b <> 13
+        elsif escaped then
+            r.bytes[word.limit] = b
+            inc word.limit
+            escaped = false
+        elsif b == 92 and quote <> 39 then
+            escaped = true
+            started = true
+        elsif quote <> 0 then
+            if b == quote then
+                quote = 0
+            else
+                r.bytes[word.limit] = b
+                inc word.limit
+            end if
+        elsif b == 39 or b == 34 then
+            quote = b
+            started = true
+        elsif b == 35 and not started then
+            comment = true
+        elsif b == 32 or b == 9 or b == 10 or b == 13 then
+            if started then
+                try add(host, r, c, word, depth)
+                return when lenof r.problem <> 0
+                word.first = word.limit
+                started = false
+            end if
+        else
+            started = true
+            r.bytes[word.limit] = b
+            inc word.limit
+        end if
+    end while
+    if escaped or quote <> 0 then
+        r.problem = "unterminated quote or escape in response file: "
+        r.subject = name
+    elsif started then
+        try add(host, r, c, word, depth)
+    end if
+end tokenize
+
+public expand: (host: any files.filesystem, args: [][]u8, inout r: expansion) -> none ! space =
+    r.count = 0
+    r.consumed = 0
+    r.problem = ""
+    r.subject = zeroed
+    mut c: cursor = zeroed
+    mut i: usize = 0
+    while i < lenof args do
+        mem.copy(r.bytes[c.used..<lenof r.bytes], args[i]) else (e)
+            _ = e
+            fail space
+        end
+        word: sources.span = (first: c.used, limit: c.used + lenof args[i])
+        c.used = word.limit
+        try add(host, r, c, word, 0)
+        return when lenof r.problem <> 0
+        inc i
+    end while
+end expand

@@ -1,0 +1,31 @@
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+public foreign_message: (section: foreign_section, out: hosted.output) -> none ! syntax.no_room =
+    return when section.kind == no_foreign
+    if section.kind == constructors then
+        try hosted.append(out, "the firmware image holds C constructors in `")
+        try hosted.append(out, section.name)
+        try hosted.append(out, "`, which compiler-owned startup never runs")
+    elsif section.kind == thread_storage then
+        try hosted.append(out, "the firmware image holds thread-local storage in `")
+        try hosted.append(out, section.name)
+        try hosted.append(out, "`, which firmware has no thread pointer or thread image for")
+    else
+        try hosted.append(out, "the firmware image is linked dynamically, with `")
+        try hosted.append(out, section.name)
+        try hosted.append(out, "`, and firmware has no loader")
+    end if
+end foreign_message
+
+public foreign_note: (kind: usize) -> (s: []u8) =
+    if kind == constructors then
+        s = "D924: build the library without `__attribute__((constructor))` or static constructors, and call its initialisation from the firmware entry"
+    elsif kind == thread_storage then
+        s = "D924: firmware runs one thread; declare the C variable without `_Thread_local` or `__thread`, as ordinary static data"
+    elsif kind == dynamic_linkage then
+        s = "D924: link the library's static archive, built for the firmware's core, and no shared object"
+    else
+        s = ""
+    end if
+end foreign_note

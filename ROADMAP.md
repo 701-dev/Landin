@@ -6495,7 +6495,7 @@ Ada remains in production.
 
 ### R37.362 — Assembly, linking and file publication
 
-Status: planned
+Status: complete
 Depends on: R37.361
 
 Run the assembly and link plans through the Landin adapters. Port
@@ -6507,6 +6507,14 @@ Exit evidence: compare system and cross linkers against Ada, including
 native Windows MinGW and Microsoft links and Darwin debug packaging.
 Compare diagnostics, file publication, prior outputs and cleanup on
 native hosts and with failures and cancellation at each output step.
+
+Done: The [link and publication comparisons](roadmap/inputs/backends.md#assembly-linking-and-publication)
+matched hosted and firmware products at all three optimization settings.
+Native Windows links matched with MinGW and Microsoft tools. Darwin
+debug bundles passed verification and rollback. Repeated includes now
+reuse the first scan, and cleanup covers a failed MinGW link's extra
+`.exe`. The shared plan reader works in both trial translations.
+Ada remains in production.
 
 ### R37.363 — Build reports and source maps
 

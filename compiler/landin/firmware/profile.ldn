@@ -50,17 +50,17 @@ public profile: type = struct
     esp_memory: bool
 end profile
 
-is_xtensa: (cpu: usize) -> (yes: bool) =
+public is_xtensa: (cpu: usize) -> (yes: bool) =
     yes = cpu == lx6 or cpu == lx7
 end is_xtensa
 
-is_rv32: (cpu: usize) -> (yes: bool) =
+public is_rv32: (cpu: usize) -> (yes: bool) =
     yes = cpu >= hazard3 and cpu <= c5
 end is_rv32
 
 public unavailable: atom
 
-instruction_sram: (p: profile) -> (yes: bool) =
+public instruction_sram: (p: profile) -> (yes: bool) =
     yes = p.esp_memory or (p.reference and is_xtensa(p.cpu))
 end instruction_sram
 
@@ -93,11 +93,11 @@ public select_layout: (description: profile, ram: bool) -> (p: profile from desc
     p.boot = vector_table
 end select_layout
 
-copied: (p: profile, i: usize) -> (yes: bool) =
+public copied: (p: profile, i: usize) -> (yes: bool) =
     yes = not p.ram and p.boot <> esp and not is_xtensa(p.cpu) and i <> p.vectors and p.regions[i].writable
 end copied
 
-image_region: (p: profile) -> (i: usize) =
+public image_region: (p: profile) -> (i: usize) =
     i = p.text
     if copied(p, i) then
         i = p.vectors
@@ -130,7 +130,7 @@ public capacity: (p: profile) -> (budget: limits) =
     budget = (code: p.regions[image_region(p)].length, static_ram: space, ram_image: total - p.reserved, top: top, bottom: top - p.reserved)
 end capacity
 
-vector_bytes: (p: profile) -> (n: u64) =
+public vector_bytes: (p: profile) -> (n: u64) =
     n = u64(lenof p.interrupts) * 4
     if is_xtensa(p.cpu) then
         n = 1024

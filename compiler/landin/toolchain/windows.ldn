@@ -28,7 +28,7 @@ contains: (s: []u8, needle: []u8, fold: bool) -> (found: bool) =
     found = false
 end contains
 
-microsoft: (r: request) -> (yes: bool) =
+public microsoft: (r: request) -> (yes: bool) =
     yes = windows(r) and contains(leaf(r.driver, true), "-windows-msvc", true)
 end microsoft
 
