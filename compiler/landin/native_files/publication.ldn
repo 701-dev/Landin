@@ -1,0 +1,56 @@
+import compiler/landin/publication
+import compiler/landin/files
+import core/mem
+
+extern(c) landin_publication_open: (path: ptr u8, flags: i32, root: ptr u8,
+    token: ptr mut i32, stage: ptr mut u8, room: usize, why: ptr mut u8, n: usize) -> (rc: i32)
+extern(c) landin_publication_step: (token: i32, action: i32, paths: ptr usize, count: usize,
+    ids: ptr u64, pairs: usize, why: ptr mut u8, room: usize) -> (rc: i32)
+
+prepare: (self: host, path: []u8, flags: i32, root: []u8,
+          stage: []mut u8, why: []mut u8) -> (r: files.reply) =
+    _ = self
+    r = zeroed
+    mut first: [8192]u8 = zeroed
+    mut second: [8192]u8 = zeroed
+    if lenof stage == 0 or lenof why == 0 or not name(path, first) or not name(root, second) then
+        r.status = files.refused
+        return
+    end if
+    if landin_publication_open(addr first[0], flags, addr second[0], addr r.handle,
+        addr stage[0], lenof stage, addr why[0], lenof why) <> 0 then
+        r.status = files.refused
+        r.size = mem.find(why, 0)
+    else
+        r.size = mem.find(stage, 0)
+    end if
+end prepare
+
+advance: (self: host, token: i32, action: i32, p: publication.inputs,
+          why: []mut u8) -> (r: files.reply) =
+    _ = self
+    r = zeroed
+    mut table: [4096]usize = zeroed
+    mut dummy: u64 = 0
+    mut ids: ptr u64 = addr dummy
+    mut count: usize = 0
+    mut pairs: usize = 0
+    --  Only capture consults inputs. A shortage must never block rollback.
+    if action == publication.capture then
+        if p.count > lenof table then
+            r.status = files.exhausted
+            return
+        end if
+        count = p.count
+        pairs = p.pairs
+        if pairs > 0 then ids = addr p.identities[0] end if
+        for i in usize(0)..<count do table[i] = usize(addr p.bytes[p.starts[i]]) end for
+    end if
+    if landin_publication_step(token, action, addr table[0], count, ids, pairs,
+        addr why[0], lenof why) <> 0 then
+        r.status = files.refused
+        r.size = mem.find(why, 0)
+    end if
+end advance
+
+host is publication.adapter (prepare: prepare, advance: advance)

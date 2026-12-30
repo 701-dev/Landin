@@ -1,0 +1,178 @@
+--  The group owns the handles until finish. Callers supply disjoint
+--  storage for NUL-terminated input names, identity pairs and stages.
+import compiler/landin/files
+import core/mem
+import core/text
+
+public refused: atom
+public space: atom
+public problem: type = refused | space
+
+public inputs: type = struct
+    bytes: []mut u8
+    used: usize
+    starts: []mut usize
+    count: usize
+    identities: []mut u64
+    pairs: usize
+end inputs
+
+public path_at: (p: inputs, i: usize) -> (path: []u8 from p) =
+    begin_at := p.starts[i]
+    path = p.bytes[begin_at..<begin_at + mem.find(p.bytes[begin_at..<p.used], 0)]
+end path_at
+
+public protect: (inout p: inputs, path: []u8, id: files.identity) -> none ! problem =
+    fail refused when mem.find(path, 0) < lenof path
+    if id.valid then
+        fail space when p.pairs >= lenof p.identities / 2
+        p.identities[p.pairs * 2] = id.device
+        p.identities[p.pairs * 2 + 1] = id.inode
+        inc p.pairs
+    end if
+    return when lenof path == 0
+    for i in usize(0)..<p.count do
+        return when text.equal_bytes(path_at(p, i), path)
+    end for
+    fail space when p.count == lenof p.starts or lenof path >= lenof p.bytes - p.used
+    p.starts[p.count] = p.used
+    inc p.count
+    for b in path do
+        p.bytes[p.used] = b
+        inc p.used
+    end for
+    p.bytes[p.used] = 0
+    inc p.used
+end protect
+
+public validate: i32 = 0
+public capture: i32 = 1
+public install: i32 = 2
+public restore: i32 = 3
+public release: i32 = 4
+
+public adapter: type = concept (provider: type)
+    prepare: (self: provider, path: []u8, flags: i32, root: []u8,
+              stage: []mut u8, why: []mut u8) -> (r: files.reply)
+    advance: (self: provider, token: i32, action: i32, p: inputs,
+              why: []mut u8) -> (r: files.reply)
+end adapter
+
+public entry: type = struct
+    token: i32
+    restored: bool
+    stage: [8192]u8
+    size: usize
+end entry
+
+public clean: u8 = 0
+public published_prior_retained: u8 = 1
+public restored_stage_retained: u8 = 2
+public rollback_incomplete: u8 = 3
+
+public group: type = struct
+    entries: []mut entry
+    count: usize
+    committed: bool
+    state: u8
+    why: []mut u8
+    size: usize
+    cleanup: []mut u8
+    retained: usize
+end group
+
+public stage: (g: group, i: usize) -> (path: []u8 from g) =
+    path = g.entries[i].stage[0..<g.entries[i].size]
+end stage
+
+--  Reserve each distinct output once, before running a tool.
+public prepare: (h: any adapter, fs: any files.filesystem, inout g: group, p: inputs,
+                 path: []u8, flags: i32, root: []u8) -> none ! problem =
+    fail refused when g.committed or lenof path == 0
+    fail space when g.count == lenof g.entries
+    for i in usize(0)..<p.count do
+        checked := fs.request(files.overlap, path, path_at(p, i), 0, g.why)
+        if checked.status <> files.ok or checked.flag then
+            mut b := text.over(g.why)
+            text.append(b, "output aliases or cannot be proved separate from a protected input") else (e) _ = e fail space end
+            g.size = lenof text.used(b)
+            fail refused
+        end if
+    end for
+    n := g.count
+    r := h.prepare(path, flags, root, g.entries[n].stage, g.why)
+    if r.status <> files.ok then
+        g.size = r.size
+        fail refused
+    end if
+    g.entries[n].size = r.size
+    g.entries[n].token = r.handle
+    g.entries[n].restored = false
+    inc g.count
+end prepare
+
+--  Cleanup must keep running even when there is no more diagnostic room.
+remember: (inout g: group, state: u8, reason: []u8) -> none =
+    if state > g.state then g.state = state end if
+    if g.retained > 0 and lenof g.cleanup - g.retained >= 2 then
+        g.cleanup[g.retained] = 59
+        g.cleanup[g.retained + 1] = 32
+        g.retained += 2
+    end if
+    for b in reason do
+        return when g.retained == lenof g.cleanup
+        g.cleanup[g.retained] = b
+        inc g.retained
+    end for
+end remember
+
+public finish: (h: any adapter, inout g: group, p: inputs) -> none =
+    return when g.count == 0
+    g.state = clean
+    g.retained = 0
+    mut why: [8192]u8 = zeroed
+    for step in usize(0)..<g.count do
+        i := if g.committed then step else g.count - 1 - step end if
+        token := g.entries[i].token
+        if token <> 0 then
+            if not g.committed and not g.entries[i].restored then
+                r := h.advance(token, restore, p, why)
+                if r.status == files.ok then
+                    g.entries[i].restored = true
+                else
+                    remember(g, rollback_incomplete, why[0..<r.size])
+                end if
+            end if
+            if g.committed or g.entries[i].restored then
+                r := h.advance(token, release, p, why)
+                if r.status == files.ok then
+                    g.entries[i].token = 0
+                elsif g.committed then
+                    remember(g, published_prior_retained, why[0..<r.size])
+                else
+                    remember(g, restored_stage_retained, why[0..<r.size])
+                end if
+            end if
+        end if
+    end for
+    if g.state == clean or g.committed then g.count = 0 end if
+end finish
+
+public commit: (h: any adapter, fs: any files.filesystem, inout g: group, p: inputs)
+               -> none ! refused =
+    return when g.committed
+    mut action: i32 = validate
+    while action <= install do
+        for i in usize(0)..<g.count do
+            r := h.advance(g.entries[i].token, action, p, g.why)
+            if r.status <> files.ok then
+                g.size = r.size
+                fail refused
+            end if
+            cancel := files.ask(fs, files.cancelled, "")
+            fail refused when cancel.flag
+        end for
+        inc action
+    end while
+    g.committed = true
+end commit

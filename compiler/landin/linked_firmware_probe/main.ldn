@@ -1,0 +1,79 @@
+--  One operation byte followed by the raw ELF. The three Arm layouts
+--  are the linker-script fixtures' boards, with and without copied text.
+import compiler/landin/firmware
+import compiler/landin/hosted
+import compiler/landin/linked_firmware
+import compiler/landin/syntax
+
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+invalid: atom
+mut data: [4194304]u8 = zeroed
+
+send: (s: []u8) -> none ! invalid =
+    for b in s do
+        fail invalid when putchar(i32(b)) < 0
+    end for
+end send
+
+run: () -> none ! invalid | syntax.no_room =
+    mode := getchar()
+    mut n: usize = 0
+    mut b := getchar()
+    while b >= 0 do
+        fail invalid when n == lenof data
+        data[n] = u8(b)
+        inc n
+        b = getchar()
+    end while
+    mut storage: [65536]u8 = zeroed
+    mut used: [1]usize = zeroed
+    out: hosted.output = (bytes: storage[0..<65536], used: used[0..<1])
+    if mode == 102 then
+        found := linked_firmware.foreign_section_of(data[0..<n])
+        try hosted.decimal(out, u128(found.kind))
+        try hosted.append(out, found.name)
+    elsif mode == 98 then
+        try linked_firmware.image_block_fault(data[0..<n], firmware.m33, out)
+    elsif mode == 115 then
+        try linked_firmware.seal(data[0..<n], out)
+        if used[0] == 0 then
+            try send(data[0..<n])
+            return
+        end if
+    else
+        fail invalid when mode < 48 or mode > 50
+        mut origin: u64 = 0x08000000
+        mut code: usize = 0
+        if mode == 48 then
+            origin = 0
+        elsif mode == 49 then
+            code = 2
+        end if
+        flash: firmware.region = (name: "FLASH", origin: origin, length: 32768, writable: false, executable: true)
+        ram: firmware.region = (name: "RAM", origin: 0x20000000, length: 16384, writable: true, executable: mode <> 49)
+        itcm: firmware.region = (name: "ITCM", origin: 0, length: 16384, writable: true, executable: true)
+        regions: [3]firmware.region = [flash, ram, itcm]
+        mut count: usize = 3
+        if mode == 48 then
+            count = 2
+        end if
+        slots: [48]bool = zeroed
+        named: [3]bool = zeroed
+        p: firmware.profile = (cpu: firmware.m0, reference: false, boot: firmware.vector_table, stage: false,
+            vfp: false, cache: false, interrupts: slots[0..<48], regions: regions[0..<count],
+            vectors: 0, text: code, rodata: 0, data: 1, bss: 1, stack: 1, reserved: 4096,
+            ram: false, esp_memory: false)
+        try linked_firmware.contract_fault(data[0..<n], p, "board", named[0..<count], out)
+    end if
+    try send(storage[0..<used[0]])
+end run
+
+public main: () -> (code: i32) =
+    run() else begin
+        code = 2
+        return
+    end
+    code = 0
+end main

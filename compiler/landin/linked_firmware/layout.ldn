@@ -1,0 +1,195 @@
+import compiler/landin/firmware
+import compiler/landin/hosted
+import core/mem
+
+within: (first: u64, size: u64, r: firmware.region) -> (yes: bool) =
+    yes = first >= r.origin and first + size <= r.origin + r.length
+end within
+
+in_ram: (p: firmware.profile, first: u64, size: u64, writable: bool) -> (yes: bool) =
+    yes = true
+    for i in usize(0)..<lenof p.regions do
+        r := p.regions[i]
+        return when (r.writable or (not writable and i == p.text and firmware.instruction_sram(p))) and
+          within(first, size, r)
+    end for
+    yes = false
+end in_ram
+
+overlap: (c: image, first: u64, last: u64) -> (yes: bool) =
+    yes = last > first and first < c.v[top_id] and last > c.v[bottom_id]
+end overlap
+
+stack: (c: image) -> none ! problem =
+    o := c.out
+    top := c.v[top_id]
+    bottom := c.v[bottom_id]
+    if firmware.is_rv32(c.p.cpu) or firmware.is_xtensa(c.p.cpu) then
+        if top % 16 <> 0 then
+            try deny(o, "clause 3, the stack: its top is not aligned to sixteen bytes")
+        end if
+    elsif top % 8 <> 0 then
+        try deny(o, "clause 3, the stack: its top is not aligned to eight bytes")
+    end if
+    if top < bottom or not in_ram(c.p, bottom, top - bottom, true) then
+        try hosted.append(o, "clause 3, the stack: it does not lie in a writable region of ")
+        try deny(o, c.device)
+    elsif top - bottom <> c.p.reserved then
+        try hosted.append(o, "clause 3, the stack: it holds ")
+        try hosted.decimal(o, u128(top - bottom))
+        try hosted.append(o, " bytes and the description reserves ")
+        try hosted.decimal(o, u128(c.p.reserved))
+        fail refused
+    end if
+    if overlap(c, c.v[data_id + 2], c.v[data_id + 4]) then
+        try deny(o, "clause 3, the stack: .data overlaps it")
+    elsif overlap(c, c.v[ramtext_id + 2], c.v[ramtext_id + 4]) then
+        try deny(o, "clause 3, the stack: .ramtext overlaps it")
+    elsif overlap(c, c.v[bss_id], c.v[bss_id + 1]) then
+        try deny(o, "clause 3, the stack: .bss overlaps it")
+    end if
+    return when c.p.ram
+    --  Ignore SHT_NOBITS here. A script can reserve its stack this way.
+    for i in u64(0)..<c.d.count do
+        h := try header(c.d, i)
+        first := try word(c.elf, h + 12)
+        size := try word(c.elf, h + 20)
+        if (try word(c.elf, h + 8) & 2) <> 0 and try word(c.elf, h + 4) <> 8 and
+          overlap(c, first, first + size) then
+            try hosted.append(o, "clause 3, the stack: ")
+            try hosted.append(o, try section_name(c.elf, c.d, i))
+            try deny(o, " overlaps it")
+        end if
+    end for
+end stack
+
+covered: (c: image, first: u64, size: u64, offset: u64) -> (yes: bool) ! mem.out_of_bounds =
+    yes = true
+    for i in u64(0)..<c.count do
+        h := c.programs + i * 32
+        address := try word(c.elf, h + 8)
+        start := try word(c.elf, h + 4)
+        length := try word(c.elf, h + 16)
+        return when try word(c.elf, h) == 1 and length <= try word(c.elf, h + 20) and
+          first >= address and first + size <= address + length and offset == start + first - address and
+          offset + size <= u64(lenof c.elf)
+    end for
+    yes = false
+end covered
+
+ram_range: (c: image, first: u64, last: u64, bss: bool, region: []u8) -> none ! problem =
+    return when last == first
+    o := c.out
+    overlaps := overlap(c, first, last)
+    if last < first then
+        try hosted.append(o, "clause 4, the RAM layout: ")
+    elsif overlaps then
+        try hosted.append(o, "clause 3, the stack: ")
+    elsif not in_ram(c.p, first, last - first, false) then
+        try hosted.append(o, "clause 4, the RAM layout: ")
+    else
+        return
+    end if
+    if bss then
+        try hosted.append(o, "_landin_firmware")
+        if lenof region > 0 then
+            try hosted.append(o, "_region_")
+            try hosted.append(o, region)
+        end if
+        if last < first then
+            try deny(o, "_bss_end precedes its start")
+        end if
+        try hosted.append(o, " BSS range")
+    else
+        try hosted.append(o, "an allocated RAM section")
+    end if
+    if overlaps then
+        try deny(o, " overlaps the reserved stack")
+    end if
+    try deny(o, " must stay in SRAM; use --firmware-layout=boot for the board boot check")
+end ram_range
+
+ram_layout: (c: image) -> none ! problem =
+    for i in u64(0)..<c.count do
+        h := c.programs + i * 32
+        first := try word(c.elf, h + 8)
+        physical := try word(c.elf, h + 12)
+        length := try word(c.elf, h + 16)
+        size := try word(c.elf, h + 20)
+        if try word(c.elf, h) == 1 and size > 0 then
+            if overlap(c, first, first + size) then
+                try deny(c.out, "clause 3, the stack: a RAM segment overlaps the reserved stack; use --firmware-layout=boot for the board boot check")
+            elsif not in_ram(c.p, first, size, false) or (length > 0 and physical <> first) then
+                try deny(c.out, "clause 4, the RAM layout: every loaded segment must stay in SRAM with load address equal to runtime address; use --firmware-layout=boot for the board boot check")
+            end if
+        end if
+    end for
+    fail mem.out_of_bounds when try half(c.elf, 42) <> 32
+    for i in u64(0)..<c.d.count do
+        h := try header(c.d, i)
+        first := try word(c.elf, h + 12)
+        size := try word(c.elf, h + 20)
+        if (try word(c.elf, h + 8) & 2) <> 0 and size > 0 then
+            try ram_range(c, first, first + size, false, "")
+            if try word(c.elf, h + 4) <> 8 and not try covered(c, first, size, try word(c.elf, h + 16)) then
+                try deny(c.out, "clause 4, the RAM layout: an allocated file-backed section has no matching load segment")
+            end if
+        end if
+    end for
+    --  Scripts may rebind startup's clear ranges independently of sections.
+    try ram_range(c, c.v[bss_id], c.v[bss_id + 1], true, "")
+    for i in usize(0)..<lenof c.p.regions do
+        base := lenof startup_names + i * 5
+        if required(c.p, c.used, base) then
+            try ram_range(c, c.v[base + 3], c.v[base + 4], true, c.p.regions[i].name)
+        end if
+    end for
+end ram_layout
+
+load_image: (c: image, name: []u8, id: usize, stride: usize) -> none ! problem =
+    load := c.v[id]
+    first := c.v[id + stride]
+    last := c.v[id + 2 * stride]
+    return when first == last
+    o := c.out
+    if first < last and c.p.ram and load <> first then
+        try hosted.append(o, "clause 4, the RAM layout: ")
+        try hosted.append(o, name)
+        try deny(o, " must load at its runtime address")
+    end if
+    r := c.p.regions[firmware.image_region(c.p)]
+    outside := last > first and not c.p.ram and not within(load, last - first, r)
+    return when last > first and not outside and try loaded(c, load, last - first, false) <> absent
+    try hosted.append(o, "clause 4, the initialized images: ")
+    try hosted.append(o, name)
+    if last < first then
+        try deny(o, " ends before it begins")
+    elsif outside then
+        try hosted.append(o, "'s load image at ")
+        try hex(o, load, 0)
+        try hosted.append(o, " is not in ")
+        try hosted.append(o, r.name)
+        if firmware.copied(c.p, c.p.text) then
+            try deny(o, ", where the vectors are placed")
+        end if
+        try deny(o, ", where text is placed")
+    end if
+    try deny(o, "'s load image holds no file content")
+end load_image
+
+initialized: (c: image) -> none ! problem =
+    if firmware.copied(c.p, c.p.text) then
+        try load_image(c, ".text", text_id, 1)
+    end if
+    if firmware.copied(c.p, c.p.rodata) then
+        try load_image(c, ".rodata", rodata_id, 1)
+    end if
+    try load_image(c, ".data", data_id, 2)
+    try load_image(c, ".ramtext", ramtext_id, 2)
+    for i in usize(0)..<lenof c.p.regions do
+        base := lenof startup_names + i * 5
+        if required(c.p, c.used, base) then
+            try load_image(c, c.p.regions[i].name, base, 1)
+        end if
+    end for
+end initialized

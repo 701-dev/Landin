@@ -1,0 +1,56 @@
+import compiler/landin/files
+import compiler/landin/native_files
+import compiler/landin/responses
+import compiler/landin/sources
+import hosted/heap
+
+extern(c) putchar: (b: i32) -> (rc: i32)
+
+mut data: [1048584]u8 = zeroed
+mut words: [8192]sources.span = zeroed
+mut inputs: [8192]responses.input = zeroed
+
+emit: (bytes: []u8) -> none =
+    mut i: usize = 0
+    while i < lenof bytes do
+        _ = putchar(i32(bytes[i]))
+        inc i
+    end while
+end emit
+
+public main: () -> (code: i32) =
+    native: native_files.host = (memory: heap.new())
+    host: any files.filesystem = any(addr native)
+    args: [1][]u8 = ["@request"]
+    mut r: responses.expansion = (bytes: data[0..<1048584], arguments: words[0..<8192],
+        inputs: inputs[0..<8192], count: 0, consumed: 0, problem: "", subject: (first: 0, limit: 0))
+    code = 3
+    responses.expand(host, args, r) else (e)
+        _ = e
+        return
+    end
+    if lenof r.problem <> 0 then
+        emit(r.problem)
+        emit(data[r.subject.first..<r.subject.limit])
+        code = 2
+        return
+    end if
+    mut i: usize = 0
+    while i < r.consumed do
+        entry := inputs[i]
+        path := data[entry.path.first..<entry.path.limit]
+        observed := files.ask(host, files.existing_identity, path)
+        return when not files.same(observed.object, entry.object)
+        emit(path)
+        _ = putchar(0)
+        inc i
+    end while
+    _ = putchar(0)
+    i = 0
+    while i < r.count do
+        emit(data[words[i].first..<words[i].limit])
+        _ = putchar(0)
+        inc i
+    end while
+    code = 0
+end main

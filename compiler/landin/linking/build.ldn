@@ -1,0 +1,177 @@
+import compiler/landin/files
+import compiler/landin/processes
+import compiler/landin/publication
+import compiler/landin/toolchain
+import compiler/landin/modules
+import compiler/landin/firmware
+import compiler/landin/linked_firmware
+import compiler/landin/esp_image
+import compiler/landin/hosted
+import compiler/landin/syntax
+import core/mem
+import core/text
+
+--  The frontend supplies a checked profile, derived script and absolute
+--  input/search paths. The original output spelling belongs to the caller.
+public board: type = struct
+    derived: []u8
+    profile: firmware.profile
+    device: []u8
+    used: []bool
+    rom: esp_image.profile
+    binary: []mut u8
+end board
+
+reserve: (fs: any files.filesystem, h: any publication.adapter, inout w: work,
+          base: []u8, suffix: []u8, flags: i32) -> none ! fault =
+    mut name: [8192]u8 = zeroed
+    mut b := text.over(name)
+    try text.append(b, base)
+    try text.append(b, suffix)
+    try publication.prepare(h, fs, w.outputs, w.protected, text.used(b), flags, "")
+end reserve
+
+write: (fs: any files.filesystem, inout w: work, index: usize, bytes: []u8) -> none ! publication.refused =
+    path := publication.stage(w.outputs, index)
+    r := fs.request(files.write, path, bytes, 0, w.outputs.why)
+    if r.status <> files.ok then
+        w.outputs.size = r.size
+        fail publication.refused
+    end if
+end write
+
+check_object: (fs: any files.filesystem, inout w: work, p: firmware.profile)
+              -> none ! fault | syntax.no_room =
+    return when p.boot <> firmware.boot2 and p.boot <> firmware.image_block
+    read := fs.request(files.snapshot, publication.stage(w.outputs, 1), "", 0, w.data)
+    fail publication.refused when read.status <> files.ok
+    mut used: [1]usize = zeroed
+    out: hosted.output = (bytes: w.outputs.why, used: used[0..<1])
+    if p.boot == firmware.boot2 then
+        try linked_firmware.seal(w.data[0..<read.size], out)
+        if used[0] == 0 then try write(fs, w, 1, w.data[0..<read.size]) end if
+    else
+        try linked_firmware.image_block_fault(w.data[0..<read.size], p.cpu, out)
+    end if
+    w.outputs.size = used[0]
+    fail publication.refused when used[0] <> 0
+end check_object
+
+post_link: (fs: any files.filesystem, inout w: work, plan: toolchain.request, target: board)
+           -> none ! fault | syntax.no_room | esp_image.read_error =
+    read := fs.request(files.snapshot, publication.stage(w.outputs, 0), "", 0, w.data)
+    fail publication.refused when read.status <> files.ok
+    elf := w.data[0..<read.size]
+    mut used: [1]usize = zeroed
+    out: hosted.output = (bytes: w.outputs.why, used: used[0..<1])
+    if lenof plan.libraries.items > 0 then
+        section := linked_firmware.foreign_section_of(elf)
+        try linked_firmware.foreign_message(section, out)
+    end if
+    if used[0] == 0 and (lenof plan.script <> 0 or target.profile.ram) then
+        fail toolchain.invalid when lenof target.profile.regions == 0
+        try linked_firmware.contract_fault(elf, target.profile, target.device, target.used, out)
+    end if
+    w.outputs.size = used[0]
+    fail publication.refused when used[0] <> 0
+    if target.profile.boot == firmware.esp then
+        mut fields := text.over(w.outputs.why)
+        n := try esp_image.make(elf, target.rom, target.binary, fields)
+        try write(fs, w, 4, target.binary[0..<n])
+        r := fs.request(files.snapshot, publication.stage(w.outputs, 4), "", 0, target.binary)
+        fail publication.refused when r.status <> files.ok
+        try esp_image.read_back(target.binary[0..<r.size], w.data[0..<read.size], target.rom)
+    end if
+end post_link
+
+public failure: type = fault | syntax.no_room | esp_image.read_error
+
+run: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
+      inout w: work, request: toolchain.request, target: board) -> none ! failure =
+    mut plan := request
+    firmware_link := toolchain.firmware(plan)
+    darwin := modules.same(plan.target, "darwin-arm64")
+    windows := modules.among(plan.target, "windows-arm64 windows-x86-64")
+    w.diag.phase = "plan"
+    fail toolchain.invalid when toolchain.wasm(plan) or lenof plan.output == 0 or lenof plan.assembly == 0
+        or (plan.object and not darwin) or (firmware_link and lenof target.derived == 0)
+    plan.object = darwin and plan.debug
+    mut dry: [1]usize = zeroed
+    checked: toolchain.vector = (bytes: w.data, used: dry[0..<1])
+    try toolchain.link_arguments(checked, plan)
+    w.diag.phase = "inputs"
+    try inspect(fs, w.protected, w.scanned, plan.assembly, true, 0, w.data)
+    if lenof plan.script > 0 then try inspect(fs, w.protected, w.scanned, plan.script, false, 0, w.data) end if
+    mut names: [8192]u8 = zeroed
+    driver := try choose(fs, tools, w, plan, names)
+    try protect_tools(fs, tools, w, plan, driver)
+    w.diag.phase = "prepare"
+    prior := files.ask(fs, files.identity_of, request.output)
+    try reserve(fs, h, w, plan.output, "", 0)
+    if firmware_link or plan.object then try reserve(fs, h, w, plan.output, ".o", 0) end if
+    if firmware_link then
+        try reserve(fs, h, w, plan.output, ".ld", 0)
+        try reserve(fs, h, w, plan.output, ".map", 0)
+        if target.profile.boot == firmware.esp then try reserve(fs, h, w, plan.output, ".bin", 0) end if
+        try write(fs, w, 2, target.derived)
+    elsif plan.object then
+        try reserve(fs, h, w, plan.output, ".dSYM", 4)
+    elsif windows and plan.debug then
+        mut n := lenof plan.output
+        if n > 4 and modules.same(plan.output[n - 4..<n], ".exe") then n -= 4 end if
+        try reserve(fs, h, w, plan.output[0..<n], ".pdb", 0)
+    end if
+    mut path: [8192]u8 = zeroed
+    try mem.copy(path, publication.stage(w.outputs, 0))
+    staged := path[0..<w.outputs.entries[0].size]
+    plan.output = staged
+    if firmware_link or plan.object then
+        try invoke(fs, tools, w, plan, driver, assemble)
+        w.diag.phase = "missing object"
+        object := files.ask(fs, files.regular, publication.stage(w.outputs, 1))
+        fail publication.refused when not object.flag
+        if firmware_link then
+            w.diag.phase = "boot object"
+            try check_object(fs, w, target.profile)
+        end if
+    end if
+    mut image: [8192]u8 = zeroed
+    mut used: [1]usize = zeroed
+    image_path: toolchain.vector = (bytes: image[0..<8192], used: used[0..<1])
+    try toolchain.linked_image(image_path, plan)
+    plan.output = image[0..<used[0] - 1]
+    try invoke(fs, tools, w, plan, driver, link)
+    w.diag.phase = "missing executable"
+    if not modules.same(plan.output, staged) then
+        moved := fs.request(files.move, plan.output, staged, 0, w.outputs.why)
+        fail publication.refused when moved.status <> files.ok
+    end if
+    produced := files.ask(fs, files.regular, staged)
+    fail publication.refused when not produced.flag
+    current := files.ask(fs, files.identity_of, staged)
+    fail publication.refused when files.same(prior.object, current.object)
+    if firmware_link then
+        w.diag.phase = "firmware image"
+        try post_link(fs, w, plan, target)
+    elsif plan.object then
+        try invoke(fs, tools, w, plan, driver, package_debug)
+        w.diag.phase = "missing bundle"
+        bundle := files.ask(fs, files.directory, publication.stage(w.outputs, 2))
+        fail publication.refused when not bundle.flag
+    end if
+    w.diag.phase = "publish"
+    try publication.commit(h, fs, w.outputs, w.protected)
+end run
+
+--  The invocation and previously protected sources/response snapshots
+--  belong to the caller. A cleanup failure never erases a tool failure.
+public build: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
+               inout w: work, plan: toolchain.request, target: board) -> none ! failure =
+    fail toolchain.invalid when w.outputs.count <> 0 or w.outputs.committed
+    run(fs, tools, h, w, plan, target) else (e)
+        publication.finish(h, w.outputs, w.protected)
+        fail e
+    end
+    publication.finish(h, w.outputs, w.protected)
+    fail publication.refused when w.outputs.state <> publication.clean
+end build

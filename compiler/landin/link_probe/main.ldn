@@ -1,0 +1,113 @@
+--  One checked plan and optionally an ESP profile. The driver would
+--  supply the derived script and snapshots of earlier inputs directly.
+import compiler/landin/files
+import compiler/landin/native_files
+import compiler/landin/native_processes
+import compiler/landin/processes
+import compiler/landin/assembler_sites
+import compiler/landin/publication
+import compiler/landin/linking
+import compiler/landin/plan_input
+import compiler/landin/toolchain
+import compiler/landin/firmware
+import compiler/landin/esp_image
+import hosted/heap
+
+extern(c) putchar: (b: i32) -> (rc: i32)
+extern(c) getchar: () -> (b: i32)
+
+mut content: [16777216]u8 = zeroed
+mut binary: [1048576]u8 = zeroed
+mut script: [65536]u8 = zeroed
+mut paths: [1048576]u8 = zeroed
+mut starts: [4096]usize = zeroed
+mut ids: [16384]u64 = zeroed
+mut seen: [4096]files.identity = zeroed
+mut kinds: [4096]bool = zeroed
+mut entries: [8]publication.entry = zeroed
+mut output: [131072]u8 = zeroed
+mut why: [16384]u8 = zeroed
+mut cleanup: [16384]u8 = zeroed
+
+emit: (s: []u8) -> none =
+    for b in s do _ = putchar(i32(b)) end for
+end emit
+
+word: () -> (n: u64) ! toolchain.invalid =
+    hi := try plan_input.half()
+    n = u64(hi) * 65536 + u64(try plan_input.half())
+end word
+
+exercise: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter)
+          -> (code: i32) ! linking.failure =
+    mut data: [65535]u8 = zeroed
+    mut dirs: [256]toolchain.span = zeroed
+    mut libs: [256]toolchain.span = zeroed
+    _ = try plan_input.half()
+    plan := try plan_input.read(data, dirs, libs)
+    mut reports: [16]assembler_sites.report = zeroed
+    mut messages: [8192]u8 = zeroed
+    mut w: linking.work = (
+        protected: (bytes: paths[0..<lenof paths], used: 0, starts: starts[0..<4096], count: 0,
+            identities: ids[0..<16384], pairs: 0),
+        outputs: (entries: entries[0..<8], count: 0, committed: false, state: 0,
+            why: why[0..<16384], size: 0, cleanup: cleanup[0..<16384], retained: 0),
+        scanned: (seen: seen[0..<4096], assembly: kinds[0..<4096], count: 0, total: 0),
+        data: content[0..<lenof content], diag: (output: output[0..<lenof output], child: zeroed,
+            blocks: [], messages: messages[0..<8192], reports: reports[0..<16], count: 0, missing: 0, phase: ""))
+    mut size: usize = 0
+    if toolchain.firmware(plan) then
+        r := fs.request(files.snapshot, "derived.ld", "", 0, script)
+        fail toolchain.invalid when r.status <> files.ok
+        try publication.protect(w.protected, "derived.ld", r.object)
+        size = r.size
+    end if
+    mut p: firmware.profile = (cpu: 0, reference: false, boot: 0, stage: false,
+        vfp: false, cache: false, interrupts: [], regions: [], vectors: 0, text: 0,
+        rodata: 0, data: 0, bss: 0, stack: 0, reserved: 0, ram: false, esp_memory: false)
+    mut regions: [16]esp_image.region = zeroed
+    mut rom: esp_image.profile = (machine: 0, chip: 0, minimum: 0, maximum: 0, offset: 0, regions: [])
+    if getchar() == 1 then
+        p.boot = firmware.esp
+        rom.machine = u16(try plan_input.half())
+        rom.chip = u16(try plan_input.half())
+        rom.minimum = u16(try plan_input.half())
+        rom.maximum = u16(try plan_input.half())
+        rom.offset = try word()
+        count := getchar()
+        fail toolchain.invalid when count < 0 or count > 16
+        for i in usize(0)..<usize(count) do
+            regions[i].origin = try word()
+            regions[i].length = try word()
+        end for
+        rom.regions = regions[0..<usize(count)]
+    end if
+    board: linking.board = (derived: script[0..<size], profile: p, device: "", used: [],
+        rom: rom, binary: binary[0..<lenof binary])
+    fail toolchain.invalid when not tools.begin_invocation()
+    defer tools.end_invocation()
+    linking.build(fs, tools, h, w, plan, board) else (e)
+        _ = e
+        emit(w.diag.phase)
+        _ = putchar(0)
+        _ = putchar(i32(w.diag.child.status))
+        _ = putchar(i32(w.diag.child.ended))
+        _ = putchar(w.diag.child.code)
+        _ = putchar(i32(w.outputs.state))
+        _ = putchar(i32(w.diag.missing))
+        emit(output[0..<w.diag.child.size])
+        emit(why[0..<w.outputs.size])
+        emit(cleanup[0..<w.outputs.retained])
+        code = 1
+        return
+    end
+    code = 0
+end exercise
+
+public main: () -> (code: i32) =
+    disk: native_files.host = (memory: heap.new())
+    host: native_processes.host = (memory: disk.memory)
+    before := heap.in_use(disk.memory)
+    code = exercise(any(addr disk), any(addr host), any(addr disk)) else 2
+    if before <> heap.in_use(disk.memory) then code = 3 end if
+end main

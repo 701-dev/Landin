@@ -1,0 +1,137 @@
+import compiler/landin/firmware
+import compiler/landin/hosted
+import compiler/landin/syntax
+import core/mem
+import core/text
+
+--  Only the symbols referenced by startup are needed. Keep the first
+--  definition of each, in diagnostic order, including five per named
+--  writable region (the description admits at most sixteen regions).
+prefix: []u8 = "_landin_firmware_"
+startup_names: [24][]u8 = ["entry", "reset", "reset_stage", "unhandled", "vectors",
+    "stack_top", "stack_bottom", "data_load", "ramtext_load",
+    "data_start", "ramtext_start", "data_end", "ramtext_end",
+    "text_load", "text_start", "text_end", "rodata_load", "rodata_start",
+    "rodata_end", "bss_start", "bss_end", "boot2", "image_block", "image_copy"]
+regional: [5][]u8 = ["_data_load", "_data_start", "_data_end", "_bss_start", "_bss_end"]
+absent: u64 = 0x100000000
+entry_id: usize = 0
+reset_id: usize = 1
+stage_id: usize = 2
+unhandled_id: usize = 3
+vectors_id: usize = 4
+top_id: usize = 5
+bottom_id: usize = 6
+data_id: usize = 7
+ramtext_id: usize = 8
+text_id: usize = 13
+rodata_id: usize = 16
+bss_id: usize = 19
+boot_id: usize = 21
+block_id: usize = 22
+copy_id: usize = 23
+
+before_reset: (p: firmware.profile) -> (yes: bool) =
+    yes = p.stage and (p.boot == firmware.vector_table or p.boot == firmware.esp)
+end before_reset
+
+required: (p: firmware.profile, used: []bool, id: usize) -> (yes: bool) =
+    if id >= lenof startup_names then
+        r := (id - lenof startup_names) / 5
+        yes = r < lenof used and used[r] and p.regions[r].writable
+    elsif id == entry_id then
+        yes = firmware.is_rv32(p.cpu)
+    elsif id == stage_id then
+        yes = before_reset(p)
+    elsif id == boot_id then
+        yes = p.boot == firmware.boot2
+    elsif id == block_id then
+        yes = p.boot == firmware.image_block
+    elsif id >= text_id and id < rodata_id then
+        yes = firmware.copied(p, p.text)
+    elsif id >= rodata_id and id < bss_id then
+        yes = firmware.copied(p, p.rodata)
+    else
+        yes = id <> copy_id
+    end if
+end required
+
+identify: (suffix: []u8, p: firmware.profile) -> (id: usize) =
+    id = 0
+    while id < lenof startup_names do
+        return when text.equal_bytes(suffix, startup_names[id])
+        inc id
+    end while
+    if lenof suffix > 7 and text.equal_bytes(suffix[0..<7], "region_") then
+        for r in p.regions do
+            last := 7 + lenof r.name
+            if last < lenof suffix and text.equal_bytes(suffix[7..<last], r.name) then
+                for j in usize(0)..<lenof regional do
+                    if text.equal_bytes(suffix[last..<lenof suffix], regional[j]) then
+                        id += j
+                        return
+                    end if
+                end for
+            end if
+            id += 5
+        end for
+    end if
+    id = 104
+end identify
+
+read_symbols: (elf: []u8, d: sections, p: firmware.profile, values: []mut u64)
+             -> (at_zero: []u8 from elf) ! mem.out_of_bounds =
+    at_zero = ""
+    for i in u64(0)..<d.count do
+        h := try header(d, i)
+        if try word(elf, h + 4) == 2 then
+            table := try word(elf, h + 16)
+            count := try word(elf, h + 20) / 16
+            names := try contents(elf, d, try word(elf, h + 24))
+            for j in u64(1)..<count do
+                at := table + j * 16
+                name := try string_at(elf, names + try word(elf, at))
+                address := try word(elf, at + 4)
+                kind := try half(elf, at + 12) & 15
+                section := try half(elf, at + 14)
+                mut id: usize = lenof values
+                if lenof name > lenof prefix and text.equal_bytes(name[0..<lenof prefix], prefix) then
+                    id = identify(name[lenof prefix..<lenof name], p)
+                    if id < lenof values and values[id] == absent then
+                        values[id] = address
+                    end if
+                end if
+                --  A function address can have the Thumb bit set.
+                if id <> entry_id and id <> vectors_id and section > 0 and section < 0xff00 and
+                  ((kind == 1 and address == 0) or (kind == 2 and address < 2)) and lenof at_zero == 0 then
+                    at_zero = name
+                end if
+            end for
+        end if
+    end for
+end read_symbols
+
+need_symbols: (p: firmware.profile, used: []bool, values: []u64, o: hosted.output)
+             -> none ! syntax.no_room | refused =
+    mut missing := false
+    for i in usize(0)..<lenof values do
+        if values[i] == absent and required(p, used, i) then
+            if missing then
+                try hosted.append(o, ", ")
+            else
+                try hosted.append(o, "clause 2, the startup symbols: the image defines no ")
+                missing = true
+            end if
+            try hosted.append(o, prefix)
+            if i < lenof startup_names then
+                try hosted.append(o, startup_names[i])
+            else
+                j := i - lenof startup_names
+                try hosted.append(o, "region_")
+                try hosted.append(o, p.regions[j / 5].name)
+                try hosted.append(o, regional[j % 5])
+            end if
+        end if
+    end for
+    fail refused when missing
+end need_symbols
