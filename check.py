@@ -21,6 +21,7 @@ import importlib.util
 import io
 import json
 import os
+import posixpath
 import re
 import sys
 import tempfile
@@ -2862,6 +2863,21 @@ def open_questions(root):
     return out
 
 
+def register_summary_links(text, record):
+    """Keep inline links pointing at the same files one directory up."""
+    def rebase(match):
+        target = match["target"]
+        if not target or re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:|/", target):
+            return match[0]
+        path, *suffix = re.split(r"(?=[?#])", target, maxsplit=1)
+        path = posixpath.normpath("register/" + (path or record + ".md"))
+        return match["label"] + path + "".join(suffix)
+
+    # Leave examples in code spans alone, along with titles after the URL.
+    return re.sub(r"(`+).*?\1|(?P<label>\[[^\]]*\]\()(?P<target>[^\s)]+)",
+                  rebase, text)
+
+
 def register_overview(root):
     """The text of roadmap/register.md, made from the row files."""
     lines = ["# The register", "",
@@ -2879,6 +2895,7 @@ def register_overview(root):
         fields, body, _ = register_row(row)
         stands = " ".join(line for _, line in body
                           if not line.startswith("Completion:"))
+        stands = register_summary_links(stands, record)
         if len(stands) > 160:
             stands = stands[:157].rsplit(" ", 1)[0] + " ..."
         cells = [record] + [fields.get(key, (0, ""))[1]
@@ -11718,8 +11735,9 @@ PROCESS_SECTION_BUDGETS = {
     #  --base read what the tests read, --uncovered the runs' trees and
     #  firmware_limits.py the firmware limits from images; and again when
     #  Antigravity (agy) joined Claude Code and Codex in the fresh-shell,
-    #  wait and hookless-harness notes.
-    "Local agent feedback": 23800,
+    #  wait and hookless-harness notes. The remote wait outcomes and
+    #  separate worker slot pools also belong in the feedback recipe.
+    "Local agent feedback": 24600,
     "Parallel sessions and shared resources": 14600,
     #  Raised when gate_watch.py learned --verdict.
     "Command reference": 8500,

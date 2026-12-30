@@ -1,0 +1,70 @@
+import core/window
+import hosted/x11
+
+extern(c) read_pixel: (display: usize, handle: usize) -> (rgb: i32)
+extern(c) probe: (display: usize, handle: usize) -> (ok: i32)
+extern(c) custom: (raw: usize) -> (yes: i32)
+
+demo: type = struct
+    flags: ptr mut i32
+end demo
+
+step: (self: demo, host: window.native, input: window.event, now: u64,
+       inout alarm: window.timer, pixels: []mut u8) -> (paint: bool, stop: bool) =
+    paint = false
+    stop = false
+    if input.kind == window.resize then
+        view := (window.fit(input, lenof pixels) else begin stop = true return end)
+        if view.width == 16 and view.height == 12 then
+            pixels[0] = 68
+        elsif view.width == 32 and view.height == 24 then
+            pixels[0] = 17
+        else
+            stop = true
+            return
+        end if
+        pixels[1] = 34
+        pixels[2] = 51
+        pixels[3] = 255
+        paint = true
+    elsif input.kind == window.redraw and self.flags.val == 0 then
+        if probe(host.display, host.handle) == 0 then
+            stop = true
+            return
+        end if
+        self.flags.val = 1
+        window.wake_at(alarm, now + 20)
+    elsif input.kind == window.key and input.c == 15 and input.b == 1 and host.raw <> 0 then
+        self.flags.val = self.flags.val | 2
+    elsif input.kind == window.pointer and input.a == -256 and input.b == 512 and input.c == 0 then
+        self.flags.val = self.flags.val | 4
+    elsif input.kind == window.button and input.a == window.secondary and input.b == 1 and
+      input.c == window.alt and host.raw == 0 then
+        self.flags.val = self.flags.val | 8
+    elsif input.kind == window.message and host.raw <> 0 and custom(host.raw) == 1 then
+        self.flags.val = self.flags.val | 16
+    elsif input.kind == window.scroll and input.a == 0 and input.b == -256 then
+        self.flags.val = self.flags.val | 64
+    elsif input.kind == window.focus and input.a == 1 then
+        self.flags.val = self.flags.val | 128
+    elsif input.kind == window.close and read_pixel(host.display, host.handle) == 0x442233 then
+        self.flags.val = self.flags.val | 256
+    elsif input.kind == window.wake then
+        self.flags.val = self.flags.val | 32
+    end if
+    stop = self.flags.val == 511
+end step
+
+demo is window.client (frame: step)
+
+public main: () -> (code: i32) =
+    mut flags: i32 = 0
+    receiver: demo = (flags: addr flags)
+    mut pixels: [3072]u8 = zeroed
+    code = 1
+    x11.run(receiver, 32, 24, pixels) else (problem)
+        if problem == x11.unavailable then code = 2 end if
+        return
+    end
+    if flags == 511 then code = 0 end if
+end main
