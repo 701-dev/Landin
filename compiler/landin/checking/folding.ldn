@@ -118,7 +118,8 @@ path: (w: table, key: usize, selection: usize) -> (r: row) ! syntax.no_room | un
     if base.kind <> nominal or base.policy == 2 or w.store.items[base.element - 1].kind <> syntax.k_struct_body then
         root := child(w, key, 1)
         if w.meanings[root - 1].bound <> 0 then
-            try report_values(w, 304, root, 0, false, false, u64(base.kind), u64(syntax.k_offset_of))
+            site := if base.policy == 2 then selection else root end if
+            try report_values(w, 304, site, 0, false, false, if base.policy == 2 then u64(nominal) else u64(1) end if, u64(syntax.k_offset_of))
         else
             try report_values(w, 304, selection, 0, false, false, 0, u64(syntax.k_offset_of))
         end if

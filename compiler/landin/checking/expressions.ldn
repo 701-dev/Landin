@@ -773,11 +773,13 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         end if
         return
     elsif not agrees(w, id, want) then
-        if parameter and k == syntax.k_integer_literal and w.rows[want].kind >= pointer then
+        if k == syntax.k_labeled_application and w.meanings[key - 1].application == 2 and w.rows[want].kind < pointer then
+            try report(w, 334, key, owner, false, false)
+        elsif parameter and k == syntax.k_integer_literal and w.rows[want].kind >= pointer then
             try report_types(w, 301, key, owner, false, false, id, want)
         elsif w.rows[want].kind == nominal and k == syntax.k_labeled_application and w.meanings[key - 1].application == 2 then
             try report_types(w, 301, child(w, key, 1), owner, false, false, id, want)
-        elsif w.rows[id].kind == fixed_array and w.rows[want].kind <> fixed_array and w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0 then
+        elsif aggregate(w, id) and not aggregate(w, want) and w.store.items[key - 1].kind == syntax.k_member_selection and w.meanings[key - 1].bound == 0 then
             try report(w, 334, key, child(w, key, 1), false, false)
         elsif aggregate(w, id) and not aggregate(w, want) and not multiple_results(w, want) and k == syntax.k_name_reference then
             try report(w, 334, key, declared(w, w.meanings[key - 1].bound), false, false)
@@ -877,6 +879,42 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     end if
     if kind == variant_kind then
         if k == syntax.k_labeled_application and try bad_construction_arguments(w, key) then return end if
+        mut head := key
+        if k == syntax.k_call or k == syntax.k_labeled_application then head = child(w, key, 1) end if
+        if k == syntax.k_zeroed_literal and owner <> 0 and w.store.items[owner - 1].kind == syntax.k_assignment then
+            try report(w, 304, child(w, owner, 1), 0, false, false)
+            return
+        end if
+        if k <> syntax.k_zeroed_literal then
+            which := variant_case(w, want, head)
+            if which == 0 then
+                try report(w, 334, head, owner, false, false)
+                return
+            end if
+            if k == syntax.k_labeled_application and item.slots > 1 then
+                tail := child(w, key, item.slots)
+                if w.store.items[tail - 1].fill <> 0 then
+                    fill := child(w, tail, 1)
+                    body := variant_case_node(w, want, which)
+                    shape := variant_payload(w, want, which)
+                    mut shared: usize = 0
+                    for i in usize(1)..w.store.items[body - 1].slots do
+                        field := child(w, body, i)
+                        continue when not variant_omitted(w, key, item.slots - 1, field)
+                        expected := field_type(w, shape, field)
+                        if shared <> 0 and w.store.items[fill - 1].kind <> syntax.k_zeroed_literal and not agrees(w, shared, expected) then
+                            try report(w, 334, fill, field, false, false)
+                            return
+                        end if
+                        shared = expected
+                    end for
+                    if shared == 0 then
+                        try report(w, 334, fill, key, false, false)
+                        return
+                    end if
+                end if
+            end if
+        end if
         id = try variant_value(w, key, want)
         return
     end if

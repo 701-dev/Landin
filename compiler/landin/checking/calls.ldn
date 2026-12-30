@@ -206,6 +206,13 @@ array_value: (w: table, key: usize, want: usize, owner: usize, parameter: bool) 
         _ = try expression(w, child(w, key, 1), element, owner)
     end if
     return when element == 0
+    if not has_length and k == syntax.k_array_repetition then
+        size := w.rows[element].size
+        if size > 0 and count > ceiling(w) / size then
+            try report(w, 300, child(w, key, 1), 0, false, false)
+            return
+        end if
+    end if
     mut r: row = w.rows[key]
     r.kind = fixed_array
     r.element = element
@@ -526,6 +533,10 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         try report(w, 301, callee, key, false, false)
         return
     end if
+    if w.store.items[key - 1].kind == syntax.k_labeled_application and kind <> callable and kind <> nominal and (index == 0 or type_head) then
+        try report(w, 334, key, callee, false, false)
+        return
+    end if
     if (kind == atoms and w.rows[target].bits <> 0) or (kind <> callable and not type_head and (index <> 0 or form == syntax.k_element_index or form == syntax.k_call)) then
         try report(w, 301, callee, key, false, false)
         return
@@ -607,8 +618,28 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     end if
     if kind == nominal and w.store.items[w.rows[target].element - 1].kind == syntax.k_struct_body then
         if w.store.items[key - 1].kind == syntax.k_call and w.store.items[key - 1].slots > 1 then
-            try report(w, 301, callee, key, false, false)
+            if index <> 0 and w.declarations[index - 1].sort == 6 then
+                try report_values(w, 301, key, callee, false, false, u64(nominal), u64(w.rows[target].owner))
+            else
+                try report(w, 301, callee, key, false, false)
+            end if
             return
+        end if
+        --  A labelled construction may supply a block's tail value,
+        --  but the statement slots require a call.
+        if w.store.items[key - 1].kind == syntax.k_labeled_application then
+            tree := w.store.trees[w.rows[key].source - 1]
+            for i in key..<tree.start + tree.nodes do
+                part := w.store.items[i]
+                continue when part.kind <> syntax.k_block or part.first > w.store.items[key - 1].first
+                for pos in usize(2)..part.slots do
+                    if child(w, i + 1, pos) == key then
+                        try report(w, 304, key, 0, false, false)
+                        return
+                    end if
+                end for
+                break
+            end for
         end if
         id = try construction(w, key, target, 2, false)
         return
@@ -662,7 +693,7 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         return
     end if
     if w.rows[actual].kind == fixed_array then
-        if w.store.items[arg - 1].kind == syntax.k_name_reference then
+        if kind <> fixed_array and w.store.items[arg - 1].kind == syntax.k_name_reference then
             try report(w, 334, arg, declared(w, w.meanings[arg - 1].bound), false, false)
         else
             try report(w, 301, arg, callee, false, false)
