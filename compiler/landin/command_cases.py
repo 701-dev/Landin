@@ -117,7 +117,11 @@ def compare(refine, driver, out):
     pair('listing', ['help'], 0)
     for name, body in [('bad-json', 'echo bogus'), ('not-object', 'echo "[]"'),
                        ('duplicate', """echo '{"name":"demo","name":"wrong"}'"""),
-                       ('cancel-describe', f'kill -TERM $PPID; exec {sys.executable} -c "import time; time.sleep(30)"'), ('failed', 'exit 9'), ('killed', 'kill -TERM $$'),
+                       ('trailing', 'echo "{} bad"'), ('open', 'echo "{"'),
+                       ('nested', """echo '{"more":[{"x":1,"x":2}]}'"""),
+                       ('deep', 'echo "' + '[' * 65 + ']' * 65 + '"'),
+                       ('cancel-describe', f'kill -TERM $PPID; exec {sys.executable} -c "import time; time.sleep(30)"'),
+                       ('failed', 'exit 9'), ('killed', 'kill -TERM $$'),
                        ('timeout', f'exec {sys.executable} -c "import time; time.sleep(60)"')]:
         executable(tool, '#!/bin/sh\n' + body + '\n')
         pair(name, ['demo'], 143 if name == 'cancel-describe' else 1)

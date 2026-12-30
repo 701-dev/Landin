@@ -59,8 +59,86 @@ read_codes: (reader: ptr mut json.reader, store: hosted.output, prefix: []u8, in
     try json.end_list(reader, items)
 end read_codes
 
-read_description: (reader: ptr mut json.reader, store: hosted.output, prefix: []u8, inout d: description)
+--  core/json permits duplicate keys and deeper nesting than the tool
+--  protocol. Check every object, including extensions we do not interpret.
+--  A child borrows the unused suffix of the parent's key table.
+protocol_value: (r: ptr mut json.reader, source: []u8, keys: []mut sources.span,
+                 store: hosted.output, depth: usize, inout d: description)
+                -> none ! data.refused | syntax.no_room =
+    kind := json.peek(r) else (e)
+        pos := json.position(r)
+        d.offset = pos.offset
+        d.problem = if pos.offset == lenof source then "a value is missing" else "not a JSON value" end if
+        fail e
+    end
+    opened := json.position(r)
+    d.offset = opened.offset
+    d.problem = "not a JSON value"
+    if kind <> data.record and kind <> data.list then
+        try json.skip(r)
+        return
+    end if
+    if depth == 64 then
+        d.problem = "nested deeper than 64"
+        fail data.refused
+    end if
+    object := kind == data.record
+    mut frame := if object then try json.begin_record(r) else try json.begin_list(r) end if
+    mut count: usize = 0
+    mark := store.used[0]
+    loop do
+        more := json.more(r, frame) else (e)
+            pos := json.position(r)
+            d.offset = pos.offset
+            if pos.offset == lenof source and count > 0 then
+                d.offset = opened.offset
+                d.problem = if object then "an object is not closed" else "an array is not closed" end if
+            elsif count == 0 then
+                d.problem = if object then "a member needs a string name" else "a value is missing" end if
+            else
+                d.problem = if object then "expected ',' or '}'" else "expected ',' or ']'" end if
+            end if
+            fail e
+        end
+        break when not more
+        if object then
+            pos := json.position(r)
+            d.offset = pos.offset
+            d.problem = "a member needs a string name"
+            name := try json.key(r)
+            for previous in keys[0..<count] do
+                if modules.same(name, slice(store, previous)) then
+                    d.problem = "a member is named twice"
+                    fail data.refused
+                end if
+            end for
+            fail syntax.no_room when count == lenof keys
+            keys[count] = try saved(store, name)
+            inc count
+            try protocol_value(r, source, keys[count..<lenof keys], store, depth + 1, d)
+        else
+            inc count
+            try protocol_value(r, source, keys, store, depth + 1, d)
+        end if
+    end loop
+    if object then try json.end_record(r, frame) else try json.end_list(r, frame) end if
+    store.used[0] = mark
+end protocol_value
+
+read_description: (source: []u8, scratch: []mut u8, store: hosted.output, prefix: []u8, inout d: description)
                    -> none ! data.refused | syntax.no_room =
+    mut keys: [4096]sources.span = zeroed
+    mut check := json.read(source, scratch)
+    try protocol_value(addr check, source, keys, store, 0, d)
+    json.finish(addr check) else (e)
+        pos := json.position(addr check)
+        d.problem = "text follows the value"
+        d.offset = pos.offset
+        fail e
+    end
+    d.problem = ""
+    mut input := json.read(source, scratch)
+    reader := addr input
     kind := try json.peek(reader)
     if kind <> data.record then
         try json.skip(reader)
@@ -69,23 +147,9 @@ read_description: (reader: ptr mut json.reader, store: hosted.output, prefix: []
     end if
     d.object = true
     fields: [4][]u8 = ["format", "name", "summary", "source_digest"]
-    mut names: [4096]sources.span = zeroed
-    mut count: usize = 0
     mut record := try json.begin_record(reader)
     while try json.more(reader, record) do
-        position := json.position(reader)
-        name := try json.key(reader)
-        for previous in names[0..<count] do
-            if modules.same(name, slice(store, previous)) then
-                d.problem = "a member is named twice"
-                d.offset = position.offset
-                fail data.refused
-            end if
-        end for
-        fail syntax.no_room when count == lenof names
-        names[count] = try saved(store, name)
-        key := slice(store, names[count])
-        inc count
+        key := slice(store, try saved(store, try json.key(reader)))
         value := try json.peek(reader)
         if modules.same(key, "codes") and value == data.list then
             try read_codes(reader, store, prefix, d)
@@ -165,20 +229,12 @@ describe: (host: context, name: []u8, path: []u8, shipped: bool, prefix: []u8,
         mut data_bytes: [1048576]u8 = zeroed
         mut used: [1]usize = zeroed
         store: hosted.output = (bytes: data_bytes[0..<lenof data_bytes], used: used[0..<1])
-        mut reader := json.read(bytes[0..<ran.size], scratch)
         mut d: description = (fields: zeroed, object: false, codes: false, claim: false,
             first: zeroed, problem: "", offset: 0)
-        read_description(addr reader, store, prefix, d) else (e)
+        read_description(bytes[0..<ran.size], scratch, store, prefix, d) else (e)
             fail syntax.no_room when e == syntax.no_room
-            pos := json.position(addr reader)
             try hosted.append(reason, "its answer is not JSON: ")
-            if d.offset > 0 then
-                try hosted.append(reason, d.problem)
-            else
-                d.offset = pos.offset
-                try hosted.append(reason, if d.object then "a member needs a string name"
-                    elsif ran.size == 0 then "a value is missing" else "not a JSON value" end if)
-            end if
+            try hosted.append(reason, d.problem)
             try hosted.append(reason, " at byte ")
             try hosted.decimal(reason, u128(d.offset))
             return
