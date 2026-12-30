@@ -6413,7 +6413,7 @@ field inout and accept direct reads and writes.
 
 ### R37.366 — Independent positive emission and recorded commands
 
-Status: planned
+Status: active
 Depends on: R37.365
 
 Close the positive emission differences and the remaining recorded
