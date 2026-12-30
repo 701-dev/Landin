@@ -26,28 +26,28 @@ allocate: (w: checking.table, t: lowering.table, nodes: []mut optimization.node,
     mut serial: [1]usize = zeroed
     checks: bool = routines.prepares(h)
     mut spans: [32768]optimization.interval = zeroed
-    mut mentions: [131072]optimization.mention = zeroed
+    mut mentions: [value_capacity]optimization.mention = zeroed
     mut loops: [32768]placement.loop_entry = zeroed
     mut slots: [32768]placement.slot_use = zeroed
-    mut values: [131072]placement.value_use = zeroed
-    mut sequence: [131072]usize = zeroed
-    mut calls: [131073]usize = zeroed
+    mut values: [value_capacity]placement.value_use = zeroed
+    mut sequence: [value_capacity]usize = zeroed
+    mut calls: [value_capacity + 1]usize = zeroed
     mut cells: [32768]frames.location = zeroed
-    mut defs: [131072]frames.location = zeroed
+    mut defs: [value_capacity]frames.location = zeroed
     mut bank: [97]arm64.register_state = zeroed
     mut regs: [27]x86.register_state = zeroed
     mut arguments: [260]abi.location = zeroed
-    mut uses: [131072]usize = zeroed
-    mut spills: [131072]frames.spill_extent = zeroed
+    mut uses: [value_capacity]usize = zeroed
+    mut spills: [value_capacity]frames.spill_extent = zeroed
     mut saves: [18]usize = zeroed
     mut starts: [32768]usize = zeroed
-    mut fields: [131072]usize = zeroed
-    work: frames.frame_workspace = (spills: spills[0..<lenof spills], saves: saves[0..<18], slot_fields: starts[0..<lenof starts], field_offsets: fields[0..<131072])
+    mut fields: [value_capacity]usize = zeroed
+    work: frames.frame_workspace = (spills: spills[0..<lenof spills], saves: saves[0..<18], slot_fields: starts[0..<lenof starts], field_offsets: fields[0..<value_capacity])
     mut i: usize = 0
     while i < t.used[0] do
         r: lowering.item = t.items[i]
         if r.blocks <> 0 and r.datum == 0 then
-            live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: mentions[0..<131072])
+            live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: mentions[0..<value_capacity])
             s: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values + 1])
             info: placement.usage = try placement.measure(w, t, r, s, objective == 2, objective == 1, true, true)
             plan: frames.context = (w: w, t: t, r: r, slots: cells[0..<r.slots], values: defs[0..<r.values], frame_work: work, reference: objective == 0)

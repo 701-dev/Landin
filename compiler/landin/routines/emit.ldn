@@ -81,6 +81,8 @@ instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
     end if
 end instruction
 
+public value_capacity: usize = 196608
+
 --  Entry and exit both use the same laid-out frame. The reference
 --  profile gives every scalar definition a distinct home.
 public emit: (d: debug.context, plan: frames.context, frame: frames.frame, allocation: x86.context, item: usize, level: usize, prepares_stack: bool, depth: []mut usize, pooled: []mut bool) -> none ! syntax.no_room =
@@ -98,15 +100,16 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
     --  text length and the comparison that can use the current carry.
     mut state: [11]usize = zeroed
     mut text: [131072]u8 = zeroed
-    mut uses: [73728]usize = zeroed
-    mut reached: [73728]usize = zeroed
+    mut uses: [value_capacity]usize = zeroed
+    mut reached: [value_capacity]usize = zeroed
     mut memory: [131072]u8 = zeroed
     addresses: hosted.output = (bytes: memory[0..<131072], used: state[9..<10])
-    mut refs: [16384]usize = zeroed
+    mut refs: [32768]usize = zeroed
     forward: hosted.output = (bytes: text[0..<131072], used: state[5..<6])
     --  At most four distinct edge reasons per value.
-    mut traps: [294912]u32 = zeroed
-    c: context = (d: d, h: h, plan: plan, frame: frame, allocation: allocation, item: item, level: level, checks: prepares_stack and not early, reports: reports, traps: traps[0..<294912], forward: forward, pooled: pooled, depth: depth, uses: uses[0..<plan.r.values], addresses: addresses, reached: reached[0..<plan.r.values], refs: refs[0..<plan.r.slots], state: state[0..<11])
+    mut traps: [4 * value_capacity]u32 = zeroed
+    fail syntax.no_room when plan.r.values > lenof uses or plan.r.slots > lenof refs
+    c: context = (d: d, h: h, plan: plan, frame: frame, allocation: allocation, item: item, level: level, checks: prepares_stack and not early, reports: reports, traps: traps[0..<lenof traps], forward: forward, pooled: pooled, depth: depth, uses: uses[0..<plan.r.values], addresses: addresses, reached: reached[0..<plan.r.values], refs: refs[0..<plan.r.slots], state: state[0..<11])
     h.names.scratch.used[0] = 0
     first: usize = h.o.used[0]
     if plan.reference and not debug.enabled(d) then

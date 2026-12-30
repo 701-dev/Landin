@@ -123,13 +123,13 @@ cortex_image: (host: context, r: request, w: checking.table, t: lowering.table,
             executable: modules.among(flags, "rx rwx"))
     end for
     p := try cortex_profile(description, device_info, regions, slots)
-    mut symbols: [2048]hosted.symbol = zeroed
+    mut symbols: [item_capacity]hosted.symbol = zeroed
     mut holders: [32768]usize = zeroed
-    mut tried: [294913]usize = zeroed
+    mut tried: [row_capacity]usize = zeroed
     mut scratch: [4194304]u8 = zeroed
     mut counts: [5]usize = zeroed
     temp: hosted.output = (bytes: scratch[0..<lenof scratch], used: counts[1..<2])
-    names: hosted.namespace = (symbols: symbols[0..<2048], holders: holders[0..<lenof holders], tried: tried[0..<lenof tried], scratch: temp)
+    names: hosted.namespace = (symbols: symbols[0..<item_capacity], holders: holders[0..<lenof holders], tried: tried[0..<lenof tried], scratch: temp)
     out: hosted.output = (bytes: assembly_bytes[0..<lenof assembly_bytes], used: counts[0..<1])
     entry_id := try firmware_entry(w, t, r.firmware_entry, host.errors)
     h := hosted.allocate_with_entry(w, t, w.units, names, out, entry_id) else begin fail invalid end
@@ -137,9 +137,9 @@ cortex_image: (host: context, r: request, w: checking.table, t: lowering.table,
     empty_handler: firmware.handler = (symbol: "", naked: false, placement: 0, ramtext: false)
     mut handlers: [512]firmware.handler = [of empty_handler]
     empty_item: firmware.item = (id: 0, kind: 0, placement: 0, section: "", keep: false, alignment: 0, push: false)
-    mut items: [2048]firmware.item = [of empty_item]
+    mut items: [item_capacity]firmware.item = [of empty_item]
     mut used: [16]bool = zeroed
-    mut live: [2048]usize = zeroed
+    mut live: [item_capacity]usize = zeroed
     entry := hosted.name(h, entry_id)
     mut panic: []u8 = ""
     for i in usize(0)..<t.used[0] do

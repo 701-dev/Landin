@@ -8,11 +8,11 @@ import compiler/landin/verifier
 --  Only reachable imports need definitions. A name supplied by this
 --  program takes precedence over an external declaration of that name.
 links: type = struct
-    seen: [2049]bool
-    pending: [2048]usize
+    seen: [item_capacity + 1]bool
+    pending: [item_capacity]usize
     waiting: usize
-    missing: [2048]usize
-    callers: [2048]usize
+    missing: [item_capacity]usize
+    callers: [item_capacity]usize
     count: usize
 end links
 
