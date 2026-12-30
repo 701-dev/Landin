@@ -10,6 +10,7 @@ import compiler/landin/thumb
 import compiler/landin/optimization
 import compiler/landin/placement
 import compiler/landin/syntax
+import core/text/scanning
 
 cortex_move: (c: cortex.context, id: usize, parts: []mut abi.target_part) -> (p: cortex.transfer) ! syntax.no_room | invalid =
     move := cortex.transport(c, id, parts, u64(cortex.maximum)) else (reason)
@@ -79,9 +80,9 @@ cortex_routines: (h: hosted.context, d: debug.context, f: firmware.context,
         fits := cortex.addressable(c, parts) else begin fail invalid end
         fail invalid when not fits
         if not try cortex.firmware_fits(c, entry.staging, usize(f.p.reserved)) then
-            try hosted.append(errors, "error[L0507]: `")
-            try hosted.append(errors, hosted.name(h, i))
-            try hosted.append(errors, "` has a frame larger than the selected firmware stack reservation\n")
+            mut name := hosted.name(h, i)
+            if r.declaration <> 0 then name = try scanning.spelling(w.names, w.declarations[r.declaration - 1].name) end if
+            try oversized_frame(errors, name, usize(f.p.reserved))
             fail refused
         end if
         area := try outgoing_area(c, parts)

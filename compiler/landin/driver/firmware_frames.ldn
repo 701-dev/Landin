@@ -36,7 +36,7 @@ xtensa_parameters: (w: checking.table, key: usize) -> (homes: usize, outgoing: u
     outgoing = (outgoing + 15) / 16 * 16
 end xtensa_parameters
 
-frame_requirements: (w: checking.table, key: usize, xtensa: bool, inout local: u64, inout outgoing: usize) -> none ! failure =
+frame_requirements: (w: checking.table, key: usize, inout local: u64, inout outgoing: usize) -> none ! failure =
     return when key == 0 or w.configuration[key - 1].inactive <> 0
     n := checking.node(w, key)
     if n.kind == syntax.k_binding then
@@ -45,7 +45,7 @@ frame_requirements: (w: checking.table, key: usize, xtensa: bool, inout local: u
             extent := try optimization.extent(w, shape)
             if local < extent.size then local = extent.size end if
         end if
-    elsif xtensa and (n.kind == syntax.k_call or n.kind == syntax.k_labeled_application) then
+    elsif (n.kind == syntax.k_call or n.kind == syntax.k_labeled_application) then
         head := checking.child(w, key, 1)
         binding := w.meanings[head - 1].bound
         if binding <> 0 then
@@ -55,14 +55,13 @@ frame_requirements: (w: checking.table, key: usize, xtensa: bool, inout local: u
         end if
     end if
     for i in usize(1)..n.slots do
-        try frame_requirements(w, checking.child(w, key, i), xtensa, local, outgoing)
+        try frame_requirements(w, checking.child(w, key, i), local, outgoing)
     end for
 end frame_requirements
 
 firmware_frames: (r: request, w: checking.table, errors: hosted.output) -> none ! failure =
     return when lenof r.firmware_entry == 0 or modules.same(r.mode, "check")
-    xtensa := modules.same(r.plan.target, "xtensa")
-    return when not xtensa and not modules.same(r.plan.target, "cortex-m0")
+    return when not modules.same(r.plan.target, "xtensa")
     stack := r.reservation[0]
     mut rejected := false
     for pass in usize(0)..1 do
@@ -76,27 +75,28 @@ firmware_frames: (r: request, w: checking.table, errors: hosted.output) -> none 
             continue when entry <> (pass == 0)
             mut local: u64 = 0
             mut outgoing: usize = 0
-            try frame_requirements(w, key, xtensa, local, outgoing)
-            mut overhead: usize = 24
-            if xtensa then
-                (homes, outgoing: area) := xtensa_parameters(w, key)
-                _ = area
-                overhead = 256 + outgoing + homes
-            end if
+            try frame_requirements(w, key, local, outgoing)
+            (homes, outgoing: area) := xtensa_parameters(w, key)
+            _ = area
+            overhead := 256 + outgoing + homes
             continue when u128(local) + u128(overhead) <= u128(stack)
-            try hosted.append(errors, "error[L0507]: `")
-            try hosted.append(errors, name)
-            try hosted.append(errors, "` has a frame larger than the selected ")
-            if stack % 1024 == 0 then
-                try hosted.decimal(errors, u128(stack / 1024))
-                try hosted.append(errors, " KiB")
-            else
-                try hosted.decimal(errors, u128(stack))
-                try hosted.append(errors, "-byte")
-            end if
-            try hosted.append(errors, " firmware stack reservation\n")
+            try oversized_frame(errors, name, stack)
             rejected = true
         end for
     end for
     fail refused when rejected
 end firmware_frames
+
+oversized_frame: (errors: hosted.output, name: []u8, stack: usize) -> none ! syntax.no_room =
+    try hosted.append(errors, "error[L0507]: `")
+    try hosted.append(errors, name)
+    try hosted.append(errors, "` has a frame larger than the selected ")
+    if stack % 1024 == 0 then
+        try hosted.decimal(errors, u128(stack / 1024))
+        try hosted.append(errors, " KiB")
+    else
+        try hosted.decimal(errors, u128(stack))
+        try hosted.append(errors, "-byte")
+    end if
+    try hosted.append(errors, " firmware stack reservation\n")
+end oversized_frame

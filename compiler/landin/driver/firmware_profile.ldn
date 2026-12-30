@@ -61,7 +61,8 @@ emit_firmware: (host: context, r: request, w: checking.table, t: lowering.table,
     work: modules.workspace = (tokens: tokens[0..<lenof tokens], spaces: spaces[0..<lenof spaces],
         faults: faults[0..<1024], layout: layout[0..<lenof layout], declarations: declarations[0..<4096],
         issues: issues[0..<1024], path: scratch[0..<65536])
-    fs := try driver_inputs.discover(host.fs, work, w.names, root, roots, r.library, "", slots, bytes, lines, entries, paths, objects, host.errors)
+    operands: [1][]u8 = [root]
+    fs := try driver_inputs.discover(host.fs, work, w.names, operands, roots, r.library, "", slots, bytes, lines, entries, paths, objects, host.errors)
     for i in usize(0)..<lenof fs.slots do
         original := try sources.get(fs.slots, bytes, fs.lines, lenof fs.slots, i + 1)
         publication.protect(selected.protected, original.name, objects[i]) else begin fail syntax.no_room end
