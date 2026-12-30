@@ -162,8 +162,12 @@ complete: (self: final_step) -> (bytes: []u8 from self) ! syntax.no_room =
 end complete
 
 flush: (self: final_step, errors: hosted.output) -> none =
+    return when errors.used[0] == 0
+    --  Publication has finished using the protected paths. The
+    --  dispatch cleanup colours only diagnostics still buffered then.
+    color_report(errors, self.r.protected.bytes, self.r.color)
     n := errors.used[0]
-    return when n == 0 or errors.bytes[n - 1] <> 10
+    return when errors.bytes[n - 1] <> 10
     self.channel.log(errors.bytes[0..<n - 1]) else begin return end
     errors.used[0] = 0
 end flush

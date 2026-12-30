@@ -30,6 +30,7 @@ request: type = struct
     cpu: usize
     dry: bool
     panic: bool
+    color: bool
 end request
 
 bad_use: atom
@@ -109,7 +110,7 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
     watch: timing = (meter: host.meter, data: observations[0..<1])
     mut r: request = (plan: p, source: "", roots: [], library: "", settings: [], protected: protected,
         mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", stack: "", build: "", stage: "", watch: watch,
-        args: [], cpu: 0, dry: false, panic: false)
+        args: [], cpu: 0, dry: false, panic: false, color: forced_color(args))
     mut command: []u8 = ""
     mut literal := false
     mut paths: usize = 0

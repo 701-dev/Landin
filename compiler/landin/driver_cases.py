@@ -100,13 +100,15 @@ end main
     yield 'run-output', ['run', *base, '-o', 'out', 'main.ldn'], simple, 2
     yield 'always', ['check', *base, '--color=always', 'main.ldn'], simple, 0
     yield 'check-emit', ['check', *base, '--emit=asm', 'main.ldn'], simple, 2
-    yield 'unwritten', ['run', *base, 'main.ldn'], b"""public main: () -> (code: i32) =
+    warning = b"""public main: () -> (code: i32) =
     mut a: i32 = 2147483647
     mut b: i32 = 1
     a = a + i32(1)
     code = a
 end main
-""", 132
+"""
+    yield 'unwritten', ['run', *base, 'main.ldn'], warning, 132
+    yield 'unwritten-color', ['run', *base, '--color=always', 'main.ldn'], warning, 132
     yield 'positive', ['check', *base, 'main.ldn'], source('positive/r491-loop-assignment'), 0
     for name in ('r491-match-extra-paren', 'r491-public-import'):
         yield name, ['check', *base, '--stage-report=stage.json', 'main.ldn'], source('negative/' + name), 1
