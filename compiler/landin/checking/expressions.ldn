@@ -952,6 +952,11 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             end if
             return
         end if
+        --  A provider discovered after the root walk can pass a routine
+        --  as a value. No direct call will enqueue that callback's body.
+        if sort == 0 then
+            try schedule(w, binding)
+        end if
         id = try binding_type(w, binding)
         if id == 0 and w.rows[binding].progress == 3 then
             refuse_expression(w, key)
