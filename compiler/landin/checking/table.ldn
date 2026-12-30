@@ -28,6 +28,7 @@ public row: type = struct
     refused_write: usize
     recovery_type: usize
     discarded: bool
+    inferred_erasure: bool
     sink_subject: usize
     pattern_subject: usize
     lent: usize

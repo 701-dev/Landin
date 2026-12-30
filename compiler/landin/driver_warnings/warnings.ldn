@@ -68,9 +68,11 @@ visit: (w: checking.table, task: checking.instance, key: usize, parent: usize, m
           k == syntax.k_inclusive_slice or k == syntax.k_half_open_slice then
         require_mut(w, task, checking.child(w, key, 1), marks)
     elsif k == syntax.k_address_of then
-        --  Erasing an address to a concept with only reading entries
-        --  does not take a mutable view.
+        --  Inferring a unique conformance takes the address before
+        --  selecting the concept. Only a contextual erasure can see
+        --  from the start that every entry reads through its receiver.
         if w.store.items[parent - 1].kind <> syntax.k_any_construction or
+           w.rows[view(task, parent)].inferred_erasure or
            operation(w, w.rows[view(task, parent)].owner, 0) <> 0 then
             require_mut(w, task, checking.child(w, key, 1), marks)
         end if
