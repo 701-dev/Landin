@@ -3,6 +3,20 @@ import compiler/landin/parser
 import compiler/landin/scanner
 import compiler/landin/syntax
 
+--  Recovery can read past a missing routine end and reach the next
+--  declaration's closer. Do not rename that declaration's own end.
+routine_closer: (d: detail) -> (safe: bool) =
+    safe = false
+    start := parser.token_from(d.seq, d.owner.first)
+    stop := parser.token_from(d.seq, d.issue.first)
+    return when start + 2 >= stop or d.seq[start + 1].kind <> scanner.colon or d.seq[start + 2].kind <> scanner.left_paren
+    for i in start + 3..<stop - 2 do
+        return when d.seq[i].kind == scanner.identifier and d.seq[i].name == d.primary.name
+          and d.seq[i + 1].kind == scanner.colon and d.seq[i + 2].kind == scanner.left_paren
+    end for
+    safe = true
+end routine_closer
+
 exact_syntax: (d: detail) -> none ! syntax.no_room =
     site := d.issue.site
     text := d.snap.text
@@ -20,6 +34,13 @@ exact_syntax: (d: detail) -> none ! syntax.no_room =
         i := parser.token_from(d.seq, first)
         if i > 0 then exact_edit(d.seq[i - 1].limit, last, "") end if
     elsif site == parser.at_bare_end then
+        if d.owner.kind == scanner.identifier then
+            mut label: [8192]u8 = zeroed
+            n := put(label, put(label, 0, "end "), text[d.owner.first..<d.owner.limit])
+            fail syntax.no_room when n > lenof label
+            exact_edit(first, last, label[0..<n])
+            return
+        end if
         mut value: []u8 = "end if"
         if d.owner.kind == scanner.kw_while then value = "end while"
         elsif d.owner.kind == scanner.kw_for then value = "end for"

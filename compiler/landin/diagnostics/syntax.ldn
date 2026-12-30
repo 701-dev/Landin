@@ -80,6 +80,19 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
         n = try describe(d, "this match is never closed", "opened here", "D77: a match closes with `end match`", "", "", 0)
         return
     end if
+    if site == parser.at_bare_end and owner == scanner.identifier then
+        word := token_near(d.seq, parser.token_from(d.seq, d.owner.first) + 2)
+        if word.kind == scanner.kw_for then
+            n = try describe(d, "a for loop closes with `end for`", "this traversal", "[1150]: a for loop closes with `end for`", "", "close it with `end %o`", 0)
+        elsif word.kind == scanner.kw_while then
+            n = try describe(d, "a while loop closes with `end while`", "this loop", "[1140]: a while loop closes with `end while`", "", "close it with `end %o`", 0)
+        elsif word.kind == scanner.kw_begin or word.kind == scanner.kw_unchecked then
+            n = try describe(d, "a labelled bare block closes with `end <label>`", "this block", "[1180]: a labelled bare block closes with `end` and its label", "", "close it with `end %o`", 0)
+        else
+            n = try describe(d, "an unconditional loop closes with `end loop`", "this loop", "[1130]: a loop closes with `end loop`", "", "close it with `end %o`", 0)
+        end if
+        return
+    end if
     if site == parser.at_bare_end and owner == scanner.kw_unchecked then
         n = try describe(d, "an unchecked region closes with `end unchecked`", "this region", "[1120]: an unchecked region closes with `end unchecked`", "", "close it with `end unchecked`", 0)
         return
@@ -395,7 +408,7 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
         return
     end if
     if site == parser.at_routine_name then
-        n = try describe(d, "`%p` is not the name this function declares", "declared here", "[1800]: `end` may repeat the function's name, and must name no other", "", "close it with `end %o`", 0)
+        n = try describe(d, "`%p` is not the name this function declares", "declared here", "[1800]: `end` may repeat the function's name, and must name no other", "", if routine_closer(d) then "close it with `end %o`" else "" end if, 0)
         return
     end if
     if site == parser.at_routine_end then

@@ -155,6 +155,12 @@ def special():
                               b'f: () -> none =\nendpublic\nnext: i32 = 1\n']):
         yield f'fix-damaged-{i}', {'main.ldn': data}, [
             ['fix', '--check', 'main.ldn'], ['fix', 'main.ldn']]
+    for i, data in enumerate([
+            b'fixed if true then\n    a: i32 = 0\nend\n',
+            b'f: () -> none =\n    rows: for x in 1..2 do\n        return\n    end\nend f\n',
+            b'f: () -> none =\n    match x\n        x: return\n    end bad\nend f\n']):
+        yield f'fix-closer-{i}', {'main.ldn': data}, [
+            ['fix', '--check', 'main.ldn'], ['fix', 'main.ldn']]
     yield 'fix-pin', {'a.ldn': b'public a: () -> none =\nend oops\n', 'b.ldn': warning}, [
         ['fix', '--check', 'a.ldn', 'b.ldn'], ['fix', 'a.ldn', 'b.ldn']]
     yield 'fix-literal', {'-x.ldn': broken}, [

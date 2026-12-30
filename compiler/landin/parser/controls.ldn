@@ -20,31 +20,41 @@ close_control: (p: header_state, opened: scanner.token, word: usize, label: usiz
             return
         end if
     end if
-    if peek(p, 0) == scanner.kw_end and peek(p, 1) == scanner.end_of_input and (word == scanner.kw_if or word == scanner.kw_match) then
+    if peek(p, 0) == scanner.kw_end and not outer_end(p) and peek(p, 1) <> scanner.kw_if and peek(p, 1) <> scanner.kw_match then
+        --  A match still expects another case name. A fixed conditional
+        --  has no mechanical repair for a missing closing word.
         if word == scanner.kw_match then
             try complain(p, at_match_name, 100, current(p), opened)
             return
         end if
-        --  A bare end can be a misspelt closer only on the line
-        --  that opened the branch or at its indentation or less.
-        index: usize = p.c[0].index
-        mut i: usize = index
-        while i > 0 and p.facts[i].starts == 0 do
-            dec i
-        end while
-        at: usize = token_from(p.seq, opened.first)
-        if opened.kind == scanner.kw_fixed or (i == index and p.facts[index].indent > p.facts[at].indent) or (i <> index and at < i) then
+        index := p.c[0].index
+        mut i := index
+        while i > 0 and p.facts[i].starts == 0 do dec i end while
+        at := token_from(p.seq, opened.first)
+        --  Only replace a closer on the opener's own line or at its
+        --  indentation or less. Leave an enclosing loop's word to it.
+        mut outer := closes_enclosing(p)
+        if p.c[0].owner > 0 and p.facts[index].starts <> 0 and p.facts[index].indent < p.facts[at].indent
+          and peek(p, 1) == scanner.identifier and p.facts[index + 1].starts <> 0 and peek(p, 2) == scanner.colon then
+            outer = true
+        end if
+        for target in p.targets[0..<p.c[0].targets] do
+            continue when target.start >= at
+            if target.label <> 0 then
+                if peek(p, 1) == scanner.identifier and p.seq[index + 1].name == target.label then outer = true end if
+            elsif peek(p, 1) == p.seq[target.word].kind then outer = true end if
+        end for
+        if opened.kind == scanner.kw_fixed or outer or (i == index and p.facts[index].indent > p.facts[at].indent) or (i <> index and at < i) then
             try complain(p, at_control_end, 104, gap(p), opened)
             return
         end if
-    end if
-    if peek(p, 0) == scanner.kw_end and not outer_end(p) and peek(p, 1) <> scanner.kw_if and peek(p, 1) <> scanner.kw_match then
         mut wrong: scanner.token = current(p)
         step(p)
         k: usize = peek(p, 0)
         if p.facts[p.c[0].index].starts == 0 and (k == scanner.identifier or loop_head(p, 0) or k == scanner.kw_unchecked or (word <> scanner.identifier and peek(p, 1) == word)) then
             step(p)
-            if peek(p, 0) == word and p.facts[p.c[0].index].starts == 0 then
+            if peek(p, 0) == word and p.facts[p.c[0].index].starts == 0
+              and (word <> scanner.identifier or p.seq[p.c[0].index].name == label) then
                 step(p)
             end if
         end if
