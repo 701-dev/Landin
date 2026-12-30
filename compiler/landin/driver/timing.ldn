@@ -1,0 +1,106 @@
+import compiler/landin/checking
+import compiler/landin/report_publication
+import compiler/landin/publication
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/processes
+import compiler/landin/sources
+import compiler/landin/stage_reports
+import compiler/landin/syntax
+import core/text
+import core/text/scanning
+
+--  A loader observer translates source events into clock samples. The
+--  loader has no dependency on either the clock or the report format.
+timing: type = struct
+    meter: any processes.meter
+    data: []mut stage_reports.observer
+end timing
+
+sample: (self: timing, id: usize, event: modules.event) -> none ! syntax.no_room =
+    return when not self.data[0].enabled
+    if event == modules.scan then
+        stage_reports.parsing_batch(self.data[0], self.meter, false) else begin fail syntax.no_room end
+    end if
+    mut step: stage_reports.source_step = stage_reports.parsing
+    if event == modules.scan then step = stage_reports.scan_started
+    elsif event == modules.finished then step = stage_reports.done end if
+    stage_reports.watch_source(self.data[0], self.meter, id, step) else begin fail syntax.no_room end
+    if event == modules.finished then
+        stage_reports.parsing_batch(self.data[0], self.meter, true) else begin fail syntax.no_room end
+    end if
+end sample
+
+timing is modules.listener (sample: sample)
+
+next_stage: (r: request, stage: []u8) -> none ! failure =
+    try stage_reports.ended(r.watch.data[0], r.watch.meter, stage)
+    try stage_reports.began(r.watch.data[0], r.watch.meter)
+end next_stage
+
+step: (r: request, name: []u8) -> none ! failure =
+    try stage_reports.emission_began(r.watch.data[0], r.watch.meter, name)
+end step
+
+timings: (r: request, w: checking.table, units: []modules.unit, items: usize,
+          o: hosted.output) -> none ! failure =
+    return when lenof r.stage == 0
+    blank: sources.snapshot = (id: 0, name: "", text: "", starts: [])
+    empty: stage_reports.source = (snapshot: blank, logical: "", nodes: 0)
+    mut rows: [257]stage_reports.source = [257 of empty]
+    for i in usize(0)..<lenof w.slots do
+        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, i + 1)
+        key := units[w.owners[i].owner - 1].logical
+        logical := scanning.spelling(w.names, key) else ""
+        rows[i] = (snapshot: snap, logical: logical, nodes: w.store.trees[i].nodes)
+    end for
+    mut b := text.over(o.bytes)
+    try stage_reports.render(b, r.watch.data[0], rows[0..<lenof w.slots], lenof w.declarations, items)
+    o.used[0] = text.length(b)
+end timings
+
+check_report: (host: context, r: request, w: checking.table, units: []modules.unit, items: usize)
+              -> (status: i32) ! failure =
+    status = 0
+    return when lenof r.stage == 0
+    if r.dry then
+        try action(host.output, "write ", r.stage)
+        return
+    end if
+    mut bytes: [262144]u8 = zeroed
+    mut used: [1]usize = zeroed
+    clock: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    try timings(r, w, units, items, clock)
+    mut paths: [1048576]u8 = zeroed
+    mut starts: [8449]usize = zeroed
+    mut ids: [16898]u64 = zeroed
+    mut protected: publication.inputs = (bytes: paths[0..<1048576], used: 0,
+        starts: starts[0..<8449], count: 0, identities: ids[0..<16898], pairs: 0)
+    mut entries: [4]publication.entry = zeroed
+    mut timing: [1]publication.entry = zeroed
+    mut why: [8192]u8 = zeroed
+    mut cleanup: [8192]u8 = zeroed
+    mut reason: [8192]u8 = zeroed
+    mut retained: [8192]u8 = zeroed
+    mut artifacts: publication.group = (entries: entries[0..<4], count: 0, committed: false,
+        state: 0, why: why[0..<8192], size: 0, cleanup: cleanup[0..<8192], retained: 0)
+    mut stage: publication.group = (entries: timing[0..<1], count: 0, committed: false,
+        state: 0, why: reason[0..<8192], size: 0, cleanup: retained[0..<8192], retained: 0)
+    mut inputs: [8449][]u8 = [8449 of ""]
+    for i in usize(0)..<lenof w.slots do
+        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, i + 1)
+        inputs[i] = snap.name
+    end for
+    for i in usize(0)..<lenof r.responses_used do
+        inputs[lenof w.slots + i] = r.responses_used[i]
+    end for
+    report_publication.protect_paths(host.fs, protected, inputs[0..<lenof w.slots + lenof r.responses_used]) else begin fail refused end
+    policy: report_publication.policy = zeroed
+    absent: report_publication.document = (path: "", bytes: "")
+    docs: report_publication.reports = (source_map: absent, stack: absent, build: absent,
+        stage: (path: r.stage, bytes: bytes[0..<used[0]]))
+    report_publication.publish(host.fs, host.adapter, artifacts, stage, protected, [], docs, policy) else (problem)
+        try hosted.append(host.errors, reason[0..<stage.size])
+        status = if problem == report_publication.conflict then 2 else 1 end if
+    end
+end check_report

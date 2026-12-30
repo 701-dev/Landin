@@ -5,6 +5,7 @@ import compiler/landin/processes
 import compiler/landin/publication
 import compiler/landin/responses
 import compiler/landin/sources
+import compiler/landin/stage_reports
 import compiler/landin/syntax
 import compiler/landin/toolchain
 
@@ -20,6 +21,9 @@ request: type = struct
     build_mode: []u8
     optimize: []u8
     specialize: []u8
+    build: []u8
+    stage: []u8
+    watch: timing
     stack: []u8
     args: [][]u8
     cpu: usize
@@ -41,6 +45,7 @@ end usage
 
 context: type = struct
     fs: any files.filesystem
+    meter: any processes.meter
     tools: any processes.runner
     adapter: any publication.adapter
     output: hosted.output
@@ -56,8 +61,13 @@ parse: (host: context, args: [][]u8, consumed: [][]u8) -> (status: i32) ! failur
         assembly: "", output: "", directory: "", script: "", identity: "", directories: empty,
         libraries: empty, native: true, debug: false, static_link: true, threads: false,
         hard_float: false, object: false)
+    mut rows: [32768]u8 = zeroed
+    mut steps: [4096]u8 = zeroed
+    mut times: [257]stage_reports.times = zeroed
+    mut observations: [1]stage_reports.observer = [stage_reports.start(false, rows, steps, times)]
+    watch: timing = (meter: host.meter, data: observations[0..<1])
     mut r: request = (plan: p, source: "", roots: [], library: "", settings: [], responses_used: consumed,
-        mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", stack: "",
+        mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", stack: "", build: "", stage: "", watch: watch,
         args: [], cpu: 0, dry: false, panic: false)
     mut command: []u8 = ""
     mut literal := false
@@ -85,7 +95,7 @@ parse: (host: context, args: [][]u8, consumed: [][]u8) -> (status: i32) ! failur
                 while split < lenof word and word[split] <> 61 do inc split end while
                 mut key := word[0..<split]
                 if modules.same(key, "-o") then key = "--output" end if
-                if not modules.among(key, "--root --library --option --build-mode --optimize --specialize --target --level --link --toolchain --linker --emit --output --stack-report --debug --color") then
+                if not modules.among(key, "--root --library --option --build-mode --optimize --specialize --target --level --link --toolchain --linker --emit --output --stack-report --build-report --stage-report --debug --color") then
                     try usage(errors, "unknown option: ", word)
                 end if
                 if not modules.among(key, "--root --option") then
@@ -125,6 +135,8 @@ parse: (host: context, args: [][]u8, consumed: [][]u8) -> (status: i32) ! failur
                 elsif modules.same(key, "--linker") then p.linker = value
                 elsif modules.same(key, "--emit") then r.mode = value
                 elsif modules.same(key, "--output") then p.output = value
+                elsif modules.same(key, "--stage-report") then r.stage = value
+                elsif modules.same(key, "--build-report") then r.build = value
                 elsif modules.same(key, "--stack-report") then r.stack = value
                 elsif modules.same(key, "--debug") then
                     if not modules.among(value, "full none") then try usage(errors, "unknown debug mode: ", value) end if
@@ -169,6 +181,8 @@ parse: (host: context, args: [][]u8, consumed: [][]u8) -> (status: i32) ! failur
     r.roots = roots[0..<paths]
     r.settings = settings[0..<options]
     r.plan = p
+    observations[0].enabled = lenof r.stage > 0
+    try stage_reports.began(observations[0], host.meter)
     status = try compile(host, r)
 end parse
 
@@ -194,8 +208,8 @@ dispatch: (host: context, args: [][]u8) -> (status: i32) ! failure =
 end dispatch
 
 public invoke: (fs: any files.filesystem, tools: any processes.runner, adapter: any publication.adapter,
-                args: [][]u8, output: hosted.output, errors: hosted.output) -> (status: i32) =
-    host: context = (fs: fs, tools: tools, adapter: adapter, output: output, errors: errors)
+                meter: any processes.meter, args: [][]u8, output: hosted.output, errors: hosted.output) -> (status: i32) =
+    host: context = (fs: fs, tools: tools, meter: meter, adapter: adapter, output: output, errors: errors)
     status = 1
     return when not tools.begin_invocation()
     defer tools.end_invocation()

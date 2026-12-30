@@ -1,3 +1,5 @@
+import compiler/landin/machine_counts
+import compiler/landin/report_publication
 import compiler/landin/aarch64
 import compiler/landin/checking
 import compiler/landin/codeview
@@ -20,7 +22,9 @@ import core/text/scanning
 
 emit: (host: context, r: request, w: checking.table, t: lowering.table,
        units: []modules.unit, nodes: []mut optimization.node, scopes: []resolution.scope,
-       objective: usize) -> (status: i32) ! failure =
+       options: optimization.pipeline_options, instances: []optimization.specialization,
+       copies: optimization.copy_work) -> (status: i32) ! failure =
+    objective := options.objective
     cpu := r.cpu
     symbols_on := r.plan.debug
     mut sizes: [512]usize = zeroed
@@ -66,7 +70,10 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
         routines.exposures(c)
     end if
     hosted.rank_atoms(c)
-    try allocate(w, t, nodes, objective, symbols_on, d, cpu, pooled, sizes, depths)
+    mut rows: [512]build_reports.routine = zeroed
+    mut recorded: [1]usize = zeroed
+    limit: usize = if lenof r.build == 0 then 0 else lenof rows end if
+    try allocate(w, t, nodes, objective, symbols_on, d, cpu, pooled, sizes, depths, rows[0..<limit], recorded)
     if not c.arm then
         stack = try routines.support(c, symbols_on, objective, pooled[0..<73728])
     end if
@@ -90,7 +97,18 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
         end if
         try aarch64.trailer(c)
     end if
-    status = try publish(host, r, c, units, sizes, depths)
+    if not modules.same(r.plan.target, "darwin-arm64") then
+        try hosted.append(c.o, "\t.file \"landin\"\n")
+    end if
+    mut types: [512]build_reports.layout = zeroed
+    mut offsets: [4096]u64 = zeroed
+    mut m: usize = 0
+    if lenof r.build > 0 then m = try machine_counts.layouts(w, types, offsets) end if
+    e: build_reports.evidence = (items: t.items[0..<t.used[0]], jobs: w.work, objective: objective,
+        mode: options.mode, instances: instances, copies: copies.rows[0..<copies.counts[0]],
+        routines: rows[0..<recorded[0]], layouts: types[0..<m], offsets: offsets[0..<lenof offsets])
+    try step(r, "writing and toolchain")
+    status = try publish(host, r, c, units, sizes, depths, e)
 end emit
 
 debug_sections: (host: context, base: debug.context, stack: bool) -> none ! syntax.no_room =
@@ -106,7 +124,7 @@ debug_sections: (host: context, base: debug.context, stack: bool) -> none ! synt
 end debug_sections
 
 publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
-          sizes: []usize, depths: []usize) -> (status: i32) ! failure =
+          sizes: []usize, depths: []usize, e: build_reports.evidence) -> (status: i32) ! failure =
     w := c.w
     mut inputs: [8449][]u8 = [8449 of ""]
     mut logical: [257][]u8 = [257 of ""]
@@ -124,13 +142,15 @@ publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
     mut side: [1048576]u8 = zeroed
     mut path: [8192]u8 = zeroed
     mut scratch: [8192]u8 = zeroed
-    mut used: [2]usize = zeroed
+    mut used: [5]usize = zeroed
+    mut stack: [1048576]u8 = zeroed
+    mut build: [1048576]u8 = zeroed
+    mut stage: [262144]u8 = zeroed
     doc: hosted.output = (bytes: side[0..<lenof side], used: used[0..<1])
     name: hosted.output = (bytes: path[0..<8192], used: used[1..<2])
+    f: build_reports.files = (slots: w.slots, bytes: w.bytes, lines: w.lines,
+        logical: logical[0..<lenof w.slots], cache: cache[0..<lenof w.slots])
     if plan.debug or r.panic or w.caller_fills[0] <> 0 then
-        fail invalid when lenof r.stack <> 0
-        f: build_reports.files = (slots: w.slots, bytes: w.bytes, lines: w.lines,
-            logical: logical[0..<lenof w.slots], cache: cache[0..<lenof w.slots])
         mut callers: [257]usize = zeroed
         mut n: usize = 0
         mut at := checking.first_caller_fill(w)
@@ -149,16 +169,30 @@ publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
         plan.identity = try build_reports.create_map(plan, f, callers[0..<n], r.panic, scratch, c.o, doc)
         try hosted.append(name, plan.output)
         try hosted.append(name, ".sources.json")
-    elsif lenof r.stack <> 0 then
-        try stack_projection.render(c, units, plan, r.optimize, r.specialize, sizes, depths, doc)
-        try hosted.append(name, r.stack)
     end if
+    if lenof r.stack <> 0 then
+        out: hosted.output = (bytes: stack[0..<lenof stack], used: used[2..<3])
+        try stack_projection.render(c, units, plan, r.optimize, r.specialize, sizes, depths, out)
+    end if
+    if lenof r.build <> 0 then
+        out: hosted.output = (bytes: build[0..<lenof build], used: used[3..<4])
+        mut work: [16896]usize = zeroed
+        try build_reports.json(out, plan, f, w, c.t, e, "", work)
+    end if
+    try next_stage(r, "emission")
+    clock: hosted.output = (bytes: stage[0..<lenof stage], used: used[4..<5])
+    try timings(r, w, units, c.t.used[0], clock)
     if r.dry then
         try preview(host, r, plan, path[0..<used[1]])
         status = 0
         return
     end if
+    docs: report_publication.reports = (
+        source_map: (path: path[0..<used[1]], bytes: side[0..<used[0]]),
+        stack: (path: r.stack, bytes: stack[0..<used[2]]),
+        build: (path: r.build, bytes: build[0..<used[3]]),
+        stage: (path: r.stage, bytes: stage[0..<used[4]]))
     status = driver_outputs.finish(host.fs, host.tools, host.adapter, plan,
         inputs[0..<lenof w.slots + lenof r.responses_used], c.o.bytes[0..<c.o.used[0]],
-        path[0..<used[1]], side[0..<used[0]], r.mode, r.args, host.errors)
+        docs, r.mode, r.args, host.errors)
 end publish

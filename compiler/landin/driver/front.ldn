@@ -10,12 +10,13 @@ import compiler/landin/resolution
 import compiler/landin/responses
 import compiler/landin/scanner
 import compiler/landin/sources
+import compiler/landin/stage_reports
 import compiler/landin/syntax
 import compiler/landin/toolchain
 import core/text/locations
 import core/text/scanning
 
-failure: type = toolchain.space | toolchain.invalid | bad_use | refused | invalid | syntax.no_room | syntax.invalid_tree |
+failure: type = stage_reports.failure | toolchain.space | toolchain.invalid | bad_use | refused | invalid | syntax.no_room | syntax.invalid_tree |
     scanning.absent | scanning.full | locations.outside | scanner.exhausted |
     modules.invalid_source | resolution.unsupported | checking.unsupported |
     lowering.unsupported | optimization.invalid_rewrite | responses.space
@@ -135,11 +136,19 @@ compile: (host: context, r: request) -> (status: i32) ! failure =
     g: modules.graph = (units: units[0..<257], files: owners[0..<257], nodes: nodes[0..<32768], reports: reports[0..<4096], used: progress[0..<1])
     cfg: modules.request = (g: g, store: store, names: names, facts: try target(r, names), bytes: bytes[0..<lenof bytes],
         overrides: overrides[0..<lenof r.settings], options: options[0..<4096])
-    modules.load_with_startup(fs, cfg, work, startup) else (problem)
+    observers: [1]any modules.listener = [any(addr r.watch)]
+    modules.load_with_startup(fs, cfg, work, startup, observers) else (problem)
         if problem == modules.invalid_source then try syntax_failure(cfg, fs, work, host.errors) end if
         fail problem
     end
+    for i in usize(0)..<progress[0].files do
+        original := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, owners[i].snapshot)
+        owners[i].path = try scanning.intern(names, original.name)
+    end for
+    try next_stage(r, "loading")
+    try next_stage(r, "syntax")
     try modules.configure(cfg)
+    try next_stage(r, "configuration")
     if progress[0].errors > 0 then try diagnose(cfg, fs, progress[0].reports, host.errors) end if
     fail refused when progress[0].files == 0
     status = try resolve(host, r, fs, cfg)
@@ -154,6 +163,7 @@ resolve: (host: context, r: request, fs: modules.host, cfg: modules.request) -> 
     mut imports: [4096]resolution.binding = zeroed
     data: resolution.table = (replacements: replacements[0..<131072], edits: edits[0..<4096], scopes: scopes[0..<32768], declarations: decls[0..<32768], nodes: facts[0..<32768], reports: cfg.g.reports, imports: imports[0..<4096])
     n := try resolution.project_names(cfg.store, cfg.names, data, cfg.g, cfg.options, cfg.bytes)
+    try next_stage(r, "resolution")
     try diagnose(cfg, fs, n.reports, host.errors)
     files := cfg.g.used[0].files
     mut ordered: [257]sources.record = zeroed
@@ -187,9 +197,8 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     if count[0] == 0 and assertions then
         count[0] = try modules.layout_assertions(configuration)
     end if
+    try next_stage(r, "checking")
     try diagnose(configuration, fs, count[0], host.errors)
-    status = 0
-    return when modules.same(r.mode, "check")
     fail refused when host.tools.cancellation() <> 0
     status = try lower(host, r, configuration, fs, w, data)
 end check_types

@@ -29,6 +29,9 @@ preview: (host: context, r: request, request_plan: toolchain.request, companion:
     end if
     try action(o, "write ", plan.output)
     try action(o, "write ", companion)
+    try action(o, "write ", r.build)
+    try action(o, "write ", r.stack)
+    try action(o, "write ", r.stage)
     return when not link
     mut bytes: [65536]u8 = zeroed
     mut resolved: [8192]u8 = zeroed

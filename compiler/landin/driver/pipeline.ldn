@@ -39,6 +39,12 @@ lower: (host: context, r: request, cfg: modules.request, fs: modules.host,
     end
     try diagnose(cfg, fs, w.count[0], host.errors)
     fail invalid when not try verifier.check(w, t, seen, queue)
+    try next_stage(r, "lowering")
+    if modules.same(r.mode, "check") then
+        status = try check_report(host, r, w, cfg.g.units, t.used[0])
+        return
+    end if
+    try step(r, "optimization")
     status = try optimize(host, r, w, t, cfg.g.units, data.scopes, seen, queue)
 end lower
 
@@ -179,7 +185,9 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     empty: optimization.site_report = (rows: [], used: [])
     report: optimization.pipeline_report = (sizes: [], instances: spec_decisions[0..<512], transport: [], layout_notes: [], sites: empty, simplification: quiet)
     try optimization.optimize(w, t, inl_dest, options, work, report)
+    try step(r, "verification")
     fail invalid when not try verifier.check(w, inl_dest, seen, queue)
     fail refused when host.tools.cancellation() <> 0
-    status = try emit(host, r, w, inl_dest, units, slot_work.nodes, scopes, objective)
+    try step(r, "backend")
+    status = try emit(host, r, w, inl_dest, units, slot_work.nodes, scopes, options, report.instances, inl_work)
 end optimize
