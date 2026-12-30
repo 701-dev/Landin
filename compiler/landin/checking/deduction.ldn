@@ -471,6 +471,15 @@ end check_labels_at_call
 check_pattern: (w: table, key: usize, applied: bool) -> none ! syntax.no_room =
     return when key == 0
     item: syntax.node = node(w, key)
+    --  Resolution binds a qualified name on the selection. Its prefix
+    --  names an import and has no type declaration of its own.
+    if item.kind == syntax.k_member_selection and w.meanings[key - 1].bound <> 0 then
+        index: usize = w.meanings[key - 1].bound
+        if applied and w.declarations[index - 1].sort <> 2 then
+            try report(w, 304, key, 0, true, false)
+        end if
+        return
+    end if
     if item.kind == syntax.k_type_reference then
         index: usize = w.meanings[key - 1].bound
         text: []u8 = word(w, key)
