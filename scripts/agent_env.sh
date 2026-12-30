@@ -93,7 +93,17 @@ fi
 mkdir -p "$cache"
 script=$(mktemp "$cache/print-dev-env.XXXXXX")
 trap 'rm -f "$script" "$script".*' EXIT
-nix --extra-experimental-features 'nix-command flakes' print-dev-env \
+# Three SessionStart hooks can run on a resume. Leave time for all
+# three inside the launcher's 120 seconds, even with a cold store.
+runner=()
+if [ "${1:-}" = --session-start ]; then
+    if ! command -v timeout >/dev/null; then
+        echo 'agent_env: run ./scripts/agent_env.sh to warm the cache before starting a session' >&2
+        exit 1
+    fi
+    runner=(timeout -k 2 25)
+fi
+"${runner[@]}" nix --extra-experimental-features 'nix-command flakes' print-dev-env \
     --option warn-dirty false --profile "$cache/$key.profile" "$root" \
     < /dev/null > "$script"
 

@@ -9,8 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 import struct
 import subprocess
+import sys
 
-from firmware_cases import readers, same
+from firmware_cases import ROOT, readers, same
+
+sys.path.insert(0, str(ROOT / "scripts"))
+import lane_refine
 
 PROLOGUE = struct.Struct(">IBII")  # Low bytes, save a7, a7 home, register count.
 FRAME = struct.Struct(">I")
@@ -240,7 +244,7 @@ def compare(case, reference, output, placement, machine):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path, required=True)
-    parser.add_argument("--refine", type=Path, required=True)
+    lane_refine.argument(parser)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     output = args.output.resolve()

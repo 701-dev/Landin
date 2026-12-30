@@ -1,0 +1,63 @@
+import core/window
+
+fixed if compiler.os == linux then
+    linker.library("landin_x11")
+    linker.library("X11")
+
+    extern(c) lw_open: (width: i32, height: i32, handles: ptr mut usize) -> (session: usize)
+    extern(c) lw_close: (session: usize) -> none
+    extern(c) lw_now: () -> (milliseconds: u64)
+    extern(c) lw_next: (session: usize, delay: i32, words: ptr mut i32,
+                        raw: ptr mut usize) -> (status: i32)
+    extern(c) lw_present: (session: usize, pixels: ptr u8) -> (ok: i32)
+
+    --- display unavailable, unsupported visual or failed transfer
+    public unavailable: atom
+
+    --- Own the loop until the client stops. The display and window are
+    --- borrowed for the run. Only the current frame may read host.raw.
+    public run: (app: type is window.client, receiver: app, width: i32, height: i32,
+                 pixels: []mut u8) -> none ! unavailable | window.invalid =
+        fail window.invalid when width > 32767 or height > 32767
+        initial: window.event = (kind: window.resize, a: width, b: height, c: 256)
+        _ = try window.fit(initial, lenof pixels)
+        mut handles: [2]usize = zeroed
+        session := lw_open(width, height, addr handles[0])
+        fail unavailable when session == 0
+        defer lw_close(session)
+        mut host: window.native = (display: handles[0], handle: handles[1], view: 0, raw: 0)
+        mut alarm: window.timer = zeroed
+        mut extent := initial
+        mut input := initial
+        loop do
+            (paint: draw, stop: done) := app.frame(receiver, host, input, lw_now(), alarm, pixels)
+            if draw then
+                _ = try window.fit(extent, lenof pixels)
+                fail unavailable when lw_present(session, addr pixels[0]) == 0
+            end if
+            return when done
+            -- Give queued input a turn even if every wake rearms for now.
+            previous_wake := input.kind == window.wake
+            host.raw = 0
+            loop do
+                now := lw_now()
+                if not previous_wake and window.due(alarm, now) then
+                    input = (kind: window.wake, a: 0, b: 0, c: 0)
+                    break
+                end if
+                mut words: [4]i32 = zeroed
+                status := lw_next(session, window.timeout(alarm, now), addr words[0], addr host.raw)
+                fail unavailable when status < 0
+                if status > 0 then
+                    input = (kind: words[0], a: words[1], b: words[2], c: words[3])
+                    if input.kind == window.resize then extent = input end if
+                    break
+                end if
+                if window.due(alarm, lw_now()) then
+                    input = (kind: window.wake, a: 0, b: 0, c: 0)
+                    break
+                end if
+            end loop
+        end loop
+    end run
+end if
