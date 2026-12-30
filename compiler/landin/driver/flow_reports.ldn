@@ -419,11 +419,66 @@ place_report: (w: checking.table, issue: modules.issue, errors: hosted.output, k
     end if
 end place_report
 
-control_report: (w: checking.table, issue: modules.issue, errors: hosted.output, key: usize, other: usize) -> none ! failure =
+--  A call in the last slot of a branch may have been checked as
+--  a statement. Its value belongs to the branch or recovery as a
+--  whole. Use the actual block edge, not source-line indentation.
+tail_context: (w: checking.table, call: usize) -> (context: usize) =
+    context = 0
+    tree := w.store.trees[w.rows[call].source - 1]
+    mut body: usize = 0
+    for i in call + 1..tree.start + tree.nodes do
+        item := w.store.items[i - 1]
+        if item.kind == syntax.k_block then
+            return when checking.child(w, i, 1) <> call
+            body = i
+            break
+        end if
+    end for
+    return when body == 0
+    for i in body + 1..tree.start + tree.nodes do
+        item := w.store.items[i - 1]
+        if item.kind == syntax.k_if_statement or item.kind == syntax.k_match_statement or item.kind == syntax.k_bare_block then
+            return when item.first > w.store.items[call - 1].first
+            if checking.child(w, i, 1) == body then context = i end if
+            for j in usize(2)..item.slots do
+                arm := checking.child(w, i, j)
+                if checking.child(w, arm, 2) == body then context = i end if
+            end for
+            return
+        elsif item.kind == syntax.k_recovery_clause and checking.child(w, i, 1) == body then
+            for j in i + 1..tree.start + tree.nodes do
+                if w.store.items[j - 1].recovery == i - tree.start then
+                    head := checking.child(w, j, 1)
+                    d := w.meanings[head - 1].bound
+                    if d <> 0 and w.declarations[d - 1].sort == 0 then context = checking.declared(w, d) end if
+                    return
+                end if
+            end for
+            return
+        elsif item.kind == syntax.k_function_declaration then
+            return
+        end if
+    end for
+end tail_context
+
+control_report: (w: checking.table, report: modules.issue, errors: hosted.output, key: usize, other: usize) -> none ! failure =
+    mut issue := report
     mut k: usize = 0
     mut related: usize = 0
     if key <> 0 then k = w.store.items[key - 1].kind end if
     if other <> 0 then related = w.store.items[other - 1].kind end if
+    if issue.code == 331 and (related == syntax.k_call or related == syntax.k_labeled_application) then
+        context := tail_context(w, other)
+        if context <> 0 then
+            item := w.store.items[context - 1]
+            related = item.kind
+            issue.first = issue.start
+            issue.limit = issue.stop
+            issue.related = w.rows[context].source
+            issue.start = item.first
+            issue.stop = item.limit
+        end if
+    end if
     if issue.code == 332 then
         if k == syntax.k_if_statement and checking.child(w, key, 1) == 0 then
             try hosted.append(errors, "this value-producing `if` has a fallthrough path with no value")
