@@ -260,7 +260,10 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     imported_count: usize = n.imports
     w: checking.table = (owners: owners, units: configuration.g.units, lines: lines, caller_fills: fills[0..<1], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: facts[0..<65537], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<2049], evidence: tables[0..<257], selections: selections[0..<8193], cells: cells[0..<65537], rows: type_rows[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
     assertions := configuration.g.used[0].assertions <> 0
-    try checking.program(w, lenof slots, owners, assertions)
+    checking.program(w, lenof slots, owners, assertions) else (problem)
+        --  A later unsupported form must not hide an earlier refusal.
+        fail problem when problem <> checking.unsupported or count[0] == 0
+    end
     try module_access(w)
     if count[0] == 0 and assertions then
         count[0] = try modules.layout_assertions(configuration)
