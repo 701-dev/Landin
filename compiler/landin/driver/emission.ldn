@@ -21,7 +21,7 @@ import compiler/landin/stack_projection
 import core/text/scanning
 
 --  Emission overwrites the used prefix before publication.
-mut assembly_bytes: [8388608]u8 = zeroed
+mut assembly_bytes: [16777216]u8 = zeroed
 
 symbol_storage: type = struct
     scratch: [131072]u8
