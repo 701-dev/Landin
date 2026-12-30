@@ -9,7 +9,7 @@ transfers_out: (w: table, body: usize) -> (yes: bool) =
     for i in usize(2)..<w.store.items[body - 1].slots + 1 do
         statement := child(w, body, i)
         k := w.store.items[statement - 1].kind
-        if k == syntax.k_return_statement or k == syntax.k_fail_statement then
+        if (k == syntax.k_return_statement or k == syntax.k_fail_statement) and child(w, statement, w.store.items[statement - 1].slots) == 0 then
             yes = true
             return
         end if
@@ -44,7 +44,7 @@ end partial_operand
 --  Conversion diagnostics that name different actuals are ordered by
 --  the printed type name at the same application.
 conversion_name: (w: table, context: issue_context) -> (name: []u8 from w) =
-    name = []
+    name = w.bytes[0..<0]
     return when context.job == 0 or context.primary == 0 or context.secondary == 0
     return when w.store.items[context.primary - 1].kind <> syntax.k_call or context.actual <> u64(nominal)
     index := w.meanings[context.secondary - 1].bound
