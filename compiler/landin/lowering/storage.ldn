@@ -302,7 +302,9 @@ sh_inout: (w: checking.table, decl: usize) -> (yes: bool) =
     if local <> 0 then
         key: usize = w.store.trees[w.declarations[decl - 1].source - 1].start + local
         source: usize = checking.child(w, key, 1)
-        yes = checking.child(w, key, 2) == 0 and checking.child(w, key, 3) == binding and w.rows[w.rows[source].typed].view == 0
+        shape := w.rows[w.rows[source].typed]
+        yes = checking.child(w, key, 2) == 0 and checking.child(w, key, 3) == binding and
+              (shape.kind == checking.fixed_array or (shape.kind == checking.slice and shape.view == 0))
     end if
 end sh_inout
 
