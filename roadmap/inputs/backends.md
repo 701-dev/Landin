@@ -2506,3 +2506,109 @@ close, two failed closes and refusals on every channel operation.
 Resource tests check the units and field order with fixed samples
 and compare monotonicity on live counters. Assembly, linking and
 publication through this runner remain separate work.
+
+## Assembly, linking and publication
+
+The [link stage](../../compiler/landin/linking/build.ldn) takes a
+checked plan, absolute input and search paths, and the caller's
+protected snapshots. Firmware also needs its profile and derived
+script. The [publication group](../../compiler/landin/publication/group.ldn)
+keeps the previous files until every new output has passed validation
+and installation. The native adapters share the Ada compiler's C
+primitives. These comparisons test the bindings and the decisions
+above those primitives. Ada still runs the production driver.
+
+From the pinned Linux x86-64 environment, use a fresh output directory
+on a filesystem that permits execution.
+
+```sh
+./scripts/dev-build.sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/toolchain_cases.py "$refine" "$out/plans"
+python3 compiler/landin/link_cases.py "$refine" "$out/links"
+```
+
+The [comparison](../../compiler/landin/link_cases.py) runs the Landin
+code at `none`, `size` and `speed`. Ada supplies assembly and the
+reference plans. Static and libc links produced identical images
+and returned 42 on Linux x86-64 and under QEMU on arm64 and RV64.
+MinGW and MSVC-target Clang cross links matched on Windows x86-64
+and arm64. A separate debug build matched the Ada driver's executable
+and PDB. A failed MinGW link can leave a partial image with an extra
+`.exe`. The stage moves it under the reservation before cleanup.
+
+Cortex-M0, STM32H753, RV32IMAC, ESP32 and ESP32-S3 matched the Ada
+driver on the object, linker script, map and ELF bytes. Both ESP
+images also matched after readback. The [object and image checks](../../compiler/landin/linked_firmware_cases.py)
+exercise the five contract fixtures, foreign sections, boot stage
+checksum, image block and malformed inputs.
+
+The [response reader](../../compiler/landin/responses/expand.ldn)
+keeps the identities of the files it reads. The cases include nesting,
+hard-link cycles, quotes, literal arguments and expansion limits.
+Five simulated assembler failures compare the locations and messages
+with the Ada driver. A numbered line that has no unique block leaves
+the tool's output intact. The input checks cover nested assembly,
+script and library aliases, driver lookup and 8,200 references to
+one include. The scanner remembers the path and kind before reading
+it again and the identity before following further references.
+
+The planner accepts a narrower input domain than Ada's argument
+builders. The driver requests static linking only on Linux and passes
+an object only for Darwin debug packaging. It supplies nonempty
+directory and library names. The comparison checks that the Landin
+stage refuses static requests for Windows and firmware, object input
+on Linux and empty list entries before starting a tool. These cases
+test the stage boundary and make no claim of equal argument vectors
+outside it.
+
+For a group of four files the [Ada transaction](../../compiler/landin/publication_reference.adb)
+and Landin both ran a successful publication and 32 interruptions.
+Each output saw a refusal and a termination signal at preparation,
+validation, capture and installation. The comparison checks the old
+bytes, modes and file identities, and looks for surviving staging
+directories. Four failures while discarding prior files left the
+complete new set installed with the affected prior copy available
+for recovery. Other cases include missing tool products, cancellation
+during assembly and linking, and a concurrent edit to the destination.
+
+### Native link comparisons
+
+The [native runner](../../compiler/landin/link_native.py) packages
+assembly and the two sets of arguments for another host.
+
+```sh
+python3 compiler/landin/link_native.py --prepare windows "$refine" \
+    "$out/plans/reference/toolchain_reference" "$out/plans/x86_64" "$out/windows"
+python3 compiler/landin/link_native.py --prepare darwin "$refine" \
+    "$out/plans/reference/toolchain_reference" "$out/plans/x86_64" "$out/darwin"
+"$refine" compile --target=darwin-arm64 --root=. --library=. --link=libc \
+    --emit=asm compiler/landin/link_probe -o "$out/darwin/link.s"
+cp compiler/ada/src/platform/landin_{file_identity,format_replace,executable,publication,tool_process,channel,resource_usage}.c \
+    compiler/ada/src/platform/*.h compiler/landin/link_probe/inject.c "$out/darwin/"
+```
+
+On Windows x86-64 run `python link_native.py` in the copied Windows
+directory. Supply the two Clang paths with `--mingw` and `--microsoft`.
+Python launches both plans there. Each pair produced identical PE
+files and returned 42 with llvm-mingw and with Microsoft's `link.exe`
+and Windows SDK. This checks native links, without porting the POSIX
+host adapters to Windows.
+
+On an arm64 Mac run these commands in the copied Darwin directory.
+
+```sh
+/usr/bin/clang -O2 -Dlandin_publication_step=real_landin_publication_step \
+    -Dlandin_publication_open=real_landin_publication_open -c landin_*.c
+/usr/bin/clang link.s inject.c landin_*.o -o probe
+python3 link_native.py --faults
+```
+
+The Landin adapter ran Apple Clang and `dsymutil`. The object bytes,
+disassembly, DWARF information and line tables matched the Ada plan.
+Each executable returned 42 and its UUID matched its verified bundle.
+The raw executable records the object's timestamp and path, including
+the private stage name, so its digest differs. Twelve interruptions
+during capture and installation restored the prior executable,
+object and dSYM tree.
