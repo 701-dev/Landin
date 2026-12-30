@@ -233,16 +233,29 @@ end fused
 
 half: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
     fail syntax.no_room when c.level < 3
-    a: []u8 = try val(c, operand(c, id, 1))
+    source: usize = operand(c, id, 1)
+    a: []u8 = try val(c, source)
     if kind == 18 then
-        try binary(c, "movzwl", a, "%eax")
-        try ins(c, "vmovd %eax, %xmm0")
-        try ins(c, "vcvtph2ps %xmm0, %xmm0")
-        try binary(c, "vmovss", "%xmm0", try val(c, id))
+        --  F16C would read eight bytes from memory. Load just the
+        --  binary16 and zero the other lanes before converting.
+        into: []u8 = try val(c, id)
+        try extend(c, 2, a, "%ax")
+        try binary(c, "movd", "%eax", "%xmm0")
+        if xmm(into) then
+            try binary(c, "vcvtph2ps", "%xmm0", into)
+        else
+            try ins(c, "vcvtph2ps %xmm0, %xmm0")
+            try carry(c, 4, "%xmm0", into)
+        end if
     else
-        try binary(c, "vmovss", a, "%xmm0")
-        try ins(c, "vcvtps2ph $0, %xmm0, %xmm0")
-        try ins(c, "vmovd %xmm0, %eax")
+        fail syntax.no_room when width(c, source) <> 4
+        mut input: []u8 = a
+        if not xmm(a) then
+            try carry(c, 4, a, "%xmm0")
+            input = "%xmm0"
+        end if
+        try binary(c, "vcvtps2ph", try cat(c, "$0, ", input), "%xmm0")
+        try binary(c, "movd", "%xmm0", "%eax")
         try save(c, id, "%ax")
     end if
 end half
