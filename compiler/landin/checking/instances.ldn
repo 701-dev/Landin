@@ -224,6 +224,7 @@ substitute: (w: table, env: instance, key: usize) -> (id: usize) ! syntax.no_roo
     elsif k == syntax.k_array_type or k == syntax.k_pointer_type or k == syntax.k_slice_type then
         mut r: row = zeroed
         r.source = w.rows[key].source
+        r.destination = key
         r.element = try substitute(w, env, child(w, key, w.store.items[key - 1].slots))
         r.kind = pointer
         r.writable = w.store.items[key - 1].writable
@@ -287,12 +288,17 @@ end fixed_input
 applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     head: usize = child(w, key, 1)
     index: usize = w.meanings[head - 1].bound
-    fail unsupported when index == 0
-    decl: usize = declared(w, index)
-    env: instance = try parameters(w, decl, 2)
     id = 0
+    if index == 0 or w.declarations[index - 1].sort <> 2 then
+        try report(w, 304, head, 0, false, false)
+        return
+    end if
+    decl: usize = declared(w, index)
+    try validate_template(w, decl)
+    return when w.rows[decl].invalid <> 0
+    env: instance = try parameters(w, decl, 2)
     if env.arity + 1 <> w.store.items[key - 1].slots then
-        try report(w, 340, key, decl, false, false)
+        try report(w, 338, key, decl, false, false)
         return
     end if
     mut i: usize = 0
@@ -300,9 +306,25 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
         mut c: cell = w.cells[env.actuals + i]
         c.site = child(w, key, i + 2)
         if w.store.items[c.formal - 1].kind == syntax.k_type_formal then
+            if w.store.items[c.site - 1].kind == syntax.k_integer_literal then
+                try report(w, 304, c.site, c.formal, false, false)
+                return
+            end if
             c.id = try stable(w, try substitute(w, outer, c.site))
+            return when c.id == 0
         else
+            actual := w.meanings[c.site - 1].bound
+            if w.store.items[c.site - 1].kind == syntax.k_type_reference and (actual == 0 or (w.declarations[actual - 1].sort <> 7 and w.declarations[actual - 1].sort <> 4)) then
+                try report(w, 304, c.site, c.formal, false, false)
+                return
+            end if
             c.amount = try fixed_input(w, outer, c.site)
+            carrier_id := try describe(w, child(w, c.formal, 1))
+            t := w.rows[carrier_id]
+            if t.kind < 6 or t.kind > 17 or not fits(positive(integer, u128(c.amount)), t.kind, usize(t.size) * 8) then
+                try report(w, 304, c.site, c.formal, false, false)
+                return
+            end if
         end if
         w.cells[env.actuals + i] = c
         inc i
@@ -321,7 +343,7 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
     i = w.count[nodes] + 1
     while i <= w.count[high] do
         prior: row = w.rows[i]
-        if prior.kind == nominal and prior.owner == index and same_tuple(w, prior.actuals, env.actuals, env.arity) then
+        if prior.kind == nominal and prior.progress <> 3 and prior.owner == index and same_tuple(w, prior.actuals, env.actuals, env.arity) then
             id = i
             return
         end if
