@@ -153,6 +153,9 @@ end diagnose_issue
 diagnose_checks: (cfg: modules.request, fs: modules.host, w: checking.table, r: request, errors: hosted.output) -> none ! failure =
     for index in usize(0)..<w.count[0] do
         if try target_report(w, index, r, errors) then continue end if
+        if try types_report(w, index, errors) then continue end if
+        if try flow_report(w, index, errors) then continue end if
+        if try expressions_report(w, index, errors) then continue end if
         try diagnose_issue(cfg, fs, w.issues[index], errors)
     end for
     fail refused when w.count[0] > 0
