@@ -83,7 +83,7 @@ resolve: (c: context, mode: usize, root: usize, base: usize, tail: usize) -> (p:
         p.shape = c.h.t.items[root - 1].shape
     else
         s: lowering.slot = slot(c, root)
-        p.shape = s.shape
+        p.shape = frames.slot_shape(c.plan, s)
     end if
     if base <> 0 then
         if mode == 0 and p.shape == 0 then

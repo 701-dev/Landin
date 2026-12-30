@@ -189,10 +189,9 @@ frame_fields: (c: context, id: usize, first: usize) -> (extent: frame_extent) ! 
     extent.bytes = try frame_align(extent.bytes, extent.alignment, frame_object_limit)
 end frame_fields
 
---  Copied array and slice slots retain the generic callee's syntax
---  identity. Its saved row, not the caller's row at the same index,
---  describes the backing storage.
-slot_shape: (c: context, s: lowering.slot) -> (id: usize) =
+--  Copied slots retain the generic callee's syntax identity. Its saved
+--  row describes the storage, including records from multi-result calls.
+public slot_shape: (c: context, s: lowering.slot) -> (id: usize) =
     mut job: usize = c.r.job
     if s.inlined <> 0 then
         job = c.t.items[c.t.sites[c.r.site_base + s.inlined - 1].callee - 1].job
@@ -202,7 +201,7 @@ end slot_shape
 
 frame_slot_extent: (c: context, s: lowering.slot, first: usize) -> (extent: frame_extent) ! syntax.no_room =
     if s.kind == checking.nominal and s.address == 0 then
-        extent = try frame_fields(c, s.shape, first)
+        extent = try frame_fields(c, slot_shape(c, s), first)
     elsif s.kind == checking.fixed_array and s.address == 0 then
         extent = try frame_shape(c, slot_shape(c, s))
     else
@@ -222,7 +221,7 @@ public field_samples: (c: context, id: usize) -> (count: usize) =
             count = usize(shape.length)
         end if
     elsif s.kind == checking.nominal then
-        count = checking.target_result_count(c.w, frame_record(c, s.shape))
+        count = checking.target_result_count(c.w, frame_record(c, slot_shape(c, s)))
     end if
 end field_samples
 
@@ -252,7 +251,7 @@ public field_offset: (c: context, id: usize, field: usize) -> (offset: usize) ! 
     else
         first: usize = c.frame_work.slot_fields[id - 1]
         fail syntax.no_room when first == 0
-        shape: checking.row = frame_record(c, s.shape)
+        shape: checking.row = frame_record(c, slot_shape(c, s))
         fail syntax.no_room when field > checking.target_result_count(c.w, shape)
         above = c.frame_work.field_offsets[first + field - 2]
     end if
@@ -283,7 +282,7 @@ public layout: (c: context, spills: usize, saves: usize, maximum: usize) -> (res
             mut first: usize = 0
             if s.kind == checking.nominal and s.address == 0 then
                 fail syntax.no_room when s.shape == 0 or s.shape >= lenof c.w.rows
-                shape: checking.row = frame_record(c, s.shape)
+                shape: checking.row = frame_record(c, slot_shape(c, s))
                 fail syntax.no_room when shape.element == 0 or shape.element > lenof c.w.store.items
                 count: usize = checking.target_result_count(c.w, shape)
                 fail syntax.no_room when count > lenof work.field_offsets - result.fields
