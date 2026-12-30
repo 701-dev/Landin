@@ -144,6 +144,7 @@ def controls(probes, images):
     compare(probes, "many members", facts, elf,
             b"".join(b"libgcc.a(unit%d.o)" % (i % 43) for i in reversed(range(400))))
     for bad, fault in [(b"", b"map is empty"), (b"libgcc.a()", b"does not close"),
+                       (b"libgcc.a(", b"does not close"),
                        (b"libgcc.a(missing", b"does not close"),
                        (b"libgcc.a(dir/m.o)", b"characters a member name has not")]:
         compare(probes, "map", facts, elf, bad, fault=fault)
@@ -196,6 +197,10 @@ def controls(probes, images):
         compare(probes, "symbol", facts, change(elf, at, 0), mapping, fault=missing)
         stripped = change(change(elf, 32, 0), 46, 0)
         compare(probes, "stripped", facts, stripped, mapping, fault=missing)
+        compare(probes, "zero section stride", facts, change(elf, 46, 3 << 16), mapping, fault=missing)
+        # The reporter only reads the section type of the final string
+        # table. Its unused fields need not be present for measurement.
+        compare(probes, "unused section tail", facts, elf[:-1], mapping)
         compare(probes, "unloaded", facts, change(elf, at + 4, 0xfffffff0), mapping, fault=unloaded)
         compare(probes, "sections", facts, change(elf, 32, 0xffffffff), mapping, fault=b"headers or symbols")
         compare(probes, "symbol name offset", facts, change(elf, at, 0xffffffff), mapping,

@@ -64,13 +64,15 @@ boot_symbol: (elf: []u8, d: sections, wanted: []u8) -> (address: u64, size: u64)
         if try word(elf, h + 4) == 2 then
             table := try word(elf, h + 16)
             bytes := try word(elf, h + 20)
-            names := try contents(elf, d, try word(elf, h + 24))
+            strings := try word(elf, h + 24)
+            fail mem.out_of_bounds when strings > 0x7fffffff
+            names := try word(elf, d.first + strings * d.step + 16)
             fail mem.out_of_bounds when table > 0x7fffffff or names > 0x7fffffff or bytes > 0x7fffffff
             for j in u64(1)..<bytes / 16 do
                 at := table + j * 16
                 first := names + try word(elf, at)
                 last := first + u64(lenof wanted)
-                fail mem.out_of_bounds when last > 0x7fffffff
+                fail mem.out_of_bounds when first > 0x7fffffff or (address == absent and last >= 0x7fffffff)
                 if address == absent and last < u64(lenof elf) and elf[usize(last)] == 0 and
                   text.equal_bytes(elf[usize(first)..<usize(last)], wanted) then
                     address = try word(elf, at + 4)
@@ -91,14 +93,10 @@ read_boot: (elf: []u8, p: firmware.profile, m: extents, fault: hosted.output)
           -> (b: boot_record) ! problem =
     b = zeroed
     return when p.boot <> firmware.boot2 and p.boot <> firmware.image_block
-    --  Stripping the section table can also clear its entry size. This
-    --  leaves no definition, distinct from a table outside the file.
-    mut d: sections = zeroed
-    if try half(elf, 48) > 0 then
-        d = try directory(elf)
-    else
-        fail mem.out_of_bounds when try word(elf, 32) > 0x7fffffff
-    end if
+    --  Measure bounds each field it reads. Unlike the contract check, it
+    --  needs no complete section directory or trailing section padding.
+    d: sections = (first: try word(elf, 32), step: try half(elf, 46), count: try half(elf, 48))
+    fail mem.out_of_bounds when d.first > 0x7fffffff
     c: image = (elf: elf, d: d, programs: m.programs, count: m.count, p: p,
                 device: "", used: [], v: [], out: fault)
     if p.boot == firmware.boot2 then
