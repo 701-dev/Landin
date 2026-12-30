@@ -6362,7 +6362,7 @@ preserve prior outputs. Ada remains in production.
 
 ### R37.364 — Independent compiler driver
 
-Status: planned
+Status: active
 Depends on: R37.363
 
 Port the core driver and connect the separate Landin stages in their
