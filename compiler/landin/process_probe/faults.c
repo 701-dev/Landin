@@ -3,6 +3,7 @@
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +26,37 @@ int probe_clean(void)
         if (entry->d_name[0] != '.') ++count;
     closedir(d);
     return count == 4;
+}
+
+extern void landin_cancellation_hold(void);
+extern void landin_cancellation_release(void);
+
+void probe_interrupt(void)
+{
+    landin_cancellation_hold();
+    raise(SIGTERM);
+    landin_cancellation_release();
+}
+
+extern int real_landin_tool_stop(int, int *);
+extern int real_landin_channel_pending(void);
+extern long real_landin_channel_read(char *, long);
+extern int real_landin_channel_write(int, const char *, long);
+
+int landin_channel_pending(void)
+{
+    return fault("poll") ? -1 : real_landin_channel_pending();
+}
+
+long landin_channel_read(char *into, long length)
+{
+    return fault("input") ? -1 : real_landin_channel_read(into, length);
+}
+
+int landin_channel_write(int fd, const char *item, long length)
+{
+    if (fault(fd == 1 ? "write" : "log")) return -1;
+    return real_landin_channel_write(fd, item, length);
 }
 
 extern int real_landin_tool_capture(char *, size_t);
@@ -61,7 +93,19 @@ int landin_tool_capture_close(int fd, char *reason, size_t size)
 int landin_tool_wait_reserved(int child, int *status, int poll, int *owned)
 {
     if (fault("wait")) { *owned = 1; return -1; }
+    if (fault("reaped")) {
+        if (real_landin_tool_wait_reserved(child, status, 0, owned) != child)
+            abort();
+        errno = ECHILD;
+        return -1;
+    }
     return real_landin_tool_wait_reserved(child, status, poll, owned);
+}
+
+int landin_tool_stop(int child, int *status)
+{
+    if (fault("reaped")) abort();
+    return real_landin_tool_stop(child, status);
 }
 
 int landin_resource_usage(long long *cpu, long long *peak)

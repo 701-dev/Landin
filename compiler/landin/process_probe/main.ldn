@@ -7,6 +7,7 @@ import hosted/heap
 import core/text
 import platform/posix
 
+extern(c) probe_interrupt: () -> none
 extern(c) probe_clean: () -> (ok: i32)
 extern(c) putchar: (b: i32) -> (rc: i32)
 
@@ -111,6 +112,7 @@ exercise: (native: native_processes.host, mode: []u8) -> none ! processes.unavai
     disk: native_files.host = (memory: native.memory)
     fs: any files.filesystem = any(addr disk)
     fail processes.unavailable when not h.begin_invocation()
+    if text.equal_bytes(mode, "before") then probe_interrupt() end if
     mut output: [80000]u8 = zeroed
     mut errors: [8192]u8 = zeroed
     r := try invoke(h, fs, mode, output, errors)

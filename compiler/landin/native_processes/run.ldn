@@ -82,8 +82,11 @@ collect: (fd: i32, inout bytes: text.builder) -> none ! failure | mem.out_of_mem
     try text.append(bytes, view(data, size))
 end collect
 
-now: () -> (ns: u64) ! failure =
-    t := posix.clock_time(posix.monotonic_clock) else begin fail failure end
+now: (inout out: text.builder) -> (ns: u64) ! failure | mem.out_of_memory =
+    t := posix.clock_time(posix.monotonic_clock) else begin
+        try text.append(out, "could not read the monotonic clock")
+        fail failure
+    end
     ns = u64(t.seconds) * 1000000000 + u64(t.nanoseconds)
 end now
 
@@ -117,7 +120,7 @@ supervise: (inout held: resources, q: processes.request, start: u64,
             else r.code = status end if
             return
         end if
-        stamp := try now()
+        stamp := try now(out)
         if stamp - start > q.limit_ns then
             if landin_tool_stop(child, addr status) <> child then
                 err := libc.errno_cell()
@@ -177,7 +180,7 @@ execute: (self: host, memory: scratch, q: processes.request, inout held: resourc
     end if
     isolated: i32 = if q.action == processes.inherit or
         (q.action == processes.settings and lenof q.environment == 0) then 0 else 1 end if
-    start := try now()
+    start := try now(out)
     rc := landin_tool_start_in_directory(addr argv[0], addr envp[0], isolated,
         held.input, held.output, held.errors, held.directory, addr held.child)
     if rc <> 0 then try start_failure(out, rc, "could not run tool: ", q.program) end if
@@ -278,7 +281,11 @@ run: (self: host, q: processes.request, output: []mut u8, errors: []mut u8) -> (
         r.status = processes.exhausted
         return
     end if
-    if r.status <> processes.ok then r = (status: r.status, ended: 0, code: 0, signal: 0, size: 0, errors: 0) end if
+    if r.status <> processes.ok then
+        status := r.status
+        r = zeroed
+        r.status = status
+    end if
     r.size = text.length(out)
     if r.status == processes.ok then r.errors = text.length(err) end if
 end run

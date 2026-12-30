@@ -17,6 +17,8 @@ procedure Process_Reference is
    use type P.Write_Status;
    use type P.Remove_Status;
 
+   procedure Interrupt with Import, Convention => C,
+     External_Name => "probe_interrupt";
    function Clean return Int with Import, Convention => C,
      External_Name => "probe_clean";
    function Putchar (Byte : Int) return Int with Import, Convention => C,
@@ -179,6 +181,9 @@ procedure Process_Reference is
          Sample_Test;
       else
          T.Begin_Invocation;
+         if Mode = "before" then
+            Interrupt;
+         end if;
          Invoke;
          if Mode = "private" then
             Disk.Remove_Tree (U.To_String (Path), Remove);

@@ -11,7 +11,8 @@ from files_cases import PLATFORM, ROOT, require
 PROBE = ROOT / "compiler/landin/process_probe"
 WRAPPED = ["landin_" + name for name in (
     "tool_capture", "tool_capture_read", "tool_capture_close",
-    "tool_wait_reserved", "resource_usage", "allocated_bytes")]
+    "tool_wait_reserved", "tool_stop", "resource_usage", "allocated_bytes",
+    "channel_pending", "channel_read", "channel_write")]
 
 
 def build(refine, out):
@@ -46,12 +47,12 @@ def build(refine, out):
     return programs
 
 
-def run(program, root, env, mode, fault):
+def run(program, root, env, mode, fault, out):
     name = f"{mode}.{fault}.{program.name}"
     result = subprocess.run([program, mode], cwd=root, env=env | {"FAULT": fault},
                             input=b"in\0!", capture_output=True, timeout=10)
-    (program.parents[1] if program.name == "process_reference" else program.parent).joinpath(
-        name + ".out").write_bytes(result.stdout)
+    (out / (name + ".out")).write_bytes(result.stdout)
+    (out / (name + ".err")).write_bytes(result.stderr)
     require(result.returncode == 0, (name, result.returncode, result.stderr, result.stdout[:300]))
     if mode in ("timeout", "cancel"):
         with (root / "held").open() as handle:
@@ -100,6 +101,7 @@ def compare(programs, out):
             "forward": b"\0\1\0\x0f\0SIGTERM\xff",
             "timeout": b"\0\2\0\0\0landin: child ran longer than the limit of 0.250000000 seconds and was stopped\n\xff",
             "cancel": b"\0\1\0\0\x0frefine: command cancelled; tool stopped: child\n\xff",
+            "before": b"\0\1\0\0\x0frefine: command cancelled before starting child\n\xff",
             "missing": b"\1" + bytes(4) + b"tool not found on PATH: absent\xff",
             "bad-exec": b"\2" + bytes(4) + b"could not run tool: bad\xff",
             "bad-input": b"\2" + bytes(4) + b"could not open standard input: none\xff",
@@ -111,17 +113,19 @@ def compare(programs, out):
         tests = [(mode, "", expected) for mode, expected in cases.items()]
         tests.extend((mode, mode, b"sample" if mode == "counts" else b"unavailable")
                      for mode in ("counts", "meter", "allocated"))
-        for fault in ("second", "wait", "read", "close", "both"):
+        for fault in ("poll", "input", "write", "log"):
+            tests.append(("channel", fault, (b"in\0!" if fault == "log" else b"") + b"unavailable"))
+        for fault in ("second", "wait", "reaped", "read", "close", "both"):
             tests.append(("fault", fault, None))
         for mode, fault, expected in tests:
             reference = None
             for tag, program in programs.items():
-                answer = run(program, root, env, mode, fault)
+                answer = run(program, root, env, mode, fault, out)
                 if reference is None:
                     reference = answer
                     if expected is not None:
                         stderr = {"channel": b"line\n", "attached": b"err\0!",
-                                  "command": b"err\0!"}.get(mode, b"")
+                                  "command": b"err\0!"}.get(mode, b"") if not fault else b""
                         require(answer == (expected, stderr), (mode, fault, answer[0][:300], answer[1]))
                     else:
                         require(answer[0].startswith(b"\2" + bytes(4)) and not answer[1], answer)
@@ -131,7 +135,7 @@ def compare(programs, out):
                 require(answer == reference, (mode, fault, tag, reference[0][:300], answer[0][:300], answer[1]))
         for tag, program in programs.items():
             if tag != "ada":
-                require(run(program, root, env, "short", "") == (b"\3" + bytes(4) + b"\xff", b""), tag)
+                require(run(program, root, env, "short", "", out) == (b"\3" + bytes(4) + b"\xff", b""), tag)
         print(len(tests), "cases matched Ada at none, size and speed; short buffers released")
 
 
