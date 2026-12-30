@@ -101,6 +101,10 @@ def exercise(folder, exe, seed, env, manifest):
     phantom = work / 'three/app/greet/extra.ldn'
     phantom.write_text('import demo/deep/inner\n')
     run('phantom', 'three/app', 'build', status=1)
+    phantom.write_text('import demo/missing/other\n')
+    run('unserved', 'three/app', 'build', status=1)
+    phantom.write_text('import demo/util/missing\n')
+    run('missing', 'three/app', 'build', status=1)
     phantom.unlink()
     nested = work / 'three/app/greet/landin.package'
     nested.write_text('package demo/separate\nkind library\n')
