@@ -6342,7 +6342,7 @@ Ada remains in production.
 
 ### R37.363 — Build reports and source maps
 
-Status: active
+Status: complete
 Depends on: R37.362
 
 Port build, stage and stack reports, source digests and maps, including
@@ -6351,6 +6351,14 @@ the target-specific identity records and firmware measurements.
 Exit evidence: compare report contents, ordering, build identities
 and source coordinates with Ada across targets. Include partial and
 failed builds, input aliases and failed report publication.
+
+Done: The [report comparisons](roadmap/inputs/backends.md#build-reports-and-source-maps)
+matched Ada on build decisions, source coordinates, identities, stage
+timings, stack depths and firmware measurements. A short identity
+write leaves the original assembly length intact for retry. Boot
+measurements check each symbol field they read. Failed builds can
+publish stage reports while input aliases and failed installations
+preserve prior outputs. Ada remains in production.
 
 ### R37.364 — Independent compiler driver
 

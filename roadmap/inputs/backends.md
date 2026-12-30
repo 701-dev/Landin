@@ -2612,3 +2612,77 @@ The raw executable records the object's timestamp and path, including
 the private stage name, so its digest differs. Twelve interruptions
 during capture and installation restored the prior executable,
 object and dSYM tree.
+
+## Build reports and source maps
+
+The [native observer](../../compiler/landin/report_probe/main.ldn)
+takes the verified unit from the Landin comparison reader. It reads
+the optimizer's decisions in discovery order. The
+[build report](../../compiler/landin/build_reports/evidence.ldn)
+groups copies by caller and keeps each caller's decisions in order.
+The [source rows](../../compiler/landin/build_reports/origins.ldn)
+name generic instances by their templates and explain each dispatch
+that still reads an evidence table, at the original call's line and
+column even after inlining.
+
+Run the comparisons from the pinned Linux x86-64 environment with
+the cross tools available. Use a fresh directory on a filesystem that
+permits execution.
+
+```sh
+./scripts/dev-build.sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/report_cases.py --refine "$refine" "$out/reports"
+python3 compiler/landin/stage_reports_cases.py --refine "$refine"
+python3 compiler/landin/stack_reports_cases.py --refine "$refine"
+python3 compiler/landin/firmware_measure_cases.py --refine "$refine" "$out/firmware"
+python3 compiler/landin/report_publication_cases.py --refine "$refine"
+```
+
+The [build comparison](../../compiler/landin/report_cases.py) keeps
+the input, both outputs and the pipeline trace for each paired build.
+Ada supplies the machine counts, nominal placements and emitted bytes
+before the identity record. Landin derives the source digests, item
+names and spans, specialization and copy rows, remaining evidence
+calls and map. The two outputs matched byte for byte in 29 builds.
+Seven use the same target-independent return of a constant with
+different machine facts. The others exercise generic calls, erased
+dispatch and callers in two files on Linux x86-64.
+
+Another 16 [map comparisons](../../compiler/landin/build_reports/map.ldn)
+cover all 14 targets, caller-only and debug selection, CRLF and
+non-UTF-8 path bytes. A build ID binds the file rows to the original
+emission. The assembly digest covers the published bytes, including
+the native comment and any Mach-O, Windows or firmware identity
+section. WebAssembly keeps the ID in the sidecar alone. The observer
+also retries a short native write with the same digest cache.
+
+The [stage comparison](../../compiler/landin/stage_reports_cases.py)
+supplies events, counts and a deterministic meter. Nine reports matched
+the Ada driver, including an early target refusal, a missing input,
+a parse failure and a resolution failure. The
+[stack comparison](../../compiler/landin/stack_reports_cases.py)
+supplies call and address facts from each program and frame and stack
+figures from the backend. It compares the graph's depths, openings
+and paths on 14 targets and the panic handler's fit on prepared and
+ordinary stacks. Both comparisons run the Landin code at all three
+optimization settings.
+
+The [firmware comparison](../../compiler/landin/firmware_measure_cases.py)
+matches limits and linked measurements on 13 profiles in both boot
+and RAM layouts. It runs the reader on x86-64 and under QEMU on arm64.
+The reader accounts for load extents, boot records and archive members
+and reports the first fault in a damaged image or map. A partial
+section directory can still contain every field needed to measure
+the boot stage. Measurement checks each field it reads independently
+of the linker's stricter contract check.
+
+The [publication comparison](../../compiler/landin/report_publication_cases.py)
+uses disposable Linux files. It compares the status and the files
+replaced or preserved in 21 cases and injects 25 failures, from
+preparing a stage to removing the saved files. A failed compilation
+can still publish its stage report. A failure installing that report
+rolls back the other artifacts. The comparison also moves a source
+after reading it to check that its identity still protects it.
+Ada continues to drive production builds.
