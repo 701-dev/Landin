@@ -230,7 +230,7 @@ library_report: (w: checking.table, issue: modules.issue, o: hosted.output) -> (
         try module_note(o, "D2033: the record of an environment variable is `text.os_variable`; `io.variable` lends the variable at an index")
         try hosted.append(o, "  = help: write `text.os_variable`\n")
     else
-        (owner, successor, decision) := try removed_name(w, key, issue.code, word)
+        (where: owner, successor, decision) := try removed_name(w, key, issue.code, word)
         return when lenof successor == 0
         try module_prefix(o, 696)
         if issue.code == 327 then
