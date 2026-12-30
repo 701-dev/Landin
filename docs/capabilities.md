@@ -2562,7 +2562,7 @@ cover [stage timing](../compiler/landin/stage_reports_cases.py),
 [firmware measurements](../compiler/landin/firmware_measure_cases.py)
 and [publication after a failure](../compiler/landin/report_publication_cases.py).
 The [independent driver](../compiler/landin/driver_cases.py) connects
-the Landin stages in a separate executable. On Linux x86-64 its 71
+the Landin stages in a separate executable. On Linux x86-64 its 73
 paired cases exercise `check`, `compile` and `run`, including imports
 of `core/text`, `core/io`, `core/math` and `hosted/blocking`, the L0326
 warning, failed links, cancellation and cleanup. The cases compare
@@ -2570,10 +2570,17 @@ Linux x86-64 and Arm64 assembly and reports and execute programs on
 x86-64. Across all [1,612 negative fixtures](../roadmap/inputs/backends.md#comparing-all-negative-reports),
 the two drivers agree on status, diagnostic codes and complete reports.
 All eight refused compilations leave the output directory empty or
-preserve the existing product and source map. The [earlier comparison](../roadmap/inputs/backends.md#shared-fixtures-with-the-independent-driver)
-found differences in positive emission, runtime and ABI execution.
-The independent driver still has fixed workspaces. Checking a target's
-restrictions does not establish that it can emit code for that target.
+preserve the existing product and source map. Both drivers also pass
+[296 native emissions and 65 recorded commands](../roadmap/inputs/backends.md#positive-emission-and-recorded-commands),
+including target levels, static imports, link plans and failed firmware
+links. Of the 296 assemblies, 295 are identical. The independent
+driver can assemble and link the Cortex-M serial example. Its stack
+check uses the Cortex-M frame layout. Xtensa still checks a lower
+bound. The independent driver has fixed workspaces and its
+`--identify` output describes the bootstrap toolchain's targets.
+Checking a target's restrictions does not establish that the driver
+can emit code for that target. The [earlier runtime and ABI comparison](../roadmap/inputs/backends.md#shared-fixtures-with-the-independent-driver)
+still has failures.
 The installed `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
