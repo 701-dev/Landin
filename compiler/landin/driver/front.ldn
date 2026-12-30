@@ -77,6 +77,7 @@ diagnose: (cfg: modules.request, fs: modules.host, count: usize, errors: hosted.
         if issue.code < 10 then try hosted.append(errors, "0") end if
         try hosted.decimal(errors, u128(issue.code))
         try hosted.append(errors, "]: ")
+        if issue.code == 6 and try missing_root(cfg, fs, issue, errors) then continue end if
         if issue.code == 201 and issue.source > 0 and issue.source <= cfg.g.used[0].files then
             snap := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, cfg.g.files[issue.source - 1].snapshot)
             word := snap.text[issue.first..<issue.limit]
