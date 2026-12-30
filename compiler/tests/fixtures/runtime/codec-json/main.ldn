@@ -76,6 +76,30 @@ faults: () -> (ok: bool) =
     ok = fault_at("null false", "text follows the value", 5)
 end faults
 
+lossy: () -> (ok: bool) ! data.refused | data.full =
+    mut out: [128]u8 = zeroed
+    mut w := json.write(out)
+    controls: [9]u8 = [8, 12, 10, 13, 9, 0, 31, 34, 92]
+    --  Stray continuation, overlong lead, interrupted sequence, truncated tail.
+    bad: [7]u8 = [128, 192, 226, 130, 65, 240, 159]
+    try json.write_begin_list(addr w, 3)
+    try json.write_text_lossy(addr w, controls)
+    try json.write_text_lossy(addr w, "é水😀")
+    try json.write_text_lossy(addr w, bad)
+    try json.write_end_list(addr w)
+    ok = data.named(out[0..<json.written(addr w)],
+        "[\"\\b\\f\\n\\r\\t\\u0000\\u001f\\\"\\\\\",\"é水😀\",\"\\ufffd\\ufffd\\ufffd\\ufffdA\\ufffd\\ufffd\"]")
+    return when not ok
+    mut exact := json.write(out[0..<8])
+    try json.write_text_lossy(addr exact, bad[0..<1])
+    ok = false
+    return when not data.named(out[0..<json.written(addr exact)], "\"\\ufffd\"")
+    mut short := json.write(out[0..<7])
+    json.write_text_lossy(addr short, bad[0..<1]) else (problem)
+        ok = problem == data.full
+    end
+end lossy
+
 refusals: () -> (ok: bool) =
     mut tiny: [1]u8 = zeroed
     mut w := json.write(tiny)
@@ -174,5 +198,7 @@ public main: () -> (code: i32) =
     return when not refusals()
     code = 4
     return when not faults()
+    code = 5
+    return when not (lossy() else false)
     code = 42
 end main

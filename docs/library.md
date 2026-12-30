@@ -3279,6 +3279,13 @@ to a writer and once into a tree:
   reader and writer allow up to 128 open containers.
 - `json.write(output)` starts a compact document. Take the first
   `json.written(addr writer)` bytes on success.
+- Use `json.write_text(addr writer, value)` for UTF-8. Like `json.write_key`,
+  it refuses malformed UTF-8 and writes control bytes as six-byte Unicode
+  escapes. For display text such as a file name that may contain invalid
+  bytes, use `json.write_text_lossy(addr writer, value)`. It preserves valid
+  UTF-8 and emits `\ufffd` for each invalid byte. It uses `\b`, `\f`, `\n`,
+  `\r` and `\t` where possible. Keep the original bytes separately if you
+  need them back. Both writers report `data.full` if the output is too small.
 - A fraction or exponent selects a float in `data.copy`. Other numbers
   must fit `i64` for negatives or `u64` for nonnegative integers. The
   float reader and writer use `core/text` for binary64 round trips.

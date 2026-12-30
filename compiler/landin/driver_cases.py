@@ -230,6 +230,7 @@ end main
         yield 'verbose-' + style, ['check', *base, *flags, '-vv', 'main.ldn'], simple, 0
         yield 'missing-' + style, ['check', *base, *flags, 'missing.ldn'], simple, 1
         yield 'denied-' + style, [*asm, *flags, '--deny=all'], diagnostics, 1
+    yield 'lossy-path', ['check', *base, '--diagnostics=json', os.fsdecode(b'bad-\xff.ldn')], warning, 0
     yield 'verbose-static', ['check', '-v', library, 'main.ldn'], simple, 0
     yield 'denied-run', ['run', *base, '--deny=all', 'main.ldn'], diagnostics, 1
     yield 'denied-color', ['check', *base, '--color=always', '--deny=all', 'main.ldn'], diagnostics, 1
@@ -274,6 +275,8 @@ def prepare(work, name, data):
     work.mkdir()
     (work / 'tmp').mkdir()
     (work / 'main.ldn').write_bytes(data)
+    if name == 'lossy-path':
+        (work / os.fsdecode(b'bad-\xff.ldn')).write_bytes(data)
     if name.startswith('denied-'):
         (work / 'out.s').write_bytes(b'prior')
     if name == 'argument-root':
@@ -367,6 +370,10 @@ def compare(refine, driver, out):
                     raise AssertionError(('source replaced', path))
                 if name.startswith('denied-') and (path / 'out.s').read_bytes() != b'prior':
                     raise AssertionError(('denied warning replaced output', path))
+                if name == 'lossy-path':
+                    label = json.loads((path / 'stderr').read_bytes())['labels'][0]
+                    if label['path'] != 'bad-\ufffd.ldn' or bytes.fromhex(label['path_hex']) != b'bad-\xff.ldn':
+                        raise AssertionError(('lost path bytes', label))
                 if name in ('fail', 'cancel') and ((path / 'program').read_bytes() != b'prior'
                         or (path / 'environment').read_text() != name):
                     raise AssertionError(('prior generation or child environment', path))

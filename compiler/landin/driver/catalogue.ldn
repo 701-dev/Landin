@@ -2,7 +2,7 @@ import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/syntax
 import core/mem
-import compiler/landin/report_text
+import core/json
 
 commands: [18][]u8 = ["check", "compile", "run", "test", "build", "fetch",
     "init", "add", "tree", "doc", "fmt", "fix", "explain", "lsp", "version",
@@ -113,9 +113,10 @@ unknown: (o: hosted.output, name: []u8, args: [][]u8, suggested: []u8) -> none !
     try usage_tail(o, "", "")
 end unknown
 
---  Usage diagnostics have a single locationless primary label.
 json_text: (o: hosted.output, s: []u8) -> none ! syntax.no_room =
-    try report_text.quoted(o, s)
+    mut w := json.write(o.bytes[o.used[0]..<lenof o.bytes])
+    json.write_text_lossy(addr w, s) else begin fail syntax.no_room end
+    o.used[0] += json.written(addr w)
 end json_text
 
 usage_style: (args: [][]u8) -> (style: []u8 from args) =
