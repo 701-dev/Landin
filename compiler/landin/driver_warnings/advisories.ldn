@@ -57,7 +57,7 @@ references: (w: checking.table, t: syntax.tree, used: []mut u8) -> none =
     end for
 end references
 
-collect: (w: checking.table, key: usize, marks: []u8, used: []u8,
+collect: (w: checking.table, key: usize, marks: []u8, used: []u8, replaced: []usize,
           items: []mut advice, inout count: usize) -> none ! syntax.no_room =
     item := checking.node(w, key)
     if item.kind == syntax.k_atom_union_type then
@@ -80,8 +80,9 @@ collect: (w: checking.table, key: usize, marks: []u8, used: []u8,
     if modules.among(name, "u8 u16 u32 u64 u128 i8 i16 i32 i64 i128 usize isize bool f32 f64 utf8 utf16 cstring") then
         try add(items, count, 692, key, 0, item.anchor)
     end if
-    if item.kind == syntax.k_function_declaration and marks[index - 1] == checked then
-        try replaced_results(w, key, items, count)
+    tail := replaced[index - 1]
+    if tail <> 0 then
+        try add(items, count, 693, tail, key, w.store.items[tail - 1].first)
     end if
     if marks[index - 1] == candidate then
         try add(items, count, 326, key, 0, item.first)
