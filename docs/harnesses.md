@@ -222,21 +222,30 @@ returns the remote exit status unchanged. The remote host's own main
 branch and working tree are left untouched. This SSH command runs in
 the foreground. For a long run, use the [detached wrapper](process.md#local-agent-feedback).
 
-For a Linux build worker, copy the example's `[build]` table into
-`process.local.toml` in the **main checkout**, even for calls from linked
-worktrees. On the worker use `~/landin-worker/process.local.toml`.
+Before the first `setup`, create a receiving Git checkout on the Linux
+worker and check that Git over SSH can reach it. Copy the example's
+`[build]` table into `process.local.toml` in the **main checkout**, even
+for calls from linked worktrees. On the worker use
+`~/landin-worker/process.local.toml`.
 Restrict the port to the agent host in the tailnet policy, set the exact
 bind and peer addresses and install the same random token in a mode 0600
 file on each side. The worker runs arbitrary commands as its user.
 Keep credentials off it.
 
-Configure the build host's systemd user unit `landin-build-worker.service`
-with linger, `Restart=always`, `KillMode=process`, `LimitCORE=0`, a
-`PATH` including `%h/.nix-profile/bin` for nix and git, and
-`XDG_RUNTIME_DIR=%t`. Start Python 3.11 or newer on
-`%h/landin-worker/current/scripts/build_worker.py`. In each configured
-pool directory write the slot count to `slots` and the memory cap to
-`run-memory-max`. For a 256 GiB worker start with four try slots and
+Install Nix and a Nix build of Git on the worker. Set `git_bin` to the
+directory containing that Git executable. The default `~/.nix-profile/bin`
+works only if the profile supplies Git. For example, from a checkout
+you can run `nix build --inputs-from . nixpkgs#git -o ~/landin-worker/git`
+and set `git_bin = "~/landin-worker/git/bin"`.
+
+Enable linger for the worker user. Install and enable the systemd user
+unit `landin-build-worker.service` with `Restart=always`, `KillMode=process`,
+`LimitCORE=0`, a `PATH` including both the Git directory and the Nix
+profile bin directory, and `XDG_RUNTIME_DIR=%t`. Have it start Python
+3.11 or newer on `%h/landin-worker/current/scripts/build_worker.py`.
+Create both pool directories and in each write the slot count to
+`slots` and the memory cap to `run-memory-max`. For a 256 GiB worker
+start with four try slots and
 eight full slots at 18G each. Set test workers and Python's CPU count
 as in the example. Install the Cortex-M tools in
 `~/.cache/landin/cortex-m` and link `~/work/.cortex-m` to it for lanes
@@ -249,18 +258,34 @@ python3 scripts/build_host.py try -- ./scripts/dev-test.sh --suite=parser
 python3 scripts/build_host.py full --reuse -- python3 scripts/firmware_limits.py --base=origin/main
 ```
 
-`setup` deploys the client's `origin/main` and restarts the unit.
+`setup` deploys the client's `origin/main`, switches the `current` link
+and restarts the unit. You provision the checkout, configuration, token,
+unit and pools yourself. Earlier deployments stay under `~/landin-worker`.
+Once no run uses an old deployment, remove its worktree with
+`git worktree remove` from the receiving checkout. Keep the one
+`current` points to.
+
 `status` reports its commit, sessions and jobs. Both pools push a
 temporary commit over SSH with the working tree, HEAD and origin/main.
 The client refuses private files such as `.env` and `docs/secrets.md`.
-It contacts the worker over TCP and falls back to SSH (`--via=ssh` to
-force it). A failed connection never starts a local build.
+If the worker's checkout differs from the requested tree, the worker
+rebuilds its index and tries once more. A persistent mismatch ends
+with exit 125 and the differing paths. The client keeps the original
+snapshot and never resubmits a changed tree automatically.
+
+The client contacts the worker over TCP. On a connection failure it
+switches immediately to SSH (`--via=ssh` to force it). If SSH fails,
+it retries with the same run ID for up to 60 seconds within the
+remaining wait, or up to ten minutes with `--wait 0`. A failed
+connection never starts a local build.
 
 `try` and `full` open the session if `item.py start` has not already done so. Supply a name
 after the verb for other work. Each pool reuses its own checkout,
 retaining ignored objects and unchanged source timestamps. Use
 `--fresh` to replace it. The command limit defaults to 1800 seconds
 for a try and 7200 for a full run, starting when a slot is held.
+The wrapper verifies its systemd scope and memory cap before running
+the command. The summary says when the command reached its time limit.
 `--reuse` joins a matching run or takes a passed result. Use
 `cancel RUN` to stop one and `close NAME` to remove idle checkouts
 and temporary refs. Saved results survive close.
@@ -270,10 +295,13 @@ Find `result.json` and `changes.patch` under the item's `runs/RUN/`
 or in `box-runs/RUN/` outside an item. Use `--apply` to apply the
 patch while the local tree still matches, `--fetch PATH` for an
 ignored file or directory under `artifacts/`, and `--log` for
-`command.log` (automatic for firmware limits). Files over 4 MiB need
-rsync on both hosts. Check `apply_outcome` in `--result FILE` for
-`applied`, `unchanged` or `refused`. A refusal leaves the patch on disk
-and preserves the command's exit status.
+`command.log` (automatic for firmware limits). The client saves the
+verdict first and copies files over 4 MiB through SSH. A file error
+leaves the command's status intact. Check `file_errors` in `--result FILE`
+for collection or transfer failures. Retry a transfer with `attach RUN`,
+adding `--log` for the log. For `--apply`, check `apply_outcome` for
+`applied`, `unchanged` or `refused`. A refused patch that reached the
+client stays on disk.
 
 ### Item commands with a build host
 
@@ -284,7 +312,8 @@ archiving the item's agents and workspaces. Check its notes for any cleanup to r
 `item.py run` starts a detached local client for `build_host.py full`.
 Use `--here` to run locally or `--light` for a local wait. If the client
 ends without a result, `resume` prints the attach command when it has a
-run ID. The worker can still be running.
+run ID unless the worker confirmed cancellation. The worker can still
+be running after a lost connection.
 
 `push` sends the selected tests, script checks and firmware limits to
 the worker with `--wait 0 --reuse`. Repeat the push after a lost connection

@@ -280,6 +280,10 @@ if sys.argv[1] == "full":
             self.assertIn("attach ticket", item.run_state(directory))
         with mock.patch("run_logged.wrapper_alive", return_value=True):
             self.assertEqual(item.run_state(directory), "running")
+        (directory / "remote.json").write_text(json.dumps(
+            dict(outcome="no-result", id="ticket", reason="cancelled in queue")))
+        with mock.patch("run_logged.wrapper_alive", return_value=False):
+            self.assertEqual(item.run_state(directory), "no result: cancelled in queue")
 
     def test_remote_refusals_do_not_confuse_status_with_outcome(self):
         for command in ([item.DEV_TEST_COMMAND], [sys.executable, item.FIRMWARE_LIMITS],

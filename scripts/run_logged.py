@@ -85,7 +85,9 @@ else the host's memory divided by one more than its slots, so that
 the agents beside the runs keep a share.  `result.json` names the
 unit, the cap, the memory's peak and the kernel's kills under the cap
 (`oom_kills`).  Without systemd, or with `LANDIN_RUN_SCOPE=no`, a
-detached run starts as before, in a session of its own.
+detached run starts as before, in a session of its own. With
+`--require-scope` the wrapper refuses to start the command unless it
+finds itself in the named scope with a finite memory cap.
 
 Every detached run is also listed in an index of the user's, a small file
 under `$LANDIN_RUNS_DIR`, else `$XDG_STATE_HOME/landin/runs`, naming its
@@ -447,10 +449,13 @@ def launch_problem(command):
     return None
 
 
-def detach(argv, output, command):
+def detach(argv, output, command, require_scope):
     """Start this wrapper again in a session of its own, in a scope unit of
     its own where systemd allows, and return at once."""
     scope = scope_prefix(output)
+    if require_scope and not scope:
+        sys.stderr.write("run_logged.py: no systemd scope available, command not started\n")
+        return 2
     read, write = os.pipe()
     if os.fork():
         os.close(write)
@@ -482,6 +487,8 @@ def detach(argv, output, command):
     os.set_inheritable(write, True)
     wrapper = [sys.executable, os.path.abspath(__file__), *argv]
     if scope:
+        if require_scope:
+            os.environ["LANDIN_EXPECTED_SCOPE"] = scope[5].removeprefix("--unit=") + ".scope"
         os.execv(scope[0], scope + wrapper)
     os.execv(sys.executable, wrapper)
 
@@ -542,6 +549,8 @@ def main(argv=None):
     parser.add_argument("--detach", action="store_true",
                         help="with --output: run in a session of its own that outlives"
                              " the caller, and return at once; needs --limit")
+    parser.add_argument("--require-scope", action="store_true",
+                        help="with --detach: refuse to run outside the requested capped scope")
     parser.add_argument("--limit", type=float, metavar="SECONDS",
                         help="end the command SECONDS after it starts, a wait for a"
                              " heavy-job slot not counted; required with --detach")
@@ -563,6 +572,8 @@ def main(argv=None):
                              " passed; repeat for more")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
+    if args.require_scope and not args.detach:
+        parser.error("--require-scope needs --detach")
     if (args.wait is not None or args.stop is not None) and (
             args.command or args.detach or args.limit is not None or args.light):
         parser.error("--wait and --stop take a directory and no command, --detach,"
@@ -593,7 +604,15 @@ def main(argv=None):
     if args.detach and DETACHED not in os.environ:
         if output.exists():
             parser.error("cannot create a new output directory %s: it exists" % output)
-        return detach(sys.argv[1:] if argv is None else list(argv), output, command)
+        return detach(sys.argv[1:] if argv is None else list(argv), output, command,
+                      args.require_scope)
+    cgroup = own_cgroup() if args.detach else None
+    if args.require_scope:
+        expected = os.environ.pop("LANDIN_EXPECTED_SCOPE", None)
+        cap = scope_figures(cgroup).get("memory_max")
+        if cgroup is None or cgroup.name != expected or not isinstance(cap, int) or cap <= 0:
+            started_detached("run_logged.py: no systemd scope with a memory cap, command not started\n")
+            return 2
     try:
         output.mkdir(mode=0o700, parents=True, exist_ok=False)
     except OSError as error:
@@ -616,7 +635,6 @@ def main(argv=None):
         result["tree"] = tree
     if args.lane:
         result["lanes"] = list(dict.fromkeys(args.lane))
-    cgroup = own_cgroup() if args.detach else None
     if cgroup is not None and cgroup.name.startswith("landin-run-"):
         result["scope"] = cgroup.name
     else:

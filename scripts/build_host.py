@@ -43,6 +43,7 @@ import shlex
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -425,52 +426,92 @@ def receive(host, request, via):
             time.sleep(2)
 
 
+def fetch_file(host, directory, entry):
+    name = entry["name"]
+    if not (name in ("changes.patch", "command.log") or name.startswith("artifacts/")):
+        raise RemoteError(f"unexpected result file: {name}")
+    if "error" in entry:
+        raise RemoteError(entry["error"])
+    path = protocol.inside(directory, name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if "rsync" not in entry:
+        protocol.write(path, base64.b64decode(entry["data"], validate=True))
+        return
+    # The original protocol calls a large file's remote path "rsync".
+    # Stream it over SSH into a sibling so a partial file is never applied.
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+        try:
+            subprocess.run([*ssh_argv(host), host["ssh"], "cat -- " + shlex.quote(entry["rsync"])],
+                           stdin=subprocess.DEVNULL, stdout=out, check=True, timeout=900)
+            os.replace(out.name, path)
+        finally:
+            Path(out.name).unlink(missing_ok=True)
+
+
 def store_result(root, host, args, reply, files, outcome):
     result = reply["result"]
-    _, records = identity(root, reply["name"])
-    directory = records / protocol.checked(reply["id"], "[a-zA-Z0-9-]+")
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    for entry in files:
-        name = entry["name"]
-        if not (name in ("changes.patch", "command.log") or name.startswith("artifacts/")):
-            raise RemoteError(f"unexpected result file: {name}")
-        path = protocol.inside(directory, name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if "rsync" in entry:
-            subprocess.run(["rsync", "-s", "-e", shlex.join(ssh_argv(host)), "--",
-                            host["ssh"] + ":" + entry["rsync"], str(path)], check=True, timeout=900)
-        else:
-            protocol.write(path, base64.b64decode(entry["data"], validate=True))
-    protocol.save(directory / "result.json", result)
-    patch = directory / "changes.patch"
-    if args.apply:
-        outcome["apply_outcome"] = "unchanged"
-    if patch.stat().st_size:
-        print(f"patch: {patch}")
-        if args.apply:
-            try:
-                if local_selection.working_tree(root) != result["tree"]:
-                    raise RemoteError("local tree changed")
-                git("apply", "--binary", str(patch), cwd=root)
-                outcome["apply_outcome"] = "applied"
-            except (OSError, lib.GitError, RemoteError) as error:
-                reason = f"{error}, --apply refused; patch saved in {patch}"
-                print(reason, file=sys.stderr)
-                outcome.update(apply_outcome="refused", reason=reason)
-    if (directory / "artifacts").exists():
-        print(f"artifacts: {directory / 'artifacts'}")
     status = result["exit_status"]
     tail = reply["tail"]
-    scope = " ".join(tag for tag in ("FILTERED", "HOST-ONLY") if tag in tail)
+    tags = reply.get("tags", [tag for tag in ("FILTERED", "HOST-ONLY") if tag in tail])
+    scope = " ".join(tags)
+    if result.get("limit_reached"):
+        scope += " limit reached"
     summary = (f"{reply['pool']} {reply['name']} {reply['id']} exit {status} "
                f"{result['elapsed_seconds']:.1f}s (queued {reply['queued']:.1f}s) "
                f"tree {result['tree'][:12]} {result['machine']} {scope}\n"
                f"  {shlex.join(result['command'])[:500]}\n  log {host['ssh']}:{result['log']}\n")
     if status:
         summary += tail.encode()[-2450:].decode(errors="replace").strip() + "\n"
+    print(summary, end="", flush=True)
+    outcome.update(outcome="finished", exit_status=status)
+    if args.result:
+        protocol.save(args.result, outcome)
+    _, records = identity(root, reply["name"])
+    directory = records / protocol.checked(reply["id"], "[a-zA-Z0-9-]+")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    protocol.save(directory / "result.json", result)
     protocol.write(directory / "summary.txt", summary.encode())
-    print(summary, end="")
-    return status
+
+    errors = list(reply.get("file_errors", []))
+    fetched = set()
+    for entry in files:
+        name = entry["name"]
+        try:
+            fetch_file(host, directory, entry)
+            fetched.add(name)
+        except (OSError, ValueError, RemoteError, subprocess.SubprocessError) as error:
+            retry = f"python3 scripts/build_host.py attach {reply['id']}"
+            if name == "command.log":
+                retry += " --log"
+            errors.append(f"{name} not fetched: {error}. Retry with {retry}")
+    if errors:
+        outcome["file_errors"] = errors
+        for error in errors:
+            print(f"result kept: {error}", file=sys.stderr)
+    if any(name.startswith("artifacts/") for name in fetched):
+        print(f"artifacts: {directory / 'artifacts'}")
+    patch = directory / "changes.patch"
+    if "changes.patch" not in fetched:
+        if args.apply:
+            reason = "--apply refused: changes.patch unavailable"
+            print(reason, file=sys.stderr)
+            outcome.update(apply_outcome="refused", reason=reason)
+        return
+    if not patch.stat().st_size:
+        if args.apply:
+            outcome["apply_outcome"] = "unchanged"
+        return
+    print(f"patch: {patch}")
+    if args.apply:
+        try:
+            if local_selection.working_tree(root) != result["tree"]:
+                raise RemoteError("local tree changed")
+            git("apply", "--binary", str(patch), cwd=root)
+            outcome["apply_outcome"] = "applied"
+        except (OSError, lib.GitError, RemoteError) as error:
+            reason = f"{error}, --apply refused; patch saved in {patch}"
+            print(reason, file=sys.stderr)
+            outcome.update(apply_outcome="refused", reason=reason)
 
 
 def build(root, args, trailing):
@@ -509,9 +550,8 @@ def build(root, args, trailing):
             print(f"still running ({reply['phase']})")
             return 124
         if reply.get("outcome") == "finished":
-            status = store_result(root, host, args, reply, files, outcome)
-            outcome.update(outcome="finished", exit_status=status)
-            return status
+            store_result(root, host, args, reply, files, outcome)
+            return outcome["exit_status"]
         if reply.get("cancelled"):
             outcome["reason"] = "cancelled"
         if args.command == "status":
@@ -521,11 +561,18 @@ def build(root, args, trailing):
         return 0
     except (OSError, ValueError, KeyError, subprocess.SubprocessError, RemoteError,
             lib.GitError, lib.ConfigError) as error:
+        if outcome["outcome"] == "finished":
+            print(f"build_host.py: cannot save run files: {error}", file=sys.stderr)
+            outcome.setdefault("file_errors", []).append(str(error))
+            if args.apply:
+                outcome.update(apply_outcome="refused", reason=str(error))
+            return outcome["exit_status"]
         print(f"build_host.py: no result: {error}", file=sys.stderr)
         outcome["reason"] = str(error)
         return 125
     finally:
-        if outcome["id"] and outcome["outcome"] != "finished" and args.command != "cancel":
+        if (outcome["id"] and outcome["outcome"] != "finished" and args.command != "cancel"
+                and not outcome.get("reason", "").startswith("cancelled")):
             print(f"python3 scripts/build_host.py attach {outcome['id']}", file=sys.stderr)
         if args.result:
             protocol.save(args.result, outcome)

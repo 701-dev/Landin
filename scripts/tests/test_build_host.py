@@ -189,6 +189,8 @@ git_bin = "{bindir}"
         self.call("try", "--fresh", "--", "test", "!", "-e", "cache/file")
         self.cli("close", "r41-10")
         self.assertFalse(self.wt.exists())
+        self.assertFalse(list(self.service.work.glob("r41-10*.lock")))
+        self.assertFalse((self.service.runs / "r41-10.sessions").exists())
         self.assertTrue(directory.exists())
         self.assertFalse(self.git("for-each-ref", "refs/build", "refs/build-runs", cwd=self.repo))
 
@@ -202,6 +204,25 @@ git_bin = "{bindir}"
             self.call("try", "--", "touch", "ran", status=125)
         self.assertIn("source", self.said)
         self.assertFalse((self.wt / "ran").exists())
+
+    def test_waiter_reopens_a_lock_removed_by_close(self):
+        path = self.service.runs / "r41-10.sessions"
+        acquire = fcntl.flock
+        attempts = []
+
+        def finish_close(stream, flags):
+            if not attempts:
+                # The waiter has opened the old file, but close unlinks it
+                # and a new caller takes its place before we get the lock.
+                path.unlink()
+                path.touch()
+            attempts.append(os.path.samefile(path, stream.fileno()))
+            acquire(stream, flags)
+
+        with mock.patch.object(fcntl, "flock", finish_close):
+            with worker.lock(path, remove=True):
+                self.assertEqual(attempts, [False, True])
+        self.assertFalse(path.exists())
 
     def test_item_wait_is_unbounded_and_keeps_command_status(self):
         # The detached client is light. The worker takes the full pool slot.
@@ -259,8 +280,20 @@ git_bin = "{bindir}"
         self.cli("cancel", run)
         self.call("attach", run, status=125)
         self.assertIn("cancelled", self.said)
+        self.assertNotIn("attach " + run, self.said)
         run = self.call("try", "--limit", "1", "--", "sleep", "60", status=143)
         self.assertTrue(worker.read(self.records / "runs" / run / "result.json")["limit_reached"])
+        self.assertIn("limit reached", self.said)
+
+    def test_completed_wrapper_does_not_queue_again(self):
+        ticket = self.service.runs / "done.ticket"
+        worker.save(ticket, dict(id="done", pool="try", phase="detached"))
+        directory = ticket.with_suffix("")
+        directory.mkdir()
+        worker.save(directory / "running.json", dict(pid=123))
+        worker.save(directory / "result.json", dict(exit_status=0))
+        replies = self.service.wait(ticket, dict(operation="attach", wait=1))
+        self.assertEqual(next(replies)["phase"], "started")
 
     def test_wait_reuse_and_status(self):
         cmd = ("--reuse", "--lane", "documents", "--", "sh", "-c",
@@ -382,6 +415,7 @@ git_bin = "{bindir}"
         (self.root / "source").write_text("another edit")
         self.call("attach", run, "--apply")
         self.assertIn("local tree changed", self.said)
+        self.assertIn("exit 0", self.said)
         self.assertEqual(self.answer["outcome"], "finished")
         self.assertEqual(self.answer["apply_outcome"], "refused")
         self.assertEqual(self.answer["exit_status"], 0)
@@ -389,12 +423,74 @@ git_bin = "{bindir}"
         self.assertFalse((self.root / "record").exists())
         self.assertTrue((self.records / "runs" / run / "changes.patch").exists())
 
+    def test_fetch_errors_keep_verdict_and_other_files(self):
+        for status, path, reason in [(5, "cache/nope", "missing"), (0, "source", "tracked")]:
+            run = self.call("try", "--fetch", path, "--fetch", "cache/file", "--apply",
+                            "--", "sh", "-ec", f"mkdir -p cache; echo ok >cache/file; exit {status}",
+                            status=status)
+            directory = self.records / "runs" / run
+            self.assertEqual(worker.read(directory / "result.json")["exit_status"], status)
+            self.assertEqual(self.answer["outcome"], "finished")
+            self.assertEqual(self.answer["exit_status"], status)
+            self.assertEqual(self.answer["apply_outcome"], "unchanged")
+            self.assertIn(reason, self.answer["file_errors"][0])
+            self.assertIn(path, self.said)
+            self.assertIn(f"exit {status}", self.said)
+            self.assertNotIn("no result", self.said)
+            self.assertEqual((directory / "artifacts/cache/file").read_text(), "ok\n")
+
+    def test_missing_patch_cannot_apply_a_stale_copy(self):
+        run = self.call("try", "--", "sh", "-c", "echo changed >record")
+        (self.service.runs / "r41-10" / run / "changes.patch").unlink()
+        self.call("attach", run, "--apply")
+        self.assertEqual(self.answer["outcome"], "finished")
+        self.assertEqual(self.answer["apply_outcome"], "refused")
+        self.assertIn("changes.patch", self.answer["file_errors"][0])
+        self.assertFalse((self.root / "record").exists())
+
+    def test_patch_collection_failure_keeps_command_status(self):
+        with mock.patch.object(worker, "collect_patch", side_effect=OSError("cannot write patch")):
+            run = self.call("try", "--apply", "--", "sh", "-c", "exit 7", status=7)
+        self.assertEqual(self.answer["outcome"], "finished")
+        self.assertEqual(self.answer["apply_outcome"], "refused")
+        self.assertIn("cannot write patch", self.answer["file_errors"][0])
+        self.assertEqual(worker.read(self.records / "runs" / run / "result.json")["exit_status"], 7)
+
+    def test_large_log_and_scope_without_rsync(self):
+        script(self.home / "bin/rsync", "exit 127")
+        # Split a tag across two reads, then put both tags well before the tail.
+        size = worker.INLINE + 1
+        run = self.call("try", "--log", "--", "python3", "-c",
+                        f"print('x'*65533 + 'FILTERED HOST-ONLY' + 'y'*{size})")
+        directory = self.records / "runs" / run
+        log = directory / "command.log"
+        self.assertGreater(log.stat().st_size, size)
+        self.assertIn("FILTERED HOST-ONLY", (directory / "summary.txt").read_text().splitlines()[0])
+        self.assertNotIn("file_errors", self.answer)
+        log.unlink()
+        (directory / "result.json").unlink()
+        # Break just the transfer, after checking that both verdicts are durable.
+        script(self.home / "bin/ssh", f"""
+test -s {shlex.quote(str(directory / 'result.json'))}
+grep -q finished {shlex.quote(str(self.output))}
+touch "$HOME/kept"
+echo partial
+exit 1
+""")
+        self.call("attach", run, "--log")
+        self.assertTrue((self.home / "kept").exists())
+        self.assertFalse(log.exists())
+        self.assertEqual(self.answer["outcome"], "finished")
+        self.assertEqual(self.answer["exit_status"], 0)
+        self.assertIn("command.log not fetched", self.answer["file_errors"][0])
+        self.assertIn(f"attach {run} --log", self.said)
+
     def test_scope_and_environment_refusal(self):
         script(self.root / "scripts/agent_env.sh", "echo /dev/null\n")
         self.call("try", "--", "touch", "ran", status=125)
         self.assertIn("/dev/null", self.said)
         self.git("restore", "scripts/agent_env.sh")
-        # Pass the worker probe, fail run_logged's own probe.
+        # Pass the probe but refuse creation of the actual scope.
         script(self.home / "bin/systemd-run", '''
 if [ -e "$HOME/probed" ]; then
     touch "$HOME/refused"
@@ -402,10 +498,25 @@ if [ -e "$HOME/probed" ]; then
 fi
 touch "$HOME/probed"
 ''')
-        self.call("try", "--", "sleep", "30", status=125)
+        self.call("try", "--", "touch", "ran", status=125)
         self.assertTrue((self.home / "refused").exists())
         self.assertEqual(self.answer["outcome"], "no-result")
+        self.assertIn("systemd-run refused its scope", self.said)
+        self.assertFalse((self.wt / "ran").exists())
+        # A failed probe must not select the local wrapper's unscoped fallback.
+        self.call("try", "--", "touch", "ran", status=125)
         self.assertIn("no systemd scope", self.said)
+        self.assertFalse((self.wt / "ran").exists())
+
+    def test_wrapper_verifies_scope_and_cap_before_exec(self):
+        runner = self.home / "bin/systemd-run"
+        original = runner.read_text()
+        for old, new in [('Path(scope + ".scope")', 'Path("landin-run-wrong.scope")'),
+                         ("18 * 1024**3", '"max"')]:
+            runner.write_text(original.replace(old, new))
+            self.call("try", "--", "touch", "ran", status=125)
+            self.assertIn("no systemd scope with a memory cap", self.said)
+            self.assertFalse((self.wt / "ran").exists())
 
     def test_ssh_relay_with_service_and_large_file(self):
         with socketserver.ThreadingUnixStreamServer(str(self.service.socket), worker.Handler) as local:
