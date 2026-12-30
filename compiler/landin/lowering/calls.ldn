@@ -3,7 +3,7 @@ import compiler/landin/syntax
 
 --  A direct name, a function value and an evidence entry all use
 --  the same written argument order and the same two return channels.
-invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize) ! syntax.no_room | unsupported =
+invoke: (b: builder, key: usize, scope: usize, into: sh_place, discarded: bool) -> (value: usize) ! syntax.no_room | unsupported =
     w: checking.table = b.w
     n: syntax.node = checking.node(w, key)
     head_key: usize = checking.child(w, key, 1)
@@ -47,7 +47,7 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place) -> (value: usize)
     if kind < 6 or inst_stored(kind) then
         kind = 3
     end if
-    pair: error_slots = try prepare_errors(b, key, faults)
+    pair: error_slots = try prepare_errors(b, key, faults, discarded)
     mut saved: usize = 0
     mut receiver: usize = 0
     if dispatch.entry <> 0 then
@@ -239,6 +239,8 @@ drop_value: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | un
         try wide_discard(b, key, scope)
     elsif sh_stored(kind) then
         _ = try sh_reach(b, key, scope)
+    elsif b.w.store.items[key - 1].recovery <> 0 then
+        _ = try invoke(b, key, scope, sh_root(0, 0), true)
     else
         _ = try expression(b, key, scope)
     end if

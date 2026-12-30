@@ -909,7 +909,7 @@ sh_unconverted: (b: builder, key: usize, scope: usize, id: usize, into: sh_place
         if k == syntax.k_try_expression then
             call_key = checking.child(b.w, key, 1)
         end if
-        _ = try invoke(b, call_key, scope, into)
+        _ = try invoke(b, call_key, scope, into, false)
     elsif k == syntax.k_any_construction then
         fail unsupported when into.mode <> sh_frame or not sh_whole(into)
         try inst_any(b, key, scope, into.root)

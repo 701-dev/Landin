@@ -74,7 +74,7 @@ application: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.n
         return when current(b) == 0
         value = try put(b, key, conversion, kind, 0, [arg])
     else
-        value = try invoke(b, key, scope, sh_root(0, 0))
+        value = try invoke(b, key, scope, sh_root(0, 0), false)
     end if
 end application
 
