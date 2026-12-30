@@ -1,0 +1,48 @@
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+--  As in the bootstrap, an installed prefix takes priority over a
+--  development checkout. Neither lookup depends on the working directory.
+parent: (s: []u8) -> (n: usize) =
+    n = files.split(s)
+    if n > 1 then dec n else n = 0 end if
+end parent
+
+holds: (fs: any files.filesystem, path: hosted.output, prefix: usize) -> (found: bool) ! syntax.no_room =
+    roots: [3][]u8 = ["/core", "/hosted", "/platform"]
+    for root in roots do
+        path.used[0] = prefix
+        try hosted.append(path, root)
+        if files.ask(fs, files.directory, path.bytes[0..<path.used[0]]).flag then
+            found = true
+            return
+        end if
+    end for
+    found = false
+end holds
+
+locate: (fs: any files.filesystem, bytes: []mut u8) -> (size: usize) ! syntax.no_room =
+    size = 0
+    reply := fs.request(files.executable_directory, "", "", 0, bytes)
+    return when reply.status <> files.ok
+    prefix := parent(bytes[0..<reply.size])
+    return when prefix == 0
+    mut used: [1]usize = [prefix]
+    path: hosted.output = (bytes: bytes, used: used[0..<1])
+    try hosted.append(path, "/lib/landin")
+    installed := used[0]
+    if try holds(fs, path, installed) then
+        size = installed
+        return
+    end if
+    mut top := prefix
+    for i in usize(1)..<6 do
+        top = parent(bytes[0..<top])
+        return when top == 0
+    end for
+    return when not try holds(fs, path, top)
+    path.used[0] = top
+    try hosted.append(path, "/compiler/ada")
+    if files.ask(fs, files.directory, bytes[0..<used[0]]).flag then size = top end if
+end locate

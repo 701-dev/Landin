@@ -33,10 +33,10 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     mut scratch: [131072]u8 = zeroed
     mut used: [2]usize = zeroed
     mut symbols: [512]hosted.symbol = zeroed
-    mut holders: [40961]usize = zeroed
-    mut tried: [40961]usize = zeroed
+    mut holders: [32768]usize = zeroed
+    mut tried: [294913]usize = zeroed
     temp: hosted.output = (bytes: scratch[0..<131072], used: used[1..<2])
-    names: hosted.namespace = (symbols: symbols[0..<512], holders: holders[0..<40961], tried: tried[0..<40961], scratch: temp)
+    names: hosted.namespace = (symbols: symbols[0..<512], holders: holders[0..<lenof holders], tried: tried[0..<lenof tried], scratch: temp)
     result: hosted.output = (bytes: bytes[0..<4194304], used: used[0..<1])
     c := hosted.allocate(w, t, units, names, result) else (reason)
         fail syntax.no_room when reason == syntax.no_room

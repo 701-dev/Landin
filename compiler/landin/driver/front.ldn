@@ -116,15 +116,29 @@ diagnose: (cfg: modules.request, fs: modules.host, count: usize, errors: hosted.
     fail refused when count > 0
 end diagnose
 
+--  These indexed tables are overwritten by the producer of each
+--  occupied prefix. Keep their unused capacity off the invocation stack.
+--  The driver, like its publication workspace, serves one request at a time.
+mut syntax_nodes: [262144]syntax.node = zeroed
+mut syntax_edges: [262144]usize = zeroed
+mut states: [262144]modules.state = zeroed
+mut meanings: [262144]resolution.meaning = zeroed
+mut type_rows: [294913]checking.row = zeroed
+
 compile: (host: context, initial: request) -> (status: i32) ! failure =
     mut r := initial
+    mut library_path: [8192]u8 = zeroed
+    if lenof r.library == 0 then
+        end_path := try locate(host.fs, library_path)
+        r.library = library_path[0..<end_path]
+    end if
     mut objects: [257]files.identity = zeroed
     mut names_data: [1048576]u8 = zeroed
     mut heads: [8193]usize = zeroed
     mut words: [32768]scanning.entry = zeroed
     names: scanning.table = (slots: words[0..<32768], data: names_data[0..<lenof names_data], index: heads[0..<8193])
     mut slots: [257]sources.record = zeroed
-    mut bytes: [1048576]u8 = zeroed
+    mut bytes: [4194304]u8 = zeroed
     mut lines: [131072]usize = zeroed
     mut entries: [1024]modules.entry = zeroed
     mut paths: [256]usize = zeroed
@@ -144,9 +158,7 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
         publication.protect(r.protected, original.name, objects[i]) else begin fail syntax.no_room end
     end for
     mut trees: [257]syntax.tree = zeroed
-    mut items: [32768]syntax.node = zeroed
-    mut edges: [32768]usize = zeroed
-    store: syntax.forest = (trees: trees[0..<257], items: items[0..<32768], edges: edges[0..<32768])
+    store: syntax.forest = (trees: trees[0..<257], items: syntax_nodes[0..<lenof syntax_nodes], edges: syntax_edges[0..<lenof syntax_edges])
     mut tokens: [32768]scanner.token = zeroed
     mut spaces: [32768]scanner.space = zeroed
     mut faults: [4096]scanner.fault = zeroed
@@ -167,11 +179,10 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     end for
     mut units: [257]modules.unit = zeroed
     mut owners: [257]modules.file = zeroed
-    mut nodes: [32768]modules.state = zeroed
     mut reports: [4096]modules.issue = zeroed
     mut progress: [1]modules.counts = zeroed
     mut options: [4096]modules.option_row = zeroed
-    g: modules.graph = (units: units[0..<257], files: owners[0..<257], nodes: nodes[0..<32768], reports: reports[0..<4096], used: progress[0..<1])
+    g: modules.graph = (units: units[0..<257], files: owners[0..<257], nodes: states[0..<lenof states], reports: reports[0..<4096], used: progress[0..<1])
     cfg: modules.request = (g: g, store: store, names: names, facts: try target(r, names), bytes: bytes[0..<lenof bytes],
         overrides: overrides[0..<lenof r.settings], options: options[0..<4096])
     observers: [1]any modules.listener = [any(addr r.watch)]
@@ -203,9 +214,8 @@ resolve: (host: context, r: request, fs: modules.host, cfg: modules.request) -> 
     mut edits: [4096]resolution.edit = zeroed
     mut scopes: [32768]resolution.scope = zeroed
     mut decls: [32768]resolution.declaration = zeroed
-    mut facts: [32768]resolution.meaning = zeroed
     mut imports: [4096]resolution.binding = zeroed
-    data: resolution.table = (replacements: replacements[0..<131072], edits: edits[0..<4096], scopes: scopes[0..<32768], declarations: decls[0..<32768], nodes: facts[0..<32768], reports: cfg.g.reports, imports: imports[0..<4096])
+    data: resolution.table = (replacements: replacements[0..<131072], edits: edits[0..<4096], scopes: scopes[0..<32768], declarations: decls[0..<32768], nodes: meanings[0..<lenof meanings], reports: cfg.g.reports, imports: imports[0..<4096])
     n := try resolution.project_names(cfg.store, cfg.names, data, cfg.g, cfg.options, cfg.bytes)
     try next_stage(r, "resolution")
     if n.reports > 0 then try failed_stage(host, r, cfg, fs, n.declarations) end if
@@ -226,8 +236,11 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     names := configuration.names
     store := configuration.store
     mut facts: [65537]checking.fact = zeroed
-    mut rows: [40961]checking.row = zeroed
-    mut work: [257]checking.instance = zeroed
+    last := store.trees[lenof slots - 1]
+    --  Node ids are one-based. Leave room for generic instances and
+    --  helper types above the last source node.
+    row_limit := last.start + last.nodes + 32769
+    mut work: [2049]checking.instance = zeroed
     mut tables: [257]checking.conformance = zeroed
     mut selections: [1025]checking.selection = zeroed
     mut cells: [4097]checking.cell = zeroed
@@ -236,7 +249,7 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     mut fills: [1]usize = zeroed
     stop: usize = n.declarations
     imported_count: usize = n.imports
-    w: checking.table = (owners: owners, lines: lines, caller_fills: fills[0..<1], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: facts[0..<65537], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<257], evidence: tables[0..<257], selections: selections[0..<1025], cells: cells[0..<4097], rows: rows[0..<40961], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
+    w: checking.table = (owners: owners, lines: lines, caller_fills: fills[0..<1], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: facts[0..<65537], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<2049], evidence: tables[0..<257], selections: selections[0..<1025], cells: cells[0..<4097], rows: type_rows[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
     assertions := configuration.g.used[0].assertions <> 0
     try checking.program(w, lenof slots, owners, assertions)
     if count[0] == 0 and assertions then
