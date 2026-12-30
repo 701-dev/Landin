@@ -4,7 +4,7 @@ import core/text/scanning
 
 --  Use the decoded symbol for both reserved names and collisions. The
 --  ordinary spelling of a private definition has no external identity.
-link_identity: (w: table, key: usize) -> (name: usize) ! syntax.no_room =
+public link_identity: (w: table, key: usize) -> (name: usize) ! syntax.no_room =
     item := node(w, key)
     name = 0
     if item.symbol_end == 0 then
