@@ -48,10 +48,10 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     c.o.used[0] = 0
     try static_imports(c, r, host.errors)
     mut stack: bool = false
-    mut homes: [24576]frames.location = zeroed
+    mut homes: [32768]frames.location = zeroed
     mut layouts: [2048]frames.frame = zeroed
-    mut trapped: [98304]bool = zeroed
-    mut pooled: [98304]bool = zeroed
+    mut trapped: [131072]bool = zeroed
+    mut pooled: [131072]bool = zeroed
     mut d: debug.context = debug.disabled(c)
     if symbols_on then
         d = (h: c, homes: homes[0..<lenof homes], layouts: layouts[0..<2048], gaps: [], trapped: trapped[0..<lenof trapped], scopes: scopes, stack: false)

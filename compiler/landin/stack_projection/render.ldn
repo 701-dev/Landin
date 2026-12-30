@@ -83,8 +83,8 @@ end project
 --  remains available for an absent operand, even in the first routine.
 public render: (c: hosted.context, units: []modules.unit, plan: toolchain.request, optimize: []u8, specialize: []u8, frames: []usize, depths: []usize, o: hosted.output) -> none ! syntax.no_room =
     mut items: [2049]stacks.item = zeroed
-    mut values: [98305]stacks.instruction = zeroed
-    mut order: [98305]usize = zeroed
+    mut values: [131073]stacks.instruction = zeroed
+    mut order: [131073]usize = zeroed
     mut aggregates: [4096]usize = zeroed
     mut tables: [2049]stacks.evidence = zeroed
     mut entries: [16385]stacks.entry = zeroed
