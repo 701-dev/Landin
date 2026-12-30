@@ -387,16 +387,22 @@ def index_records(where=None):
     return found
 
 
-def index_detached(output, command):
+def prune_index(where=None):
+    """Forget detached runs whose output has been removed."""
+    for record in index_records(where):
+        if not Path(record["output"]).exists():
+            Path(record["record"]).unlink(missing_ok=True)
+
+
+def index_detached(output, command, *, prune=True):
     """List a detached run in the index, and drop the records of runs whose
     directory is gone.  An index that cannot be written costs the run
     nothing but its listing, which is said."""
     where = runs_directory()
     try:
         where.mkdir(mode=0o700, parents=True, exist_ok=True)
-        for record in index_records(where):
-            if not Path(record["output"]).exists():
-                Path(record["record"]).unlink(missing_ok=True)
+        if prune:
+            prune_index(where)
         name = "%s-%d.json" % (re.sub(r"[^A-Za-z0-9_.-]", "_", output.name)[:64],
                                time.time_ns())
         temporary = where / (name + ".tmp")
@@ -703,7 +709,9 @@ def main(argv=None):
     starting.replace(output / "running.json")
     if worker:
         del os.environ[DETACHED]
-        index_detached(output, command)
+        # The service prunes alongside ticket expiry. Scanning every
+        # retained run here delays even a one-command job.
+        index_detached(output, command, prune=False)
     else:
         started_detached()
     print("log: %s" % log, flush=True)

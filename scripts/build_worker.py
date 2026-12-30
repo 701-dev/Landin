@@ -354,6 +354,7 @@ class Worker:
                     shutil.rmtree(directory)
                 for suffix in (".launch", ".lock", ".cancel", ".script", ".ticket"):
                     path.with_suffix(suffix).unlink(missing_ok=True)
+        run_logged.prune_index()
 
     def start(self, path):
         if self.relay:

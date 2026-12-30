@@ -222,6 +222,18 @@ print("selected", s.tail().strip())
         self.assertTrue(done.stdout.endswith("literal $HOME\n"))
         self.assertIn("neither", self.cli("try", "--shell", "-", "--", "true", status=125))
 
+    def test_worker_prunes_index_with_tickets(self):
+        index = self.home / "index"
+        index.mkdir()
+        expired = index / "expired.json"
+        worker.save(expired, dict(output=str(self.home / "gone")))
+        run = self.call("try", "--", "true")
+        self.assertTrue(expired.exists())
+        self.service.sweep()
+        self.assertFalse(expired.exists())
+        records = worker.run_logged.index_records(index)
+        self.assertEqual([Path(r["output"]).name for r in records], [run])
+
     def test_helpers_from_subdirectory(self):
         script(self.root / "scripts/dev-build.sh", "echo built")
         script(self.root / "scripts/dev-test.sh", 'echo "$@"')
