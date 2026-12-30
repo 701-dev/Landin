@@ -6235,7 +6235,7 @@ entry, timing and ROM refusal.
 
 ### R37.35 — WebAssembly emission and execution
 
-Status: planned
+Status: active
 Depends on: R37.34
 
 Port WebAssembly emission and the freestanding, WASI and browser host
