@@ -15,6 +15,9 @@ import stack_reports_cases as stack
 sys.path.insert(0, str(ROOT / 'scripts'))
 import lane_refine  # noqa: E402
 
+sys.path.insert(0, str(ROOT / 'compiler/tests'))
+import fixture_meta  # noqa: E402
+
 FIXTURES = ROOT / 'compiler/tests/fixtures'
 CONSTANT = 'runtime/constant-return-exits-with-its-code'
 
@@ -247,17 +250,62 @@ def compare(refine, driver, out):
         raise SystemExit('mismatches: ' + ', '.join(failures))
 
 
+def negative_products(refine, driver, out):
+    """Check both an empty destination and a prior generation on refusal."""
+    failures = []
+    count = 0
+    for meta in fixture_meta.discover(['negative']):
+        args = meta.verdict_arguments('../tests/fixtures/' + meta.label)
+        if args[0] != 'compile' or meta.status != 1:
+            continue
+        folder = out / meta.name
+        folder.mkdir()
+        # Preserve the cwd-relative arguments in the recording, including
+        # a module root that climbs out of the fixture into the library.
+        (folder / 'tests').symlink_to(ROOT / 'compiler/tests', target_is_directory=True)
+        args.extend(['--library=' + str(ROOT), '-o', 'products/output'])
+        (folder / 'arguments.json').write_text(json.dumps(args))
+        for label, exe in [('ada', refine), ('landin', driver)]:
+            work = folder / label
+            products = work / 'products'
+            products.mkdir(parents=True)
+            for phase in ('absent', 'prior'):
+                if phase == 'prior':
+                    for name in ('output', 'output.sources.json'):
+                        (products / name).write_bytes(b'prior ' + name.encode())
+                before = {p.name: (p.stat().st_ino, p.read_bytes()) for p in products.iterdir()}
+                result = subprocess.run([exe, *args], cwd=work, capture_output=True, timeout=60)
+                for stream in ('stdout', 'stderr'):
+                    (work / f'{phase}.{stream}').write_bytes(getattr(result, stream))
+                (work / f'{phase}.status').write_text(str(result.returncode))
+                codes = re.findall(rb'(?m)^(?:error|warning)\[(L[0-9]+)\]', result.stderr)
+                after = {p.name: (p.stat().st_ino, p.read_bytes()) for p in products.iterdir()}
+                if (result.returncode != meta.status or [code.decode() for code in codes] != meta.codes
+                        or before != after or list(work.rglob('.refine-publication-*'))):
+                    failures.append((meta.name, label, phase, result.returncode, codes,
+                                     list(before), list(after)))
+        count += 1
+    if failures or not count:
+        raise SystemExit(f'failed compilation product checks: {failures}')
+    print(f'{count} paired compilation refusals left empty and prior destinations intact')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     lane_refine.argument(parser)
     parser.add_argument('out', type=Path)
     parser.add_argument('--driver', type=Path)
-    parser.add_argument('--build-only', action='store_true')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--build-only', action='store_true')
+    modes.add_argument('--negative-products', action='store_true',
+                       help='check publication on every shared negative compile refusal')
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir()
     driver = args.driver.resolve() if args.driver else build(args.refine, out)
-    if not args.build_only:
+    if args.negative_products:
+        negative_products(args.refine, driver, out)
+    elif not args.build_only:
         compare(args.refine, driver, out)
 
 
