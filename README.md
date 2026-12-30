@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.34 — Xtensa and ESP images.**
+**Next roadmap item: R37.35 — WebAssembly emission and execution (planned).**
 
 ## Questions, bugs and ideas
 

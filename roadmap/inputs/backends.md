@@ -2245,6 +2245,8 @@ layouts at all three optimization objectives. The reference program
 raises software interrupt seven through a windowed peer. Its handler
 acknowledges the interrupt and increments 42 to 52. A second program
 uses six register arguments and takes a different branch on each chip.
+Its wrapping sum crosses the unsigned word boundary. A third computes
+a signed product, quotient and remainder with negative operands.
 Check the result, trap count and stack guard with QEMU. Four further
 links retain Ada's stack intrinsic lowering and replace startup, the
 window save and restore helpers and the linker script. Arbitrary IR
@@ -2257,3 +2259,18 @@ reads the result back. Controls change the header, load addresses,
 payload, padding, checksum and digest. The warm loader's offline check
 accepts each device's RAM ELF only on its own map. The physical checks
 of boot, warm entry, timing and ROM refusal belong to the batch.
+
+All 40 pairs had identical assembly, linker scripts, ELFs, symbols
+and stack reports. The eight application images matched too. The
+ordinary boot images measured 4,560 bytes on ESP32 and 6,240 on
+ESP32-S3. The prepared versions measured 5,488 and 7,184 bytes.
+Both reference RAM layouts allowed 32,768 bytes of instruction SRAM
+and 12,288 bytes of data SRAM. All 26 reference executions preserved
+the stack guard with no trap. Twelve returned 52 after the interrupt
+and the other fourteen returned 42.
+
+The separate locked emulator lanes ran the production compiler on
+the simulator memory map. Each chip accounted for 6,217 cases across
+three shards, with 5,870 executions, 305 source refusals, 32 target
+restrictions and ten image limits. All 17 control images on each
+chip matched those from the starting compiler.
