@@ -186,7 +186,12 @@ array_value: (w: table, key: usize, want: usize, owner: usize, parameter: bool) 
     end if
     mut i: usize = first
     while i <= n do
-        actual: usize = try expression(w, child(w, key, i), element, owner)
+        item := child(w, key, i)
+        actual: usize = try expression(w, item, element, owner)
+        if w.rows[key].initializer <> 0 and w.rows[actual].kind >= 6 and w.rows[actual].kind <= 17 and
+           w.store.items[item - 1].kind == syntax.k_call and address_foldable(w, item) then
+            _ = try evaluate(w, item, w.rows[actual].kind)
+        end if
         if i == first and element == 0 then
             --  A list of named results cannot supply an array element type.
             if multiple_results(w, actual) or w.rows[actual].kind == erased_type then
@@ -510,14 +515,14 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     written: bool = type_head or (index == 0 and form >= syntax.k_type_name and form <= syntax.k_function_type)
     --  A registration owns one expression, immediately before it
     --  in postorder. A type application does not register a call.
-    if written and key < w.count[nodes] then
+    if (written or (index == 0 and form == syntax.k_name_reference)) and key < w.count[nodes] then
         parent := w.store.items[key].kind
         if (parent == syntax.k_defer_statement or parent == syntax.k_undo_statement) and child(w, key + 1, 1) == key then
             try report(w, 301, key, key + 1, false, false)
             return
         end if
     end if
-    if (kind == atoms and w.rows[target].bits <> 0) or (kind <> callable and index <> 0 and not type_head) then
+    if (kind == atoms and w.rows[target].bits <> 0) or (kind <> callable and not type_head and (index <> 0 or form == syntax.k_element_index or form == syntax.k_call)) then
         try report(w, 301, callee, key, false, false)
         return
     end if
@@ -667,7 +672,7 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         if text_conversion_ok(w, target, actual) then
             id = target
         else
-            try report(w, 301, arg, callee, false, false)
+            try report_types(w, 301, arg, callee, false, false, actual, target)
         end if
         return
     end if
