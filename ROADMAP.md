@@ -6446,7 +6446,7 @@ Windows paths used LLD. The missing ESP32-S3 driver diagnostic now
 recommends its own GCC. The board trigger and cached profile text
 in SR-4246 is corrected. R37.360 through R37.364 carry the native
 adapters, publication, reports and independent driver comparisons.
-Ada remains in production.
+Gate 52702914325 passed. Ada remains in production.
 
 ### R37.360 — Host files, identities and snapshots
 
@@ -6469,7 +6469,7 @@ or identity. Ada now checks the overlay write switch before renaming
 a file. The Landin adapter handles exact-fit temporary names and
 distinguishes invalid source and destination names on moves. SR-5170
 records a separate lowering failure for an unused atom provider.
-Ada remains in production.
+Gate 52702914325 passed. Ada remains in production.
 
 ### R37.361 — Child processes, streams and cancellation
 
@@ -6490,7 +6490,8 @@ runner distinguishes lookup and launch failures from a child's exit
 and releases captures and process groups on cancellation. Startup
 had changed how a child handled SIGPIPE. The adapter now respects
 the inherited SIGPIPE and SIGCHLD dispositions. The startup and C
-lookup bindings passed on Linux and Darwin. Ada remains in production.
+lookup bindings passed on Linux and Darwin. Gate 52702914325 passed.
+Ada remains in production.
 
 ### R37.362 — Assembly, linking and file publication
 
