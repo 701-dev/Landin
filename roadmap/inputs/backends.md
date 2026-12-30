@@ -18,7 +18,8 @@ the assembly. The [x86-64](#hosted-x86-64-routine-emission),
 [RV64](#linux-rv64-programs) writers emit complete units for
 comparison. The [firmware writer](#firmware-startup-and-placement)
 emits startup code and linker scripts for Cortex-M, RV32 and
-[Xtensa](#xtensa-and-esp-images).
+[Xtensa](#xtensa-and-esp-images). The [WebAssembly writer](#webassembly-modules)
+builds freestanding, WASI and browser modules.
 The production optimizer and emitters remain in Ada.
 
 ## Comparison boundaries
@@ -2274,3 +2275,75 @@ the simulator memory map. Each chip accounted for 6,217 cases across
 three shards, with 5,870 executions, 305 source refusals, 32 target
 restrictions and ten image limits. All 17 control images on each
 chip matched those from the starting compiler.
+
+## WebAssembly modules
+
+Build the debug compiler first. From the repository root in the pinned
+Linux x86-64 environment, use a fresh output directory and install the
+engine tools where the two Python runners and Node can find them.
+The downloaded Node and Chrome binaries need a Linux ELF loader and
+the browser's shared libraries. On a host that supplies these engines
+itself, use its Node on `PATH` and set `CHROMIUM` to its browser.
+
+```sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/wasm_cases.py "$refine" "$out"
+python3 scripts/wasm_tools.py "$out/tools"
+export PATH="$out/tools:$PATH" PYTHONPATH="$out/tools"
+export CHROMIUM="$out/tools/chrome-headless-shell-linux64/chrome-headless-shell"
+python3 compiler/tests/wasm.py "$refine" "$out/compile"
+python3 compiler/tests/wasi.py "$refine" "$out/compile"
+python3 compiler/tests/browser.py "$refine" "$out/compile"
+```
+
+The comparison builds a private copy of the Ada compiler with the body
+in `compiler/landin/wasm_reference/`. Instead of emitting a module it
+writes facts from the verified unit. Ada supplies the optimized blocks
+and operands, frame offsets, type and storage layouts, initializer
+values, atom ranks, address exposure, retained evidence and panic sites.
+It still checks source restrictions and import signatures.
+
+`compiler/landin/wasm/` assigns table slots in item order, places evidence
+and static storage, groups nonzero bytes into segments and emits copies
+for repeated data. It assigns imported functions before definitions and
+interns signatures on first use, including those used only by indirect
+calls. It allocates typed locals, selects instructions and assembles
+the sections. A routine returning a callback returns one table index.
+If it can fail, it returns a status and writes the index through a result
+pointer on success.
+
+Freestanding modules define fixed memory and export `landin_main` when
+there is an entry. WASI commands export `_start` and pass the result to
+`proc_exit`. Browser modules import shared memory, describe its initial
+size in `landin.pages` and let the host initialize passive data once.
+Workers enter with their own stack bounds and thread storage. The tests
+use the existing host implementations.
+
+The probe takes one trusted request per process. Its input and output
+buffers each hold 64 MiB. Its fixed workspaces and private input format
+belong to this comparison. The adapter implements the engine tests'
+`compile -o` calls and compares refusal codes. It does not reproduce
+diagnostic prose or build reports.
+
+The native x86-64 writer, arm64 writer under QEMU and both Python
+translations matched Ada on 45 modules. The 15 inputs at each of
+three optimization settings include libraries without an entry,
+callbacks with and without declared errors, packed data and a bounds
+trap. Each translation repeated byte for byte. All four writers refused
+truncated and trailing input and an image that overflows linear memory
+once the stacks are reserved.
+
+For the engine runs, the second compiler uses the x86-64 writer. Each
+runner compares the complete module with Ada before it executes the
+Landin output. This also checks the order of imports, exports and
+sections.
+
+Wasmtime and Node ran 1,332 freestanding fixtures. Both compilers
+refused 304 as expected. The plan excludes two page protection tests.
+Another 23 generated cases checked the decoder limits, ABI parameters,
+repeated entry, trap markers and numeric boundaries. Wasmtime ran
+1,461 WASI cases with 181 exclusions under the WASI plan.
+Node and Chromium both passed all 18 browser cases, including
+nested Workers, reuse, join order and the distinction between shadow
+stack exhaustion and an engine stack trap.
