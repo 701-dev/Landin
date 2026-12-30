@@ -1,0 +1,148 @@
+--  The driver supplies rendered bytes, never a private stage name. An
+--  empty path omits that document. Artifacts may already hold a staged
+--  image and companions. Keep their public paths in reservation order.
+import compiler/landin/files
+import compiler/landin/publication
+
+public document: type = struct
+    path: []u8
+    bytes: []u8
+end document
+
+public reports: type = struct
+    source_map: document
+    build: document
+    stack: document
+    stage: document
+end reports
+
+public policy: type = struct
+    failed: bool
+    bad_use: bool
+    dry_run: bool
+    skipped: bool
+    denied: bool
+    target_refused: bool
+    rooted: bool
+end policy
+
+public conflict: atom
+public failure: type = publication.problem | conflict
+
+--  Protect explicit operands before target selection can refuse a request,
+--  including operands the driver will not reach. Retain both this identity
+--  and any different one the host later returns with the actual bytes.
+public protect_paths: (fs: any files.filesystem, inout p: publication.inputs, paths: [][]u8)
+                      -> none ! publication.problem =
+    for path in paths do
+        if lenof path > 0 then
+            seen := files.ask(fs, files.identity_of, path)
+            try publication.protect(p, path, seen.object)
+        end if
+    end for
+end protect_paths
+
+--  Protect discovered input paths even when a read yields no snapshot.
+--  The same set carries the driver's tool, response and library inputs.
+public load: (fs: any files.filesystem, inout p: publication.inputs, inout t: files.table,
+              path: []u8, scratch: []mut u8) -> (read: files.reply) ! publication.problem =
+    read = files.load(fs, t, path, false, scratch)
+    try publication.protect(p, path, read.object)
+end load
+
+public permitted: (request: policy) -> (yes: bool) =
+    yes = not (request.bad_use or request.dry_run or request.skipped or request.denied
+        or (request.target_refused and request.rooted))
+end permitted
+
+--  Across groups the adapter never sees both reservations together.
+--  Reject overlap before either group can replace an output.
+check: (fs: any files.filesystem, p: publication.inputs, paths: [][]u8, docs: []document)
+       -> none ! conflict =
+    mut empty: [1]u8 = zeroed
+    for i in usize(0)..<lenof docs do
+        path := docs[i].path
+        if lenof path > 0 then
+            fail conflict when files.overlaps_any(fs, path, paths)
+            for j in usize(0)..<i do
+                if lenof docs[j].path > 0 then
+                    r := fs.request(files.overlap, path, docs[j].path, 0, empty[0..<0])
+                    fail conflict when r.status <> files.ok or r.flag
+                end if
+            end for
+            for j in usize(0)..<p.count do
+                r := fs.request(files.overlap, path, publication.path_at(p, j), 0, empty[0..<0])
+                fail conflict when r.status <> files.ok or r.flag
+            end for
+        end if
+    end for
+end check
+
+install: (fs: any files.filesystem, h: any publication.adapter, inout g: publication.group,
+          p: publication.inputs, docs: []document) -> none ! publication.problem =
+    mut index := g.count
+    for doc in docs do
+        if lenof doc.path > 0 then
+            try publication.prepare(h, fs, g, p, doc.path, 0, "")
+        end if
+    end for
+    for doc in docs do
+        if lenof doc.path > 0 then
+            r := fs.request(files.write, publication.stage(g, index), doc.bytes, 0, g.why)
+            if r.status <> files.ok then
+                g.size = r.size
+                fail publication.refused
+            end if
+            inc index
+        end if
+    end for
+    try publication.commit(h, fs, g, p)
+end install
+
+--  Keep the prior generation until the stage report is installed. If that fails
+--  the generation must still be reversible. A cleanup failure after an
+--  install is different: leave the committed group and its state intact.
+attempt: (fs: any files.filesystem, h: any publication.adapter,
+          inout artifacts: publication.group, inout stage: publication.group,
+          p: publication.inputs, paths: [][]u8, data: reports, request: policy)
+         -> none ! failure =
+    fail publication.refused when lenof paths <> artifacts.count
+    return when not permitted(request)
+    docs: [4]document = [data.stage, data.source_map, data.build, data.stack]
+    products := not request.failed and not request.target_refused
+    n: usize = if products then 4 else 1 end if
+    try check(fs, p, paths, docs[0..<n])
+    mut short := false
+    if products then
+        install(fs, h, artifacts, p, docs[1..<4]) else (problem)
+            short = problem == publication.space
+        end
+    end if
+    if not artifacts.committed then publication.finish(h, artifacts, p) end if
+    if lenof data.stage.path > 0 then
+        install(fs, h, stage, p, docs[0..<1]) else (problem)
+            artifacts.committed = false
+            fail problem
+        end
+    end if
+    fail publication.space when short
+    fail publication.refused when products and not artifacts.committed
+end attempt
+
+--  Supply an open artifact group and a fresh stage group with separate
+--  entries, error and cleanup buffers. On return inspect each group's
+--  state and retained reason independently of the primary failure.
+public publish: (fs: any files.filesystem, h: any publication.adapter,
+                 inout artifacts: publication.group, inout stage: publication.group,
+                 p: publication.inputs, paths: [][]u8, data: reports, request: policy)
+                -> none ! failure =
+    fail publication.refused when artifacts.committed or stage.committed or stage.count <> 0
+    attempt(fs, h, artifacts, stage, p, paths, data, request) else (problem)
+        publication.finish(h, stage, p)
+        publication.finish(h, artifacts, p)
+        fail problem
+    end
+    publication.finish(h, stage, p)
+    publication.finish(h, artifacts, p)
+    fail publication.refused when stage.state <> publication.clean or artifacts.state <> publication.clean
+end publish

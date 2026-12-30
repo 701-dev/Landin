@@ -1,0 +1,95 @@
+--  Stage a product in the same generation as the map, build and stack
+--  reports. Use distinct marker bytes to detect swapped documents.
+import compiler/landin/files
+import compiler/landin/native_files
+import compiler/landin/publication
+import compiler/landin/report_publication
+import compiler/landin/sources
+import hosted/heap
+
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+emit: (s: []u8) -> none =
+    for b in s do _ = putchar(i32(b)) end for
+end emit
+
+exercise: (fs: any files.filesystem, h: any publication.adapter)
+          -> (code: i32) ! publication.problem =
+    mut paths: [4096]u8 = zeroed
+    mut starts: [16]usize = zeroed
+    mut ids: [32]u64 = zeroed
+    mut protected: publication.inputs = (bytes: paths[0..<4096], used: 0,
+        starts: starts[0..<16], count: 0, identities: ids[0..<32], pairs: 0)
+    mut entries: [4]publication.entry = zeroed
+    mut timing: [1]publication.entry = zeroed
+    mut why: [8192]u8 = zeroed
+    mut cleanup: [8192]u8 = zeroed
+    mut reason: [8192]u8 = zeroed
+    mut retained: [8192]u8 = zeroed
+    mut artifacts: publication.group = (entries: entries[0..<4], count: 0, committed: false,
+        state: 0, why: why[0..<8192], size: 0, cleanup: cleanup[0..<8192], retained: 0)
+    mut stage: publication.group = (entries: timing[0..<1], count: 0, committed: false,
+        state: 0, why: reason[0..<8192], size: 0, cleanup: retained[0..<8192], retained: 0)
+    mut slots: [1]sources.record = zeroed
+    mut lines: [64]usize = zeroed
+    mut data: [4096]u8 = zeroed
+    mut objects: [1]files.identity = zeroed
+    mut table: files.table = (slots: slots[0..<1], data: data[0..<4096],
+        lines: lines[0..<64], objects: objects[0..<1], count: 0)
+    mut scratch: [4096]u8 = zeroed
+    mode := getchar()
+    early := mode == i32('e') or mode == i32('r')
+    inputs: [1][]u8 = ["main.ldn"]
+    mut read: files.reply = zeroed
+    if early then
+        try report_publication.protect_paths(fs, protected, inputs)
+    else
+        read = try report_publication.load(fs, protected, table, "main.ldn", scratch)
+    end if
+    failed := read.status <> files.ok or mode == i32('f')
+    request: report_publication.policy = (failed: failed, bad_use: mode == i32('b'),
+        dry_run: mode == i32('d'), skipped: mode == i32('s'), denied: mode == i32('p'),
+        target_refused: early, rooted: mode == i32('r'))
+    if mode == i32('m') then
+        moved := fs.request(files.move, "main.ldn", "stage", 0, scratch)
+        fail publication.refused when moved.status <> files.ok
+    end if
+    mut reports: report_publication.reports = (
+        source_map: (path: "out.s.sources.json", bytes: "map\n"),
+        build: (path: "build", bytes: "build\n"),
+        stack: (path: "stack", bytes: "stack\n"),
+        stage: (path: "stage", bytes: "stage\n"))
+    if mode == i32('a') then reports.stage.path = "./main.ldn" end if
+    if mode == i32('n') then reports.stage.path = "" end if
+    if mode == i32('o') or mode == i32('c') then
+        reports.source_map.path = ""
+        reports.stack.path = ""
+    end if
+    names: [1][]u8 = ["out.s"]
+    if read.status == files.ok and not request.target_refused and mode <> i32('c') then
+        try publication.prepare(h, fs, artifacts, protected, names[0], 0, "")
+        written := fs.request(files.write, publication.stage(artifacts, 0), "product\n", 0, scratch)
+        if written.status <> files.ok then
+            publication.finish(h, artifacts, protected)
+            fail publication.refused
+        end if
+    end if
+    count := artifacts.count
+    code = if failed or request.target_refused then 1 else 0 end if
+    report_publication.publish(fs, h, artifacts, stage, protected, names[0..<count],
+                               reports, request) else (problem)
+        code = if problem == report_publication.conflict then 2 else 1 end if
+        emit(why[0..<artifacts.size])
+        emit(reason[0..<stage.size])
+        emit(cleanup[0..<artifacts.retained])
+        emit(retained[0..<stage.retained])
+    end
+end exercise
+
+public main: () -> (code: i32) =
+    disk: native_files.host = (memory: heap.new())
+    before := heap.in_use(disk.memory)
+    code = exercise(any(addr disk), any(addr disk)) else 3
+    if heap.in_use(disk.memory) <> before then code = 4 end if
+end main
