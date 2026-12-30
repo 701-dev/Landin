@@ -1,0 +1,166 @@
+import compiler/landin/checking
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+--  A diagnostic can refer to an imported declaration. Use the same
+--  source order as the checker, independent of discovery order.
+target_label: (w: checking.table, source: usize, first: usize, limit: usize,
+               text: []u8, errors: hosted.output) -> none ! failure =
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, source)
+    errors.used[0] = diagnostics.finish(errors.bytes,
+        diagnostics.label(errors.bytes, errors.used[0], snap, first, limit, text))
+end target_label
+
+target_operand_type: (w: checking.table, key: usize) -> (name: []u8 from w) =
+    name = ""
+    mut part := key
+    if checking.node(w, part).kind == syntax.k_address_of then
+        part = checking.child(w, part, 1)
+    end if
+    bound := w.meanings[part - 1].bound
+    return when bound == 0
+    decl := checking.declared(w, bound)
+    n := checking.node(w, decl)
+    return when n.slots == 0 or (n.kind <> syntax.k_parameter and n.kind <> syntax.k_binding)
+    kind := checking.child(w, decl, 1)
+    return when kind == 0
+    item := checking.node(w, kind)
+    base := w.slots[w.rows[kind].source - 1].text_at
+    name = w.bytes[base + item.first..<base + item.limit]
+end target_operand_type
+
+memory_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
+    issue := w.issues[index]
+    context := w.contexts[index]
+    reason := context.actual
+    handled = false
+    return when reason == 0 or context.secondary == 0
+    head := checking.child(w, context.secondary, 1)
+    op := try scanning.spelling(w.names, checking.node(w, head).name)
+    mut note: []u8 = "[1620]/D227: a memory intrinsic's arguments state its whole contract, and each must be one the intrinsic takes"
+    mut label: []u8 = "this memory operation"
+    try hosted.append(errors, "error[L0344]: ")
+    if reason == checking.memory_arity then
+        try hosted.append(errors, "wrong memory intrinsic arity")
+    elsif reason == checking.memory_order then
+        try hosted.append(errors, "invalid constant memory ordering")
+    elsif reason == checking.memory_permission then
+        try hosted.append(errors, "memory write needs mutable permission")
+    elsif reason == checking.memory_pointer then
+        name := target_operand_type(w, context.primary)
+        try hosted.append(errors, "memory access needs an unsigned scalar pointer without a subtype, not `")
+        if checking.node(w, context.primary).kind == syntax.k_address_of then
+            try hosted.append(errors, if w.rows[usize(context.expected)].writable <> 0 then "ptr mut " else "ptr " end if)
+        end if
+        try hosted.append(errors, if lenof name > 0 then name else "an expression" end if)
+        try hosted.append(errors, "`")
+        if lenof name > 12 and modules.same(name[0..<12], "atomic.cell(") then
+            note = "D500: an atomic cell is read and written by its own operations, `atomic.load(addr cell)` and `atomic.store(addr cell, value)` among them; a memory builtin takes a pointer to a plain u8, u16, u32 or u64"
+        end if
+    elsif reason == checking.memory_register then
+        if context.primary == head then
+            try hosted.append(errors, "incompatible register access contract")
+        elsif modules.same(op, "register_read") then
+            try hosted.append(errors, "register contract forbids this read")
+        elsif context.primary == checking.child(w, context.secondary, 6) then
+            try hosted.append(errors, "register mask must fit its carrier")
+        else
+            try hosted.append(errors, "register contract forbids this write")
+        end if
+    elsif reason == checking.stack_backend then
+        try hosted.append(errors, "compiler.")
+        try hosted.append(errors, op)
+        try hosted.append(errors, " needs a native backend, and synthetic-32 has none")
+        label = "this stack builtin"
+    elsif reason == checking.memory_extension then
+        try hosted.append(errors, "memory operation unavailable at rv32imc; a build at rv32imac, rv32imac_zbb_zbkb admits it")
+    else
+        try hosted.append(errors, "memory operation or width unavailable on target")
+    end if
+    try hosted.append(errors, "\n")
+    try target_label(w, issue.source, issue.first, issue.limit, "", errors)
+    try target_label(w, issue.related, issue.start, issue.stop, label, errors)
+    if reason == checking.stack_backend then
+        try hosted.append(errors, "  = note: D450: compiler.")
+        try hosted.append(errors, op)
+        try hosted.append(errors, " is admitted on every target whose backend emits it; compile for one that does, such as linux-x86-64\n")
+    else
+        try hosted.append(errors, "  = note: ")
+        try hosted.append(errors, note)
+        try hosted.append(errors, "\n")
+    end if
+    handled = true
+end memory_report
+
+target_report: (w: checking.table, index: usize, r: request, errors: hosted.output) -> (handled: bool) ! failure =
+    issue := w.issues[index]
+    context := w.contexts[index]
+    code := issue.code
+    handled = false
+    if code == 344 then
+        handled = try memory_report(w, index, errors)
+        return
+    end if
+    mut note: []u8 = ""
+    if code == 398 then
+        try hosted.append(errors, "error[L0398]: register image violates reserved bits")
+        note = "[0740]: a whole-image write cannot repair the supplied bits or read the device"
+    elsif code == 699 and context.actual <> 0 then
+        head := checking.child(w, usize(context.actual), 1)
+        try hosted.append(errors, "error[L0699]: this operand holds no atom and names no declaration, so compiler.")
+        try hosted.append(errors, try scanning.spelling(w.names, checking.node(w, head).name))
+        try hosted.append(errors, " has nothing to answer for")
+        note = "D4218: the operand names a routine, type, concept, binding, parameter, field or module, or holds an atom"
+    elsif code == 600 then
+        head := checking.child(w, context.primary, 1)
+        op := try scanning.spelling(w.names, checking.node(w, head).name)
+        if modules.same(op, "utf16_unvalidated") then
+            try hosted.append(errors, "error[L0600]: compiler.utf16_unvalidated makes text of code units without reading them, so it is admitted only in an `unchecked` region")
+            note = "D3235: convert input with `utf16(units)`, which checks it, or write `unchecked begin ... end unchecked` around a call whose units are valid by construction"
+        else
+            try hosted.append(errors, "error[L0600]: compiler.utf8_unvalidated makes text of bytes without reading them, so it is admitted only in an `unchecked` region")
+            note = "D949: convert input with `utf8(bytes)` or `text.from_bytes`, which check it, or write `unchecked begin ... end unchecked` around a call whose bytes are valid by construction"
+        end if
+    elsif code == 698 or code == 700 or code == 710 then
+        kind := if context.actual == 18 then "f32" else "f64" end if
+        try hosted.append(errors, "error[L0")
+        try hosted.decimal(errors, u128(code))
+        try hosted.append(errors, "]: ")
+        try hosted.append(errors, r.plan.target)
+        if code == 698 then
+            try hosted.append(errors, " has no square root instruction for an ")
+            try hosted.append(errors, kind)
+            try hosted.append(errors, ", so it has no compiler.square_root for one")
+            note = "D3195: call math.sqrt from core/math, which gives the root on every target and computes it where the float unit cannot"
+        elsif code == 700 then
+            try hosted.append(errors, " has no fused multiply-add instruction for an ")
+            try hosted.append(errors, kind)
+            try hosted.append(errors, " at this level, so it has no compiler.fused_multiply_add for one")
+            if context.expected == u64(checking.fixed_array) then
+                note = "D5174: call math.fma_each from core/math, which gives each element's x * y + z rounded once on every target and computes it where the float unit cannot"
+            else
+                note = "D5140: call math.fma from core/math, which gives x * y + z rounded once on every target and computes it where the float unit cannot"
+            end if
+        elsif context.actual == 7 then
+            try hosted.append(errors, " has no instruction widening a binary16 at this level, so it has no compiler.widen_half for one")
+            note = "D7981: call reduced.widen from numeric/reduced, which converts on every target and computes it where the float unit cannot"
+        else
+            try hosted.append(errors, " has no instruction narrowing an ")
+            try hosted.append(errors, kind)
+            try hosted.append(errors, " to a binary16 at this level, so it has no compiler.narrow_half for one")
+            note = "D7981: call reduced.half from numeric/reduced, which converts on every target and computes it where the float unit cannot"
+        end if
+    else
+        return
+    end if
+    try hosted.append(errors, "\n")
+    try target_label(w, issue.source, issue.first, issue.limit, "", errors)
+    try hosted.append(errors, "  = note: ")
+    try hosted.append(errors, note)
+    try hosted.append(errors, "\n")
+    handled = true
+end target_report

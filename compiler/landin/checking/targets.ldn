@@ -86,6 +86,9 @@ target_stack: (w: table, key: usize, prepare: bool) -> (id: usize) ! syntax.no_r
             return
         end if
     end if
+    if w.target.abi == 0 then
+        try hold_memory(w, key, stack_backend)
+    end if
     id = scalar_type(w, child(w, key, 1), 16)
     _ = try expression(w, child(w, key, count), id, key)
     if prepare then
@@ -133,6 +136,46 @@ target_register: (w: table, key: usize, scalar: usize, read: bool) -> (bad: usiz
     end if
 end target_register
 
+--  The checker records the violated contract while it still has
+--  the instantiated types and the effective memory order.
+public memory_arity: u64 = 1
+public memory_order: u64 = 2
+public memory_permission: u64 = 3
+public memory_pointer: u64 = 4
+public memory_register: u64 = 5
+public memory_width: u64 = 6
+public stack_backend: u64 = 7
+public memory_extension: u64 = 8
+
+--  Only a reachable call can require an instruction from this target.
+hold_memory: (w: table, key: usize, reason: u64) -> none ! syntax.no_room =
+    mut held: row = w.rows[key]
+    if held.target_order_id == 0 then
+        inc w.count[held_reports]
+        held.target_order_id = w.count[held_reports]
+        held.target_reason = reason
+        if w.count[inferring_binding] <> 0 and w.work[w.count[active_view]].arity == 0 then
+            held.target_inferred = 1
+        end if
+    end if
+    w.rows[key] = held
+end hold_memory
+
+check_reserved: (w: table, key: usize, kind: usize) -> none ! syntax.no_room | unsupported =
+    policy := target_member(w, child(w, key, 5), "compiler")
+    return when modules.same(policy, "preserve")
+    part := child(w, key, 3)
+    image := try fixed_bound(w, part, 0, 0, 0)
+    named := try fixed_bound(w, child(w, key, 6), 0, 0, 0)
+    bits := usize(scalar_bytes(kind, w.target.bits)) * 8
+    return when image.kind <> integer or named.kind <> integer or not fits(image, kind, bits) or not fits(named, kind, bits)
+    reserved := mask(bits) - named.magnitude
+    expected := if modules.same(policy, "write_one") then reserved else u128(0) end if
+    if (image.magnitude & reserved) <> expected then
+        try report(w, 398, part, 0, false, false)
+    end if
+end check_reserved
+
 target_memory: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room | unsupported =
     id = 0
     head: usize = child(w, key, 1)
@@ -159,13 +202,13 @@ target_memory: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room 
         extra = 1
     end if
     if w.store.items[key - 1].slots <> last + extra then
-        try report(w, 344, head, key, false, false)
+        try report_values(w, 344, head, key, false, false, memory_arity, 0)
         return
     elsif target_recovery(w, key) <> 0 then
         try report(w, 344, target_recovery(w, key), key, false, false)
         return
     elsif extra <> 0 and not read and not write and not target_order(w, key, op, last + 1) then
-        try report(w, 344, child(w, key, last + extra), key, false, false)
+        try report_values(w, 344, child(w, key, last + extra), key, false, false, memory_order, 0)
         return
     end if
     if last == 1 then
@@ -176,32 +219,28 @@ target_memory: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room 
     ref: row = w.rows[try expression(w, first, 0, key)]
     return when ref.kind == 0
     scalar: usize = ref.element
-    if ref.kind <> pointer or ref.empty <> 0 or ref.view <> 0 or (not load and ref.writable == 0) then
-        try report(w, 344, first, key, false, false)
+    if ref.kind <> pointer or ref.empty <> 0 or ref.view <> 0 then
+        try report_values(w, 344, first, key, false, false, memory_pointer, u64(ref_id))
         return
     end if
     kind: usize = w.rows[scalar].kind
     if kind < 6 or kind > 9 or w.rows[scalar].bits <> 0 then
-        try report(w, 344, first, key, false, false)
+        try report_values(w, 344, first, key, false, false, memory_pointer, u64(ref_id))
         return
     end if
-    --  RV32IMC has no A extension. Width restrictions are target
-    --  diagnostics and leave the operation's result type intact.
-    if not modules.rv_memory(w.target, kind, rmw) then
-        mut held: row = w.rows[key]
-        if held.target_order_id == 0 then
-            inc w.count[held_reports]
-            held.target_order_id = w.count[held_reports]
-            if w.count[inferring_binding] <> 0 and w.work[w.count[active_view]].arity == 0 then
-                held.target_inferred = 1
-            end if
-        end if
-        w.rows[key] = held
+    if not load and ref.writable == 0 then
+        try report_values(w, 344, first, key, false, false, memory_permission, 0)
+        return
+    end if
+    if kind <> 9 and rmw and w.target.riscv == 7 then
+        try hold_memory(w, key, memory_extension)
+    elsif w.target.abi == 0 or (w.target.bits == 32 and (kind == 9 or (rmw and w.target.riscv == 0))) then
+        try hold_memory(w, key, memory_width)
     end if
     if read or write then
         bad: usize = try target_register(w, key, scalar, read)
         if bad <> 0 then
-            try report(w, 344, bad, key, false, false)
+            try report_values(w, 344, bad, key, false, false, memory_register, 0)
             return
         end if
     end if
@@ -210,6 +249,7 @@ target_memory: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room 
         _ = try expression(w, child(w, key, i), scalar, key)
         inc i
     end while
+    if write then try check_reserved(w, key, kind) end if
     if load or rmw then
         id = scalar_type(w, key, kind)
     else
@@ -217,8 +257,7 @@ target_memory: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room 
     end if
 end target_memory
 
---  The two target constructors represent the default feature levels,
---  x86-64-v3 and RV32IMC. A half conversion always passes through f32.
+--  A lane-wise operation needs the instruction for its element type.
 target_float: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room | unsupported =
     id = 0
     first: usize = child(w, key, 2)
@@ -252,13 +291,14 @@ target_float: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room |
             inc i
         end while
     end if
-    if fma and w.target.riscv <> 0 and w.target.bits == 32 then
-        try report(w, 700, key, 0, false, false)
-    elsif root and w.target.riscv <> 0 and w.target.bits == 32 then
-        try report(w, 698, key, 0, false, false)
+    native_float := w.target.bits == 64 or w.target.vfp
+    if fma and (not native_float or (w.target.x86_level <> 0 and w.target.x86_level < 3)) then
+        try report_values(w, 700, key, 0, false, false, u64(kind), u64(t.kind))
+    elsif root and not native_float then
+        try report_values(w, 698, key, 0, false, false, u64(kind), 0)
     elsif widen or half then
-        if w.target.riscv <> 0 or kind == 19 then
-            try report(w, 710, key, 0, false, false)
+        if not ((w.target.arm and w.target.bits == 64) or (w.target.x86_level >= 3 and kind <> 19)) then
+            try report_values(w, 710, key, 0, false, false, u64(kind), 0)
         elsif widen then
             id = scalar_type(w, key, 18)
         else
@@ -318,7 +358,7 @@ target_text: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room | 
             got: usize = try expression(w, part, 0, 0)
             return when got == 0
             if index == 0 and w.rows[got].kind <> atoms and k <> syntax.k_member_selection then
-                try report(w, 699, part, 0, false, false)
+                try report_values(w, 699, part, 0, false, false, u64(key), 0)
                 return
             end if
         end if
@@ -424,6 +464,7 @@ public release_target: (w: table, key: usize) -> none ! syntax.no_room =
     held: row = w.rows[key]
     return when held.target_order_id == 0
     mut context: issue_context = zeroed
+    context.actual = held.target_reason
     context.held = held.target_order_id
     context.inferred = held.target_inferred
     try report_ordered(w, 344, child(w, key, 1), key, false, false, context)

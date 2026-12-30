@@ -38,10 +38,10 @@ lower: (host: context, r: request, cfg: modules.request, fs: modules.host,
     mut seen: [32768]usize = zeroed
     mut queue: [32768]usize = zeroed
     lowering.build(w, t) else (problem)
-        try diagnose(cfg, fs, w.count[0], host.errors)
+        try diagnose_checks(cfg, fs, w, r, host.errors)
         fail problem
     end
-    try diagnose(cfg, fs, w.count[0], host.errors)
+    try diagnose_checks(cfg, fs, w, r, host.errors)
     fail invalid when not try verifier.check(w, t, seen, queue)
     try next_stage(r, "lowering")
     if modules.same(r.mode, "check") then

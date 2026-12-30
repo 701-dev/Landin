@@ -34,6 +34,7 @@ public row: type = struct
     readonly_view: usize
     reached: usize
     initializer: usize
+    target_reason: u64
     target_order_id: usize
     target_inferred: usize
     parent_concept: usize
@@ -82,6 +83,8 @@ end row
 --  Shown in the Ada checker spells each scalar but describes all
 --  pointers alike. A fixed deduction conflict prints both magnitudes.
 public issue_context: type = struct
+    primary: usize
+    secondary: usize
     job: usize
     actual: u64
     expected: u64
@@ -247,6 +250,8 @@ report_ordered: (w: table, code: usize, key: usize, other: usize, short: bool, b
         end if
     end if
     mut context: issue_context = order
+    context.primary = key
+    context.secondary = other
     job: usize = w.count[active_view]
     if w.work[job].arity <> 0 then
         context.job = job
