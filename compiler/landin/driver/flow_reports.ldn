@@ -62,7 +62,7 @@ flow_report: (w: checking.table, index: usize, errors: hosted.output) -> (handle
     elsif code == 314 then
         try escape_report(w, issue, errors, a, b, other)
     elsif code == 315 then
-        try loan_report(w, issue, errors, a, b, other)
+        try loan_report(w, issue, errors, a, b, other, key)
     elsif code == 316 then
         try source_report(w, issue, errors, a, b, other)
     elsif code == 302 then
@@ -93,9 +93,9 @@ escape_report: (w: checking.table, issue: modules.issue, errors: hosted.output, 
     elsif origin == 0 then
         try hosted.append(errors, "this frame-origin reference is kept in storage declared before it, which it may not outlive")
     elsif origin == checking.thread_origin then
-            try hosted.append(errors, "this address of a thread's `link(thread)` instance cannot be kept in module storage")
-            try flow_labels(w, issue, errors, "the module binding every thread reads", "D772: an instance ends with its thread, and another thread could read the address after it; keep it in a local, or pass it as an argument")
-            return
+        try hosted.append(errors, "this address of a thread's `link(thread)` instance cannot be kept in module storage")
+        try flow_labels(w, issue, errors, "the module binding every thread reads", "D772: an instance ends with its thread, and another thread could read the address after it; keep it in a local, or pass it as an argument")
+        return
     elsif origin == checking.frame_origin then
         if formal == 0 then
             try hosted.append(errors, "this frame-origin reference cannot be stored in storage outside this frame")
@@ -170,7 +170,7 @@ source_report: (w: checking.table, issue: modules.issue, errors: hosted.output, 
     end if
 end source_report
 
-loan_report: (w: checking.table, issue: modules.issue, errors: hosted.output, formal: usize, holder: usize, other: usize) -> none ! failure =
+loan_report: (w: checking.table, issue: modules.issue, errors: hosted.output, formal: usize, path: usize, other: usize, key: usize) -> none ! failure =
     if formal == 0 then
         try hosted.append(errors, "this may replace a variant while its payload storage is still in use")
         try flow_labels(w, issue, errors, "the live payload alias or derived view", "D78/D85: payload aliases refer to the selected case's storage")
@@ -178,9 +178,10 @@ loan_report: (w: checking.table, issue: modules.issue, errors: hosted.output, fo
     end if
     sink_mode := w.store.items[formal - 1].convention == 2
     param := flow_name(w, formal)
-    call := w.store.items[holder - 1]
+    call := w.store.items[path - 1]
     loop_view := call.kind == syntax.k_for_statement
     named := not loop_view and call.kind <> syntax.k_call and call.kind <> syntax.k_labeled_application
+    holder := other
     same_call := not named and issue.start >= call.first and issue.stop <= call.limit
     if sink_mode then
         try hosted.append(errors, "this argument is passed `sink`, so the call may take its storage while ")
@@ -224,7 +225,68 @@ loan_report: (w: checking.table, issue: modules.issue, errors: hosted.output, fo
         try hosted.append(errors, param)
         try hosted.append(errors, "` without `inout`")
     end if
+    if named and key <> 0 and holder <> 0 then
+        try explain_path(w, errors, path, key, holder)
+    end if
 end loan_report
+
+--  Only the prefix of ordinary fields is separable. The checker
+--  supplies that prefix for the loan at the conflicting call.
+explain_path: (w: checking.table, errors: hosted.output, path: usize, key: usize, holder: usize) -> none ! failure =
+    mut view := path
+    mut owner := holder
+    if w.store.items[holder - 1].kind == syntax.k_binding then
+        init := checking.child(w, holder, 2)
+        if init <> 0 and w.store.items[init - 1].kind == syntax.k_address_of then
+            local := checking.child(w, init, 1)
+            d := w.meanings[local - 1].bound
+            if d <> 0 and w.store.items[local - 1].kind == syntax.k_name_reference then
+                through := checking.declared(w, d)
+                if w.store.items[through - 1].kind == syntax.k_binding then
+                    part := checking.child(w, through, 2)
+                    if part <> 0 and w.store.items[part - 1].kind == syntax.k_member_selection then
+                        owner = through
+                        view = part
+                    end if
+                end if
+            end if
+        end if
+    end if
+    mut actual := key
+    while w.store.items[actual - 1].kind == syntax.k_element_index do actual = checking.child(w, actual, 1) end while
+    b := w.store.items[view - 1]
+    return when w.rows[view].source == 0 or w.rows[actual].source <> w.rows[view].source
+    mut fields: usize = 0
+    mut at := actual
+    while w.store.items[at - 1].kind == syntax.k_member_selection and w.meanings[at - 1].bound == 0 do
+        inc fields
+        at = checking.child(w, at, 1)
+    end while
+    mut depth: usize = 0
+    mut base := view
+    while w.store.items[base - 1].kind == syntax.k_member_selection and w.meanings[base - 1].bound == 0 do
+        inc depth
+        base = checking.child(w, base, 1)
+    end while
+    return when fields == depth or (b.kind <> syntax.k_member_selection and fields == 0)
+    return when w.store.items[base - 1].name <> w.store.items[at - 1].name
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, w.rows[view].source)
+    try hosted.append(errors, "; `")
+    try hosted.append(errors, flow_name(w, owner))
+    if depth == 0 then
+        try hosted.append(errors, "` views all of `")
+        try hosted.append(errors, flow_name(w, base))
+        try hosted.append(errors, "`")
+    else
+        try hosted.append(errors, "` views `")
+        try hosted.append(errors, snap.text[b.first..<b.limit])
+        if depth > fields then
+            try hosted.append(errors, "`, a part of the argument")
+        else
+            try hosted.append(errors, "`, which contains the argument")
+        end if
+    end if
+end explain_path
 
 assignment_report: (w: checking.table, issue: modules.issue, errors: hosted.output, result: usize, site: usize, key: usize, other: usize) -> none ! failure =
     if result <> 0 then
@@ -479,6 +541,60 @@ match_report: (w: checking.table, issue: modules.issue, errors: hosted.output, k
         d := w.meanings[key - 1].bound
         try hosted.decimal(errors, u128(w.store.items[checking.declared(w, d) - 1].slots))
         try flow_labels(w, issue, errors, "the matched variant part", "D78: parenthesized payload names are positional and complete")
+    elsif a == 6 or related == syntax.k_destructuring_binding or k == syntax.k_destructuring_binding then
+        mut label: []u8 = "the enclosing pattern"
+        if a == 6 then
+            label = "this pattern"
+            d := w.meanings[key - 1].bound
+            if d == 0 or w.declarations[d - 1].sort <> 5 or checking.variant_case(w, w.rows[other].identity, key) == 0 then
+                try hosted.append(errors, "this case does not belong to field `")
+                try hosted.append(errors, flow_name(w, b))
+                try hosted.append(errors, "`")
+            else
+                try hosted.append(errors, "this case has ")
+                try hosted.decimal(errors, u128(w.store.items[checking.declared(w, d) - 1].slots))
+                try hosted.append(errors, " payload fields, but the pattern binds ")
+                try hosted.decimal(errors, u128(w.store.items[other - 1].slots - 2))
+            end if
+        elsif k == syntax.k_match_arm then
+            try hosted.append(errors, "a case pattern needs a variant field")
+        elsif k == syntax.k_destructuring_binding then
+            shape := w.rows[w.rows[other].typed]
+            if related == syntax.k_destructuring_binding or shape.kind <> checking.nominal then
+                try hosted.append(errors, "a field pattern needs a struct")
+            else
+                label = "the destructured value"
+                if shape.policy == 3 then
+                    try hosted.append(errors, "a field pattern cannot bind fields of a `layout(c, packed)` struct")
+                else
+                    try hosted.append(errors, "this struct's fields are private to its module")
+                end if
+            end if
+        else
+            mut selected: usize = 0
+            mut variant_field := false
+            source := checking.child(w, other, 1)
+            shape := w.rows[w.rows[source].typed]
+            for i in usize(2)..w.store.items[other - 1].slots do
+                field := checking.child(w, other, i)
+                if w.store.items[field - 1].name == w.store.items[key - 1].name then inc selected end if
+            end for
+            if shape.kind == checking.nominal and shape.element <> 0 then
+                for i in usize(1)..w.store.items[shape.element - 1].slots do
+                    field := checking.child(w, shape.element, i)
+                    if w.store.items[field - 1].name == w.store.items[key - 1].name and w.store.items[field - 1].kind == syntax.k_variant_part then variant_field = true end if
+                end for
+            end if
+            if selected > 1 or k == syntax.k_destructured_field then
+                label = "this pattern"
+                try hosted.append(errors, "this field is selected twice")
+            elsif variant_field then
+                try hosted.append(errors, "use `match` to test a case of this variant field")
+            else
+                try hosted.append(errors, "a packed bit field has no address to bind")
+            end if
+        end if
+        try flow_labels(w, issue, errors, label, "select distinct addressable fields by name and bind each case's payload in declaration order")
     elsif k == syntax.k_name_reference and w.store.items[key - 1].name == 0 then
         try hosted.append(errors, "a variant part is matched case by case, and `_` is no case")
         try flow_labels(w, issue, errors, "the matched variant part", "D77: name the cases `_` was to cover in one arm, `")
