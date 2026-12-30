@@ -49,6 +49,42 @@ initialized: (w: table, state: usize, part: usize, id: usize) -> (yes: bool) =
     end if
 end initialized
 
+--  A failed whole-struct read names the first missing direct field in
+--  declaration order. A fully written array has already been promoted
+--  to a fact about the field itself by note_assignment.
+unassigned_field: (w: table, state: usize, part: usize, id: usize) -> (missing: usize) =
+    missing = 0
+    return when path_parent(w, part) <> 0 or w.rows[id].kind <> nominal
+    body := w.rows[id].element
+    return when w.store.items[body - 1].kind <> syntax.k_struct_body
+    for i in usize(0)..<w.store.items[body - 1].slots do
+        field := child(w, body, i + 1)
+        mut j := state
+        while j > 1 do
+            f := w.facts[j]
+            if f.tag == assigned_path and w.store.items[f.place - 1].name == w.store.items[field - 1].name and same_path(w, path_parent(w, f.place), part) then
+                break
+            end if
+            j = f.next
+        end while
+        if j <= 1 then
+            missing = field
+            return
+        end if
+    end for
+end unassigned_field
+
+--  D19 names a literal position in decimal, including a written -0.
+--  A computed position has no such value even if it can be folded.
+public assignment_index: (w: table, index: usize) -> (v: value) =
+    v = zeroed
+    mut key := index
+    if w.store.items[key - 1].kind == syntax.k_negation then key = child(w, key, 1) end if
+    return when w.store.items[key - 1].kind <> syntax.k_integer_literal
+    v = read_digits(w, key, widest)
+    if key <> index and v.magnitude <> 0 then v = zeroed end if
+end assignment_index
+
 consumed: (w: table, state: usize, part: usize) -> (site: usize) =
     mut i: usize = state
     site = 0
@@ -137,7 +173,12 @@ read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
     if site <> 0 then
         try flow_report(w, 302, part, site, false)
     elsif not initialized(w, e.state, subject, w.rows[subject].typed) and not rejected_value(w, part) then
-        try flow_report(w, 302, subject, root, true)
+        field := unassigned_field(w, e.state, subject, w.rows[subject].typed)
+        if field <> 0 then
+            try flow_detail(w, 302, subject, root, true, root, field)
+        else
+            try flow_report(w, 302, subject, root, true)
+        end if
     end if
     mut i: usize = e.state
     while i > 1 do

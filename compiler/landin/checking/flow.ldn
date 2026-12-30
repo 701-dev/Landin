@@ -67,12 +67,16 @@ exit_edge: (w: table, before: edge, site: usize, failure: bool) -> none ! syntax
         result: usize = child(w, results, i)
         id: usize = w.rows[result].identity
         if id <> 0 and not failed_distinct(w, w.rows[id]) then
-            if not initialized(w, e.state, result, id) or consumed(w, e.state, result) <> 0 then
+            dead := consumed(w, e.state, result) <> 0
+            if dead or not initialized(w, e.state, result, id) then
                 shadow: usize = shadowing_local(w, routine, result)
                 if shadow <> 0 then
                     try report_values(w, 302, shadow, result, true, false, u64(result), u64(shadow))
                 elsif site <> routine or not rejected_end(w, child(w, routine, 3)) then
-                    try report_values(w, 302, site, result, true, consumed(w, e.state, result) == 0, u64(result), u64(site))
+                    mut field: usize = 0
+                    if not dead then field = unassigned_field(w, e.state, result, id) end if
+                    detail := if field == 0 then site else field end if
+                    try report_values(w, 302, site, result, true, not dead, u64(result), u64(detail))
                 end if
             end if
             try return_origins(w, e, routine, result, site)

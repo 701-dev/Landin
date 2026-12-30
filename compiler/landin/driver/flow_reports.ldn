@@ -306,8 +306,55 @@ explain_path: (w: checking.table, errors: hosted.output, path: usize, key: usize
     end if
 end explain_path
 
+--  A binding's initializer includes reads inside its arguments and
+--  aggregate literals. A statement in a nested block has its own context.
+array_initializer: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = false
+    mut p := expression_parent(w, key)
+    while p <> 0 do
+        kind := expression_kind(w, p)
+        yes = kind == syntax.k_binding or kind == syntax.k_destructuring_binding
+        return when yes or kind == syntax.k_block or kind == syntax.k_assignment
+        p = expression_parent(w, p)
+    end while
+end array_initializer
+
+array_read_report: (w: checking.table, issue: modules.issue, errors: hosted.output, key: usize, part: usize) -> none ! failure =
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+    if expression_kind(w, part) == syntax.k_element_index then
+        base := w.store.items[checking.child(w, part, 1) - 1]
+        position := checking.assignment_index(w, checking.child(w, part, 2))
+        try hosted.append(errors, "`")
+        try hosted.append(errors, snap.text[base.first..<base.limit])
+        if position.kind == 0 then
+            try hosted.append(errors, "` is read at a computed index and no path that arrives assigned it as a whole")
+            try flow_labels(w, issue, errors, "declared here with no value", "D22: a computed local array read requires the whole-array fact, because D19's element facts are compiler-known positions")
+        else
+            try hosted.append(errors, "[")
+            try hosted.decimal(errors, position.magnitude)
+            try hosted.append(errors, "]` is read here and a path that arrives has not assigned it")
+            try flow_labels(w, issue, errors, "declared here with no value", "D19: compiler-known elements of a local array are assigned independently")
+        end if
+    else
+        try hosted.append(errors, "the whole of `")
+        try hosted.append(errors, snap.text[issue.first..<issue.limit])
+        try hosted.append(errors, "` is read here and a path that arrives has not assigned every element")
+        if array_initializer(w, key) then
+            try flow_labels(w, issue, errors, "declared here with no value", "D21: a local array initializer reads every element of its source")
+        else
+            try flow_labels(w, issue, errors, "declared here with no value", "D20: copying a local array reads every element")
+        end if
+    end if
+end array_read_report
+
 assignment_report: (w: checking.table, issue: modules.issue, errors: hosted.output, result: usize, site: usize, key: usize, other: usize) -> none ! failure =
-    if result <> 0 then
+    if expression_kind(w, site) == syntax.k_field or expression_kind(w, site) == syntax.k_variant_part then
+        try hosted.append(errors, "the whole of `")
+        try hosted.append(errors, flow_name(w, result))
+        try hosted.append(errors, "` is read here and a path that arrives has not assigned its `")
+        try hosted.append(errors, flow_name(w, site))
+        try hosted.append(errors, "`")
+    elsif result <> 0 then
         name := flow_name(w, result)
         kind := w.store.items[site - 1].kind
         if w.store.items[result - 1].kind == syntax.k_parameter then
@@ -352,15 +399,17 @@ assignment_report: (w: checking.table, issue: modules.issue, errors: hosted.outp
         try flow_labels(w, issue, errors, "consumed here", "[0910]: a sunk place is dead until assignment")
         return
     else
-        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
-        name := snap.text[issue.first..<issue.limit]
-        if key <> 0 and w.rows[w.rows[key].typed].kind == checking.fixed_array then
-            try hosted.append(errors, "the whole of `")
-            try hosted.append(errors, name)
-            try hosted.append(errors, "` is read here and a path that arrives has not assigned every element")
-            try flow_labels(w, issue, errors, "declared here with no value", "D21: a local array initializer reads every element of its source")
+        --  Selections below an element still require that element's fact.
+        mut part := key
+        while expression_kind(w, part) == syntax.k_member_selection do
+            part = checking.child(w, part, 1)
+        end while
+        if expression_kind(w, part) == syntax.k_element_index or (key <> 0 and w.rows[w.rows[key].typed].kind == checking.fixed_array) then
+            try array_read_report(w, issue, errors, key, part)
             return
         end if
+        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+        name := snap.text[issue.first..<issue.limit]
         try hosted.append(errors, "`")
         try hosted.append(errors, name)
         try hosted.append(errors, "` is read here and a path that arrives has not assigned it")
