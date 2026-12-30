@@ -398,7 +398,7 @@ routines_report: (w: checking.table, index: usize, errors: hosted.output) -> (ha
     if code == 334 then
         handled = try construction_report(w, index, errors)
         return
-    elsif code == 327 and w.contexts[index].expected <> 0 then
+    elsif code == 327 and w.contexts[index].expected == u64(checking.callable) then
         try argument_label_report(w, index, errors)
         handled = true
         return
